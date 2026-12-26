@@ -582,6 +582,7 @@ function P.init(M, shared)
     -- is open again.)
     local keep = parts.stands(old) and M.holds(old)
     local wake = old.wake
+    local stale = old.old_plan
     old.old_plan = nil
     if keep then
       old.status = "CANCELLED"
@@ -604,6 +605,8 @@ function P.init(M, shared)
         M.touch(new, rec.id)
         old.status, old.reason, old.blockers, old.ask_owner, old.awaits = "BLOCKED", new.reason, new.blockers, new.ask_owner, new.awaits
         old.outside, old.short_of = new.outside, new.short_of
+        -- (An old version's plan is given up even so: what the new one waits for is what it is built of.)
+        if stale then old.block, old.kit = new.block, new.kit end
         -- (A player's asking doesn't lengthen the pause before the next look of its own.)
         if wake then old.wake = asked and wake or longer(rec, wake) end
         M.touch(old, rec.id)

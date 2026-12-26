@@ -31,6 +31,11 @@ goal_kinds.add("hung", {
     for _, box in ipairs(goal.hung.boxes or {}) do area(box, true) end
   end,
   holds = function() return true end,
+  -- (Built once it is measured: taps and all.)
+  going_up = function(goal)
+    local b = block_build.get(goal.hung.block)
+    return b ~= nil and b.phase ~= "measure" and b.phase ~= "done"
+  end,
   -- (A block that waits for a part goes on when it comes: block_parts.lacking.)
   again = function(rec, goal)
     local b = block_build.get(goal.hung.block)

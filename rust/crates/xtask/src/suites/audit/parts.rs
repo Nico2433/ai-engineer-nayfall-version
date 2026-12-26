@@ -63,6 +63,20 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(ok, "a decision fails for it: " .. tostring(err))"#,
     )
     .await?;
+    // Time it stood blocked, or was still going up, isn't time it gave nothing: built with the spot left empty, and judged then.
+    run(
+        "parts_waited",
+        r#"take("pole") quiet()
+        local function waited() goal.parts_out.tick = game.tick - 8000 parts.tick() end
+        goal.status = "BLOCKED" waited() goal.status = "ACTIVE" parts.tick()
+        assert(goal.status == "ACTIVE", "judged on the time it stood blocked: " .. goal.status)
+        goal.block.placed = nil waited()
+        assert(goal.status == "ACTIVE", "judged while it goes up: " .. goal.status)
+        goal.block.placed = true waited()
+        assert(goal.status == "ACTIVE", "judged the moment it is built: " .. goal.status)
+        waited() assert(goal.status == "PAUSED_BY_OWNER", "never judged: " .. goal.status)"#,
+    )
+    .await?;
     // Taken out: left out of every build, the rest goes on, said once with counts.
     run(
         "part_taken",

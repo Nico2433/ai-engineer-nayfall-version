@@ -12,6 +12,7 @@
 --   boxes(goal, out)           adds the ground it holds besides its block's to `out`
 --   fuel_at(goal, p, assembler) whether a chest (or the assembler) at p is its own fuel's, besides its belt's
 --   reserves(goal, area, spot) says what nobody takes from, besides its block's: area(box, chests_may_be_used), spot(position)
+--   going_up(goal)             whether it is still being built; left out: its block or outpost isn't placed yet
 --   stays                      its machines can't be moved to another site (true)
 --   holds(goal)                a cancelled one stays in the ledger
 --   drop(goal)                 throws away its search, once cancelled

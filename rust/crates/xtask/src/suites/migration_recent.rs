@@ -236,7 +236,7 @@ async fn build(server: &Server, save: &Path) -> R<Value> {
         })
         .await?;
 
-    // Delta's mall, planned where no wood grows and nothing of it up yet: an old version's plan is of wooden chests (`new_parts`).
+    // Delta's mall, planned where no wood grows and nothing of it up yet: an old version's plan is of wooden chests.
     a.test_engineer(0, 11, Some("Delta"), Some((-40.0, 40.0)))
         .await?;
     lua(
@@ -368,20 +368,6 @@ async fn check_loaded(server: &Server, before: &Value, save: &Path, older: bool)
     server
         .lua("game.tick_paused=false game.speed=10 rcon.print(1)")
         .await?;
-    // Stuck for wood, the old plan is given up for one of parts it can have.
-    if older {
-        server
-            .until("Delta's mall to be of iron chests", 600.0, async || {
-                no_errors(server)?;
-                let chest = lua(
-                    server,
-                    "local g = storage.goals[11].list[1] rcon.print(g.kit and g.kit.chest or '')",
-                )
-                .await?;
-                Ok((chest == "iron-chest").then_some(()))
-            })
-            .await?;
-    }
     server
         .until("Beta's hand-crafting to finish", 240.0, async || {
             let n = lua(

@@ -16,6 +16,7 @@
 -- Its parts also keep `recipe`, `belt_type` and `fuel` (a belt that carried some), and what the engineer moves itself is forgotten.
 
 local util = require("scripts.core.util")
+local goal_kinds = require("scripts.production.goal_kinds")
 local sorted = require("scripts.core.sorted")
 local feeders = require("scripts.core.feeders")
 local churn = require("scripts.job.churn")
@@ -715,6 +716,8 @@ function M.tick()
             ". Once it is mended, resume goal " .. goal.id .. " puts them back") or (". To have it back: resume goal " .. goal.id)))
       end
       local out = goal.parts_out
+      -- (Time it stands blocked or paused isn't time it gives nothing.)
+      if out and not M.goals.running(goal) then out.tick, out.at = game.tick, progress(goal) end
       local rec = out and game.tick - out.tick >= WAIT and M.goals.running(goal) and storage.engineers[owner]
       if rec and rec.entity and rec.entity.valid then
         -- (Nothing is judged from another surface: looked at again once the engineer is there.)
@@ -723,8 +726,11 @@ function M.tick()
           goal.evaluated = nil
           M.goals.evaluate(rec, goal)
         end
-        if not here or progress(goal) > out.at or M.goals.running(goal) and not_the_part(rec, goal) then
-          out.tick, out.at = game.tick, progress(goal)
+        -- (Nor is one still going up: it is built first, the spot left empty, and has a whole wait after that.)
+        local kind, p = goal_kinds.of(goal), goal.block or goal.outpost
+        local going = kind.going_up and kind.going_up(goal) or p ~= nil and not p.placed
+        if not here or going or out.going or progress(goal) > out.at or M.goals.running(goal) and not_the_part(rec, goal) then
+          out.tick, out.at, out.going = game.tick, progress(goal), going or nil
         elseif M.goals.running(goal) then
           goal.parts_out = nil
           local by_name = pause(owner, goal, "it has given nothing since a part was taken out")
