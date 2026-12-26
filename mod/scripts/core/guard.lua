@@ -11,30 +11,48 @@ local M = {}
 -- (A function of its own so that a case can stand a player in: a headless game has none.)
 function M.player(index) return game.get_player(index) end
 
--- In the chat, once for each player and thing that broke: to every engineer's owner, and to `caller`, whose command it was. Only
--- `what` is kept: an error's text may hold a table's address, another one on each machine.
-local function tell(what, caller)
+-- A line of ours as an error names it.
+local LINE = "[%w_%-%./]+%.lua:%d+"
+
+-- In the chat, once for each player and thing that broke: to every engineer's owner, and to `caller`, whose command it was. The thing
+-- is the line of ours the error names, else `what`: a `what` may name an item or a place, another one each time. Only that is kept:
+-- an error's text may hold a table's address, another one on each machine.
+local function tell(what, id, err, caller)
+  -- (From its message alone: a traceback's lines, after the first `|`, are the guard's own as often as not.)
+  local key = util.words(err):match("^[^|\n]*"):match(LINE) or what
+  local rec = id and storage.engineers[id]
+  local shown = rec and (what .. " of " .. (rec.name or ("engineer #" .. id))) or what
   local to = {caller}
-  for _, id in ipairs(util.engineer_order()) do to[#to + 1] = storage.engineers[id].owner end
+  for _, one in ipairs(util.engineer_order()) do to[#to + 1] = storage.engineers[one].owner end
   storage.told_broke = storage.told_broke or {}
   for _, index in ipairs(to) do
     local told = storage.told_broke[index]
-    local player = not (told and told[what]) and M.player(index)
+    local player = not (told and told[key]) and M.player(index)
     if player and player.connected then
       storage.told_broke[index] = told or {}
-      storage.told_broke[index][what] = true
-      player.print({"ai-engineer.broke", what})
+      storage.told_broke[index][key] = true
+      player.print({"ai-engineer.broke", shown})
     end
   end
 end
 
+-- Set while work runs that one machine does and another doesn't (for the length of `call_local` alone).
+local alone = false
+
+-- Never from such work, nor from on_load, which has no game: `storage` would differ from the other machines'.
+local function hear(what, id, err, caller)
+  if alone or not game then return end
+  local ok, failed = pcall(tell, what, id, err, caller)
+  if not ok then util.log_fault("telling of " .. what, util.words(failed)) end
+end
+util.owners_hear = hear
+
 -- (The traceback on the same line: the suites expect a fault by one line of the log.)
-local function said(what, err) util.unexpected(what, (util.words(err):gsub("\n%s*", " | "))) end
+local function one_line(err) return (util.words(err):gsub("\n%s*", " | ")) end
 
 local function broke(what, err, caller)
-  said(what, err)
-  local ok, failed = pcall(tell, what, caller)
-  if not ok then said("telling of " .. what, failed) end
+  local words = one_line(err)
+  if util.log_fault(what, words) then hear(what, nil, words, caller) end
 end
 
 local traceback = debug.traceback
@@ -46,11 +64,13 @@ local function call(what, fn, ...)
 end
 M.call = call
 
--- The same for work one machine does and another doesn't (warming after a load): said in the log only, since a write to `storage`
--- there would be a desync.
+-- The same for work one machine does and another doesn't (warming after a load): said in the log only, whatever catches it inside,
+-- since a write to `storage` there would be a desync.
 function M.call_local(what, fn, ...)
+  alone = true
   local ok, err = xpcall(fn, traceback, ...)
-  if not ok then said(what, err) end
+  alone = false
+  if not ok then util.log_fault(what, one_line(err)) end
 end
 
 -- (The local, not `M.call`: what wraps the modules' functions to time them would put itself over every handler.)
