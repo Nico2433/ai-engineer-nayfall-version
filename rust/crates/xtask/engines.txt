@@ -1,0 +1,3 @@
+# What has an engine, done or asked outside it, counted by check/engines.rs, whose rows say which and what to ask:
+# <times> <what> <file under mod/scripts>: <why>. It may only shrink: `cargo xtask engines --write` lowers the numbers; raising
+# one, or a line for a new row, is done by hand.

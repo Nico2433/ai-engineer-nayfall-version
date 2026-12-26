@@ -84,7 +84,14 @@ pub fn shipped_lines<'a>(file: &str, text: &'a str) -> Vec<(usize, &'a str)> {
     let mut out = vec![];
     let mut lines = text.lines().enumerate().peekable();
     while let Some((n, raw)) = lines.next() {
-        if raw.trim() == "#[cfg(test)]"
+        let for_tests = raw.trim() == "#[cfg(test)]" || raw.trim().starts_with("#[cfg(all(test,");
+        // (A comment between the attribute and the module says why it is there.)
+        while for_tests
+            && lines
+                .next_if(|(_, l)| l.trim_start().starts_with("//"))
+                .is_some()
+        {}
+        if for_tests
             && lines
                 .peek()
                 .is_some_and(|(_, l)| l.contains("mod ") && l.ends_with('{'))
