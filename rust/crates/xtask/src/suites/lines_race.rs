@@ -440,6 +440,30 @@ async fn body(server: &Server) -> R<()> {
         "true",
         "with coal again it does"
     );
+    // A raid took the power: the arm no longer empties a line furnace, and the plates in it are stock. They're collected, not waited for.
+    m(
+        server,
+        concat!(
+            "local s, e=rec.auto, rec.entity local sf=e.surface rec.crafts=nil e.clear_items_inside() ",
+            "for _, x in pairs(sf.find_entities_filtered{type={'furnace','mining-drill','inserter','electric-pole'}}) do x.destroy() end ",
+            "for _, pl in ipairs(s.ore_plan.places) do if pl[1]=='stone-furnace' then local p=pl[2].position ",
+            "local x=sf.create_entity{name='stone-furnace', position=p, force=e.force} rec.built[x.unit_number]=x x.get_output_inventory().insert{name='iron-plate', count=30} ",
+            "for _, o in pairs(sf.find_entities_filtered{position={p.x+1.5, p.y+0.5}}) do if o ~= x and o.type ~= 'character' then o.destroy() end end ",
+            "sf.create_entity{name='inserter', position={p.x+1.5, p.y+0.5}, direction=defines.direction.west, force=e.force} break end end rcon.print('ok')",
+        ),
+    )
+    .await?;
+    let dead = m(
+        server,
+        "local a, why=mod('autopilot_acquire').get_items(rec, ap.survey(rec), {{'iron-plate', 20}}, 'rebuilding') rcon.print(tostring(a and a.describe or why))",
+    )
+    .await?;
+    check_eq!(
+        "lines-race/dead-arm",
+        dead.trim(),
+        "rebuilding: collecting iron-plate",
+        "the plates a dead arm leaves in a line furnace are collected"
+    );
     println!("LINES RACE TEST PASSED");
     Ok(())
 }

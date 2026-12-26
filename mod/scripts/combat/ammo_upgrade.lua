@@ -279,7 +279,7 @@ end
 -- weighed turret by turret, SLICE a pass (the place kept in `rec.defense.better_at`).
 function M.upgrade(rec, e, all)
   local d = rec.defense
-  if rec.job or rec.starter or rec.held_order or game.tick < (d.next_better or 0) or crafts.busy(rec)
+  if game.tick < (d.next_better or 0) or not jobs.may_break(rec, "better_ammo")
       or (jobs.saving_plates and jobs.saving_plates(rec)) then return end
   local choice = d.choice
   d.choice = nil

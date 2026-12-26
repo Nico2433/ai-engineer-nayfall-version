@@ -525,7 +525,7 @@ local function tick_one(rec, eid)
   local job, e = rec.job, rec.entity
   if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
     engineer.defend(rec)
-    engineer.care(rec)
+    engineer.care(rec, not M.may_break(rec, "armour")) -- (after `defend`, which may have taken it)
   end
   if rec.fall_back and not rec.job and e and e.valid and M.on_fall_back then M.on_fall_back(rec) end
   -- (What an escape took down stays behind with the surface it was on: shut_in.lost leaves a ghost there.)

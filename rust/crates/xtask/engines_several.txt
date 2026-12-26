@@ -4,6 +4,7 @@ setting none: a union, each setting has its one reader
 job-chain L15: written by job/jobs, walked by core/job_chain: one engine in two files by layer
 walking L2: the fights, the evade and shut_in step by themselves beside job/jobs_walking
 shooting L1: the fights pull the trigger beside crew/engineer_reflex (siege-guns mends it)
+free L3: job/jobs_break has the order, crew/crafts says whether the hands are free
 driving L4: combat/vehicle and crew/vehicle_route both drive, the fleet sends its own
 path L4: crew/vehicle_route asks the game itself beside job/jobs_walking
 set-recipe L6: core/smelter sets a furnace's without core/proto

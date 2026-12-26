@@ -14,6 +14,7 @@ mod chain;
 mod chests;
 mod cuts;
 mod ending;
+mod free;
 mod hands;
 mod line_whose;
 mod pair;

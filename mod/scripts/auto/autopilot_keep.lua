@@ -3,7 +3,6 @@
 -- autopilot's own steps: the refuelling is `autopilot_upkeep.maintenance` (given the machines found instead of the engineer's own),
 -- the packs are taken where production/supply.lua finds them (own, given, then the force's production) and put into every lab that is low.
 local util = require("scripts.core.util")
-local where = require("scripts.core.where")
 local core_labs = require("scripts.core.labs")
 local jobs = require("scripts.job.jobs")
 local memory = require("scripts.crew.memory")
@@ -16,6 +15,7 @@ local sorted = require("scripts.core.sorted")
 local LAB_LOW = ap_core.LAB_LOW
 local P = {}
 
+P.LOOK = 90 -- ticks between two turns of `tick` (events_ticks)
 P.CHECK_TICKS = 300 -- between two looks at the machines of one engineer
 local LAB_FILL = 50 -- packs of one kind a low lab is filled to (cells' hand feeding gives up to 50 too)
 local MAX_LABS = 12 -- labs fed in one trip; the rest next round
@@ -127,10 +127,12 @@ function P.action(rec)
   end
 end
 
--- Starts it when the engineer is free (`busy`: replace.lua's test); autopilot asks `action` itself first when it decides.
-function P.tick(busy)
+-- Starts it when jobs_break gives it the engineer (`unsafe`: replace.lua's); autopilot asks `action` itself first when it decides.
+function P.tick(unsafe)
   util.each_engineer("the chest keeping", function(rec)
-    if rec.entity and rec.entity.valid and rec.memory and not rec.keep_held and not where.aboard(rec) and not busy(rec) then
+    if rec.entity and rec.entity.valid and memory.keep_due(rec) and jobs.may_break(rec, "keep_fed") then
+      -- (Looked at again at its next turn, and what comes after it goes on meanwhile.)
+      if unsafe(rec) then memory.first(rec, "keep").keep.wait = game.tick + P.LOOK return end
       local action = P.action(rec)
       if action then
         -- (Its own job, not the model's: the end goes to autopilot's M.finished, which leaves what keeps failing a while.)

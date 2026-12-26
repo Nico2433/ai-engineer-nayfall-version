@@ -3,7 +3,6 @@
 -- next turn; a failed task pauses the queue and wakes the AI, and so does the queue running out.
 -- A direct job (the owner's or the AI's) puts the running task back at the front; stop pauses the queue.
 local util = require("scripts.core.util")
-local locate = require("scripts.core.where")
 local names = require("scripts.core.names")
 local jobs = require("scripts.job.jobs")
 local catalog = require("scripts.core.catalog")
@@ -120,14 +119,28 @@ function M.act(engineer_id, action, id)
   return M.list(engineer_id)
 end
 
--- Every 30 ticks, after the corpse and before keep-busy's build order: start the next task when the engineer
--- is free (or only doing build-order work, which a task replaces like any request of the owner's).
+function jobs.queue_paused(rec)
+  local q = (storage.tasks or {})[rec.id]
+  return q ~= nil and q.paused == true
+end
+
+-- Whether a task waits to start where the engineer is (`anywhere`: or for another planet), the queue not paused: jobs_break asks.
+function jobs.queued(rec, anywhere)
+  local q = (storage.tasks or {})[rec.id]
+  if not q or q.paused then return false end
+  for _, t in ipairs(q.list) do
+    if t.status == "queued" and (anywhere or not t.surface or t.surface == rec.entity.surface.name) then return true end
+  end
+  return false
+end
+
+-- Every 30 ticks: start the next task when jobs_break gives the queue the engineer.
 function M.tick()
   util.each_engineer("the task queue", function(_, eid)
     local q = (storage.tasks or {})[eid]
     local rec = q and storage.engineers[eid]
     local e = rec and rec.entity
-    if q and not q.paused and e and e.valid and not locate.aboard(rec) and jobs.may_break(rec, "queue") then
+    if q and e and e.valid and jobs.may_break(rec, "queue") then
       local held, here
       for _, t in ipairs(q.list) do
         if t.status == "queued" then

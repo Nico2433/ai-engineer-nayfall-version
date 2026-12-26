@@ -62,21 +62,12 @@ function M.unsafe(e, position)
   if a.level ~= "safe" then return a end
 end
 
--- Whether one of the corpses is due a check (no inventory is read to know).
-local function due(rec)
-  if rec.corpse then return true end -- (an older save's single record: `deaths.corpses` takes it in)
-  for _, c in ipairs(rec.corpses or {}) do
-    if c.entity and c.entity.valid and game.tick >= (c.next_check or 0) then return true end
-  end
-  return false
-end
-
 -- Every 30 ticks, before the build order picks a job: start the trip back when the engineer is idle and it's safe: the most valuable
 -- corpse that is due, one a pass (one route assessment at most); the others wait for the next time.
 function M.tick()
   util.each_engineer("the corpse look", function(rec)
     local e = rec.entity
-    if e and e.valid and not rec.job and not e.vehicle and not rec.corpse_forgotten and not rec.corpse_held and not locate.aboard(rec) and due(rec) then
+    if e and e.valid and jobs.may_break(rec, "corpse") and deaths.due(rec) then
       local list = deaths.ranked(deaths.corpses(rec), e.surface, e.position)
       local no_room = e.get_main_inventory().count_empty_stacks() == 0
       for i, c in ipairs(list) do
