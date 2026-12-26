@@ -1,4 +1,4 @@
-//! The one hand-crafting queue (job/crafts.lua) with a second engineer, id 880, whose inventory each case sets anew: who goes first,
+//! The one hand-crafting queue (crew/crafts.lua) with a second engineer, id 880, whose inventory each case sets anew: who goes first,
 //! what an interruption keeps, when `crafting_done` is told, and a queue from before the orders.
 use super::Ctx;
 use crate::suites::util::modj;

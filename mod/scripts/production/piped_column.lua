@@ -1,7 +1,7 @@
 -- A column of machines powered by a piped fluid (Lignumis's steam assembler): which of them are, the pipes that carry the fluid
 -- down the column, and what keeps it joined to the force's own net (pipe_net). The piped machines stand last in the column, turned
 -- so their ports face up and down it: one pipe in each gap between them, and a straight run below the last to the joint.
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
 local plan = require("scripts.knowledge.plan")

@@ -6,7 +6,7 @@ local standing = require("scripts.core.standing")
 
 local feeders = require("scripts.core.feeders")
 
-local LAG = require("scripts.production.supply_choice").LAG
+local LAG = require("scripts.knowledge.supply_choice").LAG
 
 local TYPE = "cargo-landing-pad"
 local REFRESH = 36000 -- ticks a list is kept at most (a script may build one without raising an event): the search is the

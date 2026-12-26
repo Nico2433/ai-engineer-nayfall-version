@@ -1,7 +1,7 @@
 -- How many turrets a fight takes and how many magazines: one answer for the assault's plan, the siege's front and what the job's sizer
 -- has fetched.
 local clear_scan = require("scripts.combat.clear_scan")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local fight, keeping_up, MARGIN = clear_scan.fight, clear_scan.keeping_up, clear_scan.MARGIN
 local AMMO_MARGIN = 1.5   -- a spare half on the turrets' rounds
 local PER_TURRET = 10     -- and no turret with fewer magazines

@@ -2,7 +2,7 @@
 -- and a reserve by what one costs, from the prototypes: what is dear is placed one by one (ten or so machines), what is
 -- cheap is laid by the hundred (a couple of stacks of belt).
 local poles = require("scripts.knowledge.poles")
-local crafts_queue = require("scripts.job.crafts")
+local crafts_queue = require("scripts.crew.crafts")
 
 local M = {}
 

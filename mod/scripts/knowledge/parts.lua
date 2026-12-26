@@ -16,11 +16,11 @@
 -- Its parts also keep `recipe`, `belt_type` and `fuel` (a belt that carried some), and what the engineer moves itself is forgotten.
 
 local util = require("scripts.core.util")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 local sorted = require("scripts.core.sorted")
 local feeders = require("scripts.core.feeders")
-local churn = require("scripts.job.churn")
-local ledger = require("scripts.production.goals_ledger")
+local churn = require("scripts.knowledge.churn")
+local ledger = require("scripts.knowledge.goals_ledger")
 local by_type = require("scripts.core.built")
 
 local M = {}

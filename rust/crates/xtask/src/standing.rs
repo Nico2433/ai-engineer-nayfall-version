@@ -1,6 +1,6 @@
 //! What stands on a planned spot (a part of `check`). `util.standing` asks by the planned name, so a part a player or the
 //! robots upgraded isn't there for it: whoever asks that way counts it missing, lays a second one or takes up another.
-//! `parts.stands_at` and `parts.served` are the question. Counted outside `core/util` and `production/parts` against
+//! `parts.stands_at` and `parts.served` are the question. Counted outside `core/util` and `knowledge/parts` against
 //! `standing.txt` (counted.rs). Not seen: `core.util` under another name than `util`, and a search of one's own by the
 //! planned name (searches.txt has those).
 use crate::counted::{Of, Rule};
@@ -15,7 +15,7 @@ pub const RULE: Rule = Rule {
 };
 
 fn hits(file: &str, line: &str) -> Vec<&'static str> {
-    if file == "core/util" || file == "production/parts" {
+    if file == "core/util" || file == "knowledge/parts" {
         return vec![];
     }
     let strings = crate::js_regex!(r#""(?:\\.|[^"\\])*""#);
@@ -49,7 +49,7 @@ mod tests {
                 assert!(said[0].contains(&format!(": {n}, none listed")), "{said:?}");
             }
         }
-        for own in ["core/util", "production/parts"] {
+        for own in ["core/util", "knowledge/parts"] {
             let text = vec![(own.to_string(), "util.standing(s)\n".to_string())];
             assert!(RULE.problems(&text, "").is_empty(), "{own}");
         }

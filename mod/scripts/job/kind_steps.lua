@@ -1,6 +1,6 @@
 -- Job part, job kind steps (a list of steps run in turn).
 local shared = require("scripts.job.jobs_shared")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
@@ -9,7 +9,7 @@ local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
-local catalog = require("scripts.net.catalog")
+local catalog = require("scripts.core.catalog")
 local jobs_supply = require("scripts.job.jobs_supply")
 
 local P = {}

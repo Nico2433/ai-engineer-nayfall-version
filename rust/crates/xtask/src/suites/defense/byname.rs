@@ -36,8 +36,8 @@ pub(super) async fn byname(server: &Server) -> R<()> {
         server,
         "local r=storage.engineers[0] local e=r.entity local f=e.force e.clear_items_inside() f.technologies['gun-turret'].researched=true \
          for n,c in pairs{['iron-plate']=100,['iron-gear-wheel']=50,['copper-plate']=50,wood=20} do e.insert{name=n,count=c} end \
-         local turret=mod('combat.arms').available(f,'ammo-turret',function(n) return e.get_item_count(n) end) \
-         local chests=mod('core.handcraft').count(e,'wooden-chest') local _,started=mod('job.crafts').order(r,{recipe='gun-turret',count=1,by='request'}) \
+         local turret=mod('knowledge.arms').available(f,'ammo-turret',function(n) return e.get_item_count(n) end) \
+         local chests=mod('core.handcraft').count(e,'wooden-chest') local _,started=mod('crew.crafts').order(r,{recipe='gun-turret',count=1,by='request'}) \
          rcon.print(helpers.table_to_json{turret=turret,chests=chests>0,started=started or 0})",
     )
     .await?;

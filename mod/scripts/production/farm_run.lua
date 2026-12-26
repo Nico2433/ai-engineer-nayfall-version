@@ -7,10 +7,10 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local memory = require("scripts.crew.memory")
-local stash = require("scripts.auto.stash")
-local ledger = require("scripts.production.goals_ledger")
+local stash = require("scripts.production.stash")
+local ledger = require("scripts.knowledge.goals_ledger")
 
 local P = {}
 

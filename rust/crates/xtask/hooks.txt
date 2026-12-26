@@ -5,8 +5,8 @@ auto/autopilot.upkeep_turn combat/defense_upkeep
 auto/autopilot_core.bus_goal production/block_goal
 auto/autopilot_core.sally_holds combat/sally
 core/handcraft.had_here knowledge/reach
-core/util.tower_ok production/site
-core/util.warm_ok production/site
+core/util.tower_ok knowledge/site
+core/util.warm_ok knowledge/site
 crew/engineer.armor_help combat/defense_arm
 crew/engineer.engaged combat/defense_reaction
 crew/engineer.select_gun combat/kit_roles
@@ -16,6 +16,7 @@ crew/engineer.wear_best combat/defense_arm
 core/kept.owners events/events_boot # (core can't require who has more to do when something goes; events may, in one list)
 crew/engineer_body.lost_job job/jobs # (took release_job's place: a body that is gone ends its job, and jobs requires the body)
 crew/marks.chests_at job/jobs_chests
+job/base_supply.source_near production/supply # (where the building goes for a ghost's part: supply's rule, asked by the job layer)
 job/jobs.corpse_grabbed events/events_wiring
 job/jobs.defense_result combat/defense_result
 job/jobs.far_note tool/tools_advice
@@ -55,11 +56,11 @@ production/goals.on_unblocked auto/autopilot
 production/goals.parts_forget events/events_wiring
 production/goals.parts_removed events/events_wiring
 production/goals.parts_restore events/events_wiring
-production/parts.adopt_works auto/autopilot_rebuild # (loading an older save binds keep-busy's works with the goals' parts; production can't require auto, which knows the plans)
-production/parts.fluid_adopt events/events_wiring
-production/parts.fluid_built events/events_wiring
-production/parts.fluid_restore events/events_wiring
-production/parts.fluid_taken events/events_wiring
-production/parts.goals events/events_wiring
+knowledge/parts.adopt_works auto/autopilot_rebuild # (loading an older save binds keep-busy's works with the goals' parts; production can't require auto, which knows the plans)
+knowledge/parts.fluid_adopt events/events_wiring
+knowledge/parts.fluid_built events/events_wiring
+knowledge/parts.fluid_restore events/events_wiring
+knowledge/parts.fluid_taken events/events_wiring
+knowledge/parts.goals events/events_wiring
 ui/gui.models_of net/bridge_models
 ui/gui.picker_source crew/roster

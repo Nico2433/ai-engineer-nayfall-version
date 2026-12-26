@@ -1,4 +1,4 @@
-//! A part a player takes out of a belt line or a farm the engineer built (production/parts.lua): it stays out and is said; asked
+//! A part a player takes out of a belt line or a farm the engineer built (knowledge/parts.lua): it stays out and is said; asked
 //! for again, or put back by hand, the goal goes on. A script raises no mined event: `parts.taken` is called as control.lua's
 //! handler does, then the entity goes.
 use super::belt::BeltOpts;

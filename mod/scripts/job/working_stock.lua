@@ -1,5 +1,5 @@
 -- The raw materials the engineer keeps on it, the one owner of how many: at a source it went to for something it needs it fills up
--- (`load`), and storage (auto/stash.lua) puts away only what is past the same number (`keep`). It never goes anywhere for this.
+-- (`load`), and storage (production/stash.lua) puts away only what is past the same number (`keep`). It never goes anywhere for this.
 local proto = require("scripts.core.proto")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs_shared").facade

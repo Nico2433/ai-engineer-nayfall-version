@@ -14,7 +14,7 @@ local claims = require("scripts.production.claims")
 local put_away = require("scripts.core.put_away")
 local by_type = require("scripts.core.built")
 local sorted = require("scripts.core.sorted")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local M = {}
 
 M.CHEST = "iron-chest"

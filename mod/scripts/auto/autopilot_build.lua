@@ -1,10 +1,10 @@
 -- Building drills and their furnaces and chests (build) and putting back what was destroyed (repair).
 
-local danger = require("scripts.combat.danger")
+local danger = require("scripts.knowledge.danger")
 local geometry = require("scripts.core.geometry")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local sources = require("scripts.knowledge.sources")

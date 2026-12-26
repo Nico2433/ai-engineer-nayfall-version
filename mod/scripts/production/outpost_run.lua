@@ -3,9 +3,9 @@
 
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
-local ledger = require("scripts.production.parts")
+local ledger = require("scripts.knowledge.parts")
 local goals = require("scripts.production.goals")
-local goal_parts = require("scripts.production.parts")
+local goal_parts = require("scripts.knowledge.parts")
 local mined_out = require("scripts.production.mined_out")
 local kits = require("scripts.production.goal_kit")
 local feeders = require("scripts.core.feeders")

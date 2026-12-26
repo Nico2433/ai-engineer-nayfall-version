@@ -2,7 +2,7 @@
 
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
-local ledger = require("scripts.production.parts")
+local ledger = require("scripts.knowledge.parts")
 local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
 local ap_core = require("scripts.auto.autopilot_core")

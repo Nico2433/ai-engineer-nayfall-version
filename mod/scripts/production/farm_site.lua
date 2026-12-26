@@ -7,7 +7,7 @@ local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
 local feeders = require("scripts.core.feeders")
 local goals = require("scripts.production.goals")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local compat = require("scripts.compat.loader")
 
 local P = {}

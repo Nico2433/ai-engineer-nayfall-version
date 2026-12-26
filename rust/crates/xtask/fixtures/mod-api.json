@@ -2087,6 +2087,9 @@
     "body_radius": "function",
     "box": "function",
     "box_around": "function",
+    "by_d": "function",
+    "chunk": "function",
+    "chunk_key": "function",
     "chunks_ready": "function",
     "direction_arg": "function",
     "direction_count": "function",
@@ -2096,15 +2099,26 @@
     "distance": "function",
     "facing": "function",
     "footprint": "function",
+    "grow": "function",
     "in_the_way": "function",
     "inside": "function",
+    "middle": "function",
+    "nearer": "function",
+    "nearer_spot": "function",
+    "nearest": "function",
     "overlaps": "function",
     "pos": "function",
     "short_text": "function",
+    "snap": "function",
     "text": "function",
+    "tile_center": "function",
+    "tile_key": "function",
     "tile_text": "function",
+    "tiles": "function",
     "tiles_text": "function",
-    "toward": "function"
+    "to_segment": "function",
+    "toward": "function",
+    "within": "function"
   },
   "goal_kinds": {
     "add": "function",
@@ -2751,6 +2765,7 @@
     "tick": "function",
     "to_hand": "function",
     "under_attack": "function",
+    "wait_behind": "function",
     "wait_for_drills": "function"
   },
   "jobs_break": {},
@@ -3537,6 +3552,7 @@
     "drill": "function",
     "own_productivity": "function",
     "standing_bonus": "function",
+    "whole": "function",
     "yield": "function"
   },
   "reach": {
@@ -3783,6 +3799,10 @@
   "status": {
     "kind": "function"
   },
+  "steps": {
+    "MAX": "number",
+    "cap": "function"
+  },
   "storm": {
     "KIT_RODS": "number",
     "covered": "function",
@@ -3926,7 +3946,7 @@
     "<module>": "boolean"
   },
   "tools_cheat": {
-    "<module>": "boolean"
+    "allowed": "function"
   },
   "tools_combat": {
     "<module>": "boolean"
@@ -4054,6 +4074,7 @@
     "say": "function",
     "settled": "function",
     "standing": "function",
+    "standing_type": "function",
     "status_name": "function",
     "stir": "function",
     "take": "function",

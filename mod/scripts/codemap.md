@@ -50,6 +50,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/sorted.lua` | Tables in a fixed order |
 | `core/where.lua` | Where an engineer is based, and who owns it |
 | `core/walkable.lua` | The ground one can walk on round a spot, flooded from its middle: whether a way leads out, where a new body may stand |
+| `core/catalog.lua` | Every tool's name, description and schema |
 
 ## crew: the engineers
 
@@ -75,6 +76,10 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/pins.lua` | Players' pins on an engineer, put back after a trip or a death |
 | `crew/by_planet.lua` | What of an engineer's record stays with the planet it leaves and what goes along: every field of `rec` and `rec.defense` is on one of its lists |
 | `crew/ship.lua` | Space travel: platforms, silo, a change of surface, a ship lost with it aboard |
+| `crew/vehicle_route.lua` | Steering a car or tank along a path; who sits in a vehicle, a mod's hidden driver put aside and back, entity swaps |
+| `crew/crafts.lua` | The one hand-crafting queue: priorities, interruption, an automatic craft giving way to an order short of what it holds, `crafting_done` |
+| `crew/crafts_spoken.lua` | What is spoken for, so no automatic craft takes it: a request's reservations, a build's hold, what an order's job has on the way, what an order took or a step gathers (`trip`: kept, by count, from the kit and self-care's armor) |
+| `crew/triggers.lua` | Counts its crafting for research triggers, which the game does only for players |
 
 ## job: what it does with its hands
 
@@ -98,7 +103,6 @@ To add a job kind:
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
 | `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests are given to it (`allowed_chests`, `given_chests`, `given`), chest groups, `/ai supply` |
-| `job/churn.lua` | A build that puts the same part down again and again: counted at every part placed, the job ends as failed |
 | `job/jobs_break.lua` | Who may cut the job it is at (`may_break`): danger, a reload, a sally, a queued step, a block; what the job then becomes |
 | `job/jobs_group.lua` | `take` round a line of machines until it has the count |
 | `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
@@ -107,7 +111,7 @@ To add a job kind:
 | `job/jobs_machines.lua` | What a machine makes, holds and is blocked by |
 | `job/jobs_own_stock.lua` | Where every order looks for an item: its own machines and chests, the chests given to it, the force's production (`machines_with`, `stocked`, `kind_collect`) |
 | `job/jobs_supply.lua` | Trips to take from the base's production |
-| `job/working_stock.lua` | How many of a raw material it keeps on it, by its prototype: what it fills up to at a source it went to anyway, and past what `auto/stash.lua` puts away |
+| `job/working_stock.lua` | How many of a raw material it keeps on it, by its prototype: what it fills up to at a source it went to anyway, and past what `production/stash.lua` puts away |
 | `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
 | `job/jobs_ghost_rules.lua` | Which ghosts it may build, and why not; what construction robots can do without it |
 | `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has |
@@ -116,8 +120,6 @@ To add a job kind:
 | `job/kind_craft.lua` | Hand-crafting |
 | `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request; a craft the owner asked for also takes from the chests given for gear (the kit chest) |
-| `job/crafts.lua` | The one hand-crafting queue: priorities, interruption, an automatic craft giving way to an order short of what it holds, `crafting_done` |
-| `job/crafts_spoken.lua` | What is spoken for, so no automatic craft takes it: a request's reservations, a build's hold, what an order's job has on the way, what an order took or a step gathers (`trip`: kept, by count, from the kit and self-care's armor) |
 | `job/kind_place.lua` | Placing a building |
 | `job/kind_pickup.lua` | Picking one up |
 | `job/kind_insert.lua` | Putting items into a machine or chest |
@@ -131,7 +133,11 @@ To add a job kind:
 | `job/blueprint_source.lua` | Blueprints it may use: held, in chests, the game's library, the asker's |
 | `job/blueprint_place.lua` | Pastes one as ghosts; its bill and what blocks it |
 | `job/tasks.lua` | The queue of jobs and who asked for each, ahead of autopilot |
-| `job/triggers.lua` | Counts its crafting for research triggers, which the game does only for players |
+| `job/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends, burner drills in a ring, the belt by a drill while it is backed up; reservations and withdrawal |
+| `job/base_supply_pads.lua` | Cargo landing pads: taken from like the base's production, a far one where it is worth the walk; the one kept look at every chest and drill of the force on a surface (`standing`) |
+| `job/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
+| `job/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus), far chests and burner rings (`far`), and which walk is `worth` it |
+| `job/base_supply_hand.lua` | Whether an engineer may take from a building now (`may_take`, the one answer) and the one hand that does (`take_out`, which asks it) |
 
 ## tool: what the model can call
 
@@ -162,7 +168,6 @@ To add a job kind:
 | `net/bridge_chat.lua` | What players type: `/ai` and its subcommands |
 | `net/bridge_models.lua` | The app's models, and choosing one |
 | `net/bridge_test_ops.lua` | Operations that exist only in a test world |
-| `net/catalog.lua` | Every tool's name, description and schema |
 
 ## knowledge: what this game offers
 
@@ -185,6 +190,16 @@ To add a job kind:
 | `knowledge/warm.lua` | The once-per-load prototype memos: built while the save loads, the per-surface ones a slice a tick after |
 | `knowledge/world_text.lua` | The profile in words |
 | `knowledge/world_cache.lua` | Its caches, and when they go stale |
+| `knowledge/site.lua` | Tower fields (`tower_areas` for mining), plantable cells and places that freeze |
+| `knowledge/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` and `goal_kinds` alone |
+| `knowledge/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers for itself: its next job, its measure, its words, its ground, and where it isn't as a plain goal. Each engine adds its own; requires nothing |
+| `knowledge/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
+| `knowledge/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
+| `knowledge/danger.lua` | How dangerous a spot is |
+| `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |
+| `knowledge/arms.lua` | The one owner of which ammo, gun or turret |
+| `knowledge/milestones.lua` | What comes next on other planets; expiring skips and outstanding import requests |
+| `knowledge/churn.lua` | A build that puts the same part down again and again: counted at every part placed, the job ends as failed |
 
 ## production: goals and what they build
 
@@ -192,7 +207,7 @@ To add a job kind:
 
 To add a goal kind (say `kiln`), with an engine of its own:
 
-1. `production/goal_kinds.lua`: `kiln` in `ORDER`, before `line` and `fluid`. Its header lists every answer. (`check`, forgotten: "goal kind `kiln` has no place in goal_kinds.lua's ORDER"; the game doesn't load either.)
+1. `knowledge/goal_kinds.lua`: `kiln` in `ORDER`, before `line` and `fluid`. Its header lists every answer. (`check`, forgotten: "goal kind `kiln` has no place in goal_kinds.lua's ORDER"; the game doesn't load either.)
 2. `production/kiln.lua`, the engine: it makes the goal, `goals.add_custom(rec, {kind = "kiln", item, rate, origin, root_origin, status = "ACTIVE", created, surface, force, trace, tasks, kiln = {...}})`, and at its end says its answers, `goal_kinds.add("kiln", {...})`. `decide`, `measure`, `view` and `task` are its work and its words; `boxes`, `fuel_at` and `reserves` its ground; `holds` if it stays in the ledger once cancelled; `drop` for a search it keeps on the goal, `release` for what it must not leave stopped, `again` for a blocked one that can go on once what it lacked is there. Then the flags, each true only where it isn't as with a plain goal. (`check`, forgotten: "`kiln` is in ORDER and no engine says its answers".)
 3. `control.lua` requires the engine, so that every load has it. (`check` doesn't see this one: the first goal of the kind would be taken for a plain one.)
 4. This file: a line for the engine. (`check`, forgotten: the file isn't listed.)
@@ -217,11 +232,8 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/goal_kit.lua` | The one place a saved goal's kit is read, with the parts of goals saved without one |
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
-| `production/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers for itself: its next job, its measure, its words, its ground, and where it isn't as a plain goal. Each engine adds its own; requires nothing |
 | `production/goals_index.lua` | The ground goals have reserved, by chunk: boxes, fluid claims, pairs' lanes, outlets |
-| `production/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` and `goal_kinds` alone |
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
-| `production/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again, cancelled, paused: blocking, cancelling and pausing end the engineer's step for the goal |
 | `production/goals_measure.lua` | Measuring the rate |
@@ -285,16 +297,11 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/outpost_run.lua` | Keeping it running |
 | `production/salvage.lua` | Hand-fed recycling and sorting cells fed by hand or drill on Fulgora-like planets |
 | `production/salvage_sort.lua` | The sorting cell: scrap in, gears, structures and copper plates out, built and run for a recycle goal |
-| `production/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends, burner drills in a ring, the belt by a drill while it is backed up; reservations and withdrawal |
-| `production/base_supply_scan.lua` | Its incremental scan of the map in cells, with the cache's pruning |
-| `production/base_supply_view.lua` | Its per-engineer views and the queries on them (find, available, surplus), far chests and burner rings (`far`), and which walk is `worth` it |
-| `production/base_supply_hand.lua` | Whether an engineer may take from a building now (`may_take`, the one answer) and the one hand that does (`take_out`, which asks it) |
-| `production/base_supply_pads.lua` | Cargo landing pads: taken from like the base's production, a far one where it is worth the walk; the one kept look at every chest and drill of the force on a surface (`standing`) |
 | `production/supply.lua` | THE one look for an item: its own, given chests, the force's production, landing pads and far chests gathered (`plan`, `find`, `take_steps`) |
-| `production/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
 | `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
 | `production/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |
-| `production/site.lua` | Tower fields (`tower_areas` for mining), plantable cells and places that freeze |
+| `production/unlock.lua` | Research done by doing something; a wait for a locked part works on what comes first |
+| `production/stash.lua` | Puts away what it doesn't use |
 
 ## auto: what it does by itself
 
@@ -330,20 +337,14 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_belts.lua` | Their belt routes |
 | `auto/autopilot_science.lua` | The lab and red science |
 | `auto/autopilot_defend.lua` | Turrets where it was attacked, radar, scouting |
-| `auto/milestones.lua` | What comes next on other planets; expiring skips and outstanding import requests |
-| `auto/unlock.lua` | Research done by doing something; a wait for a locked part works on what comes first |
 | `auto/pollution.lua` | How near the cloud is to nests, where turrets go for it (`guards`), and `hold`: why nothing that pollutes is built now, asked by both routes (`held`: for one job) |
-| `auto/stash.lua` | Puts away what it doesn't use |
 | `auto/replace.lua` | The order to replace a destroyed vehicle |
 
 ## combat
 
 | File | What it does |
 |---|---|
-| `combat/threat.lua` | What weapons do and what enemies resist, from prototypes |
 | `combat/ammo_upgrade.lua` | A better ammo than the one in use: what beats it, fetching and crafting it (through `job/craft_gather.lua`), swapping it into turrets, and what `craft` of a weaker one is told |
-| `combat/arms.lua` | The one owner of which ammo, gun or turret |
-| `combat/danger.lua` | How dangerous a spot is |
 | `combat/capsule.lua` | Grenades, poison, slowdown, combat robots |
 | `combat/storm.lua` | Shelter from lightning |
 | `combat/kit.lua` | Facade: the gear it always carries |
@@ -373,7 +374,6 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
 | `combat/defense_vehicle.lua` | Vehicle weapons and hits; repairs after collisions and attacks |
 | `combat/vehicle.lua` | The `drive` tool |
-| `combat/vehicle_route.lua` | Steering a car or tank along a path; who sits in a vehicle, a mod's hidden driver put aside and back, entity swaps |
 | `combat/vehicle_remote.lua` | Driving one with nobody in it |
 | `combat/clear.lua` | Facade: the `clear` tool, nests and worms |
 | `combat/clear_shared.lua` | Its table |
@@ -440,8 +440,8 @@ A production goal can have `RESEARCH`, `POWER`, `SUPPLY`, `BUILD` and `VERIFY` t
 
 ## Changing something
 
-- **A tool:** its schema in `net/catalog.lua` (the mod checks arguments against it), its handler in `tool/`, and the snapshot (`UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). What takes time is a job, never a wait inside the handler.
+- **A tool:** its schema in `core/catalog.lua` (the mod checks arguments against it), its handler in `tool/`, and the snapshot (`UPDATE_FIXTURES=1 rust/tools/xtask.sh test game`). What takes time is a job, never a wait inside the handler.
 - **A new thing to automate:** knowing the recipe (`goals_graph`) and being able to build it (`goals_capabilities`, then cells, lines or fluid lines) are two different steps.
 - **A layout:** keep frames, reserved ground and the layouts of old saves.
 - **New state:** old saves don't have it; read it with a default. A new field of `rec` or `rec.defense` goes on a list in `crew/by_planet.lua`: does it stay with the planet the engineer leaves (a place, a reading, a thing tried there), or go along? `check` refuses one that is on neither. `rec.auto` stays as a whole.
-- **Crafting:** order through `crafts.order` and ask `busy`, `pending`, `waiting`, `queued` or `free_hands`; never read the game's queue elsewhere. `job/crafts.lua` credits research triggers around every change of it, so cancelled crafts earn nothing.
+- **Crafting:** order through `crafts.order` and ask `busy`, `pending`, `waiting`, `queued` or `free_hands`; never read the game's queue elsewhere. `crew/crafts.lua` credits research triggers around every change of it, so cancelled crafts earn nothing.

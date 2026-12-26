@@ -13,8 +13,8 @@ local imports = require("scripts.knowledge.imports")
 local salvage = require("scripts.production.salvage")
 
 local mined_out = require("scripts.production.mined_out")
-local ledger = require("scripts.production.goals_ledger")
-local goal_kinds = require("scripts.production.goal_kinds")
+local ledger = require("scripts.knowledge.goals_ledger")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 local copies = require("scripts.core.copy")
 local P = {}
 

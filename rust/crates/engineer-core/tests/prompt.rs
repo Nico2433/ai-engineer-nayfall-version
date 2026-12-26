@@ -167,7 +167,7 @@ fn the_prompt_tells_where_a_mining_machines_chest_goes() {
 /// Every tool a prompt or a tool's description says to call or use is one the game offers (`nauvis.md` once named `defend`).
 #[test]
 fn what_the_prompts_say_to_call_exists() {
-    let catalog = include_str!("../../../../mod/scripts/net/catalog.lua");
+    let catalog = include_str!("../../../../mod/scripts/core/catalog.lua");
     let tools: Vec<&str> = catalog
         .split("name = \"")
         .skip(1)

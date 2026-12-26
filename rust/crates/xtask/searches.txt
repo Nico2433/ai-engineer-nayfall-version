@@ -1,24 +1,21 @@
 # Searches of the world outside their engines (check/searches.rs), a file a line: <times> <G or N> <file under mod/scripts>: <why>.
 # G: the geometry of its own layout or parts, or a question of its own. N: not through an engine yet ("to route": one answers it;
 # "no engine": none does). It may only shrink: `cargo xtask searches --write` lowers the numbers; raising one is done by hand.
-2 G auto/autopilot_acquire: its own goal's output and harvest chests (item_sources keeps the order of given, storage and goals' chests, which supply.find has no notion of; own buildings after them are the engine's)
 3 G auto/autopilot_belts: what its own belt can't cross
 4 G auto/autopilot_coal: ground of the coal belt it is laying, beside the engine
 4 G auto/autopilot_fields: ore under, and room for, its own field
 4 G auto/autopilot_footprint: what is in the way of its part
-5 G auto/autopilot_hand: its hand machines at their spots
+2 G auto/autopilot_hand: its hand machines at their spots
 2 N auto/autopilot_keep: no engine: the burners round an order, the arms feeding them
 1 G auto/autopilot_layout: no player-built entity beside its spot
-4 G auto/autopilot_ore_growth: its own field's belts and the ore beside them
+2 G auto/autopilot_ore_growth: its own field's belts and the ore beside them
 6 G auto/autopilot_ore_lines: how good the ground is for its own bus and smelting
-3 G auto/autopilot_rebuild: what is left of its own parts
+2 G auto/autopilot_rebuild: what is left of its own parts
 1 G auto/autopilot_science: poles near home its lab spot can hang on
-2 G auto/autopilot_steam: parts of its own plant
-2 G auto/autopilot_survey: what was built before adoption, the pole by its coal mine
-2 G auto/autopilot_upkeep: fuel and feeder belt of its own line
+1 G auto/autopilot_survey: what was built before adoption, the pole by its coal mine
 2 N auto/pollution: to route: are there nests (core/enemies); how wooded it is round home
 1 N auto/replace: to route: room for a replacement vehicle (production/claims)
-2 G auto/stash: its storage chests, room for one more
+1 G production/stash: its storage chests, room for one more
 1 G combat/capsule: its own question: combat robots already out
 1 G combat/clear_estimate: a free spot to run to from a blast
 1 G combat/clear_siege: room at the fall-back spot
@@ -34,12 +31,11 @@
 1 G combat/sally: what of ours is at stake at this bite
 4 G combat/storm: lightning cover, spots for its rods
 1 G combat/vehicle_remote: its own question: spidertrons sent together
-4 G combat/vehicle_route: what its vehicle would scrape; the list of the force's vehicles
-3 G compat/lignumis: that mod's own rockets
+4 G crew/vehicle_route: what its vehicle would scrape; the list of the force's vehicles
+2 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
 9 G core/walkable: what stands in the way of walking there, and where a body may stand
 1 G crew/engineer_care: its own question: a fish within reach
-1 G crew/left_pack: the chest that replaced mine at this spot
 2 G crew/marks: what stands at a pinged point
 4 G crew/memory: whether what was at a saved place still is
 1 G crew/memory_chests: the chests in a saved place
@@ -54,25 +50,23 @@
 5 G job/jobs_place_spot: what to clear; what a drill at a spot would mine; drills beside a furnace or a requested chest
 3 G job/jobs_walking: a free spot, what covers the walk target, a free spot beside it to ask a path from
 1 G job/kind_deconstruct: what is marked in the order's area
-2 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand
+1 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand
 1 G job/build_site: what stands on the ground the new building takes
-3 G job/kind_place: what stands where it places, and the inserter in the gap
+2 G job/kind_place: what stands where it places, and the inserter in the gap
 1 N job/kind_take: to route: which belt items it may take; the belt at the point
 2 G job/kind_travel: a landing pad, a free spot
 1 G job/kind_walk: a free spot beside who it follows
 4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
-1 G net/bridge_test_ops: test op: the entity at a spot
-6 G production/belt_line: ground of its belts and drills; its fuel chest
+5 G production/belt_line: ground of its belts and drills; its fuel chest
 2 G production/block_parts: does its part or ghost stand here
 1 G production/block_site: anything solid in its box
 6 G production/block_taps: the bus belt and its parts at a tile
 1 G production/block_watch: its part at this tile
-1 G production/parts: the building of one kind exactly on a planned spot
+1 G knowledge/parts: the building of one kind exactly on a planned spot
 1 G production/bus_meter: the belt on its lane tile
-2 G production/cells_build: its layout's own box and machines
-1 G production/cells_feed: its own machine at its spot
+1 G production/cells_build: its layout's own box and machines
 3 G production/cells_geometry: is the ground of its layout clear
-2 G production/cells_labs: its own lab and part at their spots
+1 G production/cells_labs: its own lab and part at their spots
 1 N production/chest_spare: no engine: what an arm drops into before it has run
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area
@@ -85,14 +79,11 @@
 2 G production/fluid_line_verify: fluid boxes touching its connections
 2 G production/goals_capabilities: any power source near (poles' own filter)
 2 N production/goals_farms: no engine: its towers; starter and output chests
-1 G production/goals_measure: its column's own machines at their spots
-1 G production/goals_shared: the chest at a goal's own output spot
 1 G production/group_read: the group of machines the owner pointed at
 1 G production/lines: ore under its drills
-1 G production/mined_out: its drill at this spot
 4 G production/outpost_site: ore, obstacles and belts inside its layout
 1 G production/piped_column: its pipe or its ghost
-7 N production/salvage: to route: a furnace, a recycler (core/built); its cells
+6 N production/salvage: to route: a furnace, a recycler (core/built); its cells
 2 G production/salvage_sort: ore under its cell and drill
 1 G production/supply: its own question: what machines it may not take from hold near it, for the reply
 1 G tool/tools_action: is the point a seed loop's part

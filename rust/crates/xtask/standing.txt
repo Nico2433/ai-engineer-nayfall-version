@@ -1,9 +1,18 @@
-# `util.standing` outside core/util and production/parts (standing.rs): <times> <file under mod/scripts>: <why>.
+# `util.standing` outside core/util and knowledge/parts (standing.rs): <times> <file under mod/scripts>: <why>.
 # It asks by the planned name and misses an upgraded part; parts.stands_at and parts.served are the question. It may only
 # shrink: `cargo xtask standing --write` lowers the numbers; raising one is done by hand.
+3 auto/autopilot_hand: the engineer's own hand machine or lab at the spot it noted, by unit number or its fuel; another one there isn't it
 1 auto/autopilot_ore_growth: fine, the drill fit that follows refuses a player's drill standing there
 1 auto/autopilot_rebuild: fine, the part's name is the tier now recorded
+1 compat/lignumis: that mod's silo at its rocket's place: it has one kind
+1 job/kind_ghosts: whether what a ghost planned stands there by that name; an upgraded one counts as missing (open: parts.served)
+1 job/kind_place: the same building already there, by the name asked for, is said before the walk; another one is refused by can_place
+1 net/bridge_test_ops: test op: the entity at a spot
+1 production/belt_line: the fuel chest at its belt's head, by its kit's name; an upgraded one isn't found (open: parts.stands_at)
 1 production/block_parts: only chooses the words: on_spot found nothing, so one of that name there is turned
+1 production/cells_build: whether the machine planned by that name stands, before another furnace is planned in its place
+1 production/cells_labs: the bus's first lab, the plain one its layout plans
 1 production/cells_places: an upgraded one is passed over just below (same type at the spot)
 1 production/fluid_line_place: fine, falls back to the unit bound for the spot
 2 production/outpost_run: the place's item follows an upgrade, so the name asked is the one that stands there
+1 production/stash: its storage chests, of the one kind it builds

@@ -5,7 +5,7 @@ use super::*;
 /// for what is crafted the queue stands, and the step is cut at the limit saying so.
 pub(super) const BEHIND_GEARS: &str = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) e.clear_items_inside() \
     e.force.recipes['gun-turret'].enabled = true e.insert{name = 'iron-plate', count = 1220} e.insert{name = 'copper-plate', count = 10} \
-    local crafts = mod('job/crafts') crafts.order(rec, {recipe = 'iron-gear-wheel', count = 600, by = 'request', quiet = true}) \
+    local crafts = mod('crew/crafts') crafts.order(rec, {recipe = 'iron-gear-wheel', count = 600, by = 'request', quiet = true}) \
     crafts.order(rec, {recipe = 'gun-turret', count = 1, by = 'request', quiet = true}) game.speed = 20 rcon.print(1)";
 
 pub(super) async fn waits_on_crafts(server: &Server, feed: &mut Feed) -> R<()> {
@@ -251,7 +251,7 @@ pub(super) async fn made_for_insert(server: &Server, feed: &mut Feed) -> R<()> {
         .await?;
     check!("tasks/made-starts", r.ok, "{}", r.error);
     let queued = server
-        .mod_lua("local _, rec = next(storage.engineers) local crafts = mod('job/crafts') crafts.resume(rec) local _, n = crafts.order(rec, {recipe = 'transport-belt', count = 10, by = 'autopilot'}) rcon.print(tostring(n) .. ' ' .. rec.entity.get_item_count('iron-gear-wheel'))")
+        .mod_lua("local _, rec = next(storage.engineers) local crafts = mod('crew/crafts') crafts.resume(rec) local _, n = crafts.order(rec, {recipe = 'transport-belt', count = 10, by = 'autopilot'}) rcon.print(tostring(n) .. ' ' .. rec.entity.get_item_count('iron-gear-wheel'))")
         .await?;
     check_eq!(
         "tasks/made-queued",
@@ -280,7 +280,7 @@ pub(super) async fn made_for_insert(server: &Server, feed: &mut Feed) -> R<()> {
 const TWO_ON_ONE_PLATE: &str = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) e.clear_items_inside() \
     e.insert{name = 'iron-plate', count = 20} e.insert{name = 'stone', count = 150} e.force.recipes['iron-stick'].enabled = true \
     e.surface.create_entity{name = 'wooden-chest', position = {20.5, 0.5}, force = e.force} game.speed = 1 \
-    local crafts = mod('job/crafts') crafts.resume(rec) crafts.order(rec, {recipe = 'stone-furnace', count = 30, by = 'request', quiet = true}) \
+    local crafts = mod('crew/crafts') crafts.resume(rec) crafts.order(rec, {recipe = 'stone-furnace', count = 30, by = 'request', quiet = true}) \
     crafts.order(rec, {recipe = 'iron-stick', count = 20, by = 'request', quiet = true}) ";
 
 pub(super) async fn short_orders(server: &Server, feed: &mut Feed) -> R<()> {

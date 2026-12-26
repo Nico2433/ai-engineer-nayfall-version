@@ -7,5 +7,4 @@
 1 coal auto/autopilot_ore_growth
 1 firearm-magazine crew/engineer_body
 1 pistol crew/engineer_body
-1 lab production/cells_labs
 2 scrap production/salvage_sort

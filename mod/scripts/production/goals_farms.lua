@@ -9,10 +9,10 @@ local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local salvage = require("scripts.production.salvage")
-local milestones = require("scripts.auto.milestones")
-local ledger = require("scripts.production.goals_ledger")
+local milestones = require("scripts.knowledge.milestones")
+local ledger = require("scripts.knowledge.goals_ledger")
 
 local P = {}
 

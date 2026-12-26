@@ -1,13 +1,13 @@
 -- Job part, job kind ghosts (building blueprint ghosts), preflight and results.
 local shared = require("scripts.job.jobs_shared")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local engineer = require("scripts.crew.engineer")
 local chain = require("scripts.core.job_chain")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_place_spot = require("scripts.job.jobs_place_spot")

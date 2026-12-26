@@ -4,8 +4,8 @@
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local rank = require("scripts.production.goals_rank")
-local ledger = require("scripts.production.goals_ledger")
-local goal_kinds = require("scripts.production.goal_kinds")
+local ledger = require("scripts.knowledge.goals_ledger")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
 local P = {}
 

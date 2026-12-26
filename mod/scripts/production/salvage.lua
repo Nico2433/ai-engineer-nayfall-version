@@ -12,7 +12,7 @@ local labs = require("scripts.core.labs")
 local techs = require("scripts.knowledge.tech")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -21,13 +21,13 @@ local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local reach = require("scripts.knowledge.reach")
 local by_type = require("scripts.core.built")
-local goal_kinds = require("scripts.production.goal_kinds")
-local goal_parts = require("scripts.production.parts")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
+local goal_parts = require("scripts.knowledge.parts")
 local M = {}
 
 M.BATCH = 50      -- hand-recycled at a time
 M.FEED = 10       -- put into the recycler at a time, at most
-M.HAND_UNITS = require("scripts.auto.milestones").HAND_UNITS -- (units: bigger lab technologies are asked for)
+M.HAND_UNITS = require("scripts.knowledge.milestones").HAND_UNITS -- (units: bigger lab technologies are asked for)
 
 -- Offsets from the site's tile (the pole's), each the building's center: the recycler (2x4, its output
 -- north at (1.65, -2.3)) east of the pole, the power source west of it, accumulator south, lab north-west.

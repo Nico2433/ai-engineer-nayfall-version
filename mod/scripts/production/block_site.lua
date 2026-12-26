@@ -11,7 +11,7 @@ local bus_read = require("scripts.production.bus_read")
 local bus_taps = require("scripts.production.bus_taps")
 local bus_planned = require("scripts.production.bus")
 local goals = require("scripts.production.goals")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local claims = require("scripts.production.claims")
 
 local M = {}

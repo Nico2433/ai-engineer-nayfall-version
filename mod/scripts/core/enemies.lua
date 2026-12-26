@@ -234,7 +234,7 @@ function M.covers(gun, position)
   return (p.x - position.x) ^ 2 + (p.y - position.y) ^ 2 <= r * r
 end
 
--- Whether a walk of `force`'s takes `gun` into account, for going round it (combat/danger.way_round) and for not walking
+-- Whether a walk of `force`'s takes `gun` into account, for going round it (knowledge/danger.way_round) and for not walking
 -- under it (M.gun_over) alike: it can fire, and stands on ground the force has seen.
 function M.walk_counts(force, surface, gun)
   return M.can_fire(gun) and locate.seen_ground(force, surface, gun.position.x, gun.position.y)

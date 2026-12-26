@@ -7,8 +7,8 @@ local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
-local site = require("scripts.production.site")
-local ledger = require("scripts.production.goals_ledger")
+local site = require("scripts.knowledge.site")
+local ledger = require("scripts.knowledge.goals_ledger")
 
 local P = {}
 

@@ -1,7 +1,7 @@
 -- Clear job: finishing, walking under threat (detours), placing and moving the turrets.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")

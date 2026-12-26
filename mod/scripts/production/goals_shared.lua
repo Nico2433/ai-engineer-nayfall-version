@@ -4,9 +4,9 @@
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local sorted = require("scripts.core.sorted")
-local ledger = require("scripts.production.goals_ledger")
-local goal_kinds = require("scripts.production.goal_kinds")
-local base_supply = require("scripts.production.base_supply")
+local ledger = require("scripts.knowledge.goals_ledger")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
+local base_supply = require("scripts.job.base_supply")
 
 local P = {}
 

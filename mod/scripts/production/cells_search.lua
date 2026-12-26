@@ -10,7 +10,7 @@ local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local power = require("scripts.knowledge.power")
 local frame = require("scripts.core.frame")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local pipe_net = require("scripts.production.pipe_net")
 local piped = require("scripts.production.piped_column")
 

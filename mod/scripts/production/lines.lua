@@ -19,7 +19,7 @@ local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local enemies = require("scripts.core.enemies")
 local block_facts = require("scripts.production.block_facts")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 local kits = require("scripts.production.goal_kit")
 
 local M = {}

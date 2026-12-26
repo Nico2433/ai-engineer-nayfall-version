@@ -1,13 +1,13 @@
 -- Kit fetch: the chests arm may take from and the plan of what it takes (`fetch_plan`), which chests it visits (memory.take_order).
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
 local supply_given = require("scripts.production.supply_given")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local memory = require("scripts.crew.memory")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")

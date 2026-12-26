@@ -1,7 +1,7 @@
 -- One check of a call's arguments against the schema the model was shown (catalog.lua), before its handler runs: a
 -- missing or wrong-typed argument is named (never a Lua error), numbers and lengths are held to the schema's and what the
 -- schema doesn't list is dropped, so a call can't set what the mod's own calls between modules carry.
-local catalog = require("scripts.net.catalog")
+local catalog = require("scripts.core.catalog")
 local copies = require("scripts.core.copy")
 local names = require("scripts.core.names")
 local sorted = require("scripts.core.sorted")

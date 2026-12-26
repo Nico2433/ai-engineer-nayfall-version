@@ -11,7 +11,7 @@ local layout = require("scripts.core.layout")
 local rings = require("scripts.core.rings")
 local reach = require("scripts.knowledge.reach")
 local drills = require("scripts.core.drills")
-local goal_parts = require("scripts.production.parts")
+local goal_parts = require("scripts.knowledge.parts")
 
 local P = {}
 
@@ -309,7 +309,7 @@ function P.init(M, shared)
     end
     local places, counts, order = {}, {}, {}
     local function need(key, item, entity, dir, recipe)
-      -- (What a player took out stays out, and the rest goes on: production/parts.lua.)
+      -- (What a player took out stays out, and the rest goes on: knowledge/parts.lua.)
       local gone = rec.deciding_goal and goal_parts.removed_at(rec.deciding_goal, cell_pos(o, key))
       if not gone and not entity_at(e, o, key, entity) then
         if not counts[item] then counts[item] = 0; order[#order + 1] = item end

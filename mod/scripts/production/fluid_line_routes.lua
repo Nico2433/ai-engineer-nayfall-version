@@ -2,7 +2,7 @@
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local geometry = require("scripts.core.geometry")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 
 local P = {}
 

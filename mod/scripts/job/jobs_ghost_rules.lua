@@ -8,9 +8,9 @@ local M = shared.facade
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local by_build_order = require("scripts.job.jobs_policy").by_build_order
 local check_safe = jobs_walking.check_safe
 local enemies = require("scripts.core.enemies")
@@ -358,7 +358,7 @@ local function said(rec, before, state)
   end
 end
 
--- What `holder` (keep-busy's works or a goal, production/parts.lua) has lost (`lost`, parts.lost) that the robots put back:
+-- What `holder` (keep-busy's works or a goal, knowledge/parts.lua) has lost (`lost`, parts.lost) that the robots put back:
 -- {[key] = true}. Where the game left no ghost (or it ran out), one is put, as a player would, once a network will take it.
 function M.robots_rebuild(rec, holder, lost)
   if #lost == 0 then holder.robots = nil return {} end

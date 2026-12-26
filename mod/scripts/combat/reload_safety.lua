@@ -2,8 +2,8 @@
 -- turret under attack is served from.
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
-local threat = require("scripts.combat.threat")
-local danger = require("scripts.combat.danger")
+local threat = require("scripts.knowledge.threat")
+local danger = require("scripts.knowledge.danger")
 local gunproto = require("scripts.core.gun_proto")
 local defense_expect = require("scripts.combat.defense_expect")
 local defense = require("scripts.combat.defense_shared")

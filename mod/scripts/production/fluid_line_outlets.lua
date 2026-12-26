@@ -3,7 +3,7 @@
 
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local kits = require("scripts.production.goal_kit")
 
 local P = {}

@@ -5,14 +5,14 @@ local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local labs = require("scripts.core.labs")
 local handcraft = require("scripts.core.handcraft")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local goals = require("scripts.production.goals")
 local smelter = require("scripts.core.smelter")
-local crafts_queue = require("scripts.job.crafts")
+local crafts_queue = require("scripts.crew.crafts")
 local bus = require("scripts.production.bus")
 local by_type = require("scripts.core.built")
 local mall_stock = require("scripts.production.mall_stock")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 
 local P = {}
 

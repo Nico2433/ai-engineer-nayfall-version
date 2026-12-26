@@ -12,11 +12,11 @@ const LIST: &str = "rust/crates/xtask/searches.txt";
 const ENGINES: &[(&str, &str)] = &[
     ("core/enemies", "who is an enemy, and where"),
     (
-        "combat/danger",
+        "knowledge/danger",
         "which nests, units and worms threaten a spot or a way",
     ),
     (
-        "combat/arms",
+        "knowledge/arms",
         "what of ours a blast would reach, which turrets can fire",
     ),
     ("combat/vehicle", "which vehicle of ours is meant or free"),
@@ -33,15 +33,15 @@ const ENGINES: &[(&str, &str)] = &[
         "how much power is made near, the water for it, the plant and its coal",
     ),
     (
-        "production/base_supply",
+        "job/base_supply",
         "what the base's own production feeds and holds",
     ),
     (
-        "production/base_supply_pads",
+        "job/base_supply_pads",
         "the landing pads and stores of the force, and their arms",
     ),
     (
-        "production/base_supply_scan",
+        "job/base_supply_scan",
         "what is built in a chunk, for base supply",
     ),
     ("production/index", "who holds which item on a surface"),
@@ -54,7 +54,7 @@ const ENGINES: &[(&str, &str)] = &[
         "what belts, arms and room lie along a bus",
     ),
     (
-        "production/site",
+        "knowledge/site",
         "which spots are heated or frozen, what a tower's cells hold",
     ),
     (

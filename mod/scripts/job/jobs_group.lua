@@ -7,15 +7,15 @@ local geometry = require("scripts.core.geometry")
 local group = require("scripts.core.group")
 local smelter = require("scripts.core.smelter")
 local engineer = require("scripts.crew.engineer")
-local ledger = require("scripts.production.goals_ledger")
-local base_supply = require("scripts.production.base_supply")
+local ledger = require("scripts.knowledge.goals_ledger")
+local base_supply = require("scripts.job.base_supply")
 local may_name = require("scripts.job.jobs_chests").may_name
 local jobs_supply = require("scripts.job.jobs_supply")
 local marks = require("scripts.crew.marks")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_machines = require("scripts.job.jobs_machines")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local takeable = jobs_machines.takeable
 local function over(job, m) return math.max(0, takeable(m, job.item) - job.floor) end
 

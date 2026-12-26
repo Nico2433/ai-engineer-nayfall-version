@@ -10,7 +10,7 @@ local frame = require("scripts.core.frame")
 local by_type = require("scripts.core.built")
 
 local mined_out = require("scripts.production.mined_out")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
 local P = {}
 

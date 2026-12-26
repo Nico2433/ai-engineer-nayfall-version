@@ -29,13 +29,13 @@
 1 create ui/director: the parked body was removed: a new one
 1 damage compat/lignumis: the launched silo dies, as in that mod
 2 destroy combat/defense_volley: its own flares
-2 destroy combat/vehicle_route: the stand-in passenger it made
 3 destroy compat/lignumis: its copy silo, and the real one the launch replaces
 1 destroy compat/obsidiax: that mod's heater, with its machine
 1 destroy crew/engineer_body: its own label and map marker
 2 destroy crew/marks: its own map tags
 3 destroy crew/roster: an engineer removed (things rescued first) and temporary items
 1 destroy crew/ship: the cargo pod it made, on giving up
+2 destroy crew/vehicle_route: the stand-in passenger it made
 1 destroy job/blueprint_place: ghosts it placed, on undo
 1 destroy job/jobs_place_spot: the item entity it just moved into the pack
 1 destroy job/kind_place: the drill it placed this tick when its chest can't go in; the item was not taken

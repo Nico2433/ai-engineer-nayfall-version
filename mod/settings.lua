@@ -58,7 +58,7 @@ data:extend({
     order = "f",
   },
   {
-    -- Engineers take what they need from their force's automated production (scripts/production/base_supply.lua):
+    -- Engineers take what they need from their force's automated production (scripts/job/base_supply.lua):
     -- other players' builds too, so an admin opts in.
     type = "bool-setting",
     name = "ai-engineer-use-force-production",

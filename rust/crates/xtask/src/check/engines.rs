@@ -27,7 +27,7 @@ pub(super) type Row = (
 #[rustfmt::skip]
 const ROWS: &[Row] = &[
     // What the players and the map set.
-    ("setting", r"\bsettings\.(?:global|startup|player|player_default)\b|\bget_player_settings\b", "local s=settings.global", "compat/* core/access auto/pollution crew/chart crew/roster job/jobs_walking production/base_supply net/bridge_ops tool/tools_cheat", "a map setting is read by the one file it is about: ask that"),
+    ("setting", r"\bsettings\.(?:global|startup|player|player_default)\b|\bget_player_settings\b", "local s=settings.global", "compat/* core/access auto/pollution crew/chart crew/roster job/jobs_walking job/base_supply net/bridge_ops tool/tools_cheat", "a map setting is read by the one file it is about: ask that"),
     ("set-access", r#"\["ai-engineer-(?:access|whitelist|blacklist)"\]"#, r#"s["ai-engineer-access"]"#, "core/access", "ask access.may_talk or access.may_use"),
     ("set-cheats", r#"\["ai-engineer-allow-cheats"\]"#, r#"s["ai-engineer-allow-cheats"]"#, "tool/tools_cheat", "whether cheats are allowed is tools_cheat's to say"),
     ("set-pollution", r#"\["ai-engineer-respect-pollution"\]"#, r#"s["ai-engineer-respect-pollution"]"#, "auto/pollution", "ask auto/pollution"),
@@ -46,8 +46,8 @@ const ROWS: &[Row] = &[
     ("walking", r"\.walking_state=[^=]*walking=true", "e.walking_state={walking=true}", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction combat/capsule", "walking is job/jobs_walking's; only a fight or a box it can't path out of steps by itself"),
     ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex combat/clear_* combat/defense_reaction", "shooting is crew/engineer_reflex's and the fights'"),
     ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),
-    ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle*", "driving and boarding are the vehicle engine's (combat/vehicle*)"),
-    ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking combat/vehicle_route", "a path is asked by the two that move: job/jobs_walking, combat/vehicle_route"),
+    ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle* crew/vehicle_route", "driving and boarding are the vehicle engine's (combat/vehicle*, crew/vehicle_route)"),
+    ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
     // Building and taking down.
     ("create", r"\bcreate_entity\b", "s.create_entity{}", "job/build_site", "a building is put down by job/build_site, with every hook a player's build has"),
     ("can-place", r"\bcan_place_entity\b", "s.can_place_entity{}", "core/util", "ask util.can_place"),
@@ -61,9 +61,9 @@ const ROWS: &[Row] = &[
     ("platform", r"\b(?:launch_rocket|create_space_platform|create_cargo_pod|apply_starter_pack)\b|\.cargo_pod_destination=[^=]", "silo.launch_rocket()", "job/kind_travel crew/ship", "space travel is job/kind_travel's and crew/ship's"),
     ("chart", r"[.:](?:chart|rechart|chart_all|unchart_chunk)\(", "f.chart(s,a)", "crew/chart", "revealing the map is crew/chart's"),
     // Crafting and research.
-    ("crafting", r"\.crafting_queue\b|\b(?:begin_crafting|cancel_crafting)\b", "e.begin_crafting{}", "job/crafts", "hand-crafting has one queue: job/crafts"),
+    ("crafting", r"\.crafting_queue\b|\b(?:begin_crafting|cancel_crafting)\b", "e.begin_crafting{}", "crew/crafts", "hand-crafting has one queue: crew/crafts"),
     ("research", r"\b(?:add_research|research_queue|cancel_current_research)\b|\.current_research=[^=]", "f.add_research(t)", "production/research_own", "the research queue is production/research_own's"),
-    ("researched", r"\.researched=[^=]|\bresearch_all_technologies\b", "tech.researched=true", "job/triggers", "a technology is given by its trigger alone (job/triggers)"),
+    ("researched", r"\.researched=[^=]|\bresearch_all_technologies\b", "tech.researched=true", "crew/triggers", "a technology is given by its trigger alone (crew/triggers)"),
     // Power and robots.
     ("powered", r"\belectric_network_id\b", "p.electric_network_id", "knowledge/poles", "which network it is: ask knowledge/poles"),
     ("robots", r"\blogistic_network\b|\bfind_(?:closest_)?logistic_network", "s.find_logistic_networks_by_construction_area(p,f)", "job/jobs_ghost_rules", "what robots do without it is job/jobs_ghost_rules'"),

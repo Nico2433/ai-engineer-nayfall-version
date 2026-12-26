@@ -103,7 +103,11 @@ pub(super) fn problems(files: &[(String, Vec<String>)], list: &str) -> Vec<Strin
                     }
                 }
             }
-            if path.starts_with("mod/scripts/job/") && path != JOBS {
+            // (base_supply keeps looks round the map there, no jobs.)
+            if path.starts_with("mod/scripts/job/")
+                && !path.starts_with("mod/scripts/job/base_supply")
+                && path != JOBS
+            {
                 bad.extend(clocks(line).into_iter().filter(|c| !known.contains(c)).map(|c| {
                     format!("{path}:{}: `{c}` holds a tick and jobs.lua's CLOCKS doesn't say what a cut does to it", i + 1)
                 }));

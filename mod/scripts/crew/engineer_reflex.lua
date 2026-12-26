@@ -4,8 +4,8 @@ local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
-local threat = require("scripts.combat.threat")
-local arms = require("scripts.combat.arms")
+local threat = require("scripts.knowledge.threat")
+local arms = require("scripts.knowledge.arms")
 local M = {}
 local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, use_capsules are read through it when called)
 function M.init(facade) F = facade end

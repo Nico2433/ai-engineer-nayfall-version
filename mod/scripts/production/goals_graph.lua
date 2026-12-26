@@ -15,7 +15,7 @@ local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 local rank = require("scripts.production.goals_rank")
 local balance = require("scripts.production.goals_balance")
-local ledger = require("scripts.production.goals_ledger")
+local ledger = require("scripts.knowledge.goals_ledger")
 
 local P = {}
 

@@ -1,7 +1,7 @@
 -- Looking after itself: light armor, fish, healing (jobs.tick calls care every 15 ticks).
 local locate = require("scripts.core.where")
-local threat = require("scripts.combat.threat")
-local crafts = require("scripts.job.crafts")
+local threat = require("scripts.knowledge.threat")
+local crafts = require("scripts.crew.crafts")
 local gui = require("scripts.ui.gui")
 local kit = require("scripts.crew.engineer_kit")
 local sorted = require("scripts.core.sorted")

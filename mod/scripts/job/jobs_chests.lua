@@ -1,14 +1,14 @@
 -- Job part, chests: direct supply from a chest, chest groups, allowed chests, stock stages, the order_supply job kind.
 local geometry = require("scripts.core.geometry")
 local shared = require("scripts.job.jobs_shared")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local M = shared.facade
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local group = require("scripts.core.group")
 local engineer = require("scripts.crew.engineer")
-local ledger = require("scripts.production.goals_ledger")
-local base_supply = require("scripts.production.base_supply")
+local ledger = require("scripts.knowledge.goals_ledger")
+local base_supply = require("scripts.job.base_supply")
 local memory = require("scripts.crew.memory")
 local marks = require("scripts.crew.marks")
 local jobs_walking = require("scripts.job.jobs_walking")

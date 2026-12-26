@@ -1,8 +1,8 @@
-//! The kinds of goals (`production/goal_kinds.lua`): each one named in its `ORDER` says its answers with `goal_kinds.add`, and no
+//! The kinds of goals (`knowledge/goal_kinds.lua`): each one named in its `ORDER` says its answers with `goal_kinds.add`, and no
 //! code lists kinds by itself: what differs from kind to kind is an answer of the kind's.
 use std::collections::BTreeSet;
 
-const HOME: &str = "mod/scripts/production/goal_kinds.lua";
+const HOME: &str = "mod/scripts/knowledge/goal_kinds.lua";
 
 /// What is wrong, over the mod's files: (path, its lines without comments and spaces).
 pub(super) fn problems(files: &[(String, Vec<String>)]) -> Vec<String> {

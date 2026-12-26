@@ -1,5 +1,5 @@
 -- What enemies destroyed of keep-busy's own works (ore lines, coal belt, power plant, labs, their poles) is put back, before anything
--- new is built. production/parts.lua knows what is down and who took it: what a player took out by hand stays out, and is said once.
+-- new is built. knowledge/parts.lua knows what is down and who took it: what a player took out by hand stays out, and is said once.
 -- Poles, the plant and what brings it coal go first, a trip at a time. A part whose spot something else of the engineer's has taken
 -- meanwhile isn't tried over and over: a pole goes up beside it, anything else is left out and said. Failures count for each part by itself.
 
@@ -7,8 +7,8 @@ local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
-local danger = require("scripts.combat.danger")
-local parts = require("scripts.production.parts")
+local danger = require("scripts.knowledge.danger")
+local parts = require("scripts.knowledge.parts")
 local by_type = require("scripts.core.built")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_place = require("scripts.auto.autopilot_place")

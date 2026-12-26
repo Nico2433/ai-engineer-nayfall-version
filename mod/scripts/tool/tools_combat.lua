@@ -1,7 +1,7 @@
 -- Defense and vehicle tools: defense, fortify, drive, clear, recover_corpse.
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
 local defense = require("scripts.combat.defense")

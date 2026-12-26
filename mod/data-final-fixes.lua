@@ -58,7 +58,7 @@ for name, planet in pairs(data.raw["planet"] or {}) do
 end
 data:extend({{type = "mod-data", name = "ai-engineer-storms", data_type = "ai-engineer.storms", data = storms}})
 
--- A chain attack's action (tesla and the like) has no runtime field either: scripts/combat/threat.lua reads it from here.
+-- A chain attack's action (tesla and the like) has no runtime field either: scripts/knowledge/threat.lua reads it from here.
 local chains = {}
 for name, chain in pairs(data.raw["chain-active-trigger"] or {}) do
   chains[name] = {action = table.deepcopy(chain.action), max_jumps = chain.max_jumps, max_range_per_jump = chain.max_range_per_jump,
@@ -66,7 +66,7 @@ for name, chain in pairs(data.raw["chain-active-trigger"] or {}) do
 end
 data:extend({{type = "mod-data", name = "ai-engineer-chains", data_type = "ai-engineer.chains", data = chains}})
 
--- Which forces a flying projectile can hit (`force_condition`) has no runtime field either: scripts/combat/threat.lua reads it from here, so
+-- Which forces a flying projectile can hit (`force_condition`) has no runtime field either: scripts/knowledge/threat.lua reads it from here, so
 -- that a bullet that flies past our own things isn't held back for them. Only the projectiles that set one are listed.
 local flights = {}
 for name, projectile in pairs(data.raw["projectile"] or {}) do
@@ -84,7 +84,7 @@ for _, kind in ipairs({"car", "spider-vehicle"}) do
 end
 data:extend({{type = "mod-data", name = "ai-engineer-remote", data_type = "ai-engineer.remote", data = remote}})
 
--- A cloud's lifetime and how often its action repeats have no runtime field: scripts/combat/threat.lua reads them from here.
+-- A cloud's lifetime and how often its action repeats have no runtime field: scripts/knowledge/threat.lua reads them from here.
 local clouds = {}
 -- (Whether what the cloud does is damage, and how far: a cloud a dying unit leaves is something to stand out of, and scripts/combat/defense.lua
 -- keeps off it. Visual-only smoke does no damage and isn't.)
@@ -104,7 +104,7 @@ end
 data:extend({{type = "mod-data", name = "ai-engineer-clouds", data_type = "ai-engineer.clouds", data = clouds}})
 
 -- What the ground a fire leaves does to what stands in it (`on_damage_tick_effect`: a spit's puddle burns through this, its
--- `damage_per_tick` being 0) has no runtime field either: scripts/combat/threat.lua reads it from here.
+-- `damage_per_tick` being 0) has no runtime field either: scripts/knowledge/threat.lua reads it from here.
 local fires = {}
 local function damages(t, out, depth)
   if type(t) ~= "table" or depth > 10 then return end

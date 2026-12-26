@@ -1,9 +1,9 @@
 -- Deaths and damage: our buildings, the engineer, vehicles, storms (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
 local containers = require("scripts.core.containers")
 local kept = require("scripts.core.kept")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local util = require("scripts.core.util")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
 local corpse = require("scripts.crew.corpse")
@@ -14,7 +14,7 @@ local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 
 -- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
 local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",

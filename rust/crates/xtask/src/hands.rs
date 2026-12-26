@@ -6,14 +6,12 @@ use std::collections::BTreeMap;
 
 const LIST: &str = "rust/crates/xtask/hands.txt";
 /// The hand, and the moves it is made of (`core/util` only passes them on).
-const HAND: [&str; 3] = ["production/base_supply_hand", "core/inventory", "core/util"];
+const HAND: [&str; 3] = ["job/base_supply_hand", "core/inventory", "core/util"];
 /// Its `.clear()` is of the panels' elements.
 const WINDOWS: &str = "ui/";
 /// The supply engine: `base_supply` and its parts, and `supply`.
 fn supply(file: &str) -> bool {
-    file == "production/supply"
-        || file == "production/base_supply"
-        || file.starts_with("production/base_supply_")
+    file == "production/supply" || file == "job/base_supply" || file.starts_with("job/base_supply_")
 }
 
 /// What a line does that is on the list: moves (called, or only named: a move under another name is one too) of items, things mined whole, and reads of the setting. An
@@ -129,7 +127,7 @@ mod tests {
         assert!(told("job/x", line, "1 move_items job/x # why\n").is_empty());
         assert!(told("job/x", line, "2 move_items job/x\n")[0].contains("lower"));
         assert!(told("job/x", "", "1 move_items job/x\n")[0].contains("take it out"));
-        assert!(told("production/base_supply_hand", line, "").is_empty());
+        assert!(told("job/base_supply_hand", line, "").is_empty());
         for other in [
             "e.remove_item{name = item}",
             "inv.remove{name = item}",
@@ -160,8 +158,8 @@ mod tests {
     #[test]
     fn the_supply_engine_is_never_listed() {
         let line = "util.move_items(inventory_of(entry), main, item)\n";
-        let list = "1 move_items production/base_supply # by its own rules\n";
-        assert!(told("production/base_supply", line, list)[0].contains("never listed"));
+        let list = "1 move_items job/base_supply # by its own rules\n";
+        assert!(told("job/base_supply", line, list)[0].contains("never listed"));
     }
 
     #[test]
@@ -176,7 +174,7 @@ mod tests {
                 "{line}"
             );
             assert!(told("production/supply", line, "").is_empty());
-            assert!(told("production/base_supply_view", line, "").is_empty());
+            assert!(told("job/base_supply_view", line, "").is_empty());
         }
     }
 }

@@ -5,7 +5,7 @@
 -- used by defense_fortify: it reads the world, never builds.)
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local layout = require("scripts.combat.defense_layout")
 local M = {}
 

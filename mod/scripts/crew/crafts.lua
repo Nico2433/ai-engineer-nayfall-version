@@ -12,8 +12,8 @@
 -- Survival crafts (care: armor, storm: lightning rod) stay allowed while held: the owner will decide whether `stop` covers them.
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
-local spoken = require("scripts.job.crafts_spoken")
-local triggers = require("scripts.job.triggers")
+local spoken = require("scripts.crew.crafts_spoken")
+local triggers = require("scripts.crew.triggers")
 local gone = require("scripts.core.gone")
 local sorted = require("scripts.core.sorted")
 local gui = require("scripts.ui.gui")

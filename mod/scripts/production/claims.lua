@@ -7,12 +7,12 @@ local power = require("scripts.knowledge.power")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
-local site = require("scripts.production.site")
-local parts = require("scripts.production.parts")
-local ledger = require("scripts.production.goals_ledger")
+local site = require("scripts.knowledge.site")
+local parts = require("scripts.knowledge.parts")
+local ledger = require("scripts.knowledge.goals_ledger")
 local copies = require("scripts.core.copy")
 local enemies = require("scripts.core.enemies")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
 local M = {}
 local overlaps = geometry.overlaps
@@ -45,7 +45,7 @@ local function places_box(places)
   return box
 end
 
--- A part of the ledger (production/parts.lua) as a planned one.
+-- A part of the ledger (knowledge/parts.lua) as a planned one.
 local function part_place(part)
   return {prototypes.entity[part.name].items_to_place_this[1].name, {position = {x = part.x, y = part.y}, direction = part.dir / 4}}
 end

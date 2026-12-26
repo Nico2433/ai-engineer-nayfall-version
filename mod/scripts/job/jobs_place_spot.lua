@@ -7,7 +7,7 @@ local util = require("scripts.core.util")
 local drills = require("scripts.core.drills")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
-local ledger = require("scripts.production.goals_ledger")
+local ledger = require("scripts.knowledge.goals_ledger")
 local jobs_find = require("scripts.job.jobs_find")
 local SMELTING = jobs_find.SMELTING
 

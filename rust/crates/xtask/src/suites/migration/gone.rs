@@ -64,7 +64,7 @@ pub(in crate::suites) const CASES: [(&str, &str); 10] = [
     (
         "craft",
         concat!(
-            "local c = mod('job.crafts') c.order(rec(0), {recipe = 'iron-chest', count = 10, by = 'request'}) ",
+            "local c = mod('crew.crafts') c.order(rec(0), {recipe = 'iron-chest', count = 10, by = 'request'}) ",
             "c.order(rec(0), {recipe = 'gone-widget', count = 5, by = 'request'})",
         ),
     ),

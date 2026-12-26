@@ -1,6 +1,6 @@
 -- The one place the rest of the mod reaches the shared helpers. The parts in core/ hold the code; this facade
 -- re-exports each by assignment (same keys, same values) and keeps what is written from outside (`tower_ok`, set by
--- production/site.lua; `can_build` reads it through this table at call time).
+-- knowledge/site.lua; `can_build` reads it through this table at call time).
 local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
 local proto = require("scripts.core.proto")

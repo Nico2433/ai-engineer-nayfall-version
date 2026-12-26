@@ -2,9 +2,9 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local BLAST_MARGIN = arms.BLAST_MARGIN
 local own_near = arms.own_near
 

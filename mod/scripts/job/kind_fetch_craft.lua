@@ -8,7 +8,7 @@ local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local engineer = require("scripts.crew.engineer")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 
 local P = {}

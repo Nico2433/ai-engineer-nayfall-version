@@ -5,17 +5,17 @@
 -- can hand-craft makes the item), NO_SITE (nowhere legal to build it).
 --
 -- What the game credits by itself (probed on 2.1): the character's mining (the vault researched recycling).
--- What it doesn't: hand-crafting (job/crafts.lua has triggers.lua credit completed crafts) and buildings placed by script
+-- What it doesn't: hand-crafting (crew/crafts.lua has triggers.lua credit completed crafts) and buildings placed by script
 -- (triggers.built, from jobs' place). So each kind is credited once. Codes add NO_INGREDIENT (an ingredient this
 -- surface can't give now).
 local util = require("scripts.core.util")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local core_names = require("scripts.core.names")
 local plan = require("scripts.knowledge.plan")
 local goals = require("scripts.production.goals")
 local sources = require("scripts.knowledge.sources")
-local triggers = require("scripts.job.triggers")
+local triggers = require("scripts.crew.triggers")
 local jobs = require("scripts.job.jobs")
 local claims = require("scripts.production.claims")
 local techs = require("scripts.knowledge.tech")

@@ -325,7 +325,7 @@ fn kit_crafting(plates: u32) -> String {
     format!(
         "local c = put('wooden-chest', 6.5, 0.5) e.get_inventory(defines.inventory.character_armor).insert{{name = 'heavy-armor'}} \
          e.insert{{name = 'iron-plate', count = {plates}}} game.speed = 1 \
-         local CR = mod('job.crafts') assert(CR.order(rec, {{recipe = 'firearm-magazine', count = 5, by = 'kit', quiet = true}}), 'no kit craft')"
+         local CR = mod('crew.crafts') assert(CR.order(rec, {{recipe = 'firearm-magazine', count = 5, by = 'kit', quiet = true}}), 'no kit craft')"
     )
 }
 

@@ -1,11 +1,11 @@
 -- Which route keep-busy takes (vanilla build order or general goals) and the general route: route, goal_making, autonomous rates, reconcile_science (goal science), carry_out, general, settle.
 
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local util = require("scripts.core.util")
 local core_labs = require("scripts.core.labs")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local sorted = require("scripts.core.sorted")
-local triggers = require("scripts.job.triggers")
+local triggers = require("scripts.crew.triggers")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local pollution = require("scripts.auto.pollution")

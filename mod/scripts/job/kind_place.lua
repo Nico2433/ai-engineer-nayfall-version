@@ -1,6 +1,6 @@
 -- Job part, job kind place (validation and placing a building).
 local shared = require("scripts.job.jobs_shared")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
@@ -10,7 +10,7 @@ local smelter = require("scripts.core.smelter")
 local core_proto = require("scripts.core.proto")
 local build_site = require("scripts.job.build_site")
 local goals = require("scripts.production.goals")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")

@@ -7,14 +7,14 @@ local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local marks = require("scripts.crew.marks")
 local M = require("scripts.combat.defense_shared")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local defense_expect = require("scripts.combat.defense_expect")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local gunproto = require("scripts.core.gun_proto")
 local proto = require("scripts.core.proto")
@@ -33,7 +33,7 @@ local power_of = defense_equipment.power_of
 local robots_in = defense_equipment.robots_in
 local fleet = defense_equipment.fleet
 
--- (The blast guard and the ammo choice are combat/arms.lua's.)
+-- (The blast guard and the ammo choice are knowledge/arms.lua's.)
 local BLAST_MARGIN = arms.BLAST_MARGIN
 -- The items that are equipment for a grid, hidden ones too, sorted (prototypes only: the same on every peer).
 local equipment

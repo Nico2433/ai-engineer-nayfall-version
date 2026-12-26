@@ -3,7 +3,7 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local walkable = require("scripts.core.walkable")
-local danger = require("scripts.combat.danger")
+local danger = require("scripts.knowledge.danger")
 local deaths = require("scripts.crew.deaths")
 local enemies = require("scripts.core.enemies")
 local shut_in = require("scripts.job.shut_in")
@@ -351,7 +351,7 @@ end
 
 P.approach = approach
 
--- The nest or worm that holds the ground at `position` (core/enemies) and would be on the engineer there now (combat/danger), if any.
+-- The nest or worm that holds the ground at `position` (core/enemies) and would be on the engineer there now (knowledge/danger), if any.
 function P.nest_on(e, position)
   local base = enemies.base_near(enemies.enemy_bases(e.surface, position, 64, e.force), position)
   if base and danger.assess(e.surface, position, e.force).base then return base end

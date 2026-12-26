@@ -10,7 +10,7 @@ require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 require("scripts.core.containers")
 require("scripts.crew.engineer")
-require("scripts.job.triggers")
+require("scripts.crew.triggers")
 require("scripts.ui.gui")
 require("scripts.knowledge.sources")
 require("scripts.knowledge.reach")
@@ -20,7 +20,7 @@ require("scripts.crew.memory")
 require("scripts.crew.marks")
 
 local shared = require("scripts.job.jobs_shared")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local state = shared.state
@@ -30,7 +30,7 @@ local chain = require("scripts.core.job_chain")
 local deaths = require("scripts.crew.deaths")
 local shut_in = require("scripts.job.shut_in")
 local engineer = require("scripts.crew.engineer")
-local churn = require("scripts.job.churn")
+local churn = require("scripts.knowledge.churn")
 
 -- Parts, in dependency order (each requires what it uses; none requires this file).
 require("scripts.job.jobs_walking")

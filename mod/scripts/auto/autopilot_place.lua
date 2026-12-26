@@ -4,7 +4,7 @@ local ap_core = require("scripts.auto.autopilot_core")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local jobs = require("scripts.job.jobs")
 local get_items = ap_acquire.get_items
 local P = {}
@@ -64,7 +64,7 @@ local function place_all(rec, w, places, extra, label, works, opts)
     return nil, why
   end
   local counts, order, steps = {}, {}, {}
-  -- (What a player took out of the goal being decided, or of the works, is not put back: production/parts.lua.)
+  -- (What a player took out of the goal being decided, or of the works, is not put back: knowledge/parts.lua.)
   local holder = works or rec.deciding_goal
   local open = parts.filter(rec, holder, places)
   if works and #open < #places then steps.out = label .. ": part of it was taken out by hand and stays out; put it back, or turn autopilot off and on" end
@@ -73,7 +73,7 @@ local function place_all(rec, w, places, extra, label, works, opts)
   local theirs = 0
   for _, pl in ipairs(open) do
     local item, at = pl[1], pl[2]
-    -- (Or what a player made of it: production/parts.lua. A second building on the tile would be the other way out.)
+    -- (Or what a player made of it: knowledge/parts.lua. A second building on the tile would be the other way out.)
     if robots[parts.tile_key(at.position)] then
       theirs = theirs + 1
     elseif not parts.served(e.surface, e.force, prototypes.item[item].place_result.name, at.position, at.direction) then
