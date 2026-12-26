@@ -100,6 +100,29 @@ const ICE: &str = r#"fresh(58) e.teleport({-20, 20})
   assert(asked > 0, 'nothing planned: ' .. goal.status .. ' ' .. tostring(goal.reason))
   end) fresh(58) s.set_tiles(was) assert(ok, err)"#;
 
+/// No pole line takes a tile of the bus, its slots, the ways up to the labs, the labs themselves or their belt, whichever way it
+/// runs: bus.corridor covers every part of them but their own poles.
+const BUS_POLES: &str = r#"local bus = mod('bus')
+  for i, m in ipairs(bus.FRAMES) do
+    local g = {m = m, x0 = -30, y0 = 0, X = 20, top = 6, bottom = 6, width = 19, columns = true, turned = true}
+    local keep = bus.corridor(g)
+    local function kept(p)
+      for _, b in ipairs(keep) do
+        if p.x > b.left_top.x and p.x < b.right_bottom.x and p.y > b.left_top.y and p.y < b.right_bottom.y then return true end
+      end
+    end
+    for k = 0, bus.SLOTS - 1 do
+      for _, lane in ipairs({'south', 'north'}) do
+        local riser, x = bus.riser(g, k, lane, 25)
+        for what, places in pairs({slot = (bus.slot(g, k, {}, 25)), riser = riser, labs = bus.labs(g, x + 1)}) do
+          for _, pl in ipairs(places) do
+            assert(pl[1] == 'small-electric-pole' or kept(pl[2].position), 'frame ' .. i .. ', slot ' .. k .. ', ' .. lane .. ': a pole may take the ' .. what .. "'s " .. pl[1])
+          end
+        end
+      end
+    end
+  end"#;
+
 /// A bus whose belts, arms and poles a player upgraded still takes a new column: what stands in a part's place counts, and the
 /// column's splitters go into the fast rows (a tap, not a downgrade of the belt).
 const BUS: &str = r#"fresh(58) e.teleport({-30, 20}) kit() e.insert{name = 'iron-plate', count = 2000}
@@ -416,6 +439,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, body) in [
         ("bare_ground", BARE),
         ("upgraded_bus", BUS),
+        ("bus_poles", BUS_POLES),
         ("crossing_line", CROSSING),
         ("kept_column", KEPT),
         ("lost_parts", LOST_PARTS),

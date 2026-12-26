@@ -73,7 +73,7 @@ function M.where(g, p) return frame.unvec(g.m, p.x - g.x0, p.y - g.y0) end
 -- Slot k's feeder column (tiles from the smelting area's left).
 function M.feeder_x(g, k) return g.X + 5 + M.SLOT_WIDTH * k end
 
--- Where the bus's belts, every slot's splitters, branches, riser and sub-factory go, from its start on: no
+-- Where the bus's belts, every slot's splitters, branches, riser and sub-factory go, from its start on, and the labs: no
 -- pole goes there. Poles stand between them (wires cross the bus there).
 function M.corridor(g)
   local out = {}
@@ -87,6 +87,10 @@ function M.corridor(g)
     add(A + 6, -1, A + 7, 10)
     add(A - 1, 9, A + 7, 9 + DEPTH)
   end
+  -- (The labs and the science belt along their south: a pole of a line laid before them left the bus's science without its way
+  -- up to the labs for good.)
+  add(g.X + 1, -3, g.X + 3 + 4 * (M.LABS - 1), 0)
+  add(g.X + 1, 1, M.feeder_x(g, M.SLOTS - 1) + 8, 1)
   return out
 end
 
