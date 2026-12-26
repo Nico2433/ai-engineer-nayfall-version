@@ -527,7 +527,7 @@ function M.engage(rec)
   -- A gun whose round a tree or rock takes waits while another's line is clear.
   local clear = {}
   for _, s in ipairs(fit) do
-    if s.value > 0 and not arms_line.blocked(e, target, s.info) then clear[#clear + 1] = s end
+    if s.value > 0 and not arms_line.blocked(rec, target, s.info) then clear[#clear + 1] = s end
   end
   if #clear > 0 then fit = clear end
   local pick

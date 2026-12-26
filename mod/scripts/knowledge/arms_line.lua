@@ -72,11 +72,23 @@ function M.rounds_to_clear(scenery, from, targets, info, mult)
   end
   return rounds
 end
--- Whether a round of `info` (threat.ammo) fired by `e` at `target` runs into scenery first.
-function M.blocked(e, target, info)
+-- Whether a round of `info` (threat.ammo) fired by `rec`'s engineer at `target` runs into scenery first. Asked every tick of a
+-- fight, so an answer is kept LINE_TICKS, or until the engineer has moved (in its record: a joining player has the same ones).
+local LINE_TICKS, LINE_MOVED = 15, 2
+function M.blocked(rec, target, info)
   if not info.stopped then return false end
+  local e = rec.entity
   local a, b = e.position, target.position
+  local lines = rec.lines
+  if not lines or game.tick - lines.since >= LINE_TICKS or util.distance(lines.from, a) > LINE_MOVED then
+    lines = {since = game.tick, from = {x = a.x, y = a.y}, of = {}}
+    rec.lines = lines
+  end
+  local key = target.unit_number and target.unit_number .. " " .. info.stopped.width
+  if key and lines.of[key] ~= nil then return lines.of[key] end
   local box = {{math.min(a.x, b.x) - 2, math.min(a.y, b.y) - 2}, {math.max(a.x, b.x) + 2, math.max(a.y, b.y) + 2}}
-  return #M.blockers(M.scenery(e.surface, box, info.stopped), a, b, info.stopped.width) > 0
+  local blocked = #M.blockers(M.scenery(e.surface, box, info.stopped), a, b, info.stopped.width) > 0
+  if key then lines.of[key] = blocked end
+  return blocked
 end
 return M
