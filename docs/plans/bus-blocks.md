@@ -142,7 +142,8 @@ An item over one lane takes both lanes of a belt. Over one belt, the block is sp
 - With one part, the bus item's branch side-loads onto the belt from the right and the part's makers stand in the right column, whose inserters fill the other lane. The head starts a row lower: the belt needs a tile behind the joining point (fed from the side alone it turns with the branch, on both lanes), and the tap's splitter has the first row.
 - With one final machine its own inserter fills the chest: the product has no belt and the block no tail. With more, the belt gathers it into one chest.
 - With no part (gears, cable, pipes) there is no head. One item turns onto the belt and has both lanes; two side-load from both sides.
-- Where the makers already take two items from the bus, or take one while the final machines take two lanes, it is refused and the usual way builds it.
+- Where they don't fit beside the made parts, or the makers need the room to get there, up to two of them (the most taken of) come down the outer side on the second parts belt, straight from the bus. The final machines then take from two belts, the further one by long-handed.
+- At most four items in all, and with three made parts none from the bus. Where the makers take more from the bus than a block brings them, or it can't be hung otherwise, the refusal says which part to put on the bus, and the usual way builds it.
 - When one machine's two inserters can't feed and empty a maker, up to two more makers are tried.
 - A recipe not researched yet is never built as a block; the usual way researches first.
 

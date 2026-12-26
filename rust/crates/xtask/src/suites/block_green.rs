@@ -134,7 +134,8 @@ async fn sliced(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// Final machines that take three and four items straight off the bus, with no part made here; and a lane too thin.
+/// Final machines that take three and four items straight off the bus, with no part made here and beside one (pipes made
+/// from the bus's iron); and a lane too thin.
 async fn many(server: &Server) -> R<()> {
     modj(
         server,
@@ -149,9 +150,18 @@ async fn many(server: &Server) -> R<()> {
         "electronic-circuit",
         "pipe",
     ];
+    let beside = ["steel-plate", "iron-gear-wheel", "iron-plate"];
+    let beside_four = [
+        "steel-plate",
+        "iron-gear-wheel",
+        "electronic-circuit",
+        "iron-plate",
+    ];
     for (goal, bus, rate) in [
         ("engine-unit", &three[..], 0.2),
         ("chemical-plant", &four[..], 0.4),
+        ("engine-unit", &beside[..], 0.2),
+        ("chemical-plant", &beside_four[..], 0.4),
     ] {
         let (planned, measured, block) = shaped_at(server, goal, bus, FAST, Some(rate)).await?;
         let branches = block["branches"].as_array().map_or(0, Vec::len);

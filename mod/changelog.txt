@@ -3,7 +3,7 @@ Version: 0.3.0
 Date: 26. 12. 2026
   Features:
     - Ping your main bus and ask it to make an item. It sizes the block of machines from what the belts had to spare.
-    - A bus block can feed its machines three or four items straight off the bus.
+    - A bus block can feed its machines up to four items: from the bus, or made beside them.
     - A bus block with one final machine puts its product straight into the chest.
     - It reports shortages on the bus. If you cancel, it leaves the machines and tries to undo its connections.
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
