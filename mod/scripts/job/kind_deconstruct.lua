@@ -125,7 +125,7 @@ local kind_unmark = {
         if not target.valid then
           job.skip[cur.key] = true
           if pickup.got(e, cur) then
-            parts.taken(cur.unit) -- (marked, and taken down on somebody's order: a goal's part is taken out)
+            parts.taken(cur.unit, nil, nil, true) -- (marked, and taken down on somebody's order: a goal's part is taken out)
             job.removed[cur.name] = (job.removed[cur.name] or 0) + 1
             job.total = job.total + 1
           else

@@ -84,7 +84,7 @@ use natives::*;
 use perf::*;
 use powered::*;
 use reach::*;
-use reading::reading;
+use reading::{posts, reading};
 use remote::*;
 use repairlist::repair_list;
 use sally::*;
@@ -254,6 +254,11 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_THREAT);
             o.space_age = true;
             session.server(o, turrets).await?;
+        }
+        if wanted("posts") {
+            session
+                .server(StartOptions::port(ports::DEFENSE_THREAT), posts)
+                .await?;
         }
         if wanted("bites") {
             session
@@ -630,6 +635,7 @@ pub(super) const CASES: &[&str] = &[
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
     "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "gunsupplies", "gunground", "gundry", "guntrees", "guncreep", "gunfollow", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "posts",
     "bystanders",
 ];
 

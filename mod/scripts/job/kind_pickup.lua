@@ -4,6 +4,7 @@ local M = shared.facade
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
+local turret_posts = require("scripts.knowledge.turret_posts")
 local memory = require("scripts.crew.memory")
 local marks = require("scripts.crew.marks")
 local engineer = require("scripts.crew.engineer")
@@ -90,6 +91,8 @@ local kind_pickup = {
       end
     end
     return {target = target, name = target.name, unit = target.unit_number, where = geometry.short_text(target.position), ordered = args.external,
+      -- (A place's last turret, asked for: done, and said.)
+      left_bare = args.external and turret_posts.left_bare({target}) or nil,
       describe = "picking up " .. target.name}
   end,
   tick = function(rec, job)
@@ -103,7 +106,7 @@ local kind_pickup = {
         return {gone = job.name}
       end
       -- (Mined on somebody's order: taken out, as if their own hand had. The engineer's own moves aren't.)
-      if job.ordered then parts.taken(job.unit) else parts.moved(job.unit) end
+      if job.ordered then parts.taken(job.unit, nil, nil, true) else parts.moved(job.unit) end
       return {picked_up = job.name}
     end
     if job.target.type == "character-corpse" then
