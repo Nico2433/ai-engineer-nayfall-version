@@ -32,6 +32,8 @@ local function lacking(rec)
     local short = goal.target - (w.count[ap_core.key(goal)] or 0)
     local replaced = (goal.ore == "coal" and w.count.coal_belt) or (goal.kind == "pair" and (s.ore_plan or s.lines_work))
     if short > 0 and not replaced then
+      -- (The coal drills fuel the opening: where coal isn't the fuel, hand-chopping can't keep its burners going.)
+      if goal.ore == "coal" and goals.fuel_item(e.surface, e.force) ~= "coal" then return "coal" end
       add(ap_core.DRILL, short)
       if goal.kind == "pair" then add(ap_core.FURNACE, short) end
       if goal.kind == "chest" then add(ap_core.CHEST, short) end

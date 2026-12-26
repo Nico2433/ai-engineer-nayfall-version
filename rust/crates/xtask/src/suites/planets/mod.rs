@@ -391,6 +391,20 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "nauvis") {
+            let o = options("nauvis", ports::PLANETS)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "nauvis", None).await?;
+                    println!("  {}", burns::check_no_coal_ore(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("no coal ore: FAILED {e}");
+            }
+        }
+        if names.iter().any(|n| n == "nauvis") {
             let mut o = options("nauvis", ports::PLANETS)?;
             burns::coal_no_fuel(&mut o);
             let r = session
