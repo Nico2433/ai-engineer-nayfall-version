@@ -56,7 +56,7 @@ fn install_replaces_old_copies_enables_and_leaves_other_mods() {
     assert!(!names.iter().any(|n| n.starts_with(".aie-")), "{names:?}");
     // Again: the same result, nothing to remove but itself.
     let again = install(&d).unwrap();
-    assert_eq!(again.removed, vec![d.join(zip_name())]);
+    assert!(again.already && again.removed.is_empty());
     assert_eq!(status(&d).installed, vec![crate::VERSION.to_string()]);
     assert!(!status(&d).mismatch());
     let _ = std::fs::remove_dir_all(&d);
@@ -353,7 +353,7 @@ fn a_failure_after_publishing_puts_everything_back() {
             }
         })
         .unwrap_err();
-        assert_eq!(err, "disk full");
+        assert_eq!(err.text, "disk full");
         assert_eq!(
             names(&d),
             before,
@@ -417,7 +417,9 @@ fn a_reinstall_keeps_the_current_zip_visible_until_the_atomic_replace() {
     let target = d.join(zip_name());
     let seen = std::cell::RefCell::new(Vec::new());
     install_with(&d, MOD_ZIP, &mut |s| {
-        seen.borrow_mut().push((s, std::fs::read(&target).ok()));
+        if s != Stage::Probe {
+            seen.borrow_mut().push((s, std::fs::read(&target).ok()));
+        }
         Ok(())
     })
     .unwrap();
@@ -447,13 +449,14 @@ fn a_rollback_names_what_it_could_not_put_back() {
         if s == Stage::PublishList {
             // Someone removes the backup before the failure: it can't be restored, and the error says so.
             for n in names(&dir).iter().filter(|n| n.starts_with(".aie-old-")) {
-                std::fs::remove_file(dir.join(n)).unwrap();
+                std::fs::remove_dir_all(dir.join(n)).unwrap();
             }
             return Err("disk full".into());
         }
         Ok(())
     })
     .unwrap_err();
+    let err = err.say(false, false).0;
     assert!(err.starts_with("disk full; couldn't put back:"), "{err}");
     assert!(err.contains("ai-engineer-nayfall_0.1.0.zip"), "{err}");
     let _ = std::fs::remove_dir_all(&d);
@@ -546,4 +549,249 @@ fn the_original_mod_is_disabled_and_never_deleted() {
     );
     assert!(install_text(&done).contains("original AI Engineer was disabled"));
     let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn the_same_version_with_other_bytes_is_another_build() {
+    let d = temp("build");
+    install(&d).unwrap();
+    assert!(!status(&d).mismatch());
+    let zip = d.join(zip_name());
+    let mut other = MOD_ZIP.to_vec();
+    *other.last_mut().unwrap() ^= 1;
+    // Same size, another time: looked at again.
+    std::fs::write(&zip, &other).unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    let set = |t| {
+        std::fs::File::options()
+            .write(true)
+            .open(&zip)
+            .unwrap()
+            .set_modified(t)
+            .unwrap()
+    };
+    set(later);
+    assert!(status(&d).mismatch(), "same size");
+    assert!(status_text(&status(&d)).contains("another build"));
+    std::fs::write(&zip, b"shorter").unwrap();
+    assert!(status(&d).mismatch());
+    std::fs::write(&zip, MOD_ZIP).unwrap();
+    assert!(!status(&d).mismatch());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn installing_what_is_already_there_writes_nothing() {
+    let d = temp("already");
+    install(&d).unwrap();
+    let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    for f in [zip_name(), "mod-list.json".into()] {
+        std::fs::File::options()
+            .write(true)
+            .open(d.join(f))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    }
+    let again = install(&d).unwrap();
+    for f in [zip_name(), "mod-list.json".into()] {
+        assert_eq!(
+            std::fs::metadata(d.join(&f)).unwrap().modified().unwrap(),
+            old,
+            "{f}"
+        );
+    }
+    assert!(again.removed.is_empty(), "{:?}", again.removed);
+    assert!(install_text(&again).contains("already installed"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// As Factorio holds a mod's zip: others may read it, nobody may replace or delete it.
+#[cfg(windows)]
+fn held(path: &Path) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::File::options()
+        .read(true)
+        .share_mode(1)
+        .open(path)
+        .unwrap()
+}
+
+#[cfg(windows)]
+#[test]
+fn a_zip_held_open_is_refused_in_words_and_nothing_is_left_behind() {
+    // This version's zip (another build), then an older version's.
+    for name in [zip_name(), format!("{MOD_NAME}_0.2.79.zip")] {
+        let d = temp(&format!("held-{name}"));
+        std::fs::write(d.join(&name), b"the old build").unwrap();
+        let before = names(&d);
+        let open = held(&d.join(&name));
+        install_with(&d, MOD_ZIP, &mut |s| panic!("{s:?}: it went past the look")).unwrap_err();
+        assert_eq!(names(&d), before, "{name}");
+        let err = install(&d).unwrap_err();
+        assert!(err.contains("Nothing was changed"), "{err}");
+        assert!(!err.contains("os error"), "{err}");
+        assert_eq!(names(&d), before, "{name}");
+        drop(open);
+        assert_eq!(std::fs::read(d.join(&name)).unwrap(), b"the old build");
+        install(&d).unwrap();
+        assert_eq!(names(&d), [zip_name(), "mod-list.json".into()]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_held_zip_with_the_same_bytes_is_already_installed() {
+    let d = temp("held-same");
+    install(&d).unwrap();
+    let open = held(&d.join(zip_name()));
+    install(&d).unwrap();
+    assert_eq!(names(&d), [zip_name(), "mod-list.json".into()]);
+    drop(open);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_read_only_zip_of_ours_is_replaced() {
+    let d = temp("readonly");
+    let zip = d.join(zip_name());
+    std::fs::write(&zip, b"the old build").unwrap();
+    let mut p = std::fs::metadata(&zip).unwrap().permissions();
+    p.set_readonly(true);
+    std::fs::set_permissions(&zip, p).unwrap();
+    install(&d).unwrap();
+    assert_eq!(std::fs::read(&zip).unwrap(), MOD_ZIP);
+    assert_eq!(names(&d), [zip_name(), "mod-list.json".into()]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Nothing in the mods folder may be what Factorio reads as a mod under a name that isn't one: it wouldn't start.
+fn the_game_would_start(d: &Path) {
+    for name in names(d) {
+        let ours = name.starts_with(".aie") || name.contains(MOD_NAME);
+        let mods_own = name
+            .strip_prefix(&format!("{MOD_NAME}_"))
+            .and_then(|r| r.strip_suffix(".zip"))
+            .is_some_and(is_version);
+        assert!(!ours || !name.ends_with(".zip") || mods_own, "{name}");
+        assert!(
+            !name.starts_with(".aie") || !d.join(&name).join("info.json").exists(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_refusal_at_any_stage_leaves_the_folder_as_it_was_and_is_said_for_the_person() {
+    let d = temp("refused");
+    std::fs::write(d.join(zip_name()), b"the old build").unwrap();
+    std::fs::write(d.join(format!("{MOD_NAME}_0.2.79.zip")), b"older").unwrap();
+    std::fs::create_dir_all(d.join(MOD_NAME)).unwrap();
+    std::fs::write(d.join(MOD_NAME).join("info.json"), b"{}").unwrap();
+    let before = names(&d);
+    let target = d.join(zip_name());
+    for at in [Stage::Probe, Stage::PublishZip, Stage::PublishList] {
+        for (windows, running, says) in [
+            (true, true, "Factorio is open and is using the mod"),
+            (true, false, "Another program may be using it"),
+            (false, true, "Check that you can write to the mods folder"),
+        ] {
+            let err = install_with(&d, MOD_ZIP, &mut |s| {
+                the_game_would_start(&d);
+                if s == at {
+                    Err(Fail::io(
+                        &target,
+                        std::io::ErrorKind::PermissionDenied.into(),
+                    ))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+            let (words, raw) = err.say(running, windows);
+            assert!(words.contains(says), "{words}");
+            assert!(words.ends_with("Nothing was changed."), "{words}");
+            assert!(raw.unwrap().contains(&zip_name()));
+            assert_eq!(names(&d), before, "{at:?}");
+            assert_eq!(std::fs::read(&target).unwrap(), b"the old build");
+        }
+    }
+    install(&d).unwrap();
+    assert_eq!(names(&d), [zip_name(), "mod-list.json".into()]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+fn loose(entry: &str) -> String {
+    format!(".aie-old-{}-{entry}", "0a".repeat(16))
+}
+
+#[test]
+fn looking_at_the_folder_removes_what_stops_the_game_and_nothing_else() {
+    let d = temp("leftover");
+    let (zip, folder) = (loose(&zip_name()), loose(MOD_NAME));
+    let keep = [".aie-old-notes.zip".to_string(), loose("other_1.0.0.zip")];
+    for f in keep.iter().chain([&zip]) {
+        std::fs::write(d.join(f), b"x").unwrap();
+    }
+    std::fs::create_dir_all(d.join(&folder)).unwrap();
+    std::fs::write(d.join(&folder).join("info.json"), b"mine").unwrap();
+    assert!(status(&d).leftover.is_empty());
+    assert!(!d.join(&zip).exists() && !d.join(&folder).exists());
+    for f in &keep {
+        assert!(d.join(f).exists(), "{f}");
+    }
+    // The folder isn't deleted: it is where the game doesn't look, until an installation works.
+    let holder = names(&d)
+        .into_iter()
+        .find(|n| d.join(n).is_dir())
+        .expect("a holder");
+    let kept = d.join(&holder).join(format!("{folder}.aside"));
+    assert_eq!(std::fs::read(kept.join("info.json")).unwrap(), b"mine");
+    install(&d).unwrap();
+    assert!(!d.join(&holder).exists());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_leftover_that_cant_be_deleted_is_named() {
+    let d = temp("leftover-held");
+    let zip = loose(&zip_name());
+    std::fs::write(d.join(&zip), b"x").unwrap();
+    let open = held(&d.join(&zip));
+    let s = status(&d);
+    assert_eq!(s.leftover, [zip.as_str()]);
+    assert!(s.blocker().unwrap().contains(&zip));
+    assert!(status_text(&s).contains("delete it with Factorio closed"));
+    drop(open);
+    assert!(status(&d).leftover.is_empty());
+    assert!(names(&d).is_empty());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_second_copy_of_the_zip_isnt_written_into_a_mods_folder() {
+    let d = temp("friends-in-mods");
+    install(&d).unwrap();
+    std::fs::write(d.join(zip_name()), b"another build").unwrap();
+    assert!(write_zip(&d).unwrap_err().contains("mods folder"));
+    the_game_would_start(&d);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn the_words_follow_what_is_installed_and_whether_a_game_is_open() {
+    let mut s = status(Path::new("/nowhere"));
+    (s.running, s.installed) = (false, vec![crate::VERSION.into()]);
+    assert_eq!((s.warning(), s.running_note()), (None, None));
+    s.other_build = true;
+    assert!(
+        s.warning()
+            .unwrap()
+            .contains("another build than this app's")
+    );
+    s.running = true;
+    assert!(s.running_note().unwrap().starts_with("Factorio is open"));
 }

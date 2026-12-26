@@ -82,6 +82,8 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `instance.rs` | One copy of the app at a time |
 | `integration.rs` | The launcher and icons on Linux |
 | `modinstall.rs` | Installing the mod the app carries |
+| `modinstall/aside.rs` | Set-aside copies, ones older apps left loose, and whether a file can be replaced |
+| `modinstall/status.rs` | What the mods folder holds of the mod, and the words the window and console say |
 | `modsettings.rs` | Factorio's `mod-settings.dat` |
 | `zipwrite.rs` | The mod's zip, always the same bytes |
 | `updates.rs` | Is there a newer release |

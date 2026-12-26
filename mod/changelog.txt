@@ -171,6 +171,7 @@ Date: 26. 12. 2026
     - Chest permissions also apply when playing through Claude Code, Codex or OpenCode.
     - Ctrl+Shift+E no longer opens the game's prototype explorer too.
     - The app's window works on another player's engineer, and with a provider that has a single model.
+    - On Windows, installing the mod with Factorio open no longer leaves a file that stops the game from starting.
     - With several engineers, one whose model has cheats off no longer turns them off for the others.
     - The app's pairing code is no longer refused after running ai-engineer pair or with the game sped up.
     - The app's Stop button ends the turn in progress, so the engineer stops building and spending.
