@@ -82,7 +82,7 @@ flowchart TD
 | `made`, `some` | `job/base_supply_hand.lua` `source`; `job/base_supply.lua` `withdraw` | `far-stock/coal`, `far-stock/off` |
 | `said` | `job/base_supply_hand.lua` `left_alone` | `far-stock/said`, `far-stock/theirs` |
 
-A planned step may use its own goal's machines; anything else leaves them. What an order had it put into a chest stays there: its own work never takes it out again (`core/put_away.lua`). At a chest of a raw material it fills up while it is there, so it isn't back a minute later, but it leaves half of what lies there (`job/working_stock.lua`, `far-stock/working`).
+A planned step may use its own goal's machines; anything else leaves them. What an order had it put into a chest stays there: its own work never takes it out again (`core/put_away.lua`). At a source of a raw material that is its own, was given to it for good, or is the base's production with the setting on, it fills up while it is there, so it isn't back a minute later, but it leaves half of what lies there (`job/working_stock.lua`, `far-stock/working`). A place it may use only because a player pinged it gives what the request needs and no more (`far-stock/said`, `order/directed`).
 
 Two answers come before the rest. A wreck's chest, which belongs to no force, is taken from when asked or as a planned step. A chest the game lets no automation take from, like a hold loaded for a rocket, is left alone unless somebody asked for that one or it has a place in the engineer's memory.
 
