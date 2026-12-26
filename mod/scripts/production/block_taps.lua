@@ -125,13 +125,10 @@ local function stuck(n) return n .. " of the taps' steps couldn't be taken back:
 -- too often; and the middle of them.
 local function approach(b, rec, steps)
   local e = rec.entity
-  local far, x, y = 0, 0, 0
-  for _, s in ipairs(steps) do
-    far = math.max(far, util.distance(e.position, s.position))
-    x, y = x + s.position.x, y + s.position.y
-  end
+  local far = 0
+  for _, s in ipairs(steps) do far = math.max(far, util.distance(e.position, s.position)) end
   if far <= e.build_distance then return nil end
-  local middle = {x = x / #steps, y = y / #steps}
+  local middle = geometry.middle(steps)
   b.tries = b.tries + 1
   if b.tries > TRIES then return false, middle end
   start_job(b, rec, "walk", {x = middle.x, y = middle.y})

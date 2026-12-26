@@ -6,7 +6,7 @@ local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local standing = require("scripts.core.standing")
-local ledger = require("scripts.production.goals_ledger")
+local ledger = require("scripts.knowledge.goals_ledger")
 local shared = require("scripts.job.jobs_shared")
 local by_type = require("scripts.core.built")
 

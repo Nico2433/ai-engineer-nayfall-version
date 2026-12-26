@@ -1,16 +1,18 @@
 -- Feeding a goal's machines by hand, and what the engineer holds for them.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local steps_job = require("scripts.core.steps")
+local util = require("scripts.core.util")
 local labs = require("scripts.core.labs")
 local handcraft = require("scripts.core.handcraft")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local goals = require("scripts.production.goals")
 local smelter = require("scripts.core.smelter")
-local crafts_queue = require("scripts.job.crafts")
+local crafts_queue = require("scripts.crew.crafts")
 local bus = require("scripts.production.bus")
 local by_type = require("scripts.core.built")
 local mall_stock = require("scripts.production.mall_stock")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 
 local P = {}
 
@@ -18,7 +20,6 @@ function P.init(M, shared)
   local FEED_CRAFTS = shared.FEED_CRAFTS
   local FIRST_CRAFTS = shared.FIRST_CRAFTS
   local LOW_CRAFTS = shared.LOW_CRAFTS
-  local MAX_STEPS = shared.MAX_STEPS
   local STARVED = shared.STARVED
   local input_count = shared.input_count
   local input_inventory = shared.input_inventory
@@ -94,8 +95,7 @@ function P.init(M, shared)
     local made_any, finals = false, {}
     for _, r in ipairs(goal.products or {}) do finals[r] = true end
     for i in ipairs(b.cells) do
-      local m = e.surface.find_entities_filtered{type = {"assembling-machine", "furnace"}, position = goals.machine_pos(b, i),
-        radius = 0.6, force = e.force}[1]
+      local m = util.standing_type(e.surface, e.force, {"assembling-machine", "furnace"}, goals.machine_pos(b, i))
       local r = m and (m.type == "furnace" and prototypes.recipe[b.recipes[i]] or (m.get_recipe() and m.get_recipe().prototype))
       if r then
         machines[#machines + 1] = {entity = m, recipe = r, cell = i}
@@ -386,7 +386,7 @@ function P.init(M, shared)
     local job = h.route(rec, takes, "feeding the " .. goal.item .. " machines")
     local rest = h.route(rec, inserts, "")
     for _, step in ipairs(rest.args.steps) do
-      if #job.args.steps < MAX_STEPS then job.args.steps[#job.args.steps + 1] = step end
+      if #job.args.steps < steps_job.MAX then job.args.steps[#job.args.steps + 1] = step end
     end
     return job
   end

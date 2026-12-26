@@ -1,5 +1,6 @@
 -- What a source chest has to spare of an item for a build: not what a machine fed from it needs (given chests), nor what another
 -- engineer is on its way to take. Read from the world and the other engineers' jobs each time: nothing is kept.
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local group = require("scripts.core.group")
 local core_proto = require("scripts.core.proto")
@@ -10,7 +11,7 @@ local M = {}
 -- Whether `m`, fed from a chest, needs `item`; nil when that can't be told (a belt, a machine with no recipe yet, anything else).
 local function needs(m, item)
   local proto, t = prototypes.item[item], m.type
-  if t == "container" or t == "logistic-container" then return false end
+  if containers.is_chest(t) then return false end
   local burner = m.burner
   if burner and core_proto.burns(proto, burner.fuel_categories) then return true end
   if t == "assembling-machine" or t == "furnace" or t == "rocket-silo" then

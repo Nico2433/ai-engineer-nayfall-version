@@ -1,6 +1,6 @@
 -- Job part, job kind place (validation and placing a building).
 local shared = require("scripts.job.jobs_shared")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
@@ -10,7 +10,7 @@ local smelter = require("scripts.core.smelter")
 local core_proto = require("scripts.core.proto")
 local build_site = require("scripts.job.build_site")
 local goals = require("scripts.production.goals")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
@@ -63,8 +63,7 @@ local kind_place = {
     if not item.place_result then util.fail("'" .. tostring(args.item) .. "' can't be placed") end
     -- The same building already there: say so first (before walking all the way), so it's used, not rebuilt.
     -- (At the tile the item snaps to: with whole-number coordinates the neighbouring tile's building is not "there".)
-    local existing = rec.entity.surface.find_entities_filtered{name = item.place_result.name,
-      position = snapped(item.place_result, {x = args.x, y = args.y}, util.direction_arg(args.direction)), radius = 0.5}[1]
+    local existing = util.standing(rec.entity.surface, nil, item.place_result.name, snapped(item.place_result, {x = args.x, y = args.y}, util.direction_arg(args.direction)), 0.5)
     if existing then
       util.fail("A " .. existing.name .. " is already at " .. serpent.line(util.pos(existing.position)) ..
         ". Use that one (insert fuel or ingredients, take its output) or pick another spot")

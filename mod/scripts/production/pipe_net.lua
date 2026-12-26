@@ -1,5 +1,6 @@
 -- A force's own pipe net as a source: what its machines make and take of its fluid (from the machines and their prototypes,
 -- never from how full the pipes are), and where one pipe can join it without touching anything else. Reads only.
+local geometry = require("scripts.core.geometry")
 local rates = require("scripts.core.rates")
 local core_proto = require("scripts.core.proto")
 local group = require("scripts.core.group")
@@ -80,7 +81,7 @@ function M.read(pipe)
   if not held or held.amount <= 0 then return nil end
   local net = {id = id, fluid = held.name, temperature = held.temperature, made = 0, taken = 0}
   local b = pipe.get_fluid_segment_extent_bounding_box(1)
-  local area = {{b.left_top.x - 3, b.left_top.y - 3}, {b.right_bottom.x + 3, b.right_bottom.y + 3}}
+  local area = geometry.grow(b, 3)
   for _, e in ipairs(pipe.surface.find_entities_filtered{area = area}) do
     if not HOLDS[e.type] then
       for i = 1, e.fluids_count do
@@ -113,7 +114,7 @@ function M.alone(surface, force, name, p, except)
   if not surface.can_place_entity{name = name, position = p, force = force, build_check_type = defines.build_check_type.manual} then return false end
   for _, t in ipairs(SIDES) do
     local q = {x = p.x + t[1], y = p.y + t[2]}
-    for _, e in ipairs(surface.find_entities_filtered{area = {{q.x - 0.4, q.y - 0.4}, {q.x + 0.4, q.y + 0.4}}}) do
+    for _, e in ipairs(surface.find_entities_filtered{area = geometry.box_around(q, 0.4)}) do
       if e ~= except and (e.fluids_count > 0 or PIPES[e.type]) then return false end
     end
   end
@@ -134,13 +135,8 @@ end
 -- `force`'s nets of `fluid` with a pipe within `radius` of `near`, each with its pipes, the nearest first.
 function M.nets(surface, force, fluid, near, radius)
   local by, out = {}, {}
-  local function d(p) return (p.position.x - near.x) ^ 2 + (p.position.y - near.y) ^ 2 end
   local pipes = surface.find_entities_filtered{type = {"pipe", "pipe-to-ground"}, force = force, position = near, radius = radius}
-  table.sort(pipes, function(a, b)
-    local da, db = d(a), d(b)
-    if da ~= db then return da < db end
-    return a.unit_number < b.unit_number
-  end)
+  table.sort(pipes, geometry.nearer(near))
   for _, pipe in ipairs(pipes) do
     local id = pipe.get_fluid_segment_id(1)
     if id then

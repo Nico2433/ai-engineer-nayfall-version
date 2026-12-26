@@ -11,6 +11,7 @@
 -- M.check(block) -> {rate (items/s of the goal), limit = {what, x, y, capacity}}, or {errors = {...}} when it can't work.
 -- The same in pieces, for a running game: state = M.start(block), then M.step(state) until true; state.result. The state is
 -- plain data, so it can wait in the save.
+local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local rates = require("scripts.production.block_rates")
 local pole_rules = require("scripts.knowledge.poles")
@@ -161,7 +162,7 @@ local function power(block, errors)
       local covered = false
       for _, p in ipairs(poles) do
         local x, y = middle(p)
-        local box = {left_top = {x = e.x, y = e.y}, right_bottom = {x = e.x + (e.w or 1), y = e.y + (e.h or 1)}}
+        local box = geometry.box(e.x, e.y, e.x + (e.w or 1), e.y + (e.h or 1))
         if pole_rules.supplies({x = x, y = y}, p.supply, box) then
           covered = true
           break

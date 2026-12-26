@@ -4,9 +4,9 @@ local techs = require("scripts.knowledge.tech")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
-local crafts = require("scripts.job.crafts")
-local threat = require("scripts.combat.threat")
-local arms = require("scripts.combat.arms")
+local crafts = require("scripts.crew.crafts")
+local threat = require("scripts.knowledge.threat")
+local arms = require("scripts.knowledge.arms")
 local gunproto = require("scripts.core.gun_proto")
 local by_type = require("scripts.core.built")
 local containers = require("scripts.core.containers")
@@ -28,7 +28,7 @@ local TURRET_TYPES = {["ammo-turret"] = true}
 local ARTILLERY_TYPES = {["artillery-turret"] = true, ["artillery-wagon"] = true}
 
 ---------------------------------------------------------------------------
--- Prototype knowledge and ammo choices are combat/arms.lua's (the one owner); these are its names for the defense parts.
+-- Prototype knowledge and ammo choices are knowledge/arms.lua's (the one owner); these are its names for the defense parts.
 local ammo_names, items_of_type, categories_of = arms.ammo_list, arms.items_of_type, arms.categories
 local proto_categories, turret_categories, ammo_rank, gun_rank = arms.proto_categories, arms.turret_categories, arms.rank, arms.gun_rank
 local ammo_inventory = arms.ammo_inventory
@@ -98,7 +98,7 @@ local function surplus_ok(rec, name)
   if jobs.saving_plates and jobs.saving_plates(rec) then return false end
   return crafts.spare(rec, name, 2) == 2
 end
--- Orders hand-crafting (job/crafts.lua). `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
+-- Orders hand-crafting (crew/crafts.lua). `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
 local function craft(rec, name, count, quiet, by)
   by = by or "upkeep"
   local n = math.min(count, crafts.available(rec, name, by, count))

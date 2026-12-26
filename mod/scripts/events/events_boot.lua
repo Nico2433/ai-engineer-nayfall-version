@@ -1,7 +1,7 @@
 -- Storage set-up, on_init and on_configuration_changed (split out of control.lua; each event is registered once, in one file: a later registration replaces the earlier).
-local stash = require("scripts.auto.stash")
+local stash = require("scripts.production.stash")
 local kept = require("scripts.core.kept")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local warm = require("scripts.knowledge.warm")
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
@@ -10,7 +10,7 @@ local gui = require("scripts.ui.gui")
 local goals = require("scripts.production.goals")
 local memory = require("scripts.crew.memory")
 local world = require("scripts.knowledge.world")
-local milestones = require("scripts.auto.milestones")
+local milestones = require("scripts.knowledge.milestones")
 local index = require("scripts.production.index")
 local tasks = require("scripts.job.tasks")
 local block_build = require("scripts.production.block_build")
@@ -21,7 +21,7 @@ local block_build = require("scripts.production.block_build")
 -- ends before the goal it works for is blocked, and goals before what is chosen from them.
 local KEEP_NAMES = {
   require("scripts.job.jobs"),
-  require("scripts.job.crafts"),
+  require("scripts.crew.crafts"),
   goals,
   block_build, -- (after its goals)
   require("scripts.production.outside"),

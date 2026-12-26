@@ -20,7 +20,7 @@ return function(b, rec)
     for _, element in ipairs(b.block.entities) do
       if element.kind == "pole" then ours[#ours + 1] = block_site.place_of(at, element) end
     end
-    local area = {left_top = {x = ours[1].x, y = ours[1].y}, right_bottom = {x = ours[1].x, y = ours[1].y}}
+    local area = geometry.box(ours[1].x, ours[1].y, ours[1].x, ours[1].y)
     for _, p in ipairs(ours) do
       area.left_top = {x = math.min(area.left_top.x, p.x - POWER_FAR), y = math.min(area.left_top.y, p.y - POWER_FAR)}
       area.right_bottom = {x = math.max(area.right_bottom.x, p.x + POWER_FAR), y = math.max(area.right_bottom.y, p.y + POWER_FAR)}

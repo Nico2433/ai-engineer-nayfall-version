@@ -63,7 +63,6 @@ end
 M.PASSABLE = {"resource", "tree", "simple-entity", "character", "item-entity", "corpse", "fire", "projectile",
   "explosion", "sticker"}
 
--- The box from (l, t) to (r, b).
 -- Whether the 7x7 chunks round `center` are generated.
 function M.chunks_ready(surface, center)
   local cx, cy = math.floor(center.x / 32), math.floor(center.y / 32)
@@ -75,6 +74,7 @@ function M.chunks_ready(surface, center)
   return true
 end
 
+-- The box from (l, t) to (r, b).
 function M.box(l, t, r, b)
   return {left_top = {x = l, y = t}, right_bottom = {x = r, y = b}}
 end
@@ -82,6 +82,17 @@ end
 -- The box `half` tiles each way around p.
 function M.box_around(p, half)
   return {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+end
+
+-- `box` made `by` tiles bigger on each side (smaller: a negative one).
+function M.grow(box, by)
+  return M.box(box.left_top.x - by, box.left_top.y - by, box.right_bottom.x + by, box.right_bottom.y + by)
+end
+
+-- The tiles a box covers, first and last column and row: x0, y0, x1, y1 (a hundredth over an edge isn't the next tile).
+function M.tiles(box)
+  return math.floor(box.left_top.x + 0.01), math.floor(box.left_top.y + 0.01),
+    math.ceil(box.right_bottom.x - 0.01) - 1, math.ceil(box.right_bottom.y - 0.01) - 1
 end
 
 -- Whether two boxes overlap (touching edges do not: buildings may stand side by side). `margin` (default 0): they must
@@ -97,7 +108,79 @@ function M.inside(p, box)
   return p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y
 end
 
--- The point `distance` tiles from `from` on the way to `toward` (west of it when they are the same spot).
+-- The same with its edges left out.
+function M.within(p, box)
+  return p.x > box.left_top.x and p.x < box.right_bottom.x and p.y > box.left_top.y and p.y < box.right_bottom.y
+end
+
+-- The middle of the tile the point (x, y) is on.
+function M.tile_center(x, y) return {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5} end
+
+-- The tile p is on, as a key: "3,-5".
+function M.tile_key(p) return math.floor(p.x) .. "," .. math.floor(p.y) end
+
+-- The chunk p is in, and as a key.
+function M.chunk(p) return {x = math.floor(p.x / 32), y = math.floor(p.y / 32)} end
+function M.chunk_key(p) return math.floor(p.x / 32) .. "," .. math.floor(p.y / 32) end
+
+-- Where the game puts the centre of a building `size` tiles wide asked for at `v` (one axis): an even one on a tile's corner, an odd one
+-- in its middle.
+function M.snap(v, size) return size % 2 == 0 and math.floor(v + 0.5) or math.floor(v) + 0.5 end
+
+-- The middle of `list` (positions, or things with one), or nil for none.
+function M.middle(list)
+  local x, y = 0, 0
+  for _, c in ipairs(list) do
+    local p = c.position or c
+    x, y = x + p.x, y + p.y
+  end
+  return #list > 0 and {x = x / #list, y = y / #list} or nil
+end
+
+-- The one of `list` (positions, or things with one) nearest `from` that `accept` takes, and how far; the first of two as near. Where the
+-- order of the list hangs on the game, core/group's `nearest` settles it by unit number.
+function M.nearest(list, from, accept)
+  local best, best_d
+  for _, c in ipairs(list) do
+    local d = M.distance(c.position or c, from)
+    if (not best_d or d < best_d) and (not accept or accept(c)) then best, best_d = c, d end
+  end
+  return best, best_d
+end
+
+-- For table.sort, the nearest to `from` first: entities (as near: the lower unit number), spots (positions, or things with one; as near:
+-- by x, then y), and a list whose entries know their distance (`d`, x, y).
+function M.nearer(from)
+  return function(a, b)
+    local da, db = M.distance(a.position, from), M.distance(b.position, from)
+    if da ~= db then return da < db end
+    return (a.unit_number or 0) < (b.unit_number or 0)
+  end
+end
+function M.nearer_spot(from)
+  return function(a, b)
+    a, b = a.position or a, b.position or b
+    local da, db = M.distance(a, from), M.distance(b, from)
+    if da ~= db then return da < db end
+    if a.x ~= b.x then return a.x < b.x end
+    return a.y < b.y
+  end
+end
+function M.by_d(a, b)
+  if a.d ~= b.d then return a.d < b.d end
+  if a.x ~= b.x then return a.x < b.x end
+  return a.y < b.y
+end
+
+-- How far p is from the straight way a to b (its ends included).
+function M.to_segment(p, a, b)
+  local dx, dy = b.x - a.x, b.y - a.y
+  local len2 = dx * dx + dy * dy
+  local t = len2 > 0 and math.max(0, math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) or 0
+  return M.distance(p, {x = a.x + dx * t, y = a.y + dy * t})
+end
+
+-- The point `distance` tiles from `from` on the way to `toward`, a negative one away from it (as if it were west of it when they are the same spot).
 function M.toward(from, toward, distance)
   local x, y = toward.x - from.x, toward.y - from.y
   local len = math.sqrt(x * x + y * y)

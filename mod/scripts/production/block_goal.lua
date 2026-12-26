@@ -9,14 +9,14 @@ local util = require("scripts.core.util")
 local where = require("scripts.core.where")
 local marks = require("scripts.crew.marks")
 local goals = require("scripts.production.goals")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 local bus_read = require("scripts.production.bus_read")
 local bus_find = require("scripts.production.bus_find")
 local block_build = require("scripts.production.block_build")
 local block_parts = require("scripts.production.block_parts")
-local base_supply = require("scripts.production.base_supply")
-local milestones = require("scripts.auto.milestones")
-local ap_core = require("scripts.auto.autopilot_core")
+local base_supply = require("scripts.job.base_supply")
+local milestones = require("scripts.knowledge.milestones")
+local news = require("scripts.crew.news")
 
 local M = {}
 
@@ -189,12 +189,12 @@ function M.refused(rec, goal, why)
   goals.cancel(rec.id, goal)
   goal.reason = "not hung from the bus: " .. why
   -- (Asked again and answered the same: not said again.)
-  if said ~= kind then ap_core.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): made the usual way.") end
+  if said ~= kind then news.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): made the usual way.") end
 end
 
 -- A block of keep-busy's has its place.
 function M.accepted(rec, goal, from)
-  ap_core.tell(rec, "Hanging a block for " .. goal.item .. " from " .. from .. ".")
+  news.tell(rec, "Hanging a block for " .. goal.item .. " from " .. from .. ".")
 end
 
 -- A block at its rate: keep-busy stops feeding its own hand-fed machines for the item. They stay where they are. How many
@@ -311,7 +311,7 @@ function M.column(rec, goal, why, at)
   if stood then
     goal.reason = "not hung from the bus: " .. why .. "; goal " .. new.id .. " makes it already"
     goals.touch(goal, rec.id)
-    ap_core.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): goal " .. new.id .. " makes it already.")
+    news.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): goal " .. new.id .. " makes it already.")
     return
   end
   for i = #list, 1, -1 do
@@ -326,14 +326,14 @@ function M.column(rec, goal, why, at)
   goals.touch(goal, rec.id)
   -- (on_change reports to the app too, as goal_blocked for anything not COMPLETE: for one that goes on, only the line.)
   local said = goal.item .. " isn't hung from the bus (" .. why .. "): built the usual way"
-  if goal.status == "ACTIVE" then ap_core.tell(rec, said:sub(1, 1):upper() .. said:sub(2) .. ".")
+  if goal.status == "ACTIVE" then news.tell(rec, said:sub(1, 1):upper() .. said:sub(2) .. ".")
   elseif goals.on_change then goals.on_change(rec, goal, said) end
 end
 
--- (Keep-busy reaches this through autopilot_core.)
+-- What keep-busy asks (`auto`, `offer`) when it chooses for itself.
 -- Off for now: on a copy of the owner's base it made less with it (docs/plans/bus-blocks.md, "Keep-busy hangs its own goals").
 local BY_ITSELF = false
-ap_core.bus_goal = BY_ITSELF and M or {auto = function() end, offer = function() end}
+M.by_itself = BY_ITSELF and M or {auto = function() end, offer = function() end}
 
 block_build.column, block_build.refused, block_build.measured, block_build.released, block_build.accepted =
   M.column, M.refused, M.measured, M.released, M.accepted

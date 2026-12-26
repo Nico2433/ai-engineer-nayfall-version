@@ -7,7 +7,6 @@ local ways = require("scripts.knowledge.ways")
 local sources = require("scripts.knowledge.sources")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
-local sorted = require("scripts.core.sorted")
 local labs = require("scripts.core.labs")
 local facts = require("scripts.knowledge.plan_machines")
 local M = {}
@@ -366,7 +365,6 @@ local function build_lines(ctx)
       text = text .. "chop trees"
     elseif resource then
       local miner, built = miner_for(ctx, resource.resource_category)
-      local props = resource.mineable_properties
       if not miner then
         text = text .. "mine " .. resource.name
       elseif resource.infinite_resource then

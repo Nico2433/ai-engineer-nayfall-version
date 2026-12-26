@@ -1,6 +1,6 @@
 local R = {at = -1, depth = 0, sums = {}, order = {}, keys = {}, state = {}, goals = {}, built = {}, techs = {}, failed = {}, health = {}}
 local DEPTH = 4
-local util, goals, jobs, engineer, gui, crafts = mod('core.util'), mod('production.goals'), mod('job.jobs'), mod('crew.engineer'), mod('ui.gui'), mod('job.crafts')
+local util, goals, jobs, engineer, gui, crafts = mod('core.util'), mod('production.goals'), mod('job.jobs'), mod('crew.engineer'), mod('ui.gui'), mod('crew.crafts')
 local function plain(x) return type(x) == 'table' and serpent.line(x) or tostring(x) end
 local function out(kind, id, text)
   local line = plain(text):gsub('[\n\t]', ' ')

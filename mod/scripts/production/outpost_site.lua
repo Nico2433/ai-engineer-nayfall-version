@@ -1,6 +1,7 @@
 -- The stepped site search (scan, flood, rank), leak checks, finishing the layout, and M.step.
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
 local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
@@ -56,8 +57,9 @@ function P.init(M, shared)
     end
     for _, x in ipairs(surface.find_entities_filtered{area = area, type = util.PASSABLE, invert = true}) do
       local bb = x.bounding_box
-      for tx = math.floor(bb.left_top.x + 0.01), math.ceil(bb.right_bottom.x - 0.01) - 1 do
-        for ty = math.floor(bb.left_top.y + 0.01), math.ceil(bb.right_bottom.y - 0.01) - 1 do S.blocked[key(tx, ty)] = true end
+      local l, t, r, b = geometry.tiles(bb)
+      for tx = l, r do
+        for ty = t, b do S.blocked[key(tx, ty)] = true end
       end
     end
     S.bi = S.bi + 1
@@ -199,7 +201,7 @@ function P.init(M, shared)
         local span = slots[#slots][1] + 1
         local ax, ay = c.x + m[1] * -1 + m[2] * -2, c.y + m[3] * -1 + m[4] * -2
         local bx, by = c.x + m[1] * (w * span + 5) + m[2] * (2 * w + 2), c.y + m[3] * (w * span + 5) + m[4] * (2 * w + 2)
-        local quick = {left_top = {x = math.min(ax, bx), y = math.min(ay, by)}, right_bottom = {x = math.max(ax, bx), y = math.max(ay, by)}}
+        local quick = geometry.box(math.min(ax, bx), math.min(ay, by), math.max(ax, bx), math.max(ay, by))
         for _, a in ipairs(S.avoid) do
           if overlaps(quick, a) then clear = false; break end
         end
@@ -248,7 +250,7 @@ function P.init(M, shared)
       if t == "transport-belt" then belts[k] = pt[3] elseif t == "container" then chests[k] = true end
       layout.tiles_of(pt[1], pt[2], pt[3], key, ours)
     end
-    local area = {{core.left_top.x - 2, core.left_top.y - 2}, {core.right_bottom.x + 2, core.right_bottom.y + 2}}
+    local area = geometry.grow(core, 2)
     local function tile(p) return key(math.floor(p.x), math.floor(p.y)) end
     local function where(f) return f.name .. " at (" .. f.position.x .. "," .. f.position.y .. ")" end
     for _, f in ipairs(surface.find_entities_filtered{area = area, type = {"transport-belt", "underground-belt", "splitter", "loader",
@@ -261,8 +263,9 @@ function P.init(M, shared)
         elseif BELT_SET[t] then
           -- (A splitter, loader or underground beside one of its belts: taken as feeding or draining it.)
           local bb = f.bounding_box
-          for tx = math.floor(bb.left_top.x + 0.01), math.ceil(bb.right_bottom.x - 0.01) - 1 do
-            for ty = math.floor(bb.left_top.y + 0.01), math.ceil(bb.right_bottom.y - 0.01) - 1 do
+          local l, t, r, b = geometry.tiles(bb)
+          for tx = l, r do
+            for ty = t, b do
               for _, v in ipairs(DIRV) do
                 local nk = key(tx + v[1], ty + v[2])
                 if belts[nk] or chests[nk] then return "a " .. where(f) .. " touches it" end
@@ -396,7 +399,7 @@ function P.init(M, shared)
     return out
   end
 
-  local function box_of(x0, y0, x1, y1) return {left_top = {x = x0, y = y0}, right_bottom = {x = x1, y = y1}} end
+  local box_of = geometry.box
 
   local function finish_layout(O, L, cand)
     local places = places_of(O, L)

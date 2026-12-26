@@ -18,7 +18,7 @@ local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
-require("scripts.job.triggers")
+require("scripts.crew.triggers")
 require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
@@ -29,13 +29,13 @@ require("scripts.production.bus")
 local M = {}
 M.sources = require("scripts.knowledge.sources") -- (on M: this file is at Lua's limit of 200 locals)
 M.reach = require("scripts.knowledge.reach")
-M.site = require("scripts.production.site")
+M.site = require("scripts.knowledge.site")
 M.built = require("scripts.core.built")
-M.milestones = require("scripts.auto.milestones")
-M.unlock = require("scripts.auto.unlock")
-M.parts = require("scripts.production.parts")
+M.milestones = require("scripts.knowledge.milestones")
+M.unlock = require("scripts.production.unlock")
+M.parts = require("scripts.knowledge.parts")
 M.salvage = require("scripts.production.salvage")
-M.base = require("scripts.production.base_supply")
+M.base = require("scripts.job.base_supply")
 local P_core = require("scripts.auto.autopilot_core")
 local again = require("scripts.auto.autopilot_again")
 local DRILL = P_core.DRILL
@@ -50,7 +50,7 @@ M.AI_QUIET_TICKS = P_core.AI_QUIET_TICKS
 M.MAX_FAILS = P_core.MAX_FAILS
 M.OTHER_FILL = P_core.OTHER_FILL
 M.UPKEEP_HOLD = 18000 -- ticks: the most the goals are given before upkeep again
-require("scripts.auto.stash")
+require("scripts.production.stash")
 M.memory = require("scripts.crew.memory")
 local P_survey = require("scripts.auto.autopilot_survey")
 local adopt = P_survey.adopt
@@ -76,6 +76,7 @@ M.can_gather = P_acquire.can_gather
 local P_build = require("scripts.auto.autopilot_build")
 local build = P_build.build
 local P_steam = require("scripts.auto.autopilot_steam")
+local defense = require("scripts.combat.defense")
 P_steam.init(M)
 M.belt_drill_spot = P_steam.belt_drill_spot
 M.shore = P_steam.shore
@@ -252,7 +253,7 @@ local function run(eid, rec, keep_busy)
   -- only: it runs with keep-busy alone, never for the owner's goals.)
   if keep_busy then
     if P_core.on_nauvis(rec) then
-      pollution.manage(rec, s.home or rec.entity.position, function(text) tell(rec, text) end)
+      pollution.manage(rec, where.home(rec), function(text) tell(rec, text) end)
       turrets_first(rec)
       M.rebuild.news(rec)
     end
@@ -294,7 +295,7 @@ local function run(eid, rec, keep_busy)
   s.route = M.route(rec)
   vanilla = s.route == "vanilla"
   -- (The turrets' upkeep takes turns with keep-busy's own jobs: defense_upkeep.)
-  if keep_busy and M.upkeep_turn and M.upkeep_turn(rec) then return end
+  if keep_busy and defense.upkeep_turn(rec) then return end
   local w = survey(rec)
   s.stands = {surface = rec.entity.surface.name, force = rec.entity.force.name, count = w.count} -- (for the other engineers: build_order's shared)
   s.progress = vanilla and progress(rec, w) or nil
@@ -346,7 +347,7 @@ function M.finished(rec, job, ok, result)
     if info.held_order then jobs.take_back(rec) end
     return
   end
-  -- (A job that put the same part down too often, job/churn.lua, comes here as failed. A goal's is blocked for it, the ore
+  -- (A job that put the same part down too often, knowledge/churn.lua, comes here as failed. A goal's is blocked for it, the ore
   -- lines rest and are planned anew, another step of keep-busy's is given up.)
   if job.churned and not ok then
     local goal = info.goal_id and goals.get(rec.id, info.goal_id)

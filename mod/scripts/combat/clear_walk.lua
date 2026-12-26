@@ -1,7 +1,7 @@
 -- Clear job: finishing, walking under threat (detours), placing and moving the turrets.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
@@ -140,13 +140,6 @@ local function path_threat(rec, job, path, dashing)
     end
   end
 end
--- Distance from `p` to the segment a-b.
-local function seg_dist(p, a, b)
-  local dx, dy = b.x - a.x, b.y - a.y
-  local len2 = dx * dx + dy * dy
-  local t = len2 > 0 and math.max(0, math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) or 0
-  return util.distance(p, {x = a.x + dx * t, y = a.y + dy * t})
-end
 -- A waypoint that takes the way to `to` round the nests' and worms' reaches (each reach + 2 tiles + a margin) instead of through them:
 -- the nearest of the points abreast of a blocking one, on either side, whose two legs (here to it, it to `to`) keep clear of every reach
 -- the engineer isn't already inside; nil when no such point exists (then the way is refused as before). The pathfinder only avoids
@@ -167,7 +160,7 @@ local function detour_via(rec, job, to, dashing)
     end
   end
   local function clear_of(a, b)
-    for _, c in ipairs(circles) do if seg_dist(c, a, b) < c.r + DETOUR_PAD * 0.5 then return false end end
+    for _, c in ipairs(circles) do if geometry.to_segment(c, a, b) < c.r + DETOUR_PAD * 0.5 then return false end end
     return true
   end
   local dx, dy = to.x - from.x, to.y - from.y
@@ -176,7 +169,7 @@ local function detour_via(rec, job, to, dashing)
   local best, best_len
   for _, margin in ipairs(DETOUR_MARGINS) do
     for _, c in ipairs(circles) do
-      if seg_dist(c, from, to) < c.r then
+      if geometry.to_segment(c, from, to) < c.r then
         for _, side in ipairs({1, -1}) do
           local off = c.r * margin + DETOUR_PAD
           local v = {x = c.x + px * side * off, y = c.y + py * side * off}
@@ -253,11 +246,11 @@ local away = geometry.toward
 -- to the chests). Where `ground` finds room to stand.
 function safe_spot(rec)
   local e = rec.entity
-  local cx, cy, n = 0, 0, 0
+  local units = {}
   for _, u in ipairs(defense.hostile_near(e, 60)) do
-    if enemies.moves(u.type) then cx, cy, n = cx + u.position.x, cy + u.position.y, n + 1 end
+    if enemies.moves(u.type) then units[#units + 1] = u end
   end
-  local from = n > 0 and {x = cx / n, y = cy / n} or e.position
+  local from = geometry.middle(units) or e.position
   local dir = away(from, e.position, 1)
   local ux, uy = dir.x - from.x, dir.y - from.y
   local home = locate.home(rec)

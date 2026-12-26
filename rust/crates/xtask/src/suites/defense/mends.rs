@@ -209,7 +209,7 @@ async fn friendly(server: &Server, feed: &mut Feed) -> R<()> {
         storage.mine={{s.create_entity{{name='steel-chest',position={{203.5,0.5}},force='friends'}},s.create_entity{{name='character',position={{200,3.2}},force='friends'}}}} \
         for i=1,4 do s.create_entity{{name='gun-turret',position={{-10,-8+i*4}},force='player'}}.insert{{name='firearm-magazine',count=20}} end \
         p.chart(s,{{{{150,-50}},{{250,50}}}}) rcon.print(1)", stage("{'submachine-gun',1},{'firearm-magazine',50}"))).await?;
-    let rock = say(server, "local e=storage.engineers[0].entity local r=e.surface.create_entity{name='big-rock',position={0,30}} local o=mod('combat.arms').own_near(e,r.position,3) r.destroy() rcon.print(tostring(o and o.name))").await?;
+    let rock = say(server, "local e=storage.engineers[0].entity local r=e.surface.create_entity{name='big-rock',position={0,30}} local o=mod('knowledge.arms').own_near(e,r.position,3) r.destroy() rcon.print(tostring(o and o.name))").await?;
     check_eq!(
         "defense/friendly",
         rock.as_str(),

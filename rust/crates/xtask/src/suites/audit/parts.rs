@@ -1,4 +1,4 @@
-//! The audit's cases of "what a player takes out stays out" (production/parts.lua), on goals made up round real
+//! The audit's cases of "what a player takes out stays out" (knowledge/parts.lua), on goals made up round real
 //! buildings: each kind's parts, lost against removed, put back, upgraded, and the pause when nothing comes of it.
 use super::case;
 use crate::R;

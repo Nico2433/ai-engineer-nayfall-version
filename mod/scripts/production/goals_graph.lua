@@ -15,7 +15,7 @@ local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 local rank = require("scripts.production.goals_rank")
 local balance = require("scripts.production.goals_balance")
-local ledger = require("scripts.production.goals_ledger")
+local ledger = require("scripts.knowledge.goals_ledger")
 
 local P = {}
 
@@ -470,7 +470,7 @@ function P.init(M, shared)
       end
     end
     -- What to ask the owner for: IMPORT_MINUTES at the rate it's needed (or opts.amount, a one-off).
-    local ask_owner = away and {item = item, count = opts.amount or math.max(1, math.ceil(rate * IMPORT_MINUTES - 0.001)), planets = away} or nil
+    local ask_owner = away and {item = item, count = opts.amount or rates.count(rate * IMPORT_MINUTES), planets = away} or nil
     for i, b in ipairs(blockers) do
       if b.code == "NEEDS_IMPORT" and b.fuel then
         -- Fuel for IMPORT_MINUTES of the burners it fuels.
@@ -489,7 +489,7 @@ function P.init(M, shared)
         ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}
       elseif b.code == "NEEDS_IMPORT" then
         local need = ctx.raw[b.what] and ctx.raw[b.what].rate or rate
-        local count = opts.amount or math.max(1, math.ceil(need * IMPORT_MINUTES - 0.001))
+        local count = opts.amount or rates.count(need * IMPORT_MINUTES)
         b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count, far = far(g, b.what, need),
           tail = after(g, b.item) .. far(g, b.what, need),
           text = imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after(g, b.item) .. far(g, b.what, need)}

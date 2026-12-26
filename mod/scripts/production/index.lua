@@ -9,6 +9,7 @@
 --
 -- Which regions hold generated chunks is kept in storage.ground (listing 15,000 chunks took 30 ms, and one
 -- find_entities_filtered over such a surface 9 ms): made at init and on a mod change, then added to as chunks come.
+local containers = require("scripts.core.containers")
 local rates = require("scripts.core.rates")
 local status = require("scripts.core.status")
 local group = require("scripts.core.group")
@@ -121,13 +122,13 @@ local function read(data, c)
   local inv
   if kind == "furnace" or kind == "assembling-machine" then inv = c.get_output_inventory()
   elseif kind == "agricultural-tower" then inv = c.get_inventory(defines.inventory.agricultural_tower_output)
-  elseif kind == "container" or kind == "logistic-container" then inv = c.get_inventory(defines.inventory.chest) end
+  elseif containers.is_chest(kind) then inv = c.get_inventory(defines.inventory.chest) end
   if not inv then return units end
   -- (get_contents comes in the inventory's order, the same on every peer; one entry a quality.)
   local contents = inv.get_contents()
   local counts = {}
   for _, stack in ipairs(contents) do counts[stack.name] = (counts[stack.name] or 0) + stack.count end
-  local chest = kind == "container" or kind == "logistic-container"
+  local chest = containers.is_chest(kind)
   local by = c.last_user
   for _, stack in ipairs(contents) do
     local n = counts[stack.name]

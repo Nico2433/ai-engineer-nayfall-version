@@ -2,7 +2,7 @@
 
 The mod is the product; the app should be a thin pipe between RCON and a model ([decisions.md](decisions.md)). Mods can't reach the network (`helpers.send_udp` needs a launch flag and still a local process), so one program outside the game stays.
 
-**Done:** the [versioned protocol](protocol-8.md) and the tool catalog in `mod/scripts/net/catalog.lua`. The mod owns jobs, production, combat, travel and in-game memory.
+**Done:** the [versioned protocol](protocol-8.md) and the tool catalog in `mod/scripts/core/catalog.lua`. The mod owns jobs, production, combat, travel and in-game memory.
 
 **Still in the app, meant for the mod.** Each step ships alone and keeps `check` and `test game` green.
 

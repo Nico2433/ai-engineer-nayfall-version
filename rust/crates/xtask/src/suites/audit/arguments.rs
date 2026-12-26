@@ -1,6 +1,6 @@
 //! The audit's Lua for its first case: every tool called with nothing, with each argument wrong or alone, and each action.
 
-pub(super) const ARGUMENTS: &str = r#"local catalog, T = mod('net.catalog'), mod('tools')
+pub(super) const ARGUMENTS: &str = r#"local catalog, T = mod('core.catalog'), mod('tools')
     local bad, calls = {}, 0
     local function call(name, args)
       calls = calls + 1

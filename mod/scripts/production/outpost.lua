@@ -31,7 +31,7 @@ require("scripts.knowledge.plan")
 require("scripts.production.fluid_line")
 require("scripts.knowledge.imports")
 require("scripts.job.jobs")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
 require("scripts.production.outpost_search").init(M, shared)
 require("scripts.production.outpost_site").init(M, shared)

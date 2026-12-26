@@ -1,15 +1,15 @@
 -- Clear job: the last stages (drive, combat, leave, hunt), the `clear` job kind, the sizer and the tool.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local geometry = require("scripts.core.geometry")
 local marks = require("scripts.crew.marks")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
 local vehicle = require("scripts.combat.vehicle")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -39,7 +39,6 @@ local CHEST_ROUNDS = clear_scan.CHEST_ROUNDS
 local GROUP_TICKS = clear_scan.GROUP_TICKS
 local POINT_RADIUS = clear_scan.POINT_RADIUS
 local SCAN = clear_scan.SCAN
-local SIGHT = clear_scan.SIGHT
 local TURRET_CAP = clear_scan.TURRET_CAP
 local alive = clear_scan.alive
 local counts = clear_scan.counts
@@ -47,7 +46,6 @@ local fight = clear_scan.fight
 local foes = clear_scan.foes
 local groups = clear_scan.groups
 local home = clear_scan.home
-local hostile = clear_scan.hostile
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
 local aim = clear_stages.aim
@@ -595,13 +593,9 @@ function M.tool(rec, args)
   -- distance (it was 451 tiles away and clear said there was nothing).
   local far, spared
   if #list == 0 and not named and not args.polluted then
-    local best, best_d
     local anywhere
     anywhere, spared = fired_at(e, targets(e, nil, nil, true))
-    for _, t in ipairs(anywhere) do
-      local d = util.distance(t.position, e.position)
-      if not best_d or d < best_d then best, best_d = t, d end
-    end
+    local best, best_d = geometry.nearest(anywhere, e.position)
     if best then
       center, far = best.position, math.floor(best_d)
       list = targets(e, center, 60)
@@ -692,7 +686,7 @@ function M.tool(rec, args)
     -- old one (an evade, a follow): only an arm job waits for this one.)
     if rec.job and rec.job.defense == "arm" then
       job.kind = "clear"
-      rec.job.then_job = job
+      jobs.wait_behind(rec.job, job)
       return {started = job.describe .. " (arming from my chests first)", spawners = spawners, worms = worms, groups = #found,
         fetching = arming.fetching, from_chests = arming.from_chests, fetched_for_the_job = arming.fetched_for_the_job, nearest_nest_tiles = far,
         ride = arming.ride, note = "I fetch the gear first and only then judge the fight; job_done says what was cleared, job_failed what is missing."}

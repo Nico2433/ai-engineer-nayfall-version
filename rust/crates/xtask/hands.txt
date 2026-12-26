@@ -2,7 +2,7 @@
 # (hands.rs): <times> <what> <file under mod/scripts>. It may only shrink. What leaves a building goes through base_supply.take_out.
 
 # Inside the engineer's own pack, guns, armor and grid, or its pack into a building or a player.
-1 move_stack combat/arms # area ammo out of its own gun, or of the vehicle it is loading
+1 move_stack knowledge/arms # area ammo out of its own gun, or of the vehicle it is loading
 2 move_items combat/clear_siege
 1 move_stack combat/clear_siege
 1 move_items combat/clear_stages
@@ -21,7 +21,7 @@
 2 transfer_stack crew/roster
 1 clear crew/roster # of its own pack, what was just spilled
 1 remove_item job/build_site
-1 move_items job/crafts
+1 move_items crew/crafts
 1 remove_item job/kind_ghosts
 1 move_from job/kind_give
 1 move_from job/kind_insert
@@ -40,7 +40,7 @@
 # Its own furnaces, emptied of what would never clear by itself.
 1 move_items core/smelter
 1 set_recipe core/smelter # what the old recipe held comes to the pack; only its own, or one with no recipe (may_set)
-2 clear production/parts # a stuck arm's hand, into the pack in reach, else onto the ground for the robots
+2 clear knowledge/parts # a stuck arm's hand, into the pack in reach, else onto the ground for the robots
 
 # Off the ground, and what is mined whole: nature, its corpse, its own turrets, what it was told to pick up or is marked for it, what shuts
 # it in (put back as it was), and the belts of a bus it taps.

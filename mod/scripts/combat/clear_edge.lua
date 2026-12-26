@@ -1,5 +1,6 @@
 -- Clear, a vehicle's way round a group: where it stands to take the group from the outside in, and which part of the group's damage
 -- reaches it there. (A part of scripts.combat.clear: same module table, see clear.lua.)
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local clear_scan = require("scripts.combat.clear_scan")
 local alive = clear_scan.alive
@@ -15,14 +16,6 @@ function M.standoff(range, reach, min)
 end
 local standoff = M.standoff
 
-local function centroid(list)
-  local x, y, n = 0, 0, 0
-  for _, t in ipairs(list) do
-    if t.valid then x, y, n = x + t.position.x, y + t.position.y, n + 1 end
-  end
-  return n > 0 and {x = x / n, y = y / n} or nil
-end
-
 -- What a car or tank keeps out of while it circles `engaged`: the reach of every other worm and the room round every other spawner,
 -- as {x, y, r}.
 function M.zones(group, engaged)
@@ -37,7 +30,7 @@ end
 -- only the worms that cover the one edge position that is covered by most of them (a worm deeper in is out of reach of an engaged
 -- target on the edge). Standing at `standoff` from each target on the outer side, away from the group's middle.
 function M.worst_edge(group, range, min)
-  local middle = centroid(group)
+  local middle = geometry.middle(alive(group))
   if not middle then return group end
   -- (Each nest and worm read once: asked of the game pair by pair, 60 of them cost 4 ms a gun.)
   local seen, worms = {}, {}
@@ -73,11 +66,9 @@ end
 -- Returns the post and the side to go on round.
 function M.post(group, from, engaged, plan, side, pressed)
   local list = alive(group)
-  local middle = centroid(list) or engaged.position
+  local middle = geometry.middle(list) or engaged.position
   if pressed then
-    local dx, dy = from.x - middle.x, from.y - middle.y
-    local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
-    return {x = from.x + dx / len * 16, y = from.y + dy / len * 16}, side
+    return geometry.toward(from, middle, -16), side
   end
   local center = engaged.position
   local r = standoff(plan.range, worm_range(engaged), plan.min)

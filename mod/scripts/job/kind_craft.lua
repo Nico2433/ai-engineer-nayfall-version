@@ -1,7 +1,7 @@
 -- Job part, job kind craft (hand-crafting).
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 
 local P = {}
 

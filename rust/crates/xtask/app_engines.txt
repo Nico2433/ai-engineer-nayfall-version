@@ -1,0 +1,70 @@
+# What has an engine in the app, done or asked outside it, counted by check/app_engines.rs, whose rows say which and what to
+# ask: <times> <what> <crate>/<file under src>: <why>. It may only shrink: `cargo xtask app-engines --write` lowers the
+# numbers; raising one, or a line for a new row, is done by hand.
+1 address ai-engineer-desktop/openai: the address the window's form suggests for OpenRouter, written only here
+1 address engineer-core/catalog/list: cuts the scheme off an address for its label
+1 address engineer-core/cli/mcp: the app's own loopback server, on the port it was given
+2 address engineer-core/detect: the two local engines' default ports, written only here
+1 address engineer-core/setup/cli: what setup suggests for a local OpenAI-compatible server, written only here
+1 address engineer-core/updater: the check that a download comes from this repository's releases
+1 config-file engineer-core/runner: the file's name in a warning when its path isn't known; nothing is opened
+1 disk-folder engineer-core/agent: the conversations folder, inside the private data folder (only a test names another)
+1 disk-folder engineer-core/cli/driver: parents of a run's files, inside its PrivateDir
+1 disk-folder engineer-core/cli/driver/homes: a folder inside OpenCode's home, which ensure_private_dir has just made private
+1 disk-folder engineer-core/config: a data folder named by the caller; only tests name one
+1 disk-folder engineer-core/integration: the desktop's own launcher and icon folders, which are public
+1 disk-folder engineer-core/paths: the system folder above ours; ours is then made private
+1 disk-folder engineer-core/settings: the desktop's autostart folder, which is public
+1 disk-remove ai-engineer/supervisor/legacy: the conversation files of an engineer removed for good
+1 disk-remove ai-engineer/supervisor/models: an engineer's own model choice, when it goes back to the default
+1 disk-remove ai-engineer/supervisor/roster: the saved state alone (cursors, queued work); the chat stays
+1 disk-remove engineer-core/cli/driver: the old login link, before the new one; a link goes, not its target
+2 disk-remove engineer-core/cli/driver/homes: a cleared chat's homes, and the temporary folder of a home
+4 disk-remove engineer-core/cli/proc: its own run folders, at their end or left by a dead app
+1 disk-remove engineer-core/credentials: the key file, when no key is left in it
+2 disk-remove engineer-core/integration: the launcher and icons it wrote, and the opt-out mark
+7 disk-remove engineer-core/modinstall: its own temporary and lock files, and mods it replaces, never through a link
+1 disk-remove engineer-core/settings: the autostart entry, when turned off
+3 disk-write ai-engineer/supervisor/legacy: moves the old conversation to the engineer's key, all or none; fsx has no move
+1 disk-write engineer-core/applog: turns the log over in its own folder; fsx has no move
+7 disk-write engineer-core/modinstall: installs into the game's mods folder, not ours to make private; a file it replaces is put aside first and put back if the install fails
+1 disk-write engineer-core/updater_appimage: a mark made only if absent, so an update is tried once
+4 env ai-engineer-desktop/main: the window's own switches for scripted runs and tracing
+2 env ai-engineer/opencode: the owner's preferred terminal
+2 env engineer-core/cli/resolve: Windows' own PATHEXT and ProgramData
+3 env engineer-core/updater_appimage: the variables the AppImage runtime sets
+2 exit ai-engineer/host: the terminal setup has no way back from a question: input ended, or a key can't be read hidden
+1 exit ai-engineer/session: the end of the console's run
+3 http ai-engineer/host: setup's questions block, http.rs' client is async; it refuses redirects itself
+1 kill engineer-core/cli/resolve: its own short version probe, after its group is killed
+1 process ai-engineer-desktop/worker: the file manager, which outlives the app
+3 process ai-engineer/opencode: run_inline, and the terminal or console the sign-in opens in
+1 process engineer-core/integration: the desktop's cache tools, not waited for
+1 process engineer-core/modinstall: asks whether Factorio runs
+2 process engineer-core/updater_appimage: starts the new version, which outlives this one
+1 rcon ai-engineer/appcmd: the client from the saved settings; what is sent goes through game.rs
+1 rcon ai-engineer/cmd: the client from the saved settings, to check the connection
+1 rcon ai-engineer/console: the client from the saved settings, to check the connection
+1 rcon ai-engineer/session: the run's own connection
+1 scratch ai-engineer-desktop/main: hands the temporary folder to cli::proc to clear it
+1 scratch ai-engineer/console: hands the temporary folder to cli::proc to clear it
+1 scratch engineer-core/paths: the invented home of a test build
+1 secret-shown ai-engineer-desktop/worker: the RCON password found in Factorio, into the window's hidden password box
+1 secret-shown ai-engineer/commands: the saved key, only for the address it was saved for, to list models
+3 secret-shown engineer-core/catalog/backend: the key into the backend that sends it
+1 secret-shown engineer-core/cli/backends: the local server's key into the CLI's environment
+2 secret-shown engineer-core/cli/driver: the run's token into the CLI's environment, and into the list of what to redact
+1 secret-shown engineer-core/cli/mcp: compares the token a request carries
+1 secret-shown engineer-core/cli/owner_keys: a lent key into the app's own OpenCode database, in its private login folder
+1 secret-shown engineer-core/config: the password into the RCON options, which wrap it again
+2 secret-shown engineer-core/config/load: into the credential store or the private key file
+1 secret-shown engineer-core/config/parse: into the credential store
+2 secret-shown engineer-core/config/save: into the credential store or the private key file
+2 secret-shown engineer-core/profiles: the key into the backend that sends it
+1 secret-shown engineer-core/rcon: sends the password to the game
+2 secret-shown engineer-core/setup/keys: checks the typed key's shape, and asks the provider with it
+1 secret-shown engineer-core/setup/rcon: writes the password into Factorio's own settings file
+1 socket ai-engineer/opencode_api: its local OpenCode server, by hand so nothing is written until that process is known to be alive
+2 terminal ai-engineer-desktop/main: a tracing line, and "already running" (in the log too: a start from the launcher has no terminal)
+6 terminal ai-engineer/session: answers to commands typed in the console (the window types only "unpair")
+1 terminal engineer-core/config: where a warning goes when the caller gave no sink; the console, the worker and the window's first reads give one

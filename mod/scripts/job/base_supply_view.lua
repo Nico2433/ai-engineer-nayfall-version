@@ -4,7 +4,7 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local working_stock = require("scripts.job.working_stock")
-local choice = require("scripts.production.supply_choice")
+local choice = require("scripts.knowledge.supply_choice")
 
 return function(M, H)
 local data, key_of, cell_key, item_key = H.data, H.key_of, H.cell_key, H.item_key

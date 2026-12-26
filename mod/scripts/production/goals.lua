@@ -24,7 +24,7 @@ require("scripts.production.fluid_line")
 require("scripts.knowledge.reach")
 require("scripts.knowledge.imports")
 require("scripts.core.frame")
-require("scripts.production.site")
+require("scripts.knowledge.site")
 require("scripts.production.salvage")
 
 require("scripts.production.goals_graph").init(M, shared)

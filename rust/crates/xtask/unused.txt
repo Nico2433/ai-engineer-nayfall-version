@@ -1,14 +1,1 @@
 # Locals nobody reads that were there when the rule came (check/unused.rs): <file> <name>, a line each. It may only shrink.
-mod/scripts/auto/autopilot_decide.lua power
-mod/scripts/auto/autopilot_defend.lua goals
-mod/scripts/combat/clear_job.lua SIGHT
-mod/scripts/combat/clear_job.lua hostile
-mod/scripts/combat/kit_fetch.lua proto
-mod/scripts/knowledge/plan.lua props
-mod/scripts/knowledge/plan.lua sorted
-mod/scripts/production/cells_sites.lua overlaps
-mod/scripts/production/cells_sites.lua wire
-mod/scripts/production/goals_farms.lua geometry
-mod/scripts/production/goals_lifecycle.lua force
-mod/scripts/production/goals_view.lua plan
-mod/scripts/production/outside.lua e

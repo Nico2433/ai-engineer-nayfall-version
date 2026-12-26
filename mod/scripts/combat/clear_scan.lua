@@ -1,9 +1,10 @@
 -- Clear: scanning for the groups to take on (nests, worms, forces), the fight estimate's inputs and the summary.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
 local M = require("scripts.combat.clear_shared")
 local locate = require("scripts.core.where")
@@ -28,7 +29,7 @@ local function targets(e, center, radius, charted, polluted)
   for _, t in ipairs(enemies.near(e.surface, e.force, radius and center, radius, enemies.BASE_TYPES)) do
     local p = t.position
     if (not charted or util.distance(p, e.position) <= SIGHT
-      or e.force.is_chunk_charted(e.surface, {math.floor(p.x / 32), math.floor(p.y / 32)}))
+      or e.force.is_chunk_charted(e.surface, geometry.chunk(p)))
       and (not polluted or e.surface.get_pollution(p) > 0) then out[#out + 1] = t end
   end
   return out

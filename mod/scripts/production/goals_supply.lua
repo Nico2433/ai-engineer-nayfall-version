@@ -10,11 +10,11 @@ local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local imports = require("scripts.knowledge.imports")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local index = require("scripts.production.index")
 local lines = require("scripts.production.lines")
-local ledger = require("scripts.production.goals_ledger")
-local goal_kinds = require("scripts.production.goal_kinds")
+local ledger = require("scripts.knowledge.goals_ledger")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
 local P = {}
 

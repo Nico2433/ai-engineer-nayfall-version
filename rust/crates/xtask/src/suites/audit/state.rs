@@ -245,7 +245,7 @@ async fn kept(server: &Server) -> R<()> {
         local function want(ok, what) if not ok then bad[#bad + 1] = what end end
         -- A ghost whose place can't be judged: no enemies are blamed.
         local ghost = s.create_entity{name = "entity-ghost", inner_name = "steel-chest", position = {5.5, 5.5}, force = f}
-        with(mod('combat.danger'), "assess", boom("a ghost"), function()
+        with(mod('knowledge.danger'), "assess", boom("a ghost"), function()
           local why = mod('job.jobs_ghost_rules').ghost_refusal(rec, {safe = {}}, ghost)
           want(why and not why:find("enemies", 1, true), "the ghost: " .. tostring(why))
         end)

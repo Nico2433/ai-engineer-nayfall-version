@@ -4,7 +4,7 @@
 -- values go into the entity and the same quality comes out of the inventory, then M.registered (the game credits none of its hooks
 -- for a script's build).
 local util = require("scripts.core.util")
-local triggers = require("scripts.job.triggers")
+local triggers = require("scripts.crew.triggers")
 local compat = require("scripts.compat.loader")
 local shared = require("scripts.job.jobs_shared")
 local by_type = require("scripts.core.built")

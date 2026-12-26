@@ -1,10 +1,10 @@
 -- The research the engineer queues by itself, all of it through here. Only into an empty queue, and only once every pack is
 -- there; taken out again when a pack has been nowhere for PATIENCE. What a player queued is never marked its own, so never
 -- moved or taken out.
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local by_type = require("scripts.core.built")
 local core_labs = require("scripts.core.labs")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local gui = require("scripts.ui.gui")
 local sorted = require("scripts.core.sorted")
 

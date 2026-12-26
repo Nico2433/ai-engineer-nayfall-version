@@ -24,7 +24,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Puts loaded turrets where biters attacked | Build order | `auto/autopilot_defend.lua` | `autopilot/turrets` | tested |
 | Leaves the Nauvis opening for the general route past two-pack science where its ore lines don't stand, or where the opening can't be built | Keep-busy | `auto/autopilot_routes.lua` | `opening`: each case, said once | tested |
 | Moves machines fed by hand onto the main bus once it can be built, on either route | Keep-busy | `production/cells_upkeep.lua` | `bus/gears-off-bus`, then on it | tested |
-| Picks a local milestone elsewhere, rather than the Nauvis opening | Keep-busy | `auto/milestones.lua` | `planets/milestones`: first intent or wait | tested |
+| Picks a local milestone elsewhere, rather than the Nauvis opening | Keep-busy | `knowledge/milestones.lua` | `planets/milestones`: first intent or wait | tested |
 
 ## Goals and production
 
@@ -49,10 +49,10 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Lists usable alternative recipes and says when the line needs hand feeding | Goal report | `production/goals_view.lua` | `game/planner`; `audit/fed` | tested |
 | Moves a half-built column if its site is taken | Column placement | `production/cells_build.lua` | `audit/half`, `audit/moved`; buses, drill and fluid lines don't move | tested |
 | Looks for room beside poles across the network | Site search | `production/cells_search.lua` | `audit/edge`: the inner poles crowded | tested |
-| Keeps a machine column's part out once a person takes it (branch `next-place`): said once, paused if nothing more comes, back on by hand, kept across a load | Mining, deconstruction, `pick_up` | `production/parts.lua` | `parts-column`; `audit/part_*` | tested |
-| The same for an outpost's drills (branch `next-place`) | Mining | `production/parts.lua` | `outposts/owner` | tested |
-| The same for a fluid line's pipes (branch `next-place`) | Mining | `production/parts.lua` | `planet-goals`, `fluid-lines` removal cases | tested |
-| The same for a farm, a belt line, two players, and a fluid line's part upgraded to another tier (branch `next-place`) | Mining, upgrade | `production/parts.lua` | `planet-goals/belt-taken` (a drill: stays out, built again on resume), `planet-goals/farm-taken` (the tower: paused, goes on when put back), `players/two-part` (another player takes it: the owner's app is told by whom), `fluid-lines/upgraded` and `concrete` | tested |
+| Keeps a machine column's part out once a person takes it (branch `next-place`): said once, paused if nothing more comes, back on by hand, kept across a load | Mining, deconstruction, `pick_up` | `knowledge/parts.lua` | `parts-column`; `audit/part_*` | tested |
+| The same for an outpost's drills (branch `next-place`) | Mining | `knowledge/parts.lua` | `outposts/owner` | tested |
+| The same for a fluid line's pipes (branch `next-place`) | Mining | `knowledge/parts.lua` | `planet-goals`, `fluid-lines` removal cases | tested |
+| The same for a farm, a belt line, two players, and a fluid line's part upgraded to another tier (branch `next-place`) | Mining, upgrade | `knowledge/parts.lua` | `planet-goals/belt-taken` (a drill: stays out, built again on resume), `planet-goals/farm-taken` (the tower: paused, goes on when put back), `players/two-part` (another player takes it: the owner's app is told by whom), `fluid-lines/upgraded` and `concrete` | tested |
 | Says a goal's ore is used up, once, and plans it anew when asked again (some drills or all, built or being verified) | `goal add`, `mine_patch` | `production/mined_out.lua` | `outposts/mined*` (electric, paused, engineer away), `lines` (keep-busy); no case with a belt line | tested |
 | Hangs a block from a main bus, taps its lines and measures it | `goal` | `production/block_build.lua` | `block-bus` on made buses. `block-owner`, on a copy of the owner's base, red science: 15 assembling-machine-2 built and tapped 14 game minutes after the request, 1.85/s over four game minutes of 1.88/s planned, goal complete. On that copy the suite first cleared ground (17 belts, a pole, an inserter) and put the base's 2587 steel in a chest given to the engineer. Green science there: not built. The mod refuses it for want of room (14 by 24 on the base as red left it, 14 by 42 after the suite's one clearing), and the suite's own look finds no free ground of that size beside the bus within the mod's reach either (`block_owner/room.rs`) | tested on made buses; red science measured on a copy of a real base |
 | Plans a block with the machines and arms it can get, and waits by name for a part that runs out | `goal` | `production/block_build.lua`, `production/block_parts.lua` | `block-bus`: `no steel`, `an unfed chest`, `a few plates`, `steel in a chest`, `steel runs out`, `the getting says`, `steel smelted by hand` | tested |
@@ -64,7 +64,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 |---|---|---|---|---|
 | Looks up a recipe by an everyday name such as “stone bricks” | `recipes` | `tool/tools_recipes.lua` | `game/recipes` | tested |
 | Lists prerequisites, packs and machines for a technology | `plan` | `knowledge/plan.lua` | `game/plan`: logistics last, red packs in assemblers | tested |
-| Explains a locked technology and unlocks red science by crafting a lab | `research`, `craft` | `tool/tools_research.lua`, `job/triggers.lua` | `game/research` | tested |
+| Explains a locked technology and unlocks red science by crafting a lab | `research`, `craft` | `tool/tools_research.lua`, `crew/triggers.lua` | `game/research` | tested |
 | Keeps researching after green science | Keep-busy | `auto/autopilot_build_order.lua` | `autopilot/research`: more than four lab technologies | tested |
 | Asks once for an import and moves on when work becomes possible | Milestones | `auto/autopilot_routes.lua` | `planets/delivery`, simulated blocker | tested |
 | Recognizes missing imports and goes on by itself once they arrive | Player goals | `production/outside.lua` | `imports/pile`, `imports/more`, `imports/again`: a pile, more of it, and a line's supply coming back, with the timed re-plan put off | tested |
@@ -74,11 +74,11 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 
 | What the player gets | Tool or stage | File | Evidence | Status |
 |---|---|---|---|---|
-| Uses the force's automated output only when enabled; leaves stock behind | Take from the force's production | `production/base_supply.lua` | `game/base`: withdrawals, reserves and switch-off | tested |
+| Uses the force's automated output only when enabled; leaves stock behind | Take from the force's production | `job/base_supply.lua` | `game/base`: withdrawals, reserves and switch-off | tested |
 | Checks distant chests on the same surface before gathering by hand | Supply search | `production/supply.lua` | `far-stock/chest`, `far-stock/off`, `far-stock/refused` | tested |
 | Directs one pickup for a pending order to a chest | `/ai supply` | `job/jobs_chests.lua` | `order-directed` (suite `order`): the owner's and a let-in guest's (stand-in players) pickup, a stranger refused, a guest no longer let in before taking | tested |
 | Fetches plates from a given chest and crafts in one job | `craft` | `job/craft_gather.lua` | `game/craft-gathers`: iron chest made | tested |
-| Interrupts gears for urgent magazines, then finishes the gears | Hand crafting | `job/crafts.lua` | `game/crafting-urgent`: both counts, nothing spilled | tested |
+| Interrupts gears for urgent magazines, then finishes the gears | Hand crafting | `crew/crafts.lua` | `game/crafting-urgent`: both counts, nothing spilled | tested |
 | Finishes a long fetch-and-craft order | `craft` | `job/kind_steps.lua` | `tasks/long-craft-made`: all 30 made | tested |
 | Reports what a later step is waiting for while crafting advances | `steps` | `job/kind_steps.lua` | `tasks/wait-said`, `tasks/wait-placed` | tested |
 | Fuels a furnace and waits for a counted batch of plates | `insert`, `take` | `job/kind_insert.lua`, `job/kind_take.lua` | `game/insert`, `game/take`: eight plates | tested |
@@ -99,8 +99,8 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Expands to at least four connected engines with steam | Power growth | `auto/autopilot_steam.lua` | `autopilot/power-growth` | tested |
 | Uses the base's grid for goal research | Lab placement | `production/cells_labs.lua` | `base-labs/own`: its own lab on the base's power | tested |
 | Runs crafting machines powered by piped steam, on a line of the owner's or its own furnace's | Machine choice | `production/piped_column.lua` | `planets` (Lignumis); boiler and upkeep: [plan](plans/steam-science.md) | tested |
-| Checks for warmth before placing a machine on Aquilo | `place` | `production/site.lua` | `cold/aquilo`, `cold/aquilo/place` | tested |
-| Lays a heat network to reach cold sites | Site planning | `production/site.lua` | [Roadmap](roadmap.md#production): needs existing heat | not there |
+| Checks for warmth before placing a machine on Aquilo | `place` | `knowledge/site.lua` | `cold/aquilo`, `cold/aquilo/place` | tested |
+| Lays a heat network to reach cold sites | Site planning | `knowledge/site.lua` | [Roadmap](roadmap.md#production): needs existing heat | not there |
 
 ## Farms
 
@@ -169,12 +169,12 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | What the player gets | Tool or stage | File | Evidence | Status |
 |---|---|---|---|---|
 | Distinguishes local resources, fuels, spoilage and imports | Planet brief | `knowledge/world_profile.lua` | `planets/world`, including Gleba Reborn and Fulgora Extended | tested |
-| Mines a Fulgoran vault to unlock recycling | Trigger research | `auto/unlock.lua` | `planets/trigger-exec`: scrap and technology | tested |
+| Mines a Fulgoran vault to unlock recycling | Trigger research | `production/unlock.lua` | `planets/trigger-exec`: scrap and technology | tested |
 | Recovers circuits by hand-fed recycling, not a continuous line | Fulgora goal | `production/salvage.lua` | `planets/recycler-build`: circuits in chest, no rate claim | tested |
 | Shelters beside a lightning rod on Fulgora | Storm response | `combat/storm.lua` | `defense/storm`: nearby strikes, none on engineer | tested |
 | Makes packs in warm ice foundries with materials provided | Obsidiax goal | `compat/obsidiax.lua` | `planets/burner-science`: packs made, none frozen | tested |
 | Continues to steam and a lab after the missing gear prerequisite is met in Krastorio 2 | Nauvis opening | `auto/autopilot_steam.lua` | [Roadmap](roadmap.md): ten gears on a save copy; prerequisite needed help | seen in game only |
-| Chooses a modded lens turret on power and rules it out off-grid | `fortify` | `combat/arms.lua` | `defense/combat` with mods: choice, not a live fight | tested |
+| Chooses a modded lens turret on power and rules it out off-grid | `fortify` | `knowledge/arms.lua` | `defense/combat` with mods: choice, not a live fight | tested |
 
 ## Multiplayer and access
 
@@ -264,7 +264,7 @@ The three coding CLI cases check launch arguments or configuration, not a live s
 
 | What the player gets | Stage | File | Evidence | Status |
 |---|---|---|---|---|
-| Searches a dense base a little at a time | Force supply | `production/base_supply_scan.lua` | `game/base-timing`: timed scan and lookup samples | tested |
+| Searches a dense base a little at a time | Force supply | `job/base_supply_scan.lua` | `game/base-timing`: timed scan and lookup samples | tested |
 | Builds a large batch of ghosts over multiple ticks | `build_ghosts` | `job/kind_ghosts.lua` | `game/ghosts`: 300 belts, limits on start and tick times | tested |
 | Skips another idle gear check until stock changes | Standing kit | `combat/kit_stock.lua` | `defense/kit-idle`: one added plate restarts it | tested |
 | Can load mid-search without changing the resulting world in the test scenes | Joining a game | `core/budget.lua` | `join` → `outpost-search`, `fluid-search`: two servers, no GUI | tested |

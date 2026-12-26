@@ -41,7 +41,6 @@ function P.init(M, shared)
 
   local LAB_LOW, PACK_BATCH = 5, 10
 
-  local MAX_STEPS = 20
 
   local box = geometry.box
 
@@ -365,7 +364,6 @@ function P.init(M, shared)
   shared.LAB_LOW = LAB_LOW
   shared.LONG = LONG
   shared.LOW_CRAFTS = LOW_CRAFTS
-  shared.MAX_STEPS = MAX_STEPS
   shared.PACK_BATCH = PACK_BATCH
   shared.PASSABLE = PASSABLE
   shared.POLE = POLE

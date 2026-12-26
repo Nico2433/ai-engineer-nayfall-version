@@ -4,7 +4,7 @@
 -- platform goes with it aboard (`lost`). The job that does the trip is `job/kind_travel.lua`.
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")

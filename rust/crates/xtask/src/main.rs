@@ -2,7 +2,7 @@
 use std::process::ExitCode;
 use xtask::{R, check, commands, fake, limits, modzip, prune, suite_record, suites};
 
-const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | check-mod | list | prune\n  test <suite>\n  suite-record\n  diag <base|lines|red|spot|joblog> <save> …\n  smoke-app | eval planets\n  mod-api [--write|--check|--keys]\n  searches --write\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
+const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | check-mod | list | prune\n  test <suite>\n  suite-record\n  diag <base|lines|red|spot|joblog> <save> …\n  smoke-app | eval planets\n  mod-api [--write|--check|--keys]\n  searches --write | standing --write | goal-status --write | engines --write | app-engines --write\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -42,6 +42,10 @@ fn main() -> ExitCode {
             run_diag(which, rest)
         }
         ["searches", "--write"] => check::searches::write(),
+        ["standing", "--write"] => xtask::standing::RULE.write(),
+        ["goal-status", "--write"] => xtask::goal_status::RULE.write(),
+        ["engines", "--write"] => xtask::check::engines::RULE.write(),
+        ["app-engines", "--write"] => xtask::check::app_engines::RULE.write(),
         ["mod-api", rest @ ..] => run_mod_api(rest),
         ["smoke-app"] => run_smoke(),
         ["eval", "planets"] => run_eval(),

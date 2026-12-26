@@ -1,7 +1,8 @@
 -- Defense ammo upkeep: owned turrets and artillery kept loaded while the engineer is idle.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local reload_safety = require("scripts.combat.reload_safety")
 local sorted = require("scripts.core.sorted")
@@ -9,9 +10,8 @@ local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
-local autopilot = require("scripts.auto.autopilot")
 local M = require("scripts.combat.defense_shared")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_vehicle = require("scripts.combat.defense_vehicle")
@@ -246,7 +246,7 @@ local function upkeep(rec, e)
   if #steps > 0 then
     if stays then return end -- (it holds rounds for them and stays where it is)
     -- (Past 20 steps the rest waits for the next round.)
-    while #steps > 20 do table.remove(steps) end
+    steps_job.cap(steps)
     jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "loading ammo into " .. #low .. " turret(s)"})
     local reload = {}
     for _, l in ipairs(low) do reload[#reload + 1] = {t = l.t, ammo = l.ammo} end
@@ -299,7 +299,7 @@ function M.slots_to_fill(rec, e)
 end
 -- Keep-busy's jobs and the upkeep's take turns (autopilot asks before it decides): the upkeep goes first when it has
 -- something to do, then keep-busy has one, so neither starves the other.
-autopilot.upkeep_turn = function(rec)
+function M.upkeep_turn(rec)
   local d = rec.defense or {}
   rec.defense = d
   if d.had_turn then

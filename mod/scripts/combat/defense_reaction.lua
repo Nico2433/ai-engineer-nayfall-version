@@ -7,12 +7,12 @@ local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
 local M = require("scripts.combat.defense_shared")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local faster = require("scripts.combat.faster")
 local geometry = require("scripts.core.geometry")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local gunproto = require("scripts.core.gun_proto")
 local ammo_for = defense_ammo.ammo_for
@@ -37,12 +37,8 @@ end
 -- The nearest turret of ours that can fire (whoever built it) within `within` of the engineer: it and how far.
 local function loaded_turret(rec, within)
   local e = rec.entity
-  local best, best_d
-  for _, t in ipairs(arms.defenders(e.surface, e.force, e.position, within)) do
-    local d = util.distance(e.position, t.position)
-    if d < within and (not best_d or d < best_d) then best, best_d = t, d end
-  end
-  return best, best_d
+  local best, d = geometry.nearest(arms.defenders(e.surface, e.force, e.position, within), e.position)
+  if best and d < within then return best, d end
 end
 -- Where it falls back to: the nearest such turret within 60 tiles, else home.
 local function refuge(rec)
@@ -212,14 +208,7 @@ end
 local function step_toward(e, dx, dy, fires)
   return (choose(probe(e, fires), math.atan2(dy, dx)))
 end
-local function nearest_of(e, list)
-  local best, best_d
-  for _, en in ipairs(list) do
-    local d = util.distance(e.position, en.position)
-    if not best_d or d < best_d then best, best_d = en, d end
-  end
-  return best, best_d
-end
+local function nearest_of(e, list) return geometry.nearest(list, e.position) end
 -- Where to walk while fighting on the move, as a direction: never standing still while something can shoot it. Spit and worm
 -- acid is slow and aimed where one stands, so it goes across the line of fire, changing side now and then; it leans away when they
 -- close in and toward them when they are out of the gun's reach, so it holds about 85% of that reach, and never walks into the
@@ -415,9 +404,7 @@ jobs.kinds.evade = {
             -- (Home near the threat would lead it there; home or a turret nearer the threat than it stands is no way out: away, then.)
             local near = nearest_of(e, list)
             if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or (not turret and util.distance(at, near.position) < 30)) then
-              local dx, dy = e.position.x - near.position.x, e.position.y - near.position.y
-              local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
-              at, where = {x = e.position.x + dx / len * 40, y = e.position.y + dy / len * 40}, "away from them (home is on their side)"
+              at, where = geometry.toward(e.position, near.position, -40), "away from them (home is on their side)"
             end
             job.to = where
             if util.distance(e.position, at) > (turret and 3.5 or 6) then

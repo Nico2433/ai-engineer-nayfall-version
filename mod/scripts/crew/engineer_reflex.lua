@@ -1,10 +1,11 @@
 -- Its own defence: aiming at the biter that matters most (on foot with no gun picked: the nearest), a vehicle's gun reach (hooks set by defense/kit/capsule are read through the facade).
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
-local threat = require("scripts.combat.threat")
-local arms = require("scripts.combat.arms")
+local threat = require("scripts.knowledge.threat")
+local arms = require("scripts.knowledge.arms")
 local M = {}
 local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, use_capsules are read through it when called)
 function M.init(facade) F = facade end
@@ -62,7 +63,6 @@ function M.defend(rec)
   local target
   if gun and gun.valid_for_read and ammo and ammo.valid_for_read then
     local range = arms.range_with(gunproto.attack(gun.prototype), ammo.name)
-    local best_d
     -- Anything mobile of a force that is an enemy of ours (the biters' force, a mod's natives): by type, not by force name.
     -- (Worms too while it is being attacked: nests and worms are left alone otherwise.)
     local types = {table.unpack(enemies.ROAMING_TYPES)}
@@ -70,10 +70,7 @@ function M.defend(rec)
       types[#types + 1] = "turret"
       for _, t in ipairs(enemies.ARMED_TYPES) do types[#types + 1] = t end
     end
-    for _, enemy in ipairs(enemies.near(e.surface, e.force, e.position, range, types)) do
-      local d = util.distance(e.position, enemy.position)
-      if not best_d or d < best_d then target, best_d = enemy, d end
-    end
+    target = geometry.nearest(enemies.near(e.surface, e.force, e.position, range, types), e.position)
     -- The priority target (kit.engage) when the gun in hand is the one picked for it and reaches it.
     local eng = rec.engage
     if eng and eng.slot == index and eng.target and eng.target.valid and game.tick - (eng.seen or eng.tick) < 60

@@ -3,6 +3,9 @@
 -- mined for one fed by hand), burner drills once the coal belt runs (electric drills from then on), stone
 -- furnaces past a few once the ore lines run, and more stone, wood or coal than it needs. Building and
 -- crafting take from them first (autopilot's `get_items`), so nothing put away is lost.
+local steps_job = require("scripts.core.steps")
+local locate = require("scripts.core.where")
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
@@ -11,13 +14,12 @@ local claims = require("scripts.production.claims")
 local put_away = require("scripts.core.put_away")
 local by_type = require("scripts.core.built")
 local sorted = require("scripts.core.sorted")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local M = {}
 
 M.CHEST = "iron-chest"
 -- (Below how many empty slots things are put away, and how many of each stay on hand: job/working_stock.lua.)
 local MIN_FREE = working_stock.MIN_FREE
-local MAX_STEPS = 20
 
 local box = geometry.box_around
 local overlaps = geometry.overlaps
@@ -32,7 +34,7 @@ function M.chests(rec, s)
   if not prototypes.entity[M.CHEST] then return out end
   for _, p in ipairs(s.stash or {}) do
     if not p.surface or p.surface == surface.index then
-      local c = surface.find_entities_filtered{name = M.CHEST, position = p, radius = 0.5}[1]
+      local c = util.standing(surface, nil, M.CHEST, p, 0.5)
       if c and base_supply.its_own(rec, c) then out[#out + 1] = c end
     end
   end
@@ -50,7 +52,7 @@ function M.mark_old(rec)
   end
   note(rec.auto)
   for _, state in pairs(rec.auto_by_surface or {}) do note(state) end -- (into a set: the order is no decision)
-  for _, type in ipairs({"container", "logistic-container"}) do
+  for _, type in ipairs(containers.CHEST_TYPES) do
     local own = by_type.of(rec, type)
     for _, unit in ipairs(sorted.keys(own)) do
       local c = own[unit]
@@ -106,7 +108,7 @@ local function spot(rec, s, h, avoid)
   local surface = e.surface
   local last = s.stash and s.stash[#s.stash]
   if last and last.surface and last.surface ~= surface.index then last = nil end
-  local anchor = last or s.home or e.position
+  local anchor = last or locate.home(rec)
   local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
   local ring, taken, emptied = h.offsets(), {}, claims.emptied(rec)
   for _, a in ipairs(avoid) do
@@ -121,7 +123,7 @@ local function spot(rec, s, h, avoid)
     asked.n = asked.n + h.SPOT
     if last and p.x == last.x and p.y == last.y or not util.can_build(surface, e.force, M.CHEST, p, 0) then return nil end
     -- Only other storage chests next to it.
-    for _, other in ipairs(surface.find_entities_filtered{area = {{p.x - 1.5, p.y - 1.5}, {p.x + 1.5, p.y + 1.5}}}) do
+    for _, other in ipairs(surface.find_entities_filtered{area = geometry.box_around(p, 1.5)}) do
       if other.name ~= M.CHEST and not passes[other.type] then return nil end
     end
     return p
@@ -169,7 +171,7 @@ function M.decide(rec, w, h, avoid)
   local names = {}
   for _, it in ipairs(put) do
     -- (What this chest has no room for is put away on a later turn, in one that has.)
-    if #steps < MAX_STEPS and (not chest or fits(chest, it[1])) then
+    if #steps < steps_job.MAX and (not chest or fits(chest, it[1])) then
       steps[#steps + 1] = {action = "insert", item = it[1], count = it[2], x = at.x, y = at.y}
       names[#names + 1] = it[1]
     end

@@ -1,6 +1,7 @@
 -- The main buses around a place, for a request that names none: long runs of belts side by side, each such place read by
 -- bus_read.lua. Stepped, in plain data: the belts are sorted into rows a thousand a step, then the runs are grouped, then
 -- one place is read a step.
+local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local bus_read = require("scripts.production.bus_read")
 
@@ -97,11 +98,7 @@ local function places(s)
     end
     for _, k in ipairs(sorted.keys(groups)) do out[#out + 1] = groups[k] end
   end
-  table.sort(out, function(a, b)
-    if a.d ~= b.d then return a.d < b.d end
-    if a.x ~= b.x then return a.x < b.x end
-    return a.y < b.y
-  end)
+  table.sort(out, geometry.by_d)
   return out
 end
 

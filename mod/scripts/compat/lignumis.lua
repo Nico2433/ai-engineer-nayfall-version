@@ -3,6 +3,7 @@
 -- script must never call launch_rocket on it (they would fail 23 s later, or carry off player 1). The engineer launches a copy of our own
 -- in its place (lignumis_data.lua) and this file does what Lignumis does to the silo afterwards. See `ride` in loader.lua.
 --
+local util = require("scripts.core.util")
 -- storage.lignumis_silos: our copies, {silo, expires} until launched (an unused one is taken away), then {silo, launched}.
 local SILO, HOLD = "provisional-rocket-silo", "provisional-rocket-silo-ready"
 local OURS = "ai-engineer-wooden-silo" -- (compat/lignumis_data.lua)
@@ -35,7 +36,7 @@ local ride = {
   ready = function(force, surface)
     local out = {}
     for _, hold in ipairs(surface.find_entities_filtered{name = HOLD, force = force}) do
-      local silo = surface.find_entities_filtered{name = SILO, force = force, position = hold.position, radius = 0.5}[1]
+      local silo = util.standing(surface, force, SILO, hold.position, 0.5)
       if silo then out[#out + 1] = {silo = silo, hold = hold} end
     end
     return out

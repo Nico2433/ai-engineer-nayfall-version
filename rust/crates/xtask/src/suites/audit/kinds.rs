@@ -235,7 +235,7 @@ const PLACES: &str = r#"local names = {}
     local OUTPOST = {boxes = {box("O", 18)}, fuel_chests = {at("o", 38.5)}}
     local HUNG = {boxes = {box("H", 20)}}"#;
 
-const HOLDS: &str = r#"local ledger, supply, bad = mod('production.goals_ledger'), mod('production.base_supply'), {}
+const HOLDS: &str = r#"local ledger, supply, bad = mod('knowledge.goals_ledger'), mod('job.base_supply'), {}
     local function holds()
       local ground, kept, fuel = "", "", ""
       for _, b in ipairs(ledger.areas(0)) do ground = ground .. names[b.left_top.x] end

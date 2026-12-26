@@ -1,16 +1,18 @@
 -- Whose ground is this: what is planned or reserved on a surface, built or not yet. The one list every search that looks for
 -- room keeps out of. `util.can_build` knows none of it.
+local locate = require("scripts.core.where")
 local geometry = require("scripts.core.geometry")
+local job_chain = require("scripts.core.job_chain")
 local power = require("scripts.knowledge.power")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
-local site = require("scripts.production.site")
-local parts = require("scripts.production.parts")
-local ledger = require("scripts.production.goals_ledger")
+local site = require("scripts.knowledge.site")
+local parts = require("scripts.knowledge.parts")
+local ledger = require("scripts.knowledge.goals_ledger")
 local copies = require("scripts.core.copy")
 local enemies = require("scripts.core.enemies")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
 local M = {}
 local overlaps = geometry.overlaps
@@ -43,7 +45,7 @@ local function places_box(places)
   return box
 end
 
--- A part of the ledger (production/parts.lua) as a planned one.
+-- A part of the ledger (knowledge/parts.lua) as a planned one.
 local function part_place(part)
   return {prototypes.entity[part.name].items_to_place_this[1].name, {position = {x = part.x, y = part.y}, direction = part.dir / 4}}
 end
@@ -125,7 +127,7 @@ function M.planned(s, without_bus, surface, default)
   local sb = here(s.ore_plan) and s.ore_plan and s.ore_plan.box
   for _, pl in ipairs(M.unbuilt(s, here)) do
     local p = pl[2].position
-    if not (sb and p.x > sb.left_top.x and p.x < sb.right_bottom.x and p.y > sb.left_top.y and p.y < sb.right_bottom.y) then
+    if not (sb and geometry.within(p, sb)) then
       out[#out + 1] = M.place_box(pl)
     end
   end
@@ -152,14 +154,13 @@ function M.others(rec)
       for _, box in ipairs(M.planned(os, false, name, where)) do out[#out + 1] = box end
       recycling(out, other, rec.entity.surface)
     end
-    -- (Also of a job set aside for a fight: it goes on afterwards.)
-    local job = other ~= rec and other.entity and other.entity.valid and where == name and other.job or nil
-    while job do
+    -- (Also of a job that waits under another, for a fight, a reload or its arming, and of an order held back: it goes on afterwards.)
+    local theirs = other ~= rec and other.entity and other.entity.valid and where == name
+    for _, job in ipairs(theirs and job_chain.jobs(other) or {}) do
       for i = math.max(job.index or 1, 1), #(job.steps or {}) do
         local step = job.steps[i]
         if step.action == "place" then out[#out + 1] = M.place_box({step.item, {position = step, direction = step.direction}}) end
       end
-      job = job.aside
     end
   end
   return out
@@ -190,7 +191,7 @@ function M.keep_out(rec, opts)
     local reach = math.max(near.right_bottom.x - near.left_top.x, near.right_bottom.y - near.left_top.y) / 2 * 1.5 + 24
     add(site.tower_areas(surface, {x = cx, y = cy}, reach))
   else
-    add(site.tower_areas(surface, s.home or e.position, TOWER_REACH))
+    add(site.tower_areas(surface, locate.home(rec), TOWER_REACH))
   end
   return out
 end

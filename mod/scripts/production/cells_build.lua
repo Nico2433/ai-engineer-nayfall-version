@@ -1,11 +1,13 @@
 -- Building a goal's cells: belt lines, fluid lines and the column itself.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local locate = require("scripts.core.where")
+local steps_job = require("scripts.core.steps")
 local mall_stock = require("scripts.production.mall_stock")
 local handcraft = require("scripts.core.handcraft")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
-local ledger = require("scripts.production.parts")
+local ledger = require("scripts.knowledge.parts")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
@@ -15,7 +17,7 @@ local bus = require("scripts.production.bus")
 local lines = require("scripts.production.lines")
 local belt_line = require("scripts.production.belt_line")
 local reach = require("scripts.knowledge.reach")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local fluid_line = require("scripts.production.fluid_line")
 local piped = require("scripts.production.piped_column")
 local kits = require("scripts.production.goal_kit")
@@ -25,7 +27,6 @@ local P = {}
 function P.init(M, shared)
   local CHEST = shared.CHEST
   local INSERTER = shared.INSERTER
-  local MAX_STEPS = shared.MAX_STEPS
   local in_the_way = shared.in_the_way
   local take_down = shared.take_down
   local arrange = shared.arrange
@@ -70,8 +71,7 @@ function P.init(M, shared)
       goal.block.placed = true
       return nil
     end
-    local partial = #steps > MAX_STEPS
-    while #steps > MAX_STEPS do table.remove(steps) end
+    local partial = steps_job.cap(steps)
     return {kind = "steps", describe = "building the " .. goal.item .. " line", args = {steps = steps},
       info = {label = goal.item .. " line", partial = partial}}
   end
@@ -151,8 +151,8 @@ function P.init(M, shared)
   local FLUID_FUEL = 3
 
   local function build_fluid(rec, w, goal, h)
-    local s, e = h.state(rec), rec.entity
-    local home = goal.site or s.home or e.position
+    local e = rec.entity
+    local home = goal.site or locate.home(rec)
     if not goal.block then
       local ok, why, stuck, code = M.plan_site(rec, goal, h)
       if not ok then return nil, why, stuck, code end
@@ -197,8 +197,7 @@ function P.init(M, shared)
       b.placed = true
       return nil
     end
-    local partial = #steps > MAX_STEPS
-    while #steps > MAX_STEPS do table.remove(steps) end
+    local partial = steps_job.cap(steps)
     return {kind = "steps", describe = "building the " .. goal.item .. " fluid line", args = {steps = steps},
       info = {label = goal.item .. " fluid line", partial = partial}}
   end
@@ -318,10 +317,10 @@ function P.init(M, shared)
   local function keep_fluid(rec, w, goal, h)
     local b = goal.block
     if not (b and b.placed and b.fluid) then return nil end
-    local s, e = h.state(rec), rec.entity
+    local e = rec.entity
     local F = b.fluid
     -- (Where the line was planned from: the starter chests are looked for there, wherever the engineer is.)
-    local home = F.home or goal.site or s.home or e.position
+    local home = F.home or goal.site or locate.home(rec)
     local d = goal.fluid_diag or {}
     local code, text, structural = d.code, d.text, d.structural
     -- (Said once per break: the key is the code, so a count going down as parts come back isn't said again.)
@@ -587,7 +586,7 @@ function P.init(M, shared)
     end
     local steps = take_down(parts)
     if #steps > 0 then
-      while #steps > MAX_STEPS do table.remove(steps) end
+      steps_job.cap(steps)
       return {kind = "steps", describe = "taking up the " .. goal.item .. " machines, whose site is taken", args = {steps = steps},
         info = {label = "moving the " .. goal.item .. " machines", partial = true}}
     end
@@ -612,10 +611,10 @@ function P.init(M, shared)
         for _, r in ipairs(goal.products) do product[r] = true end
       end
       -- (A goal saved before kits, with nothing sited yet, chooses now.)
-      goal.kit = goal.kit or goals.kit_for(rec, reach.context(e.force, e.surface, goal.site or s.home or e.position), machines)
+      goal.kit = goal.kit or goals.kit_for(rec, reach.context(e.force, e.surface, goal.site or locate.home(rec)), machines)
       local burner_kit = not goal.kit.pole
-      local order = arrange(recipes, machines, can_long_kit(e.force, kits.of(goal)), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit), product,
-        belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit))
+      local order = arrange(recipes, machines, can_long_kit(e.force, kits.of(goal)), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, goal.site or locate.home(rec), burner_kit), product,
+        belt_makeable(e.force, e.surface, goal.site or locate.home(rec), burner_kit))
       order = piped.order(order, recipes, machines)
       local rs, ms = {}, {}
       for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
@@ -671,7 +670,7 @@ function P.init(M, shared)
         local proto = prototypes.entity[name]
         if best and proto and smelter.is(proto) and name ~= best.proto.name
             and util.crafted_by(prototypes.recipe[b.recipes[i]], best.proto.crafting_categories)
-            and not surface.find_entities_filtered{name = name, position = goals.machine_pos(b, i), radius = 0.6, limit = 1}[1] then
+            and not util.standing(surface, nil, name, goals.machine_pos(b, i)) then
           b.machines[i] = best.proto.name
         end
       end
@@ -744,8 +743,7 @@ function P.init(M, shared)
       end
       return nil
     end
-    local partial = #steps > MAX_STEPS
-    while #steps > MAX_STEPS do table.remove(steps) end
+    local partial = steps_job.cap(steps)
     return {kind = "steps", describe = "building machines for " .. goal.item, args = {steps = steps},
       info = {label = "machines for " .. goal.item, partial = partial}}
   end

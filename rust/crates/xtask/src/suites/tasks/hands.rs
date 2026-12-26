@@ -11,7 +11,7 @@ const HERE: &str = "local rec = storage.engineers[0] local e, s, f = rec.entity,
     local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f} assert(m, n) return m end ";
 
 /// Nothing to do, nothing queued, nothing held and an empty field.
-const CLEAN: &str = "local run, CR = mod('tools').run, mod('job.crafts') pcall(run, 0, 'queue', {action = 'clear'}) \
+const CLEAN: &str = "local run, CR = mod('tools').run, mod('crew.crafts') pcall(run, 0, 'queue', {action = 'clear'}) \
     pcall(run, 0, 'stop', {crafting = true}) CR.resume(rec) CR.reset(rec) rec.starter, rec.held_order, rec.job, rec.defense = nil, nil, nil, nil \
     pcall(run, 0, 'queue', {action = 'resume'}) rec.memory, rec.own_view = nil, nil game.speed = 1 \
     settings.global['ai-engineer-use-force-production'] = {value = false} \
@@ -235,7 +235,7 @@ async fn arm_follow_come(server: &Server, feed: &mut Feed) -> R<()> {
 async fn taken_by_others(server: &Server, feed: &mut Feed) -> R<()> {
     scene(
         server,
-        "local P = mod('production.parts') local was = P.taken storage.t_taken = 0 P.taken = function(...) storage.t_taken = storage.t_taken + 1 return was(...) end \
+        "local P = mod('knowledge.parts') local was = P.taken storage.t_taken = 0 P.taken = function(...) storage.t_taken = storage.t_taken + 1 return was(...) end \
          put('iron-chest', 10.5, 0.5)",
     )
     .await?;
@@ -319,7 +319,7 @@ async fn marked_with_things(server: &Server, feed: &mut Feed) -> R<()> {
     )
     .await?;
     // (No kit craft takes the plates before they are counted.)
-    run(server, "mod('job.crafts').stop(rec) rcon.print('ok')").await?;
+    run(server, "mod('crew.crafts').stop(rec) rcon.print('ok')").await?;
     let r = next(server, feed, from, "the marked things to be taken down").await?;
     let res = &r["data"]["result"];
     let held = run(

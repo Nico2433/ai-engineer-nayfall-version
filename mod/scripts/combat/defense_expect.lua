@@ -3,7 +3,7 @@
 -- the turrets need to kill it, and so how many layers of wall and how many turrets on the attacked side hold it. Prototypes only: no
 -- names. (A part of scripts.combat.defense used by defense_fortify; arithmetic and one search, no placing.)
 local util = require("scripts.core.util")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local enemies_of = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local M = {}

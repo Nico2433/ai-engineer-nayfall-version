@@ -5,7 +5,7 @@ local poles = require("scripts.knowledge.poles")
 local handcraft = require("scripts.core.handcraft")
 local plan = require("scripts.knowledge.plan")
 local util = require("scripts.core.util")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local labs = require("scripts.core.labs")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
@@ -23,7 +23,6 @@ function P.init(M, shared)
   local column = shared.column
   local network_poles = shared.network_poles
   local off = shared.off
-  local overlaps = shared.overlaps
   local settle = shared.settle
   local toward = shared.toward
   local wire_reach = shared.wire_reach
@@ -130,7 +129,6 @@ function P.init(M, shared)
     s.bus_slots = s.bus_slots or {}
     local taken = {}
     for k in pairs(s.bus_slots) do taken[tonumber(k)] = true end
-    local wire = wire_reach() - 0.5
     -- A science column tries every slot with its way up to the labs first, then without (packs into a
     -- chest): a slot without a lane (slot 0 once the south lane is taken) would leave it never reaching the
     -- labs, and the build order's red science never retired.

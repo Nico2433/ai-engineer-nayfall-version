@@ -1,14 +1,16 @@
 -- Job part, ghost rules: which ghosts the build job may take, their items, footprint, refusals.
+local geometry = require("scripts.core.geometry")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
+local core_proto = require("scripts.core.proto")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local by_build_order = require("scripts.job.jobs_policy").by_build_order
 local check_safe = jobs_walking.check_safe
 local enemies = require("scripts.core.enemies")
@@ -65,7 +67,7 @@ local function ghost_foot(ghost)
   if ghost.type == "entity-ghost" then
     return site.footprint(ghost.ghost_prototype, p, util.direction_index(ghost.direction) or 0)
   end
-  return {left_top = {x = p.x - 0.45, y = p.y - 0.45}, right_bottom = {x = p.x + 0.45, y = p.y + 0.45}}
+  return geometry.box_around(p, 0.45)
 end
 
 -- The goal reservation the ghost is in (goals.reservation), read live, or nil.
@@ -88,7 +90,7 @@ local function ghost_refusal(rec, job, ghost)
       return "it would freeze there: no heat source reaches it"
     end
   end
-  local chunk = math.floor(p.x / 32) .. "," .. math.floor(p.y / 32)
+  local chunk = geometry.chunk_key(p)
   if job.safe[chunk] == nil then
     local ok, err = pcall(check_safe, rec, {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16})
     if not ok then util.unexpected("whether a ghost's place is safe", err) end
@@ -356,7 +358,7 @@ local function said(rec, before, state)
   end
 end
 
--- What `holder` (keep-busy's works or a goal, production/parts.lua) has lost (`lost`, parts.lost) that the robots put back:
+-- What `holder` (keep-busy's works or a goal, knowledge/parts.lua) has lost (`lost`, parts.lost) that the robots put back:
 -- {[key] = true}. Where the game left no ghost (or it ran out), one is put, as a player would, once a network will take it.
 function M.robots_rebuild(rec, holder, lost)
   if #lost == 0 then holder.robots = nil return {} end
@@ -388,7 +390,7 @@ function M.robots_rebuild(rec, holder, lost)
       if spot then
         local ghost = surface.create_entity{name = "entity-ghost", inner_name = part.name, quality = g.quality, force = force,
           position = g.position, direction = part.dir or 0, type = part.belt_type, raise_built = true}
-        if ghost and part.recipe then ghost.set_recipe(part.recipe) end
+        if ghost and part.recipe then core_proto.set_recipe(ghost, part.recipe) end
         state.left[key] = ghost and true or nil
       else
         state.left[key] = true

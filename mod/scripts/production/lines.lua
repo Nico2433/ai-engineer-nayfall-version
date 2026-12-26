@@ -19,7 +19,7 @@ local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local enemies = require("scripts.core.enemies")
 local block_facts = require("scripts.production.block_facts")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 local kits = require("scripts.production.goal_kit")
 
 local M = {}
@@ -187,7 +187,7 @@ local function fuel_drills(force, ctx, fuel, fuel_min)
   local f = prototypes.item[fuel]
   local own = max_use(proto) * 60 / f.fuel_value
   if gross <= own then return nil end
-  local n = math.max(1, math.ceil(fuel_min * FUEL_MARGIN / (gross - own) - 1e-9))
+  local n = math.max(1, rates.whole(fuel_min * FUEL_MARGIN / (gross - own)))
   return {drill = name, resource = res.name, count = n, gross = n * gross, own = n * own}
 end
 

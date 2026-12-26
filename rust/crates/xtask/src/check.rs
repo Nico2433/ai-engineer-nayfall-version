@@ -286,7 +286,7 @@ fn luac() -> Result<String, String> {
 /// read the same lines.)
 fn crafting_outside_owner(shown: &str, line: &str) -> bool {
     if [
-        "mod/scripts/job/crafts.lua",
+        "mod/scripts/crew/crafts.lua",
         "mod/scripts/core/handcraft.lua",
     ]
     .contains(&shown)
@@ -317,7 +317,7 @@ fn claims_outside_owner(shown: &str, line: &str) -> bool {
     if [
         "mod/scripts/production/claims.lua",
         "mod/scripts/production/goals_index.lua",
-        "mod/scripts/production/goals_ledger.lua",
+        "mod/scripts/knowledge/goals_ledger.lua",
         "mod/scripts/auto/autopilot_claims.lua",
     ]
     .contains(&shown)
@@ -347,7 +347,7 @@ fn buildings_outside_owner(shown: &str, line: &str) -> bool {
 /// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that): hands the status on or
 /// gives it. What stays open: the status kept in a variable or a table first.
 fn parts_outside_owner(shown: &str, line: &str) -> bool {
-    shown != "mod/scripts/production/parts.lua"
+    shown != "mod/scripts/knowledge/parts.lua"
         && (line.contains(",\"PAUSED_BY_OWNER\"") || line.contains("status=\"PAUSED_BY_OWNER\""))
 }
 
@@ -516,7 +516,7 @@ pub fn mod_rules() -> R<()> {
             bad.push(format!("{shown}:{line}: {what}"));
         }
     }
-    // (f) the hand-crafting queue has one owner: job/crafts.lua.
+    // (f) the hand-crafting queue has one owner: crew/crafts.lua.
     let mut mod_lua = vec![];
     files_under(&repo.join("mod"), "lua", &mut mod_lua);
     let mod_lua_files = mod_lua.clone();
@@ -576,7 +576,7 @@ pub fn mod_rules() -> R<()> {
             }
             if crafting_outside_owner(&shown, line) {
                 bad.push(format!(
-                    "{shown}:{}: the hand-crafting queue belongs to job/crafts.lua (order / busy / pending), its rules to core/handcraft.lua",
+                    "{shown}:{}: the hand-crafting queue belongs to crew/crafts.lua (order / busy / pending), its rules to core/handcraft.lua",
                     i + 1
                 ));
             }
@@ -711,6 +711,10 @@ pub fn all() -> R<()> {
     crate::kept::check()?;
     crate::hands::check()?;
     crate::names::check()?;
+    crate::standing::RULE.check()?;
+    crate::goal_status::RULE.check()?;
+    engines::check()?;
+    app_engines::check()?;
     crate::defined::check()?;
     crate::copies::check()?;
     crate::twice::check()?;
@@ -757,7 +761,9 @@ pub fn all() -> R<()> {
 
 use poles::{pole_reach_outside_owner, sources_outside_owner, supply_names, supply_outside_owner};
 
+pub mod app_engines;
 mod breaks;
+pub mod engines;
 mod hints;
 mod kinds;
 mod poles;

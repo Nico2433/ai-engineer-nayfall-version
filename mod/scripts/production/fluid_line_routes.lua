@@ -1,7 +1,8 @@
 -- The search's later finds (pump pole, outlet, parts), route checks and publishing a layout with its clashes.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
-local site = require("scripts.production.site")
+local geometry = require("scripts.core.geometry")
+local site = require("scripts.knowledge.site")
 
 local P = {}
 
@@ -659,7 +660,7 @@ function P.init(M, shared)
 
   -- A box with a margin round `a`: what a check of a layout reads of what others reserve.
   local function near_box(a)
-    return {left_top = {x = a.left_top.x - 4, y = a.left_top.y - 4}, right_bottom = {x = a.right_bottom.x + 4, y = a.right_bottom.y + 4}}
+    return geometry.grow(a, 4)
   end
 
   shared.entity_box = entity_box

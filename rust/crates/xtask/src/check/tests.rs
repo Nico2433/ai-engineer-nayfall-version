@@ -60,7 +60,7 @@ fn hand_crafting_calls_belong_to_crafts_lua() {
         concat!("e.cancel", "_crafting{index = 1}")
     ));
     assert!(!crafting_outside_owner(
-        "mod/scripts/job/crafts.lua",
+        "mod/scripts/crew/crafts.lua",
         &read(call)
     ));
     for code in [

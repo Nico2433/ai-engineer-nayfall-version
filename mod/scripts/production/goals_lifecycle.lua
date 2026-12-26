@@ -4,8 +4,8 @@
 
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
-local ledger = require("scripts.production.goals_ledger")
-local goal_kinds = require("scripts.production.goal_kinds")
+local ledger = require("scripts.knowledge.goals_ledger")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 local reach = require("scripts.knowledge.reach")
 local locate = require("scripts.core.where")
 local core_proto = require("scripts.core.proto")
@@ -15,7 +15,7 @@ local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local mined_out = require("scripts.production.mined_out")
 local index = require("scripts.production.index")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 
 local P = {}
 
@@ -640,8 +640,8 @@ function P.init(M, shared)
     M.touch(old, rec.id)
   end
 
-  -- control.lua's on_research_finished: every blocked goal of this force is looked at again, a few a call (M.replan_tick).
-  function M.research_changed(force)
+  -- control.lua's on_research_finished: every blocked goal is looked at again, a few a call (M.replan_tick).
+  function M.research_changed()
     for _, id in ipairs(ledger.owners()) do ledger.book(id).replan_at = 0 end
   end
 

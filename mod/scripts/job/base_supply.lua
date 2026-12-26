@@ -29,8 +29,8 @@ local containers = require("scripts.core.containers")
 local feeders = require("scripts.core.feeders")
 local util = require("scripts.core.util")
 local working_stock = require("scripts.job.working_stock")
-local ledger = require("scripts.production.goals_ledger")
-local goal_kinds = require("scripts.production.goal_kinds")
+local ledger = require("scripts.knowledge.goals_ledger")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
 local M = {}
 
@@ -494,9 +494,9 @@ end
 -- given the local helpers they share.
 shared = {lanes = lanes, inventory_of = inventory_of, data = data, key_of = key_of, cell_key = cell_key, cell_of = cell_of, classify = classify,
   item_key = item_key, entry_reserved = entry_reserved, stock = stock}
-require("scripts.production.base_supply_scan")(M, shared)
-require("scripts.production.base_supply_view")(M, shared)
-require("scripts.production.base_supply_pads")(M, shared)
-require("scripts.production.base_supply_hand")(M, shared)
+require("scripts.job.base_supply_scan")(M, shared)
+require("scripts.job.base_supply_view")(M, shared)
+require("scripts.job.base_supply_pads")(M, shared)
+require("scripts.job.base_supply_hand")(M, shared)
 
 return M

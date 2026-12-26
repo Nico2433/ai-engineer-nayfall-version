@@ -11,12 +11,12 @@ local put_away = require("scripts.core.put_away")
 local shared = require("scripts.job.jobs_shared")
 local containers = require("scripts.core.containers")
 local goals = require("scripts.production.goals")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local supply_given = require("scripts.production.supply_given")
 local by_type = require("scripts.core.built")
 local jobs_supply = require("scripts.job.jobs_supply")
 local working_stock = require("scripts.job.working_stock")
-local choice = require("scripts.production.supply_choice")
+local choice = require("scripts.knowledge.supply_choice")
 local feeders = require("scripts.core.feeders")
 local marks = require("scripts.crew.marks")
 local chest_spare = require("scripts.production.chest_spare")
@@ -129,7 +129,7 @@ function P.plan(rec, item, quality, need, opts)
   local near, seen, why = #list, {}, nil
   for _, c in ipairs(list) do seen[c.unit] = true end
   local res = base_supply.reservations(rec.entity.surface)
-  for _, type in ipairs({"container", "logistic-container"}) do
+  for _, type in ipairs(containers.CHEST_TYPES) do
     for unit, c in pairs(by_type.of(rec, type)) do -- (the choice breaks ties by unit number: the order is no decision)
       if c.valid and not far_skip[unit] and c.get_item_count(id) > 0 and jobs_own_stock.own_ok(rec, c, res) and not base_supply.kit(rec, c) then
         add(4, c, true)
@@ -189,7 +189,7 @@ function P.stocked(rec, item)
   local radius = base_supply.on() and base_supply.RADIUS
   local best, holders = nil, 0
   local res = base_supply.reservations(e.surface)
-  for _, type in ipairs({"container", "logistic-container"}) do
+  for _, type in ipairs(containers.CHEST_TYPES) do
     for _, c in ipairs(base_supply.standing(e.surface, e.force, type)) do
       local n = c.get_item_count(item)
       if n > 0 and not counted[c.unit_number] and not base_supply.kit(rec, c) and may_name(rec, c, res) and

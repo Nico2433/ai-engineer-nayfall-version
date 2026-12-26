@@ -1,8 +1,9 @@
 -- Deaths and damage: our buildings, the engineer, vehicles, storms (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
+local containers = require("scripts.core.containers")
 local kept = require("scripts.core.kept")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local util = require("scripts.core.util")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
 local corpse = require("scripts.crew.corpse")
@@ -13,7 +14,7 @@ local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 
 -- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
 local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",
@@ -40,7 +41,7 @@ script.on_event(defines.events.on_entity_died, function(event)
   parts.died(entity)
   if not told[entity.type] then return end
   if entity.force.name ~= "enemy" and entity.force.name ~= "neutral" then util.stir(entity) end
-  if entity.type == "car" or entity.type == "spider-vehicle" then
+  if containers.is_vehicle(entity.type) then
     compat.removed(entity.unit_number)
     memory.vehicle_died(entity) -- (only a destroyed one is replaced: auto/replace.lua)
     return
@@ -49,7 +50,7 @@ script.on_event(defines.events.on_entity_died, function(event)
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   base_supply.pads_changed(entity)
   -- A chest the owner gave a role (kit, building items, ...) destroyed: told at once, in one line, with where it stood.
-  if entity.type == "container" or entity.type == "logistic-container" then
+  if containers.is_chest(entity.type) then
     for _, id in ipairs(util.engineer_order()) do
       local rec = storage.engineers[id]
       local role = rec.entity and rec.entity.valid and rec.entity.force == entity.force and memory.role_of(rec, entity)
@@ -98,7 +99,7 @@ end, died_filters)
 -- remembers where. Filtered by the damaged entity's type, so only fights over our things reach the handler.
 local damaged_filters = {{filter = "type", type = "wall"}, {filter = "damage-type", type = "impact"}}
 for _, t in ipairs(ATTACKED_TYPES) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
-for _, t in ipairs({"car", "spider-vehicle"}) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
+for _, t in ipairs(containers.VEHICLE_TYPES) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
 -- Only a thing of a force one of our engineers belongs to can be a fight over ours (everything below, `defense.note_attack`,
 -- `defense.vehicle_hit` and the engineer's own checks, compares with an engineer's force): a tree or rock a car runs over (neutral), a nest
 -- or a biter under fire (enemy), another force's building leave here with one pass over the engineers.
@@ -123,7 +124,7 @@ script.on_event(defines.events.on_entity_damaged, function(event)
         if rec.entity == entity then jobs.grab_corpse(rec) end
       end
       defense.engineer_hit(entity, event)
-    elseif entity.type == "car" or entity.type == "spider-vehicle" then defense.ride_hit(entity, event) defense.mark_damaged(entity)
+    elseif containers.is_vehicle(entity.type) then defense.ride_hit(entity, event) defense.mark_damaged(entity)
     else defense.note_attack(entity) defense.mark_damaged(entity) end
   elseif entity.type == "character" and storm.stormy(entity.surface) then
     local source = (event.source and event.source.valid and event.source) or (event.cause and event.cause.valid and event.cause) or nil

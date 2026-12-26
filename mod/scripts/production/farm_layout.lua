@@ -4,8 +4,8 @@
 local util = require("scripts.core.util")
 local layout = require("scripts.core.layout")
 local goals = require("scripts.production.goals")
-local site = require("scripts.production.site")
-local goal_parts = require("scripts.production.parts")
+local site = require("scripts.knowledge.site")
+local goal_parts = require("scripts.knowledge.parts")
 
 local P = {}
 

@@ -35,12 +35,13 @@
 --   filter     function(name) -> bool: only these;   score  function(name) -> number: replaces the value
 --   room       the widest blast (radius + margin) that fits where the turret stands (`blast_room`); with `turret` named and no room given,
 --              what its own body leaves (a turret never fires ammo whose blast reaches the dead zone's edge)
+local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
 local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
 local enemies = require("scripts.core.enemies")
@@ -118,7 +119,7 @@ local vehicle_list
 function M.vehicle_items()
   if not vehicle_list then
     vehicle_list = {}
-    for i, name in ipairs(proto.item_names(function(_, placed) return placed and (placed.type == "car" or placed.type == "spider-vehicle") end)) do
+    for i, name in ipairs(proto.item_names(function(_, placed) return placed and containers.is_vehicle(placed.type) end)) do
       vehicle_list[i] = {item = name, type = prototypes.item[name].place_result.type}
     end
   end

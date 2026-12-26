@@ -1,14 +1,14 @@
 -- Clear job stages: pick, guard, prepare, approach, wait, reload, recover, board, advance, fight.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local built = require("scripts.core.built")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
-local route = require("scripts.combat.vehicle_route")
-local crafts = require("scripts.job.crafts")
+local route = require("scripts.crew.vehicle_route")
+local crafts = require("scripts.crew.crafts")
 local engineer = require("scripts.crew.engineer")
 local defense = require("scripts.combat.defense")
 local H = defense.h

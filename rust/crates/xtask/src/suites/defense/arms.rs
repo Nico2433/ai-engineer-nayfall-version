@@ -3,7 +3,7 @@ use super::*;
 /// What the owner's live test showed: three chests side by side, `arm` takes what its plan uses from all of them; no atomic bomb as the
 /// rocket launcher's ammo, the area ammo that hits an area best (explosive over plain), the robots that do the most (destroyer over
 /// defender), lasers before an on-demand weapon without its remote, and the remote with it.
-/// One owner for combat choices (combat/arms.lua): arm, the kit's fill (`fill_guns`) and the turret upkeep (`reload_ammo`) pick the same
+/// One owner for combat choices (knowledge/arms.lua): arm, the kit's fill (`fill_guns`) and the turret upkeep (`reload_ammo`) pick the same
 /// ammo for the same enemies, keep what is loaded unless another does 15% more, and the vehicle's guns get the ammo that does most
 /// against the enemies near it; ammo in chests is chosen by the same valuation.
 pub(super) async fn arms(server: &Server) -> R<()> {

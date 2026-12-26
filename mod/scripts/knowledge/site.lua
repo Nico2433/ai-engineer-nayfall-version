@@ -109,7 +109,7 @@ function M.blocking(surface, proto, p, dir, adjacent, own)
     if not ok and CONTAINERS[proto.type] then
       -- (By tiles: the tower's tiles and ADJACENT more round them.)
       local hx, hy = (t.prototype.tile_width or 1) / 2 + adjacent, (t.prototype.tile_height or 1) / 2 + adjacent
-      local near = {left_top = {x = t.position.x - hx, y = t.position.y - hy}, right_bottom = {x = t.position.x + hx, y = t.position.y + hy}}
+      local near = geometry.box(t.position.x - hx, t.position.y - hy, t.position.x + hx, t.position.y + hy)
       ok = inside(foot, near)
     end
     if not ok and not (own and t.unit_number == own) then return over, 0 end
@@ -118,8 +118,7 @@ function M.blocking(surface, proto, p, dir, adjacent, own)
     for i = -r, r do
       for j = -r, r do
         local c = {x = t.position.x + i * g, y = t.position.y + j * g}
-        if (i ~= 0 or j ~= 0) and overlaps(foot, {left_top = {x = c.x - g / 2, y = c.y - g / 2},
-            right_bottom = {x = c.x + g / 2, y = c.y + g / 2}}) then taken = taken + 1 end
+        if (i ~= 0 or j ~= 0) and overlaps(foot, geometry.box_around(c, g / 2)) then taken = taken + 1 end
       end
     end
   end
@@ -136,7 +135,7 @@ function util.tower_ok(surface, name, p, dir, adjacent, own)
   if scope then
     none = #seen("towers", surface, "agricultural-tower", read_tower, p.x - h, p.y - h, p.x + h, p.y + h) == 0
   else
-    none = surface.count_entities_filtered{type = "agricultural-tower", area = {{p.x - h, p.y - h}, {p.x + h, p.y + h}}, limit = 1} == 0
+    none = surface.count_entities_filtered{type = "agricultural-tower", area = geometry.box_around(p, h), limit = 1} == 0
   end
   if none then return true end
   return M.blocking(surface, proto, p, dir, adjacent, own) == nil
@@ -162,12 +161,7 @@ function M.tower_refusal(surface, force, name, p, dir, adjacent, own)
   local candidates = {
     {x = box.left_top.x - hx, y = p.y}, {x = box.right_bottom.x + hx, y = p.y},
     {x = p.x, y = box.left_top.y - hy}, {x = p.x, y = box.right_bottom.y + hy}}
-  table.sort(candidates, function(a, b)
-    local da, db = util.distance(a, p), util.distance(b, p)
-    if da ~= db then return da < db end
-    if a.x ~= b.x then return a.x < b.x end
-    return a.y < b.y
-  end)
+  table.sort(candidates, geometry.nearer_spot(p))
   local spot
   for _, c in ipairs(candidates) do
     if not M.blocking(surface, proto, c, dir) and util.can_build(surface, force, name, c, dir) then
@@ -241,7 +235,7 @@ function M.plantable(surface, name, p, opts)
         total = total + 1
         local c = {x = p.x + i * g, y = p.y + j * g}
         local h = g / 2 - 0.05
-        local area = {{c.x - h, c.y - h}, {c.x + h, c.y + h}}
+        local area = geometry.box_around(c, h)
         local tile = util.tile(surface, c.x, c.y)
         local ok = tile ~= nil and (not allowed or allowed[tile.name])
         if ok and surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then ok = false end
@@ -387,7 +381,7 @@ util.warm_ok = M.stays_warm
 -- heaters under buildings by lava): heat can't be piped on from them, and their names mean nothing to the AI.
 function M.nearest_heat(surface, p, radius)
   local best, bd
-  local area = {left_top = {x = p.x - radius, y = p.y - radius}, right_bottom = {x = p.x + radius, y = p.y + radius}}
+  local area = geometry.box_around(p, radius)
   for _, s in ipairs(sources_over(surface, area)) do
     local d = util.distance(s.entity.position, p)
     if not s.entity.prototype.hidden and (not bd or d < bd or (d == bd and s.entity.position.x < best.position.x)) then

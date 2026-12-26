@@ -1,10 +1,11 @@
 -- Running an outpost: its parts, evaluation, fuel, M.decide and removals.
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
-local ledger = require("scripts.production.parts")
+local ledger = require("scripts.knowledge.parts")
 local goals = require("scripts.production.goals")
-local goal_parts = require("scripts.production.parts")
+local goal_parts = require("scripts.knowledge.parts")
 local mined_out = require("scripts.production.mined_out")
 local kits = require("scripts.production.goal_kit")
 local feeders = require("scripts.core.feeders")
@@ -15,7 +16,6 @@ function P.init(M, shared)
   local EVAL = shared.EVAL
   local FUEL_HIGH = shared.FUEL_HIGH
   local FUEL_LOW = shared.FUEL_LOW
-  local MAX_STEPS = shared.MAX_STEPS
   local VERIFY_SHARE = shared.VERIFY_SHARE
   local VERIFY_TICKS = shared.VERIFY_TICKS
   local entity_of = shared.entity_of
@@ -346,8 +346,7 @@ function P.init(M, shared)
           end
           return nil, text
         end
-        local partial = #steps > MAX_STEPS
-        while #steps > MAX_STEPS do table.remove(steps) end
+        local partial = steps_job.cap(steps)
         return {kind = "steps", describe = "building the " .. goal.item .. " outpost", args = {steps = steps},
           info = {goal_id = goal.id, origin = goal.origin, label = goal.item .. " outpost", partial = partial}}
       end

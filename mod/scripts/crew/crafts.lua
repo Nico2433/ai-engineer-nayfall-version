@@ -12,8 +12,8 @@
 -- Survival crafts (care: armor, storm: lightning rod) stay allowed while held: the owner will decide whether `stop` covers them.
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
-local spoken = require("scripts.job.crafts_spoken")
-local triggers = require("scripts.job.triggers")
+local spoken = require("scripts.crew.crafts_spoken")
+local triggers = require("scripts.crew.triggers")
 local gone = require("scripts.core.gone")
 local sorted = require("scripts.core.sorted")
 local gui = require("scripts.ui.gui")
@@ -304,12 +304,12 @@ local function cancel_entries(rec, index)
   return cancelled
 end
 
--- The item an order is for: what was asked for by name, else the recipe's main product, else its first.
+-- The item an order is for: what was asked for by name, else what the recipe is for (handcraft.product).
 local function ordered(recipe, asked)
   local proto = prototypes.recipe[recipe]
   if prototypes.item[asked] and handcraft.makes(proto, asked) > 0 then return asked end
-  local main = proto.main_product or proto.products[1]
-  return main and main.type == "item" and main.name or nil
+  local name = handcraft.product(proto)
+  return name and prototypes.item[name] and name or nil
 end
 
 -- Takes what runs off the game's queue, back to the front of the waiting ones with what is left of it.

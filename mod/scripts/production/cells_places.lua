@@ -5,7 +5,7 @@ local belt_line = require("scripts.production.belt_line")
 local fluid_line = require("scripts.production.fluid_line")
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 
 local P = {}
 

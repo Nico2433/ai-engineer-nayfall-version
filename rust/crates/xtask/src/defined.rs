@@ -254,9 +254,9 @@ mod tests {
             "M.stands = P.stands",
         ] {
             let text = format!("function M.stands() end\nlocal x = 1\n{second}\n");
-            let said = told(&[("production/parts", &text)], "");
+            let said = told(&[("knowledge/parts", &text)], "");
             assert_eq!(said.len(), 1, "{second}: {said:?}");
-            assert!(said[0].starts_with("M.stands (production/parts) is defined at mod/scripts/production/parts.lua:1 and mod/scripts/production/parts.lua:3:"), "{said:?}");
+            assert!(said[0].starts_with("M.stands (knowledge/parts) is defined at mod/scripts/knowledge/parts.lua:1 and mod/scripts/knowledge/parts.lua:3:"), "{said:?}");
         }
         // (A mention in a comment, another table's, a deeper field, data set again inside a function: none of them.)
         let text = "function M.stands() end\n-- function M.stands()\nfunction P.stands() end\nfunction M.a.stands() end\nfunction M.f()\n  M.seen = {}\n  M.seen = nil\nend\n";

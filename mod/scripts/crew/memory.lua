@@ -5,14 +5,14 @@
 -- Upkeep: a chest or vehicle that no longer exists is dropped with a note; a place follows the goal it stands
 -- at; an owner's place whose goal or ore is gone is only flagged; notes expire, and the oldest give way.
 local names = require("scripts.core.names")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local gui = require("scripts.ui.gui")
 local marks = require("scripts.crew.marks")
-local ledger = require("scripts.production.goals_ledger")
+local ledger = require("scripts.knowledge.goals_ledger")
 local M = {}
 
 M.ROLES = {kit = "combat gear", build = "building materials", storage = "general surplus", ammo = "ammunition"}

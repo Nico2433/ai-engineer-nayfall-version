@@ -6,7 +6,7 @@ local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local names = require("scripts.core.names")
 local jobs = require("scripts.job.jobs")
-local catalog = require("scripts.net.catalog")
+local catalog = require("scripts.core.catalog")
 local M = {}
 
 local KEEP_FINISHED = 10 -- finished, failed and cancelled tasks kept for the list

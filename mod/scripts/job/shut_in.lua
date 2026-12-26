@@ -144,11 +144,7 @@ function M.start(rec)
   local chosen = choose(grid, list)
   local out = chosen and way_out(grid, chosen, shut.seen)
   if not out then
-    table.sort(walls, function(a, b)
-      local da, db = geometry.distance(a.position, e.position), geometry.distance(b.position, e.position)
-      if da ~= db then return da < db end
-      return (a.unit_number or 0) < (b.unit_number or 0)
-    end)
+    table.sort(walls, geometry.nearer(e.position))
     local named = {}
     for i = 1, math.min(#walls, 5) do
       named[i] = walls[i].name .. " (" .. whose(rec, walls[i]) .. ") at " .. geometry.short_text(walls[i].position)

@@ -9,6 +9,7 @@ const BARE: &str = "local r=storage.engineers[0] local e=r.entity local s=e.surf
      e.clear_items_inside() e.teleport({0,0}) e.health=e.max_health ";
 
 pub(super) async fn reach(server: &Server, feed: &mut Feed) -> R<()> {
+    pressed_on_the_middle(server).await?;
     let tank = server
         .mod_lua(&format!(
             "{BARE} local v=s.create_entity{{name='tank',position={{6,0}},force=e.force}} v.get_fuel_inventory().insert{{name='coal',count=50}} \
@@ -88,5 +89,21 @@ pub(super) async fn reach(server: &Server, feed: &mut Feed) -> R<()> {
     server
         .mod_lua(&format!("{BARE} storage.sally=nil rcon.print(1)"))
         .await?;
+    Ok(())
+}
+
+/// Pressed while it stands on the middle of the group itself, it still goes the whole way back (a floor under the distance left it there).
+async fn pressed_on_the_middle(server: &Server) -> R<()> {
+    let out = server
+        .mod_lua(
+            "local at={x=5,y=5} local p=mod('clear_edge').post({{valid=true,position=at}},at,{position=at},{range=20},1,true) \
+             rcon.print(string.format('%.1f',mod('geometry').distance(p,at)))",
+        )
+        .await?;
+    check!(
+        "defense/reach",
+        out.trim() == "16.0",
+        "tiles it backs away from a group it stands in the middle of: {out}"
+    );
     Ok(())
 }

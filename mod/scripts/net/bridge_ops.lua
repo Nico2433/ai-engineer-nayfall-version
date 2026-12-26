@@ -3,9 +3,10 @@ local util = require("scripts.core.util")
 local access = require("scripts.core.access")
 local engineer = require("scripts.crew.engineer")
 local tools = require("scripts.tool.tools")
+local cheats = require("scripts.tool.tools_cheat")
 local memory = require("scripts.crew.memory")
 local deaths = require("scripts.crew.deaths")
-local catalog = require("scripts.net.catalog")
+local catalog = require("scripts.core.catalog")
 local world = require("scripts.knowledge.world")
 local gui = require("scripts.ui.gui")
 local autopilot = require("scripts.auto.autopilot")
@@ -27,7 +28,7 @@ ops.hello = function(req)
   return {protocol = PROTOCOL, mod_version = script.active_mods["ai-engineer-nayfall"], session = storage.session, tick = game.tick,
     paired = owner ~= nil, owner = player and player.name or nil, owner_online = player and player.connected or nil,
     pairing = owner ~= nil and pairing_of(req.app) or nil, owner_index = owner,
-    cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
+    cheats_allowed = cheats.allowed()}
 end
 
 ops.pair = function(req)
@@ -69,7 +70,7 @@ ops.roster = function(req)
   return {pairing = pairing_of(req.app), owner_index = owner,
     engineers = list, session = storage.session, tick = game.tick, models_known = (m and m.catalog) and true or nil,
     default_model = m and m.default, default_request = request and {id = request.id, name = request.name} or nil,
-    cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
+    cheats_allowed = cheats.allowed()}
 end
 
 ops.poll = function(req)
@@ -120,7 +121,7 @@ ops.poll = function(req)
     surface = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil,
     autopilot = autopilot.active(id, rec) or nil, keep_busy_state = ks, build_log = autopilot.log(rec, tonumber(req.build_after) or 0),
     -- The app offers the cheat tools only while this is on too (the mod refuses them anyway).
-    cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
+    cheats_allowed = cheats.allowed()}
 end
 
 ops.say = function(req)

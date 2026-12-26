@@ -2,7 +2,7 @@
 -- hand-fed machines.
 local rates = require("scripts.core.rates")
 local sorted = require("scripts.core.sorted")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local gui = require("scripts.ui.gui")
 
 local W = {}

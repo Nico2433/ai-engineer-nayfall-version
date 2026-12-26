@@ -1,20 +1,21 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
 local jobs = require("scripts.job.jobs")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local jobs_chests = require("scripts.job.jobs_chests")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local marks = require("scripts.crew.marks")
 local locate = require("scripts.core.where")
@@ -195,7 +196,7 @@ local function put_away(rec, items, tiers, tag)
   local placed, left = memory.store_plan(rec, tiers, items)
   local steps = {}
   for _, p in ipairs(placed) do
-    if #steps < 20 then
+    if #steps < steps_job.MAX then
       steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = tag, bundle = #steps + 1}
     end
   end

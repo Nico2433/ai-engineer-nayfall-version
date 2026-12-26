@@ -1,7 +1,7 @@
 -- Supply, tier 2: the chests the owner gave the engineer (memory roles, a pinged spot) and the chests inside the places it was
 -- told to remember, as jobs_chests.given_chests lists them, kept a moment and ranked, without the kit: that is held for arming, though an
 -- order of the owner's may take from it.
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local shared = require("scripts.job.jobs_shared")
 require("scripts.job.jobs_chests") -- (defines the facade's given_chests and chest_group)
 

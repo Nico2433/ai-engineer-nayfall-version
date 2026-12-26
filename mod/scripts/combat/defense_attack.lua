@@ -1,10 +1,12 @@
 -- Defense attack events: note_attack (the base_attacked event) and what counts as a real attack.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local geometry = require("scripts.core.geometry")
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local M = require("scripts.combat.defense_shared")
 local defense_expect = require("scripts.combat.defense_expect")
 local defense_ammo = require("scripts.combat.defense_ammo")
@@ -26,11 +28,8 @@ function M.attack_refusal(rec, args, tool)
   if type(args.x) == "number" and type(args.y) == "number" then dest = {x = args.x, y = args.y}
   elseif tool == "clear" then
     -- (No point named: the nearest nest or worm within the radius.)
-    local best
-    for _, b in ipairs(enemies.enemy_bases(e.surface, e.position, math.min(args.radius or 200, 500), e.force, true)) do
-      local d = util.distance(e.position, b.position)
-      if not best or d < best then best, dest = d, b.position end
-    end
+    local base = geometry.nearest(enemies.enemy_bases(e.surface, e.position, math.min(args.radius or 200, 500), e.force, true), e.position)
+    dest = base and base.position
   end
   if not dest then return nil end
   if util.distance(dest, last.position) <= TRIP_NEAR then return nil end
@@ -54,7 +53,7 @@ function M.mark_damaged(entity)
     local d = storage.engineers[id].defense
     if d and d.repairs and d.repairs[unit] then return end
   end
-  if (entity.type == "car" or entity.type == "spider-vehicle") and route.occupant(entity) then return end
+  if containers.is_vehicle(entity.type) and route.occupant(entity) then return end
   local nearest, nearest_d = nil, HOME_NEAR
   for _, id in ipairs(order) do
     local rec = storage.engineers[id]

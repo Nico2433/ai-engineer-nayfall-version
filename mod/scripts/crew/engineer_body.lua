@@ -1,14 +1,14 @@
 -- The engineer's identity and body: lookups by id and owner, spawn, respawn, labels, halt and leaving a vehicle.
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
-local arms = require("scripts.combat.arms")
-local crafts = require("scripts.job.crafts")
+local arms = require("scripts.knowledge.arms")
+local crafts = require("scripts.crew.crafts")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
 local kit = require("scripts.crew.engineer_kit")
 local deaths = require("scripts.crew.deaths")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local walkable = require("scripts.core.walkable")
 local M = {}
 

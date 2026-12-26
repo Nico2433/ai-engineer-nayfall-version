@@ -12,19 +12,19 @@
 -- edge (the engineer reveals the map around it as it goes, `run`), so the cloud can grow once there's
 -- nothing there, or the nest that is gets watched.
 
+local locate = require("scripts.core.where")
 local pole_facts = require("scripts.knowledge.poles")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
-local ledger = require("scripts.production.parts")
+local ledger = require("scripts.knowledge.parts")
 local handcraft = require("scripts.core.handcraft")
-local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local pollution = require("scripts.auto.pollution")
-local arms = require("scripts.combat.arms")
-local threat = require("scripts.combat.threat")
+local arms = require("scripts.knowledge.arms")
+local threat = require("scripts.knowledge.threat")
 local defense_expect = require("scripts.combat.defense_expect")
 local gather = require("scripts.job.craft_gather")
-local crafts_queue = require("scripts.job.crafts")
+local crafts_queue = require("scripts.crew.crafts")
 local gunproto = require("scripts.core.gun_proto")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_layout = require("scripts.auto.autopilot_layout")
@@ -35,9 +35,10 @@ local ap_footprint = require("scripts.auto.autopilot_footprint")
 local by_type = require("scripts.core.built")
 local jobs = require("scripts.job.jobs")
 local claims = require("scripts.production.claims")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local geometry = require("scripts.core.geometry")
 local pole_rules = require("scripts.knowledge.poles")
+local sally = require("scripts.combat.sally")
 local footprint = ap_footprint.footprint
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
@@ -66,7 +67,7 @@ function P.attacked(entity)
     local rec = storage.engineers[id]
     local s = rec.auto
     if s and rec.entity and rec.entity.valid and entity.force == rec.entity.force and entity.surface == rec.entity.surface
-      and util.distance(entity.position, s.home or rec.entity.position) < 200 then
+      and util.distance(entity.position, locate.home(rec)) < 200 then
       s.attacks = s.attacks or {}
       if entity.type ~= "character" then s.lost_at = game.tick end
       -- (A turret lost is put back though another still covers the spot: as many as stood there are to stand again.)
@@ -152,7 +153,7 @@ function P.robots_turrets(rec, a)
   if not surface then return 0 end
   local lost, n, seen = {}, 0, {}
   for key, part in pairs(down.parts) do
-    local turret = util.standing(surface, rec.entity.force, part.name, part)
+    local turret = ledger.stands_at(surface, rec.entity.force, part.name, part) -- (or what a player or the robots made of it)
     if not turret then
       lost[#lost + 1] = {key, part}
     elseif part.mine and part.unit == turret.unit_number and not arms.can_fire(turret)
@@ -230,7 +231,7 @@ local function turrets_first(rec)
   local force = e.force
   local _, tech = no_turret(force)
   if not tech or (force.current_research and force.current_research.name == tech.name) then return end
-  local threatened = pollution.threatened(rec, s.home or e.position)
+  local threatened = pollution.threatened(rec, locate.home(rec))
   if not (threatened or (s.attacks and #s.attacks > 0)) then return end
   for _, pre in pairs(tech.prerequisites) do
     if not pre.researched then return end
@@ -247,7 +248,7 @@ end
 function P.guard_first(rec, w)
   local s = state(rec)
   if #w.turrets > 0 or s.skipped.steam or s.skipped.lab or game.tick < (s.guard_retry or 0) then return false end
-  local threatened, p = pollution.threatened(rec, s.home or rec.entity.position)
+  local threatened, p = pollution.threatened(rec, locate.home(rec))
   if not threatened or no_room_at(s, p.guards[1]) then return false end
   local none, tech = no_turret(rec.entity.force)
   if none then return tech ~= nil end
@@ -257,7 +258,7 @@ end
 local function defend(rec, w)
   local s, e = state(rec), rec.entity
   local force = e.force
-  local threatened, p = pollution.threatened(rec, s.home or e.position)
+  local threatened, p = pollution.threatened(rec, locate.home(rec))
   -- Turrets that keep failing to go up (biters still there, no room): give up on those spots for now.
   if (s.fails.turrets or 0) >= MAX_FAILS then
     s.attacks, s.fails.turrets = nil, nil
@@ -294,7 +295,7 @@ local function defend(rec, w)
       table.remove(s.attacks, i)
       i = i - 1
     elseif theirs > 0 and (want <= 0 or pollution.guarded(rec, a.position, want)) then -- (Waits for them.)
-    elseif not ap_core.sally_holds(e.surface.index, force.index, a.position) then
+    elseif not sally.holds(e.surface.index, force.index, a.position) then
       -- (Not where somebody goes to kill what bites: turrets only if it bites on after that, or nobody can.)
       local p, q = turret_spot(e, proto, a.position, M.planned_tiles(s), rec)
       if not p then
@@ -341,11 +342,11 @@ end
 local function gun_ammo(rec, w, carried)
   local s, e = state(rec), rec.entity
   local gun = e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index or 1]
-  if not (gun and gun.valid_for_read and pollution.threatened(rec, s.home or e.position)) then return nil end
+  if not (gun and gun.valid_for_read and pollution.threatened(rec, locate.home(rec))) then return nil end
   if game.tick < (s.gun_crafting_till or 0) then return nil end
   if not carried and s.ammo_waits then return nil end
   local ap = gunproto.attack(gun.prototype)
-  local cats, wave = arms.categories(ap), defense_expect.wave(rec, s.home or e.position)
+  local cats, wave = arms.categories(ap), defense_expect.wave(rec, locate.home(rec))
   -- The magazines of `name` that kill it, within what is carried; nil: they can't hurt one of them (under half a point a shot).
   local function enough(name)
     local info, mult = threat.ammo(name), threat.shot_stats(e.force, ap, name).mult
@@ -424,13 +425,12 @@ local function radar(rec, w)
     -- (The network's poles, nearest the middle first, are kept while it looks: a full base has a thousand, 81 spots each.)
     local at = s.radar_poles
     if not at then
-      local sx, sy, n = 0, 0, 0
-      for _, entity in pairs(by_type.here(rec)) do
-        if entity.valid then sx, sy, n = sx + entity.position.x, sy + entity.position.y, n + 1 end
-      end
-      if n == 0 then return nil end
+      local standing = {}
+      for _, entity in pairs(by_type.here(rec)) do if entity.valid then standing[#standing + 1] = entity end end
+      local middle = geometry.middle(standing)
+      if not middle then return nil end
       at = {}
-      for i, pole in ipairs(cells.network_poles(e, {x = sx / n, y = sy / n})) do at[i] = pole.position end
+      for i, pole in ipairs(cells.network_poles(e, middle)) do at[i] = pole.position end
     end
     local keep = claims.keep_out(rec)
     local reach = pole_facts.supply_of(POLE)
@@ -469,12 +469,12 @@ local function scout(rec)
   -- top: this file is at Lua's limit of local names.)
   local SCOUT_TRIES, SCOUT_EVERY, SCOUT_TELL_EVERY = 2, 2 * 3600, 10 * 3600
   local s, e = state(rec), rec.entity
-  local target = pollution.scout(rec, s.home or e.position)
+  local target = pollution.scout(rec, locate.home(rec))
   if not target then return nil end
   local urgent = rec.pollution and rec.pollution.edge_level == "reduce"
   if not urgent and s.scouted_at and game.tick < s.scouted_at + SCOUT_EVERY then return nil end
   s.scouted = s.scouted or {}
-  local k = math.floor(target.x / 32) .. "," .. math.floor(target.y / 32)
+  local k = geometry.chunk_key(target)
   if (s.scouted[k] or 0) >= SCOUT_TRIES then return nil end
   s.scouted[k] = (s.scouted[k] or 0) + 1
   s.scouted_at = game.tick

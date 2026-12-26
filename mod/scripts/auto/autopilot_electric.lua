@@ -5,6 +5,7 @@
 -- the new pair is built first and the old one picked up after, so the base never has fewer pairs (and
 -- the growth goals don't build burner ones again). Electric drills need no coal, so most refueling ends.
 
+local locate = require("scripts.core.where")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
@@ -42,7 +43,7 @@ local function epair_parts(p, kind)
   if kind == "chest" then
     local v = prototypes.entity[EDRILL].vector_to_place_result or {0, -2.3}
     local vx, vy = rotate(v, SOUTH)
-    return {drill = p, chest = {x = math.floor(p.x + vx) + 0.5, y = math.floor(p.y + vy) + 0.5}, pole = {x = p.x + 2, y = p.y}}
+    return {drill = p, chest = geometry.tile_center(p.x + vx, p.y + vy), pole = {x = p.x + 2, y = p.y}}
   end
   return {drill = p, furnace = {x = p.x - 0.5, y = p.y + 2.5}, pole = {x = p.x + 2, y = p.y}}
 end
@@ -122,7 +123,7 @@ local FULL_LOAD = 0.95
 -- The build order's electric pair step (build's late hook: `build` calls it once the coal belt runs).
 ap_build.build_electric = function(rec, w, goal)
   local s, e = state(rec), rec.entity
-  local load = power_load(e, s.home or e.position)
+  local load = power_load(e, locate.home(rec))
   if not load then return nil, "electric drills: waiting for power" end
   if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (power at " .. math.floor(load * 100) .. "%)" end
   local anchor = w.first[key(goal)]

@@ -1,4 +1,4 @@
--- The pure rules of hand-crafting (no storage, no queue: job/crafts.lua has those): whether the engineer can make a recipe by
+-- The pure rules of hand-crafting (no storage, no queue: crew/crafts.lua has those): whether the engineer can make a recipe by
 -- hand, how many it can make now, what a craft makes, and the walk down a recipe tree.
 local proto = require("scripts.core.proto")
 local util = require("scripts.core.util")

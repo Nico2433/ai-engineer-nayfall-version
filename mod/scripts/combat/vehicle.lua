@@ -6,17 +6,17 @@
 -- pathfinder gave for the vehicle's own collision box); a spidertron walks by itself with `autopilot_destination` and needs no path.
 -- Trains are not covered. Fuel and ammo are put in by hand from what the engineer carries.
 local util = require("scripts.core.util")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local geometry = require("scripts.core.geometry")
 local copies = require("scripts.core.copy")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
-local danger = require("scripts.combat.danger")
-local arms = require("scripts.combat.arms")
-local threat = require("scripts.combat.threat")
+local danger = require("scripts.knowledge.danger")
+local arms = require("scripts.knowledge.arms")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
 local memory = require("scripts.crew.memory")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local remote = require("scripts.combat.vehicle_remote")
 local marks = require("scripts.crew.marks")
 local defense_equipment = require("scripts.combat.defense_equipment")
@@ -52,11 +52,7 @@ local function candidates(rec, name, anywhere)
   for _, v in ipairs(route.vehicles(e, not anywhere and SEARCH or nil)) do
     if (not name or route.is_kind(v, name)) and route.free_for(rec, v) then out[#out + 1] = v end
   end
-  table.sort(out, function(a, b)
-    local da, db = util.distance(a.position, e.position), util.distance(b.position, e.position)
-    if da ~= db then return da < db end
-    return a.unit_number < b.unit_number
-  end)
+  table.sort(out, geometry.nearer(e.position))
   return out
 end
 
@@ -274,14 +270,14 @@ local OFFSETS = {0, -1 / 12, 1 / 12, -1 / 6, 1 / 6, -0.28, 0.28} -- (turns, off 
 local function blocked(v, p, margin)
   local box = v.prototype.collision_box
   local half = math.max(box.right_bottom.x, box.right_bottom.y) + 0.3
-  local area = {{p.x - half, p.y - half}, {p.x + half, p.y + half}}
+  local area = geometry.box_around(p, half)
   if v.surface.count_tiles_filtered{area = area, collision_mask = "player"} > 0 then return true end
   for _, o in ipairs(v.surface.find_entities_filtered{area = area}) do
     if o ~= v and o.type ~= "unit" and o.type ~= "spider-unit" and o.type ~= "character" and o.type ~= "corpse" and o.type ~= "spider-leg"
       and threat.collides(v.prototype, o.prototype) then return true end
   end
   local wide = half + (margin or 1.5)
-  for _, o in ipairs(v.surface.find_entities_filtered{area = {{p.x - wide, p.y - wide}, {p.x + wide, p.y + wide}}, force = v.force}) do
+  for _, o in ipairs(v.surface.find_entities_filtered{area = geometry.box_around(p, wide), force = v.force}) do
     if o ~= v and o.type ~= "character" and o.type ~= "corpse" and o.type ~= "spider-leg" and not containers.is_vehicle(o.type)
       and o.type ~= "entity-ghost" and threat.collides(v.prototype, o.prototype) then return true end
   end

@@ -5,7 +5,7 @@ pub(super) fn supply_outside_owner(shown: &str, code: &str, radii: &[String]) ->
     // (The last two are other lanes' files: listed in docs/plans/one-owner.md until they call the owner.)
     if [
         "mod/scripts/knowledge/poles.lua",
-        "mod/scripts/combat/arms.lua",
+        "mod/scripts/knowledge/arms.lua",
         "mod/scripts/production/block_poles.lua",
     ]
     .contains(&shown)

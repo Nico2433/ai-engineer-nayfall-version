@@ -16,7 +16,7 @@ local keep_waiting, making, output_blocked, short_input = jobs_machines.keep_wai
 local jobs_supply = require("scripts.job.jobs_supply")
 local take_off, take_out = jobs_supply.take_off, jobs_supply.take_out
 local jobs_chests = require("scripts.job.jobs_chests")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local container_at = jobs_chests.container_at
 
 local P = {}

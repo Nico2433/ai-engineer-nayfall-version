@@ -1,17 +1,17 @@
 -- What keep-busy does with a free engineer: goal_work and autonomous (goals' next job, science kept going), decide (the order of everything), and the held order's refuelling trip (cut_for_fuel, fuel_order).
 
+local locate = require("scripts.core.where")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
-local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local pollution = require("scripts.auto.pollution")
 local bus = require("scripts.production.bus")
 local ap_core = require("scripts.auto.autopilot_core")
 local id = ap_core.id
-local stash = require("scripts.auto.stash")
+local stash = require("scripts.production.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_upkeep = require("scripts.auto.autopilot_upkeep")
@@ -54,6 +54,7 @@ local gun_ammo = ap_defend.gun_ammo
 local radar = ap_defend.radar
 local scout = ap_defend.scout
 local rebuild = require("scripts.auto.autopilot_rebuild").rebuild
+local block_goal = require("scripts.production.block_goal")
 local H = ap_helpers.H
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -157,7 +158,7 @@ local function autonomous(rec, w, hold)
       if not goals.planned(rec, item) then return planning() end
       ok, goal = pcall(goals.add_mall, rec, "AUTONOMOUS")
     else
-      local hung = ap_core.bus_goal.auto(rec, item, AUTO_RATE, ap_core.STALL_TICKS)
+      local hung = block_goal.by_itself.auto(rec, item, AUTO_RATE, ap_core.STALL_TICKS)
       if hung == "wait" then return goal_work(rec, w, "AUTONOMOUS", true) end
       if not hung and not goals.planned(rec, item, AUTO_RATE) then return planning() end
       ok, goal = true, hung
@@ -200,7 +201,7 @@ local function choose(rec, w, keep_busy, held)
   -- (Defense, scouting, the build order's repairs and storage chests are Nauvis's, on either route; maintenance
   -- runs everywhere.)
   local nauvis = keep_busy and ap_core.on_nauvis(rec)
-  if keep_busy then ap_core.bus_goal.offer(rec, ap_core.STALL_TICKS) end
+  if keep_busy then block_goal.by_itself.offer(rec, ap_core.STALL_TICKS) end
   if nauvis then gun_ammo(rec, w, true) end
   local function essential(a)
     if a then a.essential = true end
@@ -256,7 +257,7 @@ local function choose(rec, w, keep_busy, held)
   -- Off Nauvis, keep-busy's general route: never the vanilla steps below.
   if not vanilla then return M.general(rec, w) end
   -- While what pollutes is held back: no new drills, boilers or machines (the owner's goals still run).
-  local limited = pollution.hold(rec, s.home or e.position)
+  local limited = pollution.hold(rec, locate.home(rec))
   local why, stuck, done
   if goal then
     action, why, stuck = build(rec, w, goal)
@@ -285,7 +286,7 @@ local function choose(rec, w, keep_busy, held)
       if open(rec, feed_action) then return feed_action end
       local mine_action = not limited and not feed_why and coal_mine(rec, w)
       if open(rec, mine_action) then return mine_action end
-      local load = power_load(e, s.home or e.position)
+      local load = power_load(e, locate.home(rec))
       local power_action = load and more_power(rec, w, load, limited)
       if open(rec, power_action) then return power_action end
       -- Burner drills out of the ore fields early: ore lines for iron and copper, electric ones pollute less

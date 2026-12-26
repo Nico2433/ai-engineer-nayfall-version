@@ -1,6 +1,7 @@
 -- Farm, seed, recycle and sorting plans of a goal.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rates = require("scripts.core.rates")
 local plan = require("scripts.knowledge.plan")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
@@ -8,10 +9,10 @@ local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local salvage = require("scripts.production.salvage")
-local milestones = require("scripts.auto.milestones")
-local ledger = require("scripts.production.goals_ledger")
+local milestones = require("scripts.knowledge.milestones")
+local ledger = require("scripts.knowledge.goals_ledger")
 
 local P = {}
 
@@ -305,7 +306,7 @@ function P.init(M, shared)
 
   local function add_recycle(rec, book, key, rate, origin, route, kit, sort, sci)
     local e = rec.entity
-    local count = math.min(RECYCLE_MAX, math.max(1, math.ceil(rate * RECYCLE_MINUTES - 1e-9)))
+    local count = math.min(RECYCLE_MAX, math.max(1, rates.whole(rate * RECYCLE_MINUTES)))
     -- (A red science goal's item is the pack, made by an assembler of the sorting cell from the copper plates it sorts.)
     local item = sci and sci.recipe or route.item
     local goal = {id = "g" .. book.next, key = key, kind = "recycle", item = item, rate = rate, origin = origin,
@@ -586,11 +587,7 @@ function P.init(M, shared)
     for _, tower in ipairs(e.surface.find_entities_filtered{type = "agricultural-tower", force = e.force}) do
       if (rec.built or {})[tower.unit_number] or util.distance(tower.position, home) <= sources.REACH then towers[#towers + 1] = tower end
     end
-    table.sort(towers, function(a, b)
-      local da, db = util.distance(a.position, home), util.distance(b.position, home)
-      if da ~= db then return da < db end
-      return a.unit_number < b.unit_number
-    end)
+    table.sort(towers, geometry.nearer(home))
     for _, tower in ipairs(towers) do
       local ok, goal = pcall(M.add_farm_at, rec, item, tower.position, math.max(1, math.floor(rate or DEFAULT_RATE)), origin)
       if not ok then util.unexpected("farm goal " .. item, goal) end

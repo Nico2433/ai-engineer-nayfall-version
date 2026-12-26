@@ -163,7 +163,7 @@ ops.test_built = function(req)
   test_world("test_built")
   local surface = named_surface(req.surface) or game.surfaces[1]
   local at = req.position
-  local ent = surface.find_entities_filtered{name = req.name, position = at, radius = 0.6}[1]
+  local ent = util.standing(surface, nil, req.name, at)
   if not ent then util.fail("No " .. tostring(req.name) .. " there") end
   goals.part_rebuilt(ent, tonumber(req.as) or -1)
   return {}

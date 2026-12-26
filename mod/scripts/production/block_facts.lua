@@ -1,5 +1,6 @@
 -- What the prototypes and a force's research say, as plain tables for the pure planners (block_rates.lua and the check).
 -- The one owner of an inserter's rate and of what a belt's lane carries. No names: by type and prototype field.
+local containers = require("scripts.core.containers")
 local rates = require("scripts.core.rates")
 local poles = require("scripts.knowledge.poles")
 local sorted = require("scripts.core.sorted")
@@ -34,7 +35,7 @@ function M.inserter_rate(name, force, override)
   -- (The normal quality's: the engineer builds normal parts.)
   local speed = proto.get_inserter_rotation_speed("normal")
   if not (speed and speed > 0) then return nil end
-  return M.hand(proto, force, override) * 60 / (2 * math.ceil(0.5 / speed - 1e-9))
+  return M.hand(proto, force, override) * 60 / (2 * rates.whole(0.5 / speed))
 end
 
 local function item_of(proto) return proto.items_to_place_this and proto.items_to_place_this[1] and proto.items_to_place_this[1].name end
@@ -169,7 +170,7 @@ function M.entity(e, o)
     local east = e.direction % 8 == 4
     out.x = math.floor(e.position.x - (east and 0.5 or 1) + 0.5) - o.x
     out.y = math.floor(e.position.y - (east and 1 or 0.5) + 0.5) - o.y
-  elseif e.type == "container" or e.type == "logistic-container" then
+  elseif containers.is_chest(e.type) then
     out.kind = "chest"
   elseif e.type == "electric-pole" then
     out.kind, out.w, out.h = "pole", box, proto.tile_height

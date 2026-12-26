@@ -1,9 +1,11 @@
 -- The lab on a pole and the red science line: lab_spot/powered_lab, science_spot, science_plan, science, more_science, feed_science.
 
+local locate = require("scripts.core.where")
+local steps_job = require("scripts.core.steps")
 local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
-local ledger = require("scripts.production.parts")
-local crafts_queue = require("scripts.job.crafts")
+local ledger = require("scripts.knowledge.parts")
+local crafts_queue = require("scripts.crew.crafts")
 local power = require("scripts.knowledge.power")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
@@ -18,7 +20,7 @@ local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_electric = require("scripts.auto.autopilot_electric")
 local pole_rules = require("scripts.knowledge.poles")
 local claims = require("scripts.production.claims")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local CHEST = ap_core.CHEST
 local PACK = ap_core.PACK
 local POLE = ap_core.POLE
@@ -148,7 +150,7 @@ end
 -- that is final (else it goes on from there next time: `lab_look`, how many poles were tried).
 local function grid_lab_spot(rec, taken, name)
   local e, s = rec.entity, state(rec)
-  local home = s.home or e.position
+  local home = locate.home(rec)
   local poles = e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = home, radius = GRID_REACH}
   -- (Each asked where it stands once: a big base has thousands, and a sort compares each some twenty times.)
   for i, pole in ipairs(poles) do poles[i] = {entity = pole, d = util.distance(pole.position, home), id = pole.unit_number} end
@@ -477,8 +479,7 @@ local function more_science(rec, w)
     s.skipped.more_science = true
     return nil
   end
-  local partial = #steps > 20
-  while #steps > 20 do table.remove(steps) end
+  local partial = steps_job.cap(steps)
   return {kind = "steps", args = {steps = steps}, describe = "adding red science assemblers and labs (three times the science)",
     fix = "more_science", partial = partial}
 end

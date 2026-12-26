@@ -1,4 +1,5 @@
 -- Job part, take over a group (core/group.lua): round the line's machines, and round again, until the count is in hand.
+local containers = require("scripts.core.containers")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
@@ -6,15 +7,15 @@ local geometry = require("scripts.core.geometry")
 local group = require("scripts.core.group")
 local smelter = require("scripts.core.smelter")
 local engineer = require("scripts.crew.engineer")
-local ledger = require("scripts.production.goals_ledger")
-local base_supply = require("scripts.production.base_supply")
+local ledger = require("scripts.knowledge.goals_ledger")
+local base_supply = require("scripts.job.base_supply")
 local may_name = require("scripts.job.jobs_chests").may_name
 local jobs_supply = require("scripts.job.jobs_supply")
 local marks = require("scripts.crew.marks")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_machines = require("scripts.job.jobs_machines")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local takeable = jobs_machines.takeable
 local function over(job, m) return math.max(0, takeable(m, job.item) - job.floor) end
 
@@ -84,7 +85,7 @@ local function chest_hint(rec, job)
   local e = rec.entity
   local res = base_supply.reservations(e.surface)
   local total, chests, nearest, nd = 0, 0, nil, nil
-  for _, c in ipairs(e.surface.find_entities_filtered{type = {"container", "logistic-container"}, force = e.force,
+  for _, c in ipairs(e.surface.find_entities_filtered{type = containers.CHEST_TYPES, force = e.force,
       position = job.group[1].position, radius = NEAR}) do
     local n = c.get_item_count(job.item)
     if n > 0 and may_name(rec, c, res) then

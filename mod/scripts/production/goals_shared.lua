@@ -4,9 +4,9 @@
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local sorted = require("scripts.core.sorted")
-local ledger = require("scripts.production.goals_ledger")
-local goal_kinds = require("scripts.production.goal_kinds")
-local base_supply = require("scripts.production.base_supply")
+local ledger = require("scripts.knowledge.goals_ledger")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
+local base_supply = require("scripts.job.base_supply")
 
 local P = {}
 
@@ -90,7 +90,7 @@ function P.init(M)
 
   -- The chest of `force` at an output spot, or nil.
   function M.chest_at(surface, force, at)
-    return surface.find_entities_filtered{type = containers.CHEST_TYPES, force = force, position = at, radius = 0.6, limit = 1}[1]
+    return util.standing_type(surface, force, containers.CHEST_TYPES, at)
   end
 
   -- The output chests of `g` that stand, of `e`'s force and surface, in M.output_spots' order.

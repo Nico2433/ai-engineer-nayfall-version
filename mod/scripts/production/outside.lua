@@ -12,16 +12,16 @@ local handcraft = require("scripts.core.handcraft")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 local piped = require("scripts.production.piped_column")
-local steam = require("scripts.auto.autopilot_steam")
 local goals = require("scripts.production.goals")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local lines = require("scripts.production.lines")
-local ap_core = require("scripts.auto.autopilot_core")
-local ledger = require("scripts.production.goals_ledger")
+local news = require("scripts.crew.news")
+local ledger = require("scripts.knowledge.goals_ledger")
 local kits = require("scripts.production.goal_kit")
+local power = require("scripts.knowledge.power")
 local M = {}
 
 M.WINDOW = 108000 -- ticks of arrivals a rate is measured over (30 minutes)
@@ -255,7 +255,7 @@ function M.ask_take(rec, item, locked)
   local here = rec.entity.surface.index
   if asked[key] == here then return end
   asked[key] = here
-  ap_core.tell(rec, (M.locked_text(item, locked):gsub("^t", "T")))
+  news.tell(rec, (M.locked_text(item, locked):gsub("^t", "T")))
 end
 
 -- Whether there is anything to say `item` is from elsewhere, beyond not being made here now (what is left of a local fuel
@@ -377,7 +377,7 @@ local function parts_of(rec, goal, p, need)
   -- (A gap between piped machines each, and the longest run to the line they join.)
   if piped_machines > 0 then add(handcraft.part(e.force, "pipe"), piped_machines + piped.RUN) end
   if kit.pole and not goals.has_power(e.surface, e.force, e.position) then
-    for _, item in ipairs(steam.PLANT) do add(item, 1) end
+    for _, item in ipairs(power.PLANT) do add(item, 1) end
   end
   local avail = {}
   for item in pairs(need) do avail[item] = 0 end -- (held of a pile's item is counted with the pile)
@@ -434,7 +434,7 @@ end
 
 -- goals.add: the plan `p` of `goal` takes these from elsewhere. A blocker when what's here is all spoken for.
 function M.planned(rec, goal, p)
-  local e, need = rec.entity, {}
+  local need = {}
   for _, r in ipairs(p.raw) do
     if r.outside then need[r.item] = r.rate end
   end
@@ -530,7 +530,7 @@ local function standing(rec, goal)
     goal.lost_outside, goal.awaits, goal.seen_outside = true, {item}, M.have(rec, item) > 0 or nil
     goal.outside.sustained = nil
     goals.touch(goal, rec.id)
-    ap_core.tell(rec, "The " .. goal.item .. " line has stopped: " .. text .. ".")
+    news.tell(rec, "The " .. goal.item .. " line has stopped: " .. text .. ".")
   elseif goal.status == "ACTIVE" and not goal.outside.sustained then
     -- (The count stands as planned: what has been taken since isn't gone. Only a rate that has come changes it.)
     local coming = true
@@ -558,7 +558,7 @@ local function look(rec, book, goal)
   if goal.outside then standing(rec, goal) end
   if goal.counts_on and goal.status ~= "BLOCKED" then
     local said = goals.check_makers(rec, goal)
-    if said then ap_core.tell(rec, said) end
+    if said then news.tell(rec, said) end
   end
 end
 

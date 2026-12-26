@@ -5,13 +5,12 @@ local enemies = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local jobs_policy = require("scripts.job.jobs_policy")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local gunproto = require("scripts.core.gun_proto")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local defense = require("scripts.combat.defense")
 local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_walk = require("scripts.combat.clear_walk")
-local ap_core = require("scripts.auto.autopilot_core")
 
 local CELL = 32                  -- bites this close are one place
 local RECENT = 180               -- ticks: bites that stopped longer ago than this need nobody
@@ -187,5 +186,4 @@ function M.tick()
 end
 
 defense.sally = M
-ap_core.sally_holds = M.holds -- (the autopilot is loaded by combat: it can't require it back)
 return M

@@ -46,7 +46,6 @@ function P.init(M, shared)
 
   local FUEL_LOW, FUEL_HIGH = 10, 50
 
-  local MAX_STEPS = 20
 
   local SEED_RADII = {12, 24, 36, 48, 64, 80, 96, 112, 128, 160, 200}
 
@@ -392,7 +391,7 @@ function P.init(M, shared)
     end
     if O.drills_asked then n = O.drills_asked
     elseif O.whole then n = most
-    else n = math.max(1, math.ceil(O.rate_s / per - 1e-9)) end
+    else n = math.max(1, rates.whole(O.rate_s / per)) end
     if n > most then
       return no("RATE_LIMIT", n .. " " .. drill.item .. "s mine " .. string.format("%.2f", n * per) .. " " .. O.product .. "/s, more than one outpost's chest takes (" ..
         (most < MAXN and ("the two " .. kit.inserter .. "s into it move " .. string.format("%.2f", cap) .. "/s") or (MAXN .. " drills")) ..
@@ -522,7 +521,7 @@ function P.init(M, shared)
       local tx, ty = unkey(k)
       x0, y0, x1, y1 = math.min(x0 or tx, tx), math.min(y0 or ty, ty), math.max(x1 or tx, tx), math.max(y1 or ty, ty)
     end
-    L.core = {left_top = {x = x0, y = y0}, right_bottom = {x = x1 + 1, y = y1 + 1}}
+    L.core = geometry.box(x0, y0, x1 + 1, y1 + 1)
     L.at, L.sides, L.tx0, L.tx1 = at, sides, tx0, tx1
     return L
   end
@@ -545,7 +544,7 @@ function P.init(M, shared)
       local kx = math.floor(p.x) .. "," .. math.floor(p.y)
       if not seen[kx] and not L.taken[key(math.floor(p.x), math.floor(p.y))] then
         seen[kx] = true
-        sites[#sites + 1] = {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}
+        sites[#sites + 1] = geometry.tile_center(p.x, p.y)
       end
     end
     for side = 1, 2 do
@@ -649,7 +648,7 @@ function P.init(M, shared)
     local function apart(a, b) return (a.wire or b.wire) and math.min(a.wire or plain, b.wire or plain) or wire end
     local boxes = {L.core}
     for _, a in ipairs(avoid) do boxes[#boxes + 1] = a end
-    for _, p in ipairs(chosen) do boxes[#boxes + 1] = {left_top = {x = p.x - 0.5, y = p.y - 0.5}, right_bottom = {x = p.x + 0.5, y = p.y + 0.5}} end
+    for _, p in ipairs(chosen) do boxes[#boxes + 1] = geometry.box_around(p, 0.5) end
     local extra = {}
     -- Pieces (union by wire reach), joined nearest pair first.
     for _ = 1, 8 do
@@ -682,7 +681,7 @@ function P.init(M, shared)
       if not line then return nil, "no room for the poles to join across the field" end
       for _, p in ipairs(line) do
         extra[#extra + 1] = p
-        boxes[#boxes + 1] = {left_top = {x = p.x - 0.5, y = p.y - 0.5}, right_bottom = {x = p.x + 0.5, y = p.y + 0.5}}
+        boxes[#boxes + 1] = geometry.box_around(p, 0.5)
       end
     end
     return extra, boxes
@@ -705,11 +704,7 @@ function P.init(M, shared)
     end
     local tried = {}
     for _, from in ipairs(O.anchors or {O.poles_from}) do
-      local near, nd
-      for _, p in ipairs(pts) do
-        local d = util.distance(from, p)
-        if not nd or d < nd then near, nd = p, d end
-      end
+      local near, nd = geometry.nearest(pts, from)
       tried[#tried + 1] = {from = from, near = near, d = nd}
     end
     table.sort(tried, function(a, b)
@@ -742,7 +737,6 @@ function P.init(M, shared)
   shared.FUEL_LOW = FUEL_LOW
   shared.KEEP = KEEP
   shared.MAXLEN = MAXLEN
-  shared.MAX_STEPS = MAX_STEPS
   shared.ORDER = ORDER
   shared.OUTPOST_UNITS = OUTPOST_UNITS
   shared.PICK = PICK

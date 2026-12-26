@@ -1,6 +1,6 @@
 -- Factorio only counts "craft an item" research triggers (2.0 trigger technologies) for crafting
 -- done by a player. The engineer is a character without one, so its hand-crafting is counted here:
--- finished crafts are what left its crafting queue (job/crafts.lua hands it over), and a trigger technology whose prerequisites are
+-- finished crafts are what left its crafting queue (crew/crafts.lua hands it over), and a trigger technology whose prerequisites are
 -- done is completed once the engineer has crafted enough of the item.
 local sorted = require("scripts.core.sorted")
 local handcraft = require("scripts.core.handcraft")

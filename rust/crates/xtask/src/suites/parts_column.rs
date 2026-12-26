@@ -1,4 +1,4 @@
-//! What a player takes out stays out, on a real machine column the engineer built (production/parts.lua): its output
+//! What a player takes out stays out, on a real machine column the engineer built (knowledge/parts.lua): its output
 //! inserter taken out is said once and not rebuilt, and put back by hand the goal goes on without a word; saved and
 //! loaded with it out, nothing pauses or is rebuilt on loading. A player's mining can't be raised from a script: the
 //! case calls what the mined and built handlers call.

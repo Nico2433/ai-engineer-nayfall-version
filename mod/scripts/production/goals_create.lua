@@ -1,6 +1,7 @@
 -- Goal creation: M.add and M.add_mall.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rates = require("scripts.core.rates")
 local rank = require("scripts.production.goals_rank")
 local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
@@ -12,8 +13,8 @@ local imports = require("scripts.knowledge.imports")
 local salvage = require("scripts.production.salvage")
 
 local mined_out = require("scripts.production.mined_out")
-local ledger = require("scripts.production.goals_ledger")
-local goal_kinds = require("scripts.production.goal_kinds")
+local ledger = require("scripts.knowledge.goals_ledger")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 local copies = require("scripts.core.copy")
 local P = {}
 
@@ -479,7 +480,7 @@ function P.init(M, shared)
             local u = unlock_research(g, entry.recipe)
             if u and space_tech(u.research) == tech then
               local planets = g.elsewhere(entry.item)
-              bring = {item = entry.item, count = math.max(1, math.ceil(entry.rate * IMPORT_MINUTES - 0.001)), planets = #planets > 0 and planets or nil}
+              bring = {item = entry.item, count = rates.count(entry.rate * IMPORT_MINUTES), planets = #planets > 0 and planets or nil}
             end
           end
         end

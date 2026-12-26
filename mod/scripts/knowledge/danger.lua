@@ -3,7 +3,7 @@
 -- and the corpse is only fetched from a "safe" one unless the owner insists.
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
 local M = {}
 

@@ -36,7 +36,7 @@ end
 local function chest_spot(p)
   local v = prototypes.entity[DRILL].vector_to_place_result or {0.5, -1.3}
   local vx, vy = v.x or v[1], v.y or v[2]
-  return {x = math.floor(p.x - vx) + 0.5, y = math.floor(p.y - vy) + 0.5}
+  return geometry.tile_center(p.x - vx, p.y - vy)
 end
 
 -- No player-built entity close by: the owner's space is left alone.

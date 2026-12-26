@@ -3,14 +3,15 @@
 -- sent home, the rest follow when the nests are dead. No ammo moves: they fight with what is in their slots. Each one's targeting
 -- setting is switched only while the job lasts, waiting included, and put back however it ends (M.release).
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local spider_aim = require("scripts.core.spider_aim")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
-local arms = require("scripts.combat.arms")
-local threat = require("scripts.combat.threat")
+local arms = require("scripts.knowledge.arms")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local remote = require("scripts.combat.vehicle_remote")
 local containers = require("scripts.core.containers")
 local clear_scan = require("scripts.combat.clear_scan")
@@ -112,11 +113,7 @@ end
 
 -- The one of `standing` they take next: the nearest to where they came from.
 local function next_target(from, standing)
-  local best
-  for _, t in ipairs(standing) do
-    if not best or util.distance(from, t.position) < util.distance(from, best.position) then best = t end
-  end
-  return best
+  return (geometry.nearest(standing, from))
 end
 
 -- Ticks a straight walk from `a` to `b` spends within `reach` of `p`.

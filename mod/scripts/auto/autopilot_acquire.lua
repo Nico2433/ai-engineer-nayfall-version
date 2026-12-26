@@ -4,16 +4,16 @@ local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
-local crafts_queue = require("scripts.job.crafts")
+local crafts_queue = require("scripts.crew.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
 local chest_spare = require("scripts.production.chest_spare")
-local choice = require("scripts.production.supply_choice")
+local choice = require("scripts.knowledge.supply_choice")
 local put_away = require("scripts.core.put_away")
-local base_supply = require("scripts.production.base_supply")
-local stash = require("scripts.auto.stash")
+local base_supply = require("scripts.job.base_supply")
+local stash = require("scripts.production.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
@@ -418,12 +418,12 @@ local function item_sources(rec, opts, wanted)
   end
   for _, goal in ipairs(goals.here(rec)) do
     for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
-      local chest = out.chest and e.surface.find_entities_filtered{type = containers.CHEST_TYPES, force = e.force, position = out.chest, radius = 0.5}[1]
+      local chest = out.chest and util.standing_type(e.surface, e.force, containers.CHEST_TYPES, out.chest, 0.5)
       if chest and not M.base.barred(rec, chest) then sources[#sources + 1] = chest end
     end
     -- (A farm's harvest chest, farm.lua: a source, or withheld where this isn't for it, then not as an own building either.)
     local farm = goal.farm and goal.farm.site
-    local chest = farm and e.surface.find_entities_filtered{type = containers.CHEST_TYPES, force = e.force, position = farm.chest, radius = 0.5}[1]
+    local chest = farm and util.standing_type(e.surface, e.force, containers.CHEST_TYPES, farm.chest, 0.5)
     if chest and ((opts and opts.no_harvest) or M.seed_pending(rec)) then
       withheld[chest.unit_number] = true
     elseif chest and not M.base.barred(rec, chest) then

@@ -232,7 +232,7 @@ fn catalog_snapshot() -> std::path::PathBuf {
     root().join("rust/crates/xtask/src/suites/mod_catalog.json")
 }
 
-/// The tool catalog the mod must answer: a snapshot of `mod/scripts/net/catalog.lua` as the game sends it, so a change of the texts
+/// The tool catalog the mod must answer: a snapshot of `mod/scripts/core/catalog.lua` as the game sends it, so a change of the texts
 /// every model reads shows up in review.
 pub fn expected_catalog() -> R<Value> {
     let path = catalog_snapshot();
@@ -359,7 +359,7 @@ pub(super) const OWN_TABLES: &str = concat!(
     "local function own_tables() ",
     "local memo = {} local function note(t, what) if type(t) ~= 'table' or memo[t] then return end memo[t] = what for _, v in pairs(t) do note(v, what) end end ",
     "for name, m in pairs(all_modules()) do note(m, 'module ' .. name) end ",
-    "local P, S, A, sm = mod('core.proto'), mod('knowledge.sources'), mod('combat.arms'), mod('core.smelter') ",
+    "local P, S, A, sm = mod('core.proto'), mod('knowledge.sources'), mod('knowledge.arms'), mod('core.smelter') ",
     "for name in pairs(prototypes.item) do note(P.recipes_making(name), 'recipes_making') note(P.recipes_making_raw(name), 'recipes_making_raw') ",
     "note(P.recipes_using(name), 'recipes_using') note(S.of(name), 'sources.of') note(S.hand(name), 'sources.hand') note(S.spoils_into(name), 'sources.spoils_into') ",
     "note(S.smelted_by(name), 'sources.smelted_by') note(sm.by_input(name), 'smelter.by_input') end ",

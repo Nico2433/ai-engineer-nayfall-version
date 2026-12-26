@@ -8,8 +8,10 @@
 -- keep making plates; they're picked up once the lines run. The smelting area goes on the side with the
 -- fewest obstacles, away from nests. Four iron drills, two copper, one coal (the stone drill is upgrade's).
 
+local locate = require("scripts.core.where")
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
-local ledger = require("scripts.production.parts")
+local ledger = require("scripts.knowledge.parts")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local cells = require("scripts.production.cells")
@@ -99,8 +101,8 @@ do
       taken[#taken + 1] = tile_box(d.position, 1.5)
       for x = -1, 1 do for y = -1, 1 do reserved[math.floor(d.position.x + x) .. "," .. math.floor(d.position.y + y)] = true end end
     end
-    for _, p in ipairs(l.field.poles) do reserved[math.floor(p.x) .. "," .. math.floor(p.y)] = true; taken[#taken + 1] = tile_box(p, 0.5) end
-    for _, b in ipairs(l.field.belts) do reserved[math.floor(b.position.x) .. "," .. math.floor(b.position.y)] = true end
+    for _, p in ipairs(l.field.poles) do reserved[geometry.tile_key(p)] = true; taken[#taken + 1] = tile_box(p, 0.5) end
+    for _, b in ipairs(l.field.belts) do reserved[geometry.tile_key(b.position)] = true end
     work.i = work.i + 1
     if work.i > #work.lines then work.stage, work.i = "sites", -12 end
   end
@@ -164,7 +166,7 @@ do
         for _, l in ipairs(lines) do
           if bus.where(g, l.field.out) > 0 then base = base + 20 end
         end
-        local charted = e.force.is_chunk_charted(surface, {math.floor(center.x / 32), math.floor(center.y / 32)})
+        local charted = e.force.is_chunk_charted(surface, geometry.chunk(center))
         base = base + bus_ground(surface, e.force, g, nest, work.removable, charted)
         -- The main bus continues past the trunk's end: better where its first sub-factories have room.
         if g then
@@ -256,7 +258,7 @@ do
       next_try(work, "no belt from the " .. l.ore .. " field to the smelting area (" .. tostring(why) .. ")")
       return
     end
-    for _, b in ipairs(route) do try.used[math.floor(b.position.x) .. "," .. math.floor(b.position.y)] = true end
+    for _, b in ipairs(route) do try.used[geometry.tile_key(b.position)] = true end
     try.routes[l.ore] = route
     try.k = try.k + 1
     if try.k > n then work.best, work.routes, work.inner, work.stage, work.try = site, try.routes, inner, "poles", nil end
@@ -535,7 +537,7 @@ local function ore_lines(rec, w, limited)
       if game.tick < (s.lines_retry_at or 0) and not (ug and not s.lines_tried_ug) then return nil end
     end
     if limited then return nil end
-    local load = power_load(e, s.home or e.position)
+    local load = power_load(e, locate.home(rec))
     if not load or load > MAX_LOAD then return nil, "ore lines: waiting for spare power" end
     -- (Planned a step at a time meanwhile, M.lines_step.)
     if not s.lines_work then s.lines_work = lines_plan(rec, w) end
@@ -595,8 +597,7 @@ local function ore_lines(rec, w, limited)
     local got, got_why, busy = ap_place.gather(rec, w, steps, "ore lines")
     if busy then return got, got_why end
     if #steps > 0 then
-      local partial = #steps > 20
-      while #steps > 20 do table.remove(steps) end
+      local partial = steps_job.cap(steps)
       return {kind = "steps", args = {steps = steps}, describe = "building the ore lines to the smelting area", fix = "ore_lines", partial = partial}
     end
     plan.done, s.old_lines = true, nil

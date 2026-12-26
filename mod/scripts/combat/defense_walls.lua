@@ -3,8 +3,9 @@
 -- cut - the layers that thicken it grow outward after it is closed, and a bounded flood fill on the shape's surroundings checks, once, that
 -- nothing but the gate is open; what can't be closed is named with its position and the true reason. (A part of scripts.combat.defense,
 -- used by defense_fortify: it reads the world, never builds.)
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local layout = require("scripts.combat.defense_layout")
 local M = {}
 
@@ -26,7 +27,7 @@ local function unkey(k) return math.floor(k / 65536) - OFFSET, k % 65536 - OFFSE
 -- (With `ctx.index` - plan's one look at the area, entities by tile - the tile's list is read; else one find for the tile.)
 function M.state(ctx, p)
   local ents = ctx.index and (ctx.index[key(tile_of(p))] or {})
-    or ctx.surface.find_entities_filtered{area = {{p.x - 0.45, p.y - 0.45}, {p.x + 0.45, p.y + 0.45}}}
+    or ctx.surface.find_entities_filtered{area = geometry.box_around(p, 0.45)}
   local worst, why
   for _, ent in ipairs(ents) do
     if ent.valid and not SKIP[ent.type] then
@@ -59,7 +60,7 @@ local function outward(shape, p)
   local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
   return dx / len, dy / len
 end
-local function tile_point(x, y) return {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5} end
+local tile_point = geometry.tile_center
 -- The tiles from `a` to `b` (exclusive both) stepping one tile a time, diagonals allowed (the wall's tiles touch at corners: units don't pass).
 local function stair(a, b)
   local out = {}

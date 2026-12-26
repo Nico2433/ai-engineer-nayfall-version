@@ -1,6 +1,8 @@
 -- The stepped search for a column's place (find_column) and the places a block takes.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local locate = require("scripts.core.where")
+local geometry = require("scripts.core.geometry")
 local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
@@ -8,7 +10,7 @@ local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local power = require("scripts.knowledge.power")
 local frame = require("scripts.core.frame")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local pipe_net = require("scripts.production.pipe_net")
 local piped = require("scripts.production.piped_column")
 
@@ -105,12 +107,7 @@ function P.init(M, shared)
         end
         if #found > 0 then break end
       end
-      table.sort(found, function(a, b2)
-        local da, db = util.distance(a.position, near), util.distance(b2.position, near)
-        if da ~= db then return da < db end
-        if a.position.x ~= b2.position.x then return a.position.x < b2.position.x end
-        return a.position.y < b2.position.y
-      end)
+      table.sort(found, geometry.nearer_spot(near))
       for i = 1, math.min(#found, 4) do out[#out + 1] = found[i] end
     end
     return out
@@ -135,7 +132,7 @@ function P.init(M, shared)
         of[m or false] = a
       end
       local dx, dy = o.x - 0.5, o.y - 0.5
-      return {left_top = {x = a.left_top.x + dx, y = a.left_top.y + dy}, right_bottom = {x = a.right_bottom.x + dx, y = a.right_bottom.y + dy}}
+      return geometry.box(a.left_top.x + dx, a.left_top.y + dy, a.right_bottom.x + dx, a.right_bottom.y + dy)
     end
   end
 
@@ -158,7 +155,7 @@ function P.init(M, shared)
     local surface, force, n = e.surface, e.force, #recipes
     if goal.no_join then return nil, "the pipe joining your " .. fluid .. " line was taken out; it isn't laid again for this goal" end
     if cells_kit.pole then return nil, "a column that needs both power poles and " .. fluid .. " pipes isn't built yet" end
-    local home = goal.site or s.home or e.position
+    local home = goal.site or locate.home(rec)
     local S = goal.column_search
     if not (S and S.piped and S.at) then S = {piped = true, i = 0}; goal.column_search = S end
     local nets = pipe_net.nets(surface, force, fluid, home, piped.REACH)
@@ -242,7 +239,7 @@ function P.init(M, shared)
     local surface, force = e.surface, e.force
     local pipe = handcraft.part(force, "pipe")
     if not pipe then return nil, "no pipe can be made here yet for the " .. fluid .. " of the " .. goal.item .. " machines" end
-    local home = goal.site or s.home or e.position
+    local home = goal.site or locate.home(rec)
     local avoid = keep_out(rec, s, h)
     local belt_ok = belt_makeable(force, surface, home, true)
     local offs = h.offsets()
@@ -298,7 +295,7 @@ function P.init(M, shared)
     end
     -- Burner cells (no poles) need no network: as near home as a clear area allows.
     if cells_kit and not cells_kit.pole then
-      local home = goal.site or s.home or e.position
+      local home = goal.site or locate.home(rec)
       local avoid = keep_out(rec, s, h)
       -- Where machines freeze (Obsidiax), the column goes where every part of it stays warm: also searched
       -- around the nearest liquid of each kind (lava shores) and heat source, turned or mirrored to follow them.
@@ -385,7 +382,7 @@ function P.init(M, shared)
           ", and no 7x" .. (CELL_STEP * n) .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns; " ..
           "clear the rock plants and buildings along that shore, or heat a clear spot near " .. (goal.site and "the site" or "home") .. ":" .. site.heat_help(e.surface, home) .. ")") or "")
     end
-    local home = goal.site or s.home or e.position
+    local home = goal.site or locate.home(rec)
     local want = table.concat(recipes, ",")
     local S = goal.column_search
     if not (S and S.recipes == want and S.anchors) then

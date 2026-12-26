@@ -4,11 +4,11 @@
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 local supply_goals = require("scripts.production.supply_goals")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local piped = require("scripts.production.piped_column")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 
 local P = {}
 
@@ -276,7 +276,7 @@ function P.init(M, shared)
     return twice
   end
 
-  -- `goal resume` of one stopped for a plan that can't stand (the count of job/churn.lua, or two parts on one spot): the
+  -- `goal resume` of one stopped for a plan that can't stand (the count of knowledge/churn.lua, or two parts on one spot): the
   -- count starts over, so does the one planning anew, and it goes on with what stands. A doubled plan can't be gone on with:
   -- dropped where nothing of it stands; a column's standing machines are taken up first (cells_build's move_site), so that
   -- no second column goes up beside them.

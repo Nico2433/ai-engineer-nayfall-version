@@ -254,7 +254,7 @@ function M.tower_box(proto, p)
   if proto.type ~= "agricultural-tower" then return nil end
   local r, g = proto.agricultural_tower_radius or 0, proto.growth_grid_tile_size or 3
   local half = (2 * r + 1) * g / 2
-  return {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+  return geometry.box_around(p, half)
 end
 
 -- The planting areas of towers within `radius` of `center`, as keep-out boxes (cells.keep_out).
@@ -512,7 +512,7 @@ end
 -- what the resource patches within 192 tiles (a square) of `center` give, and wood when there are trees
 -- there. Lignumis: peat. Nil when nothing there burns.
 function M.start_fuel(surface, center)
-  local area = {{center.x - 192, center.y - 192}, {center.x + 192, center.y + 192}}
+  local area = geometry.box_around(center, 192)
   local candidates, names = {}, {}
   for _, e in ipairs(surface.find_entities_filtered{area = area, type = "resource"}) do
     if not names[e.name] then

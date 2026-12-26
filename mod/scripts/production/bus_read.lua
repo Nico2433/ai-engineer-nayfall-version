@@ -365,7 +365,7 @@ function M.world(surface, force, bus)
   return function(i, j)
     local p = M.center(bus, i, j)
     local under = tunnels[i .. "," .. j] or nil
-    local e = surface.find_entities_filtered{area = {{p.x - 0.4, p.y - 0.4}, {p.x + 0.4, p.y + 0.4}}, type = geometry.PASSABLE,
+    local e = surface.find_entities_filtered{area = geometry.box_around(p, 0.4), type = geometry.PASSABLE,
       invert = true, limit = 1}[1]
     if e then
       return {kind = BELT_TYPES[e.type] and e.type or "other", name = e.name, dir = e.direction / 4, under = under}

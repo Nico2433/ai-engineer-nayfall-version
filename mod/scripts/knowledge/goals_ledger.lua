@@ -5,7 +5,7 @@
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
 local M = {}
 

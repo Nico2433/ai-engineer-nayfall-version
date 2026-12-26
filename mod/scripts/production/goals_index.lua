@@ -4,11 +4,11 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local fluid_line = require("scripts.production.fluid_line")
-local site = require("scripts.production.site")
-local ledger = require("scripts.production.goals_ledger")
-local goal_kinds = require("scripts.production.goal_kinds")
+local site = require("scripts.knowledge.site")
+local ledger = require("scripts.knowledge.goals_ledger")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local kits = require("scripts.production.goal_kit")
 local copies = require("scripts.core.copy")
 

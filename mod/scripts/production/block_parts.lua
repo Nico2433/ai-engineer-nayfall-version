@@ -7,9 +7,9 @@ local tasks = require("scripts.job.tasks")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local bus_read = require("scripts.production.bus_read")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 
 local P = {}
 local blocked, doing, goal_of -- (block_build's, given by init)

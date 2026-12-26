@@ -409,7 +409,7 @@ local function neat(e, from, to, wire, avoid, pole, asked)
     return segment(e, from, to, wire, avoid, pole, asked)
   end
   for _, corner in ipairs({{x = to.x, y = from.y}, {x = from.x, y = to.y}}) do
-    local c = {x = math.floor(corner.x) + 0.5, y = math.floor(corner.y) + 0.5}
+    local c = geometry.tile_center(corner.x, corner.y)
     local inside = false
     for _, k in ipairs(avoid) do if overlaps(box(c.x - 0.5, c.y - 0.5, c.x + 0.5, c.y + 0.5), k) then inside = true end end
     if not inside and takes(e, pole, c, asked) then
@@ -441,7 +441,6 @@ local function stretch(e, from, to, p, from_wire, to_wire, avoid, asked)
   if n == 0 then return {} end
   local first, last_hop = math.min(p.wire, from_wire) - M.SLACK, math.min(p.wire, to_wire) - M.SLACK
   local half = p.w / 2
-  local function snap(v) return p.w % 2 == 0 and math.floor(v + 0.5) or math.floor(v) + 0.5 end
   local line, at = {}, from
   for i = 1, n do
     local along = n == 1 and math.max(0, math.min(d, (first + d - last_hop) / 2)) or first + (d - first - last_hop) * (i - 1) / (n - 1)
@@ -449,7 +448,7 @@ local function stretch(e, from, to, p, from_wire, to_wire, avoid, asked)
     local reach, best, off = i == 1 and first + M.SLACK or p.wire, nil, nil
     for dx = -p.w, p.w do
       for dy = -p.h, p.h do
-        local q = {x = snap(tx) + dx, y = snap(ty) + dy}
+        local q = {x = geometry.snap(tx, p.w) + dx, y = geometry.snap(ty, p.w) + dy}
         local k = box(q.x - half, q.y - half, q.x + half, q.y + half)
         -- (The last one must reach the far end too.)
         local d = util.distance(q, {x = tx, y = ty})

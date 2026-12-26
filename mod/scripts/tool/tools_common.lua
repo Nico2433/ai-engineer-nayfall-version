@@ -1,6 +1,6 @@
 -- Shared by the tool handler files: number_arg, waiting_output, off_world, at_place (a remembered place's x, y) and the one tools table every handler file fills.
 local util = require("scripts.core.util")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local imports = require("scripts.knowledge.imports")

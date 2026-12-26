@@ -1,6 +1,7 @@
 -- Labs and research: lab chains, science rate, growing and filling labs.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rates = require("scripts.core.rates")
 local pole_facts = require("scripts.knowledge.poles")
 local arm_ends = require("scripts.core.feeders")
 local research_own = require("scripts.production.research_own")
@@ -14,11 +15,11 @@ local techs = require("scripts.knowledge.tech")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 local reach = require("scripts.knowledge.reach")
-local unlock = require("scripts.auto.unlock")
+local unlock = require("scripts.production.unlock")
 local by_type = require("scripts.core.built")
 local copies = require("scripts.core.copy")
 local geometry = require("scripts.core.geometry")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local jobs_supply = require("scripts.job.jobs_supply")
 local poles_rules = require("scripts.knowledge.poles")
 
@@ -202,7 +203,7 @@ function P.init(M, shared)
     local s = h.state(rec)
     local g = bus.geometry(s.ore_plan)
     if g and s.science_lanes then
-      local lab = rec.entity.surface.find_entities_filtered{name = "lab", position = bus.lab_positions(g)[1], radius = 0.6}[1]
+      local lab = util.standing(rec.entity.surface, nil, "lab", bus.lab_positions(g)[1])
       if lab and lab.is_connected_to_electric_network() and lab_takes(lab.prototype, tech) then return lab, s.science_lanes end
     end
     return lab_for(w, tech), nil
@@ -294,7 +295,7 @@ function P.init(M, shared)
     end
     if not amount or unit <= 0 then return nil end
     local lab = M.lab_group(w, tech)[1]
-    return math.max(1, math.ceil(60 * M.group_speed(rec, w, tech) / unit * amount * core_labs.drain(lab and lab.prototype) - 1e-9))
+    return math.max(1, rates.whole(60 * M.group_speed(rec, w, tech) / unit * amount * core_labs.drain(lab and lab.prototype)))
   end
 
   -- Labs one gap (one tile) apart in a row or a column pass packs on by an inserter in the gap (inserters take packs out of a lab into the

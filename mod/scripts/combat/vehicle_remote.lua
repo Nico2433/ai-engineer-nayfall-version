@@ -7,8 +7,8 @@
 -- A part of vehicle.lua.
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
-local danger = require("scripts.combat.danger")
-local route = require("scripts.combat.vehicle_route")
+local danger = require("scripts.knowledge.danger")
+local route = require("scripts.crew.vehicle_route")
 local compat = require("scripts.compat.loader")
 local memory = require("scripts.crew.memory")
 local M = {}
