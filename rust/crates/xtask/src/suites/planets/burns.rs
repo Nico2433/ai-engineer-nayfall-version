@@ -2,6 +2,7 @@
 //! crafts made of what is held before anything more is gathered.
 use crate::planets::World;
 use crate::server::StartOptions;
+use crate::suites::util::wait_ticks;
 use crate::{R, check, check_eq};
 
 const PRE: &str = r#"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s, f = e.surface, e.force rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} rec.auto.home = e.position local function seen() return mod('autopilot').survey(rec) end "#;
@@ -122,6 +123,82 @@ pub(super) async fn check_no_coal_ore(w: &World<'_>) -> R<String> {
         "a powered lab with no coal on the map: {said}"
     );
     Ok(format!("no coal ore: {said}"))
+}
+
+/// A base living on wood: a coal patch far off, never charted, leaves it on wood; one on its map within reach is taken, and
+/// asked about again. A slot still holding wood with coal in the pack is left to burn out, no more wood gathered for it.
+pub(super) async fn check_wood_base(w: &World<'_>) -> R<String> {
+    let case = "planets/wood-base";
+    w
+        .lua(&format!(
+            r#"{PRE}s.request_to_generate_chunks({{0, 0}}, 6) s.force_generate_chunk_requests() for _, x in pairs(s.find_entities_filtered{{name = "coal"}}) do x.destroy() end for _, x in pairs(s.find_entities_filtered{{type = "simple-entity"}}) do x.destroy() end
+            local function forget() storage.fuel_items, storage.sources_seen, storage.fuel_for, storage.had_here = nil, nil, nil, {{}} end forget() -- (no event says what a script took away)
+            local G = mod('goals') local function again() local c = storage.fuel_items[s.name] if type(c) == "table" then c.till = 0 end storage.sources_seen = nil return G.fuel_item(s, f) end
+            -- (A patch within reach on ground not on the map.)
+            f.clear_chart(s) rcon.print(1)"#
+        ))
+        .await?;
+    wait_ticks(w.server, 60).await?;
+    // (The same names as above: each command is a chunk of its own.)
+    let got = w
+        .lua(&format!(
+            r#"{PRE}local function forget() storage.fuel_items, storage.sources_seen, storage.fuel_for, storage.had_here = nil, nil, nil, {{}} end forget()
+            local G = mod('goals') local function again() local c = storage.fuel_items[s.name] if type(c) == "table" then c.till = 0 end storage.sources_seen = nil return G.fuel_item(s, f) end
+            s.create_entity{{name = "coal", position = {{170.5, 0.5}}, amount = 1000}} local far = G.fuel_item(s, f)
+            s.create_entity{{name = "coal", position = {{40.5, 40.5}}, amount = 1000}} f.chart(s, {{{{32, 32}}, {{63, 63}}}}) local near = again()
+            -- (Coal of the first look, its patch run out.)
+            forget() local first = G.fuel_item(s, f) for _, x in pairs(s.find_entities_filtered{{name = "coal"}}) do x.destroy() end local out = again()
+            rcon.print(tostring(mod("core.where").seen_ground(f, s, 170, 0)) .. " " .. far .. " " .. near .. " " .. first .. " " .. out)"#
+        ))
+        .await?;
+    check_eq!(
+        case,
+        got,
+        "false wood coal coal wood",
+        "the fuel: a patch off the map, one on it, coal at the first look, its patch gone"
+    );
+    // Coal is the fuel and there's none in hand: the wood carried goes in before a trip for coal.
+    let got = w
+        .lua(&format!(
+            r#"{PRE}storage.fuel_items[s.name] = "coal" e.clear_items_inside() e.insert{{name = "wood", count = 40}}
+            local p = s.find_non_colliding_position("stone-furnace", e.position, 20, 1, true) local m = s.create_entity{{name = "stone-furnace", position = p, force = f}}
+            rec.built = {{[m.unit_number] = m}} local a = mod('autopilot_upkeep').maintenance(rec, seen())
+            local o = {{}} for _, st in ipairs(a and a.args and a.args.steps or {{}}) do o[#o + 1] = st.action .. " " .. tostring(st.item) end rcon.print(a and (table.concat(o, ",") .. " | " .. tostring(a.describe)) or "nothing")"#
+        ))
+        .await?;
+    check!(
+        case,
+        got.contains("insert wood"),
+        "the wood held is burnt where coal is the fuel: {got}"
+    );
+    // (A drill refuses wood: the order to put it in would only fail.)
+    let got = w
+        .lua(&format!(
+            r#"{PRE}for _, x in pairs(rec.built) do x.destroy() end local p = s.find_non_colliding_position("burner-mining-drill", e.position, 20, 1, true) local m = s.create_entity{{name = "burner-mining-drill", position = p, force = f}}
+            for dx = -1, 0 do for dy = -1, 0 do s.create_entity{{name = "iron-ore", position = {{m.position.x + dx + 0.5, m.position.y + dy + 0.5}}, amount = 1000}} end end
+            rec.built = {{[m.unit_number] = m}} local a = mod('autopilot_upkeep').maintenance(rec, seen())
+            local o = {{}} for _, st in ipairs(a and a.args and a.args.steps or {{}}) do o[#o + 1] = st.action .. " " .. tostring(st.item) end rcon.print(a and (table.concat(o, ",") .. " | " .. tostring(a.describe)) or "nothing")"#
+        ))
+        .await?;
+    check!(
+        case,
+        !got.contains("insert wood"),
+        "no wood goes into a drill: {got}"
+    );
+    let got = w
+        .lua(&format!(
+            r#"{PRE}storage.fuel_items[s.name] = "wood" e.clear_items_inside() e.insert{{name = "coal", count = 40}}
+            local p = s.find_non_colliding_position("stone-furnace", e.position, 20, 1, true) local m = s.create_entity{{name = "stone-furnace", position = p, force = f}} m.get_fuel_inventory().insert{{name = "wood", count = 2}}
+            rec.built = {{[m.unit_number] = m}} local a, why = mod('autopilot_upkeep').maintenance(rec, seen())
+            rcon.print(tostring(a and (a.describe or a.kind)) .. " | " .. tostring(why))"#
+        ))
+        .await?;
+    check!(
+        case,
+        !got.contains("wood"),
+        "no wood is gathered while coal is held: {got}"
+    );
+    Ok(format!("wood base: {got}"))
 }
 
 /// The pack: coal without a fuel value.

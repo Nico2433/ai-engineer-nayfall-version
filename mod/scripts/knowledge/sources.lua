@@ -7,6 +7,7 @@ local sorted = require("scripts.core.sorted")
 local core_proto = require("scripts.core.proto")
 local staged = require("scripts.core.staged")
 local geometry = require("scripts.core.geometry")
+local where = require("scripts.core.where")
 local M = {}
 
 -- How far from a search center sources count, for planning (reach.makeable, autopilot) and for the mine
@@ -498,24 +499,46 @@ function M.hand_near(surface, item, center)
   return M.present(surface, "hand:" .. item, M.hand(item), center)
 end
 
--- Whether `item` is on `surface`: a patch that gives it anywhere, or something near `center` a hand gets it from.
-function M.there(surface, item, center)
+-- Whether `item` can be had from `center`: a patch that gives it within REACH there, on ground `force` has on its map, or
+-- something near that a hand gets it from. (A patch anywhere on the surface made coal the fuel of a base living on wood.)
+function M.there(force, surface, item, center)
   local patches = {}
   for _, s in ipairs(M.of(item)) do
     if s.resource then patches[#patches + 1] = s.name end
   end
-  if #patches > 0 and surface.count_entities_filtered{name = patches, limit = 1} > 0 then return true end
-  return M.hand_near(surface, item, center)
+  local cx, cy, last = math.floor(center.x / 32), math.floor(center.y / 32), M.REACH / 32
+  local box = {{(cx - last) * 32, (cy - last) * 32}, {(cx + last + 1) * 32, (cy + last + 1) * 32}}
+  -- (One count over the whole reach first; then a chunk at a time from home outwards: a start's own patch ends it at once.)
+  if #patches > 0 and surface.count_entities_filtered{name = patches, area = box, limit = 1} > 0 then
+    for ring = 0, last do
+      for dx = -ring, ring do
+        for dy = -ring, ring do
+          local x, y = (cx + dx) * 32, (cy + dy) * 32
+          if math.max(math.abs(dx), math.abs(dy)) == ring and where.seen_ground(force, surface, x, y)
+            and surface.count_entities_filtered{name = patches, area = {{x, y}, {x + 32, y + 32}}, limit = 1} > 0 then
+            return true
+          end
+        end
+      end
+    end
+  end
+  -- (A patch is mined by hand too: asked of the hand's sources it would count whatever the map says.)
+  local rest = {}
+  for _, s in ipairs(M.of(item)) do
+    if s.hand and not s.resource then rest[#rest + 1] = s.name end
+  end
+  return M.present(surface, "hand-off-patch:" .. item, rest, center)
 end
 
 -- The fuel found around the start (goals.fuel_item, until fuel_for): the best by fuel value, then name, of
 -- what the resource patches within 192 tiles (a square) of `center` give, and wood when there are trees
 -- there. Lignumis: peat. Nil when nothing there burns.
-function M.start_fuel(surface, center)
+function M.start_fuel(force, surface, center)
   local area = geometry.box_around(center, 192)
   local candidates, names = {}, {}
   for _, e in ipairs(surface.find_entities_filtered{area = area, type = "resource"}) do
-    if not names[e.name] then
+    -- (As in M.there: a patch off the force's map is none yet.)
+    if not names[e.name] and where.seen_ground(force, surface, e.position.x, e.position.y) then
       names[e.name] = true
       local props = e.prototype.mineable_properties
       for _, p in ipairs(props and props.products or NONE) do candidates[p.name] = true end
