@@ -327,12 +327,16 @@ pub(super) async fn words(server: &Server) -> R<()> {
         coal.contains("; ask coal "),
         "no ask_owner for coal: {coal}"
     );
+    // (Some is in the pack: that comes first, and the rest is a note of the reply.)
     let r = game.tool("find", json!({"name": "coal"})).await?;
     check!(
         C,
-        !r.ok
-            && r.error
-                .contains("coal can't be made on aquilo; ask your owner to bring it"),
+        r.result["held"]
+            .as_str()
+            .is_some_and(|h| h.contains("coal in your pack"))
+            && r.result["note"].as_str().is_some_and(
+                |n| n.contains("coal can't be made on aquilo; ask your owner to bring it")
+            ),
         "find coal on Aquilo: {} {}",
         r.result,
         r.error
