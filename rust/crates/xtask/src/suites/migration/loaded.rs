@@ -431,6 +431,8 @@ pub(super) async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value
     }
 
     // One-engineer regressions on A (death and respawn, research, task refresh), then B stays itself.
+    // (The `stop` above holds every walk to a corpse, later deaths' too, until the owner speaks: A is spoken to, as a player would.)
+    a.test_message("carry on").await?;
     let unit_a = after["engineers"]["0"]["unit"].clone();
     modl(server, "local rec for _, r in pairs(storage.engineers) do if r.owner == 0 then rec = r end end rec.entity.insert{name='stone-brick',count=5} rec.entity.die() rcon.print('ok')").await?;
     server
@@ -478,13 +480,24 @@ pub(super) async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value
                 .is_none(),
         "a respawn is not a second kit"
     );
-    server
+    let trip = server
         .until("the corpse trip", 90.0, async || {
             fa.poll().await?;
             fb.poll().await?;
             Ok((fa.count("corpse_recovered") > 0).then_some(()))
         })
-        .await?;
+        .await;
+    if trip.is_err() {
+        let why = modl(server, "for _, r in pairs(storage.engineers) do if r.owner == 0 then local e, c = r.entity, (r.corpses or {})[1] \
+            rcon.print(helpers.table_to_json({stopped = r.corpse_held or false, forgotten = r.corpse_forgotten or false, job = r.job and r.job.kind, \
+            body = e ~= nil and e.valid, vehicle = e ~= nil and e.valid and e.vehicle ~= nil, corpses = #(r.corpses or {}), next_check = c and c.next_check, \
+            unsafe_said = c and c.warned or false, full = c and c.full or false, tick = game.tick})) end end").await?;
+        check!(
+            case,
+            false,
+            "no walk back to the corpse ({trip:?}); what the engineer has: {why}"
+        );
+    }
     check!(
         case,
         num(&snapshot(server).await?["engineers"]["0"]["kit"]["stone-brick"]) >= 5.0,
