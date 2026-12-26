@@ -20,6 +20,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("holdrunout") {
         session.server(options(), runout).await?;
     }
+    if wanted("holdblast") {
+        session.server(options(), blast).await?;
+    }
     Ok(())
 }
 
@@ -153,6 +156,37 @@ async fn runout(server: &Server) -> R<()> {
         none.trim() == "uranium-rounds-magazine/normal false"
             && quality.trim() == "piercing-rounds-magazine/normal false",
         "the pick loads it and the fight hears no: {none}; another quality only: {quality}"
+    );
+    Ok(())
+}
+
+/// Explosive rockets on foot at a nest with a chest of ours in the blast: nothing of ours is hit, and it doesn't stand there.
+async fn blast(server: &Server) -> R<()> {
+    let case = "defense/holdblast";
+    let feed = kitnext::world(server).await?;
+    field(server, "{'explosive-rocket',100}").await?;
+    modl(server, &format!(
+        "local e={E} local s=e.surface e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='rocket-launcher'}} \
+         e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='explosive-rocket',count=50}} \
+         local x=s.create_entity{{name='biter-spawner',position={{60,0}},force='enemy'}} \
+         storage.by=s.create_entity{{name='steel-chest',position={{63,0}},force=e.force}} rcon.print(1)"
+    ))
+    .await?;
+    let started = feed.game.tool("clear", json!({"x": 60, "y": 0})).await?;
+    let mut state = String::new();
+    for _ in 0..20 {
+        wait_ticks(server, 300).await?;
+        state = modl(server, "local j=storage.engineers[0].job local c=storage.by local e=storage.engineers[0].entity rcon.print((c.valid and c.health==c.max_health and 'whole' or 'hit')..' '..(c.valid and c.health or 0)..'hp rockets='..e.get_item_count('explosive-rocket')..' nests='..e.surface.count_entities_filtered{type='unit-spawner'}..' '..(j and j.kind..'/'..tostring(j.stage) or 'over'))").await?;
+        if state.contains("over") {
+            break;
+        }
+    }
+    check!(
+        case,
+        state.starts_with("whole") && state.contains("nests=1") && state.trim().ends_with("over"),
+        "the chest whole and the job over within 100 s: {state} ({} {})",
+        started.ok,
+        started.error
     );
     Ok(())
 }

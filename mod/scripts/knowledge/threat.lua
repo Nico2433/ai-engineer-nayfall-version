@@ -459,6 +459,7 @@ local function reach_of(category)
   end
   return reach_cache[category]
 end
+M.reach_of = reach_of
 
 -- An ammo item's category name (nil: no such ammo). The one reader of it.
 local categories = {} -- (prototype-only: a name's category, or false)
