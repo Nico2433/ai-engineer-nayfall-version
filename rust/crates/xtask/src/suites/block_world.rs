@@ -95,7 +95,7 @@ pub async fn built(server: &Server) -> R<f64> {
          for _, e in ipairs(b.entities) do local p = {ox + e.x + (e.w or 1) / 2, oy + e.y + (e.h or 1) / 2} \
            local m = make{name = name[e.kind] or e.name or e.fact.name, position = p, direction = (e.kind == 'belt' or e.kind == 'inserter') and e.dir * 4 or 0} \
            if e.kind == 'machine' then m.set_recipe(e.step.recipe) end if e.kind == 'chest' then storage.chests = storage.chests or {} table.insert(storage.chests, m) end end \
-         storage.machines = s.find_entities_filtered{type = 'assembling-machine', area = {{ox, oy}, {ox + 20, oy + 90}}} \
+         storage.block_machines = s.find_entities_filtered{type = 'assembling-machine', area = {{ox, oy}, {ox + 20, oy + 90}}} \
          for _, src in ipairs(b.sources) do local c = make{name = 'infinity-chest', position = {ox + src.x + 0.5, oy - 0.5}} c.set_infinity_container_filter(1, {name = src.item, count = 100, mode = 'at-least', index = 1}) \
            make{name = 'loader-1x1', position = {ox + src.x + 0.5, oy + 0.5}, direction = defines.direction.south, type = 'output'} end \
          game.speed = 30 rcon.print('{}')",
@@ -117,11 +117,11 @@ pub async fn built(server: &Server) -> R<f64> {
     };
     // (Settled four minutes, then watched four: a pack machine makes five every forty seconds.)
     until(read().await?.0 + 14400).await?;
-    modj(server, "storage.finished = {} for i, m in ipairs(storage.machines) do storage.finished[i] = m.products_finished end rcon.print('{}')").await?;
+    modj(server, "storage.finished = {} for i, m in ipairs(storage.block_machines) do storage.finished[i] = m.products_finished end rcon.print('{}')").await?;
     let first = read().await?;
     until(first.0 + 14400).await?;
     let last = read().await?;
-    let busy = modj(server, &format!("local out = {{}} for i, m in ipairs(storage.machines) do local r = m.get_recipe() local full = m.crafting_speed / r.energy * {} / 60 \
+    let busy = modj(server, &format!("local out = {{}} for i, m in ipairs(storage.block_machines) do local r = m.get_recipe() local full = m.crafting_speed / r.energy * {} / 60 \
         out[r.name] = out[r.name] or {{}} table.insert(out[r.name], math.floor(100 * (m.products_finished - storage.finished[i]) / full + 0.5)) end rcon.print(helpers.table_to_json(out))", last.0 - first.0)).await?;
     println!("machines' share of full speed over the window, %: {busy}");
     modj(server, "game.speed = 1 rcon.print('{}')").await?;
