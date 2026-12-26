@@ -2,7 +2,8 @@
 -- each side. The head holds the part makers (block_columns.lua), belt a brings the bus's items down, belt c takes parts on to
 -- the final machines (and, on its other lane, what those take straight off the bus; with no part it carries only that, and
 -- there is no head), the product leaves on the outer belts. A third part (S2) leaves the head on an outer belt and comes in
--- below it as belt d, the second parts belt. Block frame: x along the bus's flow, y away from it; the nearest line is y = 0.
+-- below it as belt d, the second parts belt. Three or four items the final machines take with no part made here come on
+-- two parts belts straight off the bus. Block frame: x along the bus's flow, y away from it; the nearest line is y = 0.
 -- Entities are as block_check.lua reads them.
 --
 -- M.start(spec) -> a search (plain data, so it can live in the save), M.step(search) -> true when done, with search.block or
@@ -227,10 +228,69 @@ local function needs(final)
   return out
 end
 
+-- The two parts belts of a block whose final machines take more items than one belt has lanes, all off the bus: {left
+-- belt's items, right belt's}; of three, the one most is taken of has a belt to itself. Nil for any other block.
+local function two_belts(spec)
+  local top = spec.plan.steps[spec.goal]
+  local ins = {}
+  for _, i in ipairs(top.ins) do
+    if spec.plan.steps[i.name] then return nil end
+    ins[#ins + 1] = i
+  end
+  if #ins < 3 or #ins > 4 then return nil end
+  table.sort(ins, function(a, b)
+    if a.amount ~= b.amount then return a.amount > b.amount end
+    return a.name < b.name
+  end)
+  if #ins == 3 then return {{ins[1].name}, {ins[2].name, ins[3].name}} end
+  return {{ins[1].name, ins[4].name}, {ins[2].name, ins[3].name}}
+end
+
+-- No head: the two belts start by the bus. Each is brought together on its own outer side, so no branch crosses a belt:
+-- one item turns onto it, two side-load it from both sides. Branches are four tiles apart, the room two taps take.
+local function draw_two(spec, final, count, belts, w, h)
+  local need = needs(final)
+  local block = {goal = spec.goal, entities = {}, sources = {}, branches = {}}
+  local a, c, width = 3 + w, 4 + w, 2 * w + 8
+  local function branch(item, x, rows)
+    for y = 1, rows do belt(block, spec, x, y, S) end
+    block.sources[#block.sources + 1] = {x = x, y = 1, item = item, rate = spec.left[item]}
+    block.branches[#block.branches + 1] = {item = item, x = x}
+    width = math.max(width, x + 1)
+  end
+  local inner = {}
+  for side, list in ipairs(belts) do
+    -- (`out`: away from the other belt. `join`: where the two come together, row 2.)
+    local column, out, inward = a, -1, E
+    if side == 2 then column, out, inward = c, 1, W end
+    local join = side == 1 and column - 1 or column + 2
+    inner[side] = 0
+    for _, item in ipairs(list) do inner[side] = inner[side] + need[item] end
+    branch(list[1], join, 1)
+    for x = join, column + out, -out do belt(block, spec, x, 2, inward) end
+    if list[2] then
+      local far = join + 4 * out
+      branch(list[2], far, 2)
+      for x = far, join + out, -out do belt(block, spec, x, 3, inward) end
+      belt(block, spec, join, 3, N)
+    end
+  end
+  local c_end, height = body(block, spec, final, count, 5, w, h, inner, 2)
+  if not c_end then return nil, height end
+  for y = 2, c_end do
+    belt(block, spec, a, y, S)
+    belt(block, spec, c, y, S)
+  end
+  block.w, block.h = width, height
+  return block, height + 1
+end
+
 -- One arrangement drawn: the corridor, the head, the join, the body, poles.
 local function draw(spec, arrangement, final, count)
   local w, h = 0, 0
   for _, s in pairs(spec.machines) do w, h = math.max(w, s.w), math.max(h, s.h) end
+  local belts = two_belts(spec)
+  if belts then return draw_two(spec, final, count, belts, w, h) end
   local block = {goal = spec.goal, entities = {}, sources = {}, branches = {}}
   local two = arrangement.third ~= nil
   local width = 2 * w + (two and 8 or 7)
@@ -324,8 +384,29 @@ function M.start(spec)
     return search
   end
   search.asked = math.ceil(rate / per_final(spec) - 0.001)
+  -- (On two belts an item has one lane, or both where it is alone on its belt: more machines than that brings for can't
+  -- be fed.)
+  local belts = two_belts(spec)
+  if belts then
+    local top, most, thin = spec.plan.steps[spec.goal], nil, nil
+    local lanes = {}
+    for _, list in ipairs(belts) do
+      for _, item in ipairs(list) do lanes[item] = #list == 1 and 2 or 1 end
+    end
+    for _, i in ipairs(top.ins) do
+      local n = math.floor(lanes[i.name] * spec.lane / (top.per_s * i.amount) + 0.001)
+      if not most or n < most then most, thin = n, i.name end
+    end
+    if spec.rate and search.asked > most then
+      search.done, search.short = true, {limit = thin, most = most * per_final(spec)}
+      search.why = string.format("%s of %s brings %.2f/s: the block gives %.2f/s at most",
+        lanes[thin] == 1 and "one lane" or "a belt", thin, lanes[thin] * spec.lane, search.short.most)
+      return search
+    end
+    search.asked = math.min(search.asked, math.max(1, most))
+  end
   -- (With no maker to size it by, a block that wasn't asked for a rate takes no more than one lane of each item brings.)
-  if not spec.rate then
+  if not (spec.rate or belts) then
     local top, most = spec.plan.steps[spec.goal], nil
     for _, i in ipairs(top.ins) do
       if spec.plan.steps[i.name] then most = nil break end
@@ -423,6 +504,13 @@ function M.step(search)
   end
   local parts, bus = columns.parts(spec.plan, count, search.extra)
   if not parts then return fewer(search, bus) end
+  if two_belts(spec) then
+    local long = false
+    for _, f in ipairs(spec.inserters) do long = long or f.reach == 2 end
+    if not long then
+      return fewer(search, "its items come on two belts, which takes a long-handed inserter: none can be made yet")
+    end
+  end
   local shared = bus[1] ~= nil and parts[1] ~= nil
   local all = columns.arrangements(parts, shared)
   local arrangement = all[search.index]

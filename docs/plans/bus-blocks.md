@@ -198,7 +198,7 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 - A branch from a group behind dives under all four: 4 tiles, reach 5.
 - First release takes at most the two belts nearest the gap and places no balancer; each belt keeps its own budget.
 
-**Three or four inputs.** The third side-loads onto b; the fourth is merged with it two columns out and turned in, which keeps lanes. That takes branch columns S−1, S+1, S+2 and S+4 and three corridor rows.
+**Three or four inputs** (built for final machines that take them all off the bus, with no part made). Two parts belts, one item a lane; of three, the one most is taken of has a belt to itself. Each belt's two items are brought together on its own outer side, so no branch crosses a belt. Branches are four columns apart, the room two taps take. A final machine takes from the further belt by a long-handed inserter. A rate that a lane can't bring is lowered, or refused when it was asked for.
 
 **Order and failure.**
 - Taps go in last, when the block stands and every tap item is in the inventory.

@@ -151,6 +151,11 @@ pub async fn run() -> R<()> {
             check!(T, of("belt").iter().all(|e| e["x"] != json!(0)), "no belt for the product");
             check!(T, measured >= planned * 0.9, "one machine built gives {measured:.3}/s of {planned:.3} planned");
 
+            // The owner's sniper magazine: three items straight off the bus.
+            let three = ["coal", "iron-plate", "copper-plate"];
+            let (planned, measured) = shaped(server, "kr-anti-materiel-rifle-magazine", &three, can).await?;
+            check!(T, measured >= planned * 0.95, "sniper magazines built give {measured:.3}/s of {planned:.3} planned");
+
             println!("Block check test passed.");
             Ok(())
         })

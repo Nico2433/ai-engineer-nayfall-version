@@ -2,7 +2,7 @@
 //! from gears, circuits and blank tech cards, the circuit from iron and cable (its item's own recipe takes wood). Planned
 //! from a bus of iron and copper (S2: three made parts), drawn, built, fed and measured; and the same plan whether it is
 //! made in one call or a step a tick with the search held in the save's storage.
-use super::block_world::{shaped, spec_lua};
+use super::block_world::{FIRST_MACHINE, asked, shaped, shaped_at, spec_lua};
 use super::util::{modj, modl};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
@@ -134,6 +134,54 @@ async fn sliced(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Final machines that take three and four items straight off the bus, with no part made here; and a lane too thin.
+async fn many(server: &Server) -> R<()> {
+    modj(
+        server,
+        "game.forces.player.research_all_technologies() rcon.print('{}')",
+    )
+    .await?;
+    modj(server, FIRST_MACHINE).await?;
+    let three = ["steel-plate", "iron-gear-wheel", "pipe"];
+    let four = [
+        "steel-plate",
+        "iron-gear-wheel",
+        "electronic-circuit",
+        "pipe",
+    ];
+    for (goal, bus, rate) in [
+        ("engine-unit", &three[..], 0.2),
+        ("chemical-plant", &four[..], 0.4),
+    ] {
+        let (planned, measured, block) = shaped_at(server, goal, bus, FAST, Some(rate)).await?;
+        let branches = block["branches"].as_array().map_or(0, Vec::len);
+        check_eq!(T, branches, bus.len(), "{goal}: a branch for each item");
+        check!(
+            T,
+            measured >= planned * 0.9,
+            "{goal}: built {measured:.3}/s of {planned:.3} planned"
+        );
+    }
+    // (A lane is 7.5 a second and a plant takes half an item a second of each: fifteen plants.)
+    let thin = modj(
+        server,
+        &format!(
+            "{} {}local block, why = Sh.plan(spec) rcon.print(helpers.table_to_json({{why = why or unfit}}))",
+            spec_lua("chemical-plant", &four, FAST),
+            asked(Some(2.0))
+        ),
+    )
+    .await?;
+    println!("a lane too thin: {thin}");
+    let why = thin["why"].as_str().unwrap_or("");
+    check!(
+        T,
+        why.starts_with("one lane of ") && why.ends_with("1.50/s at most"),
+        "the rate it could give: {thin}"
+    );
+    Ok(())
+}
+
 pub async fn run() -> R<()> {
     with_session(T, async |s: &Session| {
         // (Over the step's limit, the whole run again on a fresh server.)
@@ -151,6 +199,7 @@ pub async fn run() -> R<()> {
                 check!(T, measured >= planned * 0.95, "{label}: built {measured:.3}/s of {planned:.3} planned");
             }
             sliced(server).await?;
+            many(server).await?;
             println!("Block green test passed.");
             Ok(())
         })

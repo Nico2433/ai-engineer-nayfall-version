@@ -3,8 +3,11 @@
 -- chain. Each part leaves the head one way: onto the parts belt from the left or the right column (a lane each), or, for a
 -- third part, onto the outer belt of either side. An ingredient the final machines take straight off the bus rides a lane of
 local rates = require("scripts.core.rates")
--- the parts belt beside one part, or beside another such item: two lanes are all that belt has.
+-- the parts belt beside one part, or beside another such item: two lanes are all that belt has. With no part made here,
+-- three or four such items come on two parts belts (block_shape.lua).
 local M = {}
+
+local ITEMS = 4 -- two parts belts of two lanes, one item a lane
 
 local SPARE = 2 -- makers a part may have beyond what its rate needs
 
@@ -81,7 +84,10 @@ function M.parts(plan, count, extra)
     out[#out + 1] = part
     ::continue::
   end
-  if bus[1] and #bus + #out > 2 then
+  if #bus + #out > ITEMS then
+    return nil, "it takes " .. (#bus + #out) .. " items and a block carries " .. ITEMS
+  end
+  if bus[1] and out[1] and #bus + #out > 2 then
     local names = {}
     for _, b in ipairs(bus) do names[#names + 1] = b.item end
     return nil, "the final machines take " .. table.concat(names, " and ") .. " from the bus beside " .. #out ..
