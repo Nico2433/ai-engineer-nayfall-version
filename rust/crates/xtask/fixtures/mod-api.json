@@ -2358,6 +2358,7 @@
     "space_tech": "function"
   },
   "goals_search": {
+    "AGAIN": "number",
     "advance": "function",
     "append_unique": "function",
     "root": "function",
