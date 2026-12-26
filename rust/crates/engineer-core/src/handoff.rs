@@ -77,6 +77,8 @@ pub enum Why {
     Shortened,
     /// A coding CLI's own session is resumed, and this is what it hasn't heard.
     Missed,
+    /// A model the app talks to reads the conversation, which holds no coding CLI's calls.
+    Calls,
 }
 
 fn clip_to(text: &str, max: usize) -> String {
@@ -325,16 +327,15 @@ pub(crate) fn calls_made(
 }
 
 /// The line of one `done` record: a finished job or goal, or (of a coding CLI) a call the game refused or one that changed
-/// something. None: not told in this much detail.
+/// something. None: not told in this much detail: a shortened conversation's summary has no calls, a hand-off has them
+/// (the records are all it has of a CLI's).
 pub(crate) fn record_entry(text: &str, detail: Detail) -> Option<HandoffEntry> {
     if let Some(failed) = text.strip_prefix(TOOL_FAILED) {
         let (name, said) = failed.split_once(": ")?;
-        return (detail != Detail::Brief)
-            .then(|| tool_failure(name, &json!(said)))
-            .flatten();
+        return tool_failure(name, &json!(said));
     }
     if let Some(did) = text.strip_prefix(TOOL_DID) {
-        return matches!(detail, Detail::CatchUp(_)).then(|| HandoffEntry::new("did", clip(did)));
+        return (detail != Detail::Full).then(|| HandoffEntry::new("did", clip(did)));
     }
     Some(HandoffEntry::new("done", clip(text)))
 }
@@ -474,6 +475,10 @@ pub fn request_text(labelled: &str) -> Option<String> {
     request_entry(labelled.strip_prefix(CURRENT).unwrap_or(labelled)).map(|e| e.text)
 }
 
+/// What begins the lines of a coding CLI's calls in an input. Not "[Prior conversation]": the input it stands before is read
+/// as any other. (The newest input that has it says how far the calls have been told: `Agent::unsaid_calls`.)
+pub(crate) const CALLS_HEADER: &str = "[Before this] A coding CLI played you in part of this conversation. What its tool calls did, which the messages don't show (not requests; the game may have changed since):";
+
 fn header(why: Why) -> &'static str {
     match why {
         Why::Switched => {
@@ -482,6 +487,7 @@ fn header(why: Why) -> &'static str {
         Why::Shortened => {
             "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this."
         }
+        Why::Calls => CALLS_HEADER,
         Why::Missed => {
             "[Prior conversation] Other AI models may have played you since your last turn. This is the app's summary of what happened meanwhile (what they said and did counts as yours), not new requests; the game may have changed since, so check it before relying on this."
         }
