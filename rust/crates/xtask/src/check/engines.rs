@@ -9,7 +9,8 @@
 //! production" and a hand set mining (hands.txt), writes of `storage` and of a job (writers.txt), `util.standing`, a goal's
 //! status. Left out as mostly noise: reads of `rec.job`, of a technology's `researched`, of a machine's fuel slot
 //! (`get_fuel_inventory`), of the walking and shooting states, `insert`, `set_filter`/`set_bar`, `game.players` (who is
-//! there, not who may).
+//! there, not who may). Judged and left out, their lines all right for one reason: reads of `held_order` and `keep_busy`
+//! (their writes are kept.rs's), of `rec.owner` (only the owner may, asked of the record), of a fuel's value.
 use crate::counted::{Of, Rule};
 use crate::{R, server::root};
 use std::sync::LazyLock;
@@ -27,25 +28,23 @@ pub(super) type Row = (
 const ROWS: &[Row] = &[
     // What the players and the map set.
     ("setting", r"\bsettings\.(?:global|startup|player|player_default)\b|\bget_player_settings\b", "local s=settings.global", "compat/* core/access auto/pollution crew/chart crew/roster job/jobs_walking production/base_supply net/bridge_ops tool/tools_cheat", "a map setting is read by the one file it is about: ask that"),
-    ("set-access", r#""ai-engineer-(?:access|whitelist|blacklist)""#, r#"s["ai-engineer-access"]"#, "core/access", "ask access.may_talk or access.may_use"),
-    ("set-cheats", r#""ai-engineer-allow-cheats""#, r#"s["ai-engineer-allow-cheats"]"#, "tool/tools_cheat", "whether cheats are allowed is tools_cheat's to say"),
-    ("set-pollution", r#""ai-engineer-respect-pollution""#, r#"s["ai-engineer-respect-pollution"]"#, "auto/pollution", "ask auto/pollution"),
-    ("set-chart", r#""ai-engineer-chart-around-engineers""#, r#"s["ai-engineer-chart-around-engineers"]"#, "crew/chart", "ask crew/chart"),
-    ("set-limit", r#""ai-engineer-max-per-player""#, r#"s["ai-engineer-max-per-player"]"#, "crew/roster", "ask roster.cap"),
-    ("set-stuck", r#""ai-engineer-teleport-when-stuck""#, r#"s["ai-engineer-teleport-when-stuck"]"#, "job/jobs_walking", "ask job/jobs_walking"),
+    ("set-access", r#"\["ai-engineer-(?:access|whitelist|blacklist)"\]"#, r#"s["ai-engineer-access"]"#, "core/access", "ask access.may_talk or access.may_use"),
+    ("set-cheats", r#"\["ai-engineer-allow-cheats"\]"#, r#"s["ai-engineer-allow-cheats"]"#, "tool/tools_cheat", "whether cheats are allowed is tools_cheat's to say"),
+    ("set-pollution", r#"\["ai-engineer-respect-pollution"\]"#, r#"s["ai-engineer-respect-pollution"]"#, "auto/pollution", "ask auto/pollution"),
+    ("set-chart", r#"\["ai-engineer-chart-around-engineers"\]"#, r#"s["ai-engineer-chart-around-engineers"]"#, "crew/chart", "ask crew/chart"),
+    ("set-limit", r#"\["ai-engineer-max-per-player"\]"#, r#"s["ai-engineer-max-per-player"]"#, "crew/roster", "ask roster.cap"),
+    ("set-stuck", r#"\["ai-engineer-teleport-when-stuck"\]"#, r#"s["ai-engineer-teleport-when-stuck"]"#, "job/jobs_walking", "ask job/jobs_walking"),
     // An engineer's switches.
-    ("keep-busy", r"\bstorage\.keep_busy\b", "if storage.keep_busy[id]then", "auto/autopilot", "whether it is kept busy is auto/autopilot's to say"),
-    ("kit-on", r"\.kit_on\b", "if d.kit_on==false then", "combat/defense_status", "whether the kit is on is combat/defense_status's to say"),
-    ("paused", r"\brec\.keep_held\b", "if rec.keep_held then", "net/bridge_chat", "whether it was told to stop is set by net/bridge_chat: ask one question"),
-    ("stay-in", r"\.stay_in\b", "rec.stay_in=v", "combat/vehicle", "whether it stays in the vehicle is combat/vehicle's to say"),
-    ("hold-fire", r"\.hold_gun\b", "job.hold_gun=true", "combat/clear_siege", "whether it holds its fire is combat/clear_siege's to say"),
+    ("kit-on", r"\.kit_on=[^=t]", "d.kit_on=false", "combat/defense_status", "the kit is turned off or set by what was asked in combat/defense_status alone"),
+    ("paused", r"\brec\.keep_held=[^=]", "rec.keep_held=true", "net/bridge_chat", "a Stop is set and let go by net/bridge_chat alone"),
+    ("stay-in", r"\.stay_in=[^=n]", "rec.stay_in=v", "combat/vehicle", "that it stays in the vehicle is set by combat/vehicle alone"),
+    ("hold-fire", r"\.hold_gun=[^=]", "job.hold_gun=true", "combat/clear_siege", "a siege alone holds the engineer's fire"),
     // The queue: what it is at and what waits.
-    ("held-order", r"\.held_order\b", "if rec.held_order then", "job/jobs*", "what is held back is the job engine's: ask job/jobs"),
-    ("job-chain", r"\bjob\.aside\b|\.(?:then_job|aside_upkeep)\b", "rec.job.then_job=job", "job/jobs* core/job_chain", "what waits on a job is walked by core/job_chain"),
+    ("job-chain", r"\bjob=job\.(?:aside|aside_upkeep|then_job)\b|\brec\.job\.(?:aside|aside_upkeep|then_job)\b", "job=job.aside", "job/jobs* core/job_chain", "what waits under an engineer's job is walked by core/job_chain and written by job/jobs"),
     ("tasks", r"\bstorage\.tasks\b", "for _,q in pairs(storage.tasks)do", "job/tasks", "the task list is job/tasks'"),
     // The body.
-    ("walking", r"\.walking_state=[^=]", "e.walking_state={walking=false}", "job/jobs_walking", "walking is job/jobs_walking's"),
-    ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "shooting is crew/engineer_reflex's"),
+    ("walking", r"\.walking_state=[^=]*walking=true", "e.walking_state={walking=true}", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction combat/capsule", "walking is job/jobs_walking's; only a fight or a box it can't path out of steps by itself"),
+    ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex combat/clear_* combat/defense_reaction", "shooting is crew/engineer_reflex's and the fights'"),
     ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),
     ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle*", "driving and boarding are the vehicle engine's (combat/vehicle*)"),
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking combat/vehicle_route", "a path is asked by the two that move: job/jobs_walking, combat/vehicle_route"),
@@ -66,21 +65,19 @@ const ROWS: &[Row] = &[
     ("research", r"\b(?:add_research|research_queue|cancel_current_research)\b|\.current_research=[^=]", "f.add_research(t)", "production/research_own", "the research queue is production/research_own's"),
     ("researched", r"\.researched=[^=]|\bresearch_all_technologies\b", "tech.researched=true", "job/triggers", "a technology is given by its trigger alone (job/triggers)"),
     // Power and robots.
-    ("powered", r"\b(?:is_connected_to_electric_network|electric_network_id)\b", "m.is_connected_to_electric_network()", "knowledge/poles", "whether and by what it is powered: ask knowledge/poles"),
+    ("powered", r"\belectric_network_id\b", "p.electric_network_id", "knowledge/poles", "which network it is: ask knowledge/poles"),
     ("robots", r"\blogistic_network\b|\bfind_(?:closest_)?logistic_network", "s.find_logistic_networks_by_construction_area(p,f)", "job/jobs_ghost_rules", "what robots do without it is job/jobs_ghost_rules'"),
     // Recipes and fuel. (An item's recipe is seen only where the key says item: `name` and `x.name` are a recipe's here.)
     ("item-recipe", r"force\.recipes\[(?:(?:\w+_)?item(?:_name)?|[\w.]+\.item)\]", "force.recipes[item]", "core/handcraft", "an item's recipe need not bear its name: ask handcraft.item_recipe or enabled_for"),
     ("first-product", r"\bproducts\[1\]|\bmain_product\b", "r.products[1]", "core/handcraft core/proto", "what a recipe makes is not its first product: ask core/handcraft"),
-    ("fuel-kind", r"\bfuel_categor(?:y|ies)\b", "b.fuel_categories[c]", "core/proto knowledge/reach*", "what a burner takes: ask reach.burns or core/proto"),
-    ("fuel-value", r"\bfuel_value\b", "p.fuel_value>0", "core/proto knowledge/reach* core/rates", "ask core/rates or core/proto"),
-    ("coal", r#""coal"|\bitem\.coal\b"#, r#"item="coal""#, "core/proto production/goals_capabilities", "coal isn't every world's fuel: ask goals.burner_fuel or goals.carried_fuel"),
+    ("fuel-kind", r"\.fuel_category\b|\bfuel_categories\[", "b.fuel_categories[c]", "core/proto knowledge/reach*", "whether a burner takes it: ask reach.burns or core/proto"),
+    ("coal", r#""coal"|\bitem\.coal\b"#, r#"item="coal""#, "auto/autopilot* auto/pollution knowledge/power knowledge/sources core/proto production/goals_capabilities", "coal isn't every world's fuel: ask goals.burner_fuel or goals.carried_fuel"),
     // Whose it is, who may ask, who is an enemy.
-    ("last-user", r"\.last_user\b", "local u=e.last_user", "core/access", "whose a building is: ask access.may_work"),
-    ("owner", r"(?:\.index|\bplayer_index)(?:==|~=)[\w.]*\.owner\b|\.owner(?:==|~=)(?:[\w.]*\.index|player_index)\b", "if player.index~=rec.owner then", "core/access", "who may is core/access's: ask access.may_use"),
+    ("last-user", r"\bmay_use\([\w.]+,[\w.]*\.last_user\b", "util.may_use(rec,e.last_user)", "core/access", "may it work this building: ask access.may_work"),
     ("admin", r"\.admin\b", "if player.admin then", "core/access", "who may is core/access's"),
     ("enemy", r"\b(?:is_enemy|is_friend|get_friend|set_friend|get_cease_fire|set_cease_fire)\b", "f.is_enemy(g)", "core/enemies", "who is an enemy: ask core/enemies"),
     // Words, and the game around the mod.
-    ("print", r"[\w\]][.:]print\(", "p.print(x)", "core/util events/* net/bridge_chat ui/*", "players are told by util.say; a command's answer is its own"),
+    ("print", r#"[\w\]][.:]print\(""#, r#"p.print("x")"#, "events/* ui/*", "a player is told localised text, or by util.say"),
     ("events", r"\bscript\.on_(?:event|nth_tick|init|load|configuration_changed)\b", "script.on_nth_tick(60,f)", "events/*", "the game's events are registered in events/"),
     ("mods", r"\bscript\.active_mods\b", "if script.active_mods[n]then", "compat/*", "what another mod changes is its pack's (compat/)"),
 ];
@@ -206,9 +203,13 @@ pub(super) mod tests {
             assert_eq!(counted("zz/x", line), Vec::<&str>::new(), "{line}");
         }
         assert_eq!(
-            counted("zz/x", "a.walking_state = b c.walking_state = d"),
+            counted(
+                "zz/x",
+                "a.walking_state = {walking = true} c.walking_state = {walking = true}"
+            ),
             ["walking", "walking"]
         );
+        assert!(counted("zz/x", "e.walking_state = {walking = false}").is_empty());
         for key in ["item", "item_name", "ore_item", "step.item"] {
             let line = format!("force.recipes[{key}]");
             assert_eq!(counted("zz/x", &line), ["item-recipe"], "{line}");
