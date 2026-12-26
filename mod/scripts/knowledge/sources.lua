@@ -506,30 +506,39 @@ function M.there(force, surface, item, center)
   for _, s in ipairs(M.of(item)) do
     if s.resource then patches[#patches + 1] = s.name end
   end
-  -- (A chunk at a time, from home outwards: a start's own patch ends it at once.)
   local cx, cy, last = math.floor(center.x / 32), math.floor(center.y / 32), M.REACH / 32
-  for ring = 0, #patches > 0 and last or -1 do
-    for dx = -ring, ring do
-      for dy = -ring, ring do
-        local x, y = (cx + dx) * 32, (cy + dy) * 32
-        if math.max(math.abs(dx), math.abs(dy)) == ring and where.seen_ground(force, surface, x, y)
-          and surface.count_entities_filtered{name = patches, area = {{x, y}, {x + 32, y + 32}}, limit = 1} > 0 then
-          return true
+  local box = {{(cx - last) * 32, (cy - last) * 32}, {(cx + last + 1) * 32, (cy + last + 1) * 32}}
+  -- (One count over the whole reach first; then a chunk at a time from home outwards: a start's own patch ends it at once.)
+  if #patches > 0 and surface.count_entities_filtered{name = patches, area = box, limit = 1} > 0 then
+    for ring = 0, last do
+      for dx = -ring, ring do
+        for dy = -ring, ring do
+          local x, y = (cx + dx) * 32, (cy + dy) * 32
+          if math.max(math.abs(dx), math.abs(dy)) == ring and where.seen_ground(force, surface, x, y)
+            and surface.count_entities_filtered{name = patches, area = {{x, y}, {x + 32, y + 32}}, limit = 1} > 0 then
+            return true
+          end
         end
       end
     end
   end
-  return M.hand_near(surface, item, center)
+  -- (A patch is mined by hand too: asked of the hand's sources it would count whatever the map says.)
+  local rest = {}
+  for _, s in ipairs(M.of(item)) do
+    if s.hand and not s.resource then rest[#rest + 1] = s.name end
+  end
+  return M.present(surface, "hand-off-patch:" .. item, rest, center)
 end
 
 -- The fuel found around the start (goals.fuel_item, until fuel_for): the best by fuel value, then name, of
 -- what the resource patches within 192 tiles (a square) of `center` give, and wood when there are trees
 -- there. Lignumis: peat. Nil when nothing there burns.
-function M.start_fuel(surface, center)
+function M.start_fuel(force, surface, center)
   local area = geometry.box_around(center, 192)
   local candidates, names = {}, {}
   for _, e in ipairs(surface.find_entities_filtered{area = area, type = "resource"}) do
-    if not names[e.name] then
+    -- (As in M.there: a patch off the force's map is none yet.)
+    if not names[e.name] and where.seen_ground(force, surface, e.position.x, e.position.y) then
       names[e.name] = true
       local props = e.prototype.mineable_properties
       for _, p in ipairs(props and props.products or NONE) do candidates[p.name] = true end

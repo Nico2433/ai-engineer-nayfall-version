@@ -32,7 +32,6 @@ Date: 26. 12. 2026
     - It costs the game less in fights, in big bases, while feeding machines and when idle.
     - Outposts and lines are planned far sooner: a small outpost takes a few seconds instead of a minute and a half.
   Changes:
-    - Fix: a coal patch found far off no longer stops a base that lives on wood, and with coal in its pack the engineer no longer chops wood for a slot that still holds some.
     - Goals: short of plates, it first builds drills and furnaces with their own coal drills, and says so.
     - With "Take from the force's production" on, goals use the base's labs and power, without their own steam engine.
     - With that setting on, it takes from the base's chests, farm harvests and belts before chopping or digging by hand.
