@@ -74,7 +74,7 @@ guard.on(defines.events.on_gui_click, function(event)
       else tools.run(id, "goal", {action = tags.act, id = tags.aie_goal}) end
     end)
     if not ok then
-      util.unexpected("the window's " .. (tags.act or tags.aie_queue or "button"), err)
+      util.unexpected("the window's " .. (tags.act or tags.aie_queue or "button"), err, id)
       player.print(util.words(err))
     end
     if id then bridge.refresh_tasks(id) end
