@@ -212,9 +212,9 @@ function P.stocked(rec, item)
 end
 
 -- How many a take of `item` from `m` may bring once it is there, its working stock included (kind_take), or nil: half of what a
--- machine has ready, or of what a chest has to spare.
+-- machine has ready, or of what a chest has to spare. A place it may take from only because this request points at it gives what is needed, no more.
 function P.upto(rec, m, item)
-  if not working_stock.raw(item) then return nil end
+  if not working_stock.raw(item) or not base_supply.lasting(rec, m) then return nil end
   if containers.is_chest(m.type) then return chest_spare.half(rec, m, item) end
   return math.floor(holding(m, {name = item, quality = "normal"}) / 2)
 end

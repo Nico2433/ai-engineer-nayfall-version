@@ -254,7 +254,8 @@ local function note_shown(rec, unit)
   rec.shown[unit] = game.tick
 end
 
-function M.allowed_chests(rec, item, exclude, recall)
+-- `lasting`: without the pings, only what was given for good.
+function M.allowed_chests(rec, item, exclude, recall, lasting)
   local e = rec.entity
   local surface = e.surface
   local seen, out = {}, {}
@@ -276,7 +277,7 @@ function M.allowed_chests(rec, item, exclude, recall)
     end
   end
   -- The pings of this request and the owner's own of the last five minutes ("arm from that chest", said after the ping).
-  local spots = marks.current(rec.id)
+  local spots = lasting and {} or marks.current(rec.id)
   -- (Only the arming and combat sourcing - arm, clear, the kit, vehicles, artillery - look back, and only when this request has no ping of its
   -- own: a chest pinged earlier as a destination ("put iron here") never becomes the source of an unrelated insert or give.)
   if recall and #spots == 0 then for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end end
@@ -295,13 +296,13 @@ end
 
 -- All the chests given to the engineer: those of M.allowed_chests, then those standing inside the places it was told to remember, which
 -- nobody named: so no other engineer's, none a goal reserves, no line's fuel. The kit chest is kept from what it does by itself.
-function M.given_chests(rec, item, exclude)
+function M.given_chests(rec, item, exclude, lasting)
   local e, out, seen, kit = rec.entity, {}, {}, by_build_order(rec)
   local function add(c)
     if not seen[c.unit_number] and not (kit and base_supply.kit(rec, c)) then out[#out + 1] = c end
     seen[c.unit_number] = true
   end
-  for _, c in ipairs(M.allowed_chests(rec, item, exclude)) do add(c) end
+  for _, c in ipairs(M.allowed_chests(rec, item, exclude, nil, lasting)) do add(c) end
   local res
   for _, p in ipairs(rec.memory and rec.memory.places or {}) do
     if p.surface == e.surface.name then
@@ -334,17 +335,20 @@ function M.given_machines(rec, item, exclude)
   return out
 end
 
--- Whether `m` is one of them, or was when the order under way was planned (base_supply.may_take, whose `look` keeps the request's points).
+-- Whether `m` is one of them, or was when the order under way was planned (base_supply.may_take, whose `look` keeps the request's points;
+-- its `lasting`: whether it was given for good).
 function M.given(rec, m, look)
   if not (m.unit_number and (containers.is_chest(m.type) or MACHINE[m.type])) then return false end
-  local at = rec.shown and rec.shown[m.unit_number]
+  local lasting = look and look.lasting
+  if lasting and MACHINE[m.type] then return false end
+  local at = not lasting and rec.shown and rec.shown[m.unit_number]
   if at and game.tick - at <= SHOWN then return true end
   if MACHINE[m.type] then
     local points = look and look.points or marks.current(rec.id)
     if look then look.points = points end
     return marks.names(rec, m, points)
   end
-  for _, c in ipairs(M.given_chests(rec)) do if c == m then return true end end
+  for _, c in ipairs(M.given_chests(rec, nil, nil, lasting)) do if c == m then return true end end
   return false
 end
 
