@@ -8,6 +8,7 @@ local put_away = require("scripts.core.put_away")
 local goals = require("scripts.production.goals")
 local sources = require("scripts.knowledge.sources")
 local ap_core = require("scripts.auto.autopilot_core")
+local stocked = require("scripts.job.jobs_own_stock").stocked
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local by_type = require("scripts.core.built")
@@ -124,8 +125,9 @@ end
 local function maintenance(rec, w, refuel_only)
   local e = rec.entity
   if not refuel_only then M.report_stuck_drills(rec) end
-  -- This world's fuel: coal where the map makes it, else its own (Lignumis: peat).
-  local fuel_item = goals.fuel_item(e.surface, e.force)
+  -- This world's fuel: coal where the map makes it, else its own (Lignumis: peat); this round coal all the same when there is none
+  -- of that in hand and coal is, in the pack or its chests.
+  local fuel_item = goals.work_fuel(e, 1, function() return stocked(rec)("coal") end)
   local coal = e.get_item_count(fuel_item)
   local todo = {}
   local urgent = false

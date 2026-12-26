@@ -18,8 +18,8 @@ const PRELUDE: &str = "local s, rec = game.surfaces[1], storage.engineers[0] loc
       local out = {} for _, st in ipairs(a and a.args.steps or {}) do out[#out + 1] = st.action .. ' ' .. tostring(st.item) .. ' at ' .. st.x .. ',' .. st.y end \
       return #out > 0 and table.concat(out, '; ') or (a and (a.kind .. ' ' .. tostring(a.describe)) or tostring(why)) end \
     local function forget() storage.fuel_items, storage.sources_seen, storage.fuel_for, storage.had_here = nil, nil, nil, {} end \
-    local function bare() local kept = {} for _, r in ipairs(s.find_entities_filtered{type = {'resource', 'tree', 'simple-entity'}}) do \
-        local burns = r.type == 'tree' for _, p in ipairs(r.prototype.mineable_properties.products or {}) do local item = p.type == 'item' and prototypes.item[p.name] burns = burns or (item and item.fuel_value > 0) end \
+    local function bare() local kept = {} for _, r in ipairs(s.find_entities_filtered{type = {'resource', 'tree', 'simple-entity', 'fish'}}) do \
+        local burns = r.type == 'tree' or r.type == 'fish' for _, p in ipairs(r.prototype.mineable_properties.products or {}) do local item = p.type == 'item' and prototypes.item[p.name] burns = burns or (item and item.fuel_value > 0) end \
         if burns then kept[#kept + 1] = {r.name, r.position, r.type == 'resource' and r.amount or nil} r.destroy() end end \
       for _, x in pairs(e.get_main_inventory().get_contents()) do if prototypes.item[x.name].fuel_value > 0 then e.remove_item{name = x.name, quality = x.quality, count = x.count} end end \
       forget() return function() for _, k in ipairs(kept) do s.create_entity{name = k[1], position = k[2], amount = k[3]} end forget() end end ";
@@ -101,7 +101,7 @@ const NEAR_CHEST: &str = "local c = own(s.create_entity{name = 'iron-chest', pos
     local said = ask('coal', 20) == 'take coal at 12.5,0.5' and 'takes' or ask('coal', 20) ";
 
 /// The last few coal in a chest of its own are taken where there is none to dig. (Here and below, "none" is nothing that burns or
-/// grows: with trees standing the fuel is asked again and answers wood.)
+/// grows or spoils into fuel: with trees standing the fuel is asked again and answers wood, with fish about spoilage.)
 const LAST_COAL: &str = "local back = bare() \
     own(s.create_entity{name = 'iron-chest', position = {12.5, 0.5}, force = f}).insert{name = 'coal', count = 5} \
     own(s.create_entity{name = 'stone-furnace', position = {4, 8}, force = f}) storage.sources_seen = nil \
@@ -214,6 +214,18 @@ const NONE_LEFT: &str = "local back = bare() \
     storage.sources_seen = nil local n = 0 for _ = 1, 2 do st.news = nil mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) if st.news and st.news:find('No coal is left', 1, true) then n = n + 1 end end \
     storage.sources_seen = nil st.no_fuel_said = told back() local said = tostring(n) ";
 
+/// The coal patches gone and trees standing (the fuel answers wood): coal in the pack, though an order fetched it a moment ago, or
+/// in a chest of its own, is what goes into the drill and the furnace; no wood is gathered.
+const COAL_HAD: &str = "local kept = {} for _, r in ipairs(s.find_entities_filtered{name = 'coal'}) do kept[#kept + 1] = {r.position, r.amount} r.destroy() end \
+    for _, x in pairs(e.get_main_inventory().get_contents()) do if prototypes.item[x.name].fuel_value > 0 then e.remove_item{name = x.name, quality = x.quality, count = x.count} end end \
+    for i = -1, 0 do for j = -1, 0 do made[#made + 1] = s.create_entity{name = 'iron-ore', position = {-8 + i + 0.5, -12 + j + 0.5}, amount = 100} end end \
+    own(s.create_entity{name = 'burner-mining-drill', position = {-8, -12}, force = f}) own(s.create_entity{name = 'stone-furnace', position = {-12, -12}, force = f}) \
+    local function round() forget() rec.own_view = nil local a = mod('autopilot_upkeep').maintenance(rec, mod('autopilot_survey').survey(rec), false) \
+      local out = {} for _, st in ipairs(a and a.args.steps or {}) do out[#out + 1] = st.action .. ' ' .. tostring(st.item) end return #out > 0 and table.concat(out, ',') or tostring(a and a.describe) end \
+    e.insert{name = 'coal', count = 50} mod('crafts').took(rec, {coal = 50}) local held = round() e.remove_item{name = 'coal', count = 50} rec.crafts = nil \
+    local c = own(s.create_entity{name = 'iron-chest', position = {12.5, 0.5}, force = f}) c.insert{name = 'coal', count = 50} local chest = round() \
+    for _, k in ipairs(kept) do s.create_entity{name = 'coal', position = k[1], amount = k[2]} end forget() local said = held .. ' | ' .. chest ";
+
 /// Plates in several furnaces of its own are swept in one trip, however few are wanted: the one way of emptying furnaces.
 const SWEEP: &str = "e.remove_item{name = 'iron-plate', count = 100000} storage.stock.remove_item{name = 'iron-plate', count = 100000} \
     for i = -4, 4 do for j = -4, 4 do made[#made + 1] = s.create_entity{name = 'iron-ore', position = {-20 + i + 0.5, -20 + j + 0.5}, amount = 1000} end end storage.sources_seen = nil \
@@ -258,6 +270,13 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         T,
         few.trim() != "steps",
         "no walk to a chest for fewer than asked: {few}"
+    );
+    let had = ask(COAL_HAD).await?;
+    let (held, chest) = had.trim().split_once(" | ").unwrap_or((had.trim(), "?"));
+    check!(
+        T,
+        held == "insert coal,insert coal" && chest.contains("take coal") && !chest.contains("wood"),
+        "coal held or in its chests goes before wood is gathered: {had}"
     );
     let arm = ask(ARM_FED).await?;
     check!(
