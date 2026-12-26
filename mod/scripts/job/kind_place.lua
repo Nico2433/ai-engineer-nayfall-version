@@ -56,6 +56,26 @@ local function left_there(rec, item)
   return left and (". Not taken: " .. left) or ""
 end
 
+-- None held and none to be had: one is crafted, like a player's build would. What has to be got by hand for it first (wood for a chest, stone
+-- for a furnace), nil when it can be crafted now; fails when it can't be made.
+local function to_make(rec, name)
+  local e, item = rec.entity, prototypes.item[name]
+  local recipe = handcraft.named(e, name)
+  if not handcraft.can(e, recipe) then
+    local labs = item.place_result.type == "lab" and util.makeable_labs(e.force, e.surface) or {}
+    util.fail("No " .. name .. " in inventory" .. (recipe and not recipe.enabled and ", and it isn't researched yet" or "") ..
+      (#labs > 0 and ("; the lab this planet can make is " .. table.concat(labs, ", ")) or "") .. left_there(rec, name))
+  end
+  local ok, rest = jobs_find.can_have(e, recipe)
+  if not ok and not by_build_order(rec) and crafts.give_way_for(rec, recipe.name, 1) then ok, rest = jobs_find.can_have(e, recipe) end
+  if not ok then
+    util.fail("No " .. name .. " in inventory, and crafting one needs " .. table.concat(rest, ", ") .. " (see recipes)" .. left_there(rec, name))
+  end
+  return rest
+end
+
+local function placing(item) return "placing " .. item end
+
 local kind_place = {
   start = function(rec, args)
     local item = prototypes.item[args.item]
@@ -68,25 +88,12 @@ local kind_place = {
       util.fail("A " .. existing.name .. " is already at " .. serpent.line(util.pos(existing.position)) ..
         ". Use that one (insert fuel or ingredients, take its output) or pick another spot")
     end
-    -- None on hand but craftable from the inventory: craft one first, like a player's build would.
-    -- Short of ingredients mined by hand (wood for a chest, stone for a furnace), it mines them first.
+    -- None on hand: fetched from where one is to be had, as an insert's things are (M.stock_stage), else one is made.
     local e = rec.entity
-    local craft_first, to_gather = false, nil
-    if e.get_item_count(args.item) == 0 then
-      local recipe = handcraft.named(e, args.item)
-      if not handcraft.can(e, recipe) then
-        local labs = item.place_result.type == "lab" and util.makeable_labs(e.force, e.surface) or {}
-        util.fail("No " .. args.item .. " in inventory" .. (recipe and not recipe.enabled and ", and it isn't researched yet" or "") ..
-          (#labs > 0 and ("; the lab this planet can make is " .. table.concat(labs, ", ")) or "") .. left_there(rec, args.item))
-      end
-      craft_first = true
-      local ok, rest = jobs_find.can_have(e, recipe)
-      if not ok and not by_build_order(rec) and crafts.give_way_for(rec, recipe.name, 1) then ok, rest = jobs_find.can_have(e, recipe) end
-      if not ok then
-        util.fail("No " .. args.item .. " in inventory, and crafting one needs " .. table.concat(rest, ", ") .. " (see recipes)" .. left_there(rec, args.item))
-      end
-      to_gather = rest
-    end
+    local none, to_gather = e.get_item_count(args.item) == 0, nil
+    local fetch = none and M.in_stock(rec, args.item, 1, nil, nil, true)
+    local craft_first = none and not fetch
+    if craft_first then to_gather = to_make(rec, args.item) end
     if args.recipe ~= nil then
       local recipe = rec.entity.force.recipes[args.recipe]
       if item.place_result.type ~= "assembling-machine" then util.fail(args.item .. " doesn't take a recipe") end
@@ -164,13 +171,26 @@ local kind_place = {
     end
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
-    return {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, adjacent = adjacent, snap_drill = snap_drill and snap_drill.unit_number or nil,
+    local job = {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, adjacent = adjacent, snap_drill = snap_drill and snap_drill.unit_number or nil,
       direction = direction, no_direction = args.direction == nil, asked = args.snap or args.asked, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest,
-      describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or "placing " .. args.item) ..
+      describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or placing(args.item)) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
+    if fetch then
+      M.stock_stage(rec, job, args.item, args.ahead or 1)
+      job.describe = "taking " .. args.item .. " from the base to place it"
+    end
+    return job
   end,
   tick = function(rec, job)
     local e = rec.entity
+    if job.stock then
+      if not M.stock_done(rec, job) then return nil end
+      job.describe = placing(job.item)
+      if e.get_item_count(job.item) == 0 then
+        job.to_gather = to_make(rec, job.item)
+        if not job.to_gather then craft_one(rec, job.item) end
+      end
+    end
     if job.to_gather then
       if not gathered(rec, job) then return nil end
       local nxt = table.remove(job.to_gather, 1)
@@ -370,7 +390,7 @@ local kind_place = {
       note = note and (note .. ". " .. said) or said
     end
     return util.by_script({placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil,
-      replaced = replaced and replaced.name or nil, note = note},
+      replaced = replaced and replaced.name or nil, from_base = job.from_base, note = note},
       "built at once by script (a character has no build action: no build time)")
   end,
 }
