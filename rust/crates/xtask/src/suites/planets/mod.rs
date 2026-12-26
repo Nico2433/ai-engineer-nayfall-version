@@ -395,6 +395,20 @@ pub async fn run() -> R<()> {
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "nauvis", None).await?;
+                    println!("  {}", burns::check_wood_base(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("wood base: FAILED {e}");
+            }
+        }
+        if names.iter().any(|n| n == "nauvis") {
+            let o = options("nauvis", ports::PLANETS)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "nauvis", None).await?;
                     println!("  {}", burns::check_no_coal_ore(&w).await?);
                     Ok(())
                 })

@@ -157,8 +157,9 @@ local function maintenance(rec, w, refuel_only)
       end
       if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then
         -- (None of it left to give, but coal held: that before more is gathered: goals.work_fuel.)
-        if spare[fuel_item] <= 0 and (spare.coal or util.held(e, "coal")) > 0 and M.reach.burns(burner, "coal")
-            and b.get_fuel_inventory().can_insert{name = "coal", count = 1} then
+        if fuel_item ~= "coal" and spare[fuel_item] <= 0 and (spare.coal or util.held(e, "coal")) > 0 and M.reach.burns(burner, "coal") then
+          -- (A slot still holding the other fuel burns out first: more of it isn't gathered with coal in the pack.)
+          if not b.get_fuel_inventory().can_insert{name = "coal", count = 1} then return nil end
           spare.coal = spare.coal or util.held(e, "coal")
           return "coal"
         end

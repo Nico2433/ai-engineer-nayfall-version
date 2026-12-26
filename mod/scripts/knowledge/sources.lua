@@ -7,6 +7,7 @@ local sorted = require("scripts.core.sorted")
 local core_proto = require("scripts.core.proto")
 local staged = require("scripts.core.staged")
 local geometry = require("scripts.core.geometry")
+local where = require("scripts.core.where")
 local M = {}
 
 -- How far from a search center sources count, for planning (reach.makeable, autopilot) and for the mine
@@ -498,13 +499,26 @@ function M.hand_near(surface, item, center)
   return M.present(surface, "hand:" .. item, M.hand(item), center)
 end
 
--- Whether `item` is on `surface`: a patch that gives it anywhere, or something near `center` a hand gets it from.
-function M.there(surface, item, center)
+-- Whether `item` can be had from `center`: a patch that gives it within REACH there, on ground `force` has on its map, or
+-- something near that a hand gets it from. (A patch anywhere on the surface made coal the fuel of a base living on wood.)
+function M.there(force, surface, item, center)
   local patches = {}
   for _, s in ipairs(M.of(item)) do
     if s.resource then patches[#patches + 1] = s.name end
   end
-  if #patches > 0 and surface.count_entities_filtered{name = patches, limit = 1} > 0 then return true end
+  -- (A chunk at a time, from home outwards: a start's own patch ends it at once.)
+  local cx, cy, last = math.floor(center.x / 32), math.floor(center.y / 32), M.REACH / 32
+  for ring = 0, #patches > 0 and last or -1 do
+    for dx = -ring, ring do
+      for dy = -ring, ring do
+        local x, y = (cx + dx) * 32, (cy + dy) * 32
+        if math.max(math.abs(dx), math.abs(dy)) == ring and where.seen_ground(force, surface, x, y)
+          and surface.count_entities_filtered{name = patches, area = {{x, y}, {x + 32, y + 32}}, limit = 1} > 0 then
+          return true
+        end
+      end
+    end
+  end
   return M.hand_near(surface, item, center)
 end
 

@@ -124,6 +124,42 @@ pub(super) async fn check_no_coal_ore(w: &World<'_>) -> R<String> {
     Ok(format!("no coal ore: {said}"))
 }
 
+/// A base living on wood: a coal patch far off, never charted, leaves it on wood; one on its map within reach is taken, and
+/// asked about again. A slot still holding wood with coal in the pack is left to burn out, no more wood gathered for it.
+pub(super) async fn check_wood_base(w: &World<'_>) -> R<String> {
+    let case = "planets/wood-base";
+    let got = w
+        .lua(&format!(
+            r#"{PRE}s.request_to_generate_chunks({{0, 0}}, 4) s.request_to_generate_chunks({{600, 0}}, 1) s.force_generate_chunk_requests() for _, x in pairs(s.find_entities_filtered{{name = "coal"}}) do x.destroy() end for _, x in pairs(s.find_entities_filtered{{type = "simple-entity"}}) do x.destroy() end
+            storage.fuel_items, storage.sources_seen, storage.fuel_for, storage.had_here = nil, nil, nil, {{}} -- (no event says what a script took away)
+            local G = mod('goals') local function again() local c = storage.fuel_items[s.name] if type(c) == "table" then c.till = 0 end return G.fuel_item(s, f) end
+            local first = G.fuel_item(s, f) s.create_entity{{name = "coal", position = {{600.5, 0.5}}, amount = 1000}} local far = again()
+            s.create_entity{{name = "coal", position = {{40.5, 40.5}}, amount = 1000}} f.chart(s, {{{{32, 32}}, {{63, 63}}}}) local near = again()
+            rcon.print(first .. " " .. far .. " " .. near .. " " .. type(storage.fuel_items[s.name]))"#
+        ))
+        .await?;
+    check_eq!(
+        case,
+        got,
+        "wood wood coal table",
+        "the fuel: no coal, a patch far off, one within reach"
+    );
+    let got = w
+        .lua(&format!(
+            r#"{PRE}storage.fuel_items[s.name] = "wood" e.clear_items_inside() e.insert{{name = "coal", count = 40}}
+            local p = s.find_non_colliding_position("stone-furnace", e.position, 20, 1, true) local m = s.create_entity{{name = "stone-furnace", position = p, force = f}} m.get_fuel_inventory().insert{{name = "wood", count = 2}}
+            rec.built = {{[m.unit_number] = m}} local a, why = mod('autopilot_upkeep').maintenance(rec, seen())
+            rcon.print(tostring(a and (a.describe or a.kind)) .. " | " .. tostring(why))"#
+        ))
+        .await?;
+    check!(
+        case,
+        !got.contains("wood"),
+        "no wood is gathered while coal is held: {got}"
+    );
+    Ok(format!("wood base: {got}"))
+}
+
 /// The pack: coal without a fuel value.
 pub(super) fn coal_no_fuel(o: &mut StartOptions) {
     let name = "aie-test-coal-no-fuel";

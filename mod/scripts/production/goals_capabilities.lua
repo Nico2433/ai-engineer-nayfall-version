@@ -283,7 +283,7 @@ local RECIPE_SLICE = 1400
     if cached and game.tick < cached.till then return cached.fuel end
     local home = force.get_spawn_position(surface)
     local fuel
-    if coal_burns() and sources.there(surface, "coal", home) then
+    if coal_burns() and sources.there(force, surface, "coal", home) then
       fuel = "coal"
     else
       fuel = sources.start_fuel(surface, home) or furnace_fuel(surface, force)
@@ -293,9 +293,11 @@ local RECIPE_SLICE = 1400
       storage.fuel_items[surface.name] = {fuel = fuel, till = game.tick + FALLBACK_TICKS}
       return fuel
     end
-    -- (A map that makes coal may show a patch of it later: asked again, like the stand-in.)
+    -- (Another fuel where the map makes coal may give way to it later: asked again. Coal found at the first look is kept;
+    -- coal a later look changes to is asked again too.)
     local controls = surface.map_gen_settings.autoplace_controls or {}
-    storage.fuel_items[surface.name] = fuel ~= "coal" and controls.coal and {fuel = fuel, till = game.tick + FALLBACK_TICKS} or fuel
+    local again = fuel == "coal" and cached or fuel ~= "coal" and controls.coal
+    storage.fuel_items[surface.name] = again and {fuel = fuel, till = game.tick + FALLBACK_TICKS} or fuel
     return fuel
   end
 
