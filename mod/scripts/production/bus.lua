@@ -220,6 +220,9 @@ function M.labs(g, head)
   return places
 end
 
+-- The science belt's row along the labs, from the first lab to `head`, as a box.
+function M.science_row(g, head) return M.box(g, g.X + 2, 1, head + 1, 2) end
+
 M.ITEMS = {SPLITTER, UNDERGROUND}
 
 return M

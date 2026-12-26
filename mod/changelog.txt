@@ -122,6 +122,7 @@ Date: 26. 12. 2026
     - Autopilot's ore lines no longer dwindle as ore runs out: dry drills move onto ore and side belts take in the rest.
     - Autopilot no longer builds drill after drill, or puts two engineers' builds on one spot.
     - Autopilot no longer stays with a single lab, adds a second small science line or skips a plan whose spot was taken.
+    - Autopilot research no longer stops for good when the science belt is empty while the engineer carries the packs.
     - Autopilot no longer repeats that nothing is left to do, or mixes up the science goals you cancelled off Nauvis.
     - Autopilot no longer puts things into a chest of yours that stands where its storage chest was.
     - On Fulgora autopilot no longer waits for you over a large research while it can feed small ones by hand.
