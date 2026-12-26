@@ -30,6 +30,7 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
             ),
         )
         .await
+        .map(|out| out.trim().to_string())
     };
     let quiet = look().await?;
     check!(
@@ -37,6 +38,7 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
         quiet.starts_with("nil | ") && !quiet.ends_with("| nothing"),
         "with all quiet it starts: {quiet}"
     );
+    println!("upgradeholds, all quiet: {quiet}");
     // While a step of keep-busy's has something fetched, no parts are fetched for rounds that would then not be made of it.
     modl(server, "storage.engineers[0].crafts={trip={x={['iron-plate']={n=400,till=game.tick+36000}}}} rcon.print(1)").await?;
     let trip = look().await?;
