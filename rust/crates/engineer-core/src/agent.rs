@@ -13,7 +13,8 @@ pub use crate::handoff::{
     Detail, HandoffEntry, Spoken, completion, handoff_entries, handoff_entries_with, handoff_text,
 };
 use crate::handoff::{
-    HANDOFF_ENTRIES, STOP_KIND, STOP_NOTE, TOOL_FAILED, Why, after_stop, summary_text,
+    HANDOFF_ENTRIES, STOP_KIND, STOP_NOTE, TOOL_DID, TOOL_FAILED, Why, after_stop, calls_made,
+    record_entry, summary_text,
 };
 use crate::inference::small_model;
 use crate::prompt::*;
