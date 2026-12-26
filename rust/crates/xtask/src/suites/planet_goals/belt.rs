@@ -2,7 +2,7 @@
 use super::{is_match, lua_json, modlua, or, s};
 use crate::case::number;
 use crate::planets::World;
-use crate::suites::util::{num, tpl};
+use crate::suites::util::{num, tpl, wait_ticks};
 use crate::timing;
 use crate::{R, check, check_eq, check_match};
 use engineer_core::wire;
@@ -375,7 +375,23 @@ pub async fn belt_line(
                 s(&on["at"])
             );
         }
-        let mined = hand_mined(log, &log_now(world).await?);
+        // (What the coal is for is only told by the round after it: with the mining still going on, that is waited for.)
+        let mut now = log_now(world).await?;
+        for _ in 0..12 {
+            if !now.last().is_some_and(|t| t.contains("mining ")) {
+                break;
+            }
+            wait_ticks(world.server, 300).await?;
+            now = log_now(world).await?;
+        }
+        for t in now
+            .iter()
+            .skip_while(|t| !t.contains("is automated: "))
+            .skip(1)
+        {
+            println!("  after: {t}");
+        }
+        let mined = hand_mined(log, &now);
         println!(
             "  fuel drills: {}, {} {} on the feeder; hand-mining of {} after the line was built: {mined:?}",
             s(&b["fuel_drills"]),
