@@ -215,6 +215,19 @@ function P.init(M, shared)
     return pack == "automation-science-pack" and (w.red_labs or {})[lab.unit_number] == true
   end
 
+  -- Whether a lab at the science belt with `count` of ingredient `i` stands dry: not one unit's worth in it, and none on the belt.
+  -- Packs that are held go in by hand then: their goal makes no more while enough are held (M.stocked), and the belt has no others.
+  local function run_dry(rec, h, belted, i, count)
+    if not belted or count >= i.amount then return false end
+    local s = h.state(rec)
+    local g = bus.geometry(s.ore_plan)
+    if not (g and s.science_head) then return true end
+    for _, belt in ipairs(rec.entity.surface.find_entities_filtered{area = bus.science_row(g, s.science_head), type = "transport-belt"}) do
+      if belt.get_item_count(i.name) > 0 then return false end
+    end
+    return true
+  end
+
   local function research(rec, w, goal, h)
     local e = rec.entity
     local force = e.force
@@ -599,13 +612,14 @@ function P.init(M, shared)
         local in_lab = each.get_inventory(defines.inventory.lab_input).get_item_count(i.name)
         local theirs = based and in_lab < LAB_LOW and brought(each, i.name)
         if theirs and in_lab == 0 then awaited = awaited or i.name end
-        if not by_itself(w, belted, i.name, each) and in_lab < LAB_LOW and not theirs then
+        local comes = by_itself(w, belted, i.name, each)
+        if in_lab < LAB_LOW and not theirs and (not comes or run_dry(rec, h, belted, i, in_lab)) then
           local n = stock(i.name)
           if n > 0 then
             local give = math.min(n, 50)
             have[i.name] = n - give
             todo[#todo + 1] = h.insert(each, i.name, give)
-          elseif not listed[i.name] then
+          elseif not comes and not listed[i.name] then
             listed[i.name] = true
             list[#list + 1] = {i.name, PACK_BATCH}
           end
@@ -704,7 +718,8 @@ function P.init(M, shared)
     for _, each in ipairs(labs) do
       local inv = each.get_inventory(defines.inventory.lab_input)
       for _, i in ipairs(tech.research_unit_ingredients) do
-        if not by_itself(w, belted, i.name, each) and inv.get_item_count(i.name) < LAB_LOW then
+        local count = inv.get_item_count(i.name)
+        if count < LAB_LOW and (not by_itself(w, belted, i.name, each) or run_dry(rec, h, belted, i, count)) then
           local n = have[i.name]
           if not n then
             n = e.get_item_count(i.name)

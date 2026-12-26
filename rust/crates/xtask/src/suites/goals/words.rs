@@ -189,12 +189,14 @@ pub(super) async fn words(server: &Server) -> R<()> {
     let ask = json!({"item": "electronic-circuit", "x": 0, "y": 71, "recipe": "copper-cable"});
     tool(&game, "goal", ask.clone()).await?;
     lua(server, "game.speed = 30").await?;
-    // (Who makes the lines' plates: furnaces backed up with their own, beside the bus.)
+    // (Who makes the lines' plates: furnaces backed up with their own, beside the bus. One that is an assembling machine, as in
+    // Krastorio 2 or with `RECIPE_FURNACES=1`, takes no ore and makes nothing until its recipe is set.)
     lua(
         server,
         &format!(
             "{REC}for x = 0, 7 do for y, ore in pairs({{[62] = 'iron', [65] = 'copper'}}) do \
              local f = e.surface.create_entity{{name = 'stone-furnace', position = {{x * 3, y}}, force = e.force}} \
+             if f.type == 'assembling-machine' then f.set_recipe(ore .. '-plate') end \
              f.insert{{name = 'coal', count = 20}} f.insert{{name = ore .. '-ore', count = 50}} f.get_output_inventory().insert{{name = ore .. '-plate', count = 100}} end end \
              for _, n in ipairs({{'substation', 'electric-energy-interface'}}) do e.surface.create_entity{{name = n, position = {{n == 'substation' and -8 or -12, 56}}, force = e.force}} end rcon.print(1)"
         ),

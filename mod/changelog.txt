@@ -8,7 +8,7 @@ Date: 26. 12. 2026
     - Far fewer freezes and stutters in big mod packs and late games.
     - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
     - It goes and kills biters that are biting your things when it can win, then returns to what it was doing.
-    - With autopilot on, belts, drills, poles and power machines that biters destroy are put back, power and fuel first.
+    - With autopilot on, belts, drills, poles and power machines lost to biters at its Nauvis base are put back, power first.
     - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
     - "Where is this made?" answers for the whole planet, and a goal for something you already make says who makes it.
     - It can travel by rocket and landing pod. Only worn armor and unloaded guns go with it.

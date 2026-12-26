@@ -66,7 +66,7 @@
 1 G production/bus_meter: the belt on its lane tile
 1 G production/cells_build: its layout's own box and machines
 3 G production/cells_geometry: is the ground of its layout clear
-1 G production/cells_labs: its own lab and part at their spots
+2 G production/cells_labs: its own lab and part at their spots, the packs on the science belt it laid
 1 N production/chest_spare: no engine: what an arm drops into before it has run
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area

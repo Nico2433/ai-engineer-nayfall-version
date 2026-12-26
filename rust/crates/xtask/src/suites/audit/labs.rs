@@ -159,5 +159,66 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(seen and seen.items_ready_for == 2 and seen.missing_items and seen.missing_items[1].short == 1, serpent.line(seen))"#,
     )
     .await?;
+    // Labs on the science belt that it left dry get the packs the engineer holds. It held enough of them, so their goal's machines weren't
+    // fed: with those in the lab they are again.
+    case(
+        server,
+        "belted_dry",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-30, -30}, {30, 30}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) e.teleport({0, 0}) e.clear_items_inside()
+        local pack, cells, bus, H = "logistic-science-pack", mod('cells'), mod('bus'), mod('autopilot_helpers').H
+        local was, built, goals = rec.auto, rec.built, storage.goals
+        rec.auto, rec.built, storage.goals = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}, {}
+        local st = mod('autopilot_core').state(rec)
+        st.ore_plan = {done = true, site = {x = 0, y = 0}, chests = {{x = 16.5, y = 0.5}, {x = 16.5, y = 12.5}}}
+        st.science_lanes, st.science_head = {["automation-science-pack"] = "south", [pack] = "north"}, 26
+        local g = bus.geometry(st.ore_plan)
+        local at, row = bus.lab_positions(g)[1], bus.science_row(g, st.science_head)
+        for _, x in pairs(s.find_entities_filtered{area = {{at.x - 6, at.y - 6}, {at.x + 14, at.y + 6}}}) do if x ~= e then x.destroy() end end
+        local lab = put("lab", at.x, at.y) mod('built').add(rec, lab)
+        put("small-electric-pole", at.x + 2, at.y) put("electric-energy-interface", at.x + 4, at.y)
+        local belt = put("transport-belt", row.right_bottom.x - 0.5, row.left_top.y + 0.5)
+        lab.insert{name = "automation-science-pack", count = 5}
+        -- (The goal's machine: its gears are carried to it.)
+        local m = put("assembling-machine-1", -8.5, 0.5) mod('built').add(rec, m) m.set_recipe(pack)
+        local kit = {inserter = "inserter", pole = "small-electric-pole", chest = "wooden-chest", long = "long-handed-inserter"}
+        local goal = {id = "g1", kind = "automate", item = pack, recipe = pack, surface = s.name, origin = "AUTONOMOUS", status = "COMPLETE", made = 0, units = {},
+          samples = {}, tasks = {}, kit = kit, block = {bus = {slot = 0}, placed = true, kit = kit, cells = {{x = -8.5, y = 0.5}}, machines = {m.name}, recipes = {pack}, outputs = {}}}
+        local tech = f.technologies["landfill"]
+        local speed = f.laboratory_speed_modifier
+        tech.researched, f.laboratory_speed_modifier = false, 0
+        f.research_queue = {} f.add_research(tech)
+        local w = {labs = {lab}, burner_labs = {}, count = {}, red_labs = {}}
+        local function given(a, item)
+          local n = 0
+          for _, x in ipairs(a and a.args.steps or {}) do if x.action == "insert" and x.item == item then n = n + x.count end end
+          return n
+        end
+        local function carried() return given((cells.in_lab(rec, w, tech, H, nil, true)), pack) end
+        local function fed() return given((cells.feed(rec, mod('autopilot_survey').survey(rec), goal, H)), "inserter") end
+        local ok, err = pcall(function()
+          local a = cells.in_lab(rec, w, tech, H)
+          assert(not a, "with none held it is the belt's to bring: " .. serpent.line(a))
+          e.insert{name = pack, count = 64} e.insert{name = "inserter", count = 20} e.insert{name = "transport-belt", count = 20}
+          assert(fed() == 0, "fed though enough are held")
+          belt.get_transport_line(1).insert_at_back{name = pack, count = 1}
+          assert(belt.get_item_count(pack) == 1, "no pack on the belt")
+          assert(carried() == 0 and given((cells.keep_researching(rec, w, H)), pack) == 0, "filled by hand while the belt brings some")
+          belt.get_transport_line(1).clear()
+          assert(cells.labs_starved(rec, w, tech, H), "a dry lab isn't short")
+          assert(given((cells.keep_researching(rec, w, H)), pack) == 50, "the packs held stay out of the dry lab while it keeps researching")
+          local n = carried()
+          assert(n == 50, "the packs held stay out of the dry lab")
+          e.remove_item{name = pack, count = n} lab.insert{name = pack, count = n}
+          assert(carried() == 0, "filled again")
+          assert(fed() > 0, "with the packs in the lab their goal's machine still isn't fed")
+        end)
+        f.research_queue = {} tech.researched, f.laboratory_speed_modifier = true, speed
+        rec.auto, rec.built, storage.goals = was, built, goals
+        for _, x in pairs(s.find_entities_filtered{area = {{at.x - 6, at.y - 6}, {at.x + 14, at.y + 6}}}) do if x ~= e then x.destroy() end end
+        m.destroy() e.clear_items_inside()
+        assert(ok, err)"#,
+    )
+    .await?;
     Ok(())
 }

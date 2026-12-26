@@ -1,7 +1,7 @@
 use super::{
     buildings_outside_owner, claims_outside_owner, crafting_outside_owner, hidden_modules,
-    parts_outside_owner, queues_research, shore_outside_owner, sources_outside_owner, supply_names,
-    supply_outside_owner, unknown_globals, unused_local_functions,
+    parts_outside_owner, queues_research, runs_in_game, shore_outside_owner, sources_outside_owner,
+    supply_names, supply_outside_owner, unknown_globals, unused_local_functions,
 };
 use crate::text_views::lua_lines;
 
@@ -15,7 +15,7 @@ fn a_local_function_nothing_names_is_told() {
 fn a_name_nothing_declares_is_told_with_its_line() {
     let listing = "\t12\t[43]\tGETTABUP \t12 0 -5\t; _ENV \"own_chest\"\n\t13\t[44]\tGETTABUP \t12 0 -6\t; _ENV \"game\"\n\t14\t[45]\tSETTABUP \t0 -1 2\t; _ENV \"count\"\n";
     assert_eq!(
-        unknown_globals(listing),
+        unknown_globals(listing, true),
         [
             ("43".to_string(), "own_chest".to_string()),
             ("45".to_string(), "count".to_string())
@@ -24,12 +24,25 @@ fn a_name_nothing_declares_is_told_with_its_line() {
     // Past the 255th constant (Lua 5.2's listing): the name is in a register, and a constant value isn't taken for it.
     let listing = "\t308\t[2]\tLOADK    \t1 -301\t; \"own_chest\"\n\t309\t[2]\tGETTABUP \t1 0 1\t; _ENV\n\t312\t[3]\tLOADK    \t1 -303\t; \"misspelt\"\n\t314\t[3]\tSETTABUP \t0 1 -7\t; _ENV \"a_value\"\n\t315\t[4]\tLOADK    \t2 -304\t; \"game\"\n\t316\t[4]\tGETTABUP \t1 0 2\t; _ENV\n";
     assert_eq!(
-        unknown_globals(listing),
+        unknown_globals(listing, true),
         [
             ("2".to_string(), "own_chest".to_string()),
             ("3".to_string(), "misspelt".to_string())
         ]
     );
+}
+
+#[test]
+fn a_module_never_required_and_another_stages_global_are_told() {
+    let listing = "\t7\t[306]\tGETTABUP \t12 0 -5\t; _ENV \"util\"\n\t8\t[307]\tGETTABUP \t12 0 -6\t; _ENV \"data\"\n\t9\t[308]\tGETTABUP \t12 0 -7\t; _ENV \"game\"\n";
+    let hit = |line: &str, name: &str| (line.to_string(), name.to_string());
+    let in_game = unknown_globals(listing, runs_in_game("mod/scripts/production/goals.lua"));
+    assert_eq!(in_game, [hit("306", "util"), hit("307", "data")]);
+    let in_data = unknown_globals(
+        listing,
+        runs_in_game("mod/scripts/compat/lignumis_data.lua"),
+    );
+    assert_eq!(in_data, [hit("306", "util"), hit("308", "game")]);
 }
 
 #[test]

@@ -96,6 +96,19 @@ fn researched(c: &Value) -> Vec<String> {
         .collect()
 }
 
+/// Biters destroy one of our drills: turrets should go up there. (A real attack has an enemy attacker as its cause,
+/// defense.real_attack: a biter made for it and removed after.) Not one the job in hand has a step at: a round of coal on its way
+/// there fails that step, and rightly, which is no fault of the build order's (`autopilot/steps`).
+const DRILL_DIES: &str = concat!(
+    "__ai-engineer-nayfall__ local s=game.surfaces[1] local job=storage.engineers[0].job local aimed ",
+    "for _,d in pairs(s.find_entities_filtered{name=\"burner-mining-drill\"}) do if d.drop_target and d.drop_target.name:find(\"furnace\") then ",
+    "local next_up=false for i,t in pairs(job and job.steps or {}) do ",
+    "if i>=(job.index or 1) and t.x and math.abs(t.x-d.position.x)<1 and math.abs(t.y-d.position.y)<1 then next_up=true aimed=true end end ",
+    "if not next_up then local b=s.create_entity{name=\"small-biter\",position=s.find_non_colliding_position(\"small-biter\",d.position,10,0.5) or d.position,force=\"enemy\"} ",
+    "d.die(game.forces.enemy,b) if b and b.valid then b.destroy() end return rcon.print(\"killed\") end end end ",
+    "rcon.print(aimed and \"not yet, the job in hand is on its way to each\" or \"none there\")",
+);
+
 async fn counts(server: &Server) -> R<Value> {
     server.lua_json(COUNT).await
 }
@@ -148,6 +161,7 @@ async fn body(server: &Server) -> R<()> {
     // Build order jobs that failed: a later try may put it right, but a failed step is a fault of the plan all the same.
     let mut failed: Vec<String> = vec![];
     let mut order_done_at: Option<f64> = None;
+    let mut drill_dies = false;
     let mut doing: Option<String> = None;
     let mut doing_since = 0.0;
     let green_done =
@@ -161,12 +175,13 @@ async fn body(server: &Server) -> R<()> {
             build_after = build_after.max(l["n"].as_i64().unwrap_or(0));
             if order_done_at.is_none() && text.contains("The starting base is up") {
                 order_done_at = Some(game_minutes(server).await? - started);
-                // Biters destroy one of our drills: turrets should go up there. (A real attack has an enemy attacker as its
-                // cause, defense.real_attack: a biter made for it and removed after.)
-                server
-                    .lua("local s=game.surfaces[1] for _,d in pairs(s.find_entities_filtered{name=\"burner-mining-drill\"}) do if d.drop_target and d.drop_target.name:find(\"furnace\") then local b=s.create_entity{name=\"small-biter\",position=s.find_non_colliding_position(\"small-biter\",d.position,10,0.5) or d.position,force=\"enemy\"} d.die(game.forces.enemy,b) if b and b.valid then b.destroy() end break end end")
-                    .await?;
+                drill_dies = true;
             }
+        }
+        if drill_dies {
+            let killed = server.lua(DRILL_DIES).await?;
+            println!("a biter destroys one of our drills: {}", killed.trim());
+            drill_dies = killed.trim() != "killed";
         }
         for item in poll["items"].as_array().into_iter().flatten() {
             after = after.max(item["id"].as_i64().unwrap_or(0));
