@@ -2826,6 +2826,7 @@
     "wait_for_drills": "function"
   },
   "jobs_own_stock": {
+    "arm_lag": "function",
     "base_ready": "function",
     "collected": "function",
     "kind_collect": "table",

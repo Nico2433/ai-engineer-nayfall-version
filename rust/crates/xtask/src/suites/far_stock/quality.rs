@@ -10,7 +10,7 @@ const SETUP: &str = concat!(
     "local s=game.surfaces[1] local rec=storage.engineers[0] local e=rec.entity ",
     "for _,x in pairs(s.find_entities_filtered{area={{-200,-100},{200,100}}}) do if x.type~='character' then x.destroy() end end ",
     "rec.memory=nil rec.job=nil rec.starter=nil rec.crafts=nil rec.given_view=nil rec.own_view=nil ",
-    "rec.crafts=nil if rec.auto then rec.production.stash=nil end e.clear_items_inside() e.teleport({0,45}) ",
+    "rec.crafts=nil if rec.production then rec.production.stash=nil end e.clear_items_inside() e.teleport({0,45}) ",
     "local c=s.create_entity{name='iron-chest',position={6.5,45.5},force=e.force} ",
     "c.insert{name='inserter',count=3,quality='uncommon'} mod('memory').designate(rec,c,'build') ",
     "for x=0,2 do s.create_entity{name='entity-ghost',inner_name='inserter',quality='uncommon',position={x+0.5,40.5},force=e.force} end ",

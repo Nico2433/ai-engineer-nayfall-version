@@ -18,6 +18,7 @@ local short_input = jobs_machines.short_input
 local jobs_supply = require("scripts.job.jobs_supply")
 local by_type = require("scripts.core.built")
 local feeders = require("scripts.core.feeders")
+local choice = require("scripts.knowledge.supply_choice")
 local marks = require("scripts.crew.marks")
 local SUPPLY_RADIUS, SUPPLY_SCAN_TICKS, owned, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.SUPPLY_SCAN_TICKS, jobs_supply.owned, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 
@@ -93,6 +94,13 @@ local function kept_view(rec)
   return view
 end
 
+-- How many tiles farther off one of its own buildings counts than it is: choice.ARM_LAG for a machine that an arm empties, unless a point of
+-- the request is on it. `held`: taken to be emptied without asking.
+local function arm_lag(rec, m, held)
+  if containers.is_chest(m.type) or not (held or feeders.emptied(m)) or marks.names(rec, m) then return 0 end
+  return choice.ARM_LAG
+end
+
 -- Where an order looks for `item`: the engineer's own buildings near it with some ready or being made and those a drill feeds it to
 -- (the nearest MOST), so "give me 10 plates" collects them like a player would instead of handing over what's in hand; then the chests
 -- given to it that hold some (jobs_chests' given_chests) and the machines pinged for this order. What others built is never on it: with the map setting on that is taken by
@@ -114,16 +122,17 @@ local function machines_with(rec, item, exclude, need)
       end
     end
     table.sort(found, geometry.nearer(pos))
-    -- (One an arm empties is already delivering, unless pinged: after the others. Asked of the nearest LOOKS.)
-    local first, last = {}, {}
-    for i = 1, math.min(#found, LOOKS) do
-      local m = found[i]
-      if #first >= MOST then break end
-      local list = feeders.emptied(m) and not marks.names(rec, m) and last or first
-      list[#list + 1] = m
+    -- (Asked of the nearest LOOKS, until MOST of them have no lag: none after those comes before them.)
+    local lags, plain = {}, 0
+    for i, m in ipairs(found) do
+      if i > LOOKS or plain >= MOST then
+        found[i] = nil
+      else
+        lags[m.unit_number] = arm_lag(rec, m)
+        if lags[m.unit_number] == 0 then plain = plain + 1 end
+      end
     end
-    for _, m in ipairs(last) do first[#first + 1] = m end
-    found = first
+    table.sort(found, geometry.nearer(pos, lags))
     for i = #found, MOST + 1, -1 do found[i] = nil end
     view.items[key] = found
   end
@@ -265,6 +274,7 @@ local kind_collect = {
 P.base_ready = base_ready
 P.collected = collected
 P.machines_with = machines_with
+P.arm_lag = arm_lag
 P.own_ok, P.own_sources = own_ok, own_sources -- (production/supply.lua's tier 1)
 P.stocked = stocked
 P.kind_collect = kind_collect
