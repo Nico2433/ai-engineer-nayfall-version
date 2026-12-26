@@ -95,6 +95,9 @@ function M.forget_player(index)
     for _, e in ipairs(peek(rec) and rec.memory.entries or {}) do
       if e.by_index == index then e.by_index = nil end
     end
+    for _, p in ipairs(peek(rec) and rec.memory.places or {}) do
+      if p.who == index then p.who = nil end
+    end
   end
 end
 
