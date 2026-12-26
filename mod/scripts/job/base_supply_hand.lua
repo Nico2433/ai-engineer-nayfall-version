@@ -155,6 +155,12 @@ return function(M, H)
     return entry ~= nil or nil, why
   end
 
+  -- Whether `m` is a place it may take from at any time: its own, given for good (a role, a remembered place) or the force's production with the
+  -- setting on; false for what only a point of this request gives it.
+  function M.lasting(rec, m)
+    return M.owned(rec, m) and not M.siblings(rec, m) or M.may_take(rec, m, nil, {lasting = true}) == true
+  end
+
   -- Why `rec` doesn't take from `m` by itself, with what would let it, or nil when it may. THE one text for both: a ping gives it any building of
   -- the force but a belt line's fuel and a rocket's hold; the map setting only what the base's production fills.
   function M.left_alone(rec, m, look)
