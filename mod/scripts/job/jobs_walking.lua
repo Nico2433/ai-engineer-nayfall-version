@@ -8,6 +8,7 @@ local deaths = require("scripts.crew.deaths")
 local enemies = require("scripts.core.enemies")
 local shut_in = require("scripts.job.shut_in")
 local gui = require("scripts.ui.gui")
+local how_near = require("scripts.knowledge.calm")
 
 local P = {}
 
@@ -286,7 +287,7 @@ local function step_walk(rec, walk, job)
     walk.last = {x = e.position.x, y = e.position.y}
     -- Sooner with enemies about: standing against a cliff while they come is what killed it.
     local limit = STUCK_TICKS
-    if walk.stuck > 0 and enemies.any_near(e.surface, e.force, e.position, 30, enemies.ROAMING_TYPES) then
+    if walk.stuck > 0 and enemies.any_near(e.surface, e.force, e.position, how_near.stuck, enemies.ROAMING_TYPES) then
       limit = STUCK_TICKS / 4
     end
     if walk.stuck >= limit then

@@ -21,6 +21,7 @@ local choose = clear_estimate.choose
 local board_load = clear_estimate.board_load
 local CALM = clear_scan.CALM
 local GROUP_TICKS = clear_scan.GROUP_TICKS
+local BLAST_WAIT = 5 * 60 -- held fire this long with something of ours in the blast: called off
 local NO_PROGRESS = clear_scan.NO_PROGRESS
 local alive = clear_scan.alive
 local positions = clear_scan.positions
@@ -441,7 +442,18 @@ function stages.fight(rec, job)
     else job.move = nil end
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
-  shoot(rec, shot, e.position, range, gun == plan.gun and (plan.blast or 0) > 0 and plan.ammo or nil)
+  local area = gun == plan.gun and (plan.blast or 0) > 0 and plan.ammo or nil
+  if area and shot and game.tick % 5 == 0 then
+    if not engineer.shoot_guard or engineer.shoot_guard(rec, area, shot.position) then job.blocked_since = nil
+    else
+      job.blocked_since = job.blocked_since or game.tick
+      if game.tick - job.blocked_since > BLAST_WAIT then
+        cease(rec)
+        return finish(job, "something of ours is within " .. area .. "'s blast: not fired", rec)
+      end
+    end
+  end
+  shoot(rec, shot, e.position, range, area)
 end
 
 
