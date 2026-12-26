@@ -293,7 +293,7 @@ function M.arm(rec, args)
       if guns[1].valid_for_read then guns[1].swap_stack(stack) else guns[1].transfer_stack(stack) end
     end
   end
-  e.selected_gun_index = 1
+  engineer.aim(rec, {slot = 1})
   -- A better gun that can be crafted now.
   -- (A gun already in any slot counts as had: the standing kit keeps three.)
   local function worth(g) return arms.gun_value(e.force, g, enemies) end

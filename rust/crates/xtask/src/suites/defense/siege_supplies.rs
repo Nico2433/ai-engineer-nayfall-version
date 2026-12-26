@@ -1,0 +1,455 @@
+use super::*;
+
+/// Gears come from another recipe than their own, one the game doesn't queue by itself (as in packs with several).
+pub(super) fn gears_fixture() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"aie-gears","version":"0.0.1","title":"other gears fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local own = data.raw.recipe["iron-gear-wheel"]
+local other = table.deepcopy(own)
+own.enabled = false
+other.name, other.enabled, other.allow_as_intermediate = "aie-gear", true, false
+data:extend{other}"#;
+    (
+        "aie-gears".into(),
+        vec![
+            ("info.json".into(), info.into()),
+            ("data.lua".into(), data.into()),
+        ],
+    )
+}
+
+/// A nest 60 tiles out, and an engineer with rounds for turrets but no turret: `items` is what else it holds, `chest` what lies
+/// in the output of a furnace of its force's behind it.
+async fn stage(server: &Server, items: &str, chest: &str) -> R<()> {
+    modl(server, &format!(
+        "local r=storage.engineers[0] local e={E} local s=e.surface settings.global['ai-engineer-use-force-production']={{value=true}} mod('jobs').cancel(r) r.job=nil r.engage=nil r.defense={{kit_on=false}} \
+         for _,x in pairs(s.find_entities_filtered{{}}) do if x~=e and x.valid then x.destroy() end end \
+         e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health game.speed=1 game.forces.enemy.set_evolution_factor(0,s) e.force.recipes['rocket-turret'].enabled=false e.force.recipes['railgun-turret'].enabled=false \
+         e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
+         for _,i in ipairs({{{{'firearm-magazine',100}},{items}}}) do e.insert{{name=i[1],count=i[2]}} end \
+         local have={{{chest}}} if #have>0 then local c=s.create_entity{{name='steel-furnace',position={{-50,0}},force=e.force,raise_built=true}} \
+         for _,i in ipairs(have) do assert(c.get_output_inventory().insert{{name=i[1],count=i[2]}}==i[2]) end end \
+         for _,n in ipairs({{{{'biter-spawner',60,-6}},{{'biter-spawner',60,6}},{{'small-worm-turret',56,0}}}}) do \
+         s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(1)"
+    ))
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn siege_supplies(server: &Server) -> R<()> {
+    let case = "defense/gunsupplies";
+    let mut feed = kitnext::world(server).await?;
+    // The plates are in a furnace the base hasn't been looked through for yet: the job waits for that and goes on by itself. Then
+    // there are no plates, only ore, coal and a furnace: smelted, as `craft` would.
+    for (label, items, chest) in [
+        (
+            "plates in a furnace not yet looked at",
+            "{'copper-plate',100},{'iron-gear-wheel',100}",
+            "{'iron-plate',100}",
+        ),
+        (
+            "ore and a furnace for the plates",
+            "{'copper-plate',100},{'iron-gear-wheel',100},{'iron-ore',100},{'coal',30},{'stone-furnace',2}",
+            "",
+        ),
+        (
+            "plates for gears no recipe of their own makes",
+            "{'copper-plate',100},{'iron-plate',100}",
+            "",
+        ),
+    ] {
+        stage(server, items, chest).await?;
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+        let asked = feed.game.tool("clear", json!({"x": 60, "y": 0})).await?;
+        check!(case, asked.ok, "{label}: not refused: {}", asked.error);
+        server.lua("game.speed=10 rcon.print(1)").await?;
+        feed.until(server, "the clear job", 600.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await?;
+        check!(
+            case,
+            feed.count("job_failed") == failed,
+            "{label}: cleared: {}",
+            feed.of("job_failed")
+                .last()
+                .map_or(String::new(), |e| e["data"].to_string())
+        );
+    }
+    // The plates are in the chest given for the kit, which only an order's craft may take from: a clear asked for is one.
+    stage(server, "{'copper-plate',100},{'iron-gear-wheel',100}", "").await?;
+    modl(server, "settings.global['ai-engineer-use-force-production']={value=false} local r=storage.engineers[0] local c=game.surfaces[1].create_entity{name='steel-chest',position={-10.5,0.5},force=r.entity.force,raise_built=true} c.insert{name='iron-plate',count=100} mod('memory').designate(r,c,'kit') rcon.print(1)").await?;
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let asked = feed.game.tool("clear", json!({"x": 60, "y": 0})).await?;
+    check!(case, asked.ok, "kit chest: not refused: {}", asked.error);
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    feed.until(server, "the clear job", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    check!(
+        case,
+        feed.count("job_failed") == failed,
+        "kit chest: cleared"
+    );
+    // What is only short says first which way would do with it.
+    stage(server, "{'copper-plate',1}", "").await?;
+    // (Nothing to look through: the answer is at once.)
+    modl(
+        server,
+        "settings.global['ai-engineer-use-force-production']={value=false} rcon.print(1)",
+    )
+    .await?;
+    let asked = feed.game.tool("clear", json!({"x": 60, "y": 0})).await?;
+    check!(
+        case,
+        !asked.ok
+            && asked
+                .error
+                .contains("with gun-turret turrets I can, short ")
+            && asked.error.find("with ") < asked.error.find("no loaded artillery"),
+        "the way nearest to possible is said first: {}",
+        asked.error
+    );
+    Ok(())
+}
+
+/// The nest of a siege 80 tiles out, water laid over `wet` (a Lua test of a tile's `x`, `y`), and turrets to hold the waves.
+async fn flooded(server: &Server, wet: &str) -> R<()> {
+    siege_guns::gear(server, 60, 100).await?;
+    modl(server, &format!(
+        "local e={E} local s=e.surface e.insert{{name='gun-turret',count=6}} e.insert{{name='piercing-rounds-magazine',count=100}} \
+         local t={{}} for x=20,140 do for y=-60,60 do local dry=s.get_tile(x,y).name if dry~='water' then if {wet} then t[#t+1]={{name='water',position={{x,y}}}} end \
+         end end end storage.dry={{}} for i,w in ipairs(t) do storage.dry[i]={{name=s.get_tile(w.position[1],w.position[2]).name,position=w.position}} end s.set_tiles(t) \
+         for _,n in ipairs({{{{'small-worm-turret',80,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}}}}) do \
+         s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(#t)"
+    ))
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn siege_ground(server: &Server) -> R<()> {
+    let case = "defense/gunground";
+    let mut feed = kitnext::world(server).await?;
+    const DRY: &str = "game.surfaces[1].set_tiles(storage.dry) rcon.print(1)";
+    // Water where the turrets would stand on the engineer's side: the siege is set up from another side.
+    flooded(server, "x>=36 and x<=68 and y>=-16 and y<=16").await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    check_eq!(
+        case,
+        started["first"]["method"],
+        json!("siege"),
+        "a siege: {started}"
+    );
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    feed.until(server, "the clear job", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    check!(
+        case,
+        feed.count("job_failed") == failed,
+        "cleared from another side: {}",
+        feed.of("job_failed")
+            .last()
+            .map_or(String::new(), |e| e["data"].to_string())
+    );
+    modl(server, DRY).await?;
+    // Water all round at that distance: known before setting out, so no siege is begun.
+    flooded(server, "(x-80)^2+y^2<=48^2 and not (math.abs(x-80)<=2 and math.abs(y)<=2) and not (math.abs(x-84)<=3 and (math.abs(y-6)<=3 or math.abs(y+6)<=3))").await?;
+    let asked = tool(&feed, "clear", json!({"x": 80, "y": 0})).await;
+    check!(
+        case,
+        match &asked {
+            Ok(v) => v["first"]["method"] != json!("siege"),
+            Err(e) => e.to_string().contains("no turret can stand"),
+        },
+        "no siege where no turret can stand: {asked:?}"
+    );
+    modl(server, DRY).await?;
+    Ok(())
+}
+
+pub(super) async fn siege_dry(server: &Server) -> R<()> {
+    let case = "defense/gundry";
+    let mut feed = kitnext::world(server).await?;
+    // The long gun has no rounds and the submachine gun doesn't reach: they are made and the siege is laid. With nothing to make
+    // them of, the refusal names the gun that would do.
+    for (items, makes) in [
+        (
+            "{'iron-plate',200},{'explosives',100},{'copper-plate',100}",
+            true,
+        ),
+        ("{'copper-plate',1}", false),
+    ] {
+        siege_guns::gear(server, 1, 100).await?;
+        modl(server, &format!(
+            "local e={E} local s=e.surface e.get_inventory(defines.inventory.character_ammo)[2].clear() e.get_inventory(defines.inventory.character_armor).clear() \
+             e.force.recipes['rocket-turret'].enabled=false e.force.recipes['railgun-turret'].enabled=false \
+             for _,i in ipairs({{{{'gun-turret',6}},{{'piercing-rounds-magazine',100}},{items}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             for _,n in ipairs({{{{'small-worm-turret',80,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}}}}) do \
+             s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(1)"
+        ))
+        .await?;
+        // (Too hurt for an assault's dash in, so that only the siege would do.)
+        if !makes {
+            modl(
+                server,
+                "storage.engineers[0].entity.health=30 rcon.print(1)",
+            )
+            .await?;
+        }
+        feed.poll().await?;
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+        let asked = feed.game.tool("clear", json!({"x": 80, "y": 0})).await?;
+        if !makes {
+            check!(
+                case,
+                !asked.ok
+                    && asked.error.contains(
+                        "with the rocket-launcher in a siege I could, but I have no rounds"
+                    ),
+                "the gun that would do is named: {} {}",
+                asked.ok,
+                asked.error
+            );
+            continue;
+        }
+        check!(
+            case,
+            asked.ok && asked.result["first"]["method"] == "siege",
+            "a siege: {} {}",
+            asked.result,
+            asked.error
+        );
+        server.lua("game.speed=10 rcon.print(1)").await?;
+        feed.until(server, "the clear job", 600.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await?;
+        check!(
+            case,
+            feed.count("job_failed") == failed,
+            "cleared with rounds made: {}",
+            feed.of("job_failed")
+                .last()
+                .map_or(String::new(), |e| e["data"].to_string())
+        );
+    }
+    Ok(())
+}
+
+/// The vanilla rocket with a body, as a mod's sniper round has: the first tree in its way takes it.
+pub(super) fn stopped_fixture() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"aie-stopped","version":"0.0.1","title":"rockets trees stop fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local r = data.raw.projectile["rocket"]
+r.collision_box, r.force_condition = {{-0.3, -0.5}, {0.3, 0.5}}, "not-same""#;
+    (
+        "aie-stopped".into(),
+        vec![
+            ("info.json".into(), info.into()),
+            ("data.lua".into(), data.into()),
+        ],
+    )
+}
+
+/// `trees` planted, kept in storage.
+async fn plant(server: &Server, trees: &str) -> R<()> {
+    modl(server, &format!(
+        "storage.trees={{}} for _,p in ipairs({{{trees}}}) do local t=game.surfaces[1].create_entity{{name='tree-01',position=p}} assert(t) storage.trees[#storage.trees+1]=t end rcon.print(1)"
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Trees of storage.trees still standing whole.
+async fn whole(server: &Server) -> R<String> {
+    Ok(modl(
+        server,
+        "local n=0 for _,t in ipairs(storage.trees) do if t.valid and t.health>=t.max_health then n=n+1 end end rcon.print(n)",
+    )
+    .await?
+    .trim()
+    .to_string())
+}
+
+pub(super) async fn siege_trees(server: &Server) -> R<()> {
+    let case = "defense/guntrees";
+    let mut feed = kitnext::world(server).await?;
+    // A behemoth with a tree before it: the rocket would end in the tree, so the other gun fires.
+    siege_guns::gear(server, 20, 50).await?;
+    plant(server, "{8,0}").await?;
+    modl(server, "local u=game.surfaces[1].create_entity{name='behemoth-biter',position={16,0},force='enemy'} u.disabled_by_script=true rcon.print(1)").await?;
+    wait_ticks(server, 300).await?;
+    let left = num(
+        server,
+        &format!("local e={E} rcon.print(e.get_item_count('rocket'))"),
+    )
+    .await?;
+    check!(
+        case,
+        left == 20.0 && whole(server).await? == "1",
+        "no rocket into the tree: {left} rockets, {} trees whole",
+        whole(server).await?
+    );
+    // Trees in a siege's line from the engineer's side: it is laid where the line is clear, and no tree takes a rocket.
+    siege_guns::gear(server, 60, 100).await?;
+    modl(server, &format!(
+        "local e={E} local s=e.surface e.get_inventory(defines.inventory.character_armor).clear() e.insert{{name='gun-turret',count=6}} e.insert{{name='piercing-rounds-magazine',count=100}} \
+         for _,n in ipairs({{{{'small-worm-turret',80,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}}}}) do s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(1)"
+    ))
+    .await?;
+    plant(
+        server,
+        "{64,0},{64,1},{64,-1},{66,3},{66,-3},{68,4},{68,-4},{70,5},{70,-5}",
+    )
+    .await?;
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    check_eq!(
+        case,
+        started["first"]["method"],
+        json!("siege"),
+        "a siege: {started}"
+    );
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    feed.until(server, "the clear job", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    check!(
+        case,
+        feed.count("job_failed") == failed && whole(server).await? == "9",
+        "cleared past the trees: {} whole of 9, {}",
+        whole(server).await?,
+        feed.of("job_failed")
+            .last()
+            .map_or(String::new(), |e| e["data"].to_string())
+    );
+    Ok(())
+}
+
+/// A mod that takes away turrets built within 29 tiles of an enemy base, by the name and setting of the one that does.
+pub(super) fn creep_fixture() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"aai-programmable-vehicles","version":"9.9.9","title":"turret creep guard fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let settings = r#"data:extend{{type = "int-setting", name = "deadzone-construction-denial-range", setting_type = "runtime-global", default_value = 29}}"#;
+    let control = r#"script.on_event(defines.events.script_raised_built, function(event)
+  local t = event.entity
+  if t and t.valid and t.type == "ammo-turret" then for _, w in pairs(t.surface.find_entities_filtered{force = "enemy", type = {"unit-spawner", "turret"}}) do log("SGC " .. w.name .. " " .. math.sqrt((w.position.x - t.position.x) ^ 2 + (w.position.y - t.position.y) ^ 2)) end end
+  if t and t.valid and t.type == "ammo-turret" and t.surface.count_entities_filtered{position = t.position, force = "enemy", type = {"unit-spawner", "turret"},
+    radius = settings.global["deadzone-construction-denial-range"].value} > 0 then
+    t.surface.create_entity{name = "item-on-ground", position = t.position, stack = {name = t.name, count = 1}}
+    t.destroy()
+    storage.taken = (storage.taken or 0) + 1
+  end
+end)
+remote.add_interface("aie-creep", {taken = function() return storage.taken or 0 end})"#;
+    (
+        "aai-programmable-vehicles".into(),
+        vec![
+            ("info.json".into(), info.into()),
+            ("settings.lua".into(), settings.into()),
+            ("control.lua".into(), control.into()),
+        ],
+    )
+}
+
+pub(super) async fn siege_creep(server: &Server) -> R<()> {
+    let case = "defense/guncreep";
+    let mut feed = kitnext::world(server).await?;
+    // Turrets 29 tiles from the worm would be taken away: the siege stands farther off and is laid.
+    siege_guns::gear(server, 60, 100).await?;
+    modl(server, &format!(
+        "local e={E} local s=e.surface e.get_inventory(defines.inventory.character_armor).clear() e.insert{{name='gun-turret',count=6}} e.insert{{name='piercing-rounds-magazine',count=100}} \
+         for _,n in ipairs({{{{'small-worm-turret',80,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}}}}) do s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(1)"
+    ))
+    .await?;
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    check_eq!(
+        case,
+        started["first"]["method"],
+        json!("siege"),
+        "a siege: {started}"
+    );
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    feed.until(server, "the clear job", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let taken = num(server, "rcon.print(remote.call('aie-creep','taken'))").await?;
+    check!(
+        case,
+        taken == 0.0,
+        "no turret put down inside the guard: {taken}"
+    );
+    check!(
+        case,
+        feed.count("job_failed") == failed,
+        "cleared from past the guard: {}",
+        feed.of("job_failed")
+            .last()
+            .map_or(String::new(), |e| e["data"].to_string())
+    );
+    Ok(())
+}
+
+/// A survivor beside a second nest, with no rounds left for it: they are made from the kit chest, as for the first. (With the turret-creep
+/// guard, so that only a siege takes it.)
+pub(super) async fn siege_follow(server: &Server) -> R<()> {
+    let case = "defense/gunfollow";
+    let mut feed = kitnext::world(server).await?;
+    siege_guns::gear(server, 60, 100).await?;
+    modl(server, &format!(
+        "local r=storage.engineers[0] local e={E} local s=e.surface e.force.recipes['rocket-turret'].enabled=false e.force.recipes['railgun-turret'].enabled=false \
+         e.insert{{name='gun-turret',count=6}} e.insert{{name='piercing-rounds-magazine',count=100}} \
+         local c=s.create_entity{{name='steel-chest',position={{-10.5,0.5}},force=e.force,raise_built=true}} c.insert{{name='iron-plate',count=200}} c.insert{{name='explosives',count=100}} mod('memory').designate(r,c,'kit') \
+         storage.first,storage.second={{}},{{}} for k,l in pairs({{first={{{{'small-worm-turret',80,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}}}},second={{{{'biter-spawner',86,74}}}}}}) do \
+         for _,n in ipairs(l) do storage[k][#storage[k]+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end end rcon.print(1)"
+    ))
+    .await?;
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let asked = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    check_eq!(
+        case,
+        asked["first"]["method"],
+        json!("siege"),
+        "a siege: {asked}"
+    );
+    server.lua("game.speed=2 rcon.print(1)").await?;
+    // The first nest down: the rockets and the other gun are gone, and a biter of it stands beside the second.
+    const FIRST: &str =
+        "local n=0 for _,t in ipairs(storage.first) do if t.valid then n=n+1 end end rcon.print(n)";
+    for _ in 0..600 {
+        if modl(server, FIRST).await?.trim() == "0" {
+            break;
+        }
+        wait_ticks(server, 30).await?;
+    }
+    modl(server, &format!(
+        "local e={E} e.get_inventory(defines.inventory.character_ammo)[2].clear() e.remove_item{{name='rocket',count=1000}} e.get_inventory(defines.inventory.character_guns)[1].clear() \
+         local u=e.surface.create_entity{{name='small-biter',position={{80,48}},force='enemy'}} u.disabled_by_script=true rcon.print(1)"
+    ))
+    .await?;
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    feed.until(server, "the clear job", 600.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let made = modl(server, "local c=game.surfaces[1].find_entity('steel-chest',{-10.5,0.5}) rcon.print(100-c.get_item_count('explosives'))").await?;
+    let last = feed
+        .of("job_done")
+        .last()
+        .map_or(String::new(), |e| e["data"].to_string());
+    check!(
+        case,
+        made.trim() != "0" && !last.contains("\"fled_to\""),
+        "rockets made from the kit chest for the nest the survivor ran to, and it is taken on: {} explosives used, {last}",
+        made.trim()
+    );
+    Ok(())
+}

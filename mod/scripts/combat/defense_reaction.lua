@@ -432,8 +432,8 @@ jobs.kinds.evade = {
       end
       e.walking_state = {walking = true, direction = direction}
     else e.walking_state = {walking = false} end
-    if job.escaping and job.move then e.shooting_state = {state = defines.shooting.not_shooting}
-    elseif rec.shooting and rec.aim then e.shooting_state = {state = defines.shooting.shooting_enemies, position = rec.aim} end
+    if job.escaping and job.move then engineer.aim(rec, {hold = true})
+    elseif rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
     return nil
   end,
 }

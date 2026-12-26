@@ -17,7 +17,6 @@ use std::sync::LazyLock;
 pub(super) const ROWS: &[Row] = &[
     ("stop-walking", "walking_state", "e.walking_state={walking=false}", "job/jobs_walking", "stopping is walking too: ask engineer.halt, or hand job/jobs_walking the step"),
     ("mining", "mining_state selected update_selected_entity", "e.selected=target", "", "no engine says what is mined or pointed at yet: don't add another place"),
-    ("gun-in-hand", "selected_gun_index", "e.selected_gun_index=i", "combat/kit_roles", "the gun in hand is combat/kit_roles' (kit.select)"),
     ("spider-aim", "vehicle_automatic_targeting_parameters", "v.vehicle_automatic_targeting_parameters=was", "core/spider_aim", "a vehicle's own targeting is core/spider_aim's to set and put back"),
     ("artillery-auto", "artillery_auto_targeting", "a.artillery_auto_targeting=false", "combat/defense_artillery", "whether a gun fires by itself is combat/defense_artillery's"),
     ("turret-targets", "set_priority_target ignore_unprioritised_targets", "t.set_priority_target(1,nil)", "combat/defense_vehicle", "what a turret shoots first is combat/defense_vehicle's (set_target_filter)"),

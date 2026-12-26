@@ -16,20 +16,11 @@ local jobs_supply = require("scripts.job.jobs_supply")
 
 local P = {}
 
--- The steps that fetch what `count` hand-crafts of `recipe` lack and then craft it, or nil and {item = short} when something can't
--- be had from any source (nothing is reserved then), plus a set of the items whose production view is still being made (not a shortage yet).
--- Nil with no shortage: the craft needs no fetching. `hold`: reserve nothing (the caller will refuse the steps). `ordered`: the
--- owner asked for this craft, so what is still lacking is also taken from the chests they gave for gear (jobs.allowed_chests: the
--- kit chest among them, which supply leaves for arming). Fourth, what to tell of it: with the steps, what comes from where that
--- wouldn't be expected; with a shortage, why the chests holding it were left. `anyway`: the base has been looked through for long enough.
-function P.plan(rec, recipe, count, hold, ordered, anyway)
-  local list = {}
-  for _, i in ipairs(recipe.ingredients) do
-    if i.type == "item" then list[#list + 1] = {i.name, i.amount * count} end
-  end
-  local raw = acquire.plan_crafts(rec.entity, list)
-  if next(raw) == nil then return nil end
-  local steps, fetched, short, scanning, smelts = {}, {}, {}, {}, {}
+-- THE way the raw materials of a craft are come by (`raw`: item -> count), for `craft` and for what `clear` makes: the takes,
+-- appended to `steps`, and the smelting of the plates the base hasn't got. `ordered`: the chests given for gear count too. Returns
+-- what is fetched, what is short (nil: nothing), which of those is still being looked for, and what there is to say.
+local function bring(rec, raw, steps, anyway, ordered)
+  local fetched, short, scanning, smelts = {}, {}, {}, {}
   local ore_used, said = {}, {}
   for _, item in ipairs(sorted.keys(raw)) do
     local left, n, looking, why, stops = supply.take_steps(rec, item, raw[item], steps, {anyway = anyway})
@@ -56,11 +47,30 @@ function P.plan(rec, recipe, count, hold, ordered, anyway)
     end
   end
   local told = #said > 0 and table.concat(said, " ") or nil
-  if next(short) then return nil, short, scanning, told end
+  if next(short) then return fetched, short, scanning, told end
   if #smelts > 0 and not making.furnace_steps(rec, smelts, steps) then
     for _, s in ipairs(smelts) do short[s.plate] = s.count end
-    return nil, short, scanning, told
+    return fetched, short, scanning, told
   end
+  return fetched, nil, nil, told
+end
+
+-- The steps that fetch what `count` hand-crafts of `recipe` lack and then craft it, or nil and {item = short} when something can't
+-- be had from any source (nothing is reserved then), plus a set of the items whose production view is still being made (not a shortage yet).
+-- Nil with no shortage: the craft needs no fetching. `hold`: reserve nothing (the caller will refuse the steps). `ordered`: the
+-- owner asked for this craft, so what is still lacking is also taken from the chests they gave for gear (jobs.allowed_chests: the
+-- kit chest among them, which supply leaves for arming). Fourth, what to tell of it: with the steps, what comes from where that
+-- wouldn't be expected; with a shortage, why the chests holding it were left. `anyway`: the base has been looked through for long enough.
+function P.plan(rec, recipe, count, hold, ordered, anyway)
+  local list = {}
+  for _, i in ipairs(recipe.ingredients) do
+    if i.type == "item" then list[#list + 1] = {i.name, i.amount * count} end
+  end
+  local raw = acquire.plan_crafts(rec.entity, list)
+  if next(raw) == nil then return nil end
+  local steps = {}
+  local fetched, short, scanning, told = bring(rec, raw, steps, anyway, ordered)
+  if short then return nil, short, scanning, told end
   if not hold then crafts.reserve(rec, "request", fetched) end
   steps[#steps + 1] = {action = "craft", recipe = recipe.name, count = count}
   return steps, nil, nil, told
@@ -89,26 +99,15 @@ function P.from_gear_chests(rec, item, need, steps, said)
   return got
 end
 
--- The same for things wanted (`list`: {{item, total}}, what the pack holds of each counting): the takes, then a craft for each the pack
--- is still short of; or nil and {item = short}.
-function P.plan_list(rec, list)
-  local e = rec.entity
-  local raw = acquire.plan_crafts(e, list)
-  local steps, fetched, short, scanning = {}, {}, {}, false
-  for _, item in ipairs(sorted.keys(raw)) do
-    local left, n, looking = supply.take_steps(rec, item, raw[item], steps)
-    if n > 0 then fetched[item] = n end
-    if left > 0 then short[item], scanning = left, scanning or looking end
-  end
-  if next(short) then return nil, short, scanning end
-  for _, want in ipairs(list) do
-    local item, n = want[1], want[2] - e.get_item_count(want[1])
-    if n > 0 and not raw[item] then
-      local recipe = handcraft.named(e, item)
-      if not recipe then return nil, {[item] = n} end
-      steps[#steps + 1] = {action = "craft", recipe = recipe.name, count = math.ceil(n / handcraft.makes(recipe, item))}
-    end
-  end
+-- The same for things wanted (`list`: {{item, total}}, what the pack holds of each counting): the takes, then every craft it
+-- takes, the intermediates first (the game queues by itself only those whose own recipe it would pick); or nil and {item = short}.
+-- `ordered`: as P.plan's.
+function P.plan_list(rec, list, ordered)
+  local x = handcraft.expand(rec.entity, list)
+  local steps = {}
+  local fetched, short, scanning = bring(rec, x.raw, steps, nil, ordered)
+  if short then return nil, short, next(scanning) ~= nil end
+  for _, c in ipairs(x.crafts) do steps[#steps + 1] = {action = "craft", recipe = c[1], count = c[2]} end
   crafts.reserve(rec, "request", fetched)
   return steps
 end
