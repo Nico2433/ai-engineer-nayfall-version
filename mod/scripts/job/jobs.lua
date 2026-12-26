@@ -285,9 +285,12 @@ end
 
 -- Stop, new chat, removal: that, and an order still waiting for its drills. Whoever stops is not overruled: a kind's `stopped`
 -- takes what its job had still to do off the list that would start it again (a cut by anything else leaves the list alone).
-function M.stop(rec)
-  -- (Nor does it go back by itself for a corpse, lying now or left by the body it is without: a message, the autopilot or recover_corpse lets it.)
-  if deaths.any(rec) or not (rec.entity and rec.entity.valid) then rec.corpse_held = true end
+-- `hold`: whether it goes back for no corpse by itself from now on, later deaths' too, until a message, the autopilot or recover_corpse lets
+-- it (true: the player's own Stop; false: the model ending what is being done under the autopilot). Nil: only for one lying now, or left by
+-- the body it is without.
+function M.stop(rec, hold)
+  if hold == nil then hold = deaths.any(rec) or not (rec.entity and rec.entity.valid) end
+  if hold then rec.corpse_held = true end
   for _, job in ipairs(chain.jobs(rec)) do
     if kinds[job.kind].stopped then kinds[job.kind].stopped(rec, job) end
   end

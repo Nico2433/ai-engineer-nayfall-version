@@ -1,6 +1,6 @@
 //! What the combat judgements must not get wrong: harm a prototype doesn't tell (stompers, demolishers), a blast asked again when it
 //! fires, friends in it, another force's turrets, what judging a route costs, and the reasons given for a refusal.
-//! `CASE=unread,holdgun,lateblast,friendly,lateflare,flownshell,fleetaside,rival,routecost,losthunt,fewrounds,farnests,gunloop,deadgun,gungoal,gpast,gorder,gauto,gdone`.
+//! `CASE=unread,holdgun,lateblast,friendly,lateflare,flownshell,fleetaside,rival,routecost,losthunt,fewrounds,farnests,gunloop,deadgun,gungoal,gpast,gorder,gauto,gdone,gunseen,gring,gleft`.
 use super::*;
 
 mod guns;
@@ -571,6 +571,9 @@ pub(super) const NAMES: &[&str] = &[
     "gorder",
     "gauto",
     "gdone",
+    "gunseen",
+    "gring",
+    "gleft",
 ];
 
 pub(super) async fn mends(server: &Server) -> R<()> {
@@ -608,6 +611,9 @@ pub(super) async fn mends(server: &Server) -> R<()> {
             "gorder" => guns::gorder(server, &mut feed).await,
             "gauto" => guns::gauto(server, &mut feed).await,
             "gdone" => guns::gdone(server, &mut feed).await,
+            "gunseen" => guns::gunseen(server, &mut feed).await,
+            "gring" => guns::gring(server, &mut feed).await,
+            "gleft" => guns::gleft(server, &mut feed).await,
             _ => farnests(server, &mut feed).await,
         };
         if let Err(e) = r {

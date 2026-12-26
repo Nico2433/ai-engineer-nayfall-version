@@ -387,6 +387,33 @@ async fn stopped(server: &Server, feed: &mut Feed) -> R<()> {
         "true",
         "stopped again: held"
     );
+    // The player's Stop to a living engineer with nothing lying holds for the death that follows it.
+    mod_ctx(server, &format!("{SAY}say('carry on') for _, c in pairs(game.surfaces[1].find_entities_filtered{{type = 'character-corpse'}}) do c.destroy() end local r = storage.engineers[0] r.corpses, r.corpse = nil, nil say('stop') {die}rcon.print(1)")).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    let after = looked(server).await?;
+    // The model's own `stop` with Autopilot on ends what is being done and holds nothing: the corpse is gone back for when due.
+    mod_ctx(server, &format!("{SAY}say('carry on') mod('bridge_chat').set_busy(0, true) {die}for _, c in ipairs(storage.engineers[0].corpses) do c.next_check = game.tick + 600 end rcon.print(1)")).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.game.tool("stop", json!({})).await?;
+    let mut tool = String::new();
+    for _ in 0..200 {
+        tool = mod_ctx(server, GOING).await?.trim().to_string();
+        if tool == "recover" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    mod_ctx(
+        server,
+        "mod('bridge_chat').set_busy(0, false) rcon.print(1)",
+    )
+    .await?;
+    check_eq!(
+        "corpse/stopped",
+        [after.as_str(), tool.as_str()],
+        ["idle", "recover"],
+        "a death after the player's Stop, and the model's stop with Autopilot on"
+    );
     Ok(())
 }
 
