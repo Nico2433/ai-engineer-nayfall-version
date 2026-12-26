@@ -519,6 +519,7 @@ pub async fn run() -> R<()> {
         if wanted("gunsupplies") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;
+            o.fixture_mods = vec![siege_supplies::gears_fixture()];
             session.server(o, siege_supplies::siege_supplies).await?;
         }
         if wanted("gunground") {

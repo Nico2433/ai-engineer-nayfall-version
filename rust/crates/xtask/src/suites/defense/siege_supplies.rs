@@ -1,5 +1,22 @@
 use super::*;
 
+/// Gears come from another recipe than their own, one the game doesn't queue by itself (as in packs with several).
+pub(super) fn gears_fixture() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"aie-gears","version":"0.0.1","title":"other gears fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local own = data.raw.recipe["iron-gear-wheel"]
+local other = table.deepcopy(own)
+own.enabled = false
+other.name, other.enabled, other.allow_as_intermediate = "aie-gear", true, false
+data:extend{other}"#;
+    (
+        "aie-gears".into(),
+        vec![
+            ("info.json".into(), info.into()),
+            ("data.lua".into(), data.into()),
+        ],
+    )
+}
+
 /// A nest 60 tiles out, and an engineer with rounds for turrets but no turret: `items` is what else it holds, `chest` what lies
 /// in the output of a furnace of its force's behind it.
 async fn stage(server: &Server, items: &str, chest: &str) -> R<()> {
@@ -32,6 +49,11 @@ pub(super) async fn siege_supplies(server: &Server) -> R<()> {
         (
             "ore and a furnace for the plates",
             "{'copper-plate',100},{'iron-gear-wheel',100},{'iron-ore',100},{'coal',30},{'stone-furnace',2}",
+            "",
+        ),
+        (
+            "plates for gears no recipe of their own makes",
+            "{'copper-plate',100},{'iron-plate',100}",
             "",
         ),
     ] {

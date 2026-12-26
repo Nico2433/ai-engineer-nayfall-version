@@ -99,22 +99,14 @@ function P.from_gear_chests(rec, item, need, steps, said)
   return got
 end
 
--- The same for things wanted (`list`: {{item, total}}, what the pack holds of each counting): the takes, then a craft for each the pack
--- is still short of; or nil and {item = short}.
+-- The same for things wanted (`list`: {{item, total}}, what the pack holds of each counting): the takes, then every craft it
+-- takes, the intermediates first (the game queues by itself only those whose own recipe it would pick); or nil and {item = short}.
 function P.plan_list(rec, list)
-  local e = rec.entity
-  local raw = acquire.plan_crafts(e, list)
+  local x = handcraft.expand(rec.entity, list)
   local steps = {}
-  local fetched, short, scanning = bring(rec, raw, steps)
+  local fetched, short, scanning = bring(rec, x.raw, steps)
   if short then return nil, short, next(scanning) ~= nil end
-  for _, want in ipairs(list) do
-    local item, n = want[1], want[2] - e.get_item_count(want[1])
-    if n > 0 and not raw[item] then
-      local recipe = handcraft.named(e, item)
-      if not recipe then return nil, {[item] = n} end
-      steps[#steps + 1] = {action = "craft", recipe = recipe.name, count = math.ceil(n / handcraft.makes(recipe, item))}
-    end
-  end
+  for _, c in ipairs(x.crafts) do steps[#steps + 1] = {action = "craft", recipe = c[1], count = c[2]} end
   crafts.reserve(rec, "request", fetched)
   return steps
 end
