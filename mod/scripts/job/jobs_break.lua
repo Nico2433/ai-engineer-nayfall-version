@@ -18,7 +18,6 @@
 --                  turns (defense.upkeep_turn), upkeep, repairs and kit share a clock and go in that order (events_ticks, defense.tick)
 -- Without walk or job, so in no order: rod (a lightning rod beside it), armour, leave_seat (its own work may get it out of a vehicle).
 -- fall_back: getting away from what it can't meet, at once.
-local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local job_chain = require("scripts.core.job_chain")
 local engineer = require("scripts.crew.engineer")

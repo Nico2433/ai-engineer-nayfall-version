@@ -301,7 +301,6 @@
     "init": "function"
   },
   "autopilot_core": {
-    "AI_QUIET_TICKS": "number",
     "ASSEMBLER_FILL": "number",
     "ASSEMBLER_LOW": "number",
     "CARRY_MAX": "number",
@@ -427,6 +426,7 @@
   },
   "autopilot_keep": {
     "CHECK_TICKS": "number",
+    "LOOK": "number",
     "action": "function",
     "tick": "function"
   },
@@ -926,6 +926,9 @@
     "labs": "function",
     "power": "function",
     "riser": "function",
+    "science_belts": "function",
+    "science_line": "function",
+    "science_row": "function",
     "slot": "function",
     "tile": "function",
     "toward": "function",
@@ -1255,7 +1258,6 @@
     "for_builds": "function",
     "forget_missing": "function",
     "free": "function",
-    "free_hands": "function",
     "give_way": "function",
     "give_way_for": "function",
     "gun_short": "function",
@@ -1313,6 +1315,7 @@
   },
   "deaths": {
     "GEAR_BONUS": "number",
+    "HELD": "string",
     "MAX_CORPSES": "number",
     "QUIET": "number",
     "TELL_EVERY": "number",
@@ -1847,6 +1850,7 @@
     "id_of": "function",
     "ids": "function",
     "leave_vehicle": "function",
+    "may_break": "function",
     "may_get_out": "function",
     "migrate": "function",
     "owned": "function",
@@ -2648,6 +2652,7 @@
     "jobs": "function"
   },
   "jobs": {
+    "AI_QUIET_TICKS": "number",
     "GROUP_MAX": "number",
     "GROUP_REACH": "number",
     "HAND_MAX": "number",
@@ -2667,6 +2672,7 @@
     "chest_group": "function",
     "clear_direct": "function",
     "container_at_drill": "function",
+    "corpse_due": "function",
     "corpse_grabbed": "function",
     "deconstruct_wanted": "function",
     "defense_result": "function",
@@ -2710,6 +2716,7 @@
     "insert_equipment": "function",
     "insert_plan": "function",
     "insert_tick": "function",
+    "keep_fed_due": "function",
     "kinds": "table",
     "line_at": "function",
     "log": "function",
@@ -2741,9 +2748,12 @@
     "plan_fetch": "function",
     "plan_gather": "function",
     "present": "function",
+    "queue_paused": "function",
+    "queued": "function",
     "range_note": "function",
     "refusal_why": "function",
     "release": "function",
+    "replace_due": "function",
     "resolve": "function",
     "restore_aim": "function",
     "resume": "function",
@@ -3187,6 +3197,7 @@
     "designate_at": "function",
     "destroyed": "function",
     "drove": "function",
+    "first": "function",
     "followed": "function",
     "forget": "function",
     "forget_missing": "function",
@@ -3597,9 +3608,9 @@
     "far_side": "function"
   },
   "replace": {
-    "busy": "function",
     "placed": "function",
-    "tick": "function"
+    "tick": "function",
+    "unsafe": "function"
   },
   "research_own": {
     "queue": "function",
