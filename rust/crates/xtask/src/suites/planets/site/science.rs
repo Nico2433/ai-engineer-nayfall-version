@@ -62,13 +62,14 @@ pub(crate) async fn check_soak(w: &World<'_>) -> R<String> {
 }
 
 // The last of the coal (it comes off wood-rock-trees, which don't grow back) is gone while a burner of the engineer's runs low: refuelling
+// (Everything that burns is taken from the pack too: wood carried goes into the burner, and nothing is short until it is burnt.)
 // doesn't send it mining coal that isn't there. Before, that mine job failed at once, was tried again after each pause and went first every
 // time, so the goals' machines were never fed again (a 40-minute silence in the eval). Said once instead, and the goal goes on.
 pub(crate) async fn check_no_coal(w: &World<'_>) -> R<String> {
     let case = "planets/no-coal";
     let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
-    w.lua(&format!(r##"{ai}f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} for _, t in pairs(e.surface.find_entities_filtered{{name = "wood-rock-tree"}}) do t.destroy() end e.remove_item{{name = "coal", count = 1000}} local p = e.surface.find_non_colliding_position("burner-inserter", {{e.position.x + 3, e.position.y + 3}}, 10, 1) local b = e.surface.create_entity{{name = "burner-inserter", position = p, force = f}} rec.built = rec.built or {{}} rec.built[b.unit_number] = b b.get_fuel_inventory().clear() rcon.print(1)"##)).await?;
+    w.lua(&format!(r##"{ai}f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} for _, t in pairs(e.surface.find_entities_filtered{{name = "wood-rock-tree"}}) do t.destroy() end for _, x in pairs(e.get_main_inventory().get_contents()) do if prototypes.item[x.name].fuel_value > 0 then e.remove_item{{name = x.name, quality = x.quality, count = x.count}} end end local p = e.surface.find_non_colliding_position("burner-inserter", {{e.position.x + 3, e.position.y + 3}}, 10, 1) local b = e.surface.create_entity{{name = "burner-inserter", position = p, force = f}} rec.built = rec.built or {{}} rec.built[b.unit_number] = b b.get_fuel_inventory().clear() rcon.print(1)"##)).await?;
     let r = tool(
         w,
         "goal",
