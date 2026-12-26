@@ -12,6 +12,7 @@ Open work after 0.3.0. Items are open unless marked otherwise. Reports from earl
 4. **Outposts over a whole field.** Lay out several drill rows on merged belts or pumpjacks on a shared pipe network, as ghosts or by hand. Let `mine_patch` feed a named machine or belt.
 5. **Quality in the plans.** Let a goal specify quality. Plan rates, pole reach and placement with what is available. Trace the owner's placement report and check an uncommon building through taking, placing, storing and taking back, including steps, ghosts, kit and fuel.
 6. **Improve what stands.** Go from diagnosing a bottleneck to fixing it in place: change tier, quality, modules or machine size without tearing down the line. See [the design](plans/improve.md).
+7. **Clear the nests the pollution reaches** (owner, 2026-12-26), with a map setting. On autopilot, go and destroy the nest whose biters come to the base instead of only guarding. The engine that sees to attacks decides (guard, hunt, clear the source, or wait and why); `clear` fights and estimates. Settle: the setting's values and default (off, ask the owner, by itself); how far; what it may spend without stopping the build; that destroying nests raises evolution by the map's own factor; nests coming back by expansion (a turret post, artillery); several engineers; and that a player's own word or a no-fighting order always counts.
 
 ## Release follow-up
 
