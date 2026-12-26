@@ -250,7 +250,7 @@ flowchart TD
 
 A job in progress is lost, and you are told it isn't done. A queued task goes back to the front of the queue, which pauses. An order that was still waiting for its drills is not lost: it builds them after it comes back, and then the order starts.
 
-After you say stop, it leaves its things where they are until you ask for something again. It never walks into danger for them by itself. Tell it to if you want it to try; it still refuses a deadly way. Where lightning strikes and it has no rod, it waits for dawn.
+After you say stop, it leaves its things where they are until you ask for something again or switch autopilot on. It never walks into danger for them by itself. Tell it to if you want it to try; it still refuses a deadly way. Where lightning strikes and it has no rod, it waits for dawn.
 
 ## 9. Travel to another planet
 

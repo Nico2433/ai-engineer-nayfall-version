@@ -16,7 +16,7 @@
 flowchart TD
   arm([Told to arm itself, or a fight needs it]):::start --> near{Enemies near?}:::ask
   near -->|yes| wear[Puts on the best of its pack at once; no trip]:::act
-  near -->|no| wants{"Something better in its chests, or a vehicle to fit?"}:::ask
+  near -->|no| wants{"Something better in its chests, a vehicle to fit, or spare ammo to put back? (None of it while an order waits for its drills.)"}:::ask
   wants -->|no| wear
   wants -->|yes| far{Chests far off, and a vehicle at hand?}:::ask
   far -->|yes| ride[Rides there]:::act

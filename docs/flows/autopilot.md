@@ -6,7 +6,7 @@ Autopilot (`keep_busy` in the code) chooses the next job whenever the engineer h
 
 ```mermaid
 flowchart TD
-  tick([Every half second, for each engineer]):::start --> work{Autopilot on, a player's goal, or an order waiting?}:::ask
+  tick([Every half second, for each engineer]):::start --> work{"Not aboard a ship, and: autopilot on, a player's goal, a goal with a part destroyed, or an order running or waiting?"}:::ask
   work -->|no| idle([Nothing]):::good
   work -->|yes| job{A job running?}:::ask
   job -->|"a player's, or it digs"| fuel[Only looks whether the machines it waits on need fuel]:::act
@@ -47,9 +47,10 @@ The first line that gives something to do wins. A job that failed three times th
 ```mermaid
 flowchart TD
   choose([Chooses]):::start --> keep[What the player told it to keep filled]:::act
-  keep --> fuel[Fuel for its machines]:::act
-  fuel --> guard["Nauvis: turrets and their ammo, what was destroyed, scouting"]:::act
-  guard --> store["Nauvis: a full pack is emptied into storage"]:::act
+  keep --> dig["Drills for fuel that nothing digs: for a goal's line; with autopilot on, on Nauvis, the coal drills"]:::act
+  dig --> fuel[Fuel for its machines]:::act
+  fuel --> guard["Autopilot on, on Nauvis: turrets and their ammo, what was destroyed, scouting, repairs"]:::act
+  guard --> store["Autopilot on, on Nauvis: a full pack is emptied into storage"]:::act
   store --> move["Nauvis, once the bus is up: machines fed by hand move onto it"]:::act
   move --> goals[The player's goals]:::act
   goals --> order[An order that waits for drills]:::act
@@ -70,8 +71,9 @@ flowchart TD
 |---|---|---|
 | `choose` | `auto/autopilot_decide.lua` `choose`; `auto/autopilot_core.lua` `open`, `tally` | `autopilot/base`, `audit/fails_apart` |
 | `keep` | `auto/autopilot_keep.lua` `action` | `keep-fed` |
-| `fuel` | `auto/autopilot_upkeep.lua` `maintenance`; `auto/autopilot_sources.lua` `line_fuel_drill` | `order/refuels` |
-| `guard` | `auto/autopilot_defend.lua` `turret_ammo`, `defend`, `gun_ammo`, `scout`; `auto/autopilot_rebuild.lua` `rebuild` | `pollution/turrets`, `lines-race/pairs-back` |
+| `dig` | `auto/autopilot_sources.lua` `line_fuel_drill`; `auto/autopilot_build_order.lua` `coal_first` | `multi/coal-first` |
+| `fuel` | `auto/autopilot_upkeep.lua` `maintenance` | `order/refuels`, `multi/coal-first` |
+| `guard` | `auto/autopilot_defend.lua` `turret_ammo`, `defend`, `gun_ammo`, `scout`; `auto/autopilot_build_order.lua` `pairs_back`; `auto/autopilot_rebuild.lua` `rebuild`; `auto/autopilot_build.lua` `repair` | `pollution/turrets`, `lines-race/pairs-back` |
 | `store` | `production/stash.lua` `decide` | `stash` |
 | `move` | `production/cells_upkeep.lua` `move_to_bus` | `audit/goal_moves` |
 | `goals` | `auto/autopilot_decide.lua` `goal_work` | `ids/ledgers` |
@@ -92,8 +94,8 @@ flowchart TD
   base -->|yes| steam["A steam plant, a lab, red science into it"]:::act
   steam --> three["Researches automation, logistics and electric drills"]:::act
   three --> belt[Coal by belt to the boilers]:::act
-  belt --> dirty{Is pollution at a nest with no loaded turret, or was something just lost?}:::ask
-  dirty -->|yes| hold[Holds back drills, boilers and machines]:::act
+  belt --> dirty{"Is pollution at or near a nest, with no loaded turret toward it or a building of its base lost in the last 5 minutes?"}:::ask
+  dirty -->|yes| hold["Holds back new drills, boilers, machines and labs; burner drills are still swapped for electric ones"]:::act
   dirty -->|no| grow["More power, ore lines, electric drills, longer smelting"]:::act
   hold --> rest
   grow --> rest[A radar, more labs, then goals of its own: science packs, the mall]:::act
@@ -123,7 +125,8 @@ With no room for a steam plant, the lab goes on the power the player has near ho
 
 ```mermaid
 flowchart TD
-  general([The next milestone]):::start --> goals[Its own goals first: built and fed]:::act
+  general([The next milestone]):::start --> drill["Three burners or more, and their fuel is dug but isn't coal: a drill for it"]:::act
+  drill --> goals[Its own goals: built and fed]:::act
   goals --> what{What is next in the research tree?}:::ask
   what -->|unlocked by doing| doing[Does it]:::act
   what -->|a pack nothing makes| pack[Adds a goal for the pack]:::act
@@ -150,6 +153,7 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `general`, `goals` | `auto/autopilot_routes.lua` `general` | `planets/soak` |
+| `drill` | `auto/autopilot_sources.lua` `fuel_drill` | no case |
 | `what` | `knowledge/milestones.lua` `choose`, `next` | `planets/milestones` |
 | `doing` | `production/unlock.lua` `advance` | `planets/trigger-exec` |
 | `pack`, `lab`, `import1` | `auto/autopilot_routes.lua` `carry_out`, `reconcile_science` | `planets/burner-science`, `autopilot/regressions` |
@@ -157,6 +161,8 @@ flowchart TD
 | `able`, `job`, `other` | `auto/autopilot_routes.lua` `pursue`, `to_pursue` | `planets/burner-science` |
 | `ask` | `auto/autopilot_routes.lua` `pursue`; `knowledge/milestones.lua` `request`, `skip_for` | `imports/asked` |
 | `left` | `auto/autopilot_routes.lua` `settle` | `audit/left_once` |
+
+No case: `drill`.
 
 ## A job of its own ends
 
