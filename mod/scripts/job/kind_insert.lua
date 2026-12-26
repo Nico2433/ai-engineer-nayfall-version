@@ -253,7 +253,7 @@ function M.insert_plan(rec, job, args)
   local target = job.target
   local have = rec.entity.get_item_count(args.item)
   -- (Said in the result: what it left alone although it had to dig or make.)
-  job.not_taken = args.count and have < args.count and M.not_taken(rec, args.item) or nil
+  job.not_taken = args.count and have < args.count and M.not_taken(rec, args.item, args.count - have) or nil
   do
     if args.count and start_gathering(rec, job, args.item, math.min(args.count, INSERT_BATCH), target.position) then
       job.describe = "getting " .. args.item .. " for the " .. target.name

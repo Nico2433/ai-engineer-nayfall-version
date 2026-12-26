@@ -327,17 +327,16 @@ local function container_at_drill(rec, proto, p)
 end
 M.container_at_drill = container_at_drill
 
--- The first container item held (a wooden chest first), else one the engineer can craft: for `place` with output = "chest".
-local function chest_item(e)
+-- The first container item `has` says is there (a wooden chest first): for `place` with output = "chest".
+local function chest_item(has)
   local best
   for name, item in pairs(prototypes.item) do
     local r = item.place_result
-    if r and CONTAINERS[r.type] and not item.hidden and e.get_item_count(name) > 0 then
+    if r and CONTAINERS[r.type] and not item.hidden and has(name) then
       if not best or name == "wooden-chest" or (best ~= "wooden-chest" and name < best) then best = name end
     end
   end
-  if best then return best end
-  return handcraft.count(e, "wooden-chest") > 0 and "wooden-chest" or nil
+  return best
 end
 
 P.CONTAINERS = CONTAINERS
