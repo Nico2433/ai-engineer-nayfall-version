@@ -6,7 +6,7 @@ What exists: the world filter only (`hidden_tools_now`: `mine_patch` where no pa
 
 ## Initial estimate, 2026-12-19
 
-About 11,800 tokens for 35 tools (name, description and schema as JSON, three characters per token). Measure again against `rust/crates/xtask/src/suites/mod_catalog.json` before comparing options. The combat descriptions have grown.
+The [catalog](../../mod/scripts/core/catalog.lua) has 36 tools in 0.3.0. The old estimate of 11,800 tokens was for 35 tools (name, description and schema as JSON, three characters per token). Measure again against [the fixture](../../rust/crates/xtask/src/suites/mod_catalog.json) before comparing options.
 
 | group | tools | tokens |
 |---|---|---|

@@ -29,7 +29,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/inventory.lua` | Inventory contents; moves that keep each item's state |
 | `core/labs.lua` | The one owner of labs: the types the force can make, which stand and whose, powered or fuelled, what is in them, which take a technology's packs |
 | `core/standing.lua` | The one kept look at every chest, drill and lab of a force on a surface (600 ticks, told of builds and losses) |
-| `core/put_away.lua` | What an order had it put into a chest, which its own work leaves there; never in a chest a drill or an arm fills |
+| `core/put_away.lua` | Ordered deposits left alone by automatic work, except in chests fed by drills, inserters or loaders |
 | `core/drills.lua` | The one owner of "which drill feeds what": where a drill drops, the drills feeding a machine or chest, what drills feed round a spot, the ore under one |
 | `core/layout.lua` | Which way an inserter faces; which item places which entity |
 | `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
@@ -79,7 +79,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/vehicle_route.lua` | Steering a car or tank along a path; who sits in a vehicle, a mod's hidden driver put aside and back, entity swaps |
 | `crew/news.lua` | What keep-busy keeps of an engineer (`rec.auto`) and says: its log, and a line in the owner's chat |
 | `crew/crafts.lua` | The one hand-crafting queue: priorities, interruption, an automatic craft giving way to an order short of what it holds, `crafting_done` |
-| `crew/crafts_spoken.lua` | What is spoken for, so no automatic craft takes it: a request's reservations, a build's hold, what an order's job has on the way, what an order took or a step gathers (`trip`: kept, by count, from the kit and self-care's armor) |
+| `crew/crafts_spoken.lua` | Craft reservations, build holds and what is on the way. `trip` keeps what an order took or a step gathers from routine kit and armor crafts, not from machines |
 | `crew/triggers.lua` | Counts its crafting for research triggers, which the game does only for players |
 
 ## job: what it does with its hands
@@ -114,7 +114,7 @@ To add a job kind:
 | `job/jobs_supply.lua` | Trips to take from the base's production |
 | `job/working_stock.lua` | How many of a raw material it keeps on it, by its prototype: what it fills up to at a source it went to anyway, and past what `production/stash.lua` puts away |
 | `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
-| `job/jobs_ghost_rules.lua` | Which ghosts it may build, and why not; what construction robots can do without it |
+| `job/jobs_ghost_rules.lua` | Which ghosts it may build, what construction robots can build or repair and how long to wait for them |
 | `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has |
 | `job/kind_walk.lua` | Walk, follow, come |
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |
@@ -229,7 +229,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/pipe_net.lua` | What a pipe net makes and takes of its fluid, and where one pipe can join it |
 | `production/piped_column.lua` | A column of machines powered by a piped fluid, joined to the force's own net |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
-| `production/goals_capabilities.lua` | What can be built: power, machines, the cell kit, fuel |
+| `production/goals_capabilities.lua` | Power, machines, the cell kit and fuel: `fuel_item` for the map, `work_fuel` for the engineer, `burner_fuel` and `carried_fuel` for a given burner |
 | `production/goal_kit.lua` | The one place a saved goal's kit is read, with the parts of goals saved without one |
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
@@ -237,7 +237,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/claims.lua` | Whose ground is this: every plan on a surface, for every search that looks for room |
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again, cancelled, paused: blocking, cancelling and pausing end the engineer's step for the goal |
-| `production/goals_measure.lua` | Measuring the rate |
+| `production/goals_measure.lua` | Measuring sustained output for a rate goal and checking that a mall made each product |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
 | `production/goals_shared.lua` | A part another goal already makes: what is spare of it, and the chests it comes from |
 | `production/supply_goals.lua` | Raising the goal that supplies a shortage, and dropping it with its parents |
@@ -255,7 +255,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/cells_upkeep.lua` | The goal's next job |
 | `production/lines.lua` | Burner drills dropping straight into furnaces; how many are needed |
 | `production/belt_line.lua` | The same for higher rates, on a belt |
-| `production/bus.lua` | The main bus and its branches |
+| `production/bus.lua` | The main bus and its branches; `corridor` keeps pole routes off the whole layout, including the labs and science belt |
 | `production/block_facts.lua` | Prototype and research facts for block planning: inserter rates and hands, lane rates, machines, recipes |
 | `production/block_rates.lua` | Pure: machines per step, the default rate, what an inserter moves on each edge |
 | `production/block_check.lua` | Pure: whether a block works, at what rate, and what limits it |
@@ -269,7 +269,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/block_parts.lua` | What a block's build gets and places: its ghosts' retries and its taps' parts |
 | `production/research_own.lua` | The research the engineer queues by itself: the one writer of the queue for it |
 | `production/block_watch.lua` | What a block's machines make and take, and the watch over one that stands in for hand-fed machines |
-| `production/block_taps.lua` | A block's taps into its bus: laid, left where a player laid them, taken out on cancel |
+| `production/block_taps.lua` | Connecting a block to the bus, leaving the player's connections alone and trying to undo the engineer's on cancel |
 | `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
 | `production/block_plan.lua` | What the shape is given: the planner's recipes with the bus's lines supplied |
 | `production/bus_find.lua` | The main buses near home, for a request that names no place, stepped |

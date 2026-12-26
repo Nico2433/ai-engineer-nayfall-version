@@ -1,6 +1,6 @@
 # Searching the base: where it is made and stored
 
-For the version after 0.2.80. `find` answers like a player's Ctrl+F, a line per group.
+In 0.3.0 `find` answers like a player's Ctrl+F, a line per group.
 
 ## Index (`production/index.lua`)
 
@@ -12,16 +12,14 @@ keep only what qualifies as a source.
 
 - `get(surface, force)`: the reading, or nil and `{done, total}`. `stores[item]`, `machines[product]`, `ghosts[name]`.
 - `groups(data, tag, list, gap)`: the groups of a list of that reading, or nil and `{done, total}`.
-- Built when asked: up to 2,000 buildings within the call, else chunk by chunk, 75 a tick (grouping over 1,500: 60 a
-  tick). Reused 10 s, dropped after 60.
-
-`base_supply.far` and `arm_better`'s `stored` stay as they are: both answer within the call from live counts, and the
-index does that only up to 2,000 buildings, from a reading up to 10 s old.
+- Built when asked: a budget of 400 units in the call, then 75 per tick. The cost depends on the regions, buildings
+  and items read, not just the building count. Lists over 1,500 entries are grouped at 60 units a tick.
+- Reused for 10 game seconds. While a new scan runs, the previous reading can still answer until it is over a minute old.
 
 ## Groups (`core/group.lua`)
 
 One owner of the rule: same name, same product, within 5 tiles, by chain (chests: touching). `chain` walks from one
-machine (ping text, taking from a group), `cluster` does a list in hand (search).
+machine (ping text, taking from a group), `cluster_start` and `cluster_step` group a list in hand (search).
 
 ## Texts
 

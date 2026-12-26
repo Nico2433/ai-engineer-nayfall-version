@@ -28,7 +28,7 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 | Command | What it does |
 |---|---|
-| `/ai stop` | Cancels the job and hand crafts, pauses the task queue, goals and keep-fed orders, and turns off autopilot |
+| `/ai stop` | Cancels the job and hand crafts, pauses the task queue, goals, keep-fed orders and automatic corpse recovery, and turns off autopilot |
 | `/ai clear` | Cancels the job and starts a new conversation; its memory and goals stay |
 | `/ai autopilot` | Autopilot on or off |
 | `/ai model [name]` | Lists your models, or switches |
@@ -42,7 +42,9 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 ## What it can do
 
-**Automate an item.** "Automate electronic circuits at 1/s". The mod plans research, recipes, machines, power and layout from the game you loaded. For a production line it checks the output over a minute. It builds columns of assemblers and furnaces, drill lines on belts, farms that replant themselves, recycling on Fulgora, and oil from the well to plastic, with advanced processing and cracking. It reports rate limits and says what it still carries by hand.
+**Automate an item.** "Automate electronic circuits at 1/s". The mod plans research, recipes, machines, power and layout from the game you loaded. For a column of assemblers or furnaces, it checks for at least 80% of the target over five game minutes, longer for slow recipes. It also builds drill lines on belts, farms that replant themselves, recycling on Fulgora, and oil from the well to plastic, with advanced processing and cracking. It reports rate limits and says what it still carries by hand.
+
+**Use your main bus.** Ping it and ask “Automate green science from this bus.” The engineer checks what the belts can spare and tells you if an ingredient is missing. With *Take from the force's production* on, it can also look for a bus near home. Cancelling leaves the machines in place and the engineer tries to remove the connections it built.
 
 **Choose a site.** "Automate gears near 120,40." The engineer looks for room around those coordinates. If a goal stopped for lack of room (`NO_PLACEMENT`), try "Resume goal g1 near 150,80." For a farm, point at an existing agricultural tower to use it.
 
@@ -62,9 +64,9 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 **Clear nests** you ping, the nearest ones, or those your pollution reaches: on foot, with turrets, artillery, a car, a tank or a spidertron. It estimates the fight first. Guns in range can shell a whole group together. If you ask it to shell nests, it checks how to hold the gun against the counterattack before firing.
 
-**Drive** cars, tanks and spidertrons. It can call an empty vehicle on the same planet if it supports remote driving, has fuel and has a safe route.
+**Drive** cars, tanks and spidertrons. It can call an empty vehicle on the same planet if it supports remote driving, has fuel and has a safe route. You can also send several spidertrons together to a spot or to clear nests.
 
-**Travel to other planets.** Once space travel is unlocked, tell it which ship is its own. It needs a ready rocket and chest space for its pack and ammo. It takes only worn armor and unloaded guns, rides in the hub and lands by pod at the landing pad or the planet's spawn. It follows the ship's schedule unless you ask it to send the ship. Then it adds a temporary stop and removes it afterwards. It won't unpause a ship. A mod's one-way rocket (Lignumis to Nauvis) also carries its pack, as far as the hold has room.
+**Travel to other planets.** Once space travel is unlocked, tell it which ship is its own. It needs a ready rocket and chest space for its pack and ammo. It takes only worn armor and unloaded guns, rides in the hub and lands by pod at the landing pad or the planet's spawn. It follows the ship's schedule unless you ask it to send the ship. Then it adds a temporary stop and removes it afterwards. It won't unpause a ship. On Lignumis, the one-way wooden rocket goes to the planet set by the mods (Nauvis by default). It takes as much of the pack as fits and needs chest space for the rest.
 
 **Survive.** It respawns and recovers its things when the way is safe, shelters from lightning, and knows what freezes on cold planets.
 
@@ -94,7 +96,7 @@ Settings → Mod settings → Map:
 | Who can talk to engineers, Whitelist, Blacklist | Owner only |
 | Engineers per player | 3 |
 | Teleport the engineer when it's stuck | On |
-| Take from the force's production: nearby furnace, assembler and agricultural tower outputs, plain chests fed by inserters or drills, and belt ends feeding those chests. Chests you give it don't need this setting | Off |
+| Take from the force's production: allows pickups from sources such as machine outputs, farm harvests, automatically filled chests, belt ends feeding those chests and cargo landing pads. Chests you give it don't need this setting | Off |
 | Keep pollution away from nests, with autopilot on | On |
 | Chart the map around engineers | On |
 | Allow cheats: also has to be on for that model in the app. Only for your requests, with no active guest orders or notes. After another player has written, only when your own message asks | Off |
@@ -148,7 +150,11 @@ tools/xtask.sh check                                          # format, build, u
 tools/xtask.sh list                                           # the tests against a real headless Factorio
 ```
 
-How it is built: [codemap.md](codemap.md). Decisions, open work and release steps: [docs/](docs/README.md).
+## Documentation
+
+- [How it works](docs/how-it-works.md) and [walkthroughs](docs/flows/)
+- [Code map](codemap.md)
+- [All project docs](docs/README.md), including decisions, open work and release steps
 
 ## About this fork
 

@@ -2,6 +2,8 @@
 
 Versions 0.2.76 to 0.2.78 were unsigned and refuse updates. Install a signed release by hand. The first was 0.2.79, published through `release`, `sign` and `portal`. A real self-update is still [to be tried](roadmap.md#app).
 
+**0.3.0 replaces 0.2.80 and 0.2.81.** Neither was published. Use 0.2.79 as the last release for the review. Once 0.3.0 is public, prove the signed update and restart from an installed 0.2.79 to 0.3.0. A simulated download doesn't prove that path.
+
 Nothing is published without the owner's OK.
 
 ## Before the final tests of every release
@@ -11,7 +13,7 @@ The owner's rules (2026-12-19, the roadmap on 2026-12-20). In this order; the fi
 1. **Clean up what changed since the last tag** (`git diff v<last>..HEAD`): duplicated logic merged into its one owner, dead code and leftovers of tries removed, files split that passed about 800 lines, each helper in the module the codemap gives it, no item, planet or mod name lists, the cost per tick of new code measured.
 2. **Audit it** with someone who didn't write it (bugs, multiplayer determinism, old saves, permissions); what it finds is fixed and looked at again. Anything that comes in after the audit gets the same two steps, however small.
 3. **Documents** say what the mod and the app do today: `CLAUDE.md`, `AGENTS.md`, `README.md`, `PORTAL.md`, the codemaps, `docs/`, the in-game help and tool texts, the changelog (short lines, for players). Finished plans are removed, after moving what still matters; nothing is told twice.
-4. **The roadmap** ([roadmap.md](roadmap.md)) is gone through item by item against the code: each open one says its state (`open`, `in progress` with its branch, `blocked` and on what, `tried and dropped` and why), what this release finished is listed under *Done in <version>* (one line each, the changelog has the detail) and taken out of the open lists, and what came up while working is added. *Done in* is emptied once the release is published.
+4. **The roadmap** ([roadmap.md](roadmap.md)) is checked item by item against the code. Remove finished work (it belongs in the changelog), add new findings and give each remaining item its state: `open`, `in progress` with its branch, `blocked` and on what, or `tried and dropped` and why.
 5. **Final tests:** every game suite (`xtask list` shows them; the newer ones, `grow`, `layout-dir`, `lines-race`, `far-stock`, `autopilot` and `block-bus`, too), with and without the owner's mods and Space Age, keep-busy, goals and lines with furnaces whose recipe must be set (`RECIPE_FURNACES=1`), saves of the last two versions (`OLD_REF=v0.2.79 test migration`, and the one before it), the opt-in vehicle-ammo cases (`CASE=vehammo test defense`), the app smoke (also with `SMOKE_FAKE_MODEL=1`, else two of its checks are skipped; it exits 3, not a pass, when it skipped because an app is open: build the app, then `bwrap --dev-bind / / --unshare-net env XTASK_NO_LIMITS=1 SMOKE_FAKE_MODEL=1 rust/tools/xtask.sh smoke-app` gives it a network of its own), the Qwen eval, `check`, the CI build. What fails is explained with evidence, never called flaky without comparing with the last release under the same load.
    A plain run doesn't cover these ways of playing, so run them too (`suite-record` asks for each, by name):
    - `USE_BASE=1 test autopilot`: engineers taking from the force's production (the setting is off by default);
@@ -43,6 +45,8 @@ The release is made from `main`: `development` is merged into it once the owner 
 2. `git tag -a vX.Y.Z -m "AI Engineer (Nayfall version) X.Y.Z" && git push origin vX.Y.Z`.
 3. `.github/workflows/release.yml` checks, builds the Linux and Windows files and makes a **draft** release with `SHA256SUMS.txt`. CI and the local release use `rust/tools/release-notes.sh` for the download links and the current changelog section.
 4. The job **sign** waits. The owner looks at the commit and the draft, then *Review deployments > release-signing > Approve and deploy*. It refuses a draft whose `SHA256SUMS.txt` isn't the one the `release` job made, then signs, publishes, and `portal.yml` uploads the mod to the Factorio portal.
+
+5. **Update the portal description by hand.** Both [portal.yml](../.github/workflows/portal.yml) and [release.sh](../rust/tools/release.sh) send [PORTAL.md](../PORTAL.md) only when first publishing the mod. Later uploads send the zip, not the description. Paste the current text into the mod's description on the portal and save it.
 
 A run started by hand on a branch only checks and builds: use it to try the pipeline.
 

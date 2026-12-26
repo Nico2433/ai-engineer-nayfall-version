@@ -2,6 +2,8 @@
 
 | Page | What it is for |
 |---|---|
+| [How it works](how-it-works.md) | An overview of the mod and the app. |
+| [Walkthroughs](flows/) | Follow individual requests through the system. |
 | [decisions.md](decisions.md) | What is settled and why. Read it before reopening a choice. |
 | [coverage.md](coverage.md) | What the engineer can do, which cases check it and what is still unproven. |
 | [main-bus.md](main-bus.md) | The owner's bus and red science: how lines are tapped, the ratios, and the rules for the planner. |
@@ -12,8 +14,10 @@
 | [protocol-8.md](protocol-8.md) | How the mod and the app talk. |
 | [coding-clis.md](coding-clis.md) | Playing through Claude Code, Codex or OpenCode, and how they are kept apart from the computer. |
 | [design.md](design.md) | Rules for the desktop window. |
-| [plans/](plans/) | Plans of work not done yet: [tools by request](plans/tool-groups.md), [supply and crafts](plans/supply-and-crafts.md), [one owner per rule](plans/one-owner.md), [several spidertrons](plans/spidertron-groups.md) (built, unreleased), [production blocks on a bus](plans/bus-blocks.md), [improving what stands](plans/improve.md), [guard turrets sized to the raid](plans/guard-turrets.md), [machines powered by a piped fluid](plans/steam-science.md), [whose request this is](plans/whose-request.md). |
-| [research/](research/) | Facts measured in the game: [planet starts](research/planet-starts.md), [space travel](research/space-travel.md), [combat mods](research/combat-mods.md). |
+| Production plans | [Finding production](plans/find-production.md), [supply and crafts](plans/supply-and-crafts.md), [production blocks on a bus](plans/bus-blocks.md), [improving what stands](plans/improve.md), [machines powered by a piped fluid](plans/steam-science.md). |
+| Combat plans | [Several spidertrons](plans/spidertron-groups.md), [guard turrets sized to the raid](plans/guard-turrets.md). |
+| Tools and ownership | [Tools by request](plans/tool-groups.md), [one owner per rule](plans/one-owner.md), [whose request this is](plans/whose-request.md). |
+| [research/](research/) | Facts measured in the game: [planet starts](research/planet-starts.md), [space travel](research/space-travel.md), [combat mods](research/combat-mods.md) and [their data](research/combat-mods.json). |
 
 The code is mapped in [../codemap.md](../codemap.md), [../mod/codemap.md](../mod/codemap.md), [../mod/scripts/codemap.md](../mod/scripts/codemap.md) and [../rust/codemap.md](../rust/codemap.md); the rules for changing it are in [../CLAUDE.md](../CLAUDE.md).
 
