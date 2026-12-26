@@ -175,6 +175,7 @@ pub(super) async fn check_wood_base(w: &World<'_>) -> R<String> {
     let got = w
         .lua(&format!(
             r#"{PRE}for _, x in pairs(rec.built) do x.destroy() end local p = s.find_non_colliding_position("burner-mining-drill", e.position, 20, 1, true) local m = s.create_entity{{name = "burner-mining-drill", position = p, force = f}}
+            for dx = -1, 0 do for dy = -1, 0 do s.create_entity{{name = "iron-ore", position = {{m.position.x + dx + 0.5, m.position.y + dy + 0.5}}, amount = 1000}} end end
             rec.built = {{[m.unit_number] = m}} local a = mod('autopilot_upkeep').maintenance(rec, seen())
             local o = {{}} for _, st in ipairs(a and a.args and a.args.steps or {{}}) do o[#o + 1] = st.action .. " " .. tostring(st.item) end rcon.print(a and (table.concat(o, ",") .. " | " .. tostring(a.describe)) or "nothing")"#
         ))
