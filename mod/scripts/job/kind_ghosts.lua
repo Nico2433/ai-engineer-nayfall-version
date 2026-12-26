@@ -62,7 +62,10 @@ end
 -- Whether what ghost entry `g` planned stands there now (built by someone else; jobs from older saves have no `tile`).
 local function stands(e, g)
   if not g.pos then return false end
-  if g.tile or not prototypes.entity[g.name] then return e.surface.get_tile(g.pos.x, g.pos.y).name == g.name end
+  if g.tile or not prototypes.entity[g.name] then
+    local tile = util.tile(e.surface, g.pos.x, g.pos.y)
+    return tile ~= nil and tile.name == g.name
+  end
   return e.surface.find_entities_filtered{name = g.name, position = g.pos, radius = 0.5, force = e.force, limit = 1}[1] ~= nil
 end
 

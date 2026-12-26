@@ -558,7 +558,7 @@ function P.init(M, shared)
     if M.blocked_by(goal, "LAYOUT_CONFLICT") then return M.resume_conflict(rec, goal) end
     if not (kind.not_again or goal.surface ~= rec.entity.surface.name or M.plan_fits(rec, goal) and not goal.old_plan) then
       -- (A plan that takes more than this tick to make is made by the next pass, M.replan_tick.)
-      if M.planned(rec, goal.item, goal.rate, goal.add_recipe) then return replan(rec, ledger.book(rec.id), goal) end
+      if M.planned(rec, goal.item, goal.rate, goal.add_recipe) then return replan(rec, ledger.book(rec.id), goal, true) end
       goal.asked_anew = true
       ledger.book(rec.id).replan_at = 0
       return
@@ -577,7 +577,7 @@ function P.init(M, shared)
     goal.awaits, goal.seen_outside = nil, nil
   end
 
-  function replan(rec, book, old)
+  function replan(rec, book, old, asked)
     -- (What stands of it stays its own: the goal is only set aside for the length of the plan, which says whether the way
     -- is open again.)
     local keep = parts.stands(old) and M.holds(old)
@@ -604,7 +604,8 @@ function P.init(M, shared)
         M.touch(new, rec.id)
         old.status, old.reason, old.blockers, old.ask_owner, old.awaits = "BLOCKED", new.reason, new.blockers, new.ask_owner, new.awaits
         old.outside, old.short_of = new.outside, new.short_of
-        if wake then old.wake = longer(rec, wake) end
+        -- (A player's asking doesn't lengthen the pause before the next look of its own.)
+        if wake then old.wake = asked and wake or longer(rec, wake) end
         M.touch(old, rec.id)
         return
       end
@@ -632,7 +633,7 @@ function P.init(M, shared)
     end
     if ok and new and new ~= old and dup == false then drop(new) end
     old.status = "BLOCKED"
-    if wake then old.wake = longer(rec, wake) end
+    if wake then old.wake = asked and wake or longer(rec, wake) end
     M.touch(old, rec.id)
   end
 
@@ -763,7 +764,7 @@ function P.init(M, shared)
         util.take(M.REPLAN_UNITS)
         book.replan_cursor = book.replan_cursor + 1
         goal.asked_anew = nil
-        replan(rec, book, goal)
+        replan(rec, book, goal, asked)
         -- (The list may have shrunk by one: the new goal added at its end is dropped, the old one kept in place.)
         break
       end

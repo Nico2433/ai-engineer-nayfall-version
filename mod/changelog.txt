@@ -9,6 +9,12 @@ Version: 0.2.81
     - When something of yours is being bitten and it can win, the engineer goes and kills the biters by itself, then returns to what it was doing.
     - Asked to clear a nest, it fetches and crafts the turrets and magazines the fight lacks instead of refusing. When it can't, it says exactly what is short.
   Changes:
+    - Fix: asked how something is made, the engineer names the everyday recipe before emptying barrels, recycling or enrichment.
+    - Fix: resuming a blocked goal no longer delays its next own try.
+    - Fix: after Stop, the engineer can say that standing orders or the walk to its corpse are on hold.
+    - Fix: a block's belt that was turned is said to be turned.
+    - Fix: a finished outpost says how many drills stand, and a blocked goal that loses a part says what is still blocking it.
+    - Fix: looking at ground the game hasn't made yet no longer raises an error.
     - Fix: where there is no coal, or coal is no fuel (Gleba, some mods), the steam plant and the furnaces get what is held or can be had, such as wood.
     - Fix: a research that asks for many crafts is started with what is held instead of after everything has been gathered.
     - Fix: the mall picks its chests and poles from what this planet has, like other goals, instead of waiting for wood where none grows, and when it can't get a part it says so.

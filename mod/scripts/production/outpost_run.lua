@@ -243,7 +243,7 @@ function P.init(M, shared)
       local asked = O.rate_s and string.format("asked %.2f/s", O.rate_s) or O.drills_asked and ("asked " .. O.drills_asked .. " drills") or "the whole of what one belt takes"
       goals.finish(rec, goal, "COMPLETE", string.format("%s outpost running: %d %s%s%s (%s) onto a belt into a %s at (%d,%d), measured %.2f %s/s into the chest " ..
         "over a game minute (the drills mine up to %.2f/s; %s); the rest of the patch (%d tiles) is free",
-        O.resource, O.n, O.drill.item, O.n == 1 and "" or "s", O.rows == 2 and " in two shifted rows" or "", how, kits.of(O).chest, math.floor(at_.x), math.floor(at_.y),
+        O.resource, drills, O.drill.item, drills == 1 and "" or "s", O.rows == 2 and " in two shifted rows" or "", how, kits.of(O).chest, math.floor(at_.x), math.floor(at_.y),
         rate, O.product, O.expect_s, asked, math.max(0, (O.patch_tiles or 0) - (O.tiles_used or 0))))
     end
   end

@@ -319,4 +319,10 @@ function M.say(rec, text, other)
   end
 end
 
+-- The tile at (x, y), or nil where the game hasn't made the ground yet (any read of such a tile raises).
+function M.tile(surface, x, y)
+  local tile = surface.get_tile(x, y)
+  if tile.valid then return tile end
+end
+
 return M

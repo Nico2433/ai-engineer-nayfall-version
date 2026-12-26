@@ -709,8 +709,10 @@ function M.tick()
         goal.parts_news = nil
         M.goals.news(owner, goal, "PART_REMOVED: " .. counts_text(news.counts) .. " of the " .. goal.item .. " goal taken out" ..
           (news.by and (" by " .. news.by) or " by hand") .. "; not put back" ..
-          (goal.status == "PAUSED_BY_OWNER" and ", and the goal is paused: nothing comes of it without" or ", the rest goes on") ..
-          ". To have it back: resume goal " .. goal.id)
+          (goal.status == "PAUSED_BY_OWNER" and ", and the goal is paused: nothing comes of it without" or
+            goal.status == "BLOCKED" and "" or ", the rest goes on") ..
+          (goal.status == "BLOCKED" and (". The goal is blocked, and resuming doesn't mend that: " .. (goal.reason or "?") ..
+            ". Once it is mended, resume goal " .. goal.id .. " puts them back") or (". To have it back: resume goal " .. goal.id)))
       end
       local out = goal.parts_out
       local rec = out and game.tick - out.tick >= WAIT and M.goals.running(goal) and storage.engineers[owner]

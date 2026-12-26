@@ -163,6 +163,9 @@ tools.goal = function(rec, args)
   if action ~= "status" then util.stir() end
   if action ~= "status" then jobs.drop_goal(rec, goal.id) end
   local d = goals.describe(goal, action == "status", rec)
+  if action == "resume" and goal.asked_anew then
+    d.note = "Looking again at what is missing: the reason here is the one from before. goal status says what is missing today in a few seconds."
+  end
   -- (What the engineer is at for this goal now, a wait on its crafting included.)
   if rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then d.engineer_now = jobs.describe(rec).doing end
   return d
