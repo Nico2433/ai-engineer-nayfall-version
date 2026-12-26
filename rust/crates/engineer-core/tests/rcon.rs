@@ -294,6 +294,9 @@ async fn connecting_to_an_address_that_never_answers_is_given_up_in_time() {
 
 /// A write given up on midway (a game that reads nothing, a stop) leaves half a packet on the line: the next packet
 /// would be read as its rest, so the connection goes.
+/// (Unix: Windows takes such writes whole though nobody reads, two of 32 MB in the release's run, so none is left half
+/// sent there.)
+#[cfg(unix)]
 #[tokio::test]
 async fn a_half_sent_packet_closes_the_connection() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -307,12 +310,6 @@ async fn a_half_sent_packet_closes_the_connection() {
     });
     let mut r = rcon(port, "pw", 300);
     r.connect().await.unwrap();
-    let big = "x".repeat(32 * 1024 * 1024);
-    assert!(r.command(&big).await.is_err());
-    // Windows takes a first write whole, however big: that packet is all on its way and the connection stays. The next
-    // one finds no room and is given up on.
-    if cfg!(windows) && r.connected() {
-        assert!(r.command(&big).await.is_err());
-    }
+    assert!(r.command(&"x".repeat(32 * 1024 * 1024)).await.is_err());
     assert!(!r.connected());
 }
