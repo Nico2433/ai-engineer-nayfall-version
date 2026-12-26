@@ -37,7 +37,7 @@ function W.look(b, rec)
   for _, branch in ipairs(b.site.taps.branches) do
     local belt = rec.entity.surface.find_entities_filtered{type = {"transport-belt", "underground-belt"}, position = branch.at}[1]
     for lane, item in ipairs({branch.lanes.left, branch.lanes.right}) do
-      if belt and belt.get_transport_line(lane).get_item_count() >= BACKED_UP then full[item] = true else dry[item] = true end
+      if belt and belt.get_transport_line(lane).get_item_count(item) >= BACKED_UP then full[item] = true else dry[item] = true end
     end
   end
   for item in pairs(full) do dry[item] = nil end

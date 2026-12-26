@@ -140,8 +140,10 @@ An item over one lane takes both lanes of a belt. Over one belt, the block is sp
 
 **What the final machines take off the bus** (built; vanilla red takes its copper plate so). The parts belt has two lanes, so the final machines' inputs ride it when they fit them: one or two items of the bus, two lanes in all with the made parts.
 - With one part, the bus item's branch side-loads onto the belt from the right and the part's makers stand in the right column, whose inserters fill the other lane. The head starts a row lower: the belt needs a tile behind the joining point (fed from the side alone it turns with the branch, on both lanes), and the tap's splitter has the first row.
+- With one final machine its own inserter fills the chest: the product has no belt and the block no tail. With more, the belt gathers it into one chest.
 - With no part (gears, cable, pipes) there is no head. One item turns onto the belt and has both lanes; two side-load from both sides.
-- Where the makers already take two items from the bus, or take one while the final machines take two lanes, it is refused and the usual way builds it.
+- Where they don't fit beside the made parts, or the makers need the room to get there, up to two of them (the most taken of) come down the outer side on the second parts belt, straight from the bus. The final machines then take from two belts, the further one by long-handed.
+- At most four items in all, and with three made parts none from the bus. Where the makers take more from the bus than a block brings them, or it can't be hung otherwise, the refusal says which part to put on the bus, and the usual way builds it.
 - When one machine's two inserters can't feed and empty a maker, up to two more makers are tried.
 - A recipe not researched yet is never built as a block; the usual way researches first.
 
@@ -197,7 +199,7 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 - A branch from a group behind dives under all four: 4 tiles, reach 5.
 - First release takes at most the two belts nearest the gap and places no balancer; each belt keeps its own budget.
 
-**Three or four inputs.** The third side-loads onto b; the fourth is merged with it two columns out and turned in, which keeps lanes. That takes branch columns S−1, S+1, S+2 and S+4 and three corridor rows.
+**Three or four inputs** (built for final machines that take them all off the bus, with no part made). Two parts belts, one item a lane; of three, the one most is taken of has a belt to itself. Each belt's two items are brought together on its own outer side, so no branch crosses a belt. Branches are four columns apart, the room two taps take. A final machine takes from the further belt by a long-handed inserter. A rate that a lane can't bring is lowered, or refused when it was asked for.
 
 **Order and failure.**
 - Taps go in last, when the block stands and every tap item is in the inventory.
