@@ -212,7 +212,8 @@ function M.shore_next_to(surface, water, from)
   local best, best_d
   for _, offset in ipairs({{0, -1}, {1, 0}, {0, 1}, {-1, 0}}) do
     local p = {x = water.x + offset[1], y = water.y + offset[2]}
-    if not surface.get_tile(p.x, p.y).collides_with("water_tile") then
+    local tile = util.tile(surface, p.x, p.y)
+    if tile and not tile.collides_with("water_tile") then
       local d = util.distance(from, p)
       if not best_d or d < best_d then best, best_d = p, d end
     end
