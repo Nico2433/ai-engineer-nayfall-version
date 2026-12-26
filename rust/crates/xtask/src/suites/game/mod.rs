@@ -226,6 +226,19 @@ async fn nested_walk_gets_its_path(c: &Ctx<'_>) -> R<()> {
         json!({"path": true, "asked": false}),
         "{got}"
     );
+    // The answer to a walk that was given up meanwhile finds none, whatever else the job keeps: a clear on foot that counted its rounds
+    // in `stock`, where an order keeps what it fetches, stopped the owner's game.
+    let late = modj(
+        c.server,
+        concat!(
+            "local rec = {job = {kind = 'clear', stock = 40, walk = {request = 991003}, current = {walk = {}}}} ",
+            "storage.path_requests[991002] = rec ",
+            "local ok, err = pcall(mod('jobs').path_finished, {id = 991002, path = {{position = {x = 1, y = 1}}}}) ",
+            "rcon.print(helpers.table_to_json({ok = ok, err = tostring(err), waits = rec.job.walk.request}))"
+        ),
+    )
+    .await?;
+    check_eq!("game/late-path", late["ok"], json!(true), "{late}");
     Ok(())
 }
 

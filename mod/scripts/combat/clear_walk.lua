@@ -41,8 +41,8 @@ local function tally(job)
 end
 local function settle(rec, job)
   if job.turrets then tally(job) end
-  if job.stock then job.ammo_used = job.ammo_used + math.max(job.stock - stock(rec, job), 0) end
-  job.stock = nil
+  if job.rounds then job.ammo_used = job.ammo_used + math.max(job.rounds - stock(rec, job), 0) end
+  job.rounds = nil
 end
 -- Loose enemy units (of any force that is an enemy's) near `center`.
 local function loose(e, center, radius)

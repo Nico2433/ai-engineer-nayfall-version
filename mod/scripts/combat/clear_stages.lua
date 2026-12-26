@@ -112,7 +112,7 @@ function stages.pick(rec, job)
   job.group, job.plan, job.since, job.loaded = group, plan, game.tick, nil
   job.site = job.site or {x = group[1].position.x, y = group[1].position.y}
   job.safe, job.stand = nil, nil
-  if plan.method == "on foot" or plan.method == "vehicle" then job.stock = stock(rec, job) end
+  if plan.method == "on foot" or plan.method == "vehicle" then job.rounds = stock(rec, job) end
   job.methods[plan.method] = true
   job.estimate = plan.estimate or job.estimate
   local d = util.pos(group[1].position)
