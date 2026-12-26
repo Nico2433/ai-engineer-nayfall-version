@@ -360,8 +360,9 @@ local function acquire(rec, w, raw)
         local n = sweepable(spare, furnace, plate)
         if n > 0 then todo[#todo + 1] = take(furnace); ready = ready + n end
       end
+      -- (Only as many as make up what's short: a line has a score of them, far apart.)
       for _, furnace in ipairs(w.line_furnaces) do
-        local n = furnace.get_output_inventory().get_item_count(plate)
+        local n = ready < wanted and furnace.get_output_inventory().get_item_count(plate) or 0
         if n > 0 and left_in(furnace) then todo[#todo + 1] = take(furnace); ready = ready + n end
       end
       -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time. So is
