@@ -30,7 +30,7 @@ const LAST: &[(&str, &str)] = &[
     ("revive", "job/kind_ghosts.go"),
     ("destroy", "folder"),
     ("orders", "tool/tools_deconstruct.deconstruct"),
-    ("flags", "auto/pollution.pause"),
+    ("machine-off", "production/machine_off.hold"),
     ("chart", "crew/chart.tick"),
     ("crafting", "crew/crafts.tick"),
     ("research", "production/research_own.sweep"),
@@ -211,7 +211,8 @@ fn problems(
         ));
     }
     for row in last.keys() {
-        if standing.contains(row) || !rows.iter().any(|r| r.0 == *row) {
+        let one = |r: &&(&str, &str, bool)| r.0 == *row && matches!(engine(r.1), Engine::One(_));
+        if !rows.iter().any(|r| one(&r)) {
             bad.push(format!(
                 "LAST (one_engine.rs): {row} is no row with one engine"
             ));
@@ -273,6 +274,7 @@ mod tests {
         assert!(told("a/x b/y", "", "r L1: the debt\n", "").is_empty());
         assert!(told("a/x b/y", "", "r L1: ?\n", "")[0].contains("not `<row>"));
         assert!(told("a/x", "a/x.say", "r L1: gone\n", "")[0].contains("take it out"));
+        assert!(told("", "a/x.say", "", "")[0].contains("no row with one engine"));
         assert!(told("a/x", "", "", "")[0].contains("last word"));
         for word in ["a/x.shout", "b/y.say", "folder"] {
             assert!(
