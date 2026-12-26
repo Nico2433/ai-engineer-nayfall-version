@@ -90,6 +90,17 @@ row("its corpse comes before a round", function(rec, e)
   mod("crew.corpse").tick()
   return rec.job ~= nil and rec.job.kind == "recover"
 end)
+row("a corpse left on another planet holds nothing back", function(rec, e)
+  local far = game.surfaces["free-far"] or game.create_surface("free-far")
+  far.request_to_generate_chunks({0, 0}, 1) far.force_generate_chunk_requests()
+  local c = far.create_entity{name = "character-corpse", position = {0, 0}, inventory_size = 10}
+  c.get_inventory(defines.inventory.character_corpse).insert{name = "iron-plate", count = 50}
+  rec.corpses = {{entity = c, position = {x = 0, y = 0}, items = 50}}
+  ammo_due(rec, e) order_queued(rec)
+  local ok, right, what = pcall(first_is_queued, rec)
+  c.destroy()
+  return ok and right, what
+end)
 row("a corpse it was stopped from holds no round back", function(rec, e)
   ammo_due(rec, e) corpse_due(rec, e) rec.corpse_held = true upkeep_look()
   return rec.job ~= nil and rec.job.defense == "upkeep"
