@@ -152,7 +152,7 @@ tools/xtask.sh list                                           # the tests agains
 
 ## Documentation
 
-- [How it works](docs/how-it-works.md) and [walkthroughs](docs/flows/)
+- [How it works](docs/how-it-works.md), and [every action step by step](docs/flows/README.md)
 - [Code map](codemap.md)
 - [All project docs](docs/README.md), including decisions, open work and release steps
 

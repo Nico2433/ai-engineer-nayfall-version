@@ -2,8 +2,8 @@
 
 | Page | What it is for |
 |---|---|
-| [How it works](how-it-works.md) | An overview of the mod and the app. |
-| [Walkthroughs](flows/) | Follow individual requests through the system. |
+| [How it works](how-it-works.md) | What the engineer does with a request and how it decides, in diagrams, for players. |
+| [Every action, step by step](flows/README.md) | The same paths with their files, functions and test cases, for developers. |
 | [decisions.md](decisions.md) | What is settled and why. Read it before reopening a choice. |
 | [coverage.md](coverage.md) | What the engineer can do, which cases check it and what is still unproven. |
 | [main-bus.md](main-bus.md) | The owner's bus and red science: how lines are tapped, the ratios, and the rules for the planner. |
