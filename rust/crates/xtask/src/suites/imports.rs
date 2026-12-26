@@ -76,9 +76,9 @@ async fn body(server: &Server) -> R<()> {
     let w = start_planet(server, "lignumis", None).await?;
     w.lua(&format!("{PRE}{SET}true}} rec.adopted=true f.research_all_technologies() game.speed=10 rcon.print(1)")).await?;
 
-    // (Power and parts given, so the plates that come are for the gears.)
+    // (Power and parts given, and the gun's five magazines, so the plates that come are for the gears.)
     w.lua(&format!(
-        "{PRE}local at={{math.floor(e.position.x)-10,math.floor(e.position.y)}} for _,n in ipairs({{'electric-energy-interface','substation'}}) do local q=s.find_non_colliding_position(n,at,30,1) assert(s.create_entity{{name=n,position=q,force=f}},n) end for _,i in ipairs({{{{'assembling-machine-3',4}},{{'inserter',8}},{{'wooden-chest',8}},{{'small-electric-pole',40}},{{'medium-electric-pole',20}}}}) do if prototypes.item[i[1]] then e.insert{{name=i[1],count=i[2]}} end end rcon.print(1)"
+        "{PRE}local at={{math.floor(e.position.x)-10,math.floor(e.position.y)}} for _,n in ipairs({{'electric-energy-interface','substation'}}) do local q=s.find_non_colliding_position(n,at,30,1) assert(s.create_entity{{name=n,position=q,force=f}},n) end for _,i in ipairs({{{{'assembling-machine-3',4}},{{'inserter',8}},{{'wooden-chest',8}},{{'small-electric-pole',40}},{{'medium-electric-pole',20}},{{'firearm-magazine',5}}}}) do if prototypes.item[i[1]] then e.insert{{name=i[1],count=i[2]}} end end rcon.print(1)"
     ))
     .await?;
 
@@ -316,9 +316,28 @@ async fn body(server: &Server) -> R<()> {
 
 /// Every goal of every engineer forgotten, the pad holding `plates`, engineer 0 carrying only what's in `held`.
 async fn fresh(w: &World<'_>, plates: u32, held: &str) -> R<()> {
+    // (A pod that had left its platform still lands: sixty plates on top of a scene's hundred. So nothing more is asked for, no
+    // platform is left, and what is in the air has come down before the pad is filled.)
+    w.lua(&format!("{PRE}for _,p in pairs(f.platforms) do p.destroy(0) end {PADS}local q=pad.get_logistic_point(defines.logistic_member_index.cargo_landing_pad_requester) if q.sections[1] then q.sections[1].clear_slot(1) end rcon.print(1)")).await?;
+    let mut air = String::new();
+    for look in 0..120 {
+        air = w.lua(&format!("{PRE}local n=0 for _,x in pairs(game.surfaces) do n=n+x.count_entities_filtered{{type='cargo-pod'}} end rcon.print(n+table_size(f.platforms))")).await?;
+        if air.trim() == "0" {
+            break;
+        }
+        if look == 0 {
+            println!("imports: {air} pods or platforms still there, waiting for them");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    check!(
+        "imports/fresh",
+        air.trim() == "0",
+        "still in the air after a minute: {air}"
+    );
     w.lua(&format!(
         "{PRE}for _,x in pairs(storage.engineers) do mod('jobs').cancel(x) x.auto=nil end for id,b in pairs(storage.goals) do b.list={{}} b.watch_cursor=nil b.watch_at=nil b.watch_own=nil b.watch_given=nil end \
-         for _,p in pairs(f.platforms) do p.destroy() end {PADS}local q=pad.get_logistic_point(defines.logistic_member_index.cargo_landing_pad_requester) if q.sections[1] then q.sections[1].clear_slot(1) end local i=pad.get_inventory(defines.inventory.cargo_landing_pad_main) i.clear() if {plates}>0 then i.insert{{name='iron-plate',count={plates}}} end \
+         {PADS}local i=pad.get_inventory(defines.inventory.cargo_landing_pad_main) i.clear() if {plates}>0 then i.insert{{name='iron-plate',count={plates}}} end \
          for _,c in pairs(s.find_entities_filtered{{type={{'container','assembling-machine','inserter'}},force=f}}) do c.destroy() end \
          for _,x in pairs(storage.engineers) do x.entity.get_main_inventory().clear() end \
          for _,i in ipairs({{{held}}}) do e.insert{{name=i[1],count=i[2]}} end rcon.print(1)"
@@ -406,9 +425,9 @@ async fn maker_cancelled(w: &World<'_>) -> R<()> {
 
 // A pile has one count: each engineer's parts first, then what nobody else counts on.
 async fn one_pile(w: &World<'_>) -> R<()> {
-    // Inserters aren't carried: two, six plates' worth, come out of the pile before any gear.
-    // (Armor held: else self-care makes one, of forty of the pile's plates, when that happens to come in here.)
-    let held = "{'assembling-machine-3',2},{'electronic-circuit',4},{'wooden-chest',4},{'medium-electric-pole',10},{'small-electric-pole',20},{'light-armor',1}";
+    // Inserters aren't carried: two, six plates' worth, come out of the pile before any gear. (The gun's five magazines are: they
+    // would come out of it too. No armor is: it isn't made of what the goal fetched.)
+    let held = "{'assembling-machine-3',2},{'electronic-circuit',4},{'wooden-chest',4},{'medium-electric-pole',10},{'small-electric-pole',20},{'firearm-magazine',5}";
     fresh(w, 100, held).await?;
     ask_gears(w).await?;
     w.game

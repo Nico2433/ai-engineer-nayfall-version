@@ -12,6 +12,7 @@ local marks = require("scripts.crew.marks")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.combat.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
+local crafts = require("scripts.job.crafts")
 local defense_expect = require("scripts.combat.defense_expect")
 local route = require("scripts.combat.vehicle_route")
 local defense_equipment = require("scripts.combat.defense_equipment")
@@ -218,7 +219,13 @@ function M.arm(rec, args)
   -- (The standing kit's own crafts are the kit's: an order short of what they hold gets it, crafts.give_way. With enemies about they
   -- are survival, as turret ammo is, and stay.)
   local by = args.surplus and not M.any_hostile(rec.entity, 45) and "kit" or nil
-  local function make(name, n) return (not args.surplus or surplus_ok(rec, name)) and craft(rec, name, n, args.quiet, by) or 0 end
+  local function make(name, n)
+    if args.surplus then
+      -- (What is under way counts. The gun's own part comes before what a goal saves, too.)
+      n = crafts.pending(rec, name) and 0 or surplus_ok(rec, name) and crafts.spare(rec, name, n) or crafts.gun_short(rec, name)
+    end
+    return n > 0 and craft(rec, name, n, args.quiet, by) or 0
+  end
   local read = not args.unread
   local make_ammo = make -- (the kit's own pass takes no plates a goal is saving for its gun's magazines either; `make` is shadowed below)
   local e = rec.entity

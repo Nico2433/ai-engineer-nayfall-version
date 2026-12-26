@@ -275,57 +275,92 @@ pub(in super::super::super) async fn check_milestones(name: &str, w: &World<'_>)
     ))
 }
 
-// The wood chopped for a trigger's lumber is the trigger's: the standing kit, on and out of magazines, makes none of it in the moment
-// between the chopping and the craft. The same wood with nobody after it, it does.
-async fn kept_from_kit(w: &World<'_>, case: &str, pre: &str, tech: &str) -> R<String> {
-    let look =
-        "kit_next, rec.defense.kit_idle, rec.defense.low, rec.defense.short = 0, nil, nil, nil ";
-    let begun = w
-        .lua(&format!(
-            r##"{pre}mod('crafts').cancel(rec, "all") J.cancel(rec) rec.defense = rec.defense or {{}} rec.defense.kit_on = false if rec.auto then rec.auto.fetched = nil end f.technologies["{tech}"].researched = false storage.trigger_progress = {{["player/{tech}"] = 7}} rec.queued = nil for _, n in ipairs({{"wood", "lumber", "wood-darts-magazine"}}) do e.remove_item{{name = n, count = 100000}} end local a = U.advance(rec, {{}}, f.technologies["{tech}"], A.H) if a then J.start(rec, a.kind, a.args) end rcon.print(a and a.kind or "nothing")"##
+// What the autopilot gathers for the step it is on is that step's, not the standing kit's: the wood for a trigger's lumber and for the lab.
+// With no magazine at all the gun's own five are made first, of that wood; what is above them waits, until an enemy is near.
+async fn kept_from_kit(w: &World<'_>, case: &str, pre: &str) -> R<String> {
+    // (What each needs of wood and how it is asked for: again until it goes, the mod looks round for some ticks first.)
+    let trigger = (
+        r##"f.technologies["wood-science-pack"].researched = false storage.trigger_progress = {} rec.queued = nil need = 20 "##,
+        r##"U.advance(rec, {}, f.technologies["wood-science-pack"], A.H)"##,
+    );
+    let lab = (
+        r##"f.technologies["wood-science-pack"].researched = true local H = mod('handcraft') for n in pairs(prototypes.get_item_filtered{{filter = "place-result", elem_filters = {{filter = "type", type = "lab"}}}}) do if not storage.kept_lab and H.can(e, n) then storage.kept_lab = n end end for n, k in pairs(H.expand(e, {{storage.kept_lab, 1}}).raw) do if n == "wood" then need = k else e.insert{name = n, count = k} end end "##,
+        r##"A.H.get_items(rec, A.survey(rec), {{storage.kept_lab, 1}}, "lab")"##,
+    );
+    let ammo = "wood-darts-magazine";
+    let held = format!(
+        r##"rcon.print(e.get_item_count("wood") .. " wood, " .. e.crafting_queue_size .. " crafts, " .. e.get_item_count("{ammo}") .. " magazines")"##
+    );
+    let mut seen = vec![];
+    for (what, (set, ask)) in [("lumber", trigger), ("lab", lab)] {
+        let need = number(
+            &w.lua(&format!(
+                r##"{pre}mod('crafts').cancel(rec, "all") J.cancel(rec) rec.crafts = nil rec.defense = rec.defense or {{}} rec.defense.kit_on = false for _, n in ipairs({{"wood", "lumber", "{ammo}", "firearm-magazine"}}) do e.remove_item{{name = n, count = 100000}} end local need {set}rcon.print(need or 0)"##
+            ))
+            .await?,
+        );
+        check!(case, need >= 12.0, "wood in the {what} ({need})");
+        w.server
+            .until("the chopping", 60.0, async || {
+                let begun = w
+                    .lua(&format!(
+                        r##"{pre}local a = {ask} if a then J.start(rec, a.kind, a.args) end rcon.print(a and a.kind or "")"##
+                    ))
+                    .await?;
+                Ok((begun == "mine").then_some(()))
+            })
+            .await?;
+        w.lua("game.speed = 20").await?;
+        w.server
+            .until("the wood it chops", 60.0, async || {
+                let idle = w
+                    .lua(&format!("{pre}rcon.print(tostring(rec.job == nil))"))
+                    .await?;
+                Ok((idle == "true").then_some(()))
+            })
+            .await?;
+        // (Just what the step needs of it, whatever the tree gave.)
+        let had = w.lua(&format!(r##"{pre}local had = e.get_item_count("wood") e.insert{{name = "wood", count = {need}}} e.remove_item{{name = "wood", count = had}} rec.defense.kit_on = true rec.defense.kit_next, rec.defense.kit_idle, rec.defense.low, rec.defense.short = 0, nil, nil, nil rcon.print(had)"##)).await?;
+        check!(case, number(&had) > 0.0, "wood was chopped ({had})");
+        wait_ticks(w.server, 1500).await?;
+        let first = w.lua(&format!("{pre}{held}")).await?;
+        check_eq!(
+            case,
+            first.trim(),
+            format!("{} wood, 0 crafts, 5 magazines", need - 10.0),
+            "the gun's five are made of the wood for the {what}, and no more"
+        );
+        w.lua(&format!(
+            r##"{pre}e.insert{{name = "wood", count = 10}} rcon.print(1)"##
         ))
         .await?;
-    check_eq!(case, begun.trim(), "mine", "with no wood it goes chopping");
-    w.lua("game.speed = 20").await?;
-    let chopped = w
-        .server
-        .until("the wood for the lumber", 60.0, async || {
-            Ok((w
-                .lua(&format!("{pre}rcon.print(tostring(rec.job == nil))"))
-                .await?
-                == "true")
-                .then_some(()))
-        })
-        .await;
-    // (Twenty of it whatever tree it was, enough for several magazines.)
-    let had = w.lua(&format!(r##"{pre}local had = e.get_item_count("wood") e.insert{{name = "wood", count = 20}} e.remove_item{{name = "wood", count = had}} rec.defense.kit_on = true rec.defense.{look}rcon.print(had)"##)).await?;
-    chopped?;
-    check!(case, number(&had) > 0.0, "wood was chopped ({had})");
-    wait_ticks(w.server, 400).await?;
-    let held = r##"rcon.print(e.get_item_count("wood") .. " wood, " .. e.crafting_queue_size .. " crafts, " .. e.get_item_count("wood-darts-magazine") .. " magazines")"##;
-    let after = w.lua(&format!("{pre}{held}")).await?;
-    check_eq!(
-        case,
-        after.trim(),
-        "20 wood, 0 crafts, 0 magazines",
-        "the kit leaves the wood chopped for {tech}"
-    );
-    w.lua(&format!(
-        "{pre}rec.auto.fetched = nil rec.defense.{look}rcon.print(1)"
+        wait_ticks(w.server, 900).await?;
+        let after = w.lua(&format!("{pre}{held}")).await?;
+        check_eq!(
+            case,
+            after.trim(),
+            format!("{need} wood, 0 crafts, 5 magazines"),
+            "with its five in hand the kit leaves the wood for the {what}"
+        );
+        // (A worm that doesn't reach it: near enough to be a danger, and it stays where it is.)
+        w.lua(&format!(r##"{pre}storage.kept_worm = e.surface.create_entity{{name = "small-worm-turret", position = {{e.position.x + 40, e.position.y}}, force = "enemy"}} rcon.print(1)"##)).await?;
+        let more = w
+            .server
+            .until("magazines with an enemy near", 60.0, async || {
+                let n = w
+                    .lua(&format!(r##"{pre}rcon.print(e.get_item_count("{ammo}"))"##))
+                    .await?;
+                Ok((number(&n) > 5.0).then_some(()))
+            })
+            .await;
+        w.lua("if storage.kept_worm and storage.kept_worm.valid then storage.kept_worm.destroy() end storage.kept_worm = nil game.speed = 1").await?;
+        more?;
+        seen.push(format!("{need} wood for the {what}"));
+    }
+    Ok(format!(
+        "{}: the kit's only for the gun's five, or under attack",
+        seen.join(", ")
     ))
-    .await?;
-    w.server
-        .until("the kit's magazines of spare wood", 60.0, async || {
-            let n = w
-                .lua(&format!(
-                    r##"{pre}rcon.print(e.get_item_count("wood-darts-magazine"))"##
-                ))
-                .await?;
-            Ok((number(&n) > 0.0).then_some(()))
-        })
-        .await?;
-    w.lua("game.speed = 1").await?;
-    Ok(format!("{tech}: the wood chopped for it isn't the kit's"))
 }
 
 // Step 3: the trigger executor (unlock.lua) on real triggers, each job run to its end at speed 20. Lignumis: wood-science-pack's
@@ -400,7 +435,7 @@ pub(in super::super::super) async fn check_trigger_exec(name: &str, w: &World<'_
     }
     if name == "lignumis" {
         let t = "wood-science-pack";
-        out.push(kept_from_kit(w, case, pre, t).await?);
+        out.push(kept_from_kit(w, case, pre).await?);
         // (The kit off from here: its magazines, made of wood that is nobody's, would be the first in the queue.)
         let a = advance(
             t,

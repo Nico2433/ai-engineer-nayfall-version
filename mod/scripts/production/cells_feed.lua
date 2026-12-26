@@ -382,6 +382,7 @@ function P.init(M, shared)
       end
       return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"
     end
+    for _, x in ipairs(inserts) do crafts_queue.feeds(rec, goal.item .. " machines", x.step.item, x.step.count) end
     local job = h.route(rec, takes, "feeding the " .. goal.item .. " machines")
     local rest = h.route(rec, inserts, "")
     for _, step in ipairs(rest.args.steps) do

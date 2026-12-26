@@ -141,8 +141,7 @@ local function craft(rec, w, tech, trigger, h)
     return nil, recipe.name .. " needs " .. table.concat(wanted, ", ") .. ", which can't be had here now (" .. tech.name ..
       "): bring them, or what they're made of", "NO_INGREDIENT"
   end
-  -- (`keep`: the wood chopped for Lignumis's lumber went into the kit's magazines before the lumber was made, and was chopped again.)
-  local action, waiting, busy = h.get_items(rec, w, list, "unlocking " .. tech.name, {keep = true})
+  local action, waiting, busy = h.get_items(rec, w, list, "unlocking " .. tech.name)
   if busy then return action, waiting end
   h.craft(rec, recipe.name, times)
   return nil, "crafting " .. times .. " " .. recipe.name .. " to unlock " .. tech.name

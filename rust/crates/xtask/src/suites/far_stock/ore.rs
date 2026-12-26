@@ -12,7 +12,7 @@ const SETUP: &str = concat!(
     "for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-200,-100},{200,100}}}) do if x.type~='character' then x.destroy() end end ",
     "rec.memory=nil rec.job=nil rec.starter=nil rec.crafts=nil rec.given_view=nil rec.own_view=nil ",
-    "if rec.auto then rec.auto.stash=nil rec.auto.fetched=nil end e.clear_items_inside() e.teleport({0,45}) ",
+    "rec.crafts=nil if rec.auto then rec.auto.stash=nil end e.clear_items_inside() e.teleport({0,45}) ",
     "e.insert{name='stone-furnace',count=2} ",
     "for x=0,5 do for y=0,5 do s.create_entity{name='iron-ore',position={-30.5+x,50.5+y},amount=500} ",
     "s.create_entity{name='copper-ore',position={-20.5+x,50.5+y},amount=500} end end storage.sources_seen=nil ",

@@ -91,12 +91,12 @@ local function can_craft(e, name)
   return handcraft.count(e, name) > 0
 end
 -- Whether making `name` now takes only what is spare: nothing is saved up for a goal, the turrets aren't short of ammo (ammo first),
--- nothing it takes was just fetched for a job, and what is held covers two of it (so the last set of materials stays for whatever needs it).
+-- and what is held and nobody else's (crafts.spare) covers two of it (so the last set of materials stays for whatever needs it).
 local function surplus_ok(rec, name)
   local d = rec.defense or {}
   if d.low or d.short then return false end
   if jobs.saving_plates and jobs.saving_plates(rec) then return false end
-  return handcraft.count(rec.entity, name) >= 2 and not crafts.trip_uses(rec, name)
+  return crafts.spare(rec, name, 2) == 2
 end
 -- Orders hand-crafting (job/crafts.lua). `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
 local function craft(rec, name, count, quiet, by)

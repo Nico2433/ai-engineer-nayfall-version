@@ -37,6 +37,25 @@ function M.turret_total(e, name, n)
   if prototypes.item[name].type == "ammo" and gun_slot(e, name) then return n + M.GUN_PART end
   return n
 end
+-- How many magazines `e`'s own gun that fires ammo `name` is short of its part, whichever of those it fires are held: 0 without such a
+-- gun. (With two of another kind loaded, one that can't be made on that planet, it was never found short of those it can make.)
+function M.gun_short(e, name)
+  local category, fires = prototypes.item[name].ammo_category.name, false
+  local guns = e.get_inventory(defines.inventory.character_guns)
+  for i = 1, #guns do
+    local ap = guns[i].valid_for_read and gunproto.attack(guns[i].prototype)
+    for _, c in ipairs(ap and ap.ammo_categories or {}) do fires = fires or c == category end
+  end
+  if not fires then return 0 end
+  local held = 0
+  for _, id in ipairs({defines.inventory.character_ammo, defines.inventory.character_main}) do
+    for _, x in ipairs(e.get_inventory(id).get_contents()) do
+      local item = prototypes.item[x.name]
+      if item.type == "ammo" and item.ammo_category.name == category then held = held + x.count end
+    end
+  end
+  return math.max(M.GUN_PART - held, 0)
+end
 -- The same as a holder, for arms.pick and its like.
 function M.for_turrets(e) return {get_item_count = function(name) return M.turret_spare(e, name) end} end
 
