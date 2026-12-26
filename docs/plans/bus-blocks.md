@@ -140,6 +140,7 @@ An item over one lane takes both lanes of a belt. Over one belt, the block is sp
 
 **What the final machines take off the bus** (built; vanilla red takes its copper plate so). The parts belt has two lanes, so the final machines' inputs ride it when they fit them: one or two items of the bus, two lanes in all with the made parts.
 - With one part, the bus item's branch side-loads onto the belt from the right and the part's makers stand in the right column, whose inserters fill the other lane. The head starts a row lower: the belt needs a tile behind the joining point (fed from the side alone it turns with the branch, on both lanes), and the tap's splitter has the first row.
+- With one final machine its own inserter fills the chest: the product has no belt and the block no tail. With more, the belt gathers it into one chest.
 - With no part (gears, cable, pipes) there is no head. One item turns onto the belt and has both lanes; two side-load from both sides.
 - Where the makers already take two items from the bus, or take one while the final machines take two lanes, it is refused and the usual way builds it.
 - When one machine's two inserters can't feed and empty a maker, up to two more makers are tried.

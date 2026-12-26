@@ -151,6 +151,8 @@ local function body(block, spec, final, count, top, w, h, inner, c_from)
   local lefts, rights = math.ceil(count / 2), math.floor(count / 2)
   local c_end, last = c_from, top
   local out_top = {}
+  -- (One final machine: one inserter of it fills the chest, with no belt for the product.)
+  local direct = count == 1 and rates.pick(spec.inserters, 1, per, function(f) return f.rate end)
   for side, n in ipairs({lefts, rights}) do
     local left = side == 1
     for k = 1, n do
@@ -168,15 +170,21 @@ local function body(block, spec, final, count, top, w, h, inner, c_from)
         end
         c_end = math.max(c_end, rows_of[1])
       end
-      local ahead = per * (n - 1)
-      local put = function(f) return rates.put(f, spec.lane, ahead / f.stack) end
-      if not inserters(block, spec, left and 1 or out_right, {row, other}, left and E or W, 1, per, put, put) then
-        return nil, "no inserter puts the product on its belt"
+      if direct then
+        add(block, {kind = "inserter", x = 1, y = row, dir = E, fact = direct.inserter})
+        add(block, {kind = "chest", x = 0, y = row})
+      else
+        local ahead = per * (n - 1)
+        local put = function(f) return rates.put(f, spec.lane, ahead / f.stack) end
+        if not inserters(block, spec, left and 1 or out_right, {row, other}, left and E or W, 1, per, put, put) then
+          return nil, "no inserter puts the product on its belt"
+        end
+        out_top[side] = math.min(out_top[side] or math.huge, math.min(row, other))
       end
-      out_top[side] = math.min(out_top[side] or math.huge, math.min(row, other))
       last = math.max(last, y + h - 1)
     end
   end
+  if direct then return c_end, math.max(last, c_end) end
   -- (A free row below the parts belts' end, or they would side-load their parts onto the product.)
   local tail = math.max(last + 1, c_end + 2)
   for y = out_top[1], tail do belt(block, spec, 0, y, S) end
