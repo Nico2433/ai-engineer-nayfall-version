@@ -59,19 +59,16 @@ pub(crate) fn files_under(dir: &std::path::Path, ext: &str, out: &mut Vec<std::p
     }
 }
 
-/// What Lua and Factorio define globally (any stage). Any other global a mod file names is a slip: a misspelling, or a local used
-/// above its declaration, which is nil there and only fails when that line runs. `collectgarbage` is left out on purpose: see mod/control.lua.
+/// What Lua and Factorio define globally in every stage. Any other global a mod file names is a slip: a misspelling, a local used
+/// above its declaration or a module never required (`util` is no global of the game's scripts), which is nil there and only
+/// fails when that line runs. `collectgarbage` is left out on purpose: see mod/control.lua.
 const LUA_GLOBALS: &[&str] = &[
     "_G",
     "assert",
     "bit32",
-    "commands",
-    "data",
     "debug",
     "defines",
     "error",
-    "feature_flags",
-    "game",
     "getmetatable",
     "helpers",
     "ipairs",
@@ -79,43 +76,57 @@ const LUA_GLOBALS: &[&str] = &[
     "localised_print",
     "log",
     "math",
-    "mods",
     "next",
     "pairs",
     "pcall",
     "print",
-    "prototypes",
     "rawequal",
     "rawget",
     "rawlen",
     "rawset",
-    "rcon",
-    "remote",
-    "rendering",
     "require",
-    "script",
     "select",
     "serpent",
     "setmetatable",
     "settings",
-    "storage",
     "string",
     "table",
     "table_size",
     "tonumber",
     "tostring",
     "type",
-    "util",
     "xpcall",
 ];
 
+/// What only the settings and data stages have besides.
+const DATA_GLOBALS: &[&str] = &["data", "feature_flags", "mods"];
+
+/// What only a running game has besides.
+const GAME_GLOBALS: &[&str] = &[
+    "commands",
+    "game",
+    "prototypes",
+    "rcon",
+    "remote",
+    "rendering",
+    "script",
+    "storage",
+];
+
+/// Whether a mod file runs in the game (control.lua and what it requires) and not in the settings or data stage.
+fn runs_in_game(shown: &str) -> bool {
+    shown == "mod/control.lua"
+        || (shown.starts_with("mod/scripts/") && !shown.ends_with("_data.lua"))
+}
+
 /// The undeclared globals in Lua 5.2's `luac -l` listing: (source line, name). A name past a function's 255th constant is put in a
 /// register first (`LOADK r "name"`), and the `GETTABUP`/`SETTABUP` that uses it has that register where the key's constant was.
-fn unknown_globals(listing: &str) -> Vec<(String, String)> {
+fn unknown_globals(listing: &str, in_game: bool) -> Vec<(String, String)> {
     let load = crate::js_regex!(r#"\sLOADK\s+(\d+)\s+-\d+\s*; "(\w+)""#);
     let access = crate::js_regex!(
         r#"\[(\d+)\]\s+([GS])ETTABUP\s+-?\d+\s+(-?\d+)\s+(-?\d+)\s*; _ENV(?: "(\w+)")?"#
     );
+    let stage = if in_game { GAME_GLOBALS } else { DATA_GLOBALS };
     let mut registers: std::collections::HashMap<&str, &str> = Default::default();
     let mut out: Vec<(String, String)> = vec![];
     for line in listing.lines() {
@@ -135,6 +146,7 @@ fn unknown_globals(listing: &str) -> Vec<(String, String)> {
         };
         if let Some(name) = name
             && !LUA_GLOBALS.contains(&name)
+            && !stage.contains(&name)
         {
             let hit = (c[1].to_string(), name.to_string());
             if !out.contains(&hit) {
@@ -634,9 +646,9 @@ pub fn mod_rules() -> R<()> {
                 let found = unused::never_read(&listing, &text);
                 idle.extend(found.into_iter().map(|x| (shown.clone(), x.0, x.1, x.2)));
             }
-            for (line, name) in unknown_globals(&listing) {
+            for (line, name) in unknown_globals(&listing, runs_in_game(&shown)) {
                 bad.push(format!(
-                    "{shown}:{line}: `{name}` is no local there and no global of Lua or Factorio"
+                    "{shown}:{line}: `{name}` is no local there and no global of Lua or of this stage of the game (a missing require?)"
                 ));
             }
         }
