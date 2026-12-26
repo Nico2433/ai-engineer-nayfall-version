@@ -64,13 +64,6 @@ end
 
 M.unsafe = unsafe
 
--- Whether a vehicle is owed here and to be seen to now: jobs_break holds back what comes after it in its order.
-function jobs.replace_due(rec)
-  local order = memory.first(rec, "pending")
-  if not order or game.tick < (order.pending.retry or 0) then return false end
-  return not order.pending.surface or order.pending.surface == rec.entity.surface.name
-end
-
 local function step(rec)
   local order = memory.replacing(rec)
   if not order then return end

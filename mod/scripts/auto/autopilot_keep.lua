@@ -127,17 +127,10 @@ function P.action(rec)
   end
 end
 
--- Whether a keep-fed order's look is due: jobs_break holds back what comes after it in its order.
-function jobs.keep_fed_due(rec)
-  if game.tick < (rec.keep_at or 0) then return false end
-  local order = memory.first(rec, "keep")
-  return order ~= nil and game.tick >= (order.keep.wait or 0)
-end
-
 -- Starts it when jobs_break gives it the engineer (`unsafe`: replace.lua's); autopilot asks `action` itself first when it decides.
 function P.tick(unsafe)
   util.each_engineer("the chest keeping", function(rec)
-    if rec.entity and rec.entity.valid and jobs.keep_fed_due(rec) and jobs.may_break(rec, "keep_fed") then
+    if rec.entity and rec.entity.valid and memory.keep_due(rec) and jobs.may_break(rec, "keep_fed") then
       -- (Looked at again at its next turn, and what comes after it goes on meanwhile.)
       if unsafe(rec) then memory.first(rec, "keep").keep.wait = game.tick + P.LOOK return end
       local action = P.action(rec)

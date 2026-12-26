@@ -104,7 +104,7 @@ To add a job kind:
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
 | `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests are given to it (`allowed_chests`, `given_chests`, `given`), chest groups, `/ai supply` |
-| `job/jobs_break.lua` | Who has the engineer (`may_break`): what may cut its job (danger, a reload, a sally) and what takes it when free, in one order (corpse, queue and blocks, standing orders, its own rounds); each part says when it is due (`corpse_due`, `queued`, `replace_due`, `keep_fed_due`) |
+| `job/jobs_break.lua` | Who has the engineer (`may_break`): what may cut its job (danger, a reload, a sally) and what takes it when free, in one order (corpse, queue and blocks, standing orders, its own rounds); each part says when it is due (`deaths.due`, `jobs.queued`, `memory.replace_due`, `memory.keep_due`) |
 | `job/jobs_group.lua` | `take` round a line of machines until it has the count |
 | `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
 | `job/jobs_gather.lua` | Mining what is missing before another job |

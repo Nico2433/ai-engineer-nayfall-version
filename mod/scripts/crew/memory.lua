@@ -76,6 +76,19 @@ function M.first(rec, field)
   end
 end
 
+-- Whether a vehicle is owed here and to be seen to now; whether a keep-fed order's look is due. job/jobs_break holds back what comes
+-- after each in its order.
+function M.replace_due(rec)
+  local order = M.first(rec, "pending")
+  if not order or game.tick < (order.pending.retry or 0) then return false end
+  return not order.pending.surface or order.pending.surface == rec.entity.surface.name
+end
+function M.keep_due(rec)
+  if game.tick < (rec.keep_at or 0) then return false end
+  local order = M.first(rec, "keep")
+  return order ~= nil and game.tick >= (order.keep.wait or 0)
+end
+
 -- A removed player's orders stay hidden: whoever gets their index next hasn't given them.
 function M.forget_player(index)
   for _, rec in pairs(storage.engineers) do

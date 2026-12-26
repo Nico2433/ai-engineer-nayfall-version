@@ -21,6 +21,8 @@
 local locate = require("scripts.core.where")
 local job_chain = require("scripts.core.job_chain")
 local engineer = require("scripts.crew.engineer")
+local deaths = require("scripts.crew.deaths")
+local memory = require("scripts.crew.memory")
 local crafts = require("scripts.crew.crafts")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
@@ -85,12 +87,12 @@ local TAKES = {
   -- (A pass under way, or gear to put back: it may be crafting for it.)
   kit_pass = function(rec) return idle(rec) and not (rec.entity.vehicle or kit_off(rec) or locate.aboard(rec)) and "free" or nil end,
 }
--- The order, and whether each of those that hold others back has something to do now (its own part says).
+-- The order, and whether each of those that hold others back has something to do now (who keeps its list says).
 local ORDER = {
-  {"corpse", function(rec) return M.corpse_due(rec) end},
-  {"queue", function(rec) return M.queued(rec) end},
-  {"replace", function(rec) return M.replace_due(rec) end},
-  {"keep_fed", function(rec) return M.keep_fed_due(rec) end},
+  {"corpse", deaths.due},
+  {"queue", function(rec) return M.queued(rec) end}, -- (job/tasks.lua's)
+  {"replace", memory.replace_due},
+  {"keep_fed", memory.keep_due},
 }
 -- How many of ORDER go before each.
 local BEHIND = {corpse = 0, queue = 1, block = 1, replace = 2, keep_fed = 3, keep_busy = 3,
@@ -135,7 +137,5 @@ end
 function M.at_fight(rec)
   return job_chain.find(rec, function(job) return KINDS[job.kind] == "fight" end) ~= nil
 end
-
-engineer.may_break = M.may_break -- (its care asks too, and loads before the jobs do)
 
 return {}
