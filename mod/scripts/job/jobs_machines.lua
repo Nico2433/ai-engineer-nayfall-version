@@ -89,15 +89,15 @@ local function takeable(m, item)
   return output and output.get_item_count(item) or 0
 end
 
--- Whether a drill feeds `machine` something that ends up as `item` there: a chest filled with that ore
--- (or coal, stone), or a furnace smelting it. Counts before the first ore has arrived.
--- Whether drill `d`, which feeds `machine`, gives it something that ends up as `item` there.
+-- Whether drill `d`, which feeds `machine` (a furnace or a chest), makes it a source of `item`: a chest of what the drill digs, a furnace
+-- of what that smelts into and nothing else (the ore in it is never taken out). Counts before the first ore has arrived.
 local function drill_gives(machine, d, item)
   local ore = d.mining_target
   if not (ore and ore.valid) then ore = drills.ore_under(d) end
   local drop = ore and ore.prototype.mineable_properties.products
   local product = drop and drop[1] and drop[1].name
-  return product == item or (product and smelter.is(machine) and smelts_into(machine.force, product) == item)
+  if product and smelter.is(machine) then product = smelts_into(machine.force, product) end
+  return product ~= nil and product == item
 end
 
 local function fed_by_drill(machine, item)
@@ -165,7 +165,10 @@ local function keep_waiting(job, machine, item, wanted, inside)
     return false
   end
   -- Progress: crafts finishing, or more ready (a chest a drill fills).
-  if mark ~= job.finished then job.finished, job.progress_at = mark, game.tick end
+  if mark ~= job.finished then
+    if job.finished then job.gave_at = game.tick end
+    job.finished, job.progress_at = mark, game.tick
+  end
   job.wait_from = job.wait_from or game.tick
   return game.tick - job.progress_at < kw.stall and game.tick - job.wait_from < WAIT_TICKS
 end

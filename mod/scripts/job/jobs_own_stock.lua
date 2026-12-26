@@ -205,16 +205,18 @@ end
 -- done. With several machines making it (an order's three drill-fed furnaces), it goes round them: at each
 -- it waits only for that machine's share of what's still needed, takes what's ready, and comes back next
 -- round to those still making it, so they all work for the order at once (for at most WAIT_TICKS in all).
--- `job.no_wait`: only what's ready.
+-- `job.no_wait`: only what's ready. `job.gave_at`: when one of them last finished or gave some; none for DRY_TICKS and it goes round no more
+-- (a drill with nothing to burn, a machine without power), so that the order gets the rest another way or says what it lacks.
+local DRY_TICKS = 5 * 60 * 60
 local function collected(rec, job, target)
   local e = rec.entity
   target = target or job.count
-  job.collect_since = job.collect_since or game.tick
+  job.collect_since, job.gave_at = job.collect_since or game.tick, job.gave_at or game.tick
   while job.collect do
     local need = target - e.get_item_count(job.item)
     if need <= 0 then break end
     if #job.collect == 0 then
-      if not (job.again and #job.again > 0 and game.tick - job.collect_since < WAIT_TICKS) then break end
+      if not (job.again and #job.again > 0 and game.tick - job.collect_since < WAIT_TICKS and game.tick - job.gave_at < DRY_TICKS) then break end
       job.collect, job.again = job.again, nil
     end
     local m = job.collect[1]
@@ -227,7 +229,9 @@ local function collected(rec, job, target)
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
       if not job.no_wait and keep_waiting(job, m, job.item, share) then return false end
-      job.collected = (job.collected or 0) + base_supply.take_out(rec, m, job.item, math.min(need, takeable(m, job.item)))
+      local got = base_supply.take_out(rec, m, job.item, math.min(need, takeable(m, job.item)))
+      job.collected = (job.collected or 0) + got
+      if got > 0 then job.gave_at = game.tick end
       local short = target > e.get_item_count(job.item)
       -- (What a furnace is short of says more than its status, as in kind_take.)
       local lacks = short and short_input(m, job.item)
@@ -241,7 +245,7 @@ local function collected(rec, job, target)
     table.remove(job.collect, 1)
     job.walk, job.wait_from, job.finished, job.progress_at = nil, nil, nil, nil
   end
-  job.collect, job.again = nil, nil
+  job.collect, job.again, job.gave_at = nil, nil, nil
   return true
 end
 
