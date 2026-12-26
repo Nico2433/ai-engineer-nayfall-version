@@ -6,6 +6,7 @@ local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
+local compat = require("scripts.compat.loader")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local defense = require("scripts.combat.defense")
@@ -265,13 +266,20 @@ end
 -- Where a turret put down in a fight goes, near `ideal`: free, buildable (not a farm's ground, not frozen) and not burning. Where the
 -- spot itself is in a cloud a dying unit left or on burning ground (the turret would stand in it the whole fight), the nearest
 -- ground outside it: a few tiles to each side. nil: none.
+-- Whether another mod takes a turret at `p` away: too near a hostile building (compat's keep_out).
+local function taken_away(e, p)
+  local range, types = compat.keep_out()
+  return range > 0 and #enemies.near(e.surface, e.force, p, range + 1, types) > 0
+end
 local function turret_spot(e, name, ideal)
   for _, o in ipairs({{0, 0}, {5, 0}, {-5, 0}, {0, 5}, {0, -5}, {7, 7}, {-7, 7}, {7, -7}, {-7, -7}}) do
     local p = e.surface.find_non_colliding_position(name, {x = ideal.x + o[1], y = ideal.y + o[2]}, 4, 0.5, true)
-    if p and util.can_build(e.surface, e.force, name, p, 0) and H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 then return p end
+    if p and util.can_build(e.surface, e.force, name, p, 0) and H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0
+        and not taken_away(e, p) then return p end
   end
 end
 -- (Whose ground isn't asked: the clear picks these turrets up again, and seconds matter in a fight.)
+local TAKEN = "a mod on this map removes the turrets as soon as I put them down there"
 local function place(rec, job, plan)
   local e = rec.entity
   local at, toward = job.at, job.first
@@ -291,6 +299,8 @@ local function place(rec, job, plan)
       -- (The nearest of the 4, 8 or 16 directions the turret's prototype can face: a mod's diagonal turrets.)
       local t = build_site.place(rec, {name = plan.proto, position = spot, force = e.force,
         direction = util.facing(prototypes.entity[plan.proto], toward.x - spot.x, toward.y - spot.y)}, {item = plan.turret})
+      -- (The game had room for it and it isn't there: another mod took it. No other spot is tried for that.)
+      if not t and util.can_build(e.surface, e.force, plan.proto, spot, 0) then job.taken = true break end
       if t then
         job.turrets[#job.turrets + 1] = t
         job.placed = job.placed + 1
@@ -341,4 +351,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

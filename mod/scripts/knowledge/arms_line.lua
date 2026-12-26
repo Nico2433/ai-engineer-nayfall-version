@@ -1,0 +1,82 @@
+-- What stands in the way of a round (knowledge/arms' questions about a line of fire): what of ours it would hit, and the trees
+-- and rocks that take it instead of what it is fired at.
+local enemies = require("scripts.core.enemies")
+local threat = require("scripts.knowledge.threat")
+local util = require("scripts.core.util")
+local M = {}
+
+local function struck(ent, strikes)
+  local layers = ent.prototype.collision_mask.layers
+  if not strikes then return next(layers) ~= nil end
+  for layer in pairs(layers) do if strikes[layer] then return true end end
+  return false
+end
+-- Where `ent` stands from the line that leaves `from` along (ax, ay): tiles along it, and off it.
+local function off_line(ent, from, ax, ay, len)
+  local bx, by = ent.position.x - from.x, ent.position.y - from.y
+  return (bx * ax + by * ay) / len, math.abs(bx * ay - by * ax) / len
+end
+
+-- Whether something of ours stands in the way of pellets fired from the engineer at `position` (`spread`: how wide they scatter
+-- there): within a cone from half a tile wide at the muzzle. Only what they collide with (`strikes`, threat.ammo): robots fly over it.
+function M.own_in_line(e, position, spread, strikes)
+  local ax, ay = position.x - e.position.x, position.y - e.position.y
+  local len = math.sqrt(ax * ax + ay * ay)
+  if len < 0.5 then return false end
+  local mid = {x = e.position.x + ax / 2, y = e.position.y + ay / 2}
+  for _, ent in ipairs(e.surface.find_entities_filtered{position = mid, radius = len / 2 + spread + 4, force = enemies.spared(e.force)}) do
+    if ent ~= e and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" then
+      local along, off = off_line(ent, e.position, ax, ay, len)
+      -- (Past the target too: pellets fly on.)
+      if along > 0.5 and along < len + 4 then
+        local half = math.max((ent.tile_width or 1), (ent.tile_height or 1)) / 2
+        if off < half + 0.2 + spread * math.min(along / len, 1) * 0.5 and struck(ent, strikes) then return true end
+      end
+    end
+  end
+  return false
+end
+
+-- The trees and rocks in `box` that rounds stopped by scenery (`stopped`: threat.ammo's) run into. (Cliffs don't: tested.)
+function M.scenery(surface, box, stopped)
+  local out = {}
+  for _, ent in ipairs(surface.find_entities_filtered{area = box, type = {"tree", "simple-entity"}}) do
+    if ent.health and struck(ent, stopped.layers) then out[#out + 1] = ent end
+  end
+  return out
+end
+-- Those of `scenery` a round `width` wide from `from` to `to` runs into.
+function M.blockers(scenery, from, to, width)
+  local out = {}
+  local ax, ay = to.x - from.x, to.y - from.y
+  local len = math.sqrt(ax * ax + ay * ay)
+  if len < 0.5 then return out end
+  for _, ent in ipairs(scenery) do
+    if ent.valid then
+      local along, off = off_line(ent, from, ax, ay, len)
+      if along > 0.5 and along < len - 0.5 and off < util.body_radius(ent.prototype) + width / 2 then out[#out + 1] = ent end
+    end
+  end
+  return out
+end
+-- The rounds it takes to clear the lines from `from` to each of `targets`: every thing in them broken once.
+function M.rounds_to_clear(scenery, from, targets, info, mult)
+  local seen, rounds = {}, 0
+  for _, t in ipairs(targets) do
+    for _, ent in ipairs(M.blockers(scenery, from, t.position, info.stopped.width)) do
+      if not seen[ent] then
+        seen[ent] = true
+        rounds = rounds + math.ceil(ent.health / math.max(threat.per_shot(info, threat.resistances(ent.prototype), mult), 1))
+      end
+    end
+  end
+  return rounds
+end
+-- Whether a round of `info` (threat.ammo) fired by `e` at `target` runs into scenery first.
+function M.blocked(e, target, info)
+  if not info.stopped then return false end
+  local a, b = e.position, target.position
+  local box = {{math.min(a.x, b.x) - 2, math.min(a.y, b.y) - 2}, {math.max(a.x, b.x) + 2, math.max(a.y, b.y) + 2}}
+  return #M.blockers(M.scenery(e.surface, box, info.stopped), a, b, info.stopped.width) > 0
+end
+return M

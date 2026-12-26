@@ -85,10 +85,20 @@ local function created(name, acc, radius, scatter, safe, depth, seen, times)
     -- (What it can hit of the shooter's own on its way: the layers it collides with, unless it spares its own force.)
     if proto.type == "projectile" then
       acc.flies = true
-      local forces = prototypes.mod_data["ai-engineer-projectiles"]
-      if not OWN_SAFE[forces and forces.data[name] or "all"] then
+      local forces, through = prototypes.mod_data["ai-engineer-projectiles"], prototypes.mod_data["ai-engineer-piercing"]
+      local force = forces and forces.data[name] or "all"
+      local layers = (get("hit_collision_mask") or {}).layers or {}
+      if not OWN_SAFE[force] then
         acc.strikes = acc.strikes or {}
-        for layer in pairs((get("hit_collision_mask") or {}).layers or {}) do acc.strikes[layer] = true end
+        for layer in pairs(layers) do acc.strikes[layer] = true end
+      end
+      -- (Trees and rocks, nobody's: a round with a body that doesn't pierce ends in the first one, unless it hits enemies alone.)
+      local box = get("collision_box")
+      local width = box and box.right_bottom.x - box.left_top.x or 0
+      if width > 0 and force ~= "enemy" and force ~= "not-friend" and not (through and through.data[name]) then
+        acc.stopped = acc.stopped or {width = 0, layers = {}}
+        acc.stopped.width = math.max(acc.stopped.width, width)
+        for layer in pairs(layers) do acc.stopped.layers[layer] = true end
       end
     end
     -- (A stream, like a worm's spit, keeps its effects in initial_action.)

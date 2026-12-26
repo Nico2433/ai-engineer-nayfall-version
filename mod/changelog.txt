@@ -81,6 +81,12 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - Fix: its long, heavy gun is no longer spent on small enemies the other gun kills; it waits for them to come into reach.
+    - Fix: asked to clear a nest, it waits while it looks through the base and smelts plates from ore, instead of giving up.
+    - Fix: a siege whose turrets won't fit (water, cliffs) is set up from another side of the nest.
+    - Fix: with AAI Programmable Vehicles' turret-creep protection, a siege stands past its range instead of losing turrets.
+    - Fix: with its long gun out of rounds, clearing a nest makes them instead of giving up with a shorter gun.
+    - Fix: it no longer spends long-gun rounds on trees and rocks in the way when another side or gun has a clear shot.
     - Pole lines laid before the main bus no longer take its labs' place, which left science without its belt.
     - If only one of two furnaces has an inserter, it can carry the other furnace's output by hand.
     - Drills autopilot paused for pollution start again if the engineer leaves the planet. Those you asked for are never paused.

@@ -28,10 +28,79 @@ function M.vehicle_range(v)
   return best, ammo_name
 end
 
+-- THE engine of the gun in hand and the trigger (docs/decisions.md): they are written here and nowhere else. Callers say what they
+-- want; who gets them is decided here, in this order:
+--   1. A job that may not be cut (M.lock: the atomic rocket waiting to leave) is the only one heard, and the kit's filling keeps off.
+--   2. Else a job's ask stands; `may_cut` lets saving itself come first: an enemy that close gets the other loaded gun when that
+--      one kills it well, or the job's own gun when the engineer is badly hurt.
+--   3. Else its own defence (`want.defence`), which never goes over a job's ask of the same tick.
+-- `want`: slot (the gun to have in hand, of `vehicle` or the engineer), at (where to fire) or hold (don't), guard (the ammo to ask
+-- the own-buildings guard about before firing), may_cut (tiles), defence. What isn't said stays as it is.
+local BADLY_HURT = 0.5 -- of its health: below this the rounds a siege counts on may be used to save it
+-- The ammo a siege under way or ahead counts on (`plan.mags` of `plan.ammo`), while no more than that is held: not the reflex's to
+-- use, unless its life hangs on it. Nil when none is held back.
+function M.reserved(rec)
+  local e, job = rec.entity, rec.job
+  job = job and (job.plan and job or job.aside) -- (the clear, or the clear the escape has set aside)
+  local plan = job and job.stage ~= "hunt" and job.plan
+  if not (plan and plan.method == "siege" and e.health >= e.max_health * BADLY_HURT) then return nil end
+  -- (The count takes in what is in the gun.)
+  if e.get_item_count(plan.ammo) <= plan.mags then return plan.ammo end
+end
+local KILL_SECONDS = 3 -- another gun that kills an enemy close by within this takes it
+function M.lock(job) job.hold_gun = true end
+function M.unlock(job) job.hold_gun = nil end
+function M.locked(job) return job ~= nil and job.hold_gun == true end
+
+local function guarded(rec, ammo, at) return F.shoot_guard ~= nil and not F.shoot_guard(rec, ammo, at) end
+-- The slot of a loaded gun other than `slot` that does (no blast, nothing of ours in its way).
+local function other_gun(rec, slot, foe)
+  local e = rec.entity
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local resist = threat.resistances(foe.prototype)
+  for i = 1, #guns do
+    local a = ammo[i]
+    if i ~= slot and guns[i].valid_for_read and a.valid_for_read and threat.blast(a.name) == 0 then
+      local stats = threat.shot_stats(e.force, gunproto.attack(guns[i].prototype), a.name)
+      if foe.health <= threat.per_shot(threat.ammo(a.name), resist, stats.mult) * stats.rate * KILL_SECONDS
+          and not guarded(rec, a.name, foe.position) then return i end
+    end
+  end
+end
+-- The enemy on the move nearest within `radius`, looked for every few ticks.
+local function close_by(rec, radius)
+  local e, c = rec.entity, rec.close_by
+  if not c or game.tick - c.tick >= 5 then
+    local near = {}
+    for _, u in ipairs(enemies.near(e.surface, e.force, e.position, radius)) do if enemies.moves(u.type) then near[#near + 1] = u end end
+    c = {tick = game.tick, unit = geometry.nearest(near, e.position)}
+    rec.close_by = c
+  end
+  return c.unit and c.unit.valid and c.unit or nil
+end
+function M.aim(rec, want)
+  local e = rec.entity
+  if want.defence then
+    if M.locked(rec.job) or rec.asked == game.tick then return end
+  else rec.asked = game.tick end
+  local slot, at, hold = want.slot, want.at, want.hold
+  local foe = want.may_cut and close_by(rec, want.may_cut)
+  if foe then
+    local other = other_gun(rec, slot, foe)
+    if other then slot, at = other, foe.position
+    elseif e.health < e.max_health * BADLY_HURT then at = foe.position end
+  end
+  if at and want.guard and guarded(rec, want.guard, at) then hold = true end
+  local shooter = want.vehicle or e
+  if slot and shooter.selected_gun_index ~= slot then shooter.selected_gun_index = slot end
+  if hold then e.shooting_state = {state = defines.shooting.not_shooting}
+  elseif at then e.shooting_state = {state = defines.shooting.shooting_enemies, position = at} end
+end
+
 function M.defend(rec)
   local e = rec.entity
   -- A job that holds the gun in hand and the trigger (the atomic rocket waiting to leave the launcher) is not switched away from.
-  if rec.job and rec.job.hold_gun then return end
+  if M.locked(rec.job) then return end
   -- Driving a vehicle with ammo in its guns: the driver's shooting state fires them (tested for a tank; a spidertron also
   -- targets by itself). Nothing for it to do with the character's own guns.
   local v = e.vehicle
@@ -45,10 +114,10 @@ function M.defend(rec)
       if target and F.shoot_guard and not F.shoot_guard(rec, ammo_name, target.position) then target = nil end
     end
     if target then
-      e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
+      M.aim(rec, {at = target.position, defence = true})
       rec.shooting = true
     elseif rec.shooting then
-      e.shooting_state = {state = defines.shooting.not_shooting}
+      M.aim(rec, {hold = true, defence = true})
       rec.shooting = nil
     end
     return
@@ -79,14 +148,16 @@ function M.defend(rec)
     end
     -- (Area weapons stay quiet with its own buildings in their blast: set by defense.lua.)
     if target and F.shoot_guard and not F.shoot_guard(rec, ammo.name, target.position) then target = nil end
+    -- (Rounds a siege counts on are its own: kit_roles.)
+    if target and M.reserved(rec) == ammo.name then target = nil end
   end
   if target then
-    e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
+    M.aim(rec, {at = target.position, defence = true})
     rec.shooting, rec.aim = true, {x = target.position.x, y = target.position.y}
     -- (defense_reaction.lua: it keeps its distance from the first shot on, not only after the first hit.)
     if F.engaged then F.engaged(rec, target) end
   elseif rec.shooting then
-    e.shooting_state = {state = defines.shooting.not_shooting}
+    M.aim(rec, {hold = true, defence = true})
     rec.shooting, rec.aim = nil, nil
   end
 end

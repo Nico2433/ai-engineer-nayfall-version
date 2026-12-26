@@ -40,6 +40,7 @@ M.may_get_out = body.may_get_out
 M.give_kit = kit.give_kit
 M.vehicle_range = reflex.vehicle_range
 M.defend = reflex.defend
+M.aim, M.lock, M.unlock, M.locked, M.reserved = reflex.aim, reflex.lock, reflex.unlock, reflex.locked, reflex.reserved
 M.care = care.care
 M.SCHEMA = migrate.SCHEMA
 M.tag_plans = migrate.tag_plans

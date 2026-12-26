@@ -111,7 +111,7 @@ Its rules were compared one by one with the general ones (planning report). With
 - Product to recipe for hand smelting, input to recipe for a furnace that stands.
 - The timers of goals (wait, retry, plan again, forget) and keep-busy's set-aside clocks.
 - `outpost_search`'s inserter rate: the owner's number times its own share.
-- `engineer.defend` and a combat job's aim: `jobs.tick` runs `defend` first, and a fighting stage writes `shooting_state` itself every tick, so the job's choice is the one applied. `defend` fires only while a stage writes none (driving, walking there). Read from the code; `hold_gun` is for the gun in hand too.
+- `engineer.defend` and a combat job's aim: since 0.3.0 the gun in hand and the trigger are written by `crew/engineer_reflex` alone, and jobs ask it (`check`: `shooting`, `gun-in-hand`). The reflex runs first in a tick and the job's ask stands; measured in a siege, that costs no shot (vanilla rocket launcher, 1200 ticks: 88 and 87 shots without biters in reach of the other gun, 87 and 87 with).
 - `defense_arm.armor_value`: with damage expected it is `threat.armor_saves`; its own sum is for when there is none to weigh against, which `threat` has no answer for.
 - A kit chest: supply on its own leaves it for arming, an order of the owner's (`allowed_chests`) may take from it.
 - A ping near a chest names it, another engineer's only by a ping on it (or its group): a spot on the ground or the bus says nothing of their chests. A mark for a direct pickup is on the chest, and names it.

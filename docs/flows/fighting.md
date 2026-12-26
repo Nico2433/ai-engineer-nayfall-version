@@ -138,7 +138,7 @@ flowchart TD
 | `hunt` | `combat/clear_walk.lua` `hunt_job` | `defense/hunt` |
 | `fleet` | `combat/clear_fleet.lua` `start`, `fleet_plan` | `spider-clear` |
 | `holds`, `pick` | `combat/clear_estimate.lua` `choose` | `defense/clear` |
-| `fetch` | `combat/kit_fetch.lua` `fetch_plan`; `combat/defense_status.lua` `arm_up`; `combat/clear_stages.lua` `gather` | `defense/clear-makes` |
+| `fetch` | `combat/kit_fetch.lua` `fetch_plan`; `combat/defense_status.lua` `arm_up`; `combat/clear_stages.lua` `gather`; `job/craft_gather.lua` `plan_list` | `defense/clear-makes`, `defense/gunsupplies` |
 | `again`, `no3` | `combat/clear_job.lua` `tool`, `gear_key` | `defense/c79-refusal` |
 
 ## Clear: how a group is taken
@@ -173,7 +173,7 @@ flowchart TD
 | `pick`, `none` | `combat/clear_stages.lua` `pick`; `combat/clear_estimate.lua` `choose` | `defense/clear`, `defense/c79-refusal` |
 | `guns`, `shells` | `combat/clear_estimate.lua` `loaded_artillery`; `combat/clear_stages.lua` `artillery`, `guard` | `defense/clear` |
 | `turrets`, `creep` | `combat/clear_estimate.lua` `turret_plan`; `combat/clear_stages.lua` `prepare`, `approach`, `wait`, `reload`, `recover` | `defense/clear`, `defense/clear-spent` |
-| `siege`, `snipe` | `combat/clear_estimate.lua` `siege_plan`; `combat/clear_siege.lua` `siege_prepare`, `siege_fire` | `defense/siege`, `defense/siege-short` |
+| `siege`, `snipe` | `combat/clear_estimate.lua` `siege_plan`; `combat/clear_siege.lua` `siege_prepare`, `siege_fire` | `defense/siege`, `defense/siege-short`, `defense/gunground`, `defense/gundry`, `defense/guntrees`, `defense/guncreep` |
 | `ride`, `drive` | `combat/clear_vehicle.lua` `vehicle_plan`; `combat/clear_job.lua` `drive`, `combat`, `leave` | `defense/clear`, `defense/spider-left` |
 | `foot`, `walk` | `combat/clear_estimate.lua` `foot_plan`; `combat/clear_stages.lua` `advance`, `fight` | `defense/clear` |
 | `rocket`, `boom` | `combat/clear_estimate.lua` `atomic_plan`; `combat/clear_siege.lua` `atomic_go`, `atomic_fire`, `atomic_flee` | `defense/atomic` |

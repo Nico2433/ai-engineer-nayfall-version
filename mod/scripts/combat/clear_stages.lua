@@ -41,19 +41,29 @@ local walk = clear_walk.walk
 -- What the nearest plan lacks (`lacks`: clear_estimate's) is fetched and made first, the way `craft` does it, and the fight judged
 -- again after; MAKES times a job at most, so it ends, and never with enemies on it (as `arm`: no trip with them behind). Returns what is being made; or nil, and why it can't be where that was tried.
 local MAKES = 3
+-- (While the base is still being looked through for it, the job waits and asks again, this long at most. Third result: it waits.)
+local LOOK_TICKS, LOOK_EVERY = 60 * 60, 30
 local function gather(rec, job, lacks)
   -- (The MAKES, and the sweeps, are of those that brought nothing: a nest or worm down since the last make, and they count anew.)
   local standing_now = #alive(job.all or {})
   if job.made_left and standing_now < job.made_left then job.gathered, job.swept, job.made_left = nil, nil, nil end
   if not lacks or (job.gathered or 0) >= MAKES or rec.starter or rec.held_order or not jobs.plan_gather
     or defense.kit.chased(rec) then return nil end
-  local steps, raw, scanning = jobs.plan_gather(rec, lacks)
+  local steps, raw, scanning = jobs.plan_gather(rec, lacks, not job.sally) -- (a clear asked for is the owner's order: its stock as a craft's)
   if not steps then
-    if scanning then return nil, "I'm still looking through the base for what it takes: call clear again in a few seconds" end
+    if scanning then
+      job.looking = job.looking or game.tick
+      if game.tick - job.looking < LOOK_TICKS then
+        job.look_at = game.tick + LOOK_EVERY
+        return nil, nil, true
+      end
+      return nil, "I couldn't look through the base for what it takes"
+    end
     local none = {}
     for _, item in ipairs(sorted.keys(raw)) do none[#none + 1] = raw[item] .. " " .. item end
     return nil, "I can't make it either: no source I may use has " .. table.concat(none, ", ")
   end
+  job.looking = nil
   local wanted = {}
   for _, w in ipairs(lacks) do wanted[#wanted + 1] = (w[2] - rec.entity.get_item_count(w[1])) .. " " .. w[1] end
   local making = table.concat(wanted, ", ")
@@ -63,6 +73,7 @@ local function gather(rec, job, lacks)
 end
 
 function stages.pick(rec, job)
+  if job.look_at and game.tick < job.look_at then return end
   settle(rec, job)
   local group
   for _, g in ipairs(job.groups) do
@@ -77,8 +88,8 @@ function stages.pick(rec, job)
   local plan, why, lacks = choose(rec, job, group)
   if not plan then
     -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
-    local making, no = gather(rec, job, lacks)
-    if making then return end
+    local making, no, looking = gather(rec, job, lacks)
+    if making or looking then return end
     -- (What keeps it from going for them is often what is left of the round just fought: shot first, then judged again.)
     if lacks and not no and (job.swept or 0) < MAKES and defense.kit.chased(rec) then
       job.swept = (job.swept or 0) + 1
@@ -201,7 +212,7 @@ function stages.approach(rec, job)
   local there, why = walk(rec, job, job.stand, true, true)
   if why then return finish(job, why) end
   if not there then return end
-  if place(rec, job, job.plan) == 0 then return finish(job, "no turret could be placed near the nests") end
+  if place(rec, job, job.plan) == 0 then return finish(job, job.taken and clear_walk.TAKEN or "no turret could be placed near the nests") end
   job.progress, job.health = game.tick, nil
   next_stage(job, "wait")
 end
@@ -358,15 +369,16 @@ local function aim(e, job, from, range)
   end
   return unit or target, target, td
 end
-local function shoot(e, target, from, range)
+local function shoot(rec, target, from, range, guard)
   if target and util.distance(from, target.position) <= range then
-    e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
+    engineer.aim(rec, {at = target.position, guard = guard})
   else
-    e.shooting_state = {state = defines.shooting.not_shooting}
+    engineer.aim(rec, {hold = true})
   end
 end
-local function cease(e)
-  e.shooting_state = {state = defines.shooting.not_shooting}
+local function cease(rec)
+  local e = rec.entity
+  engineer.aim(rec, {hold = true})
   e.walking_state = {walking = false}
 end
 -- On foot: to just inside the gun's range (the path checked against other nests).
@@ -387,15 +399,15 @@ end
 -- Shooting while kiting what comes (defense.kite), closing in again when the nest is out of range.
 function stages.fight(rec, job)
   local e, plan = rec.entity, job.plan
-  if hurt(rec, job) then cease(e) return end
+  if hurt(rec, job) then cease(rec) return end
   local shot, target, td = aim(e, job, e.position, plan.range)
   if not target then
-    cease(e)
+    cease(rec)
     job.safe, job.stand = nil, nil
     next_stage(job, "pick")
     return
   end
-  if game.tick - job.since > GROUP_TICKS then cease(e) return finish(job, "I couldn't finish the nest on foot with " .. plan.ammo, rec) end
+  if game.tick - job.since > GROUP_TICKS then cease(rec) return finish(job, "I couldn't finish the nest on foot with " .. plan.ammo, rec) end
   -- (An area gun (explosive rockets) gives way to the one that blasts nothing when something comes close; and holds fire when its blast
   -- would reach something of ours: engineer.shoot_guard.)
   local gun, range = plan.gun, plan.range
@@ -413,11 +425,11 @@ function stages.fight(rec, job)
       range = arms.range_with(gunproto.attack(e.get_inventory(defines.inventory.character_guns)[gun].prototype), loaded.valid_for_read and loaded.name or nil)
     end
   end
-  e.selected_gun_index = gun
+  engineer.aim(rec, {slot = gun})
   local ammo = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
   if not ammo.valid_for_read then
     util.move_items(e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo), plan.ammo, nil, 20)
-    if not ammo.valid_for_read then cease(e) return finish(job, "I ran out of " .. plan.ammo, rec) end
+    if not ammo.valid_for_read then cease(rec) return finish(job, "I ran out of " .. plan.ammo, rec) end
   end
   if game.tick % 5 == 0 then
     local near = {}
@@ -429,11 +441,7 @@ function stages.fight(rec, job)
     else job.move = nil end
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
-  if gun == plan.gun and (plan.blast or 0) > 0 and shot and engineer.shoot_guard and not engineer.shoot_guard(rec, plan.ammo, shot.position) then
-    e.shooting_state = {state = defines.shooting.not_shooting}
-  else
-    shoot(e, shot, e.position, range)
-  end
+  shoot(rec, shot, e.position, range, gun == plan.gun and (plan.blast or 0) > 0 and plan.ammo or nil)
 end
 
 
