@@ -80,11 +80,11 @@ flowchart TD
 | `tech`, `lab` | `production/cells_labs.lua` `research` | `base-labs/goal` |
 | `built`, `site`, `blocked` | `production/cells_build.lua` `build`; `production/cells_search.lua` `find_column` | `goals/site`, `audit/half` |
 | `parts` | `production/cells_build.lua` `build`, `move_site`; `auto/autopilot_place.lua` `place_all` | `goals/built`, `audit/moved` |
-| `stray` | `production/cells_upkeep.lua` `stray_takes` | `planet-goals/lignumis-line` |
+| `stray` | `production/cells_upkeep.lua` `stray_takes`, `off_lane` | `planet-goals/lignumis-line`, `audit/pack_lanes` |
 | `feed`, `carry` | `production/cells_feed.lua` `feed` | `goals/military`, `goals/stone` |
 | `wait` | `production/goals_lifecycle.lua` `note_waiting` | `audit/long_wait` |
 
-When there is no room for all the machines it looks again for fewer, and the goal says it was made smaller (`shrink_column`). A blocked goal whose column stood gets its lost parts back all the same (`hurt`; `audit/lost_parts`). What an inserter passes on from the machine beside it is left to the inserter. What a machine with no such inserter has made is carried to the one that is short. Where parts and inputs come from is on the [supply page](supply.md).
+When there is no room for all the machines it looks again for fewer, and the goal says it was made smaller (`shrink_column`). A blocked goal whose column stood gets its lost parts back all the same (`hurt`; `audit/lost_parts`). What an inserter passes on from the machine beside it is left to the inserter. What a machine with no such inserter has made is carried to the one that is short, a batch at least and no more than it holds (`audit/spare_maker`); not in the mall. Where parts and inputs come from is on the [supply page](supply.md).
 
 ## Measured, blocked, and tried again
 

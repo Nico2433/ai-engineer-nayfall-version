@@ -73,7 +73,7 @@ flowchart TD
 | `keep` | `auto/autopilot_keep.lua` `action` | `keep-fed` |
 | `dig` | `auto/autopilot_sources.lua` `line_fuel_drill`; `auto/autopilot_build_order.lua` `coal_first` | `multi/coal-first` |
 | `fuel` | `auto/autopilot_upkeep.lua` `maintenance` | `order/refuels`, `multi/coal-first` |
-| `guard` | `auto/autopilot_defend.lua` `turret_ammo`, `defend`, `gun_ammo`, `scout`; `auto/autopilot_build_order.lua` `pairs_back`; `auto/autopilot_rebuild.lua` `rebuild`; `auto/autopilot_build.lua` `repair` | `pollution/turrets`, `lines-race/pairs-back` |
+| `guard` | `auto/autopilot_defend.lua` `turret_ammo`, `defend`, `gun_ammo`, `scout`; `auto/autopilot_build_order.lua` `pairs_back`; `auto/autopilot_decide.lua` `put_back`; `auto/autopilot_rebuild.lua` `rebuild`; `auto/autopilot_build.lua` `repair` | `pollution/turrets`, `lines-race/pairs-back`, `lines-race/coal-cut` |
 | `store` | `production/stash.lua` `decide` | `stash` |
 | `move` | `production/cells_upkeep.lua` `move_to_bus` | `audit/goal_moves` |
 | `goals` | `auto/autopilot_decide.lua` `goal_work` | `ids/ledgers` |
@@ -81,7 +81,7 @@ flowchart TD
 | `on`, `stop`, `labs` | `auto/autopilot_decide.lua` `choose`; `production/cells_labs.lua` `labs_starved` | `audit/lab_packs` |
 | `route`, `opening`, `general` | `auto/autopilot_routes.lua` `route`, `past_start`, `lacking` | `opening` |
 
-The opening burns coal. Where no coal is known within 256 tiles of the start (looked at again later), where coal is no fuel, or where a mod's drill takes something that can't be had, there is no opening: it says so once and works from what the base makes.
+The opening burns coal. Where no coal is on the map within 256 tiles of the start (looked at again later), where coal is no fuel, or where a mod's drill takes something that can't be had, there is no opening: it says so once and works from what the base makes.
 
 After a refuelling trip, the goals get as long as the trip took before the next one.
 
