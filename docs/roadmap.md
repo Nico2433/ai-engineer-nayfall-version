@@ -26,13 +26,15 @@ Open work after 0.3.0. Items are open unless marked otherwise. Reports from earl
 - **Early warnings.** `activity` starts after the latest session marker and misses warnings from earlier reads ([applog.rs](../rust/crates/engineer-core/src/applog.rs)).
 - **Old bus labs.** New pole routes avoid the labs. Recover a save where one of the engineer's poles already occupies their site and science still travels by hand (`production/bus.lua`, `production/cells_sites.lua`).
 - **Coal in storage.** Check a base living on chests of coal after the last patch is gone. The map's fuel choice doesn't count those chests; the carried-coal fallback checks the pack (`production/goals_capabilities.lua`).
+- **Packs in the pack.** Don't count what the engineer carries as enough for a goal whose pack comes by the science belt (`stocked` in `production/cells_feed.lua`, `goal.block.science`). Decide who brings a pack to a lab in one function, asked once a pack and look: the two filling loops and `labs_starved` in `production/cells_labs.lua` can drift apart, and a lab whose packs lie on the belt out of its reach stays dry.
+- **Kit after a Stop.** Settle with the owner whether the engineer may still set out to restock its standing kit after a Stop (`kit_stock.tick`).
 - **Stop wording.** Add a corpse-specific assertion for `observe` and `memory list`. Both call `stop_holds` in `tool/tools_observe.lua`; `audit/stop_held` checks only standing orders.
 - **Robot timeout.** If `any_robots` finds no construction robots left on the surface or in the engineer's network, the wait for a chest to be rebuilt starts over when robots return (`job/jobs_ghost_rules.lua`, `robots_rebuild`).
 - **Reload under attack.** Eight medium biters at four empty turrets 50 tiles away still killed the engineer about half the time in the reported trial. Compare the walk time with how long the empty turrets will last (`combat/reload_safety.lua`).
 
 ## Production
 
-- **Scale and layout.** Grow a running line in place when the rate rises. Size shared producers for combined demand, extend smelting at bottlenecks, and check lab use on Lignumis. Counting another goal's spare circuits isn't the same as extending that goal.
+- **Scale and layout.** Grow a running line in place when the rate rises. Give a second maker of the same intermediate its own inserter onward instead of carrying its output by hand (`cell_tasks`, `links`). Size shared producers for combined demand, extend smelting at bottlenecks, and check lab use on Lignumis. Counting another goal's spare circuits isn't the same as extending that goal.
 - **Belts.** Tap an arbitrary input belt near a goal, not only a recognized [main bus](main-bus.md). Split ore and fuel when one lane is too slow.
 - **Bus branches.** Reserve a side for new shared lines, choose intermediates from the recipes and consumers, and try the owner's four-belt balancer blueprints. Compare automatic blocks with hand feeding before enabling them again ([design and measurements](plans/bus-blocks.md)).
 - **Placement.** Recover abandoned ore-line buildings after discarding an overlapping plan. Check relocation when a bus, drill line or fluid line loses its site. Use the asker's point consistently when a goal omits coordinates, especially at an existing farm.
