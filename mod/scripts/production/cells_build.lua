@@ -56,7 +56,7 @@ function P.init(M, shared)
     local b = goal.block
     local name = kit(b).inserter
     local ins = prototypes.entity[name]
-    local f = ins and ins.burner_prototype and goals.fuel_item(e.surface, e.force)
+    local f = ins and ins.burner_prototype and goals.work_fuel(e, util.PRIME_FUEL)
     local places = belt and belt_line.places(goal) or lines.places(b)
     if f and prototypes.item[f] then
       local missing = 0

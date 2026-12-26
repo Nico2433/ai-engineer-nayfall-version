@@ -347,7 +347,7 @@ local kind_place = {
     if link then note = note and (note .. ". " .. link) or link end
     local fuel = placed.get_fuel_inventory()
     -- This world's fuel (coal, Lignumis's peat, ...).
-    local world_fuel = fuel and goals.fuel_item(e.surface, e.force)
+    local world_fuel = fuel and goals.work_fuel(e, 1)
     if fuel and fuel.is_empty() and placed.type == "inserter" then
       -- A burner inserter is primed with the world's fuel when held (util.PRIME_FUEL).
       local n = prototypes.item[world_fuel] and math.min(util.PRIME_FUEL, e.get_item_count(world_fuel)) or 0

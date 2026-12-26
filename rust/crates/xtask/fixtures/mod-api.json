@@ -2317,6 +2317,7 @@
     "verified_text": "function",
     "watch_wild": "function",
     "with_given": "function",
+    "work_fuel": "function",
     "work_on": "function"
   },
   "goals_balance": {

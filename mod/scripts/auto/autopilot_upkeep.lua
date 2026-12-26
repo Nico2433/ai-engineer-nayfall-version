@@ -155,7 +155,15 @@ local function maintenance(rec, w, refuel_only)
         if spare[brought] == nil then spare[brought] = e.get_item_count(brought) end
         return brought
       end
-      if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then return fuel_item end
+      if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then
+        -- (None of it left to give, but coal held: that before more is gathered: goals.work_fuel.)
+        if spare[fuel_item] <= 0 and (spare.coal or e.get_item_count("coal")) > 0 and M.reach.burns(burner, "coal")
+            and b.get_fuel_inventory().can_insert{name = "coal", count = 1} then
+          spare.coal = spare.coal or e.get_item_count("coal")
+          return "coal"
+        end
+        return fuel_item
+      end
       local f = M.reach.fuel_for(b.prototype, e.surface, e.force, M.search_center(rec))
       if not f or e.get_item_count({name = f, quality = "normal"}) == 0 then
         local held, q = M.reach.held_fuel(burner, e)
@@ -201,7 +209,7 @@ local function maintenance(rec, w, refuel_only)
       local fi = f and l.entity.get_fuel_inventory()
       if fi and not fi.can_insert({name = f, quality = quality[f], count = 1}) then f = nil end
       -- (A fuel of another kind, Obsidiax's cubes of 50 MJ, is only topped up to a few.)
-      local fill = f and f ~= fuel_item and math.min(l.fill, M.OTHER_FILL) or l.fill
+      local fill = f and f ~= fuel_item and f ~= "coal" and math.min(l.fill, M.OTHER_FILL) or l.fill
       -- (A fuel only a hand machine of ours makes (Obsidiax's cubes): FUEL_RESERVE of it stays for that machine, which makes more;
       -- another burner is given the rest, and one empty burner one even from the reserve.)
       local available = f and spare[f] or 0

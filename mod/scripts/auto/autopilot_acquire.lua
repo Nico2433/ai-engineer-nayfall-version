@@ -126,7 +126,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
     craft(rec, FURNACE, 1)
   end
   -- (This world's fuel: coal where the map makes it.)
-  local fuel_item = goals.fuel_item(e.surface, e.force)
+  local fuel_item = goals.work_fuel(e, 5)
   if e.get_item_count(fuel_item) < 5 then
     if fuel_item == "coal" then return get_coal(rec, w, 15) end
     local action, why = M.obtain(rec, w, fuel_item, 15)
@@ -373,7 +373,7 @@ local function acquire(rec, w, raw)
         end
       elseif not s.base_done then
         -- Still smelting: stock up meanwhile (while the base goes up; after that, wood is collected instead).
-        local fuel_item = goals.fuel_item(e.surface, e.force)
+        local fuel_item = goals.work_fuel(e, COAL_RESERVE)
         if prototypes.item[fuel_item] and e.get_item_count(fuel_item) < COAL_RESERVE then
           if fuel_item == "coal" then return get_coal(rec, w, COAL_RESERVE) end
           local action = M.obtain(rec, w, fuel_item, COAL_RESERVE)

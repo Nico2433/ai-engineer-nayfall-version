@@ -99,7 +99,7 @@ local function build(rec, w, goal)
   -- world's fuel (coal on Nauvis, Lignumis's peat). Coal loops and rings burn the coal they mine.
   local fuel = goal.fuel or {drill = 5, furnace = 5}
   -- (goal.burn: an order's starter, the fuel jobs.starter_fuel found for the drill.)
-  local burn = goal.burn or ((goal.kind == "pair" or goal.kind == "chest") and goals.fuel_item(e.surface, e.force)) or "coal"
+  local burn = goal.burn or ((goal.kind == "pair" or goal.kind == "chest") and goals.work_fuel(e, fuel.drill + fuel.furnace)) or "coal"
   local chest = goal.kind == "chest" and chest_for(rec) or nil
   local list
   -- (goal.from: a pair whose ore ran out, picked up and put here.)

@@ -24,6 +24,13 @@ pub(super) async fn check_gleba(w: &World<'_>) -> R<String> {
         "wood wood",
         "the furnace and the boiler get the wood held"
     );
+    // Coal somebody brought is burnt before wood is chopped; with the wood held, the wood.
+    let got = w
+        .lua(&format!(
+            r#"{PRE}e.clear_items_inside() e.insert{{name = "coal", count = 40}} local brought = mod('goals').work_fuel(e, 5) e.insert{{name = "wood", count = 40}} rcon.print(brought .. " " .. mod('goals').work_fuel(e, 5))"#
+        ))
+        .await?;
+    check_eq!(case, got, "coal wood", "the coal held, when it has no wood");
     let stub = r#"{name = "probe", prototype = {research_trigger = {type = "craft-item", item = "iron-gear-wheel", count = 1000}}}"#;
     let got = w
         .lua(&format!(

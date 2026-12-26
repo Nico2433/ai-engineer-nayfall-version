@@ -382,7 +382,7 @@ function P.burner_lab(rec, w, name)
   -- (Only a burner lab needs fuel; a heat or void one is warmed or needs nothing: its spot is what matters, hand_spot.)
   local fuel_item
   if util.energy_kind(proto) == "burner" then
-    fuel_item = goals.fuel_item(e.surface, e.force)
+    fuel_item = goals.work_fuel(e, 5)
     if not M.reach.burns(proto.burner_prototype, fuel_item) then
       fuel_item = M.reach.fuel_for(proto, e.surface, e.force, M.search_center(rec))
     end
@@ -473,7 +473,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
       fuel_item = goals.burner_fuel(proto, e.surface, e.force, M.search_center(rec))
     end
   else
-    fuel_item = goals.fuel_item(e.surface, e.force)
+    fuel_item = goals.work_fuel(e, 5)
   end
   if not fuel_item then return nil, cycle or ("nothing here fuels the " .. machine .. " to smelt " .. plate) end
   -- (Only the engineer's own machine at that spot: someone else may have built there since.)

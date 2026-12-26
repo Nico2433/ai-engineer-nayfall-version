@@ -299,6 +299,14 @@ local RECIPE_SLICE = 1400
     return fuel
   end
 
+  -- The fuel `e` works with here when it takes `n` of one: the world's own, but while it hasn't that many of it and holds as much coal, the
+  -- coal (a map may have none and somebody have brought it): wood was chopped with two hundred of it in the pack.
+  function M.work_fuel(e, n)
+    local fuel = M.fuel_item(e.surface, e.force)
+    if fuel ~= "coal" and e.get_item_count(fuel) < n and coal_burns() and e.get_item_count("coal") >= n then return "coal" end
+    return fuel
+  end
+
   -- The fuel the engineer gives burner `proto` (an entity prototype) on `surface` around `center`: the world's
   -- own fuel where it burns in it and can be had (Nauvis: coal), else the best that can (reach.fuel_for:
   -- Lignumis's peat, a wood lab's wood). Nil when it isn't a burner or nothing obtainable here burns in it

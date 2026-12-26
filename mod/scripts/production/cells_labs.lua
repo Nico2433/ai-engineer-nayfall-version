@@ -381,7 +381,7 @@ function P.init(M, shared)
             and (not pole_at or util.can_build(e.surface, e.force, K.pole, pole_at, defines.direction.north)) then
           local places = {{K.inserter, {position = mid, direction = dir}}}
           if pole_at then table.insert(places, 1, {K.pole, {position = pole_at}}) end
-          local fuel = not powered and goals.fuel_item(e.surface, e.force) or nil
+          local fuel = not powered and goals.work_fuel(e, util.PRIME_FUEL) or nil
           local action, waiting, steps = h.place_all(rec, w, places, fuel and {{fuel, util.PRIME_FUEL}} or nil, "lab link")
           if not steps then return action, waiting end
           if #steps > 0 then
