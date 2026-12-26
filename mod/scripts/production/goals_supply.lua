@@ -15,6 +15,7 @@ local index = require("scripts.production.index")
 local lines = require("scripts.production.lines")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
+local machine_off = require("scripts.production.machine_off")
 
 local P = {}
 
@@ -218,6 +219,8 @@ function P.init(M, shared)
         end
       end
     end
+    local held = machine_off.held(goal)
+    if held then table.insert(short, 1, held) end
     local chests = M.output_chests(rec.entity, goal)
     local full = #chests > 0
     for _, c in ipairs(chests) do full = full and c.get_inventory(defines.inventory.chest).is_full() end

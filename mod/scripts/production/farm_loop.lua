@@ -9,6 +9,7 @@ local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local site = require("scripts.knowledge.site")
 local ledger = require("scripts.knowledge.goals_ledger")
+local machine_off = require("scripts.production.machine_off")
 
 local P = {}
 
@@ -205,16 +206,19 @@ function P.init(M, shared)
   -- filled 7 of 17 cells in 30 min while sharing). Where seeds can't keep up with growth (a big tower, a fast plant) free
   -- cells stay: the export arm also works while the tower holds a stack of the harvest. Asked at each planting and harvest,
   -- and by evaluate.
-  local function cap(surface, F, tower)
+  local function cap(surface, F, tower, owner, goal)
     if not F.loop.built then return end
     local stock = seed_stock(surface, F, tower)
     local free = math.max(0, (F.site and F.site.cells or 0) - surface.count_entities_filtered{name = F.plant, area = F.area})
     local arm = part_at(surface, F.loop, "wood", F.force)
-    if arm then arm.disabled_by_script = stock >= math.max(SEED_STOCK, free) end
+    local function off(entity, yes)
+      if yes then machine_off.hold(owner, entity, "seeds", goal) else machine_off.free(entity) end
+    end
+    if arm then off(arm, stock >= math.max(SEED_STOCK, free)) end
     local out = export_arm(surface, F)
     if out then
       local held = tower.get_inventory(defines.inventory.agricultural_tower_output)
-      out.disabled_by_script = stock < free and held.get_item_count(F.loop.input) < prototypes.item[F.loop.input].stack_size
+      off(out, stock < free and held.get_item_count(F.loop.input) < prototypes.item[F.loop.input].stack_size)
     end
   end
 
@@ -226,9 +230,9 @@ function P.init(M, shared)
     if F then F.search = nil end
     local surface = F and F.loop and game.surfaces[goal.surface]
     local arm = surface and part_at(surface, F.loop, "wood", F.force)
-    if arm then arm.disabled_by_script = false end
+    if arm then machine_off.free(arm) end
     local out = surface and export_arm(surface, F)
-    if out then out.disabled_by_script = false end
+    if out then machine_off.free(out) end
   end
 
   -- Whether a tower with nothing growing and no seed or wood on the way needs seeds put in by hand.

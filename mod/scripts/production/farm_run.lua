@@ -232,7 +232,7 @@ function P.init(M, shared)
         end
       end
     end
-    cap(e.surface, F, tower)
+    cap(e.surface, F, tower, rec.id, goal)
     local source = h.fuel_source(rec, L.fuel)
     L.source = source and util.pos(source.drill.position) or nil
     if need > 0 then
@@ -479,12 +479,12 @@ function P.init(M, shared)
   -- Every farm goal bound to `tower`, by owner and goal order.
   local function each_farm_of(tower, fn)
     local p, name = tower.position, tower.surface.name
-    for goal in ledger.each(name) do
+    for goal, owner in ledger.each(name) do
       local F = goal.farm
       local at = F and F.site and F.site.tower
       if at and math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6
         and F.unit == tower.unit_number and (not F.force or F.force == tower.force.name) then
-        fn(goal, F)
+        fn(goal, F, owner)
       end
     end
   end
@@ -492,10 +492,10 @@ function P.init(M, shared)
   function M.tower_mined(event)
     local tower, buffer = event.tower, event.buffer
     if not (tower and tower.valid and buffer and buffer.valid) then return end
-    each_farm_of(tower, function(goal, F)
+    each_farm_of(tower, function(goal, F, owner)
       local n = buffer.get_item_count(goal.item)
       if n > 0 then F.harvested = (F.harvested or 0) + n end
-      if F.loop and goals.running(goal) then cap(tower.surface, F, tower) end
+      if F.loop and goals.running(goal) then cap(tower.surface, F, tower, owner, goal) end
     end)
   end
 
@@ -503,11 +503,11 @@ function P.init(M, shared)
   function M.tower_planted(event)
     local tower = event.tower
     if not (tower and tower.valid) then return end
-    each_farm_of(tower, function(goal, F)
+    each_farm_of(tower, function(goal, F, owner)
       local L = F.loop
       if not L then return end
       L.planted = (L.planted or 0) + 1
-      if goals.running(goal) then cap(tower.surface, F, tower) end
+      if goals.running(goal) then cap(tower.surface, F, tower, owner, goal) end
     end)
   end
 
@@ -571,7 +571,7 @@ function P.init(M, shared)
       end
       L.built = built
       -- (While parts are missing the harvest keeps going out as before.)
-      if tower and built then cap(surface, F, tower) else M.release(goal) end
+      if tower and built then cap(surface, F, tower, rec.id, goal) else M.release(goal) end
     end
     local input = tower and tower.get_inventory(defines.inventory.agricultural_tower_input)
     F.seeds_left = (supplies.held[F.seed] or 0) + (supplies.chest[F.seed] or 0) + (input and input.get_item_count(F.seed) or 0) +
