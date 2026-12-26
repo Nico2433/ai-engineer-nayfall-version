@@ -5,7 +5,7 @@ local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 
@@ -13,29 +13,12 @@ local P = {}
 
 -- How far machines and storage are looked for: the base around the engineer (drills built for an order
 -- stand at the ore, maybe some way off).
-local SUPPLY_RADIUS = 100
+local SUPPLY_RADIUS = base_supply.WALK
 
 -- Using the base (base_supply.lua, with its map setting on). Every acquisition goes: what's held, then the
 -- engineer's own buildings (`rec.built`: these it may wait on, like an order's drill-fed starter chest),
 -- then the force's production (an errand, never waiting), then recipes, imports or drills for the rest.
 local SUPPLY_TRIPS, SUPPLY_SCAN_TICKS = 10, 600
-
--- Whether `m` is one of the engineer's own buildings.
-local function owned(rec, m)
-  return m.unit_number ~= nil and (rec.built or {})[m.unit_number] == m
-end
-
--- Whether `m` is a building of another engineer (any record's `built` but `rec`'s): its private stock, never collected as
--- the base's by this one, with using the base off or on.
-local function siblings(rec, m)
-  local unit = m.unit_number
-  if unit == nil then return false end
-  for _, id in ipairs(util.engineer_order()) do
-    local other = storage.engineers[id]
-    if other ~= rec and (other.built or {})[unit] == m then return true end
-  end
-  return false
-end
 
 -- An errand bringing the engineer's count of `item` up to `target`, one source a trip (the nearest that
 -- covers what's still short, else the fullest), looking again after each, never waiting at a machine.
@@ -46,23 +29,18 @@ local function supply_errand(rec, item, target, opts)
   opts = opts or {}
   local skip = {}
   if opts.exclude then skip[opts.exclude] = true end
-  -- (`from`: {x, y, unit} of a chest already chosen, far past what find looks at; withdraw checks it on arrival.)
-  local from = opts.from
-  local chest = from and rec.entity.surface.find_entities_filtered{type = {"container", "cargo-landing-pad", "mining-drill"}, position = {from.x, from.y}, radius = 0.5}[1]
-  return {item = item, quality = "normal", target = target, trips = 0, max = opts.trips or SUPPLY_TRIPS, skip = skip,
+  -- (`from`: {x, y, unit} of a source already chosen; withdraw checks it on arrival. With `one` nothing else is gone to.)
+  local trip = opts.from and base_supply.source_at(rec, opts.from)
+  return {item = item, quality = opts.quality or "normal", target = target, trips = 0, max = opts.one and 1 or opts.trips or SUPPLY_TRIPS, one = opts.one, skip = skip,
     receipts = {}, taken = 0, ghost = opts.ghost, plates = opts.plates,
-    trip = chest and chest.unit_number == from.unit and {entity = chest, unit = from.unit, kind = chest.type == "mining-drill" and "ring" or "chest"} or nil}
+    changed = opts.from and not trip and "the source is gone" or nil, trip = trip}
 end
 
 -- Advances the errand `ph` of `job` (which walks); true once it's over: enough held, no room for more, nothing more to be
 -- had here, the trips used up, the setting turned off, or what it's for gone. What changed is in `ph.changed`.
 local function supply_done(rec, job, ph)
   local e = rec.entity
-  if not base_supply.on() then
-    if ph.trip then ph.changed = "using the force's production was turned off in the map settings" end
-    return true
-  end
-  local need = ph.target - e.get_item_count(ph.item)
+  local need = ph.target - e.get_item_count(ph.quality == "normal" and ph.item or {name = ph.item, quality = ph.quality})
   if need <= 0 or ph.trips >= ph.max then return true end
   local main = e.get_main_inventory()
   if main and main.get_insertable_count({name = ph.item, quality = ph.quality}) == 0 then
@@ -70,6 +48,7 @@ local function supply_done(rec, job, ph)
     return true
   end
   if not ph.trip then
+    if ph.one then return true end
     local src, status = base_supply.find(rec, ph.item, ph.quality, need, ph.skip)
     if status == "scanning" then
       -- (Each look gets SUPPLY_SCAN_TICKS from when its scan started.)
@@ -135,10 +114,11 @@ end
 -- `plates`).
 local kind_supply = {
   start = function(rec, args)
-    if not base_supply.on() then util.fail("Taking from the force's production is off in the map settings") end
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item)) end
     local target = rec.entity.get_item_count(args.item) + args.count
-    return {supply = supply_errand(rec, args.item, target, {trips = args.trips, ghost = args.ghost, plates = args.plates, from = args.from}),
+    if args.quality then target = rec.entity.get_item_count({name = args.item, quality = args.quality}) + args.count end
+    return {supply = supply_errand(rec, args.item, target, {trips = args.trips, ghost = args.ghost, plates = args.plates, from = args.from,
+        quality = args.quality}),
       describe = "taking " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)
@@ -151,8 +131,8 @@ local kind_supply = {
 
 P.SUPPLY_RADIUS = SUPPLY_RADIUS
 P.SUPPLY_SCAN_TICKS = SUPPLY_SCAN_TICKS
-P.owned = owned
-P.siblings = siblings
+P.owned, P.siblings = base_supply.owned, base_supply.siblings
+P.may_take, P.take_out, P.take_off, P.kit, P.barred = base_supply.may_take, base_supply.take_out, base_supply.take_off, base_supply.kit, base_supply.barred
 P.supply_done = supply_done
 P.supply_errand = supply_errand
 P.supply_report = supply_report

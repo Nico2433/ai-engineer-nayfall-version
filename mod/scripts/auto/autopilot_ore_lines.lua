@@ -8,12 +8,16 @@
 -- keep making plates; they're picked up once the lines run. The smelting area goes on the side with the
 -- fewest obstacles, away from nests. Four iron drills, two copper, one coal (the stone drill is upgrade's).
 
+local locate = require("scripts.core.where")
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
+local ledger = require("scripts.knowledge.parts")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local cells = require("scripts.production.cells")
 local claims = require("scripts.production.claims")
 local bus = require("scripts.production.bus")
+local reach = require("scripts.knowledge.reach")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -97,8 +101,8 @@ do
       taken[#taken + 1] = tile_box(d.position, 1.5)
       for x = -1, 1 do for y = -1, 1 do reserved[math.floor(d.position.x + x) .. "," .. math.floor(d.position.y + y)] = true end end
     end
-    for _, p in ipairs(l.field.poles) do reserved[math.floor(p.x) .. "," .. math.floor(p.y)] = true; taken[#taken + 1] = tile_box(p, 0.5) end
-    for _, b in ipairs(l.field.belts) do reserved[math.floor(b.position.x) .. "," .. math.floor(b.position.y)] = true end
+    for _, p in ipairs(l.field.poles) do reserved[geometry.tile_key(p)] = true; taken[#taken + 1] = tile_box(p, 0.5) end
+    for _, b in ipairs(l.field.belts) do reserved[geometry.tile_key(b.position)] = true end
     work.i = work.i + 1
     if work.i > #work.lines then work.stage, work.i = "sites", -12 end
   end
@@ -162,7 +166,7 @@ do
         for _, l in ipairs(lines) do
           if bus.where(g, l.field.out) > 0 then base = base + 20 end
         end
-        local charted = e.force.is_chunk_charted(surface, {math.floor(center.x / 32), math.floor(center.y / 32)})
+        local charted = e.force.is_chunk_charted(surface, geometry.chunk(center))
         base = base + bus_ground(surface, e.force, g, nest, work.removable, charted)
         -- The main bus continues past the trunk's end: better where its first sub-factories have room.
         if g then
@@ -254,7 +258,7 @@ do
       next_try(work, "no belt from the " .. l.ore .. " field to the smelting area (" .. tostring(why) .. ")")
       return
     end
-    for _, b in ipairs(route) do try.used[math.floor(b.position.x) .. "," .. math.floor(b.position.y)] = true end
+    for _, b in ipairs(route) do try.used[geometry.tile_key(b.position)] = true end
     try.routes[l.ore] = route
     try.k = try.k + 1
     if try.k > n then work.best, work.routes, work.inner, work.stage, work.try = site, try.routes, inner, "poles", nil end
@@ -284,7 +288,7 @@ do
         local pd = util.distance(p, to)
         if not d or pd < d then from, d = p, pd end
       end
-      local line, item = poles.way(e, usable, POLE, from, nil, to, avoid)
+      local line, item = poles.way(e, usable, POLE, from, to, avoid)
       if not line then return false end
       local half = prototypes.item[item].place_result.tile_width / 2
       for _, p in ipairs(line) do
@@ -335,7 +339,9 @@ do
     -- What was built while it was planned (a step at a time) may be in the way now: then it's planned again
     -- (work.stale). The engineer's removable buildings don't count: they're moved when building (clear_way).
     for _, pl in ipairs(places) do
-      if not can_place(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction, work.removable) then
+      local name = prototypes.item[pl[1]].place_result.name
+      if not (ledger.stands_at(e.surface, e.force, name, pl[2].position, pl[2].direction or 0)
+          or can_place(e.surface, e.force, name, pl[2].position, pl[2].direction, work.removable)) then
         work.done, work.stale = true, true
         work.why = "something got built where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(pl[2].position)) .. ") while they were planned"
         return
@@ -356,6 +362,10 @@ do
     local work = {stage = "fields", i = 1, steps = 0}
     local bases = util.enemy_bases(surface, s.home, 256 + util.NEST_CLEARANCE)
     local lines = {}
+    if not reach.burns(reach.burner(prototypes.entity[FURNACE]), "coal") then
+      work.done, work.why = true, "coal doesn't burn in a " .. FURNACE .. ", and the lines' furnaces are fed coal"
+      return work
+    end
     for _, l in ipairs(ORE_LINES) do lines[#lines + 1] = {ore = l.ore, drills = l.drills} end
     lines[#lines + 1] = {ore = "coal", drills = LINE_COAL_DRILLS}
     local center = {x = 0, y = 0}
@@ -440,7 +450,7 @@ do
       for _, a in ipairs(areas) do
         if overlaps(a, box) then why = "a goal's machines went where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(p)) .. ") while they were planned"; break end
       end
-      if not why and not can_place(e.surface, e.force, name, p, pl[2].direction, work.removable) then
+      if not why and not ledger.stands_at(e.surface, e.force, name, p, pl[2].direction or 0) and not can_place(e.surface, e.force, name, p, pl[2].direction, work.removable) then
         why = "something got built where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(p)) .. ") while they were planned"
       end
       if why then break end
@@ -482,11 +492,40 @@ local function move_pair(rec, w, list)
   return action
 end
 
+-- Whether anything of `plan` stands.
+local function any_stands(e, plan)
+  for _, pl in ipairs(plan.places) do
+    if ledger.stands_at(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction) then return true end
+  end
+  return false
+end
+
+-- The ore lines' building doesn't stay (`why`): left half an hour. While anything of the plan stands it is kept, and goes on
+-- from there; with nothing of it standing it is laid out anew, the drill and furnace pairs going on meanwhile. Goals don't
+-- wait for the bus.
+local REST = 30 * 3600
+function P.rest(rec, why)
+  local s = state(rec)
+  s.lines_rest, s.lines_work = game.tick + REST, nil
+  s.lines_failures = 6
+  if not (s.ore_plan and (s.ore_plan.done or any_stands(rec.entity, s.ore_plan))) then
+    s.ore_plan, s.skipped.ore_lines, s.lines_why = nil, true, tostring(why)
+    s.lines_retry_at, s.lines_tried_ug = s.lines_rest, true
+    plan_changed(rec)
+  end
+  tell(rec, "I stop building the ore lines for half an hour, then try again: " .. tostring(why))
+end
+
 -- Builds the ore lines (stockpiling everything they need first, while the burner pairs keep making plates),
 -- then, once ore reaches their furnaces, picks up the drill/furnace pairs on iron and copper.
 local function ore_lines(rec, w, limited)
   local s, e = state(rec), rec.entity
-  if (s.fails.ore_lines or 0) >= MAX_FAILS then return nil end
+  -- (A replaced layout nothing stands of any more holds no ground.)
+  if s.old_lines and not any_stands(e, s.old_lines) then
+    s.old_lines = nil
+    plan_changed(rec)
+  end
+  if (s.fails.ore_lines or 0) >= MAX_FAILS or game.tick < (s.lines_rest or 0) then return nil end
   -- (The trunk's branches take splitters and underground belts.)
   if not unlocked(e.force, {EDRILL, BELT, INSERTER, LONG, POLE, FURNACE, CHEST, "splitter", "underground-belt"}) then return nil end
   local plan = s.ore_plan
@@ -498,7 +537,7 @@ local function ore_lines(rec, w, limited)
       if game.tick < (s.lines_retry_at or 0) and not (ug and not s.lines_tried_ug) then return nil end
     end
     if limited then return nil end
-    local load = power_load(e, s.home or e.position)
+    local load = power_load(e, locate.home(rec))
     if not load or load > MAX_LOAD then return nil, "ore lines: waiting for spare power" end
     -- (Planned a step at a time meanwhile, M.lines_step.)
     if not s.lines_work then s.lines_work = lines_plan(rec, w) end
@@ -506,6 +545,9 @@ local function ore_lines(rec, w, limited)
     if not work.done then return nil, "ore lines: planning the layout" end
     s.lines_work = nil
     log("AI engineer: ore lines planned in " .. work.steps .. " steps")
+    -- (A layout with two parts on one spot is one that doesn't fit: said, and tried again in a few minutes.)
+    local twice = work.plan and ap_place.doubled(work.plan.places)
+    if twice then work.stale, work.why, work.plan = nil, "the layout puts " .. twice, nil end
     -- (Checked again now: the goals' columns kept out of it only from here on.)
     local clash = work.plan and M.lines_clash(rec, work)
     if clash then work.stale, work.why, work.plan = true, clash, nil end
@@ -538,21 +580,30 @@ local function ore_lines(rec, w, limited)
       .. serpent.line(plan.site) .. ". Gathering what they need first.")
   end
   if not plan.done then
+    -- (A plan from before the belt router kept off its own tiles may hold two parts on one: planned again. A new one
+    -- like it isn't published, above, so this comes once.)
+    if ap_place.doubled(plan.places) then
+      -- (What stands of it goes on counting and being fed until the new one is built.)
+      s.old_lines = any_stands(e, plan) and plan or s.old_lines
+      s.ore_plan = nil
+      plan_changed(rec)
+      return nil, "ore lines: planning the layout"
+    end
     if limited then return nil, "ore lines wait: " .. limited end
     local action, waiting, steps, list = place_all(rec, w, plan.places, nil, "ore lines", s.works)
-    if not steps then return action or move_pair(rec, w, list), waiting end
+    if not steps then return action or list and move_pair(rec, w, list), waiting end
     -- What of the engineer's is in a part's way is moved right before that part goes in (M.clear_way).
     steps = M.clear_way(rec, steps, plan.places)
     local got, got_why, busy = ap_place.gather(rec, w, steps, "ore lines")
     if busy then return got, got_why end
     if #steps > 0 then
-      local partial = #steps > 20
-      while #steps > 20 do table.remove(steps) end
+      local partial = steps_job.cap(steps)
       return {kind = "steps", args = {steps = steps}, describe = "building the ore lines to the smelting area", fix = "ore_lines", partial = partial}
     end
-    plan.done = true
+    plan.done, s.old_lines = true, nil
     plan_changed(rec)
-    tell(rec, "The ore lines are built: iron, copper and coal come by belt to the smelting area, plates go into its chests.")
+    tell(rec, steps.out and "The ore lines are built but for what was taken out by hand, which stays out."
+      or "The ore lines are built: iron, copper and coal come by belt to the smelting area, plates go into its chests.")
   end
   -- Once ore reaches the furnaces, the drill/furnace pairs on iron and copper come out.
   local running = false

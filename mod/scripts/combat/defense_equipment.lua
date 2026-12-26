@@ -1,9 +1,9 @@
 -- Defense equipment grids (armor and vehicles): the power model, the layout planner, grid fill and refuel, `equipment`.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
 local proto = require("scripts.core.proto")
 
@@ -431,34 +431,7 @@ local function grid_report(grid, robots)
     solar_kw = solar > 0 and (math.floor(solar * 10 + 0.5) / 10) or nil,
     generation_kw = math.floor(gen / 1000), sustained_kw = math.floor(use / 1000), burst_kw = math.floor((use + peak) / 1000)}
 end
--- Which of `names` (item names) to burn for `categories` (a set of fuel category names), or nil: nothing that is planted while anything
--- else burns, then the most energy, then the name. The one choice of fuel for a grid, a vehicle and the kit's fetch.
-local function best_fuel(names, categories)
-  local best, value, planted
-  for _, name in ipairs(names) do
-    local it = prototypes.item[name]
-    local power = read(it, "fuel_value") or 0
-    if power > 0 and proto.burns(it, categories) then
-      local seed = read(it, "plant_result") ~= nil
-      if not best or (planted and not seed) or (planted == seed and (power > value or (power == value and name < best))) then
-        best, value, planted = name, power, seed
-      end
-    end
-  end
-  return best
-end
--- The best of what `inv` holds that burns in `categories`, or nil: its name and the quality held (normal where there is that), which
--- is what has to be asked for to move it.
-local function fuel_for(inv, categories)
-  local names, quality = {}, {}
-  for _, s in ipairs(inv.get_contents()) do
-    names[#names + 1] = s.name
-    local q = quality_name(s.quality)
-    if not quality[s.name] or q == "normal" then quality[s.name] = q end
-  end
-  local name = best_fuel(names, categories)
-  if name then return name, quality[name] end
-end
+local best_fuel, fuel_for = proto.best_fuel, proto.held_fuel
 -- The fuel categories of a burner vehicle (nil: none).
 local function fuel_categories(v)
   local ok, b = pcall(function() return v.prototype.burner_prototype end)
@@ -737,11 +710,9 @@ local REACH = 12 -- tiles: arm serves a vehicle (guns, fuel, grid) from where th
 -- Vehicles of the force within REACH of the engineer that are its to get into (route.free_for).
 local function vehicles_near(rec)
   local e, out = rec.entity, {}
-  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = REACH, force = e.force,
-    type = {"car", "spider-vehicle"}}) do
+  for _, v in ipairs(route.vehicles(e, REACH)) do
     if route.free_for(rec, v) then out[#out + 1] = v end
   end
-  table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
   return out
 end
 -- What the engineer wears and what is in its grid (observe and arm report it from here).

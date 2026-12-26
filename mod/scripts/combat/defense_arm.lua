@@ -7,13 +7,14 @@ local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local marks = require("scripts.crew.marks")
 local M = require("scripts.combat.defense_shared")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
+local crafts = require("scripts.crew.crafts")
 local defense_expect = require("scripts.combat.defense_expect")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local gunproto = require("scripts.core.gun_proto")
 local proto = require("scripts.core.proto")
@@ -32,7 +33,7 @@ local power_of = defense_equipment.power_of
 local robots_in = defense_equipment.robots_in
 local fleet = defense_equipment.fleet
 
--- (The blast guard and the ammo choice are combat/arms.lua's.)
+-- (The blast guard and the ammo choice are knowledge/arms.lua's.)
 local BLAST_MARGIN = arms.BLAST_MARGIN
 -- The items that are equipment for a grid, hidden ones too, sorted (prototypes only: the same on every peer).
 local equipment
@@ -215,7 +216,16 @@ end
 function M.arm(rec, args)
   args = args or {}
   -- (args.surplus: the standing kit's own call: crafts only from spare materials, quietly. A call from the AI crafts what it can.)
-  local function make(name, n) return (not args.surplus or surplus_ok(rec, name)) and craft(rec, name, n, args.quiet) or 0 end
+  -- (The standing kit's own crafts are the kit's: an order short of what they hold gets it, crafts.give_way. With enemies about they
+  -- are survival, as turret ammo is, and stay.)
+  local by = args.surplus and not M.any_hostile(rec.entity, 45) and "kit" or nil
+  local function make(name, n)
+    if args.surplus then
+      -- (What is under way counts. The gun's own part comes before what a goal saves, too.)
+      n = crafts.pending(rec, name) and 0 or surplus_ok(rec, name) and crafts.spare(rec, name, n) or crafts.gun_short(rec, name)
+    end
+    return n > 0 and craft(rec, name, n, args.quiet, by) or 0
+  end
   local read = not args.unread
   local make_ammo = make -- (the kit's own pass takes no plates a goal is saving for its gun's magazines either; `make` is shadowed below)
   local e = rec.entity

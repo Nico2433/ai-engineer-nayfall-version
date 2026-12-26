@@ -1,7 +1,7 @@
 -- Clear job: finishing, walking under threat (detours), placing and moving the turrets.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
@@ -14,14 +14,13 @@ local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
 local alive = clear_scan.alive
 local counts = clear_scan.counts
-local hostile = clear_scan.hostile
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 
 -- The magazines it has left for the group it is shooting at itself (on foot or from a car or tank).
 local function stock(rec, job)
   local v = job.plan.vehicle
-  return rec.entity.get_item_count(job.plan.ammo) + (v and v.valid and v.get_item_count(job.plan.ammo) or 0)
+  return defense.carried(rec, v, job.plan.ammo)
 end
 -- Magazines gone from the job's turrets (fired, or lost with one), added to `ammo_used` as they are seen to go: whoever puts some
 -- in (its reload, the fight's top-up, a player) is never taken for firing in reverse. Every tick: a few inventories, no search.
@@ -46,11 +45,7 @@ local function settle(rec, job)
 end
 -- Loose enemy units (of any force that is an enemy's) near `center`.
 local function loose(e, center, radius)
-  local out = {}
-  for _, u in ipairs(e.surface.find_entities_filtered{position = center, radius = radius, type = enemies.ROAMING_TYPES}) do
-    if hostile(e.force, u) then out[#out + 1] = u end
-  end
-  return out
+  return enemies.near(e.surface, e.force, center, radius, enemies.ROAMING_TYPES)
 end
 local HUNT_RADIUS = 80        -- from the site, how far loose units are looked for
 local HUNT_TICKS = 4 * 60 * 60
@@ -59,6 +54,12 @@ local function hunt_job(center, n)
   return {groups = {}, all = {}, total = 0, spawners = 0, stage = "hunt", methods = {["on foot"] = true}, placed = 0, recovered = 0,
     lost = 0, ammo_used = 0, flares = 0, since = game.tick, hunt_from = center,
     describe = "hunting " .. n .. " enemy units near " .. serpent.line(util.pos(center))}
+end
+-- The loose units a hunt has had in sight (`job.met`, by unit number): one gone is dead, one only out of sight isn't.
+local function count_dead(job)
+  for unit, u in pairs(job.met or {}) do
+    if not u.valid then job.killed, job.met[unit] = (job.killed or 0) + 1, nil end
+  end
 end
 -- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)
 local fleets = {}
@@ -82,7 +83,7 @@ local function report(job, stopped)
     ammo_swaps = job.ammo_swaps, ammo_swapped_because = job.ammo_notes,
     stopped = stopped, left_vehicle = job.left_vehicle, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
-    left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them, or a new clear takes them back; their ammo is theirs") or nil,
+    left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them; their ammo is theirs") or nil,
     defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
     note = job.flares > 0 and (job.survivors and ("Survivors came after the shelling: I " ..
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
@@ -90,6 +91,7 @@ local function report(job, stopped)
 end
 local function finish(job, stopped, rec)
   if rec then settle(rec, job) end
+  count_dead(job)
   -- (A sally says what it did itself, once: its end is otherwise quiet, as a fight that resumes what was set aside is.)
   local place = job.sally and storage.sally and storage.sally[job.sally]
   if place then place.done = game.tick end
@@ -98,7 +100,8 @@ local function finish(job, stopped, rec)
       result = {units_killed = job.killed or 0, units_left = job.units_left, stopped = stopped, then_back_to = job.aside and job.aside.describe}})
   end
   if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
-  if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
+  -- (A hunt has no nests to count: what it killed is what it got done.)
+  if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
   return report(job, stopped)
 end
 -- The path the engineer is about to walk against nests and worms (the group's own left out when `dashing` in at it: that is what
@@ -137,13 +140,6 @@ local function path_threat(rec, job, path, dashing)
     end
   end
 end
--- Distance from `p` to the segment a-b.
-local function seg_dist(p, a, b)
-  local dx, dy = b.x - a.x, b.y - a.y
-  local len2 = dx * dx + dy * dy
-  local t = len2 > 0 and math.max(0, math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) or 0
-  return util.distance(p, {x = a.x + dx * t, y = a.y + dy * t})
-end
 -- A waypoint that takes the way to `to` round the nests' and worms' reaches (each reach + 2 tiles + a margin) instead of through them:
 -- the nearest of the points abreast of a blocking one, on either side, whose two legs (here to it, it to `to`) keep clear of every reach
 -- the engineer isn't already inside; nil when no such point exists (then the way is refused as before). The pathfinder only avoids
@@ -164,7 +160,7 @@ local function detour_via(rec, job, to, dashing)
     end
   end
   local function clear_of(a, b)
-    for _, c in ipairs(circles) do if seg_dist(c, a, b) < c.r + DETOUR_PAD * 0.5 then return false end end
+    for _, c in ipairs(circles) do if geometry.to_segment(c, a, b) < c.r + DETOUR_PAD * 0.5 then return false end end
     return true
   end
   local dx, dy = to.x - from.x, to.y - from.y
@@ -173,7 +169,7 @@ local function detour_via(rec, job, to, dashing)
   local best, best_len
   for _, margin in ipairs(DETOUR_MARGINS) do
     for _, c in ipairs(circles) do
-      if seg_dist(c, from, to) < c.r then
+      if geometry.to_segment(c, from, to) < c.r then
         for _, side in ipairs({1, -1}) do
           local off = c.r * margin + DETOUR_PAD
           local v = {x = c.x + px * side * off, y = c.y + py * side * off}
@@ -250,11 +246,11 @@ local away = geometry.toward
 -- to the chests). Where `ground` finds room to stand.
 function safe_spot(rec)
   local e = rec.entity
-  local cx, cy, n = 0, 0, 0
+  local units = {}
   for _, u in ipairs(defense.hostile_near(e, 60)) do
-    if u.type ~= "unit-spawner" and u.type ~= "turret" then cx, cy, n = cx + u.position.x, cy + u.position.y, n + 1 end
+    if enemies.moves(u.type) then units[#units + 1] = u end
   end
-  local from = n > 0 and {x = cx / n, y = cy / n} or e.position
+  local from = geometry.middle(units) or e.position
   local dir = away(from, e.position, 1)
   local ux, uy = dir.x - from.x, dir.y - from.y
   local home = locate.home(rec)
@@ -318,7 +314,7 @@ local function next_stage(job, stage) job.stage, job.current = stage, nil end
 local function dodge(rec, job)
   local e = rec.entity
   local units = {}
-  for _, u in ipairs(defense.hostile_near(e, 14)) do if u.type ~= "turret" and u.type ~= "unit-spawner" then units[#units + 1] = u end end
+  for _, u in ipairs(defense.hostile_near(e, 14)) do if enemies.moves(u.type) then units[#units + 1] = u end end
   local fires = H.hazards(e)
   if #units == 0 and H.burning(fires, e.position, 1.6) == 0 then return nil end
   rec.defense = rec.defense or {}
@@ -345,4 +341,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

@@ -64,7 +64,51 @@ pub(super) async fn check_fresh_walk(w: &World<'_>) -> R<String> {
         &[("S", &s), ("X", &spot["x"]), ("Y", &spot["y"])],
     ))
     .await?;
-    Ok("fresh start: walk_to arrives; a paused game is said".into())
+    // With no turret to build, fortify names the research that gives one soonest here, not the base game's.
+    let none = tool(w, "fortify", json!({"x": 0, "y": 0})).await?;
+    check!(
+        case,
+        none["ok"] == json!(false)
+            && none["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("research basic-gun-turret")),
+        "the nearest turret research is named ({none})"
+    );
+    // Nor does the pollution line name the base game's turret research.
+    let near = w
+        .lua(r##"__ai-engineer-nayfall__ local P = mod('pollution') local old = P.status P.status = function() return {nests = 1, level = "prepare", prepare_at = 3, gap = 2} end local ok, v = pcall(P.summary, storage.engineers[0]) P.status = old rcon.print(ok and v.status or tostring(v))"##)
+        .await?;
+    check!(
+        case,
+        near.contains("the basic-gun-turret research"),
+        "pollution names this pack's turret research ({near})"
+    );
+    // Attacked with no turret, the autopilot researches this pack's turret first.
+    let first = w
+        .lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local f = rec.entity.force local had = {} for n, p in pairs(f.technologies['basic-gun-turret'].prerequisites) do had[n] = p.researched p.researched = true end local was, mine, queue = rec.auto, rec.own_research, {} for i, q in ipairs(f.research_queue) do queue[i] = q.name end f.research_queue = {} rec.auto = {fails = {}, skip = {}, skipped = {}, home = rec.entity.position, attacks = {{position = rec.entity.position, tick = game.tick}}} mod('autopilot_defend').turrets_first(rec) local got = f.current_research and f.current_research.name or 'nothing' f.research_queue = queue rec.auto, rec.own_research = was, mine for n, p in pairs(had) do f.technologies[n].researched = p end rcon.print(got)"##)
+        .await?;
+    check_eq!(
+        case,
+        first.trim(),
+        "basic-gun-turret",
+        "attacked: its turret is researched first"
+    );
+    // A technology with no packs says so, and wood is sought where it surely comes, not in the peat that gives it now and then.
+    let plan = tool(w, "plan", json!({"goal": "automation-science-pack"})).await?;
+    let said = plan["result"].to_string();
+    check!(
+        case,
+        said.contains("no science packs") && !said.contains("x ()"),
+        "no empty list of packs ({plan})"
+    );
+    let lumber = tool(w, "craft", json!({"recipe": "lumber"})).await?;
+    let said = lumber.to_string();
+    check!(
+        case,
+        said.contains("missing wood") && !said.contains("mine it (peat"),
+        "wood is not sent to peat ({lumber})"
+    );
+    Ok("fresh start: walk_to arrives; a paused game is said; fortify names this pack's turret research".into())
 }
 
 // mine_patch's early blockers on Lignumis, each naming the by-hand drill and chest (which check_peat_chest then places): mixed peat

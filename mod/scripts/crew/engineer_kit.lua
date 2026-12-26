@@ -1,5 +1,6 @@
 -- The starting kit: what the engineer carries when first made, chosen from its surface and home.
 local util = require("scripts.core.util")
+local containers = require("scripts.core.containers")
 local handcraft = require("scripts.core.handcraft")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
@@ -20,7 +21,7 @@ local M = {}
 --   tie to the surface (world.lua `planted`), its seed;
 -- - with a machine in the kit, one wood where it's obtainable and a kit machine burns it (Nauvis) or an enabled
 --   recipe uses it (Lignumis's lumber); no other fuel (one piece of the world's fuel changes nothing).
--- Nothing a starter chest near home already holds (any neutral-force container within 64 tiles: starter chests
+-- Nothing a starter chest near home already holds (any neutral-force chest within 64 tiles: starter chests
 -- have no common name; Obsidiax's failed engineer holds seeds and a foundry): drill, furnace and wood are
 -- skipped when one holds them, and a chest with any seed of a planted plant means no seed. Nauvis: a burner drill, a stone furnace and a wood, as always.
 -- No plates (freeplay's 8 iron plates are the player's head start, not the engineer's). Guns are left to arm().
@@ -35,11 +36,7 @@ end
 function M.kit(surface, force, center)
   center = util.pos(center)
   local ctx = reach.context(force, surface, center)
-  local held = {}
-  for _, c in ipairs(surface.find_entities_filtered{position = center, radius = 64, type = "container", force = "neutral"}) do
-    local inv = c.get_inventory(defines.inventory.chest)
-    for _, s in ipairs(inv and inv.get_contents() or {}) do held[s.name] = true end
-  end
+  local held = containers.starter_contents(surface, center)
   local kit, machines = {}, {}
   local resources = {}
   for name, r in pairs(prototypes.get_entity_filtered{{filter = "type", type = "resource"}}) do

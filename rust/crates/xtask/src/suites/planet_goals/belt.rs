@@ -2,7 +2,7 @@
 use super::{is_match, lua_json, modlua, or, s};
 use crate::case::number;
 use crate::planets::World;
-use crate::suites::util::{num, tpl};
+use crate::suites::util::{num, tpl, wait_ticks};
 use crate::timing;
 use crate::{R, check, check_eq, check_match};
 use engineer_core::wire;
@@ -69,10 +69,11 @@ async fn log_now(world: &World<'_>) -> R<Vec<String>> {
 /// Lines of the build log that mine fuel by hand after the goal first measured its rate (the line running). The mod words
 /// it "mining coal", "gathering coal for fuel" or plain "gathering coal". `run`: the log to the goal's completion, `now`:
 /// the mod's afterwards (all of it later, when the "automated" line has dropped off it). None: the run never said a goal
-/// was automated, or there's no log now.
+/// was automated (nor does the mod's log), or there's no log now.
 fn hand_mined(run: &[String], now: &[String]) -> Option<usize> {
     let automated = |log: &[String]| log.iter().position(|t| t.contains("is automated: "));
-    automated(run)?;
+    // (The watcher reads the log before the goal's status: completed in between, the line is only in the log read now.)
+    automated(run).or(automated(now))?;
     if now.is_empty() {
         return None;
     }
@@ -82,10 +83,16 @@ fn hand_mined(run: &[String], now: &[String]) -> Option<usize> {
             t,
         )
     };
+    // (Followed by the round that refuels what is loose, a drill of its own beside the line among it, it wasn't for the line.)
+    let after = &now[automated(now).unwrap_or(0)..];
+    let loose = |i: usize| {
+        after
+            .get(i + 1)
+            .is_some_and(|t| t.contains("refueling machines"))
+    };
     Some(
-        now[automated(now).unwrap_or(0)..]
-            .iter()
-            .filter(mined)
+        (0..after.len())
+            .filter(|&i| mined(&&after[i]) && !loose(i))
             .count(),
     )
 }
@@ -177,11 +184,11 @@ pub async fn belt_line(
             .collect::<Vec<_>>()
             .join(" ")
     );
-    check!(
+    crate::timing::limit(
         CASE,
         most <= 15.0,
-        "no call of the site search takes more than 15 ms (the longest: {most:.1} ms)"
-    );
+        format!("no call of the site search takes more than 15 ms (the longest: {most:.1} ms)"),
+    )?;
     if opts.fitted {
         fitted(opts, world, &id, last).await?;
     }
@@ -368,7 +375,23 @@ pub async fn belt_line(
                 s(&on["at"])
             );
         }
-        let mined = hand_mined(log, &log_now(world).await?);
+        // (What the coal is for is only told by the round after it: with the mining still going on, that is waited for.)
+        let mut now = log_now(world).await?;
+        for _ in 0..12 {
+            if !now.last().is_some_and(|t| t.contains("mining ")) {
+                break;
+            }
+            wait_ticks(world.server, 300).await?;
+            now = log_now(world).await?;
+        }
+        for t in now
+            .iter()
+            .skip_while(|t| !t.contains("is automated: "))
+            .skip(1)
+        {
+            println!("  after: {t}");
+        }
+        let mined = hand_mined(log, &now);
         println!(
             "  fuel drills: {}, {} {} on the feeder; hand-mining of {} after the line was built: {mined:?}",
             s(&b["fuel_drills"]),

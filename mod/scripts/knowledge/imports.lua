@@ -9,6 +9,7 @@ local sorted = require("scripts.core.sorted")
 local staged = require("scripts.core.staged")
 local core_proto = require("scripts.core.proto")
 local plan = require("scripts.knowledge.plan")
+local machines = require("scripts.knowledge.plan_machines")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local M = {}
@@ -113,6 +114,31 @@ local function property_signature(surface)
   return table.concat(parts, "|")
 end
 
+-- The crafting categories nothing can work in here: some machine has them, and neither a hand nor any machine that stands on
+-- `surface` (a captive spawner needs Nauvis's pressure, and its eggs take no ingredient). Only machines with a surface
+-- condition are asked (plan_machines.standing); sets only, so the order of the walk doesn't show.
+local function barred(surface, standing)
+  local shut, stands = {}, {}
+  for c, list in pairs(standing.gated) do
+    local open = standing.open[c]
+    for _, m in ipairs(list) do
+      if open then break end
+      if stands[m.name] == nil then stands[m.name] = core_proto.surface_ok(m, surface) end
+      open = stands[m.name]
+    end
+    if not open then shut[c] = true end
+  end
+  return shut
+end
+
+-- Whether every category of recipe `r` is in `shut` (barred).
+local function no_machine(r, shut)
+  for _, c in ipairs(core_proto.categories(r)) do
+    if not shut[c] then return false end
+  end
+  return true
+end
+
 -- Horn clauses: each recipe that works here waits for all its ingredients. Recycling recipes of one
 -- ingredient, hidden or visible (Fulgora's scrap recycling), wait for it raw: scrap mined on Fulgora
 -- recycles into concrete and so iron ore, scrap crafted from Obsidiax's scrap rock bacteria doesn't.
@@ -125,8 +151,10 @@ local function structure_step(surface, signature, budget)
   local b = building[signature]
   if not b then
     local names = staged.names("recipe", budget)
-    if not names then return nil end
-    b = {s = {waiting = {}, uses = {}, recycle = {}, visible = {}, starts = {}}, names = names, at = 1}
+    -- (Entities are dearer to read than recipes: no more of them a call than the warm-up's own slice.)
+    local standing = names and machines.standing(budget and math.min(budget, 350))
+    if not standing then return nil end
+    b = {s = {waiting = {}, uses = {}, recycle = {}, visible = {}, starts = {}}, names = names, at = 1, shut = barred(surface, standing)}
     building[signature] = b
     if budget then return nil end
   end
@@ -137,7 +165,7 @@ local function structure_step(surface, signature, budget)
     b.at = b.at + 1
     local r = prototypes.recipe[name]
     local recycling = util.crafted_by(r, RECYCLING) ~= nil
-    if (recycling or plan.usable(r)) and reach.surface_ok(r, surface) then
+    if (recycling or plan.usable(r)) and reach.surface_ok(r, surface) and not no_machine(r, b.shut) then
       if recycling and (r.hidden or #r.ingredients == 1) then
         local i = r.ingredients[1]
         if i then
@@ -276,6 +304,11 @@ function M.native(surface, found, found_fluids)
   return have
 end
 
+-- What `surface`'s map generation gives by itself: the part of M.native that needs no look around (more found
+-- near home only adds to it). A memo of M.native's (knowledge/warm.lua fills it after a load).
+local function nothing() return false end
+function M.from_map(surface) return M.native(surface, nothing) end
+
 -- A surface property of a planet prototype (its own value, else the property's default).
 local function planet_property(planet, property)
   local props = get(planet, "surface_properties")
@@ -312,9 +345,70 @@ function M.others(surface)
   return out
 end
 
--- The other planets `item` comes from: one whose map generation places something dropping it, or one
--- placing the sources of every item ingredient of a recipe for it that works there, or (for recipes with
--- surface conditions) one where the recipe works. `index` is plan.context's (item -> recipes).
+-- What planet `o` (of M.others) gives: M.from_map asked of something that answers as a surface of it would, so it is found as for
+-- the planet stood on, through every recipe that works there. Prototypes only, so it holds for the load: by planet name.
+local planet_gives = {}
+local function stand_in(o)
+  return {index = "planet:" .. o.name, name = o.name, map_gen_settings = o.mgs or {},
+    get_property = function(property) return planet_property(o.proto, property) end}
+end
+local function gives(o)
+  local known = planet_gives[o.name]
+  if known then return known end
+  known = M.from_map(stand_in(o))
+  planet_gives[o.name] = known
+  return known
+end
+
+-- Asking a planet reads every recipe, and the whole answer is one call's work when the warm-up hasn't got there yet: only where
+-- planets x recipes is small (Space Age: a few thousand; a pack of 44 planets and 25000 recipes would hold the game for seconds).
+-- Beyond it, the one-step look. From prototypes alone, so every player's game decides alike.
+local DEEP = 100000
+local function deep(others) return #others * #prototypes.recipe <= DEEP end
+
+-- Whether planet `o` places something that drops `item`, or the sources of every item ingredient of a recipe for it that
+-- works there.
+local function one_step(o, item, index)
+  local function dug(name)
+    for _, s in ipairs(sources.of(name)) do
+      if placed(o.mgs, s.name) then return true end
+    end
+    return false
+  end
+  if dug(item) then return true end
+  for _, r in ipairs(index[item] or NONE) do
+    if planet_ok(r, o.proto) then
+      local all, raw = true, 0
+      for _, i in ipairs(r.ingredients) do
+        if i.type == "item" then
+          raw = raw + 1
+          if not dug(i.name) then all = false break end
+        end
+      end
+      if raw > 0 and all then return true end
+    end
+  end
+  return false
+end
+
+-- The other planets' answers for `surface`'s engineers, built ahead (warm.lua): a slice of one planet's recipes, or one
+-- planet's answer, a call (never both: each is a tick's worth). Whether all are there.
+local sliced = {} -- planet name -> its recipes are all read
+function M.warm_others(surface, budget)
+  local others = M.others(surface)
+  if not deep(others) then return true end
+  for _, o in ipairs(others) do
+    if not planet_gives[o.name] then
+      if sliced[o.name] then gives(o)
+      else sliced[o.name] = M.warm(stand_in(o), budget) end
+      return false
+    end
+  end
+  return true
+end
+
+-- The other planets `item` comes from: those that give it (above). With none, for recipes with surface conditions, one where
+-- such a recipe works (its parts may have to be shipped there). `index` is plan.context's (item -> recipes).
 -- Kept per list of planets and item (`others` is M.others', one table a planet: prototype data only, so the
 -- answer is the same every time; the lists are shared and only read).
 local origin_memo = setmetatable({}, {__mode = "k"})
@@ -324,30 +418,16 @@ function M.origins(item, others, index)
   local known = of[item]
   if known then return known end
   local out = {}
+  local all = deep(others)
   for _, o in ipairs(others) do
-    local from = false
-    for _, s in ipairs(sources.of(item)) do
-      if placed(o.mgs, s.name) then from = true; break end
-    end
-    if not from then
+    if all and gives(o)[item] or not all and one_step(o, item, index) then out[#out + 1] = o.name end
+  end
+  if not out[1] then
+    for _, o in ipairs(others) do
       for _, r in ipairs(index[item] or NONE) do
-        if planet_ok(r, o.proto) then
-          local all, raw = true, 0
-          for _, i in ipairs(r.ingredients) do
-            if i.type == "item" then
-              raw = raw + 1
-              local any = false
-              for _, s in ipairs(sources.of(i.name)) do
-                if placed(o.mgs, s.name) then any = true; break end
-              end
-              if not any then all = false; break end
-            end
-          end
-          if (raw > 0 and all) or (#(r.surface_conditions or NONE) > 0) then from = true; break end
-        end
+        if #(r.surface_conditions or NONE) > 0 and planet_ok(r, o.proto) then out[#out + 1] = o.name break end
       end
     end
-    if from then out[#out + 1] = o.name end
   end
   of[item] = out
   return out
@@ -397,10 +477,7 @@ function M.away_text(force, surface, center, item, chk, count)
     " (found on " .. table.concat(planets, ", ") .. ")", chk
 end
 
--- What `surface`'s map generation gives by itself: the part of M.native that needs no look around (more found
--- near home only adds to it). A memo of M.native's (knowledge/warm.lua fills it after a load).
-local function nothing() return false end
-function M.from_map(surface) return M.native(surface, nothing) end
+
 
 -- The set of fluids some tile near `center` holds, all looked for together (sources.prime), under the keys world.lua's
 -- profile asks with.

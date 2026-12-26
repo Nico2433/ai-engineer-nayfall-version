@@ -9,12 +9,13 @@ local sorted = require("scripts.core.sorted")
 local copies = require("scripts.core.copy")
 local labs = require("scripts.core.labs")
 local plan = require("scripts.knowledge.plan")
+local ways = require("scripts.knowledge.ways")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 local rank = require("scripts.production.goals_rank")
 local balance = require("scripts.production.goals_balance")
-local ledger = require("scripts.production.goals_ledger")
+local ledger = require("scripts.knowledge.goals_ledger")
 
 local P = {}
 
@@ -24,7 +25,7 @@ function P.init(M, shared)
 
   local EVAL_TICKS = 120
 
-  -- Output is measured over a minute, and has to reach this share of the goal's rate.
+  -- What a minute gives has to reach this share of the goal's rate (a goal is done by a rate it keeps longer: goals_measure's KEEP_TICKS).
   local VERIFY_TICKS, VERIFY_SHARE = 60 * 60, 0.8
 
   -- Items the cells get from the burner base (or by hand) instead of from machines of their own, when they're
@@ -226,7 +227,7 @@ function P.init(M, shared)
     local out = {}
     for goal, o in ledger.each(surface) do
       if (owner == nil or o == owner) and goal.status ~= "BLOCKED" then
-        local chests = M.output_spots(goal)
+        local chests = goal.farm and {} or M.output_spots(goal) -- (a farm's harvest isn't supplied from its chest)
         local item = goal.outpost and goal.outpost.chest and goal.outpost.product or goal.item
         if #chests > 0 and item and goal.item ~= "mall" then
           local list = out[item] or {}
@@ -253,30 +254,48 @@ function P.init(M, shared)
     return there.locked and (": " .. there.locked.text) or ", and this goes on once it's here"
   end
 
-  -- Recipe `name` only hands `item` back: all it gives of it is ignored by productivity, the game's mark of a container or
-  -- catalyst returned.
-  local function hands_back(g, name, item)
-    for _, p in ipairs(g.recipe(name).products) do
-      if p.name == item and (p.ignored_by_productivity or 0) < core_proto.average(p) then return false end
+  -- The owner is asked to bring something only when everything still in the way of `goal` can be brought, and then for all of
+  -- it in one sentence; else the reasons are said with no asking and no promise. (NEEDS_IMPORT, and a trip whose `bring` spares it.)
+  -- What lies in a chest far off (`far`) is named whatever else is in the way.
+  function M.one_ask(goal, blockers)
+    -- (A NEEDS_IMPORT of no amount is a pile's refusal, said as it is. A recycler's way to what is asked for isn't in the way.)
+    local asks, travel, others, asked, recycled = {}, nil, false, {}, {}
+    for _, b in ipairs(blockers) do
+      if b.code == "NEEDS_IMPORT" then
+        if b.count then asks[#asks + 1], asked[b.what] = b, true end
+      elseif b.bring then travel = b
+      elseif b.code == "NEEDS_RECYCLER" then recycled[#recycled + 1] = b.what or false
+      else others = true end
     end
-    return true
-  end
-
-  -- The chosen way gives none of `item`: the best of the other recipes that make it, planned as the one asked for (a forced
-  -- recipe is plain data a search carries over ticks). Not one that hands it back or needs it itself. Nil when there is none.
-  local function another_way(g, item, kind, rate, opts)
-    local best, plan_of_best
-    for _, name in ipairs(g.producers(item, kind)) do
-      if not hands_back(g, name, item) then
-        local with = copies.shallow(opts)
-        with.recipe = name
-        local p, top = M.resolve(g, item, rate, with)
-        local itself = false
-        for _, b in ipairs(top.blockers) do itself = itself or b.code == "CYCLE" and b.what == item end
-        if not itself and (not best or rank.better(top, best)) then best, plan_of_best = top, p end
-      end
+    for _, what in ipairs(recycled) do others = others or not asked[what] end
+    if #asks == 0 then return end
+    local surface = game.surfaces[goal.surface]
+    local planet = surface and imports.planet_name(surface) or goal.surface
+    local function found(planets) return #(planets or {}) > 0 and (" (found on " .. table.concat(planets, ", ") .. ")") or "" end
+    local function why(text) return text:match("^(.-), or: needs ") or text end
+    if others then
+      goal.ask_owner = nil
+      for _, b in ipairs(asks) do b.text = "needs " .. b.what .. ", which can't be made on " .. planet .. found(b.planets) .. (b.far or "") end
+      if travel then travel.text = why(travel.text) .. (travel.far or "") end
+      return
     end
-    return plan_of_best
+    local all = {}
+    for _, b in ipairs(asks) do all[#all + 1] = b end
+    if travel then
+      travel.text = why(travel.text)
+      all[#all + 1] = {what = travel.bring.item, count = travel.bring.count, planets = travel.bring.planets, far = travel.far}
+    end
+    if #all < 2 then return end
+    local names, amounts = {}, {}
+    for i, b in ipairs(all) do
+      names[i], amounts[i] = b.what, (b.count or "some") .. " " .. b.what .. found(b.planets)
+    end
+    local function list(t) return table.concat(t, ", ", 1, #t - 1) .. " and " .. t[#t] end
+    asks[1].text = "needs " .. list(names) .. ", which can't be made on " .. planet .. ": ask your owner to bring " .. list(amounts) ..
+      (asks[1].tail or ", then ask me again")
+    -- (The first one's note ends its `tail`.)
+    for i = 2, #all do asks[1].text = asks[1].text .. (all[i].far or "") end
+    for i = 2, #asks do asks[i].silent = true end
   end
 
   -- Plans `rate` per minute of `item`: {recipes (upstream first, with machine counts), raw, research
@@ -293,7 +312,8 @@ function P.init(M, shared)
     local shared_choices = g.choices[sig]
     if not shared_choices then shared_choices = {memo = {}, cyclic = {}}; g.choices[sig] = shared_choices end
     local ctx = {g = g, memo = shared_choices.memo, cyclic = shared_choices.cyclic, made = {}, made_order = {}, raw = {}, raw_order = {},
-      supplied = supplied, root = search.root}
+      supplied = supplied, root = search.root,
+      allowance = shared_choices}
     local forced = opts.recipe and g.recipe(opts.recipe)
     if forced then
       ctx.only = {}
@@ -302,7 +322,12 @@ function P.init(M, shared)
     end
     -- (A name that's only a fluid is planned as one.)
     local kind = g.kind and g.kind(item) or "item"
-    local top = ctx.root(ctx, item, kind)
+    -- (The goal's own item, if it is another planet's ground or nature that gives it: said as find says it, not walked into
+    -- recipes that end up asking for something else. One that is put together from parts asks for the parts: brought, it
+    -- is built here.)
+    local away = not opts.recipe and kind == "item" and not supplied[item] and g.import and not (g.manufactured or ways.manufactured)(item) and g.import(item)
+    local top = away and {research = {}, size = 0, blockers = {{code = "NO_SOURCE", what = item, text = item .. " can't be made on " ..
+      g.planet .. "; ask your owner to bring it (found on " .. table.concat(away, ", ") .. ")"}}} or ctx.root(ctx, item, kind)
     shared_choices.calls = ctx.calls
     local research, seen = {}, {}
     local blockers = {}
@@ -315,9 +340,18 @@ function P.init(M, shared)
       expand(ctx, item, rate, {}, kind)
       -- (The fluids its recipes make beside it: taken, or the goal refused.)
       balance_coproducts(ctx, item, rate, research, seen, blockers)
-      -- (A ring that gives nothing doesn't win over a recipe that gives something, however much stands in that one's way.)
-      local other = ctx.none and not opts.recipe and another_way(g, item, kind, rate, opts)
-      if other then return other end
+    end
+    -- (Preferred to picking it up only when it can be run here to its end: more stages than are linked can't, either.)
+    local stuck = top.instead and (blockers[1] and blockers[1].text or M.too_many_stages(ctx.made_order, ctx.made))
+    if stuck then
+      local tried = {recipe = top.recipe, text = stuck}
+      top = copies.shallow(top.instead)
+      top.tried = tried
+      research, seen, blockers, trace = {}, {}, {}, {}
+      ctx.made, ctx.made_order, ctx.raw, ctx.raw_order, ctx.flows, ctx.short = {}, {}, {}, {}, nil, nil
+    end
+    if top.recipe then
+      -- (Planned above.)
     elseif not top.blockers[1] and top.source and (top.source.kind == "gather" or top.source.kind == "chop") and g.rctx then
       -- Only by hand here (ruins, rocks, plants, trees): which, and what research by doing would automate it.
       -- (Plants are "harvested from existing", the rest "collected by hand".)
@@ -336,19 +370,31 @@ function P.init(M, shared)
       if #plants > 0 then ways[#ways + 1] = harvest_text(table.concat(plants, ", ")) end
       if #other > 0 then ways[#ways + 1] = "collected by hand from " .. table.concat(other, ", ") .. " here" end
       local how = table.concat(ways, " and ")
-      blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. " is " .. how ..
-        ", so it can't be a goal yet; to automate it: " .. (hint or "nothing here makes it by machine yet") ..
-        ". For some now, call give (or insert) with it and its count"}
+      -- (Something here makes it: that is said, not "by hand".)
+      local out = g.recycled and g.recycled(item)
+      local tried = top.tried
+      local text = out and (item .. " comes out of recycling " .. out.from .. " here (recipe " .. out.name ..
+          ", in a recycler), which a goal doesn't set up for it yet" .. (hint and ("; to automate it: " .. hint) or ""))
+        or (item .. " is " .. how .. ", so it can't be a goal yet; to automate it: " .. (hint or "nothing here makes it by machine yet") ..
+          (tried and (" (recipe " .. tried.recipe .. ": " .. tried.text .. ")") or ""))
+      blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = text .. ". For some now, call give (or insert) with it and its count"}
     elseif not top.blockers[1] and g.rctx and reach.plant_hint(g.rctx, item) then
       -- (Plant-sourced here, with no drillable deposit near home: farmed or harvested.)
       blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = sources.plant_text(item, reach.plant_hint(g.rctx, item))}
     elseif not top.blockers[1] then
-      blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. (top.supplied
-        and " comes from drills and furnaces (keep-busy's build order grows those), not assemblers" or
+      -- (Ore with a patch here that an outpost takes: mine_patch makes that very goal.)
+      local ore, why_not
+      if not top.supplied and kind ~= "fluid" and top.source and top.source.kind == "mine" and g.patch_way then ore, why_not = g.patch_way(item) end
+      blockers[#blockers + 1] = ore and {code = "NOT_MADE", what = item, way = "mine_patch", text = item ..
+          " is mined, not made: `goal` doesn't do that, mine_patch does. Call mine_patch with resource " .. ore ..
+          " (and per_second, per_minute or drills) for a mine that runs by itself. For some now, call give (or insert) with it and its count"}
+        or {code = "NOT_MADE", what = item, text = item .. (top.supplied
+        and " comes from drills and furnaces (autopilot's build order grows those), not assemblers" or
         (top.source and top.source.kind == "pump" and " is pumped, not made" or " is mined, not made")) ..
         -- (A fluid can't be given or carried: no give/insert hint.)
         (kind == "fluid" and ", so it can't be a goal" or
-          ", so it can't be a goal. For some now, call give (or insert) with it and its count: that builds drills for it if it needs them")}
+          ", so it can't be a goal" .. (why_not and (" (and no mine_patch: " .. why_not .. ")") or "") ..
+          ". For some now, call give (or insert) with it and its count: that builds drills for it if it needs them")}
     end
     local recipes = {}
     for _, name in ipairs(ctx.made_order) do
@@ -424,7 +470,7 @@ function P.init(M, shared)
       end
     end
     -- What to ask the owner for: IMPORT_MINUTES at the rate it's needed (or opts.amount, a one-off).
-    local ask_owner
+    local ask_owner = away and {item = item, count = opts.amount or rates.count(rate * IMPORT_MINUTES), planets = away} or nil
     for i, b in ipairs(blockers) do
       if b.code == "NEEDS_IMPORT" and b.fuel then
         -- Fuel for IMPORT_MINUTES of the burners it fuels.
@@ -433,15 +479,19 @@ function P.init(M, shared)
           if e.machine == b.fuel then machines = machines + (e.count or 1) end
         end
         local count = b.per_machine * math.max(1, machines)
+        local hint = g.import_hint and g.import_hint(b.fuel)
         b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count, fuel = b.fuel,
+          far = far(g, b.what, count / IMPORT_MINUTES),
+          tail = after(g, b.item) .. far(g, b.what, count / IMPORT_MINUTES) .. (b.hint and ("; or " .. b.hint) or ""),
           text = b.why .. ": " .. imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after(g, b.item) .. far(g, b.what, count / IMPORT_MINUTES) ..
-            (b.hint and ("; or " .. b.hint) or "")}
+            (hint and ("; or " .. hint) or "")}
         blockers[i] = b
         ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}
       elseif b.code == "NEEDS_IMPORT" then
         local need = ctx.raw[b.what] and ctx.raw[b.what].rate or rate
-        local count = opts.amount or math.max(1, math.ceil(need * IMPORT_MINUTES - 0.001))
-        b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count,
+        local count = opts.amount or rates.count(need * IMPORT_MINUTES)
+        b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count, far = far(g, b.what, need),
+          tail = after(g, b.item) .. far(g, b.what, need),
           text = imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. after(g, b.item) .. far(g, b.what, need)}
         blockers[i] = b
         ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}

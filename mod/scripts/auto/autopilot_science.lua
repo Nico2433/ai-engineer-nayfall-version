@@ -1,8 +1,11 @@
 -- The lab on a pole and the red science line: lab_spot/powered_lab, science_spot, science_plan, science, more_science, feed_science.
 
+local locate = require("scripts.core.where")
+local steps_job = require("scripts.core.steps")
 local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
-local crafts_queue = require("scripts.job.crafts")
+local ledger = require("scripts.knowledge.parts")
+local crafts_queue = require("scripts.crew.crafts")
 local power = require("scripts.knowledge.power")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
@@ -17,6 +20,7 @@ local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_electric = require("scripts.auto.autopilot_electric")
 local pole_rules = require("scripts.knowledge.poles")
 local claims = require("scripts.production.claims")
+local parts = require("scripts.knowledge.parts")
 local CHEST = ap_core.CHEST
 local PACK = ap_core.PACK
 local POLE = ap_core.POLE
@@ -146,12 +150,13 @@ end
 -- that is final (else it goes on from there next time: `lab_look`, how many poles were tried).
 local function grid_lab_spot(rec, taken, name)
   local e, s = rec.entity, state(rec)
-  local home = s.home or e.position
+  local home = locate.home(rec)
   local poles = e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = home, radius = GRID_REACH}
+  -- (Each asked where it stands once: a big base has thousands, and a sort compares each some twenty times.)
+  for i, pole in ipairs(poles) do poles[i] = {entity = pole, d = util.distance(pole.position, home), id = pole.unit_number} end
   table.sort(poles, function(a, b)
-    local x, y = util.distance(a.position, home), util.distance(b.position, home)
-    if x ~= y then return x < y end
-    return a.unit_number < b.unit_number
+    if a.d ~= b.d then return a.d < b.d end
+    return a.id < b.id
   end)
   local proto = prototypes.entity[name]
   local half = proto.collision_box.right_bottom.x
@@ -186,7 +191,8 @@ local function grid_lab_spot(rec, taken, name)
   local from = s.lab_look or 0
   s.lab_look = nil
   local interfaces = power.interfaces(e.surface, e.force, home)
-  for _, pole in ipairs(poles) do
+  for _, at in ipairs(poles) do
+    local pole = at.entity
     local id = pole.electric_network_id
     if verdicts[id] == nil then verdicts[id] = {serves(pole, interfaces)} end
     local ok = verdicts[id][1]
@@ -234,7 +240,7 @@ local function lab_on_power(rec, w, name)
   -- Planned once (kept while half built), like the power plant.
   local spot = s.lab_spot
   if not (spot and (spot.name or LAB) == name
-      and (util.standing(e.surface, e.force, name, spot.lab) or can_place(e.surface, e.force, name, spot.lab, NORTH))) then
+      and (ledger.stands_at(e.surface, e.force, name, spot.lab) or can_place(e.surface, e.force, name, spot.lab, NORTH))) then
     local poles, lab
     if w.engine and name == LAB then
       poles, lab = lab_spot(e, w.engine, keep_clear(s, w.engine), s.home, power.growth_dir(s.plant))
@@ -309,7 +315,7 @@ local function science_spot(e, lab, poles, room, built, units, claims)
     local asm = at(L, v, 4)
     -- The side a gear assembler already stands on first.
     local perps = {{v[2], -v[1]}, {-v[2], v[1]}}
-    if util.standing(e.surface, e.force, ASSEMBLER, at(asm, perps[2], 4)) then perps = {perps[2], perps[1]} end
+    if parts.stands_at(e.surface, e.force, ASSEMBLER, at(asm, perps[2], 4)) then perps = {perps[2], perps[1]} end
     for _, p in ipairs(perps) do
       local places = {}
       local function put(item, where, extra) places[#places + 1] = {item, where, extra = extra or nil} end
@@ -348,7 +354,7 @@ local function science_spot(e, lab, poles, room, built, units, claims)
           if overlaps(box_at(where.position, half), c) then claimed = true break end
         end
         in_room = in_room or claimed
-        if in_room or not (util.standing(e.surface, e.force, name, where.position)
+        if in_room or not (ledger.stands_at(e.surface, e.force, name, where.position)
             or can_place(e.surface, e.force, name, where.position, where.direction or NORTH)) then
           fits = false
           blocked = blocked or (name .. " at " .. serpent.line(util.pos(where.position)) .. (in_room and " would be in the power plant's room" or " is blocked"))
@@ -357,7 +363,7 @@ local function science_spot(e, lab, poles, room, built, units, claims)
       end
       if fits then
         local first = places[1][2].position
-        if util.standing(e.surface, e.force, POLE, first) or wired(first) then return {places = places, units = units} end
+        if ledger.stands_at(e.surface, e.force, POLE, first) or wired(first) then return {places = places, units = units} end
         -- One more pole to reach the network.
         for _, o in ipairs(offsets()) do
           if math.abs(o[1]) <= 6 and math.abs(o[2]) <= 6 then
@@ -455,7 +461,7 @@ local function more_science(rec, w)
   local stale = spot and spot.units <= 1
   for _, pl in ipairs(spot and not stale and spot.places or {}) do
     local name, at = prototypes.item[pl[1]].place_result.name, pl[2]
-    if not (util.standing(e.surface, e.force, name, at.position) or can_place(e.surface, e.force, name, at.position, at.direction or NORTH)) then
+    if not (ledger.stands_at(e.surface, e.force, name, at.position) or can_place(e.surface, e.force, name, at.position, at.direction or NORTH)) then
       stale = true
       break
     end
@@ -473,8 +479,7 @@ local function more_science(rec, w)
     s.skipped.more_science = true
     return nil
   end
-  local partial = #steps > 20
-  while #steps > 20 do table.remove(steps) end
+  local partial = steps_job.cap(steps)
   return {kind = "steps", args = {steps = steps}, describe = "adding red science assemblers and labs (three times the science)",
     fix = "more_science", partial = partial}
 end
@@ -486,7 +491,7 @@ local CHEST_LOW, CHEST_FILL = 20, 100
 local function feed_science(rec, w)
   -- (Not once a goal makes the pack and has some to carry to the labs: carrying is cheaper than making more.)
   local goal = M.goal_making(rec, PACK)
-  if goal and goal.status == "COMPLETE" and #cells.holding(rec, PACK) > 0 then return nil end
+  if goal and goals.built_up(goal) and #cells.holding(rec, PACK) > 0 then return nil end
   local function fill(entity, inventory, item, low, full)
     return {entity = entity, inv = entity.get_inventory(inventory), item = item, low = low, full = full}
   end

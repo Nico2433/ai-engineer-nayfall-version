@@ -39,7 +39,8 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
 
     // An enemy at the spawn: said before dropping, and the job stays up in the hub; only `force` goes (and never a deadly place).
     server
-        .lua("local s=game.surfaces[1] local p=s.find_non_colliding_position('medium-worm-turret',{14,14},20,1) local w=s.create_entity{name='medium-worm-turret',position=p,force='enemy'} w.disabled_by_script=true rcon.print(w.valid)")
+        // (A worm fires on nobody on a peaceful map, so the spot would be safe there: at war for this.)
+        .lua("local s=game.surfaces[1] s.peaceful_mode=false local p=s.find_non_colliding_position('medium-worm-turret',{14,14},20,1) local w=s.create_entity{name='medium-worm-turret',position=p,force='enemy'} w.disabled_by_script=true rcon.print(w.valid)")
         .await?;
     let n = count_ends(server).await?;
     tool_ok(server, "travel", json!({"to": "nauvis"})).await?;
@@ -155,7 +156,7 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
         .cloned()
         .unwrap_or_default();
     println!("trip down: {down}");
-    server.lua("for _,w in pairs(game.surfaces[1].find_entities_filtered{type='turret',force='enemy'}) do w.destroy() end rcon.print(1)").await?;
+    server.lua("for _,w in pairs(game.surfaces[1].find_entities_filtered{type='turret',force='enemy'}) do w.destroy() end game.surfaces[1].peaceful_mode=true rcon.print(1)").await?;
     check!(
         T,
         down["result"]["arrived_on"] == json!("nauvis")
@@ -195,12 +196,40 @@ pub(super) async fn part_two(server: &Server) -> R<()> {
             && landed["guns"] == json!(1),
         "it arrives with its armor, grid and gun only: the starting kit is not given again and the pack stays empty: {landed}"
     );
+    // (The kit again, off since the first part.)
+    modl(
+        server,
+        "storage.engineers[0].defense.kit_on=nil rcon.print(1)",
+    )
+    .await?;
     let home = m(server, &format!("local r = {REC} rcon.print(helpers.table_to_json({{home = r.auto and r.auto.home, platform = r.auto_by_surface and r.auto_by_surface['platform-1'] ~= nil}}))")).await?;
     check!(
         T,
         home["home"]["x"] == json!(11),
         "nauvis' own home is back: {home}"
     );
+
+    // The rocket it was to ride can't fly any more when the engineer gets there: the trip ends, saying which silo and why.
+    silo_ready(server).await?;
+    let silo = |off: bool| {
+        format!(
+            "game.surfaces[1].find_entities_filtered{{type='rocket-silo'}}[1].disabled_by_script={off} rcon.print(1)"
+        )
+    };
+    let n = count_ends(server).await?;
+    tool_ok(server, "travel", json!({"to": "Probe Ship"})).await?;
+    server.lua(&silo(true)).await?;
+    let ends = job_ends(server, "the trip with the rocket lost", n).await?;
+    check!(
+        T,
+        ends["failed"]
+            .as_array()
+            .and_then(|f| f.last())
+            .and_then(|f| f["reason"].as_str())
+            .is_some_and(|r| r.contains("has a rocket ready any more")),
+        "it ends saying no rocket is ready: {ends}"
+    );
+    server.lua(&silo(false)).await?;
 
     // Up again and down to a cargo landing pad.
     silo_ready(server).await?;

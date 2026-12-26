@@ -1,0 +1,1 @@
+# What is meant to be defined twice (`check`, one function defined once): `<file or hub> <table.name>`, and why.

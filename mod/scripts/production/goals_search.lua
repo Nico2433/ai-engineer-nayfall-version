@@ -12,11 +12,21 @@ local MAX_DEPTH = 12
 -- How many items one plan may weigh at most. A pack of mods that recycle and crush everything into everything has cycles under nearly every item;
 -- past this the plan stops with TOO_COMPLEX rather than hold the game (one plan once froze it for good).
 local CHOOSE_MAX = 20000
+-- A result blocked after the depth limit was met below it is weighed again when asked nearer the goal, this many steps at
+-- most, and M.AGAIN times a plan: without both, a big pack's search was many times as long. Past them the first answer stands.
+local NEAR_GOAL = 3
+M.AGAIN = 32
 
 local function append_unique(list, seen, items)
   for _, x in ipairs(items) do
     if not seen[x] then seen[x] = true; list[#list + 1] = x end
   end
+end
+
+-- The blocker for what technology `tech` unlocks while the game keeps that one shut (a mod opens it later).
+local function not_open(what, tech)
+  return {code = "NOT_OPEN", what = tech, text = what .. " is unlocked by " .. tech ..
+    ", which isn't open yet: nothing can research it until the game (a mod) opens it"}
 end
 
 -- Unresearched technologies up to and including `name`, prerequisites first, and what stops them: {list, blockers}. Kept for the graph's
@@ -92,7 +102,13 @@ local function unlock_item(ctx, item)
       best = {research = u.research, blockers = u.blockers, size = 0}
     end
   end
-  cached = best or {research = {}, blockers = {{code = "RECIPE_LOCKED", what = item, text = "no research left unlocks " .. item}}, size = 0}
+  if not best then
+    local later
+    for _, name in ipairs(g.producers(item)) do later = later or g.shut and g.shut(name) end
+    best = {research = {}, blockers = {later and not_open(item, later) or
+      {code = "RECIPE_LOCKED", what = item, text = "no research left unlocks " .. item}}, size = 0}
+  end
+  cached = best
   g.item_unlocks[item] = cached
   return cached
 end
@@ -183,7 +199,8 @@ end
 -- The best way to get `item` (`kind` "fluid" for a fluid, else an item) is {recipe or source, research, blockers, size}, memoized by kind
 -- and name. One a cycle shaped (`cycle`: the items further up the stack it met again) is kept apart and used again only while all of those
 -- are on the stack again: reached another way the same item can be fine. Without that the search was exponential in a pack where nearly
--- every item is in a cycle. A fluid is never supplied, acquired as an item or imported: a fluid resource (crude oil) is mined, a tile of
+-- every item is in a cycle. A blocked one that met the depth limit anywhere below, in a way taken or passed over (`cut`: how deep it
+-- was asked), is weighed again nearer the goal (again), where there is more room. A fluid is never supplied, acquired as an item or imported: a fluid resource (crude oil) is mined, a tile of
 -- it pumped, else it's made by a recipe.
 --
 -- The search is a machine (`m`: a frame a node being weighed, and the stack of their keys) that stops after any step. A step raises before
@@ -191,24 +208,47 @@ end
 
 local function key_of(item, kind) return kind == "fluid" and ("fluid:" .. item) or item end
 
+-- Whether kept result `had`, asked for at `depth`, is to be weighed again; yes takes one of the plan's M.AGAIN.
+local function again(ctx, had, depth)
+  if not (had.cut and depth < had.cut and depth <= NEAR_GOAL and (ctx.calls or 0) < CHOOSE_MAX) then return false end
+  local plan = ctx.allowance or ctx
+  if (plan.again or 0) >= M.AGAIN then return false end
+  plan.again = (plan.again or 0) + 1
+  return true
+end
+
 -- Asks for a node: its result when it needs no weighing, else nil with a frame pushed for it.
 local function enter(m, item, depth, kind)
   local ctx, g = m.ctx, m.ctx.g
   local fluid = kind == "fluid"
   local key = key_of(item, kind)
-  if ctx.memo[key] then return ctx.memo[key] end
+  local had = ctx.memo[key]
+  if had then
+    if not again(ctx, had, depth) then return had end
+    ctx.memo[key] = nil -- (so that meeting it below is a cycle, as the first time)
+  end
   local held = ctx.cyclic[key]
   if held and not m.stack[key] then
     local all = true
     for k in pairs(held.cycle) do if not m.stack[k] then all = false; break end end
-    if all then return held end
+    if all and not again(ctx, held, depth) then return held end
   end
   if not fluid and ctx.supplied[item] then return rank.leaf({supplied = true, research = {}, blockers = {}, size = 0}, item) end
   local source = g.source(item, kind)
+  -- (Picked up by hand here: a source, but for the item asked for itself only when no enabled recipe runs without one.)
+  local hand, made_by
   if source then
     local o = rank.leaf({source = source, research = {}, blockers = {}, size = 0}, key)
-    ctx.memo[key] = o
-    return o
+    o.hand = (source.kind == "chop" or source.kind == "gather" and not source.plant) and true or nil
+    if o.hand and depth == 0 and not fluid then
+      made_by = {}
+      for _, name in ipairs(g.producers(item, kind)) do if g.enabled(name) then made_by[#made_by + 1] = name end end
+      hand = made_by[1] and o
+    end
+    if not hand then
+      ctx.memo[key] = o
+      return o
+    end
   end
   local pump = fluid and pumped(ctx, item) or nil
   if pump and not pump.blockers[1] then
@@ -219,9 +259,9 @@ local function enter(m, item, depth, kind)
     return {research = {}, blockers = {{code = "CYCLE", what = item, text = item .. " is needed to make itself"}}, size = 0, cycle = {[key] = true}}
   end
   if depth > MAX_DEPTH then
-    return {research = {}, blockers = {{code = "TOO_DEEP", what = item, text = item .. " is too many steps away"}}, size = 0}
+    return {research = {}, blockers = {{code = "TOO_DEEP", what = item, text = item .. " is too many steps away"}}, size = 0, cut = depth}
   end
-  local candidates = ctx.only and ctx.only[item] and {ctx.only[item]} or g.producers(item, kind)
+  local candidates = ctx.only and ctx.only[item] and {ctx.only[item]} or hand and made_by or g.producers(item, kind)
   ctx.calls = (ctx.calls or 0) + 1
   if ctx.calls > CHOOSE_MAX then
     return {research = {}, blockers = {{code = "TOO_COMPLEX", what = item, text = "too many ways to make " .. item ..
@@ -232,7 +272,7 @@ local function enter(m, item, depth, kind)
   local order = {}
   for _, name in ipairs(candidates) do table.insert(order, name == item and 1 or #order + 1, name) end
   m.frames[#m.frames + 1] = {key = key, item = item, kind = kind, depth = depth, candidates = candidates, order = order, ci = 1,
-    pump = pump}
+    pump = pump, hand = hand}
 end
 
 -- Whether `o` beats the best of frame `f` so far, and the item's own recipe.
@@ -256,7 +296,9 @@ local function weigh(ctx, name, f)
     if unlock then
       merge(o, {research = unlock.research, blockers = unlock.blockers})
     else
-      o.blockers[#o.blockers + 1] = {code = "RECIPE_LOCKED", what = name, text = "no research left unlocks the recipe " .. name}
+      local later = g.shut and g.shut(name)
+      o.blockers[#o.blockers + 1] = later and not_open("the recipe " .. name, later) or
+        {code = "RECIPE_LOCKED", what = name, text = "no research left unlocks the recipe " .. name}
     end
   end
   local ok, why = g.surface_ok(name)
@@ -293,7 +335,7 @@ local function weigh(ctx, name, f)
     -- the item it fuels is, see imported), else it stays NO_FUEL.
     local fuel = g.fuel_import and g.fuel_import(nf)
     o.blockers[#o.blockers + 1] = fuel and {code = "NEEDS_IMPORT", what = fuel.item, item = fuel.item, planets = fuel.planets,
-      fuel = nf.name, per_machine = fuel.per_machine, why = why_fuel, hint = fuel.hint, text = "needs " .. fuel.item}
+      fuel = nf.name, per_machine = fuel.per_machine, why = why_fuel, text = "needs " .. fuel.item}
       or {code = "NO_FUEL", what = nf.name, text = why_fuel .. (g.fuel_hint and g.fuel_hint(nf) or ""),
         plan = g.fuel_plan and g.fuel_plan(nf) or nil}
   elseif not machine.unlocked and machine.item then
@@ -308,8 +350,15 @@ end
 
 -- An ingredient's result merged into the frame's candidate, which is dropped once it can't beat the best.
 local function take(f, result)
+  f.cut = f.cut or result.cut and true
   merge(f.o, result)
-  if not wins(f, f.o) then
+  -- (It needs something already being made further up, or what can only be had so: it goes round. See goals_rank.)
+  if result.round or (f.o.cycle and next(f.o.cycle)) then f.o.round = true end
+  if result.hand then f.o.hand = true end
+  if f.hand and f.o.hand then
+    f.why = f.why or {recipe = f.o.recipe, text = "it takes " .. f.r.ingredients[f.ii].name .. ", which is only picked up by hand here"}
+    f.o, f.ci = nil, f.ci + 1
+  elseif not wins(f, f.o) then
     f.o, f.ci = nil, f.ci + 1
   else
     f.ii = f.ii + 1
@@ -323,16 +372,30 @@ local function close(m, f)
   local best = f.best
   -- (A tile of the fluid with no pump for it: that blocker, unless a recipe does better.)
   if f.pump and (not best or better(f.pump, best)) then best = f.pump end
+  -- (Nor does one that goes round, which gives none, however little stands in its way: goals_rank.)
+  if f.hand and (not best or best.round or best.blockers[1]) then
+    local why = best and {recipe = best.recipe, text = best.blockers[1] and best.blockers[1].text or "it goes round"} or f.why
+    best = copies.shallow(f.hand)
+    best.tried = why
+  elseif f.hand then
+    -- (What the whole plan finds in the way, by-products and all, still sends it back to being picked up: goals_graph.)
+    best = copies.shallow(best)
+    best.instead = f.hand
+  end
   if not best then
     -- (A fluid a resource gives, with no well of it within reach of home: that is said, apart from a fluid nothing here makes.)
     local wells = fluid and ctx.g.wells and ctx.g.wells(item)
-    best = wells and {research = {}, blockers = {{code = "NO_WELL", what = item, text = "no " .. wells .. " well within reach of home gives " .. item ..
+    local seeded = not fluid and ctx.g.seeded and ctx.g.seeded(item)
+    best = seeded and {research = {}, blockers = {{code = "CYCLE", what = item, text = item .. " is needed to make itself: recipe " ..
+        seeded.name .. " takes " .. seeded.takes .. " and gives " .. seeded.gives .. ", so bring " .. seeded.takes .. " " .. item ..
+        " to start it (a goal doesn't run such a recipe yet)"}}, size = 0}
+      or wells and {research = {}, blockers = {{code = "NO_WELL", what = item, text = "no " .. wells .. " well within reach of home gives " .. item ..
         " (no recipe or " .. item .. " tiles do either)"}}, size = 0}
       or {research = {}, blockers = {{code = "NO_SOURCE", what = item, text = fluid and
-      ("no recipe, resource or " .. item .. " tiles near home give " .. item) or ("no recipe or resource makes " .. item)}}, size = 0}
+      ("no recipe, resource or " .. item .. " tiles near home give " .. item) or (sources.launch_text(item) and (item .. ": " .. sources.launch_text(item)) or "no recipe or resource makes " .. item)}}, size = 0}
   end
   -- (A copy: the result may go into the save, the graph's own list is kept for the load.)
-  best.alternatives = #f.candidates > 1 and copies.shallow(f.candidates) or nil
+  best.alternatives = not best.source and #f.candidates > 1 and copies.shallow(f.candidates) or nil
   -- (Also after a cycle: whether an item is an import doesn't depend on the way it was reached. Never a fluid.)
   if not fluid then best = imported(ctx, item, f.depth, best) end
   m.stack[key] = nil
@@ -342,12 +405,9 @@ local function close(m, f)
     best.cycle = copies.shallow(best.cycle)
     best.cycle[key] = nil
   end
-  if not (best.cycle and next(best.cycle)) then
-    best.cycle = nil
-    ctx.memo[key] = best
-  else
-    ctx.cyclic[key] = best
-  end
+  if not (best.cycle and next(best.cycle)) then best.cycle = nil end
+  best.cut = f.cut and best.blockers[1] and f.depth or nil
+  ctx[best.cycle and "cyclic" or "memo"][key] = best
   m.frames[#m.frames] = nil
   return best
 end

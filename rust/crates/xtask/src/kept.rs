@@ -151,7 +151,7 @@ fn keys(text: &str) -> BTreeMap<String, (String, bool)> {
 }
 
 /// The code of a line, without its comment. (`--` in a text is rare and only hides what follows it.)
-fn code(line: &str) -> &str {
+pub(crate) fn code(line: &str) -> &str {
     line.split("--").next().unwrap_or("")
 }
 
@@ -169,6 +169,11 @@ fn used(line: &str) -> (Vec<String>, Vec<String>) {
             r"((?:\bstorage[\w.]*(?:\[(?:[^\[\]]|\[[^\[\]]*\])*\][\w.]*)*\s*,\s*)*\bstorage[\w.]*(?:\[(?:[^\[\]]|\[[^\[\]]*\])*\][\w.]*)*)\s*(?:,\s*\w[\w.]*\s*)*=(?:[^=]|$)"
         ),
     );
+    // (`table.insert(storage.x, v)` writes what it is given as much as an assignment does.)
+    let into = crate::js_regex!(r"\btable\.(?:insert|remove|sort)\(\s*storage(?:\.(\w+)|\[)");
+    for c in into.captures_iter(line) {
+        written.push(c.get(1).map_or("[]", |m| m.as_str()).to_string());
+    }
     for c in place.captures_iter(line) {
         for k in crate::js_regex!(r"(?:^|,\s*)storage(?:\.(\w+)|\[)").captures_iter(&c[1]) {
             written.push(k.get(1).map_or("[]", |m| m.as_str()).to_string());
@@ -177,12 +182,28 @@ fn used(line: &str) -> (Vec<String>, Vec<String>) {
     (named, written)
 }
 
-/// Whether a line sets what an engineer is at.
-fn sets_job(line: &str) -> bool {
-    crate::js_regex!(r"\brec\.(?:job|held_order)\b(?:\s*,\s*[\w.]+)*\s*=(?:[^=]|$)")
-        .is_match(code(line))
-        || crate::js_regex!(r"[\w.]+\s*,\s*rec\.(?:job|held_order)\s*=(?:[^=]|$)")
-            .is_match(code(line))
+/// The names a file's engineer records go by: the usual ones, and what it gets from `storage.engineers`.
+fn records(text: &str) -> String {
+    let got = crate::js_regex!(
+        r"\bfor \w+, *(\w+) in [\w.]+\(storage\.engineers\b|\b(\w+) *= *storage\.engineers\["
+    );
+    let mut names = vec!["rec", "r", "other", "record", "worker", "engineer"];
+    for c in got.captures_iter(text) {
+        names.extend(c.get(1).or(c.get(2)).map(|m| m.as_str()));
+    }
+    names.sort_unstable();
+    names.dedup();
+    names.join("|")
+}
+
+/// Finds a line that sets what an engineer is at, in a file whose records go by `records`. What stays open: a record under a name
+/// of the file's own (a parameter), `rawset`, and a whole record replaced.
+fn job_setter(records: &str) -> regex::Regex {
+    let at = format!(r"(?:\b(?:{records})|storage\.engineers\[[^\]]*\])\.(?:job|held_order)\b");
+    regex::Regex::new(&format!(
+        r"{at}(?:\s*,\s*[\w.]+)*\s*=(?:[^=]|$)|[\w.]+\s*,\s*{at}\s*=(?:[^=]|$)"
+    ))
+    .expect("names are a pattern")
 }
 
 /// `<times> <key> <file>` per line; `#` starts a comment.
@@ -214,7 +235,8 @@ fn problems(
     let mut outside: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
     let mut seen = std::collections::BTreeSet::new();
     for (file, text) in files.iter().filter(|(f, _)| f != KEPT) {
-        for (i, line) in text.lines().enumerate() {
+        let sets_job = job_setter(&records(text));
+        for (i, line) in crate::alias::expand(text).lines().enumerate() {
             let (named, written) = used(line);
             for key in crate::js_regex!(r#""(\w+)""#).captures_iter(code(line)) {
                 seen.insert(key[1].to_string()); // (a key handed over as a text)
@@ -237,7 +259,7 @@ fn problems(
                     at.push(i + 1);
                 }
             }
-            if sets_job(line) && file != "job/jobs" {
+            if sets_job.is_match(code(line)) && file != "job/jobs" {
                 bad.push(format!(
                     "mod/scripts/{file}.lua:{}: what an engineer is at is set in job/jobs.lua alone (start, over, go_on, hold_order, cancel, stop)",
                     i + 1
@@ -285,19 +307,7 @@ fn problems(
 pub fn check() -> R<()> {
     println!("==> who writes what is saved");
     let repo = root();
-    let mut files = vec![];
-    for path in crate::size::sources(&repo)? {
-        let Some(name) = path
-            .strip_prefix("mod/scripts/")
-            .and_then(|p| p.strip_suffix(".lua"))
-        else {
-            continue;
-        };
-        // (A file removed and not yet staged is still listed.)
-        if let Ok(text) = crate::disk::text(&repo.join(&path)) {
-            files.push((name.to_string(), text));
-        }
-    }
+    let files = crate::size::scripts(&repo)?;
     let kept = files.iter().find(|(f, _)| f == KEPT);
     let list = kept.map_or("", |(_, text)| text);
     let keys = keys(list);
@@ -449,6 +459,23 @@ mod tests {
         // (Another file's own `key_of` is another one.)
         assert!(bad("job/c", "t[key_of(s, f)] = 1\n", "").is_empty());
         assert!(bad("job/b", &user.replace("a.key_of", "a.key_of_it"), "").is_empty());
+    }
+
+    #[test]
+    fn naming_the_thing_first_writes_it_all_the_same() {
+        for line in [
+            "local s = storage s.goals = 1",
+            "local p = storage.things p[id] = nil",
+            "table.insert(storage.things, v)",
+            "r.job = nil",
+            "for _, e in pairs(storage.engineers) do e.held_order = nil end",
+            "storage.engineers[id].job = nil",
+        ] {
+            let mut files = owners();
+            files.push(file("crew/corpse", line));
+            let bad = found(&files, "");
+            assert!(!bad.is_empty(), "{line}");
+        }
     }
 
     #[test]

@@ -4,11 +4,18 @@
 
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
-local ledger = require("scripts.production.goals_ledger")
-local goal_kinds = require("scripts.production.goal_kinds")
+local ledger = require("scripts.knowledge.goals_ledger")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 local reach = require("scripts.knowledge.reach")
 local locate = require("scripts.core.where")
 local core_proto = require("scripts.core.proto")
+local enemies = require("scripts.core.enemies")
+local sources = require("scripts.knowledge.sources")
+local geometry = require("scripts.core.geometry")
+local sorted = require("scripts.core.sorted")
+local mined_out = require("scripts.production.mined_out")
+local index = require("scripts.production.index")
+local parts = require("scripts.knowledge.parts")
 
 local P = {}
 
@@ -23,9 +30,34 @@ function P.init(M, shared)
   -- WAIT_BLOCK_TICKS turns the goal BLOCKED (NO_MATERIAL) with that text.
   M.WAIT_BLOCK_TICKS = 36000
 
+  -- What wakes a blocked goal by itself (M.replan_tick): a new plan on each pass (true), or, where finding out costs a site
+  -- search ("site"), only once something changed and after a pause that doubles each time it finds nothing.
+  local WAKES = {NOT_OPEN = true, NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true,
+    NO_WELL = "site", NO_FUEL_SITE = "site", NO_WARM_SITE = "site", NO_ROOM = "site", NO_SITE = "site"}
+  local SITE_WAIT, SITE_WAIT_MAX = util.RETRY_TICKS, 8 * util.RETRY_TICKS
+
+  -- What a site search's answer may turn on: what the force put up and took down there, the ground the game has made, and
+  -- its research.
+  local function ground_stamp(rec)
+    local force, surface = rec.entity.force, rec.entity.surface
+    local chunks, regions = 0, index.regions(surface)
+    for i = 3, #regions, 3 do chunks = chunks + regions[i] end
+    return util.built_rev(force, surface) .. "/" .. chunks .. "/" .. ((storage.research_rev or {})[force.index] or 0)
+  end
+
+  -- `goal.wake` after a search that found nothing: the next one after twice the pause, at most SITE_WAIT_MAX.
+  local function longer(rec, wake)
+    return {code = wake.code, wait = math.min(wake.wait * 2, SITE_WAIT_MAX), from = game.tick, stamp = ground_stamp(rec)}
+  end
+
   local PERMANENT = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}
 
   function M.note_waiting(rec, goal, action, why)
+    -- (Searched for again by itself, and the site is there now: said only here.)
+    if goal.wake and goal.wake.trying and goal.block and goal.status == "ACTIVE" then
+      goal.wake = nil
+      if M.on_unblocked then M.on_unblocked(rec, goal) end
+    end
     if action or goal.status ~= "ACTIVE" or type(why) ~= "string" or why:find("^checking the ") then
       goal.waiting = nil
       return
@@ -35,7 +67,8 @@ function P.init(M, shared)
     local kind = text:gsub("%d+", "#")
     if goal.waiting and goal.waiting.kind == kind then goal.waiting.text = text
     else goal.waiting = {text = text, kind = kind, since = game.tick} end
-    if game.tick - goal.waiting.since >= M.WAIT_BLOCK_TICKS then
+    -- (Not while a lost part of it is out: the rest stands, and blocked it would be planned again, a second set beside it.)
+    if game.tick - goal.waiting.since >= M.WAIT_BLOCK_TICKS and not goal.lost then
       for _, pattern in ipairs(PERMANENT) do
         if why:find(pattern) then
           goal.waiting = nil
@@ -53,17 +86,63 @@ function P.init(M, shared)
     if rec then M.drop_job(rec, goal.id, true) end
   end
 
+  -- What a site search with no room says: when nests hold ground it would have used, which one and what clears it.
+  local SITELESS = {NO_ROOM = true, NO_SITE = true, NO_PLACEMENT = true, NO_WARM_SITE = true, NO_FUEL_SITE = true, NO_WELL = true, NO_PATCH = true}
+  local function nest_in_the_way(rec, goal)
+    local e = rec.entity
+    if not (e and e.valid) then return nil end
+    local of = goal_kinds.of(goal).resource
+    local resource, from
+    if of then resource, from = of(goal) end
+    local home = from or goal.site or locate.home(rec)
+    local best, best_d
+    for _, box in ipairs(enemies.ground(e.surface, e.force, home, 320)) do
+      -- (The resource on its ground; a goal with none: the ground round home.)
+      if resource and sources.tiles(e.surface, resource, {area = {box.left_top, box.right_bottom}, limit = 1})[1]
+          or not resource and geometry.overlaps(box, geometry.box_around(home, 48)) then
+        local d = util.distance(box.at, home)
+        if not best or d < best_d then best, best_d = box, d end
+      end
+    end
+    return best, resource
+  end
+
+  -- A goal whose job or block was refused for another force's gun (`guns`: rec.guns_refused) waits for that gun to be gone.
+  function M.block_on_guns(rec, goal, guns)
+    M.block(rec, goal, "ENEMY_NEAR", guns.message .. ": it goes on by itself once that gun is gone", guns)
+  end
+
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
-  function M.block(rec, goal, code, text)
+  -- `gun`: {x, y} of another force's gun that a walk for it was refused for.
+  function M.block(rec, goal, code, text, gun)
+    local nest, resource
+    if SITELESS[code] then nest, resource = nest_in_the_way(rec, goal) end
+    if nest then
+      local at = math.floor(nest.at.x) .. "," .. math.floor(nest.at.y)
+      text = "an enemy " .. nest.enemy .. " at " .. at .. " holds " .. (resource and ("the " .. resource .. " by it") or "ground near home") ..
+        ", and nothing is built within " .. math.floor((nest.right_bottom.x - nest.left_top.x) / 2) .. " tiles of it: destroy it (the clear tool there, or turrets), and it goes on by itself (" .. text .. ")"
+      code = "ENEMY_NEAR"
+    end
     -- (Short of materials while the fuel that would give more of them depends on itself (autopilot.machine_fuel): that is the reason too.)
     local c = rec.fuel_cycle
     if c and game.tick - c.tick < 3600 and (code == "NO_INGREDIENT" or code == "NO_MATERIAL" or code == "NO_SOURCE" or code == "NO_RECIPE") and not text:find("(cycle)", 1, true) then
       text = text .. "; " .. c.text
     end
     goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
-    local short = rec.unlock_short
-    M.blocked(goal, {{code = code, text = text, item = code == "NO_INGREDIENT" and short and short.tick == game.tick and short.item or nil}})
-    finish(rec, goal, "BLOCKED", goal.reason)
+    local short = code == "NO_INGREDIENT" and rec.unlock_short
+    if not (short and short.tick == game.tick) then short = {} end
+    M.blocked(goal, {{code = code, text = text, bill = short.bill,
+      nest = gun and {x = gun.x, y = gun.y, gun = true} or nest and {x = nest.at.x, y = nest.at.y, r = (nest.right_bottom.x - nest.left_top.x) / 2}}})
+    -- (A search made again by itself that finds the same nothing isn't news.)
+    local again = goal.wake and goal.wake.trying and goal.wake.code == code and goal.wake
+    goal.wake = nil
+    if WAKES[code] == "site" and rec.entity and rec.entity.valid then
+      goal.wake = again and longer(rec, again) or {code = code, wait = SITE_WAIT, from = game.tick, stamp = ground_stamp(rec)}
+    end
+    if again then
+      goal.finished = game.tick
+      goal_kinds.release(goal)
+    else finish(rec, goal, "BLOCKED", goal.reason) end
     end_work(rec.id, goal)
   end
 
@@ -85,13 +164,77 @@ function P.init(M, shared)
         end
       end
     end
+    -- (Those that let the others on while they are fed and measured take turns: the one whose trip is longest ago first among them, and after a
+    -- trip of any of them all the others.)
+    local slow, last = {}, false
+    for i, goal in ipairs(out) do
+      if goal.status == "ACTIVE" and goal.origin == "AUTONOMOUS" and M.built_up(goal) then
+        slow[#slow + 1] = {goal = goal, i = i, at = goal.turn_at or 0}
+        last = last or goal.id == rec.goal_turn
+      end
+    end
+    local places = {}
+    for k, x in ipairs(slow) do places[k] = x.i end
+    if last then
+      for k = #slow, 1, -1 do table.remove(out, places[k]) end
+      for k = 1, #slow do places[k] = #out + k end
+    end
+    table.sort(slow, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.i < b.i end)
+    for k, x in ipairs(slow) do out[places[k]] = x.goal end
     return out
+  end
+
+  -- Whether the goal's machines all stand and run: it is done, or only measured still (`lets_on`: a good minute, or slow for long; for good,
+  -- when it never keeps its rate). An ACTIVE one that isn't is being built (M.building). Every "still to come?" and "made here already?" asks these.
+  function M.built_up(goal)
+    return goal.status == "COMPLETE" or goal.status == "ACTIVE" and goal.lets_on == true and (goal.block or goal.outpost or {}).placed == true
+  end
+
+  function M.building(goal) return goal.status == "ACTIVE" and not M.built_up(goal) end
+
+  -- Whether the goal runs: being built, measured or done, not paused, blocked or cancelled.
+  function M.running(goal) return goal.status == "ACTIVE" or goal.status == "COMPLETE" end
+
+  -- Whether its column stood once, so that what is built of it now is put back: one that runs, or that lost a part before it was measured or
+  -- while it is blocked. Nothing is torn down for that, and it isn't growth.
+  function M.stood(goal)
+    return M.built_up(goal) or (goal.status == "ACTIVE" or goal.status == "BLOCKED") and goal.lost == true and goal.block ~= nil and goal.block.placed == true
+  end
+
+  -- The blocked goals here whose column lost a part: it is put back whatever the goal waits for. (A kind with steps of its own, a fluid line
+  -- and a block on the bus see to theirs. One stopped for a plan that can't stand, or a part that never stays, waits for its resume.)
+  function M.hurt(rec, keep_busy)
+    local out = {}
+    for _, goal in ipairs(M.here(rec)) do
+      if goal.status == "BLOCKED" and M.stood(goal) and not (goal.fluid or goal.hung or goal_kinds.of(goal).decide or M.blocked_by(goal, "LAYOUT_CONFLICT"))
+          and (goal.origin == "PLAYER" or keep_busy) then out[#out + 1] = goal end
+    end
+    return out
+  end
+
+  -- Whether it gives its rate as last measured: made here already. (Built up is no more than that: one that gives nothing or far too
+  -- little is the goal to look at when somebody wants more, not one to build a second beside.)
+  function M.gives(goal)
+    if goal.status == "COMPLETE" then return true end
+    return M.built_up(goal) and (goal.tasks[#goal.tasks].measured or 0) >= shared.VERIFY_SHARE * goal.rate
+  end
+
+  -- Whether it was slow for long and still is: no more is coming from it. (Until then a bad minute may be a chest that fills.)
+  function M.slow(goal) return goal.status == "ACTIVE" and M.built_up(goal) and (goal.told or {}).slow == true end
+
+  -- Built or taken up anew: what was measured of it says nothing any more. (That it ran once still holds: its column is repaired.)
+  function M.measured_anew(goal)
+    goal.samples, goal.up_since = {}, nil
+    M.over(goal, "slow")
+    for _, t in ipairs(goal.tasks) do
+      if t.kind == "VERIFY" then t.status, t.measured, t.over = "BLOCKED", nil, nil end
+    end
   end
 
   -- Whether a goal still has work beyond keeping its machines fed.
   function M.has_work(rec, keep_busy)
     for _, goal in ipairs(M.runnable(rec, keep_busy)) do
-      if goal.status == "ACTIVE" then return true end
+      if M.building(goal) then return true end
     end
     return false
   end
@@ -103,13 +246,31 @@ function P.init(M, shared)
     return false
   end
 
+  -- (A kind with a measure of its own, and a block on the bus, see to theirs.)
+  local function runs_anew(goal)
+    if not (goal.hung or goal_kinds.of(goal).measures_itself) then M.measured_anew(goal) end
+  end
+
   -- A standing goal is taken up again or cancelled only here (`id`: its engineer's).
   -- Taken up: a paused one where it was paused, any other ACTIVE, its reason and the wait for the next look dropped.
   function M.take_up(id, goal)
+    -- (Paused while it was blocked: blocked again as it was, for the caller to ask about like any blocked one.)
+    if goal.paused_from == "BLOCKED" then return M.come_back(id, goal) end
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
     -- (Paused over a part a player took out, and told to go on: it is wanted back.)
     if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
     goal.status, goal.paused_from, goal.reason, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil
+    goal.paused_by, goal.wake = nil, nil
+    if goal.status == "ACTIVE" then runs_anew(goal) end
+    M.touch(goal, id)
+  end
+
+  -- A paused goal that comes back by itself (the block that stood in for it is gone, keep-busy is on again): as it was, a
+  -- blocked one with its reason and blockers.
+  function M.come_back(id, goal)
+    if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
+    goal.status, goal.paused_from, goal.paused_by = goal.paused_from or "ACTIVE", nil, nil
+    if goal.status == "ACTIVE" then runs_anew(goal) end
     M.touch(goal, id)
   end
 
@@ -118,7 +279,31 @@ function P.init(M, shared)
   function M.asked_again(id, goal)
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
     if M.parts_removed and M.parts_removed(goal) > 0 then M.parts_restore(goal) end
-    if paused then M.take_up(id, goal) end
+    if not paused then return end
+    local blocked = goal.paused_from == "BLOCKED"
+    M.take_up(id, goal)
+    if blocked then M.resume_blocked(storage.engineers[id], goal) end
+  end
+
+  -- Whether blocked `goal` has something to go on with: a part of it stands, or a player took one out (wanted back when it
+  -- is asked for), and what stands can still make its item (its drills aren't out of ore).
+  function M.holds(goal)
+    return (parts.stands(goal) or parts.removed(goal) > 0) and not M.blocked_by(goal, "MINED_OUT") and mined_out.again(goal) ~= true
+  end
+
+  -- A blocked goal asked for again that has something to go on with does, as it stands, never a second one beside it.
+  -- Whether it did.
+  function M.go_on(rec, goal)
+    if goal.status ~= "BLOCKED" or not M.holds(goal) then return false end
+    local resume = goal_kinds.of(goal).resume
+    if resume then
+      if not resume(goal) then return false end
+    -- (A plan that can't stand is never gone on with as it is: what `goal resume` does of one, cells_upkeep's.)
+    elseif M.blocked_by(goal, "LAYOUT_CONFLICT") then M.resume_conflict(rec, goal) end
+    M.asked_again(rec.id, goal)
+    M.take_up(rec.id, goal)
+    goal.awaits, goal.seen_outside = nil, nil
+    return true
   end
 
   -- Cancelled: to be planned anew, or (`replaced`) because another takes its place. A farm lets go of its tower.
@@ -131,31 +316,47 @@ function P.init(M, shared)
     end_work(id, goal)
   end
 
-  -- Paused (or `status`, PAUSED_BY_OWNER): taken up again where it was (M.take_up). A farm lets go of its tower.
-  function M.pause(id, goal, status)
-    goal.paused_from, goal.status = goal.status, status or "PAUSED"
+  -- Paused (or `status`, PAUSED_BY_OWNER): taken up again where it was (M.take_up). A farm lets go of its tower. `by`: who
+  -- did, kept on the goal: "autopilot" (its switch, a block on the bus), else a player (a save without it too).
+  function M.pause(id, goal, status, by)
+    goal.paused_from, goal.status, goal.paused_by = goal.status, status or "PAUSED", by or "player"
     goal_kinds.release(goal)
     end_work(id, goal)
   end
 
-  -- Keep-busy changed: its own goals pause when it's off and carry on when it's on again.
+  -- Keep-busy changed: its own goals pause when it's off, and those it paused carry on when it's on again.
   function M.keep_busy_changed(rec, on)
     for _, goal in ipairs(ledger.book(rec.id).list) do
       if goal.origin == "AUTONOMOUS" then
-        if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
-          M.pause(rec.id, goal)
-        elseif on and goal.status == "PAUSED" and not goal.superseded then
-          goal.status, goal.paused_from = goal.paused_from or "ACTIVE", nil
+        if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE" or goal.status == "BLOCKED") then
+          M.pause(rec.id, goal, nil, "autopilot")
+        elseif on and goal.status == "PAUSED" and goal.paused_by == "autopilot" and not goal.superseded then
+          M.come_back(rec.id, goal)
         end
       end
     end
   end
 
-  -- The owner said stop: their goals pause too (the goal tool resumes them).
+  -- A save from before pauses noted who made them (on_configuration_changed): keep-busy's own, with its switch off or a
+  -- block standing in for it, were paused by the autopilot; every other one by a player.
+  function M.migrate_pauses()
+    for _, id in ipairs(sorted.keys(storage.engineers)) do
+      for _, goal in ipairs(ledger.book(id).list) do
+        if goal.status == "PAUSED" and not goal.paused_by then
+          local switched = goal.origin == "AUTONOMOUS" and (goal.superseded or not (storage.keep_busy or {})[id])
+          goal.paused_by = switched and "autopilot" or "player"
+        end
+      end
+    end
+  end
+
+  -- The owner said stop: their goals pause too (the goal tool resumes them). Keep-busy's own are paused as its switch,
+  -- which stop turns off, pauses them.
   function M.pause_all(rec)
     for _, goal in ipairs(ledger.book(rec.id).list) do
-      if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
-        M.pause(rec.id, goal)
+      -- (A blocked one too, or it would set out by itself once what it waits for is there.)
+      if goal.status == "ACTIVE" or goal.status == "COMPLETE" or goal.status == "BLOCKED" then
+        M.pause(rec.id, goal, nil, goal.origin == "AUTONOMOUS" and "autopilot" or "player")
       end
     end
   end
@@ -165,12 +366,12 @@ function P.init(M, shared)
   local RETRIES = 3
 
   -- Takes a goal blocked by failing jobs up again where it was, when its time has come. False when it hasn't.
-  local function revive(goal)
+  local function revive(rec, goal)
     if not (goal.status == "BLOCKED" and M.blocked_by(goal, "EXECUTOR_ERROR")
         and (goal.retries or 0) < RETRIES and game.tick - (goal.finished or 0) >= util.RETRY_TICKS) then return false end
     goal.retries = (goal.retries or 0) + 1
     goal.trace[#goal.trace + 1] = "trying again (" .. goal.retries .. " of " .. RETRIES .. ")"
-    goal.status, goal.reason, goal.blockers, goal.evaluated = "ACTIVE", nil, nil, nil
+    M.take_up(rec.id, goal)
     return true
   end
 
@@ -202,17 +403,21 @@ function P.init(M, shared)
     local here = M.here(rec)
     -- (Even while another is under way: a blocked bus goal may be what the rest wait on.)
     for _, goal in ipairs(here) do
-      if goal.origin == "AUTONOMOUS" and revive(goal) then return nil, nil, goal end
+      if goal.origin == "AUTONOMOUS" and revive(rec, goal) then return nil, nil, goal end
     end
     for _, goal in ipairs(here) do
-      -- (A block on the bus being built, and what one stands in for, hold nothing else up.)
-      if goal.origin == "AUTONOMOUS" and (goal.status == "ACTIVE" or goal.status == "PAUSED") and not (goal.hung or goal.superseded) then
+      -- (A block on the bus being built, what one stands in for and what a player paused hold nothing else up, nor does one whose machines
+      -- all stand and that is only measured, or has been slow for long: goals_measure.)
+      if goal.origin == "AUTONOMOUS" and (M.building(goal) or goal.status == "PAUSED" and goal.paused_by == "autopilot" and goal.paused_from ~= "BLOCKED") and not (goal.hung or goal.superseded) then
         return nil
       end
     end
     if wait_for_bus then
       for _, goal in ipairs(here) do
-        if goal.block and not goal.block.bus and goal.status ~= "CANCELLED" then return nil, true end
+        if goal.block and not goal.block.bus and goal.status ~= "CANCELLED"
+            and not (goal.status == "PAUSED" and goal.paused_by ~= "autopilot" and goal.paused_from ~= "BLOCKED") then
+          return nil, true
+        end
       end
     end
     for _, pack in ipairs(ladder()) do
@@ -235,10 +440,11 @@ function P.init(M, shared)
     end
   end
 
-  -- A blocked goal whose reason research or the world can change (NO_FUEL, NO_SOURCE, NEEDS_IMPORT, NOT_MADE, and NO_MATERIAL /
-  -- NO_INGREDIENT, which a farm goal for the plant product it ran out of can answer: planning adds one, see wild_short) is planned again: when
-  -- the force finishes research (M.research_changed) and every util.RETRY_TICKS. Paused and cancelled goals are left alone. A goal that
-  -- plans now keeps its id and goes ACTIVE (`M.on_unblocked`); one still blocked just takes the new reason.
+  -- A blocked goal whose reason research or the world can change (WAKES, above) is planned again: when the force finishes
+  -- research (M.research_changed) and every util.RETRY_TICKS, a site search further apart. Paused and cancelled goals are
+  -- left alone. A goal that plans now keeps its id and goes ACTIVE (`M.on_unblocked`), with what stands of it; one still
+  -- blocked just takes the new reason. (NO_MATERIAL / NO_INGREDIENT: a farm goal for the plant product it ran out of can
+  -- answer them, and planning adds one, see wild_short.)
   -- One such reason is enough, a trip to another planet listed beside it or not; only the trip alone, with nothing the owner could bring
   -- instead, is final. The reasons are `goal.blockers` (M.blocked).
 
@@ -246,26 +452,55 @@ function P.init(M, shared)
   -- every engineer asks at once.
   M.REPLAN_UNITS = 16
 
-  -- Whether `item` can be had as things are: from the world around `center` (home without it), a farm's chest, or what is in hand.
-  -- `ctx`: an empty table kept between asks of one decision.
-  function M.can_have(rec, item, center, ctx)
+  -- Whether `bill` ({[item] = how many}) can be had by engineer `rec`, for a goal or one of its steps: the world gives each item
+  -- (reach.makeable: what could be made here), or `gathers(rec, rest)` says the engineer can get the rest with what it holds and
+  -- what there is to take and dig. THE question for a goal, asked when it blocks and again before it is planned again. `gathers`:
+  -- autopilot's H.gathers (jobs.bill_lacks: down the hand recipes, held parts and plates counted, then ore), handed in by callers
+  -- in auto/, which alone knows that. `center` defaults to home; `ctx`: reach's context, kept by a caller that asks again.
+  function M.can_have(rec, bill, gathers, center, ctx)
     local e = rec.entity
     center, ctx = center or locate.home(rec), ctx or {}
     ctx.world = ctx.world or reach.context(e.force, e.surface, center)
     ctx.world.farmed = ctx.world.farmed or M.farmed_items(rec)
-    if reach.makeable(ctx.world, item) then return true end
-    -- (What is in hand is asked only once the world has said no.)
-    if not ctx.hand then
-      ctx.hand = reach.context(e.force, e.surface, center)
-      ctx.hand.farmed, ctx.hand.held = ctx.world.farmed, M.outside.holdings(rec)
+    local rest = {}
+    for _, item in ipairs(sorted.keys(bill)) do
+      if not reach.makeable(ctx.world, item) then rest[item] = bill[item] end
     end
-    return reach.makeable(ctx.hand, item)
+    return not next(rest) or gathers(rec, rest)
+  end
+
+  -- Blocked for parts: `why`, and what of `bill` isn't held now.
+  function M.block_bill(rec, goal, why, bill)
+    local short = {}
+    for _, name in ipairs(sorted.keys(bill)) do
+      local n = bill[name] - rec.entity.get_item_count(name)
+      if n > 0 then short[#short + 1] = n .. " " .. name end
+    end
+    rec.unlock_short = {bill = bill, tick = game.tick}
+    M.block(rec, goal, "NO_INGREDIENT", why .. "; bring ore, plates, or the parts themselves (" .. table.concat(short, ", ") .. ")")
   end
 
   -- A blocked goal whose kind says it can go on as it stands (`again`: an empty farm with a seed to be had) is taken up. Whether it was.
-  function M.take_again(rec, goal)
+  function M.take_again(rec, goal, gathers)
+    if goal.status ~= "BLOCKED" or goal.surface ~= rec.entity.surface.name then return false end
     local again = goal_kinds.of(goal).again
-    if not again or goal.status ~= "BLOCKED" or goal.surface ~= rec.entity.surface.name or not again(rec, goal, M) then return false end
+    -- (A column that stands and was dark: its machines are on power again.)
+    local lit = false
+    if M.blocked_by(goal, "INSUFFICIENT_POWER") then
+      local n, dark = M.column_power(rec.entity.surface, goal.block)
+      lit = n > 0 and not dark
+    end
+    -- (Held for a gun that is gone: it goes on as it stands, nothing planned anew.)
+    local held = goal.blockers and goal.blockers[1] and goal.blockers[1].nest
+    local clear = held and held.gun and not enemies.gun_at(rec.entity.surface, rec.entity.force, held)
+    -- (Blocked for parts that can be had now: the plan they were billed by goes on, so what was asked for is enough; a new one could
+    -- take one more. With part of it standing, always; with nothing standing, while its ground is free.)
+    -- (What is still missing for what still has to go up, asked anew: the parts themselves, what they're made of, or some of each.)
+    local billed = false
+    for _, b in ipairs(gathers and goal.blockers or {}) do
+      billed = billed or b.code == "NO_INGREDIENT" and b.bill ~= nil and M.can_have(rec, M.parts_left(rec, goal) or b.bill, gathers)
+    end
+    if not (lit or clear or billed and (parts.stands(goal) or M.plan_fits(rec, goal)) or again and again(rec, goal, M)) then return false end
     M.take_up(rec.id, goal)
     goal.awaits, goal.seen_outside = nil, nil
     goal.trace[#goal.trace + 1] = "taken up again: what it was blocked for is there"
@@ -273,23 +508,89 @@ function P.init(M, shared)
     return true
   end
 
-  -- What the world may change.
-  local REPLAN_CODES = {NO_FUEL = true, NO_SOURCE = true, NEEDS_IMPORT = true, NOT_MADE = true, NO_MATERIAL = true, NO_INGREDIENT = true}
-
-  local function replannable(rec, goal)
-    if goal.status ~= "BLOCKED" or goal_kinds.of(goal).not_again or goal.lost_outside then return false end
-    -- One of those in the way, or a trip the owner could spare it by bringing something: only space travel alone is final.
-    for _, b in ipairs(goal.blockers or {}) do
-      -- (Blocked for want of an item that still can't be had, `b.item`: planned again it would only be refused again.)
-      if b.item and not M.can_have(rec, b.item) then return false end
-      if REPLAN_CODES[b.code] or b.bring then return true end
-    end
+  -- Whether the nest a goal was blocked for (`n`: where, and the reach it had) still holds as much. Asked past the kept boxes,
+  -- which are dropped once it doesn't, so that the plan made next sees the same.
+  local function nest_holds(rec, goal, n)
+    local surface = game.surfaces[goal.surface]
+    if n.gun then return surface ~= nil and enemies.gun_at(surface, rec.entity.force, n) end
+    local base = surface and enemies.enemy_bases(surface, n, 1, rec.entity.force)[1]
+    if base and base.reach > n.r - 0.5 then return true end
+    enemies.forget_ground()
     return false
   end
 
-  local function replan(rec, book, old)
-    M.cancel(rec.id, old)
-    local ok, new, dup = pcall(M.add, rec, old.item, old.rate, old.origin, old.add_recipe, old.add_tag)
+  -- Whether a blocked goal's site may be searched for again: its pause is over and something changed since. (A block from
+  -- a save before the pause was kept, or from the plan itself: its pause began when it was blocked.)
+  local function site_due(rec, goal, code)
+    goal.wake = goal.wake or {code = code, wait = SITE_WAIT, from = goal.finished or 0}
+    return game.tick - goal.wake.from >= goal.wake.wait and goal.wake.stamp ~= ground_stamp(rec)
+  end
+
+  local function replannable(rec, goal, gathers)
+    if goal.status ~= "BLOCKED" or goal_kinds.of(goal).not_again or goal.lost_outside then return false end
+    -- (What a player took out stays out: with nothing else of it standing it isn't built anew somewhere else by itself.)
+    if parts.removed(goal) > 0 and not parts.stands(goal) then return false end
+    if goal.old_plan and not parts.stands(goal) then return true end
+    -- One of those in the way, or a trip the owner could spare it by bringing something: only space travel alone is final.
+    local site
+    for _, b in ipairs(goal.blockers or {}) do
+      if b.nest then return not nest_holds(rec, goal, b.nest) end
+      -- (Blocked for want of what still can't be had, `b.bill`: planned again it would only be refused again. A block saved
+      -- before the bill was kept names one item, `b.item`.)
+      local bill = b.bill and M.parts_left(rec, goal) or b.bill or b.item and {[b.item] = 1}
+      if bill and not M.can_have(rec, bill, gathers) then return false end
+      if WAKES[b.code] == "site" then site = b.code
+      elseif WAKES[b.code] or b.bring then return true end
+    end
+    return site ~= nil and site_due(rec, goal, site)
+  end
+
+  local replan
+  -- A blocked goal a player or the model says to go on with: never refused. With something of it standing it goes on; with
+  -- nothing it is looked at now: the plan it has while that fits, else a new one. Parts it can't get are said as short today.
+  function M.resume_blocked(rec, goal, gathers)
+    if goal.status ~= "BLOCKED" or M.go_on(rec, goal) then return end
+    local kind = goal_kinds.of(goal)
+    if kind.resume then
+      if kind.resume(goal) then M.take_up(rec.id, goal) end
+      return
+    end
+    if M.blocked_by(goal, "LAYOUT_CONFLICT") then return M.resume_conflict(rec, goal) end
+    if not (kind.not_again or goal.surface ~= rec.entity.surface.name or M.plan_fits(rec, goal) and not goal.old_plan) then
+      -- (A plan that takes more than this tick to make is made by the next pass, M.replan_tick.)
+      if M.planned(rec, goal.item, goal.rate, goal.add_recipe) then return replan(rec, ledger.book(rec.id), goal, true) end
+      goal.asked_anew = true
+      ledger.book(rec.id).replan_at = 0
+      return
+    end
+    for _, b in ipairs(goal.blockers or {}) do
+      local bill = b.code == "NO_INGREDIENT" and b.bill and (M.parts_left(rec, goal) or b.bill)
+      if bill and gathers and goal.surface == rec.entity.surface.name and not M.can_have(rec, bill, gathers) then
+        -- (A blocker keeps no text of its own: what was waited for is the reason's, without its old list.)
+        local why = goal.reason:gsub("^NO_INGREDIENT: ", ""):gsub("; bring .*$", "")
+        return M.block_bill(rec, goal, why, bill)
+      end
+    end
+    -- (One whose layout a change of mods dropped has no parts chosen: it waits for the pass on its own planet to plan it.)
+    if not goal.kit and goal.surface ~= rec.entity.surface.name then return end
+    M.take_up(rec.id, goal)
+    goal.awaits, goal.seen_outside = nil, nil
+  end
+
+  function replan(rec, book, old, asked)
+    -- (What stands of it stays its own: the goal is only set aside for the length of the plan, which says whether the way
+    -- is open again.)
+    local keep = parts.stands(old) and M.holds(old)
+    local wake = old.wake
+    local stale = old.old_plan
+    old.old_plan = nil
+    if keep then
+      old.status = "CANCELLED"
+      M.touch(old, rec.id)
+    else M.cancel(rec.id, old) end
+    local ok, new, dup
+    if old.kind == "mall" then ok, new, dup = pcall(M.add_mall, rec, old.origin)
+    else ok, new, dup = pcall(M.add, rec, old.item, old.rate, old.origin, old.add_recipe, old.add_tag) end
     -- (A refusal is util.fail's expected error and stays BLOCKED; anything else is a bug: still BLOCKED, but the game log keeps it.)
     if not ok then util.unexpected("goals.replan of " .. tostring(old.item), new) end
     local function drop(goal)
@@ -304,28 +605,43 @@ function P.init(M, shared)
         M.touch(new, rec.id)
         old.status, old.reason, old.blockers, old.ask_owner, old.awaits = "BLOCKED", new.reason, new.blockers, new.ask_owner, new.awaits
         old.outside, old.short_of = new.outside, new.short_of
+        -- (An old version's plan is given up even so: what the new one waits for is what it is built of.)
+        if stale then old.block, old.kit = new.block, new.kit end
+        -- (A player's asking doesn't lengthen the pause before the next look of its own.)
+        if wake then old.wake = asked and wake or longer(rec, wake) end
         M.touch(old, rec.id)
         return
       end
-      new.status = "CANCELLED"
-      M.touch(new, rec.id) -- (unindexed under its own id)
-      new.status = "ACTIVE"
-      local id, created, site = old.id, old.created, old.site
-      for k in pairs(old) do old[k] = nil end
-      for k, v in pairs(new) do old[k] = v end
-      old.id, old.created, old.site = id, created, old.site or site
-      old.trace[#old.trace + 1] = "planned again: nothing blocks it now"
-      M.touch(old, rec.id)
-      if M.on_unblocked then M.on_unblocked(rec, old) end
+      if keep then
+        M.cancel(rec.id, new)
+        old.status = "BLOCKED"
+        M.take_up(rec.id, old)
+        old.awaits, old.seen_outside, old.farm_fed = nil, nil, new.farm_fed or old.farm_fed
+        old.trace[#old.trace + 1] = "taken up again: nothing blocks it now"
+      else
+        new.status = "CANCELLED"
+        M.touch(new, rec.id) -- (unindexed under its own id)
+        new.status = "ACTIVE"
+        local id, created, site = old.id, old.created, old.site
+        for k in pairs(old) do old[k] = nil end
+        for k, v in pairs(new) do old[k] = v end
+        old.id, old.created, old.site = id, created, old.site or site
+        old.trace[#old.trace + 1] = "planned again: nothing blocks it now"
+        M.touch(old, rec.id)
+      end
+      -- (A site search is still to come: it is said once it has found one, M.note_waiting.)
+      if wake then old.wake = {code = wake.code, wait = wake.wait, trying = true}
+      elseif M.on_unblocked then M.on_unblocked(rec, old) end
       return
     end
     if ok and new and new ~= old and dup == false then drop(new) end
     old.status = "BLOCKED"
+    if wake then old.wake = asked and wake or longer(rec, wake) end
     M.touch(old, rec.id)
   end
 
-  -- control.lua's on_research_finished: every blocked goal of this force is looked at again, a few a call (M.replan_tick).
-  function M.research_changed(force)
+  -- control.lua's on_research_finished: every blocked goal is looked at again, a few a call (M.replan_tick).
+  function M.research_changed()
     for _, id in ipairs(ledger.owners()) do ledger.book(id).replan_at = 0 end
   end
 
@@ -419,7 +735,7 @@ function P.init(M, shared)
   end
 
   -- Called every 30 ticks for each engineer: a pass over the ledger is due (`replan_at` reached), a few goals a call.
-  function M.replan_tick(rec)
+  function M.replan_tick(rec, gathers)
     local book = ledger.peek(rec.id)
     if not book or not (rec.entity and rec.entity.valid) then return end
     -- (Its team, as its goals name it: another one after its owner changed theirs and it came back to life in that.)
@@ -441,15 +757,17 @@ function P.init(M, shared)
     while book.replan_cursor <= #book.list do
       local goal = book.list[book.replan_cursor]
       -- (The owner's and the model's: keep-busy's own are taken up by next_autonomous.)
-      if goal.origin ~= "AUTONOMOUS" and revive(goal) then M.touch(goal, rec.id) end
-      M.take_again(rec, goal)
+      if goal.origin ~= "AUTONOMOUS" then revive(rec, goal) end
+      M.take_again(rec, goal, gathers)
       -- (Only the goals of the surface it stands on: planning again from another planet would move the goal there.)
-      if replannable(rec, goal) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
+      local asked = goal.asked_anew and goal.status == "BLOCKED"
+      if (asked or replannable(rec, goal, gathers)) and goal.surface == rec.entity.surface.name and (not goal.force or goal.force == team) then
         if not M.planned(rec, goal.item, goal.rate, goal.add_recipe) then return end
         if not util.turn(rec.id .. ":replan", nil, util.budget_left() >= M.REPLAN_UNITS) then return end
         util.take(M.REPLAN_UNITS)
         book.replan_cursor = book.replan_cursor + 1
-        replan(rec, book, goal)
+        goal.asked_anew = nil
+        replan(rec, book, goal, asked)
         -- (The list may have shrunk by one: the new goal added at its end is dropped, the old one kept in place.)
         break
       end
@@ -462,10 +780,13 @@ function P.init(M, shared)
     end
   end
 
-  -- Forget keep-busy's blocked goals, so turning it on again tries them again.
+  -- Keep-busy's blocked goals, so turning it on again tries them again: one with something standing goes on with it, the
+  -- rest are forgotten.
   function M.retry_blocked(rec)
     for _, goal in ipairs(ledger.book(rec.id).list) do
-      if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then M.cancel(rec.id, goal) end
+      if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then
+        if M.holds(goal) then M.go_on(rec, goal) else M.cancel(rec.id, goal) end
+      end
     end
   end
 end

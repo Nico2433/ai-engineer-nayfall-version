@@ -1,14 +1,16 @@
 -- Job part, job kind steps (a list of steps run in turn).
 local shared = require("scripts.job.jobs_shared")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
+local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
-local catalog = require("scripts.net.catalog")
+local catalog = require("scripts.core.catalog")
+local jobs_supply = require("scripts.job.jobs_supply")
 
 local P = {}
 
@@ -18,14 +20,45 @@ local STEP_KINDS = {}
 for _, action in ipairs(catalog.STEP_ACTIONS) do STEP_KINDS[action] = KIND_NAMES[action] or action end
 M.STEP_ACTIONS = STEP_KINDS
 
-local STEP_TICKS = 3 * 60 * 60 -- a step still going after this long is stuck somewhere: end it, saying where
+local STEP_TICKS = crafts.PATIENCE -- a step that got nowhere for this long is stuck somewhere: end it, saying where
 
-local function step_failure(job, result)
-  local message = type(result) == "table" and result.message or tostring(result)
-  local current = job.current and job.current.describe or job.steps[math.max(job.index, 1)].action
+-- Whether the step got somewhere since the last look: something came into the pack or left it, or its walk is nearer than it has been.
+local function advanced(rec, job)
+  local e, cur = rec.entity, job.current
+  local held, walk = e.get_item_count(), cur and (cur.gather or cur).walk
+  local at = walk and walk.target
+  local far = at and util.distance(e.position, at)
+  local mark = job.mark
+  if not mark or mark.held ~= held then
+    job.mark = {held = held, at = at and {x = at.x, y = at.y}, far = far}
+    return true
+  end
+  -- (A new place to walk to starts its own measure: only coming nearer counts, so a walker going to and fro gets nowhere.)
+  if at and not (mark.at and mark.at.x == at.x and mark.at.y == at.y) then mark.at, mark.far = {x = at.x, y = at.y}, far
+  elseif at and far < mark.far - 1 then mark.far = far return true end
+  return false
+end
+
+local function text_of(result) return type(result) == "table" and result.message or tostring(result) end
+
+local function step_failure(job, result, describe)
+  local message = text_of(result)
+  local current = describe or job.current and job.current.describe or job.steps[math.max(job.index, 1)].action
   local done = job.index - 1
   util.fail("Step " .. job.index .. " of " .. #job.steps .. " failed (" .. current .. "): " .. message ..
-    (done > 0 and (". The " .. (done == 1 and "first step is" or ("first " .. done .. " steps are")) .. " done.") or ""))
+    (done > 0 and (". The " .. (done == 1 and "first step is" or ("first " .. done .. " steps are")) .. " done" ..
+      (job.low and (", but " .. table.concat(job.low, "; ")) or "") .. ".") or ""))
+end
+
+-- A fetch that is over but brought less than it was for: said in its result, and by the step that then fails for want of it.
+local function brought_little(job, result)
+  local step, item = job.steps[job.index], job.current.item
+  local got = job.current.kind == "collect" and result.collected or job.current.kind == "take" and result.taken and result.taken[1] and result.taken[1].count
+  if not (got and item and type(step.count) == "number" and got < step.count) then return end
+  local why = result.changed
+  job.low = job.low or {}
+  job.low[#job.low + 1] = "step " .. job.index .. " brought " .. got .. " of the " .. step.count .. " " .. item .. (why and (" (" .. why .. ")") or "")
+  result.note = result.note or ("Only " .. got .. " of the " .. step.count .. " " .. item .. " asked for")
 end
 
 -- Whether the list takes `step`'s item from another place as well: a round over several machines.
@@ -64,6 +97,16 @@ local function pass_over(rec, job)
   engineer.halt(rec)
 end
 
+-- A round (a list that only feeds and empties machines) keep-busy made goes on past a machine under another force's guns:
+-- that one is left out, the others are served.
+local function left_for_guns(rec, job, result)
+  if not (rec.job and rec.job.auto and enemies.refused_by_gun(rec, result)) then return false end
+  for _, s in ipairs(job.steps) do
+    if s.action ~= "insert" and s.action ~= "take" then return false end
+  end
+  return true
+end
+
 -- A tolerant job (defense.lua: fortify, ammo upkeep) goes on past a failing step: the step is recorded in `skipped` with
 -- its reason, and so is every later step of the same `bundle` (a turret's ammo when the turret didn't go up). The job's
 -- result then comes from `defense_result` (set by defense.lua), so a partly done batch says exactly what was done.
@@ -76,6 +119,44 @@ local function skip_step(job, step, result)
   job.current = nil
 end
 
+-- A fetch planned by supply.lua (`more`) that failed, or brought less than it was for (its chest gone, emptied, upgraded or no longer allowed by
+-- the time it got there): `job.again` {item, short, max_tier (its plan's), since, why (a failure's), describe}.
+local ASKS = 8 -- times one list looks again
+local function came_short(rec, job, why)
+  local step = job.steps[job.index]
+  if not step.more then return false end
+  local short = step.count - (rec.entity.get_item_count(step.item) - (job.had or 0))
+  if short <= 0 or not why and rec.entity.get_main_inventory().get_insertable_count(step.item) == 0 then return false end
+  job.tried = job.tried or {}
+  for unit in pairs(step.more.exclude) do job.tried[unit] = true end -- (into a set: the order is no decision)
+  job.tried[step.expect_unit or step.from.unit] = true
+  job.again = {item = step.item, short = short, max_tier = step.more.max_tier, since = game.tick, why = why and text_of(why),
+    describe = job.current and job.current.describe}
+  return true
+end
+
+-- What is still short is asked of supply.lua again from where the engineer stands now, with the takes of that item still to come, which make way for
+-- the new ones. "wait" while the base is being looked through, true when the list goes on with them, false when they can't bring it all.
+local function ask_again(rec, job)
+  local again, n, last = job.again, job.again.short, job.index
+  local function later() local s = job.steps[last + 1] return s and s.more and s.item == again.item and s end
+  while later() do n, last = n + later().count, last + 1 end
+  local fresh, left, looking, _ = {}, n, nil, nil
+  local long = game.tick - again.since > jobs_supply.SUPPLY_SCAN_TICKS
+  if (job.asks or 0) < ASKS then
+    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, max_tier = again.max_tier, anyway = long})
+  end
+  if looking and not long then return "wait" end
+  job.again = nil
+  if left > 0 then return false end
+  if job.low and not again.why then table.remove(job.low) end -- (what it lacked is fetched elsewhere)
+  if job.low and not job.low[1] then job.low = nil end
+  job.asks = (job.asks or 0) + 1
+  for i = last, job.index + 1, -1 do table.remove(job.steps, i) end
+  for i, s in ipairs(fresh) do table.insert(job.steps, job.index + i, s) end
+  return true
+end
+
 local kind_steps = {
   start = function(_, args)
     return {steps = args.steps, index = 0, results = {}, describe = args.describe or (#args.steps .. " steps"),
@@ -84,7 +165,8 @@ local kind_steps = {
   end,
   tick = function(rec, job)
     local e = rec.entity
-    if job.watched ~= job.index then
+    local on = game.tick % 30 == 0 and advanced(rec, job)
+    if job.watched ~= job.index or on then
       job.watched, job.watched_since = job.index, game.tick
     elseif job.current and job.current.own_limit then
       -- (It ends itself: take round a group of machines.)
@@ -97,7 +179,7 @@ local kind_steps = {
       job.watched_since = game.tick
     elseif game.tick - job.watched_since > STEP_TICKS then
       local walk = job.current and (job.current.gather or job.current).walk
-      local why = "it took over 3 minutes (the engineer at " .. serpent.line(util.pos(e.position)) ..
+      local why = "it took over 3 minutes without getting anywhere (the engineer at " .. serpent.line(util.pos(e.position)) ..
         (walk and (", walking to " .. geometry.short_text(walk.target)) or "") ..
         (crafts.busy(rec) and (", " .. crafts.size(rec) .. " crafts queued: " .. crafts.stands(rec)) or "") .. ")"
       if job.tolerant and job.current then
@@ -107,6 +189,13 @@ local kind_steps = {
       else
         step_failure(job, why)
       end
+    end
+    if job.again then
+      local again = job.again
+      local how = ask_again(rec, job)
+      if how == "wait" then return nil end
+      if again.why and not how then step_failure(job, again.why, again.describe) end
+      job.results[#job.results + 1] = again.why and {gone_elsewhere = again.why} or nil
     end
     if not job.current then
       local step = job.steps[job.index + 1]
@@ -139,10 +228,11 @@ local kind_steps = {
       end
       job.waiting = nil
       job.index = job.index + 1
+      job.had = step.more and e.get_item_count(step.item) or nil
       local ok, sub = pcall(kinds[kind].start, rec, step)
       if not ok then util.unexpected("step " .. kind, sub) end
       if not ok and type(sub) == "table" and sub.pending then error(sub, 0) end
-      if not ok and step.optional then pass_over(rec, job); return nil end
+      if not ok and step.optional or not ok and came_short(rec, job, sub) then pass_over(rec, job); return nil end
       if not ok and job.tolerant then skip_step(job, step, sub); return nil end
       if not ok then step_failure(job, sub) end
       sub.kind, sub.listed = kind, true
@@ -157,7 +247,7 @@ local kind_steps = {
     local ok, result = pcall(kinds[job.current.kind].tick, rec, job.current)
     if not ok then util.unexpected("step " .. job.current.kind, result) end
     if not ok and type(result) == "table" and result.pending then error(result, 0) end
-    if not ok and job.steps[job.index].optional then
+    if not ok and (job.steps[job.index].optional or came_short(rec, job, result) or left_for_guns(rec, job, result)) then
       pass_over(rec, job)
       return nil
     end
@@ -179,6 +269,8 @@ local kind_steps = {
           job.took[job.current.item] = true
         end
         job.results[#job.results + 1] = result
+        brought_little(job, result)
+        came_short(rec, job)
       end
       job.current = nil
       engineer.halt(rec)

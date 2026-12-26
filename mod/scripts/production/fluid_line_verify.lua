@@ -1,6 +1,7 @@
 -- Live verification of a line: reaches, port and outlet state, safe parts, restoring parts.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local kits = require("scripts.production.goal_kit")
 
@@ -233,7 +234,7 @@ function P.init(M, shared)
     for _, i in ipairs(box_ids(name)) do
       for _, c in ipairs(connections(name, i, p, dir)) do
         -- (The connection's tile as an area: an entity whose body covers it, a tank's, has its center elsewhere.)
-        for _, ent in ipairs(surface.find_entities_filtered{area = {{c.target.x - 0.45, c.target.y - 0.45}, {c.target.x + 0.45, c.target.y + 0.45}}, type = FLUID_TYPES}) do
+        for _, ent in ipairs(surface.find_entities_filtered{area = geometry.box_around(c.target, 0.45), type = FLUID_TYPES}) do
           local mine = false
           for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, kits.of(sb), ent) then mine = true end end
           if not mine then return ent end
@@ -265,7 +266,7 @@ function P.init(M, shared)
     -- spot, of another name, is never destroyed by putting this part there.
     if kind == "pipe" or kind == "ground" then
       -- (The part's own box, a little under a tile: an offshore pump beside the tile has a box wider than its tile that a half-tile area would touch.)
-      for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 0.3, p.y - 0.3}, {p.x + 0.3, p.y + 0.3}}, type = FLUID_TYPES}) do
+      for _, ent in ipairs(surface.find_entities_filtered{area = geometry.box_around(p, 0.3), type = FLUID_TYPES}) do
         return false, "a " .. ent.name .. " that isn't this part stands at its spot at " .. serpent.line(util.pos(ent.position))
       end
     end
@@ -286,7 +287,7 @@ function P.init(M, shared)
       local bad = foreign_at_ports(surface, root, F.ground.entity, p, is_a and g.dir_a or g.dir_b)
       if bad then return false, "a " .. bad.name .. " of another network stands at its surface connection at " .. serpent.line(util.pos(bad.position)) end
     elseif kind == "pipe" then
-      for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = FLUID_TYPES}) do
+      for _, ent in ipairs(M.fluid_beside(surface, p)) do
         local mine = false
         for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, kits.of(sb), ent) then mine = true end end
         if not mine then return false, "a " .. ent.name .. " of another network stands beside it at " .. serpent.line(util.pos(ent.position)) end
@@ -351,7 +352,7 @@ function P.init(M, shared)
         end
         local safe = planned == nil or planned == dir
         if safe and entity.name == prototypes.item[F.pipe].place_result.name then
-          for _, ent in ipairs(surface.find_entities_filtered{area = {{q.x - 1.4, q.y - 1.4}, {q.x + 1.4, q.y + 1.4}}, type = FLUID_TYPES}) do
+          for _, ent in ipairs(M.fluid_beside(surface, q)) do
             -- (A neighbour must be the line's own, bound by unit number, as the engineer's own repair asks: the owner builds outward
             -- from what is bound, one part at a time, and each is bound as it is built. Another's entity at a spot of the line isn't.)
             local mine = ent == entity

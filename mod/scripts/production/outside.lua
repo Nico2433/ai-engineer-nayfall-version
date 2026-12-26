@@ -7,20 +7,21 @@ local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
+local locate = require("scripts.core.where")
 local handcraft = require("scripts.core.handcraft")
 local reach = require("scripts.knowledge.reach")
 local imports = require("scripts.knowledge.imports")
 local piped = require("scripts.production.piped_column")
-local steam = require("scripts.auto.autopilot_steam")
 local goals = require("scripts.production.goals")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local lines = require("scripts.production.lines")
-local ap_core = require("scripts.auto.autopilot_core")
-local ledger = require("scripts.production.goals_ledger")
+local news = require("scripts.crew.news")
+local ledger = require("scripts.knowledge.goals_ledger")
 local kits = require("scripts.production.goal_kit")
+local power = require("scripts.knowledge.power")
 local M = {}
 
 M.WINDOW = 108000 -- ticks of arrivals a rate is measured over (30 minutes)
@@ -177,6 +178,23 @@ local function held_now(rec, surface)
   return {set = set, surface = surface.index, tick = game.tick}
 end
 
+-- How many of `name` lie in the engineer's own furnaces and crafting machines here; no end of them while one is making it.
+function M.in_machines(rec, name)
+  local n = 0
+  for _, type in ipairs({"furnace", "assembling-machine"}) do
+    for _, m in pairs(by_type.of(rec, type)) do
+      if m.valid and m.surface == rec.entity.surface then
+        local recipe = m.is_crafting() and m.get_recipe()
+        for _, p in ipairs(recipe and recipe.products or {}) do
+          if p.name == name then return math.huge end
+        end
+        n = n + m.get_item_count(name)
+      end
+    end
+  end
+  return n
+end
+
 function M.holdings(rec)
   return function(item)
     local e = rec.entity
@@ -201,28 +219,43 @@ function M.locked_text(item, locked)
   return "the " .. item .. " is in the landing pad at " .. geometry.short_text(locked) .. "; may I take it? (turn on Use force production, or hand it to me)"
 end
 
--- What an ask for `item` adds when a chest planning doesn't count holds some: the owner decides about a stock. `per_minute`:
--- what is needed, when it is a rate. "" when there is none.
-function M.far_note(rec, item, per_minute)
-  local far = prototypes.item[item] and supply.stocked(rec, item)
-  if not far then return "" end
-  local lasts = ""
-  if per_minute and per_minute > 0 then
-    local minutes = math.floor(far.n / per_minute)
-    lasts = ", enough for " .. (minutes < 1 and "under a minute" or ("about " .. minutes .. (minutes == 1 and " minute" or " minutes"))) .. " of this"
+-- What an ask for `item` adds when a chest planning doesn't count holds some, or a machine it may not take from: the owner decides about
+-- a stock. Each with why it is left and what would change that (base_supply.left_alone). `per_minute`: what is needed, when it is a rate. "" when
+-- there is none; `plain`: without the brackets, nil when none; `order`: said of something to fetch now, not of a supply.
+function M.far_note(rec, item, per_minute, plain, order)
+  local far, machines
+  if prototypes.item[item] then far, machines = supply.stocked(rec, item) end
+  local said = {}
+  if far then
+    local lasts = ""
+    if per_minute and per_minute > 0 then
+      local minutes = math.floor(far.n / per_minute)
+      lasts = ", enough for " .. (minutes < 1 and "under a minute" or ("about " .. minutes .. (minutes == 1 and " minute" or " minutes"))) .. " of this"
+    end
+    local why = base_supply.left_alone(rec, far.entity)
+    local off = order and not why and math.floor(util.distance(far, rec.entity.position))
+    said[1] = far.n .. " " .. item .. " in the chest at " .. geometry.short_text(far) .. (far.more and ", more in other chests" or "") .. ": " ..
+      (off and (off .. " tiles off, too far for me to fetch for this: take it from there first") or
+        table.concat({not order and ("a stock, not a supply" .. lasts) or why, not order and why or nil}, "; "))
   end
-  return " (" .. far.n .. " " .. item .. " in the chest at " .. geometry.short_text(far) .. (far.more and ", more in other chests" or "") ..
-    ": a stock, not a supply" .. lasts .. ")"
+  if machines then
+    said[#said + 1] = machines.n .. (far and "" or (" " .. item)) .. " in machines, the most in the " .. machines.name .. " at " ..
+      geometry.short_text(machines) .. ": " .. (base_supply.left_alone(rec, machines.entity) or "take it from there first")
+  end
+  if #said == 0 then return not plain and "" or nil end
+  local text = table.concat(said, "; ")
+  return plain and text or (" (" .. text .. ")")
 end
 
--- Asked once: again only after the pad had none of it.
+-- Asked once on a planet: again only after the pad had none of it, or on another, whose pad is another one.
 function M.ask_take(rec, item, locked)
   local asked = data().asked
   local key = rec.id .. "|" .. item
   if not locked then asked[key] = nil return end
-  if asked[key] then return end
-  asked[key] = true
-  ap_core.tell(rec, (M.locked_text(item, locked):gsub("^t", "T")))
+  local here = rec.entity.surface.index
+  if asked[key] == here then return end
+  asked[key] = here
+  news.tell(rec, (M.locked_text(item, locked):gsub("^t", "T")))
 end
 
 -- Whether there is anything to say `item` is from elsewhere, beyond not being made here now (what is left of a local fuel
@@ -257,11 +290,12 @@ function M.brought_fuel(rec, proto)
   if fuel_tick ~= game.tick then fuel_tick, fuel_seen = game.tick, {} end
   local key = rec.id .. "|" .. proto.name
   if fuel_seen[key] == nil then
-    local e, found = rec.entity, false
-    if not goals.burner_fuel(proto, e.surface, e.force, e.position) then
+    -- (Around home, as goals and the build order look for fuel.)
+    local e, home, found = rec.entity, locate.home(rec), false
+    if not goals.burner_fuel(proto, e.surface, e.force, home) then
       found = util.during(within, "max_age", M.CHECK_TICKS, function()
-        local here = reach.now(e.force, e.surface, e.position)
-        local elsewhere = imports.checker(e.force, e.surface, e.position, here).elsewhere
+        local here = reach.now(e.force, e.surface, home)
+        local elsewhere = imports.checker(e.force, e.surface, home, here).elsewhere
         for _, f in ipairs(reach.fuels()) do
           -- (Whether any came first: what can be made here is the dear question.)
           if reach.burns(burner, f.name) and came(rec, f.name) and not reach.makeable(here, f.name) and #elsewhere(f.name) > 0
@@ -312,7 +346,7 @@ local function claimed(rec, goal, item)
       if g ~= goal and g.outside and g.outside.need[item] and g.surface == goal.surface and g.force == goal.force
           and not (first and helper(g)) then
         local held = holds(g, item)
-        local coming = g.outside.sustained and (g.status == "ACTIVE" or g.status == "COMPLETE") and g.outside.need[item] or 0
+        local coming = g.outside.sustained and goals.running(g) and g.outside.need[item] or 0
         pile, rate = pile + held, rate + coming
         if held > 0 or coming > 0 then who[#who + 1] = "the " .. g.item .. " goal (" .. g.id .. ")" end
       end
@@ -343,11 +377,11 @@ local function parts_of(rec, goal, p, need)
   -- (A gap between piped machines each, and the longest run to the line they join.)
   if piped_machines > 0 then add(handcraft.part(e.force, "pipe"), piped_machines + piped.RUN) end
   if kit.pole and not goals.has_power(e.surface, e.force, e.position) then
-    for _, item in ipairs(steam.PLANT) do add(item, 1) end
+    for _, item in ipairs(power.PLANT) do add(item, 1) end
   end
   local avail = {}
   for item in pairs(need) do avail[item] = 0 end -- (held of a pile's item is counted with the pile)
-  handcraft.expand(e, list, {avail = avail, leaf = function(name, n)
+  handcraft.look(e, handcraft.expand, e, list, {avail = avail, leaf = function(name, n)
     if not need[name] then return false end
     cost[name] = (cost[name] or 0) + n
     return true
@@ -400,7 +434,7 @@ end
 
 -- goals.add: the plan `p` of `goal` takes these from elsewhere. A blocker when what's here is all spoken for.
 function M.planned(rec, goal, p)
-  local e, need = rec.entity, {}
+  local need = {}
   for _, r in ipairs(p.raw) do
     if r.outside then need[r.item] = r.rate end
   end
@@ -496,7 +530,7 @@ local function standing(rec, goal)
     goal.lost_outside, goal.awaits, goal.seen_outside = true, {item}, M.have(rec, item) > 0 or nil
     goal.outside.sustained = nil
     goals.touch(goal, rec.id)
-    ap_core.tell(rec, "The " .. goal.item .. " line has stopped: " .. text .. ".")
+    news.tell(rec, "The " .. goal.item .. " line has stopped: " .. text .. ".")
   elseif goal.status == "ACTIVE" and not goal.outside.sustained then
     -- (The count stands as planned: what has been taken since isn't gone. Only a rate that has come changes it.)
     local coming = true
@@ -515,7 +549,7 @@ end
 
 local function watched(goal)
   if goal.status == "BLOCKED" then return goal.awaits ~= nil end
-  return (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.outside or goal.counts_on) ~= nil
+  return goals.running(goal) and (goal.outside or goal.counts_on) ~= nil
 end
 
 -- One goal of the round.
@@ -524,7 +558,7 @@ local function look(rec, book, goal)
   if goal.outside then standing(rec, goal) end
   if goal.counts_on and goal.status ~= "BLOCKED" then
     local said = goals.check_makers(rec, goal)
-    if said then ap_core.tell(rec, said) end
+    if said then news.tell(rec, said) end
   end
 end
 

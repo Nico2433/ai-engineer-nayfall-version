@@ -12,6 +12,7 @@ use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 
 mod aboard;
+mod graves;
 mod landing;
 use aboard::part_one;
 use landing::part_two;
@@ -31,8 +32,11 @@ pub async fn run() -> R<()> {
         let mut again = StartOptions::port(ports::TRAVEL_2);
         again.space_age = true;
         again.save = Some(save.clone());
-        s.server(again, async |server: &Server| part_two(server).await)
-            .await?;
+        s.server(again, async |server: &Server| {
+            part_two(server).await?;
+            graves::graves(server).await
+        })
+        .await?;
         super::travel_lignumis::run(s).await?;
         println!("Travel test passed.");
         Ok(())

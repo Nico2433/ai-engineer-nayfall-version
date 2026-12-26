@@ -184,10 +184,13 @@ async fn logged(server: &Server) -> R<()> {
         local goal = G.add(rec, "iron-gear-wheel", 30, "PLAYER")
         G.blocked(goal, {{code = "NOT_MADE", text = "a test"}})
         storage.goals[0].replan_at, storage.goals[0].replan_cursor = 0, nil
+        G.replan_tick(rec)
+        want(plan_out(rec), "no plan was looked for")
+        local reached = false
         with(util, "turn", function() return true end, function()
-          with(util, "budget_left", function() return 1000 end, function() with(G, "add", boom("a goal"), function() G.replan_tick(rec) end) end)
+          with(util, "budget_left", function() return 1000 end, function() with(G, "add", function() reached = true boom("a goal")() end, function() G.replan_tick(rec) end) end)
         end)
-        want(goal.status == "BLOCKED", "the goal: " .. goal.status)
+        want(reached and goal.status == "BLOCKED", "the goal: " .. goal.status .. ", planned again: " .. tostring(reached))
         -- What keeps the goals going.
         storage.goals = {}
         G.add(rec, "iron-gear-wheel", 30, "PLAYER")
@@ -207,6 +210,9 @@ async fn logged(server: &Server) -> R<()> {
             end)
           end)
         end)
+        -- The guard and the kit: the engineer loses that look, the game goes on.
+        local defense = mod('combat.defense')
+        with(defense.kit, "tick", boom("a guard"), defense.tick)
         -- A chest marked for an order that waits for its drills.
         local chest = put("steel-chest", 5.5, 5.5)
         rec.starter = {order = {kind = "insert", args = {item = "iron-plate", count = 5, x = 5.5, y = 5.5}}}
@@ -225,6 +231,7 @@ async fn logged(server: &Server) -> R<()> {
         "a goal",
         "a decision",
         "a storm",
+        "a guard",
         "a marked chest",
     ];
     in_the_log(server, "logged", &all).await
@@ -238,7 +245,7 @@ async fn kept(server: &Server) -> R<()> {
         local function want(ok, what) if not ok then bad[#bad + 1] = what end end
         -- A ghost whose place can't be judged: no enemies are blamed.
         local ghost = s.create_entity{name = "entity-ghost", inner_name = "steel-chest", position = {5.5, 5.5}, force = f}
-        with(mod('combat.danger'), "assess", boom("a ghost"), function()
+        with(mod('knowledge.danger'), "assess", boom("a ghost"), function()
           local why = mod('job.jobs_ghost_rules').ghost_refusal(rec, {safe = {}}, ghost)
           want(why and not why:find("enemies", 1, true), "the ghost: " .. tostring(why))
         end)

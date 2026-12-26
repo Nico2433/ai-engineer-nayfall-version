@@ -50,7 +50,20 @@ local function behind(surface, name, position, from)
   return surface.find_non_colliding_position(name, spot, FOLLOW_GAP + 1, 0.5) or {x = position.x, y = position.y}
 end
 
+-- Nobody to go to for now: stand, wait for them, say so once; given up after FOLLOW_GIVE_UP. `doing`: "following" or "coming".
+local function await(rec, job, label, why, doing)
+  if not job.away then engineer.halt(rec); job.walk = nil; job.away = game.tick end
+  local gone = game.tick - job.away
+  if gone >= FOLLOW_GIVE_UP then util.fail((label or "Your owner") .. " " .. why .. " for " .. math.floor(gone / 3600) .. " minutes: I stopped " .. doing) end
+  if gone >= FOLLOW_TELL and not job.told then
+    job.told = true
+    util.emit(rec.id, "follow_waiting", {job = job.describe, note = (label or "Your owner") .. " " .. why ..
+      ". I wait here and go on " .. doing .. " when they're back; stop me or give me another job if you'd rather."})
+  end
+end
+
 local kind_follow = {
+  endless = true, -- (never ends by itself: nothing may wait for it to, jobs_making's wait_for_drills)
   start = function(rec, args)
     local key = person_arg(rec, args, true)
     local character, label, why = person(rec, key)
@@ -67,15 +80,7 @@ local kind_follow = {
     if id and loops(rec, job.player) then util.fail(job.label .. " now follows you: two engineers following each other would only circle") end
     local character, label, why = person(rec, job.player)
     if not character then
-      -- Out of reach: stand, wait for them, say so once.
-      if not job.away then engineer.halt(rec); job.walk = nil; job.away = game.tick end
-      local gone = game.tick - job.away
-      if gone >= FOLLOW_GIVE_UP then util.fail((label or "Your owner") .. " " .. why .. " for " .. math.floor(gone / 3600) .. " minutes: I stopped following") end
-      if gone >= FOLLOW_TELL and not job.told then
-        job.told = true
-        util.emit(rec.id, "follow_waiting", {job = job.describe, note = (label or "Your owner") .. " " .. why ..
-          ". I wait here and go on following when they're back; stop me or give me another job if you'd rather."})
-      end
+      await(rec, job, label, why, "following")
       return nil
     end
     job.away, job.told = nil, nil
@@ -101,8 +106,14 @@ local kind_come = {
     return {player = key, label = label, describe = "coming to " .. (label or "you")}
   end,
   tick = function(rec, job)
-    local character, label = person(rec, job.player)
-    if not character then util.fail((label or "Your owner") .. " left") end
+    local character, label, why, elsewhere = person(rec, job.player)
+    -- (On another surface, whichever of the two crossed: waited for, as following does.)
+    if elsewhere then
+      await(rec, job, label, why, "coming")
+      return nil
+    end
+    if not character then util.fail((label or "Your owner") .. " " .. why) end
+    job.away, job.told = nil, nil
     -- Re-target only when they've moved away from the current goal, as follow does.
     local goal = job.walk and job.walk.target
     if not goal or util.distance(goal, character.position) > 3 then goal = character.position end

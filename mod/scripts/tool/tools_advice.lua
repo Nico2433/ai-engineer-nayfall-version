@@ -12,6 +12,7 @@ local goals = require("scripts.production.goals")
 local imports = require("scripts.knowledge.imports")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
+local ways = require("scripts.knowledge.ways")
 local salvage = require("scripts.production.salvage")
 local labs = require("scripts.core.labs")
 local M = {}
@@ -56,7 +57,9 @@ local function how_to_get(rec, item, ctx)
   ctx.reach = ctx.reach or reach.context(e.force, e.surface, home, {fluids = true})
   local names = sources.hand(item)
   if #names > 0 and sources.hand_near(e.surface, item, home) then
-    local ready = jobs.nearest(e.surface, names, home, nil, sources.REACH)
+    -- (The sources that surely give it first: not a nearer one that gives it now and then, peat for wood.)
+    local sure = sources.by_yield(item, names)
+    local ready = sure and jobs.nearest(e.surface, sure, home, nil, sources.REACH) or jobs.nearest(e.surface, names, home, nil, sources.REACH)
     if ready then return "mine it (" .. ready.name .. " near home)" end
     -- Only plants still growing: mined now they'd give nothing.
     local soon, plant = sources.grown_in(e.surface, names, home)
@@ -64,10 +67,12 @@ local function how_to_get(rec, item, ctx)
   end
   local categories = e.prototype.crafting_categories or {}
   local machine, short, locked, locked_rank
-  for _, rname in ipairs(core_proto.recipes_making(item)) do
+  local names, everyday = ways.making(item)
+  for n, rname in ipairs(names) do
+    -- (An odd way is said only where no everyday one has anything to say.)
+    if n > everyday and (machine or locked or short) then break end
     local recipe = e.force.recipes[rname]
-    local product = recipe.prototype.main_product
-    if product and product.name == item and reach.surface_ok(recipe.prototype, e.surface) then
+    if handcraft.gives(recipe.prototype, item) and reach.surface_ok(recipe.prototype, e.surface) then
       local parts, lacking = {}, nil
       for _, i in ipairs(recipe.ingredients) do
         parts[#parts + 1] = i.amount .. " " .. i.name
@@ -96,7 +101,7 @@ local function how_to_get(rec, item, ctx)
       end
     end
   end
-  return machine or locked or (short and ("not yet: " .. short)) or "no recipe you can use here yet"
+  return machine or locked or (short and ("not yet: " .. short)) or sources.launch_text(item) or "no recipe you can use here yet"
 end
 -- (Farms' "no more <seed>: <how>" and what farming lacks, said the same way.)
 goals.how_to_get = function(rec, item) return how_to_get(rec, item, {}) end
@@ -116,14 +121,15 @@ local missing_prerequisites = protos.missing_prerequisites
 
 -- What an unknown technology name probably meant: small models asked for "red-science" and "lab" in circles.
 local function not_a_technology(force, name)
-  local recipe = force.recipes[name]
+  -- (A recipe's name, or an item made by a recipe of another name; not what the ground gives, that some recipe only leaves over.)
+  local recipe = force.recipes[name] or (prototypes.item[name] and not sources.of(name)[1] and handcraft.item_recipe(force, name))
   if recipe and recipe.enabled then
     return name .. " isn't a technology: it's already unlocked, so craft it (or build it) instead"
   end
   if recipe then
     for tech_name, tech in pairs(force.technologies) do
       for _, effect in ipairs(tech.prototype.effects or {}) do
-        if effect.type == "unlock-recipe" and effect.recipe == name then
+        if effect.type == "unlock-recipe" and effect.recipe == recipe.name then
           return name .. " isn't a technology: research " .. tech_name .. " to unlock it"
         end
       end
@@ -138,16 +144,22 @@ end
 -- where water can be pumped here.
 local function lab_note(rec)
   local e = rec.entity
-  local labs = e.surface.find_entities_filtered{type = "lab", force = e.force, position = e.position, radius = 200}
-  if #labs == 0 or util.labs_for(e.force, e.surface, e.force.current_research) == 0 then
+  local standing = {table.unpack(labs.standing(e.surface, e.force))} -- (a copy: sorted below)
+  if #standing == 0 or util.labs_for(e.force, e.surface, e.force.current_research) == 0 then
     -- (The lab the force can make that takes the current research's packs, by name.)
     local lab, why = util.lab_to_make(e.force, e.surface, e.force.current_research)
-    return (#labs == 0 and "There's no lab: research only runs in a lab (powered or fueled) with science packs in it"
+    return (#standing == 0 and "There's no lab: research only runs in a lab (powered or fueled) with science packs in it"
       or "None of your labs takes the packs this research needs") .. (lab and ("; build a " .. lab) or ("; " .. why))
   end
   local status = defines.entity_status
   local no_power, no_fuel, no_packs = nil, nil, false
-  for _, lab in ipairs(labs) do
+  -- (Nearest first: the one the advice names.)
+  table.sort(standing, function(a, b)
+    local da, db = util.distance(a.position, e.position), util.distance(b.position, e.position)
+    if da ~= db then return da < db end
+    return a.unit_number < b.unit_number
+  end)
+  for _, lab in ipairs(standing) do
     if lab.status == status.working then return nil end
     -- (A burner lab out of fuel says no_power too.)
     local burner = lab.prototype.burner_prototype ~= nil
@@ -190,13 +202,13 @@ local function automate_hint(tech)
 end
 
 -- The science pack to name next: the first input of the first lab type that fits the surface (vanilla's first), skipping the
--- inputs whose goal here is already COMPLETE (the owner asking for "the next pack" after the first is automated gets the
+-- inputs a goal here gives already (the owner asking for "the next pack" after the first is automated gets the
 -- second: Lignumis's steam-science-pack after wood-science-pack), or nil.
 local function first_pack(rec)
   local surface = rec.entity.surface
   local done = {}
   for _, goal in ipairs(goals.here(rec)) do
-    if goal.status == "COMPLETE" then done[goal.item] = true end
+    if goals.gives(goal) then done[goal.item] = true end
   end
   for _, name in ipairs(labs.types()) do
     local proto = prototypes.entity[name]
@@ -218,9 +230,18 @@ local function pack_goal_note(rec, item)
     if goal.item == item and goal.status ~= "CANCELLED" then return nil end
   end
   local e = rec.entity
+  -- (Not promised where no recipe of it works: Space Age's packs each want their own planet.)
+  local why
+  for _, name in ipairs(core_proto.recipes_making(item)) do
+    local ok, not_here = reach.surface_ok(prototypes.recipe[name], e.surface)
+    if ok then why = nil break end
+    why = why or not_here
+  end
+  if why then return item .. " can't be made on " .. imports.planet_name(e.surface) .. " (" .. why .. "): no goal here makes it." end
   local text = "To automate " .. item .. ", call goal with item " .. item .. ": it researches and builds what it needs itself"
-  local rctx = reach.context(e.force, e.surface, locate.home(rec), {fluids = true})
-  if salvage.sort_route(reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true), true) then
+  -- (The sorting cell and what leads to it are red science's alone, and only where scrap and lightning are: goals_create.)
+  local rctx = item == "automation-science-pack" and reach.context(e.force, e.surface, locate.home(rec), {fluids = true})
+  if rctx and salvage.sort_here(rctx, e.surface) then
     text = text .. ", the recycler prerequisites too (mining the vault, a lightning-powered recycler, electronics, the lab, automation), " ..
       "then a sorting cell and an assembler"
   end
@@ -261,7 +282,7 @@ end
 -- give's "can't get or make it" failure (only that one) says who can bring it, as goals do: jobs.lua uses
 -- this hook, so the wording lives in one place.
 jobs.import_note = function(rec, item, count) return (import_note(rec, item, count)) end
-jobs.far_note = function(rec, item) return goals.outside.far_note(rec, item) end
+jobs.far_note = function(rec, item, plain) return goals.outside.far_note(rec, item, nil, plain, true) end
 
 M.plant_note = plant_note
 M.how_to_get = how_to_get

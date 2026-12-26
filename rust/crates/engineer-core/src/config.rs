@@ -354,8 +354,9 @@ impl RconSettings {
         let port = u16::try_from(self.port).ok().filter(|p| *p > 0);
         let port = port.ok_or_else(|| {
             format!(
-                "The saved RCON port, {}, isn't a port (1 to 65535). Restart the app with --setup and enter the right one.",
-                self.port
+                "The saved RCON port, {}, isn't a port (1 to 65535). Enter the right one {}.",
+                self.port,
+                crate::failure::Front::current().key_settings(Slot::Rcon)
             )
         })?;
         Ok(crate::rcon::RconOptions::new(
@@ -453,7 +454,7 @@ impl ConfigError {
                 "Couldn't get the {} ({why}). Unlock your system's keyring (credential store), set {} for this run, or enter it again {where_}.",
                 slot.label(),
                 slot.env_var(),
-                where_ = crate::failure::Front::current().settings()
+                where_ = crate::failure::Front::current().key_settings(slot)
             ),
         }
     }

@@ -6,7 +6,7 @@ local engineer = require("scripts.crew.engineer")
 local world = require("scripts.knowledge.world")
 local tasks = require("scripts.job.tasks")
 local jobs = require("scripts.job.jobs")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local gui = require("scripts.ui.gui")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
@@ -24,7 +24,7 @@ local MAX_MESSAGE = 2000
 -- to the app: the poll that hands it over binds the requester (access.bind_speaker).
 local function emit_message(id, data, speaker)
   local rec = storage.engineers[id]
-  if rec then rec.keep_held = nil; crafts.resume(rec) end -- (a new request: automatic crafting stopped by `stop crafting` and standing keep-fed orders held by `stop` may go on)
+  if rec then rec.keep_held, rec.corpse_held = nil, nil; crafts.resume(rec) end -- (a new request: what `stop` and `stop crafting` held may go on)
   util.emit(id, "message", data)
   storage.events[#storage.events].speaker = speaker and speaker.index or 0
 end
@@ -108,7 +108,7 @@ end
 -- may stop it (owner's decision, 2026-12-19: a friend can halt it when it does harm); the owner is told when it wasn't them.
 local function stop_all(id, player, how)
   local rec = storage.engineers[id] -- (also one waiting to respawn: nothing of this may start when it is back)
-  if rec then jobs.stop(rec); rec.remind = nil; goals.pause_all(rec); crafts.stop(rec); rec.keep_held = true end -- (the hand-crafting queue too, like the stop tool)
+  if rec then jobs.stop(rec, true); rec.remind = nil; goals.pause_all(rec); crafts.stop(rec); rec.keep_held = true end -- (the hand-crafting queue too, like the stop tool)
   tasks.act(id, "pause")
   if rec and not (rec.entity and rec.entity.valid) then tasks.stopped_while_dead(id) end
   if M.keep_busy(id) then M.switch_busy(id, false) end
@@ -228,11 +228,10 @@ function M.clear(player, id)
   id = id or util.owned_selected(player.index)
   local owned = id and storage.engineers[id]
   if not (owned and owned.owner == player.index) then return end -- (owners only, rechecked here, right before it changes)
-  local rec = engineer.get(id)
-  if rec then jobs.stop(rec); rec.remind = nil end
+  -- (On the record: a dead engineer has a reminder and an order waiting for its drills too.)
+  jobs.stop(owned); owned.remind = nil
   -- (Counted: the app sees a clear in the poll even when the event is lost.)
-  local own = storage.engineers[id]
-  own.chat_gen = (own.chat_gen or 0) + 1
+  owned.chat_gen = (owned.chat_gen or 0) + 1
   gui.clear(id)
   gui.log(id, "AI Engineer", {"ai-engineer-chat.new-chat"})
   util.emit(id, "reset", {})
@@ -247,7 +246,7 @@ end
 -- into labels and chat. The app tells the AI its new name on its next turn (poll returns it).
 local MAX_NAME = 30
 function M.rename(player, name)
-  local rec = engineer.get(util.owned_selected(player.index))
+  local rec = engineer.rec(util.owned_selected(player.index))
   if not rec then return {"ai-engineer-chat.rename-none"} end
   name = names.clean(name)
   if name == "" then return {"ai-engineer-chat.rename-empty"} end
@@ -293,9 +292,9 @@ end
 local function set_busy(id, on)
   storage.keep_busy = storage.keep_busy or {}
   storage.keep_busy[id] = on or nil
-  local rec = engineer.get(id)
+  local rec = engineer.rec(id) -- (dead too: what a stop held is let go by switching on)
   if rec then
-    if on then rec.keep_held = nil; crafts.resume(rec) end
+    if on then rec.keep_held, rec.corpse_held = nil, nil; crafts.resume(rec) end
     autopilot.reset(rec, on)
   end
 end

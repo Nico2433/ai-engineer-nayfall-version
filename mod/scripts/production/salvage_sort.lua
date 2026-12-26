@@ -10,6 +10,8 @@ local geometry = require("scripts.core.geometry")
 local layout = require("scripts.core.layout")
 local rings = require("scripts.core.rings")
 local reach = require("scripts.knowledge.reach")
+local drills = require("scripts.core.drills")
+local goal_parts = require("scripts.knowledge.parts")
 
 local P = {}
 
@@ -61,14 +63,24 @@ function P.init(M, shared)
   -- The direction (0-3) whose inserter drops toward (vx, vy), as cells.lua's.
   local toward = layout.inserter_toward
 
+  -- The route of the sorting cell that would give copper plates on `surface`, or nil where it can't work: no scrap to mine, no
+  -- lightning to power it, or no need (copper plates are had otherwise). Unlocked or not: a goal researches what leads to it.
+  function M.sort_here(rctx, surface)
+    local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
+    local lightning = prototypes.entity[route and route.power or "lightning-rod"]
+    if M.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, surface) then return route end
+  end
+
   -- Whether `route` (a recycle_for step) is one the sorting cell serves: copper plates off low-density structure.
   function M.sort_route(route, loose)
+    -- (The cell is written with these: a pack without one of them has no such cell.)
     return route ~= nil and route.item == "copper-plate" and route.from == "low-density-structure" and (loose or not route.blocker)
+      and prototypes.item.accumulator ~= nil and prototypes.item.scrap ~= nil and prototypes.item[GEAR] ~= nil
   end
 
   -- How many accumulators the cell can have: those held, craftable or standing near it, at most MAX_ACC.
   local function accumulators(e)
-    local n = e.get_item_count("accumulator") + handcraft.count(e, "accumulator")
+    local n = util.held(e, "accumulator") + handcraft.count(e, "accumulator")
     return math.min(M.MAX_ACC, n)
   end
   M.accumulators = accumulators
@@ -125,15 +137,16 @@ function P.init(M, shared)
     end
   end
 
-  -- Whether the drill south of origin `o` stands on scrap and nothing else: its mining area holds scrap tiles, all of them scrap.
-  local function drill_site(surface, o)
-    local area = {{o.x - 0.5 - 2.49, o.y + 5.5 - 2.49}, {o.x - 0.5 + 2.49, o.y + 5.5 + 2.49}}
+  -- Whether the drill named `entity` south of origin `o` stands on scrap and nothing else: its mining area holds only scrap, on at
+  -- least half its tiles.
+  local function drill_site(surface, o, entity)
+    local area, side = drills.mining_area(entity, cell_pos(o, "drill"))
     local n = 0
     for _, r in ipairs(surface.find_entities_filtered{type = "resource", area = area}) do
       if r.name ~= "scrap" then return false end
       n = n + 1
     end
-    return n >= 12
+    return n >= math.floor(side * side / 2)
   end
 
   -- The most copper plates a minute the cell can give off one lightning rod with `acc` accumulators. The recycler alone
@@ -170,11 +183,15 @@ function P.init(M, shared)
     local rec, h = c.rec, c.h
     local e, s = rec.entity, h.state(rec)
     s.sort = s.sort or {}
-    local function standing(o, key, entity) return util.standing(e.surface, e.force, entity, cell_pos(o, key), 0.3) ~= nil end
-    local avoid = h.keep_out(rec)
+    local avoid
+    local function standing(o, key, entity)
+      return goal_parts.stands_at(e.surface, e.force, entity, cell_pos(o, key), nil, 0.3) ~= nil and shared.unclaimed(avoid, cell_pos(o, key))
+    end
+    local old = s.sort[e.surface.name]
+    avoid = shared.others(h.keep_out(rec), old and old.box)
     local function fits(o, opts)
       if s.skip[o.x .. "," .. o.y] then return false end
-      local area = {left_top = {x = o.x - 7, y = o.y - 7}, right_bottom = {x = o.x + 3, y = o.y + 5}}
+      local area = geometry.box(o.x - 7, o.y - 7, o.x + 3, o.y + 5)
       for _, a in ipairs(avoid) do
         if geometry.overlaps(a, area) then return false end
       end
@@ -186,7 +203,6 @@ function P.init(M, shared)
       end
       return true
     end
-    local old = s.sort[e.surface.name]
     if old and (standing(old, "r1", parts[4].entity) or standing(old, "pole1", parts[1].entity) or fits(old, {patch = old.patch})) then return old end
     if game.tick < (s.sort_none or 0) then return nil end
     local W = walk_cursor(c, s, "sort_walk")
@@ -202,7 +218,7 @@ function P.init(M, shared)
     -- (Only once a drill can really be had: before that the cell stays near home, where a fresh start builds and feeds it fastest.)
     if drill and drill_now(e) and not s.sort_no_patch then
       if not W.best then
-        local best = rings.step(e.surface, "scrap", home, SCRAP_RADII, W)
+        local best = rings.step(e.surface, "scrap", home, SCRAP_RADII, W, avoid)
         if best == false then return nil, true end
         W.best = best
       end
@@ -213,12 +229,12 @@ function P.init(M, shared)
           local o = {x = W.best.x + AROUND[W.i][1], y = W.best.y + AROUND[W.i][2]}
           W.i, work = W.i + 1, work - 1
           -- (Scrap under the drill first, cheap; the rest of the cell may stand on the ore, which buildings may cover.)
-          if drill_site(e.surface, o) then
+          if drill_site(e.surface, o, drill.entity) then
             work = work - 8
             local ok = fits(o, {patch = true})
             for _, p in ipairs(ok and extra or {}) do
               local q = cell_pos(o, p.key)
-              ok = ok and util.can_build(e.surface, e.force, p.entity, q, p.key == "drill" and drill.dir * 4 or 0)
+              ok = ok and util.can_build(e.surface, e.force, p.entity, q, p.key == "drill" and drill.dir or 0)
             end
             if ok then o.patch = true; return found(o) end
           end
@@ -258,7 +274,7 @@ function P.init(M, shared)
   end
 
   local function entity_at(e, o, key, entity, radius)
-    return util.standing(e.surface, e.force, entity, cell_pos(o, key), radius or 0.3)
+    return goal_parts.stands_at(e.surface, e.force, entity, cell_pos(o, key), nil, radius or 0.3)
   end
 
   -- Builds what's missing of the cell, getting the parts first. Returns its origin once it all stands (the
@@ -266,13 +282,36 @@ function P.init(M, shared)
   local function cell_build(c, R, step)
     local rec, h = c.rec, c.h
     local e = rec.entity
+    if not (step.pole and step.power) then return nil, nil, "there's no pole or power source for the sorting cell", "NO_PLACEMENT" end
     local parts = cell_parts(R, step)
+    local clash = shared.clash(parts, function(p) return CELL[p.key][1], CELL[p.key][2] end)
+    if clash then return nil, nil, clash, "NO_PLACEMENT" end
     local o, looking = find_cell(c, parts)
     if looking then return nil, nil, "planning the sorting cell" end
     if not o then return nil, nil, "no room near home for the sorting cell", "NO_PLACEMENT" end
+    -- (The cell's ground, held from here on for every other search: production/claims.lua.)
+    local box = geometry.box(o.x - 7, o.y - 7, o.x + 3, o.y + 5)
+    local ground = {table.unpack(parts)}
+    local south = o.patch and scrap_drill()
+    if south then
+      ground[#ground + 1] = {key = "drill", entity = south.entity}
+      ground[#ground + 1] = {key = "pole3", entity = parts[1].entity}
+    end
+    for _, p in ipairs(ground) do
+      local f = geometry.footprint(prototypes.entity[p.entity], cell_pos(o, p.key), 0)
+      box.left_top.x, box.left_top.y = math.min(box.left_top.x, f.left_top.x), math.min(box.left_top.y, f.left_top.y)
+      box.right_bottom.x, box.right_bottom.y = math.max(box.right_bottom.x, f.right_bottom.x), math.max(box.right_bottom.y, f.right_bottom.y)
+    end
+    o.box, o.parts = box, {}
+    for i, p in ipairs(ground) do
+      local q = cell_pos(o, p.key)
+      o.parts[i] = {x = q.x, y = q.y, name = p.entity}
+    end
     local places, counts, order = {}, {}, {}
     local function need(key, item, entity, dir, recipe)
-      if not entity_at(e, o, key, entity) then
+      -- (What a player took out stays out, and the rest goes on: knowledge/parts.lua.)
+      local gone = rec.deciding_goal and goal_parts.removed_at(rec.deciding_goal, cell_pos(o, key))
+      if not gone and not entity_at(e, o, key, entity) then
         if not counts[item] then counts[item] = 0; order[#order + 1] = item end
         counts[item] = counts[item] + 1
         places[#places + 1] = {item, {position = cell_pos(o, key), direction = dir, recipe = recipe}}
@@ -309,18 +348,20 @@ function P.init(M, shared)
     R.drilled = (o.patch and standing_drill and entity_at(e, o, "drill", standing_drill.entity) ~= nil) or nil
     if R.drilled then R.drill_wait = nil end
     local s = h.state(rec)
-    if #places == 0 then s.sort_tries = nil return o end
+    local holder = shared.holder(rec, s)
+    if #places == 0 then holder.site_tries = nil return o end
     local todo = new_todo(c)
     for _, item in ipairs(order) do walk(c, item, counts[item], 0) end
     if todo.leaf then return nil, recycle(c, todo.leaf) end
-    if (s.sort_tries or 0) >= M.TRIES then return nil, nil, "the sorting cell couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
+    if (holder.site_tries or 0) >= M.TRIES then return nil, nil, "the sorting cell couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
     local action, why = get(c)
     if action == nil and why == nil and todo.stuck then why = "waiting: can't get " .. todo.stuck .. " for the sorting cell" end
     if action ~= false then return nil, action, why end
     local a, waiting, steps = h.place_all(rec, c.w, places, {}, "recycler")
     if not steps then return nil, a, waiting end
-    s.sort_tries = (s.sort_tries or 0) + 1
-    return nil, {kind = "steps", describe = "setting up the sorting cell near home", args = {steps = steps}, spot = o}
+    -- (A job with nothing to place is no try.)
+    if #steps == 0 then return o end
+    return nil, {kind = "steps", describe = "setting up the sorting cell near home", args = {steps = steps}, spot = o, tries = true}
   end
 
   -- The inserters' filters (whitelist: the one product; blacklist: what has a place of its own), set when they differ.
@@ -330,7 +371,8 @@ function P.init(M, shared)
       i_c = {"whitelist", item}, i_o2 = {"blacklist", item}}
     for key, w in pairs(want) do
       local ins = entity_at(e, o, key, inserter)
-      if ins then
+      -- (One a player put in its place may take no filter.)
+      if ins and ins.filter_slot_count >= #w - 1 then
         local ok = ins.use_filters and ins.inserter_filter_mode == w[1]
         for i = 2, #w do ok = ok and ins.get_filter(i - 1) == w[i] end
         if not ok then
@@ -374,6 +416,7 @@ function P.init(M, shared)
   end
 
   local function sort_step(c, goal, step)
+    step = shared.with_pole(c.rec, step)
     local R, rec, h = goal.recycle, c.rec, c.h
     local e = rec.entity
     local o, action, why, code = cell_build(c, R, step)
@@ -395,6 +438,7 @@ function P.init(M, shared)
     if scrap < M.SCRAP_LOW then
       local carried = e.get_item_count("scrap")
       local from = entity_at(e, o, "s", chest)
+      if not from then return nil, "waiting: the sorting cell's scrap chest was taken out; to have it back, resume the goal" end
       if carried >= M.SCRAP_LOW then
         R.t0 = R.t0 or game.tick
         R.hand_fed = (R.hand_fed or 0) + carried

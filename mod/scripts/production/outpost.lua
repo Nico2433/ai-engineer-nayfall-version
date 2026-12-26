@@ -23,7 +23,7 @@ require("scripts.core.geometry")
 require("scripts.core.where")
 require("scripts.core.frame")
 require("scripts.core.layout")
-require("scripts.production.goals")
+local goals = require("scripts.production.goals")
 require("scripts.knowledge.reach")
 require("scripts.production.lines")
 require("scripts.knowledge.sources")
@@ -31,15 +31,18 @@ require("scripts.knowledge.plan")
 require("scripts.production.fluid_line")
 require("scripts.knowledge.imports")
 require("scripts.job.jobs")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
 require("scripts.production.outpost_search").init(M, shared)
 require("scripts.production.outpost_site").init(M, shared)
 require("scripts.production.outpost_run").init(M, shared)
+-- (Goals can't require outposts, which require them.)
+goals.patch_way = M.way
 
 -- (It reserves nothing, on purpose: its chest is a source like any other.)
 goal_kinds.add("outpost", {
-  unsupplied = true, tells_fed = true, measures_itself = true, not_again = true,
+  resource = function(goal) return goal.outpost.resource, goal.outpost.seed_from end,
+  stays = true, unsupplied = true, tells_fed = true, measures_itself = true, not_again = true,
   drop = function(goal)
     local O = goal.outpost
     O.search, O.slist, O.sj, O.sbest, O.sd = nil, nil, nil, nil, nil

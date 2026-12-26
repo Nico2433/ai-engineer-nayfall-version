@@ -5,7 +5,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local layout = require("scripts.core.layout")
 local plan = require("scripts.knowledge.plan")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 
 local P = {}
 
@@ -69,13 +69,13 @@ function P.init(M, shared)
 
   M.dir = util.direction_arg -- (0-3 to a defines.direction, for tests building a layout by script)
 
-  local function center(x, y) return {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5} end
+  local center = geometry.tile_center
 
   local box = geometry.box
 
   local function inside_any(p, list)
     for _, a in ipairs(list) do
-      if p.x > a.left_top.x and p.x < a.right_bottom.x and p.y > a.left_top.y and p.y < a.right_bottom.y then return true end
+      if geometry.within(p, a) then return true end
     end
     return false
   end
@@ -273,31 +273,52 @@ function P.init(M, shared)
 
   local FB = {} -- entity name -> whether it has fluid boxes (prototypes only)
 
+  -- Whether `ent` can carry fluid at all.
+  local function fluid_entity(ent)
+    -- (2.1 has no LuaEntity.fluidbox: the prototype's boxes say it.)
+    local name = ent.name
+    local has = FB[name]
+    if has == nil then
+      local ok, fb = pcall(function() return ent.prototype.fluidbox_prototypes end)
+      has = ok and fb and #fb > 0 or false
+      FB[name] = has
+    end
+    return has
+  end
+
+  -- The tiles `ent` stands on and those beside it (4 ways: a corner joins nothing): `mark(x, y, on)`.
+  local function tiles_by(ent, mark)
+    local b = ent.bounding_box
+    local x0, y0, x1, y1 = geometry.tiles(b)
+    for x = x0 - 1, x1 + 1 do
+      for y = y0 - 1, y1 + 1 do
+        if not ((x < x0 or x > x1) and (y < y0 or y > y1)) then mark(x, y, x >= x0 and x <= x1 and y >= y0 and y <= y1) end
+      end
+    end
+  end
+
   local function fluid_neighbourhood(surface, area)
     local near, occupied = {}, {}
     for _, ent in ipairs(surface.find_entities_filtered{area = area, type = FLUID_TYPES}) do
-      -- (2.1 has no LuaEntity.fluidbox: the prototype's boxes say it.)
-      local name = ent.name
-      local has = FB[name]
-      if has == nil then
-        local ok, fb = pcall(function() return ent.prototype.fluidbox_prototypes end)
-        has = ok and fb and #fb > 0 or false
-        FB[name] = has
-      end
-      if has then
-        local b = ent.bounding_box
-        local x0, y0 = math.floor(b.left_top.x + 0.01), math.floor(b.left_top.y + 0.01)
-        local x1, y1 = math.ceil(b.right_bottom.x - 0.01) - 1, math.ceil(b.right_bottom.y - 0.01) - 1
-        for x = x0 - 1, x1 + 1 do
-          for y = y0 - 1, y1 + 1 do
-            local corner = (x < x0 or x > x1) and (y < y0 or y > y1)
-            if not corner then near[x .. "," .. y] = true end
-            if x >= x0 and x <= x1 and y >= y0 and y <= y1 then occupied[x .. "," .. y] = true end
-          end
-        end
+      if fluid_entity(ent) then
+        tiles_by(ent, function(x, y, on)
+          near[x .. "," .. y] = true
+          if on then occupied[x .. "," .. y] = true end
+        end)
       end
     end
     return near, occupied
+  end
+
+  -- The fluid entities on the tile at `p` or beside it, by the same test the routes are planned with.
+  function M.fluid_beside(surface, p)
+    local px, py, out = math.floor(p.x), math.floor(p.y), {}
+    for _, ent in ipairs(surface.find_entities_filtered{area = geometry.box_around(p, 1.4), type = FLUID_TYPES}) do
+      local here = false
+      if fluid_entity(ent) then tiles_by(ent, function(x, y) here = here or (x == px and y == py) end) end
+      if here then out[#out + 1] = ent end
+    end
+    return out
   end
 
   -- A route of pipe tiles (centers) from tile S to tile T, both included, by a 4-neighbour BFS (north, east, south,

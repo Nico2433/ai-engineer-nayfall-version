@@ -56,7 +56,8 @@ pub(super) async fn block_bonus(server: &Server) -> R<()> {
 }
 
 /// `take` waits for what the machine can make of what is in it, productivity counted: ten ore in an electric furnace with two
-/// productivity modules is twelve plates (it left with ten).
+/// productivity modules is twelve plates (it left with ten). The kit is off: it makes magazines of spare plates as soon as they are
+/// in the pack, before or after the pack is looked at.
 pub(super) async fn take_bonus(server: &Server) -> R<()> {
     if !wanted("take_bonus") {
         return Ok(());
@@ -65,8 +66,8 @@ pub(super) async fn take_bonus(server: &Server) -> R<()> {
         server,
         &format!(
             "{HEAD} for _, x in pairs(s.find_entities_filtered{{area = {{{{-40, -40}}, {{40, 40}}}}}}) do if x ~= e then x.destroy() end end \
-             mod('jobs').stop(rec) e.clear_items_inside() e.teleport({{0, 0}}) put('electric-energy-interface', 8, 0) put('substation', 6, 0) \
-             local m = put('electric-furnace', 2.5, 0.5) m.get_module_inventory().insert{{name = 'productivity-module-3', count = 2}} \
+             mod('jobs').stop(rec) e.clear_items_inside() e.teleport({{0, 0}}) rec.defense = rec.defense or {{}} rec.defense.kit_on = false put('electric-energy-interface', 8, 0) put('substation', 6, 0) \
+             local m = put('electric-furnace', 2.5, 0.5) rec.built = rec.built or {{}} rec.built[m.unit_number] = m m.get_module_inventory().insert{{name = 'productivity-module-3', count = 2}} \
              m.insert{{name = 'iron-ore', count = 10}} mod('jobs').start(rec, 'take', {{item = 'iron-plate', count = 50, x = 2.5, y = 0.5}}, {{}}) rcon.print('ok')"
         ),
     )
@@ -78,6 +79,11 @@ pub(super) async fn take_bonus(server: &Server) -> R<()> {
             Ok((!t.trim().is_empty()).then_some(t))
         })
         .await?;
+    modl(
+        server,
+        &format!("{HEAD} rec.defense.kit_on = nil rcon.print(1)"),
+    )
+    .await?;
     check!("audit", got.starts_with("12 "), "take_bonus: {got}");
     println!("ok take_bonus");
     Ok(())
@@ -128,4 +134,49 @@ pub(super) async fn chance_told(server: &Server) -> R<()> {
         error(serpent.line(out))"#,
     )
     .await
+}
+
+/// An outpost whose chest an inserter empties as it fills is still measured: by what its working drill mines.
+pub(super) async fn emptied(server: &Server) -> R<()> {
+    if !wanted("emptied") {
+        return Ok(());
+    }
+    modl(
+        server,
+        &[HEAD, r#"for x = 29, 31 do for y = 29, 31 do s.create_entity{name = 'iron-ore', position = {x + 0.5, -y + 0.5}, amount = 5000} end end
+          local d = put('burner-mining-drill', 30, -29) d.get_fuel_inventory().insert{name = 'coal', count = 50}
+          local at = {x = math.floor(d.drop_position.x) + 0.5, y = math.floor(d.drop_position.y) + 0.5} local c = put('wooden-chest', at.x, at.y)
+          local i = s.create_entity{name = 'burner-inserter', position = {at.x, at.y - 1}, direction = defines.direction.south, force = f}
+          put('wooden-chest', at.x, at.y - 2) -- (The arm has no fuel: it stands as what takes, and the looks below empty the chest.)
+          local O = {places = {{'burner-mining-drill', {position = d.position}}, {'wooden-chest', {position = c.position}}}, units = {d.unit_number, c.unit_number},
+            chest_idx = 2, chest = c.position, drills = {d.position}, drill = {entity = d.name, item = d.name}, kit = {chest = 'wooden-chest', inserter = 'burner-inserter'},
+            mode = 'burner', fuel = 'coal', fuel_chests = {}, product = 'iron-ore', resource = 'iron-ore', expect_s = 0.25, n = 1, placed = true, tiles_used = 4}
+          storage.goals = {[0] = {next = 81, list = {{id = 'g80', item = 'iron-ore', status = 'ACTIVE', surface = s.name, origin = 'PLAYER', outpost = O, trace = {},
+            tasks = {{id = 'g80/build', kind = 'BUILD', target = 'iron-ore'}, {id = 'g80/verify', kind = 'VERIFY', target = 'iron-ore'}}}}}}
+          game.speed = 20 rcon.print(1)"#]
+        .concat(),
+    )
+    .await?;
+    let measured = server
+        .until_every("the emptied outpost measured", 60.0, std::time::Duration::from_millis(100), async || {
+            let out = modl(
+                server,
+                &format!("{HEAD}local g = storage.goals[0].list[1] if game.tick - (g.evaluated or 0) >= 120 then g.looks = (g.looks or 0) + 1 local c = s.find_entity('wooden-chest', g.outpost.chest).get_inventory(defines.inventory.chest) c.clear() if g.looks % 2 == 0 then c.insert{{name = 'iron-ore'}} end end mod('outpost').evaluate(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
+            )
+            .await?;
+            Ok(out.trim().parse::<f64>().ok().filter(|n| *n >= 0.0))
+        })
+        .await?;
+    modl(
+        server,
+        &format!("{HEAD}game.speed = 1 storage.goals = {{}} rcon.print(1)"),
+    )
+    .await?;
+    check!(
+        "audit",
+        measured > 0.2 && measured < 0.251,
+        "emptied: measured {measured} of 0.25/s"
+    );
+    println!("ok emptied ({measured:.3}/s)");
+    Ok(())
 }

@@ -1,13 +1,14 @@
 -- What enemies destroyed of keep-busy's own works (ore lines, coal belt, power plant, labs, their poles) is put back, before anything
--- new is built. production/parts.lua knows what is down and who took it: what a player took out by hand stays out, and is said once.
+-- new is built. knowledge/parts.lua knows what is down and who took it: what a player took out by hand stays out, and is said once.
 -- Poles, the plant and what brings it coal go first, a trip at a time. A part whose spot something else of the engineer's has taken
 -- meanwhile isn't tried over and over: a pole goes up beside it, anything else is left out and said. Failures count for each part by itself.
 
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
-local danger = require("scripts.combat.danger")
-local parts = require("scripts.production.parts")
+local danger = require("scripts.knowledge.danger")
+local parts = require("scripts.knowledge.parts")
 local by_type = require("scripts.core.built")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_place = require("scripts.auto.autopilot_place")
@@ -17,7 +18,7 @@ local ap_coal = require("scripts.auto.autopilot_coal")
 local ap_science = require("scripts.auto.autopilot_science")
 local P = {}
 
-local TRIP = 20 -- parts a trip (a steps job's most)
+local TRIP = steps_job.MAX -- parts a trip (a steps job's most)
 local FAILS = "part:" -- (with the part's tile: its count in the state's `fails`)
 -- What everything else runs on. (A belt that carried fuel goes with them, `part.fuel`, and the coal belt as planned.)
 local POWER = {["electric-pole"] = true, ["offshore-pump"] = true, pipe = true, ["pipe-to-ground"] = true, boiler = true, generator = true}
@@ -31,7 +32,7 @@ end
 -- stood whole (`whole`) is put back only where its remains (15 minutes), its ghost or a building of the engineer's own lie: nobody recorded who took the rest, so it counts as
 -- taken out by a player, said once. With less than half of a line, the plant or the lab left (remains count as standing) that one was taken down,
 -- or never stood: forgotten, its step's own business. (Poles on the way to them are in no plan, and a boiler row planned may never have been
--- built: of those all that stand and are no goal's.)
+-- built: of those all that stand and are no goal's. The radar and the storage chests too.)
 local function adopt(rec)
   local s, e = ap_core.state(rec), rec.entity
   local works = {works = true, status = "BUILT", owner = rec.id, surface = e.surface.name, parts = {}}
@@ -63,7 +64,7 @@ local function adopt(rec)
       if plan and places == plan.places and proto.type == "mining-drill" and last ~= proto.type then settle() end
       last = proto.type
       -- (Of its kind, not its name: a player may have put a better one there.)
-      local ent = e.surface.find_entities_filtered{type = proto.type, force = e.force, position = p, radius = 0.6, limit = 1}[1]
+      local ent = util.standing_type(e.surface, e.force, proto.type, p)
       if ent then
         up = up + 1
         if (rec.built or {})[ent.unit_number] then parts.bind(rec.id, works, ent) end
@@ -80,10 +81,16 @@ local function adopt(rec)
   take(lab and ap_science.lab_places(lab), s.done_told)
   take(plan and plan.places, plan and plan.done)
   take(s.science_spot and s.science_spot.places) -- (built or not by its own count)
+  local stash = {}
+  for _, p in ipairs(s.stash or {}) do stash[parts.tile_key(p)] = true end
   for unit, x in pairs(by_type.here(rec)) do
-    if x.valid and POWER[x.type] and not (storage.parts and storage.parts.units[unit]) then parts.bind(rec.id, works, x) end
+    if x.valid and (POWER[x.type] or x.type == "radar" or x.type == "container" and stash[parts.tile_key(x.position)]) and not (storage.parts and storage.parts.units[unit]) then parts.bind(rec.id, works, x) end
   end
   return works
+end
+
+parts.adopt_works = function(rec)
+  if rec.auto and not rec.auto.works and rec.entity and rec.entity.valid then adopt(rec) end
 end
 
 -- The tiles of what brings the plant its coal.
@@ -115,7 +122,7 @@ local function trip(rec, w, places)
   local action, waiting, steps = ap_place.place_all(rec, w, places, nil, "rebuilding")
   if not steps then return action, waiting end
   steps = ap_footprint.clear_way(rec, steps, places)
-  for i = #steps, TRIP + 1, -1 do steps[i] = nil end
+  steps_job.cap(steps)
   local gather, why, busy = ap_place.gather(rec, w, steps, "rebuilding")
   if busy then return gather, why end
   return {kind = "steps", args = {steps = steps}, describe = "putting back what was destroyed", info = {works = true}}
@@ -131,17 +138,19 @@ function P.rebuild(rec, w)
   local surface, force = e.surface, e.force
   local coal, first, moving, rest, left = coal_tiles(s), {}, {}, {}, {}
   local near = {} -- (whether it is too dangerous there, by chunk)
+  local robots = jobs.robots_rebuild(rec, works, lost)
   for _, x in ipairs(lost) do
     local key, part = x[1], x[2]
     local p, item = {x = part.x, y = part.y}, prototypes.entity[part.name].items_to_place_this[1].name
     local standing = util.standing(surface, force, part.name, p)
     local dir = (part.dir or 0) / 4
-    local chunk = math.floor(p.x / 32) .. "," .. math.floor(p.y / 32)
+    local chunk = geometry.chunk_key(p)
     if near[chunk] == nil then near[chunk] = danger.assess(surface, p, force).level == "deadly" end
     if standing then
       parts.bind(rec.id, works, standing)
     elseif dry_at(surface, prototypes.entity[part.name], p) then
       parts.drop(works, key)
+    elseif robots[key] then -- (The base's robots are putting it back: nothing of the engineer's waits for it.)
     elseif not near[chunk] and (s.fails[FAILS .. key] or 0) < ap_core.MAX_FAILS then
       local fits = ap_footprint.part_fits(surface, force, {item, p, dir})
       local stays = not fits and ap_footprint.taken(rec, {item, p, dir})

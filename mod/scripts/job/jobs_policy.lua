@@ -4,7 +4,7 @@ local M = shared.facade
 local state = shared.state
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local sources = require("scripts.knowledge.sources")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -27,6 +27,14 @@ local function by_build_order(rec)
   return rec.job ~= nil and rec.job.auto ~= nil
 end
 
+-- The engineer does this by itself, no player ordered it: keep-busy's jobs, a block's, and combat's own (`defense`: the turrets' upkeep, its
+-- kit). Never "your order", never drills for it (M.wait_for_drills), and exempt from the rule above.
+local function by_itself(rec)
+  if state.starting_itself ~= nil then return state.starting_itself end
+  local job = rec.job
+  return job ~= nil and (job.auto ~= nil or job.block ~= nil or job.defense ~= nil)
+end
+
 -- Where the engineer's things go (home), else where it stands: what's "near home" for sources.
 local home_of = locate.home
 M.home_of = home_of
@@ -44,7 +52,15 @@ function M.fuel_note(rec, entity, how)
 end
 -- The drill an order's starter places (autopilot's DRILL, built by M.starter), and the fuel it gets there:
 -- goals.burner_fuel for it (coal on Nauvis, peat on Lignumis), nil when nothing here burns in it.
-M.STARTER_DRILL = "burner-mining-drill"
+M.STARTER_DRILL, M.STARTER_FURNACE, M.STARTER_CHEST = "burner-mining-drill", "stone-furnace", "wooden-chest"
+
+-- Whether this game has what a starter is built of: a mod pack may not.
+function M.starter_set()
+  for _, name in ipairs({M.STARTER_DRILL, M.STARTER_FURNACE, M.STARTER_CHEST}) do
+    if not (prototypes.item[name] and prototypes.entity[name]) then return false end
+  end
+  return true
+end
 
 function M.starter_fuel(rec)
   local e, place = rec.entity, prototypes.entity[M.STARTER_DRILL]
@@ -65,7 +81,7 @@ local function from_patch(item, rec)
   for _, name in ipairs(sources.by_yield(item, names) or names) do
     if prototypes.entity[name].type == "resource" then hand_patch = true; break end
   end
-  if not hand_patch then return false end
+  if not (hand_patch and M.starter_set()) then return false end
   local e = rec.entity
   return reach.drilled_here(reach.context(e.force, e.surface, home_of(rec)), item, M.STARTER_DRILL)
     and M.starter_fuel(rec) ~= nil
@@ -74,7 +90,7 @@ M.from_patch = from_patch
 
 -- Whether hand-mining `count` of `item` breaks the owner's rule above.
 local function too_much_by_hand(rec, item, count)
-  return count > HAND_MAX and not by_build_order(rec) and from_patch(item, rec)
+  return count > HAND_MAX and not by_itself(rec) and from_patch(item, rec)
 end
 
 -- Big inserts ("fill the chest with wood") mine and deliver in batches, so they're one job.
@@ -148,7 +164,7 @@ end
 
 -- Whom a key stands for now: their character (or, in the map editor, god, spectator or remote view where a player has none, the player
 -- themself: it has a position, a surface and an insert like a character), their name (nil: the owner) and, when they can't be reached,
--- why. Walking to or following any same-force engineer is fine; giving to one needs what giving to its owner needs (`giving`).
+-- why (and true when that is because they are on another surface). Walking to or following any same-force engineer is fine; giving to one needs what giving to its owner needs (`giving`).
 local function person(rec, key, giving)
   local id = engineer_key(key)
   if id then
@@ -163,7 +179,7 @@ local function person(rec, key, giving)
     end
     local e = other.entity
     if not (e and e.valid) then return nil, label, "is dead and waits to respawn" end
-    if e.surface ~= rec.entity.surface then return nil, label, "is on " .. e.surface.name .. " (I can travel there if you want me to; I don't go by myself)" end
+    if e.surface ~= rec.entity.surface then return nil, label, "is on " .. e.surface.name .. " (I can travel there if you want me to; I don't go by myself)", true end
     return e, label
   end
   local player
@@ -171,7 +187,8 @@ local function person(rec, key, giving)
     player = util.find_player(key)
     if not player then util.fail("No player called " .. tostring(key)) end
     if not util.may_use(rec, player) then
-      util.fail("You can only give items to your owner and players allowed to talk to you")
+      util.fail((giving and "You can only give items to" or "I only walk to and follow") .. " your owner and players allowed to talk to you, and " .. player.name ..
+        " isn't one (map setting \"Who can talk to engineers\", or /ai assign)")
     end
   else
     player = locate.owner_player(rec)
@@ -180,7 +197,7 @@ local function person(rec, key, giving)
   if character then return character, key end
   local there = player and player.connected and (player.character or player)
   if there and there.valid then
-    return nil, key, "is on " .. there.surface.name .. " (I can travel there if you want me to; I don't go by myself)"
+    return nil, key, "is on " .. there.surface.name .. " (I can travel there if you want me to; I don't go by myself)", true
   end
   return nil, key, (player and not player.connected) and "isn't connected" or "isn't here (not in the game, or on another surface)"
 end
@@ -188,6 +205,7 @@ end
 P.HAND_MAX = HAND_MAX
 P.INSERT_BATCH = INSERT_BATCH
 P.by_build_order = by_build_order
+P.by_itself = by_itself
 P.craft_one = craft_one
 P.from_patch = from_patch
 P.home_of = home_of

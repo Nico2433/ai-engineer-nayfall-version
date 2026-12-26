@@ -3,7 +3,7 @@
 -- the turrets need to kill it, and so how many layers of wall and how many turrets on the attacked side hold it. Prototypes only: no
 -- names. (A part of scripts.combat.defense used by defense_fortify; arithmetic and one search, no placing.)
 local util = require("scripts.core.util")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local enemies_of = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local M = {}
@@ -16,7 +16,7 @@ M.MAX_LAYERS = 3
 -- The kinds of the units within `radius` of `position`: {name = count}, to remember an attack by.
 function M.kinds_near(surface, force, position, radius)
   local out = {}
-  for _, u in ipairs(surface.find_enemy_units(position, radius, force)) do out[u.name] = (out[u.name] or 0) + 1 end
+  for _, u in ipairs(enemies_of.near(surface, force, position, radius, enemies_of.ROAMING_TYPES)) do out[u.name] = (out[u.name] or 0) + 1 end
   return out
 end
 

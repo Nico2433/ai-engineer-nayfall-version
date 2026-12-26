@@ -1,10 +1,13 @@
 -- Clear job stages of the siege (support turrets, target filters) and the atomic plan.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
+local base_supply = require("scripts.job.base_supply")
 local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local build_site = require("scripts.job.build_site")
+local threat = require("scripts.knowledge.threat")
 local engineer = require("scripts.crew.engineer")
 local defense = require("scripts.combat.defense")
 local H = defense.h
@@ -47,7 +50,7 @@ function stages.siege_prepare(rec, job)
   local e, plan = rec.entity, job.plan
   for _, want in ipairs({{plan.turret, plan.n}, {plan.tammo, plan.n * plan.each}, {plan.ammo, plan.mags}}) do
     local short = want[2] - (want[1] == plan.tammo and util.turret_spare(e, want[1]) or e.get_item_count(want[1]))
-    if short > 0 and (crafts.pending(rec, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
+    if short > 0 and (crafts.awaits(rec, job, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end
   local left = alive(job.group)
   if #left == 0 then next_stage(job, "pick") return end -- (the last fell while it picked its turrets up)
@@ -80,7 +83,7 @@ local function fortify_siege(rec, job)
     -- (The walls stay after the siege: not on claimed ground. Its turrets are picked up again and may stand there.)
     local claimed = claims.claimed_in(rec, geometry.box_around(at, 12))
     for k = -4, 4 do
-      if e.get_item_count("stone-wall") == 0 then break end
+      if util.held(e, "stone-wall") == 0 then break end
       local p = {x = at.x + ux * 4.5 - uy * k * 1.0, y = at.y + uy * 4.5 + ux * k * 1.0}
       if not claimed(prototypes.entity["stone-wall"], p) and util.can_build(e.surface, e.force, "stone-wall", p, 0) and util.distance(p, first) > util.distance(at, first) - 6 then
         if build_site.place(rec, {name = "stone-wall", position = p, force = e.force}) then walls = walls + 1 end
@@ -209,7 +212,7 @@ function stages.siege_fire(rec, job)
   e.selected_gun_index = plan.gun
   if game.tick % 5 == 0 then
     local near = {}
-    for _, u in ipairs(defense.hostile_near(e, 12)) do if u.type ~= "unit-spawner" and u.type ~= "turret" then near[#near + 1] = u end end
+    for _, u in ipairs(defense.hostile_near(e, 12)) do if enemies.moves(u.type) then near[#near + 1] = u end end
     rec.defense = rec.defense or {}
     -- (Kiting toward the turrets - back from the nest, never nearer to it.)
     job.move = #near > 0 and defense.kite(rec, near) or nil
@@ -222,31 +225,54 @@ end
 function stages.siege_over(rec, job) return finish(job, job.siege.why, rec) end
 
 ---------------------------------------------------------------------------
+-- The rocket put in the plan's gun slot, whatever else was there back in the pack; the slot.
+local function load_rocket(e, plan)
+  local slots = e.get_inventory(defines.inventory.character_ammo)
+  local slot = slots[plan.gun]
+  if slot.valid_for_read and slot.name ~= plan.ammo then util.move_stack(slot, e.get_main_inventory()) end
+  if not slot.valid_for_read then util.move_items(e.get_main_inventory(), slots, plan.ammo, plan.quality, 1) end
+  return slot
+end
 -- The atomic rocket: to the firing place, load it, fire, run, wait for it to land.
 function stages.atomic_go(rec, job)
   local e, plan = rec.entity, job.plan
   if hurt(rec, job) then return end
   -- The rocket is in a chest: fetched now, since this is the plan chosen.
-  if plan.from_chest and e.get_item_count(plan.ammo) == 0 then
+  local rocket = {name = plan.ammo, quality = plan.quality}
+  if plan.from_chest and e.get_item_count(rocket) == 0 then
     local c = plan.from_chest
-    if not c.valid or c.get_item_count(plan.ammo) == 0 then return finish(job, "the atomic rocket is no longer in the chest", rec) end
+    if not c.valid or c.get_item_count(rocket) == 0 then return finish(job, "the atomic rocket is no longer in the chest", rec) end
     local near = walk(rec, job, c.position, false, false, 3)
     if not near then return end
-    util.move_items(c.get_inventory(defines.inventory.chest), e.get_main_inventory(), plan.ammo, nil, 1)
+    base_supply.take_out(rec, c, plan.ammo, 1, plan.quality, "gear")
     job.atomic_fetched = {from = util.pos(c.position), item = plan.ammo}
     job.current = nil
   end
   local there, why = walk(rec, job, ground(e, plan.fire), true)
   if why then return finish(job, why, rec) end
   if not there then return end
-  local slots = e.get_inventory(defines.inventory.character_ammo)
-  local slot = slots[plan.gun]
-  if slot.valid_for_read and slot.name ~= plan.ammo then util.move_stack(slot, e.get_main_inventory()) end
-  if not slot.valid_for_read then util.move_items(e.get_main_inventory(), slots, plan.ammo, nil, 1) end
+  local slot = load_rocket(e, plan)
   if not (slot.valid_for_read and slot.name == plan.ammo) then return finish(job, "the atomic rocket couldn't be loaded", rec) end
-  job.atomic_count, job.since = slot.count, game.tick
+  job.atomic_held, job.since, job.armed_tick = e.get_item_count({name = plan.ammo, quality = plan.quality}), game.tick, game.tick
   job.hold_gun = true -- (engineer.defend and the kit leave the gun in hand and the trigger alone until the rocket is away)
   next_stage(job, "atomic_fire")
+end
+local BLAST_WAIT = 5 * 60   -- held fire with something of ours in the blast this long: called off
+local SHOT_WAIT = 90        -- ticks a shot that will leave has left by
+local ON_ME = 15            -- enemies this near a rocket still waiting are dealt with first
+-- Another loaded gun in hand and the trigger left to the reflex (crew/engineer_reflex), so the engineer defends itself while the
+-- rocket waits; false when it has no other gun.
+local function stand_by(e, job, plan)
+  if not job.hold_gun then return true end
+  local slots = e.get_inventory(defines.inventory.character_ammo)
+  for i = 1, #slots do
+    if i ~= plan.gun and slots[i].valid_for_read and threat.blast(slots[i].name) == 0 then
+      cease(e)
+      e.selected_gun_index, job.hold_gun = i, nil
+      return true
+    end
+  end
+  return false
 end
 function stages.atomic_fire(rec, job)
   local e, plan = rec.entity, job.plan
@@ -256,18 +282,18 @@ function stages.atomic_fire(rec, job)
     job.hold_gun = nil
     -- (Said as it stood, not "wasn't fired": where, how far from the impact, the gun in hand and what is nearest.)
     local gun = e.get_inventory(defines.inventory.character_guns)[plan.gun]
-    local nearest
-    for _, u in ipairs(defense.hostile_near(e, plan.range + 5)) do
-      local d = util.distance(e.position, u.position)
-      if not nearest or d < nearest then nearest = d end
-    end
+    local _, nearest = geometry.nearest(defense.hostile_near(e, plan.range + 5), e.position)
     local why = string.format("the atomic rocket wasn't fired: %.0f tiles from the impact (the launcher's reach %.0f), gun %s in hand (slot %s, wanted %s), %s in its slot, nearest hostile %s",
       util.distance(e.position, plan.impact), plan.range, gun.valid_for_read and gun.name or "none", tostring(e.selected_gun_index), tostring(plan.gun),
       slot.valid_for_read and (slot.name .. " x" .. slot.count) or "nothing", nearest and string.format("%.0f tiles", nearest) or "none")
     job.no_atomic = why
     return finish(job, why, rec)
   end
-  local fired = not (slot.valid_for_read and slot.name == plan.ammo) or slot.count < job.atomic_count
+  -- (Counted over all it holds: the slot alone also empties when something else moves the rocket. `atomic_count`: a job saved before.)
+  local held = e.get_item_count({name = plan.ammo, quality = plan.quality})
+  local fired
+  if job.atomic_held then fired = held < job.atomic_held
+  else fired = not (slot.valid_for_read and slot.name == plan.ammo) or slot.count < job.atomic_count end
   if fired then
     -- (Running this very tick.)
     job.fired_tick = game.tick
@@ -281,6 +307,31 @@ function stages.atomic_fire(rec, job)
     next_stage(job, "atomic_flee")
     return
   end
+  if hurt(rec, job) then
+    cease(e)
+    job.hold_gun = nil
+    return
+  end
+  -- The blast is asked again in the tick it fires: what came into it since the plan (a walk, a fetch from a chest) is not destroyed.
+  local blocked = clear_estimate.in_blast(e, plan.impact, plan.radius)
+  if blocked then
+    if not stand_by(e, job, plan) then cease(e) end
+    e.walking_state = {walking = false}
+    job.blocked_since = job.blocked_since or game.tick
+    if game.tick - job.blocked_since > BLAST_WAIT then
+      job.hold_gun = nil
+      job.no_atomic = blocked
+      return finish(job, blocked .. ": not fired", rec)
+    end
+    return
+  end
+  job.blocked_since = nil
+  if job.armed_tick and game.tick - job.armed_tick > SHOT_WAIT and enemies.any_near(e.surface, e.force, e.position, ON_ME, enemies.ROAMING_TYPES)
+      and stand_by(e, job, plan) then
+    return
+  end
+  load_rocket(e, plan)
+  job.hold_gun = true
   e.selected_gun_index = plan.gun
   -- Within the launcher's reach of the impact (a shot aimed past it isn't fired at all: the walk can stop a tile or two short of the
   -- spot it was sent to): the last tiles are walked first, and they don't count against the wait.

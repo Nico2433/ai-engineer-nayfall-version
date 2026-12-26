@@ -1,15 +1,34 @@
 //! Cases from the audit of auto/ and production/, each a few calls of the mod's own functions on flat grass, said at each. Among them: no
 //! tool call is a raw Lua error, a goal counts its own machines only, a cached list drops what was destroyed, an idle engineer looks less
 //! often, one search that can't run doesn't hold the others. `ONLY=<name>,...` runs those of `CASES`.
+mod answers;
+mod arguments;
+mod asking;
+mod columns;
 mod cost;
+mod engines;
+mod ground;
 mod kinds;
+mod labs;
 mod ladder;
+mod leftovers;
+mod lines;
+mod loops;
+mod mall;
+mod measure;
+pub(super) mod names;
+mod nests;
+mod own_steps;
 mod owners;
 mod parts;
 mod place;
 mod poles;
+mod robot_rebuild;
+mod spots;
 mod state;
+mod tiers;
 mod waits;
+mod walks;
 
 use super::util::{flat, modl};
 use crate::case::{Selection, select, skip};
@@ -17,6 +36,8 @@ use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check};
+use arguments::ARGUMENTS;
+use names::CASES;
 use std::sync::OnceLock;
 
 pub async fn run() -> R<()> {
@@ -27,19 +48,23 @@ pub async fn run() -> R<()> {
         ..StartOptions::port(ports::AUDIT)
     };
     let _ = ONLY.set(select("ONLY", CASES)?);
-    with_server("audit", options, body).await
+    with_server("audit", options, body).await?;
+    // (Every one asked, so that each counts as run.)
+    if tiers::MODDED.iter().filter(|name| wanted(name)).count() == 0 {
+        return Ok(());
+    }
+    // A drill of the electric one's size is only there with a mod: a world of its own, so that no other case sees it.
+    let options = StartOptions {
+        space_age,
+        fixture_mods: vec![tiers::fixture()],
+        ..StartOptions::port(ports::AUDIT)
+    };
+    with_server("audit", options, async |server: &Server| {
+        ready(server).await?;
+        tiers::modded(server).await
+    })
+    .await
 }
-
-/// Every case's name: what `ONLY` takes.
-#[rustfmt::skip]
-const CASES: &[&str] = &[
-    "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
-    "args", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
-    "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
-    "claimed_drill", "hung_ground", "claimed_shore", "poles", "relinked", "powered", "pair-line", "way", "build_list", "given_up", "fails_apart", "feed_eaten", "feed_lot", "lab_packs", "not_here", "held_plate", "long_wait", "not_yet", "starved_maker", "set_aside", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "locked_hint", "ammo_hint", "chance_told", "part_taken", "part_died", "part_vital",
-    "part_stops_all", "part_upgraded", "part_marked", "part_adopted", "pollution_surface", "had_here", "shut_cost",
-    "lab_spot_cost", "gun_slot", "kit_look", "hand_once", "goals_cost", "done_pace", "tops_once", "tops_searches", "hand_machines", "bill_once", "spare_power", "kinds", "kinds_ground", "kinds_view", "plan_walks", "ladder", "scrap_chance", "lab_poles",
-];
 
 static ONLY: OnceLock<Selection> = OnceLock::new();
 
@@ -49,68 +74,22 @@ fn wanted(name: &str) -> bool {
     ONLY.get().is_none_or(|o| o.take(name))
 }
 
-/// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals) and `put`.
+/// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals), `put` and `plan_out` (the plan an engineer's goals ask for is looked for to its
+/// end, as the ticks do; whether one was asked for).
 const HEAD: &str = "local G = mod('goals') local rec = storage.engineers[0] local e = rec.entity local s, f = e.surface, e.force \
-    local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f, raise_built = false} assert(m, n) return m end ";
-
-const ARGUMENTS: &str = r#"local catalog, T = mod('net.catalog'), mod('tools')
-    local bad, calls = {}, 0
-    local function call(name, args)
-      calls = calls + 1
-      local ok, err = pcall(T.run, 0, name, args)
-      local said = type(err) == "table" and (err.expected or err.pending) and tostring(err.message) or nil
-      if not ok and (not said or said:find("%.lua:%d+:")) then
-        bad[#bad + 1] = name .. " " .. serpent.line(args) .. ": " .. (said or serpent.line(err))
-      end
-      pcall(T.run, 0, "stop", {crafting = true})
-      pcall(T.run, 0, "queue", {action = "clear"})
-      rec.starter, rec.held_order, storage.goals = nil, nil, {}
-    end
-    local WRONG = {string = {5, {}, true}, number = {"x", {}, true}, integer = {"x", {}, true}, boolean = {"x", 5, {}},
-      object = {"x", 5}, array = {"x", 5}}
-    local RIGHT = {string = "x", number = 1, integer = 1, boolean = true, object = {}, array = {}}
-    local function each(name, schema, run)
-      run({})
-      for key, field in pairs(schema.properties) do
-        for _, value in ipairs(WRONG[field.type]) do run({[key] = value}) end
-        for _, value in ipairs(field.enum or {RIGHT[field.type]}) do run({[key] = value}) end
-      end
-      -- (The required ones right, so what comes after them is reached.)
-      local full = {}
-      for _, key in ipairs(schema.required or {}) do
-        local field = schema.properties[key]
-        full[key] = field.enum and field.enum[1] or RIGHT[field.type]
-      end
-      run(full)
-      for key, field in pairs(schema.properties) do
-        local args = {}
-        for k, v in pairs(full) do args[k] = v end
-        args[key] = field.enum and field.enum[#field.enum] or RIGHT[field.type]
-        run(args)
-      end
-    end
-    local schemas = {}
-    for _, def in ipairs(catalog.list) do schemas[def.name] = def.input_schema end
-    for _, def in ipairs(catalog.list) do
-      each(def.name, def.input_schema, function(args) call(def.name, args) end)
-    end
-    for _, action in ipairs(catalog.STEP_ACTIONS) do
-      each(action, schemas[action], function(args)
-        local step = {action = action}
-        for k, v in pairs(args) do step[k] = v end
-        call("steps", {steps = {step}})
-        call("queue", {tool = "steps", args = {steps = {step}}})
-        call("queue", {tool = action, args = args})
-      end)
-    end
-    call("steps", {steps = {5}})
-    assert(#bad == 0, #bad .. " of " .. calls .. " calls:\n" .. table.concat(bad, "\n", 1, math.min(#bad, 40)))"#;
+    local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f, raise_built = false} assert(m, n) return m end \
+    local function plan_out(r) local job = G.plan_wanted(r) local any = job ~= nil while job do G.plan_step(r, job) job = G.plan_wanted(r) end return any end ";
 
 /// Runs the case's Lua; it prints "ok" or a failed assertion's text.
 async fn case(server: &Server, name: &str, code: &str) -> R<()> {
     if !wanted(name) {
         return Ok(());
     }
+    case_now(server, name, code).await
+}
+
+/// The same for a case already asked for: one of several commands.
+async fn case_now(server: &Server, name: &str, code: &str) -> R<()> {
     let out = modl(
         server,
         &format!("local ok, err = pcall(function() {HEAD}{code} end) rcon.print(ok and 'ok' or tostring(err))"),
@@ -121,15 +100,24 @@ async fn case(server: &Server, name: &str, code: &str) -> R<()> {
     Ok(())
 }
 
-async fn body(server: &Server) -> R<()> {
+/// A flat world with everything researched and one engineer in its middle.
+async fn ready(server: &Server) -> R<()> {
     server.lua("rcon.print(\"ok\")").await?;
     server.lua("rcon.print(\"ok\")").await?;
-    let game = server.game("test-app");
     server.lua(&flat(60, false)).await?;
     server
         .lua("game.surfaces[1].peaceful_mode=true game.forces.player.research_all_technologies() rcon.print(\"ok\")")
         .await?;
-    game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    server
+        .game("test-app")
+        .test_spawn(Some((0.0, 0.0)), None, None)
+        .await?;
+    Ok(())
+}
+
+async fn body(server: &Server) -> R<()> {
+    ready(server).await?;
+    let game = server.game("test-app");
 
     // No call of any tool ends in a raw Lua error: nothing given, each argument with a wrong type or alone, each action.
     case(server, "args", ARGUMENTS).await?;
@@ -245,10 +233,22 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
+    labs::cases(server).await?;
     poles::cases(server).await?;
+    lines::cases(server).await?;
     place::cases(server).await?;
+    ground::cases(server).await?;
+    nests::cases(server).await?;
+    loops::cases(server).await?;
+    measure::cases(server).await?;
     parts::cases(server).await?;
+    robot_rebuild::cases(server).await?;
+    own_steps::cases(server).await?;
+    tiers::cases(server).await?;
     cost::cases(server).await?;
+    spots::cases(server).await?;
+    columns::cases(server).await?;
+    asking::cases(server).await?;
     place::build_list(server).await?;
     place::given_up(server).await?;
     place::fails_apart(server).await?;
@@ -266,6 +266,7 @@ async fn body(server: &Server) -> R<()> {
     owners::chance_told(server).await?;
     waits::starved_maker(server).await?;
     waits::set_aside(server).await?;
+    waits::sent_for(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
     // column is found there; with no room at all the answer says what the owner can do.
     case(
@@ -341,7 +342,7 @@ async fn body(server: &Server) -> R<()> {
         "fed",
         r#"storage.goals = {}
         local r = mod('tools').run(0, "goal", {item = "iron-gear-wheel"})
-        assert(r.fed and r.fed:find("^by hand") and r.fed:find("can't take from a belt"), serpent.line(r))
+        assert(r.fed and r.fed:find("^by hand") and not r.fed:find("belt"), serpent.line(r))
         storage.goals = {}"#,
     )
     .await?;
@@ -444,11 +445,11 @@ async fn body(server: &Server) -> R<()> {
           for _, t in ipairs(goal.tasks) do if t.kind == "BUILD" then t.target = "old" end end
         end
         local a = G.add(rec, "iron-gear-wheel", 30, "PLAYER") other(a)
-        local b = G.add(rec, "iron-gear-wheel", 30, "PLAYER", "iron-gear-wheel")
+        local b = G.add(rec, "iron-gear-wheel", 30, "PLAYER", "iron-gear-wheel", nil, true)
         assert(b ~= a and a.status == "CANCELLED" and b.status == "ACTIVE", a.status .. " " .. b.status)
         other(b)
         for _, t in ipairs(b.tasks) do if t.kind == "BUILD" then t.built = 1 end end
-        local ok, err = pcall(G.add, rec, "iron-gear-wheel", 40, "PLAYER", "iron-gear-wheel")
+        local ok, err = pcall(G.add, rec, "iron-gear-wheel", 40, "PLAYER", "iron-gear-wheel", nil, true)
         assert(not ok and err.message:find("cancel it") and b.status == "ACTIVE", serpent.line(err))
         ok, err = pcall(G.add, rec, "transport-belt", 30, "PLAYER", "copper-cable")
         assert(not ok and err.message:find("makes nothing"), serpent.line(err))
@@ -470,6 +471,9 @@ async fn body(server: &Server) -> R<()> {
         local n, add = 0, G.add
         G.add = function(...) n = n + 1 return add(...) end
         local ok, err = pcall(function()
+          G.replan_tick(rec) G.replan_tick(storage.engineers[7])
+          assert(n == 0, "planned again before its plan was looked for")
+          assert(plan_out(rec) and plan_out(storage.engineers[7]), "both ask for a plan")
           G.replan_tick(rec) G.replan_tick(storage.engineers[7])
           assert(n == 1, n .. " replans in one tick")
         end)
@@ -557,13 +561,17 @@ async fn body(server: &Server) -> R<()> {
         st.ore_plan, st.bus_slots, st.science_lanes, st.science_head = was[1], was[2], was[3], was[4]"#,
     )
     .await?;
-    emptied(server).await?;
+    owners::emptied(server).await?;
     stale(server).await?;
     built_farm(server).await?;
     refuel(server, &game).await?;
     ladder::ladder(server).await?;
     poles::relinked(server).await?;
-    Ok(())
+    answers::cases(server).await?;
+    engines::cases(server).await?;
+    leftovers::cases(server).await?;
+    mall::cases(server).await?;
+    walks::walks(server).await
 }
 
 // A farm saved by an earlier build (chest_max, no reach) doesn't count its chest twice, and a fluid line's fresh check that
@@ -587,51 +595,6 @@ async fn stale(server: &Server) -> R<()> {
         storage.tick_budget = nil"#,
     )
     .await
-}
-
-/// An outpost whose chest an inserter empties as it fills is still measured: by what its working drill mines.
-async fn emptied(server: &Server) -> R<()> {
-    if !wanted("emptied") {
-        return Ok(());
-    }
-    modl(
-        server,
-        &[HEAD, r#"for x = 29, 31 do for y = 29, 31 do s.create_entity{name = 'iron-ore', position = {x + 0.5, -y + 0.5}, amount = 5000} end end
-          local d = put('burner-mining-drill', 30, -29) d.get_fuel_inventory().insert{name = 'coal', count = 50}
-          local at = {x = math.floor(d.drop_position.x) + 0.5, y = math.floor(d.drop_position.y) + 0.5} local c = put('wooden-chest', at.x, at.y)
-          local i = s.create_entity{name = 'burner-inserter', position = {at.x, at.y - 1}, direction = defines.direction.south, force = f}
-          i.get_fuel_inventory().insert{name = 'coal', count = 50} put('wooden-chest', at.x, at.y - 2)
-          local O = {places = {{'burner-mining-drill', {position = d.position}}, {'wooden-chest', {position = c.position}}}, units = {d.unit_number, c.unit_number},
-            chest_idx = 2, chest = c.position, drills = {d.position}, drill = {entity = d.name, item = d.name}, kit = {chest = 'wooden-chest', inserter = 'burner-inserter'},
-            mode = 'burner', fuel = 'coal', fuel_chests = {}, product = 'iron-ore', resource = 'iron-ore', expect_s = 0.25, n = 1, placed = true, tiles_used = 4}
-          storage.goals = {[0] = {next = 81, list = {{id = 'g80', item = 'iron-ore', status = 'ACTIVE', surface = s.name, origin = 'PLAYER', outpost = O, trace = {},
-            tasks = {{id = 'g80/build', kind = 'BUILD', target = 'iron-ore'}, {id = 'g80/verify', kind = 'VERIFY', target = 'iron-ore'}}}}}}
-          game.speed = 20 rcon.print(1)"#]
-        .concat(),
-    )
-    .await?;
-    let measured = server
-        .until_every("the emptied outpost measured", 60.0, std::time::Duration::from_millis(100), async || {
-            let out = modl(
-                server,
-                &format!("{HEAD}local g = storage.goals[0].list[1] mod('outpost').evaluate(rec, g) rcon.print(g.status == 'COMPLETE' and g.outpost.measured or -1)"),
-            )
-            .await?;
-            Ok(out.trim().parse::<f64>().ok().filter(|n| *n >= 0.0))
-        })
-        .await?;
-    modl(
-        server,
-        &format!("{HEAD}game.speed = 1 storage.goals = {{}} rcon.print(1)"),
-    )
-    .await?;
-    check!(
-        "audit",
-        measured > 0.2 && measured < 0.3,
-        "emptied: measured {measured} of 0.25/s"
-    );
-    println!("ok emptied ({measured:.3}/s)");
-    Ok(())
 }
 
 /// A built farm whose harvest chest is full of a byproduct, so its tower can't harvest: the engineer carries the surplus to a

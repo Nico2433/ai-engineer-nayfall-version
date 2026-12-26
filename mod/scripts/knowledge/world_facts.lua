@@ -8,7 +8,8 @@ local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local imports = require("scripts.knowledge.imports")
-local site = require("scripts.production.site")
+local poles = require("scripts.knowledge.poles")
+local site = require("scripts.knowledge.site")
 local staged = require("scripts.core.staged")
 local F = {}
 local NATURE_MAX, IMPORTS_MAX, MATERIALS_MAX, RESEARCH_MAX, FUELS_MAX, KIND_MAX, PLANTING_MAX = 8, 5, 12, 5, 8, 8, 3
@@ -20,7 +21,9 @@ local NONE = {}
 local NATURE_TYPES = {"tree", "simple-entity", "plant", "fish"}
 local KINDS = {"drills", "furnaces", "assemblers", "labs", "pumps", "power"}
 local KIND_OF = {["mining-drill"] = "drills", furnace = "furnaces", ["assembling-machine"] = "assemblers", lab = "labs",
-  ["offshore-pump"] = "pumps", boiler = "power", generator = "power", ["burner-generator"] = "power", ["solar-panel"] = "power"}
+  ["offshore-pump"] = "pumps", boiler = "power"}
+-- (And whatever makes electricity: poles' list, lightning rods and fusion generators too.)
+for _, kind in ipairs(poles.SOURCES) do KIND_OF[kind] = "power" end
 local RECYCLING = {recycling = true}
 
 local sorted_keys = sorted.keys
@@ -331,6 +334,7 @@ end
 -- SCAN_LIMIT entities each, by count then name.
 local function nature(surface, center)
   local by = {}
+  local towers = sources.tower_areas(surface, center, sources.REACH + 32) -- (a tower's crop is no one's to mine)
   for _, t in ipairs(NATURE_TYPES) do
     for _, e in ipairs(surface.find_entities_filtered{position = center, radius = sources.REACH, type = t, limit = SCAN_LIMIT}) do
       local s = by[e.name]
@@ -346,11 +350,11 @@ local function nature(surface, center)
         end
         by[e.name] = s
       end
-      if s then s.n = s.n + 1 end
+      if s and not (t == "plant" and sources.cropped(e, towers)) then s.n = s.n + 1 end
     end
   end
   local all = {}
-  for _, s in pairs(by) do if s then all[#all + 1] = s end end
+  for _, s in pairs(by) do if s and s.n > 0 then all[#all + 1] = s end end
   table.sort(all, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.name < b.name end)
   return all
 end

@@ -2,6 +2,7 @@
 //! window reads on its next frame; the window sets `running` so the menu says Start or Stop. Closing the window hides it
 //! only when a tray host exists (checked at start); without one the window minimizes and Quit is in the window.
 use eframe::egui;
+use engineer_core::config::ConfigOptions;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -70,21 +71,27 @@ pub struct Tray {
     win: windows_tray::WindowsTray,
 }
 
-pub fn start(shared: Arc<Shared>, ctx: &egui::Context) -> Option<Tray> {
+pub fn start(shared: Arc<Shared>, ctx: &egui::Context, opts: &ConfigOptions) -> Option<Tray> {
     #[cfg(target_os = "linux")]
     {
         let _ = ctx;
-        linux::spawn(shared);
+        linux::spawn(shared, opts);
         None
     }
     #[cfg(windows)]
     {
         let _ = ctx;
-        windows_tray::WindowsTray::new(shared).map(|win| Tray { win })
+        match windows_tray::WindowsTray::new(shared) {
+            Ok(win) => Some(Tray { win }),
+            Err(e) => {
+                engineer_core::applog::append(opts, &format!("tray: {e}"));
+                None
+            }
+        }
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
-        let _ = (shared, ctx);
+        let _ = (shared, ctx, opts);
         None
     }
 }
@@ -170,12 +177,12 @@ mod linux {
             .unwrap_or(false)
     }
 
-    pub fn spawn(shared: Arc<Shared>) {
+    pub fn spawn(shared: Arc<Shared>, opts: &ConfigOptions) {
         let tray = AieTray { shared };
         match ksni::blocking::TrayMethods::spawn(tray) {
             // The handle stays for the life of the process.
             Ok(handle) => std::mem::forget(handle),
-            Err(e) => eprintln!("tray: {e}"),
+            Err(e) => engineer_core::applog::append(opts, &format!("tray: {e}")),
         }
     }
 }
@@ -199,20 +206,21 @@ mod windows_tray {
     }
 
     impl WindowsTray {
-        pub fn new(shared: Arc<Shared>) -> Option<WindowsTray> {
+        pub fn new(shared: Arc<Shared>) -> Result<WindowsTray, String> {
             let (show, toggle, quit) = (
                 MenuItem::new("Show", true, None),
                 MenuItem::new("Start", true, None),
                 MenuItem::new("Quit", true, None),
             );
             let menu = Menu::new();
-            menu.append_items(&[&show, &toggle, &quit]).ok()?;
+            menu.append_items(&[&show, &toggle, &quit])
+                .map_err(|e| e.to_string())?;
             let built = TrayIconBuilder::new()
                 .with_menu(Box::new(menu))
                 .with_tooltip("AI Engineer")
-                .with_icon(icon()?)
+                .with_icon(icon().ok_or("its icon couldn't be made")?)
                 .build()
-                .ok()?;
+                .map_err(|e| e.to_string())?;
             // The clicks are taken where they arrive (this thread, inside the tray window's message handling) and the window's
             // loop is woken: after the tray's own pop-up menu closed, a shown window's frames could stop until the next
             // mouse movement, so Quit sat unread (tested on Windows 11).
@@ -243,7 +251,7 @@ mod windows_tray {
                 }
             }));
             start_waker(shared.clone());
-            Some(WindowsTray {
+            Ok(WindowsTray {
                 _icon: built,
                 shared,
                 toggle,

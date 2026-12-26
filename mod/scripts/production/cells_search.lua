@@ -1,6 +1,8 @@
 -- The stepped search for a column's place (find_column) and the places a block takes.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local locate = require("scripts.core.where")
+local geometry = require("scripts.core.geometry")
 local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
@@ -8,7 +10,7 @@ local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local power = require("scripts.knowledge.power")
 local frame = require("scripts.core.frame")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local pipe_net = require("scripts.production.pipe_net")
 local piped = require("scripts.production.piped_column")
 
@@ -38,6 +40,26 @@ function P.init(M, shared)
   local block_places -- (defined further down)
 
   local stays_warm = site.stays_warm
+
+  -- Whether every part of column `c` works where it goes as far as warmth goes: the one question of each of the searches.
+  -- `S`: the search's cursor, which notes that a spot froze, for its refusal.
+  local function warm(surface, c, S)
+    if not site.cold(surface) then return true end
+    for _, pl in ipairs(block_places(c, {})) do
+      if not stays_warm(surface, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction) then
+        S.froze = true
+        return false
+      end
+    end
+    return true
+  end
+
+  -- What a refusal adds when spots froze: the ground does, and what it takes (no heat pipe is laid by the engineer).
+  local function froze(surface, S, home)
+    if not S.froze then return "" end
+    return " that stays warm (the ground freezes machines here away from heat, and I don't lay heat pipes: heat a clear spot first" ..
+      site.heat_help(surface, home) .. ")"
+  end
 
   -- The poles the search starts beside, `n` at most, nearest first. A crowded base has many more than are tried, and the
   -- nearest all stand in the same block: one a square then (the nearest home), the squares wider until they're few enough.
@@ -85,12 +107,7 @@ function P.init(M, shared)
         end
         if #found > 0 then break end
       end
-      table.sort(found, function(a, b2)
-        local da, db = util.distance(a.position, near), util.distance(b2.position, near)
-        if da ~= db then return da < db end
-        if a.position.x ~= b2.position.x then return a.position.x < b2.position.x end
-        return a.position.y < b2.position.y
-      end)
+      table.sort(found, geometry.nearer_spot(near))
       for i = 1, math.min(#found, 4) do out[#out + 1] = found[i] end
     end
     return out
@@ -115,7 +132,7 @@ function P.init(M, shared)
         of[m or false] = a
       end
       local dx, dy = o.x - 0.5, o.y - 0.5
-      return {left_top = {x = a.left_top.x + dx, y = a.left_top.y + dy}, right_bottom = {x = a.right_bottom.x + dx, y = a.right_bottom.y + dy}}
+      return geometry.box(a.left_top.x + dx, a.left_top.y + dy, a.right_bottom.x + dx, a.right_bottom.y + dy)
     end
   end
 
@@ -138,7 +155,7 @@ function P.init(M, shared)
     local surface, force, n = e.surface, e.force, #recipes
     if goal.no_join then return nil, "the pipe joining your " .. fluid .. " line was taken out; it isn't laid again for this goal" end
     if cells_kit.pole then return nil, "a column that needs both power poles and " .. fluid .. " pipes isn't built yet" end
-    local home = goal.site or s.home or e.position
+    local home = goal.site or locate.home(rec)
     local S = goal.column_search
     if not (S and S.piped and S.at) then S = {piped = true, i = 0}; goal.column_search = S end
     local nets = pipe_net.nets(surface, force, fluid, home, piped.REACH)
@@ -203,14 +220,16 @@ function P.init(M, shared)
           settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
           c.kit, c.line = cells_kit, {}
           c.piped = {fluid = fluid, item = item, run = run, net = try.net.id, added = try.added, spare = try.net.made - try.net.taken}
-          goal.column_search = nil
-          return c
+          if warm(surface, c, S) then
+            goal.column_search = nil
+            return c
+          end
         end
       end
     end
     if S.i < total then return nil, "looking for a clear spot for the " .. goal.item .. " machines beside your " .. fluid .. " line", true end
     goal.column_search = nil
-    return nil, "there's no clear area for the " .. goal.item .. " machines within " .. runs .. " pipes of your " .. fluid .. " line"
+    return nil, "there's no clear area for the " .. goal.item .. " machines within " .. runs .. " pipes of your " .. fluid .. " line" .. froze(surface, S, home)
   end
 
   -- A column with its own supply cell: the nearest clear area round home, facing south, a tile wider on the west for the
@@ -220,7 +239,7 @@ function P.init(M, shared)
     local surface, force = e.surface, e.force
     local pipe = handcraft.part(force, "pipe")
     if not pipe then return nil, "no pipe can be made here yet for the " .. fluid .. " of the " .. goal.item .. " machines" end
-    local home = goal.site or s.home or e.position
+    local home = goal.site or locate.home(rec)
     local avoid = keep_out(rec, s, h)
     local belt_ok = belt_makeable(force, surface, home, true)
     local offs = h.offsets()
@@ -239,19 +258,24 @@ function P.init(M, shared)
           settle(c, false, cells_kit.long ~= nil, false, belt_ok)
           c.kit, c.line = cells_kit, {}
           c.supply = piped.supply_spot(c, supply, machines[supply], fluid)
-          goal.column_search = nil
-          if not c.supply then return nil, "the " .. machines[supply] .. "'s " .. fluid .. " output can't face the column" end
+          if not c.supply then
+            goal.column_search = nil
+            return nil, "the " .. machines[supply] .. "'s " .. fluid .. " output can't face the column"
+          end
           c.supply.pipe = pipe
           for _, p in ipairs(prototypes.recipe[recipes[supply]].products) do
             if p.type == "item" then c.supply.byproduct = p.name end
           end
-          return c
+          if warm(surface, c, S) then
+            goal.column_search = nil
+            return c
+          end
         end
       end
     end
     if offs[S.d] then return nil, "looking for a clear spot for the " .. goal.item .. " machines and their " .. fluid .. " supply", true end
     goal.column_search = nil
-    return nil, "there's no clear area near home for the " .. goal.item .. " machines and their " .. fluid .. " supply"
+    return nil, "there's no clear area near home for the " .. goal.item .. " machines and their " .. fluid .. " supply" .. froze(surface, S, home)
   end
 
   local function find_column(rec, s, recipes, product, machines, h, cells_kit, goal)
@@ -271,7 +295,7 @@ function P.init(M, shared)
     end
     -- Burner cells (no poles) need no network: as near home as a clear area allows.
     if cells_kit and not cells_kit.pole then
-      local home = goal.site or s.home or e.position
+      local home = goal.site or locate.home(rec)
       local avoid = keep_out(rec, s, h)
       -- Where machines freeze (Obsidiax), the column goes where every part of it stays warm: also searched
       -- around the nearest liquid of each kind (lava shores) and heat source, turned or mirrored to follow them.
@@ -337,14 +361,7 @@ function P.init(M, shared)
                   local c = column(o, recipes, product, machines, m or nil)
                   settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
                   c.kit = cells_kit
-                  local fits = true
-                  for _, pl in ipairs(cold and block_places(c, {}) or {}) do
-                    if not stays_warm(e.surface, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction) then
-                      fits = false
-                      break
-                    end
-                  end
-                  if fits then
+                  if warm(e.surface, c, S) then
                     goal.column_search = nil
                     c.line = {}
                     return c
@@ -365,13 +382,15 @@ function P.init(M, shared)
           ", and no 7x" .. (CELL_STEP * n) .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns; " ..
           "clear the rock plants and buildings along that shore, or heat a clear spot near " .. (goal.site and "the site" or "home") .. ":" .. site.heat_help(e.surface, home) .. ")") or "")
     end
-    local home = goal.site or s.home or e.position
+    local home = goal.site or locate.home(rec)
     local want = table.concat(recipes, ",")
     local S = goal.column_search
     if not (S and S.recipes == want and S.anchors) then
       -- (A site the owner named: the column goes there, not on the bus.)
       local c = not goal.site and on_bus(rec, s, recipes, product, machines, h)
-      if c then return c end
+      -- (The bus's own parts are asked by can_build; the column's machines here, like any other column's.)
+      if c then c.kit = cells_kit end
+      if c and warm(e.surface, c, {}) then return c end
       local poles = network_poles(e, home)
       -- A generator with no pole yet (a plant just built by the goal's power task): the line starts with a pole of its own beside it.
       local virtual = #poles == 0
@@ -396,6 +415,23 @@ function P.init(M, shared)
     local reaches = {wire, 40}
     local belt_ok = belt_makeable(e.force, e.surface, home, cells_kit and not cells_kit.pole)
     local long = can_long_kit(e.force, cells_kit)
+    -- The column at `o` with its pole line from `anchor` (`round`: poles.way's). Nil where it would freeze, or nil and true
+    -- where no line gets there.
+    local function at_spot(o, anchor, round)
+      local c = column(o, recipes, product, machines)
+      settle(c, false, long, belt_ok, belt_ok)
+      c.kit = cells_kit
+      work = work - 50
+      if not warm(e.surface, c, S) then return nil end
+      local line, item = poles.way(e, usable, default, anchor, c.poles[1], {c.area, table.unpack(avoid)}, nil, round)
+      if not line then return nil, true end
+      -- (A spot of the line says what stands there when that isn't the kit's own pole.)
+      if item ~= default then for _, at in ipairs(line) do at.item = item end end
+      if S.virtual then table.insert(line, 1, anchor) end
+      c.line = line
+      goal.column_search = nil
+      return c
+    end
     local area_at = areas(recipes, product, machines, long, belt_ok)
     for pass = S.pass, 2 do
       local anchors = pass == 2 and S.far or S.anchors
@@ -415,18 +451,10 @@ function P.init(M, shared)
             work = work - 10
           end
           if try and clear(e, area_at(o), avoid) then
-            local c = column(o, recipes, product, machines)
-            settle(c, false, long, belt_ok, belt_ok)
-            work = work - 50
-            local line, item = poles.way(e, usable, default, anchor, nil, c.poles[1], {c.area, table.unpack(avoid)})
-            if line then
-              -- (A spot of the line says what stands there when that isn't the kit's own pole.)
-              if item ~= default then for _, at in ipairs(line) do at.item = item end end
-              if S.virtual then table.insert(line, 1, anchor) end
-              c.line = line
-              goal.column_search = nil
-              return c
-            end
+            local c, unreached = at_spot(o, anchor)
+            if c then return c end
+            -- (The first is the best: spots are tried nearest first.)
+            if unreached then S.refused = S.refused or {o = o, anchor = anchor} end
           end
         end
         S.d = 1
@@ -434,8 +462,18 @@ function P.init(M, shared)
       S.a = 1
     end
     goal.column_search = nil
-    return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near the power network" ..
-      (goal.site and "" or "; name an open spot: goal resume with x, y")
+    -- (Room there was, only no straight pole run to it: round what is in the way, once, to the best of those spots.)
+    local r = S.refused
+    if r and clear(e, area_at(r.o), avoid) then
+      local c = at_spot(r.o, r.anchor, true)
+      if c then return c end
+    end
+    local size = "7x" .. (CELL_STEP * (n + GROWTH_CELLS))
+    local resume = goal.site and "" or "; name an open spot: goal resume with x, y"
+    if r then
+      return nil, "no way for poles to a clear " .. size .. " area near the power network (water, cliffs, buildings or ground others hold)" .. resume
+    end
+    return nil, "there's no clear " .. size .. " area near the power network" .. froze(e.surface, S, home) .. resume
   end
 
   -- The goal's cells, upstream first, from its BUILD tasks.

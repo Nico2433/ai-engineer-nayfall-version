@@ -126,11 +126,8 @@ fn tool_input_validation() {
             .unwrap()
             .contains("whole number")
     );
-    assert!(
-        c.validate("observe", &json!({"radius": 500}))
-            .unwrap()
-            .contains("too large")
-    );
+    // Out of its range goes to the mod, which takes the nearest and says the range.
+    assert_eq!(c.validate("observe", &json!({"radius": 500})), None);
     assert!(
         c.validate("observe", &json!({"other": 1}))
             .unwrap()

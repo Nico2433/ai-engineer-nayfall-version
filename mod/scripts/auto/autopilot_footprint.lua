@@ -1,6 +1,8 @@
 -- What a placement occupies and what in the way can be cleared: footprint, part_fits, pole_swap and clear_way (the planned parts' own entities are swapped or removed, the owner's never).
 
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
+local ledger = require("scripts.knowledge.parts")
 local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -8,6 +10,7 @@ local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local poles = require("scripts.knowledge.poles")
+local claims = require("scripts.production.claims")
 local POLE = ap_core.POLE
 local EAST = ap_core.EAST
 local NORTH = ap_core.NORTH
@@ -22,7 +25,7 @@ local P = {}
 
 local UNIT = {[0] = {0, -1}, {1, 0}, {0, 1}, {-1, 0}}
 
-local function snap(p) return {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5} end
+local function snap(p) return geometry.tile_center(p.x, p.y) end
 
 -- The area an entity takes at p facing dir (0-3); collision boxes are given facing north.
 local function footprint(name, p, dir)
@@ -37,7 +40,7 @@ end
 -- returns what's in the way: why, and the entities.
 local function part_fits(surface, force, part)
   local name = prototypes.item[part[1]].place_result.name
-  if can_place(surface, force, name, part[2], part[3] or NORTH) then return true end
+  if ledger.stands_at(surface, force, name, part[2], part[3]) or can_place(surface, force, name, part[2], part[3] or NORTH) then return true end
   local passable = {}
   for _, t in ipairs(PASSABLE) do passable[t] = true end
   local names, blockers = {}, {}
@@ -50,6 +53,15 @@ local function part_fits(surface, force, part)
   return false, (#names > 0 and geometry.areas(names) or "terrain") .. " in the way of a " .. name .. " at " .. serpent.line(util.pos(part[2])), blockers
 end
 
+-- What of the force takes power from the pole `old`'s own area (`reach`), whatever else powers it.
+local function powered_round(surface, force, old, reach)
+  local o, out = old.position, {}
+  for _, x in ipairs(surface.find_entities_filtered{area = geometry.box_around(o, reach), force = force}) do
+    if x ~= old and x.prototype.electric_energy_source_prototype and x.type ~= "electric-pole" then out[#out + 1] = x end
+  end
+  return out
+end
+
 -- A spot for a pole of ours that's in the way, within 2 tiles of it, outside `avoid` (areas as
 -- {{x1, y1}, {x2, y2}}): it still powers everything the old one did (or another pole does) and reaches
 -- every pole the old one is wired to... or nil.
@@ -57,10 +69,7 @@ local function pole_swap(e, old, avoid)
   local surface, force = e.surface, e.force
   local reach, wire = poles.supply_of(POLE), wire_reach()
   local o = old.position
-  local powered = {}
-  for _, x in ipairs(surface.find_entities_filtered{area = {{o.x - reach, o.y - reach}, {o.x + reach, o.y + reach}}, force = force}) do
-    if x ~= old and x.prototype.electric_energy_source_prototype and x.type ~= "electric-pole" then powered[#powered + 1] = x end
-  end
+  local powered = powered_round(surface, force, old, reach)
   local others = {}
   for _, p in ipairs(surface.find_entities_filtered{type = "electric-pole", force = force, position = o, radius = wire + reach * 2}) do
     if p ~= old then others[#others + 1] = p end
@@ -92,6 +101,44 @@ local function pole_swap(e, old, avoid)
   return best
 end
 
+-- The poles that take over from `old`, to stand out of `avoid`: one near it (pole_swap), else one that powers what only the old one did and a
+-- line (poles.way) from it to each pole the old one held. Nil when there's no way round.
+local BYPASS_TRIES = 12
+local function pole_bypass(e, old, avoid)
+  local near = pole_swap(e, old, avoid)
+  if near then return {near} end
+  local surface, force, o = e.surface, e.force, old.position
+  local reach, wire = poles.supply_of(POLE), wire_reach()
+  local boxes = {}
+  for i, a in ipairs(avoid) do boxes[i] = geometry.box(a[1][1], a[1][2], a[2][1], a[2][2]) end
+  local alone = {}
+  for _, x in ipairs(powered_round(surface, force, old, reach)) do
+    if not poles.supplier(surface, force, x.bounding_box, function(p) return p ~= old end) then alone[#alone + 1] = x end
+  end
+  local held = {}
+  for _, c in ipairs(old.get_wire_connector(defines.wire_connector_id.pole_copper, true).connections) do
+    local q = c.target.owner
+    if q.type == "electric-pole" then held[#held + 1] = q end
+  end
+  local tries = 0
+  for _, d in ipairs(offsets()) do
+    local p = {x = o.x + d[1], y = o.y + d[2]}
+    local ok = math.abs(d[1]) <= wire and math.abs(d[2]) <= wire and claims.free(boxes, box_at(p, 0.5)) and can_place(surface, force, POLE, p, NORTH)
+    for _, x in ipairs(ok and alone or {}) do ok = ok and poles.supplies(p, reach, x.bounding_box) end
+    if ok then
+      tries = tries + 1
+      local out = {p}
+      for _, q in ipairs(held) do
+        local line = poles.way(e, {}, POLE, q.position, p, boxes, nil, true)
+        if not line then out = nil break end
+        for _, at in ipairs(line) do out[#out + 1] = at end
+      end
+      if out then return out end
+      if tries >= BYPASS_TRIES then return nil end
+    end
+  end
+end
+
 -- Whether `other` is the engineer's to move out of a planned part's way (clear_way).
 local KEEP = {boiler = true, generator = true, ["offshore-pump"] = true, pipe = true, ["pipe-to-ground"] = true, lab = true,
   ["assembling-machine"] = true, radar = true, ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, inserter = true}
@@ -114,9 +161,9 @@ end
 -- REPLANS times in a row for nothing: given up for now.
 local REPLANS = 3
 function P.cleared(rec, steps, places, key)
-  local n, s = #steps, ap_core.state(rec)
+  local s = ap_core.state(rec)
   s.replans = s.replans or {}
-  for i = n, 21, -1 do steps[i] = nil end
+  local rest = steps_job.cap(steps)
   for _, step in ipairs(steps) do
     local other = step.action == "place" and P.taken(rec, {step.item, {x = step.x, y = step.y}, step.direction})
     if other then
@@ -127,9 +174,8 @@ function P.cleared(rec, steps, places, key)
   end
   s.replans[key] = nil
   steps = P.clear_way(rec, steps, places)
-  local all = n <= 20 and #steps <= 20
-  for i = #steps, 21, -1 do steps[i] = nil end
-  return steps, all
+  rest = steps_job.cap(steps) or rest
+  return steps, not rest
 end
 
 -- Place steps with what of the engineer's is in each part's way moved first, right before that part (so
@@ -166,8 +212,8 @@ function P.clear_way(rec, steps, places)
           and not (other.name == name and util.distance(other.position, step) < 0.1) then
           seen[id] = true
           if other.type == "electric-pole" then
-            local to = pole_swap(e, other, avoid)
             local item = other.prototype.items_to_place_this and other.prototype.items_to_place_this[1]
+            local to = pole_swap(e, other, avoid)
             if to and item then
               out[#out + 1] = {action = "place", item = item.name, x = to.x, y = to.y}
               avoid[#avoid + 1] = {{to.x - 0.5, to.y - 0.5}, {to.x + 0.5, to.y + 0.5}}
@@ -204,4 +250,5 @@ P.snap = snap
 P.footprint = footprint
 P.part_fits = part_fits
 P.pole_swap = pole_swap
+P.pole_bypass = pole_bypass
 return P

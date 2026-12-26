@@ -3,6 +3,9 @@
 
 use crate::lua_fields::{Kind, Token, tokens};
 
+mod told;
+pub use told::literal_texts;
+
 /// A word Lua reserves before which `[` opens a new table or value, not an index.
 const RESERVED: [&str; 9] = [
     "and", "or", "not", "return", "in", "then", "else", "do", "local",
@@ -81,7 +84,14 @@ pub fn shipped_lines<'a>(file: &str, text: &'a str) -> Vec<(usize, &'a str)> {
     let mut out = vec![];
     let mut lines = text.lines().enumerate().peekable();
     while let Some((n, raw)) = lines.next() {
-        if raw.trim() == "#[cfg(test)]"
+        let for_tests = raw.trim() == "#[cfg(test)]" || raw.trim().starts_with("#[cfg(all(test,");
+        // (A comment between the attribute and the module says why it is there.)
+        while for_tests
+            && lines
+                .next_if(|(_, l)| l.trim_start().starts_with("//"))
+                .is_some()
+        {}
+        if for_tests
             && lines
                 .peek()
                 .is_some_and(|(_, l)| l.contains("mod ") && l.ends_with('{'))
@@ -162,44 +172,6 @@ pub fn requires(src: &str, known: impl Fn(&str) -> Option<String>) -> Vec<(usize
                 }
             }
             _ => {}
-        }
-    }
-    bad
-}
-
-/// Player-facing text written into a mod file instead of a locale key: (line, what). `gui`: whether the file is the window's
-/// (`ui/gui_*.lua`), where a caption or tooltip is looked at. Symbols and rich-text tags alone aren't text.
-pub fn literal_texts(src: &str, gui: bool) -> Vec<(usize, &'static str)> {
-    let t = tokens(src);
-    let tag = crate::js_regex!(r"\[[a-z-]+=[^\]]*\]");
-    let words = |k: Option<&Token>| {
-        k.is_some_and(|k| {
-            k.kind == Kind::Str
-                && tag
-                    .replace_all(&k.text, "")
-                    .chars()
-                    .any(char::is_alphabetic)
-        })
-    };
-    let is = |i: usize, s: &str| t.get(i).is_some_and(|k| k.kind == Kind::Sym && k.text == s);
-    let mut bad = vec![];
-    for (i, k) in t.iter().enumerate() {
-        if k.kind != Kind::Name {
-            continue;
-        }
-        if gui && matches!(&*k.text, "caption" | "tooltip") && is(i + 1, "=") && words(t.get(i + 2))
-        {
-            bad.push((k.line, "literal caption/tooltip (use a locale key)"));
-        }
-        // (`rcon.print` answers the app, not a player.)
-        if k.text == "print"
-            && i >= 2
-            && (is(i - 1, ".") || is(i - 1, ":"))
-            && t[i - 2].text != "rcon"
-            && is(i + 1, "(")
-            && words(t.get(i + 2))
-        {
-            bad.push((k.line, "literal text told to a player (use a locale key)"));
         }
     }
     bad
@@ -293,11 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn text_for_a_player_is_a_locale_key() {
-        let src = "b.caption = 'Start now'\nb.tooltip = \"- stops\"\np.print(\"Done\")\nb.caption = \"[item=iron-plate]\"\nb.caption = \"+\"\nrcon.print(\"ok\")\np.print({\"ai-engineer.done\"}) -- caption = \"x y\"\n";
-        let told: Vec<usize> = literal_texts(src, true).into_iter().map(|b| b.0).collect();
-        assert_eq!(told, [1, 2, 3]);
-        assert_eq!(literal_texts(src, false).len(), 1);
+    fn a_locale_key_asked_for_is_read() {
         assert_eq!(
             locale_keys(
                 "a = {\"ai-engineer.no_such_key\"}\nb = {'ai-engineer-gui.x', n}\n-- {\"ai-engineer.gone\"}\n"

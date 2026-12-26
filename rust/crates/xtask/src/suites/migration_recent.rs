@@ -236,6 +236,25 @@ async fn build(server: &Server, save: &Path) -> R<Value> {
         })
         .await?;
 
+    // Delta's mall, planned where no wood grows and nothing of it up yet: an old version's plan is of wooden chests.
+    a.test_engineer(0, 11, Some("Delta"), Some((-40.0, 40.0)))
+        .await?;
+    lua(
+        server,
+        "local rec = storage.engineers[11] for n, k in pairs({['iron-chest'] = 20, ['medium-electric-pole'] = 20, ['iron-plate'] = 400, ['copper-plate'] = 200}) do rec.entity.insert{name = n, count = k} end mod('goals').add_mall(rec, 'PLAYER') rcon.print(1)",
+    )
+    .await?;
+    server
+        .until("Delta's mall to be planned", 120.0, async || {
+            let n = lua(
+                server,
+                "local g = storage.goals[11].list[1] rcon.print(g.block and not g.block.placed and 1 or 0)",
+            )
+            .await?;
+            Ok((n == "1").then_some(()))
+        })
+        .await?;
+
     // Beta crafts by hand; Alpha has a goal of its own running, a queue and keep-busy. Saved while all of it is under way.
     tool(
         &a,
@@ -322,7 +341,7 @@ async fn left_alone(server: &Server) -> R<()> {
     Ok(())
 }
 
-async fn check_loaded(server: &Server, before: &Value, save: &Path) -> R<Value> {
+async fn check_loaded(server: &Server, before: &Value, save: &Path, older: bool) -> R<Value> {
     let (a, b) = (server.game("mig-a"), server.game("mig-b"));
     server.lua("rcon.print(1)").await?;
     server.lua("game.tick_paused=true rcon.print(1)").await?;
@@ -331,6 +350,16 @@ async fn check_loaded(server: &Server, before: &Value, save: &Path) -> R<Value> 
         return Err(format!("[{CASE}] the loaded save says otherwise at {what}"));
     }
     left_alone(server).await?;
+    let marked = lua(
+        server,
+        "rcon.print(tostring(storage.goals[11].list[1].old_plan))",
+    )
+    .await?;
+    check!(
+        CASE,
+        !older || marked == "true",
+        "a plan from before the parts were chosen is marked: {marked}"
+    );
     check!(
         CASE,
         a.hello().await?["paired"] == json!(true) && b.hello().await?["paired"] == json!(true),
@@ -411,6 +440,7 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
         local.join("migration-save-1.zip"),
         local.join("migration-save-2.zip"),
     );
+    let older = !old_mod.join("scripts/production/goal_kit.lua").exists();
     let mut o = StartOptions::port(ports::MIGRATION);
     o.mod_dir = Some(old_mod);
     let mut before = Value::Null;
@@ -425,7 +455,8 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
     let mut last = Value::Null;
     session
         .server(o, async |server: &Server| {
-            last = check_loaded(server, &before, &save2).await?;
+            // (A release before the mall chose its parts saved none.)
+            last = check_loaded(server, &before, &save2, older).await?;
             Ok(())
         })
         .await?;
@@ -442,7 +473,7 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
             no_errors(server)
         })
         .await?;
-    if std::env::var_os("KEEP_SAVES").is_none() {
+    if crate::case::selector("KEEP_SAVES").is_none() {
         for save in [&save1, &save2] {
             let _ = std::fs::remove_file(save);
         }

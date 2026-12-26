@@ -50,6 +50,8 @@ ops.test_spawn = function(req)
   -- (`engineer_id`: the engineer's id, default 0, which is what the tests' own Lua addresses it by; ids are otherwise monotonic.)
   -- The engineer first: a refused id changes nothing, the pairing included.
   local first = engineer.first_of(0)
+  -- (Tests ask for it where they say, also while it stands: a new body there.)
+  if first then first.entity = nil end
   local e = engineer.spawn_at(0, surface, game.forces.player, near, {1, 1, 1}, "Test engineer", not first and (tonumber(req.engineer_id) or 0) or nil).entity
   storage.apps[req.app] = 0
   if storage.models then storage.models[req.app] = nil end
@@ -161,7 +163,7 @@ ops.test_built = function(req)
   test_world("test_built")
   local surface = named_surface(req.surface) or game.surfaces[1]
   local at = req.position
-  local ent = surface.find_entities_filtered{name = req.name, position = at, radius = 0.6}[1]
+  local ent = util.standing(surface, nil, req.name, at)
   if not ent then util.fail("No " .. tostring(req.name) .. " there") end
   goals.part_rebuilt(ent, tonumber(req.as) or -1)
   return {}

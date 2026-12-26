@@ -2,7 +2,7 @@
 -- Part of memory (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 
 local P = {}
 local M, shared -- (the facade and its local helpers, set by init)

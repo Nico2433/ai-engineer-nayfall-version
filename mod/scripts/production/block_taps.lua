@@ -125,13 +125,10 @@ local function stuck(n) return n .. " of the taps' steps couldn't be taken back:
 -- too often; and the middle of them.
 local function approach(b, rec, steps)
   local e = rec.entity
-  local far, x, y = 0, 0, 0
-  for _, s in ipairs(steps) do
-    far = math.max(far, util.distance(e.position, s.position))
-    x, y = x + s.position.x, y + s.position.y
-  end
+  local far = 0
+  for _, s in ipairs(steps) do far = math.max(far, util.distance(e.position, s.position)) end
   if far <= e.build_distance then return nil end
-  local middle = {x = x / #steps, y = y / #steps}
+  local middle = geometry.middle(steps)
   b.tries = b.tries + 1
   if b.tries > TRIES then return false, middle end
   start_job(b, rec, "walk", {x = middle.x, y = middle.y})
@@ -221,10 +218,6 @@ end
 
 function T.cancel(b, rec)
   local undo = b.undo
-  for _, g in ipairs(b.ghosts or {}) do
-    if g.valid then g.destroy{raise_destroy = true} end
-  end
-  b.ghosts = nil
   -- (The building job, not the walk back to the taps.)
   jobs.drop_where(rec, function(job) return job.block == b.id and job.kind == "ghosts" end)
   if not undo then b.phase = "cancelled" return end

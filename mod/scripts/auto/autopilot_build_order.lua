@@ -1,10 +1,12 @@
 -- The build order's next step: research (what the lab researches next), next_goal, later_steps, progress (the one number the log shows) and the gear crafting between steps.
 
+local locate = require("scripts.core.where")
 local util = require("scripts.core.util")
 local research_own = require("scripts.production.research_own")
 local techs = require("scripts.knowledge.tech")
+local power = require("scripts.knowledge.power")
 local ap_core = require("scripts.auto.autopilot_core")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local id = ap_core.id
 local ap_steps = require("scripts.auto.autopilot_steps")
@@ -67,7 +69,7 @@ local function research(rec, w)
     s.researching = tech.name
     tell(rec, "Researching " .. tech.name .. ".")
   end
-  local progress = "researching " .. tech.name .. " (" .. math.floor(force.research_progress * 100) .. "%)"
+  local progress = "researching " .. tech.name .. " (" .. math.floor(techs.progress(force, tech) * 100) .. "%)"
   -- The science assembler makes the packs once it's up; it only needs feeding.
   if w.count.science then
     local action, waiting = feed_science(rec, w)
@@ -186,11 +188,15 @@ function P.coal_first(rec, w)
   return goal and goal.kind == "loop" and goal or nil
 end
 
+local GRID_RETRY = 3600 -- how soon a network that couldn't carry a lab is looked at again
+
 -- After the drills: steam power, the lab, then research, with a science assembler once automation is in.
 -- Returns the action or why it waits; done is true once all of it is.
 local function later_steps(rec, w)
-  local s = state(rec)
-  local automation = rec.entity.force.technologies[RESEARCH[1]]
+  local s, e = state(rec), rec.entity
+  local automation = e.force.technologies[RESEARCH[1]]
+  -- (No plant of its own to be had, but the force has power near home: the lab goes on that network, and the rest follows.)
+  local theirs = s.skipped.steam and (w.count.steam or 0) == 0 and power.load(e.surface, e.force, locate.home(rec)) ~= nil
   local steps = {{STEAM, steam}, {POWERED_LAB, powered_lab}}
   if automation and automation.researched then
     steps[3] = {SCIENCE, science}
@@ -200,10 +206,18 @@ local function later_steps(rec, w)
     local goal, run_step = step[1], step[2]
     local optional = goal == SCIENCE or goal == SCIENCE_GEARS
     -- The gear assembler goes with a science assembler.
-    local skip = optional and (s.skipped[goal.count] or (goal == SCIENCE_GEARS and not w.count.science))
+    local skip = optional and (s.skipped[goal.count] or (goal == SCIENCE_GEARS and not w.count.science)) or goal == STEAM and theirs
+    local on_theirs = goal == POWERED_LAB and theirs
     if (w.count[goal.count] or 0) == 0 and not skip then
       if s.skipped[goal.count] then return nil, "skipped the " .. goal.label end
+      if on_theirs and game.tick < (s.grid_retry or 0) then return nil, s.grid_why end
       local action, why, stuck = run_step(rec, w, goal)
+      if stuck and on_theirs then
+        -- (Said once and looked at again soon: whose network it is may make it grow.)
+        s.grid_retry, s.grid_why = game.tick + GRID_RETRY, "no lab on the power near home yet: " .. why
+        ap_core.tell_once(rec, "grid_lab", "I have no lab on the power near home yet: " .. why .. ".")
+        return nil, s.grid_why
+      end
       if stuck then
         s.skipped[goal.count] = true
         ap_core.tell_once(rec, goal.count, "Skipping the " .. goal.label .. ": " .. why .. ".")

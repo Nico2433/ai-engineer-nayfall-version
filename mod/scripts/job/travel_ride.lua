@@ -6,11 +6,12 @@
 -- Everything that can refuse is asked before the launch; from there the flight is `rec.ride`, run by `sweep` whatever becomes of the job,
 -- with `rec.travel` as in any pod (crew/ship.lua). The pack never leaves the character.
 local util = require("scripts.core.util")
+local walkable = require("scripts.core.walkable")
 local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
 local engineer = require("scripts.crew.engineer")
-local crafts = require("scripts.job.crafts")
-local danger = require("scripts.combat.danger")
+local crafts = require("scripts.crew.crafts")
+local danger = require("scripts.knowledge.danger")
 local compat = require("scripts.compat.loader")
 local sources = require("scripts.knowledge.sources")
 local marks = require("scripts.crew.marks")
@@ -131,9 +132,11 @@ local function pick(rec, ride, force_it)
   return nil, "no rocket of yours here is ready (each of us needs their own)"
 end
 
--- Where it will stand on `surface`: free ground near the spawn, else nil.
+-- Where it will stand on `surface`: ground near the spawn it can walk from, else nil.
 local function landing(rec, surface)
-  return surface.find_non_colliding_position("character", rec.entity.force.get_spawn_position(surface), 64, 0.5)
+  local force = rec.entity.force
+  local spawn = force.get_spawn_position(surface)
+  return walkable.spot(surface, force, spawn, spawn, 64)
 end
 
 -- The job, or a failure with why not. `args.force`: go though it leaves the others without a rocket, or it looks risky there.
@@ -258,8 +261,7 @@ end
 
 -- Every tick: a flight whose time is up is over, its passenger on the other planet.
 function P.sweep()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the flight look", function(rec, id)
     local flight = rec.ride
     if flight then
       local e = rec.entity
@@ -286,7 +288,7 @@ function P.sweep()
         end
       end
     end
-  end
+  end)
 end
 
 -- `tiers(rec)`: the chests kind_travel leaves things in; `left(rec, job)`: where it left them.

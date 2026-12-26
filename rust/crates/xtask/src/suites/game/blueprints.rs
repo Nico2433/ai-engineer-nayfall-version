@@ -596,7 +596,7 @@ async fn ghosts_for_robots(c: &Ctx<'_>) -> R<()> {
         json!(false),
         "and starts no job"
     );
-    // A ghost the robots revived while the job walked: counted as built by robots, not "nothing built".
+    // A ghost somebody else built while the job walked: counted as theirs (no robot did it), not "nothing built".
     setup(
         c,
         &format!(
@@ -610,9 +610,9 @@ async fn ghosts_for_robots(c: &Ctx<'_>) -> R<()> {
     let r = done(c, case, 180_000).await?;
     check_eq!(
         case,
-        r["data"]["result"]["built_by_robots"],
+        r["data"]["result"]["built_by_others"],
         json!([{"name":"wooden-chest","count":1}]),
-        "the revived one counts as built by robots: {r}"
+        "the one revived by script counts as built by somebody else: {r}"
     );
     check!(
         case,

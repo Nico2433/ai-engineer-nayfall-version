@@ -1,5 +1,6 @@
 -- What the prototypes and a force's research say, as plain tables for the pure planners (block_rates.lua and the check).
 -- The one owner of an inserter's rate and of what a belt's lane carries. No names: by type and prototype field.
+local containers = require("scripts.core.containers")
 local rates = require("scripts.core.rates")
 local poles = require("scripts.knowledge.poles")
 local sorted = require("scripts.core.sorted")
@@ -34,7 +35,7 @@ function M.inserter_rate(name, force, override)
   -- (The normal quality's: the engineer builds normal parts.)
   local speed = proto.get_inserter_rotation_speed("normal")
   if not (speed and speed > 0) then return nil end
-  return M.hand(proto, force, override) * 60 / (2 * math.ceil(0.5 / speed - 1e-9))
+  return M.hand(proto, force, override) * 60 / (2 * rates.whole(0.5 / speed))
 end
 
 local function item_of(proto) return proto.items_to_place_this and proto.items_to_place_this[1] and proto.items_to_place_this[1].name end
@@ -117,6 +118,28 @@ function M.standing_step(e, item, recipe)
   return step
 end
 
+-- The step a machine of `proto` would make `item` with where `e` stands, `step` being e's standing_step (`recipe`, a
+-- LuaRecipe): e's modules and beacons stay on it, unless it has fewer module slots than e has filled. Second: whether
+-- modules of e's are counted.
+function M.step_as(step, e, proto, item, recipe)
+  local modules = e.get_module_inventory()
+  local held = modules and #modules - modules.count_empty_stacks() or 0
+  local out = {}
+  for k, v in pairs(step) do out[k] = v end
+  local speed = proto.get_crafting_speed("normal")
+  out.machine = proto.name
+  -- (The productivity is the new machine's own, with what e's modules add where they move over.)
+  local bonus = rates.bonus(e.force, recipe.name, proto)
+  if held > proto.module_inventory_size then
+    out.per_s, out.yield = speed / recipe.energy, rates.yield(recipe, item, bonus)
+    return out, false
+  end
+  bonus = math.min(bonus + e.productivity_bonus - rates.own_productivity(e.prototype), recipe.prototype.maximum_productivity)
+  out.yield = rates.yield(recipe, item, bonus)
+  out.per_s = speed * e.crafting_speed / e.prototype.get_crafting_speed(e.quality) / recipe.energy
+  return out, held > 0
+end
+
 -- A standing entity as block_check.lua reads one, x and y counted from the tile `o`. Nil: nothing of a block's.
 function M.entity(e, o)
   local box, proto = e.prototype.tile_width, e.prototype
@@ -126,7 +149,7 @@ function M.entity(e, o)
   if e.type == "assembling-machine" or e.type == "furnace" then
     local recipe = e.get_recipe()
     if not recipe then return nil end
-    local item = recipe.products[1].name
+    local item = handcraft.product(recipe.prototype) or recipe.products[1].name
     out.kind, out.w, out.h, out.item = "machine", box, proto.tile_height, item
     out.step = M.standing_step(e, item, recipe)
   elseif e.type == "inserter" then
@@ -134,13 +157,20 @@ function M.entity(e, o)
   elseif e.type == "transport-belt" or e.type == "underground-belt" then
     out.kind, out.lane = "belt", M.lane_rate(proto.belt_speed)
     if e.type == "underground-belt" then out.type, out.reach = e.belt_to_ground_type, proto.max_underground_distance end
+  elseif e.type == "loader" or e.type == "loader-1x1" then
+    local box = e.bounding_box
+    out.kind, out.input = "loader", e.loader_type == "input"
+    out.x, out.y = math.floor(box.left_top.x) - o.x, math.floor(box.left_top.y) - o.y
+    out.w, out.h = math.ceil(box.right_bottom.x) - math.floor(box.left_top.x), math.ceil(box.right_bottom.y) - math.floor(box.left_top.y)
+    -- (Each of its lanes moves what a belt lane of its speed does.)
+    out.fact = {name = e.name, rate = M.lane_rate(proto.belt_speed), hand = 1}
   elseif e.type == "splitter" then
     out.kind = "splitter"
     -- (Two tiles across its flow: x,y the first of them.)
     local east = e.direction % 8 == 4
     out.x = math.floor(e.position.x - (east and 0.5 or 1) + 0.5) - o.x
     out.y = math.floor(e.position.y - (east and 1 or 0.5) + 0.5) - o.y
-  elseif e.type == "container" or e.type == "logistic-container" then
+  elseif containers.is_chest(e.type) then
     out.kind = "chest"
   elseif e.type == "electric-pole" then
     out.kind, out.w, out.h = "pole", box, proto.tile_height

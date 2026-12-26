@@ -1,6 +1,7 @@
 -- The main buses around a place, for a request that names none: long runs of belts side by side, each such place read by
 -- bus_read.lua. Stepped, in plain data: the belts are sorted into rows a thousand a step, then the runs are grouped, then
 -- one place is read a step.
+local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local bus_read = require("scripts.production.bus_read")
 
@@ -15,6 +16,11 @@ local READS = 48 -- places read at most, nearest first
 
 local function belts(surface, force, center, limit)
   return {type = "transport-belt", force = force, position = center, radius = M.RADIUS, limit = limit}
+end
+
+-- How many belts, undergrounds and splitters `force` has within RADIUS of `center`: whether what was read there has changed.
+function M.belt_count(surface, force, center)
+  return surface.count_entities_filtered{force = force, type = {"transport-belt", "underground-belt", "splitter"}, position = center, radius = M.RADIUS}
 end
 
 -- Whether there are belts enough for a bus at all: what a request that named no place pays at once.
@@ -92,11 +98,7 @@ local function places(s)
     end
     for _, k in ipairs(sorted.keys(groups)) do out[#out + 1] = groups[k] end
   end
-  table.sort(out, function(a, b)
-    if a.d ~= b.d then return a.d < b.d end
-    if a.x ~= b.x then return a.x < b.x end
-    return a.y < b.y
-  end)
+  table.sort(out, geometry.by_d)
   return out
 end
 

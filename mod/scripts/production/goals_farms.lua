@@ -1,6 +1,7 @@
 -- Farm, seed, recycle and sorting plans of a goal.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rates = require("scripts.core.rates")
 local plan = require("scripts.knowledge.plan")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
@@ -8,10 +9,10 @@ local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local salvage = require("scripts.production.salvage")
-local milestones = require("scripts.auto.milestones")
-local ledger = require("scripts.production.goals_ledger")
+local milestones = require("scripts.knowledge.milestones")
+local ledger = require("scripts.knowledge.goals_ledger")
 
 local P = {}
 
@@ -28,18 +29,10 @@ function P.init(M, shared)
   -- is held, in a starter chest or makeable, with a fuel it burns or a power network near home, and the
   -- inserter and chest can be had.
 
-  -- Starter chests: the map's own containers (neutral force) within this many tiles of home.
-  M.STARTER_RADIUS = 64
-
   -- What's at hand for farming: {held = {item = count}, chest = {item = count}}: the engineer's own inventory
-  -- (owner isolation) and starter chests near `home`.
+  -- (owner isolation) and starter chests near `home` (core/containers).
   function M.farm_supplies(e, home)
-    local supplies = {held = {}, chest = {}}
-    for _, c in ipairs(e.surface.find_entities_filtered{position = home, radius = M.STARTER_RADIUS,
-        type = containers.CHEST_TYPES, force = "neutral"}) do
-      local inv = c.get_inventory(defines.inventory.chest)
-      for _, s in ipairs(inv and inv.get_contents() or {}) do supplies.chest[s.name] = (supplies.chest[s.name] or 0) + s.count end
-    end
+    local supplies = {held = {}, chest = containers.starter_contents(e.surface, home)}
     local inv = e.get_main_inventory()
     for _, s in ipairs(inv and inv.get_contents() or {}) do supplies.held[s.name] = (supplies.held[s.name] or 0) + s.count end
     return supplies
@@ -48,12 +41,7 @@ function P.init(M, shared)
   -- Steps taking `wants` ({item, count}) from the starter chests near `home`, in a fixed order: steps, and {item = count} they give.
   function M.starter_takes(e, home, wants)
     local steps, got = {}, {}
-    local chests = e.surface.find_entities_filtered{position = home, radius = M.STARTER_RADIUS,
-      type = containers.CHEST_TYPES, force = "neutral"}
-    table.sort(chests, function(a, b)
-      if a.position.x ~= b.position.x then return a.position.x < b.position.x end
-      return a.position.y < b.position.y
-    end)
+    local chests = containers.starters(e.surface, home)
     for _, want in ipairs(wants) do
       local item, n = want[1], want[2]
       local takes, k = containers.take_from(chests, item, n)
@@ -86,18 +74,6 @@ function P.init(M, shared)
       if p.type == "item" then out[#out + 1] = p.name end
     end
     return out
-  end
-
-  -- Whether `item` is a seed or a product of a plant grown from one (what an agricultural tower can farm).
-  function M.farm_item(item)
-    local it = prototypes.item[item]
-    if it and it.plant_result then return true end
-    for _, si in pairs(prototypes.item) do
-      if si.plant_result then
-        for _, p in ipairs(plant_products(si.plant_result.name)) do if p == item then return true end end
-      end
-    end
-    return false
   end
 
   -- A farm for `item` (a plant's product, or a seed: farming what it grows), or nil and why the best plant can't
@@ -218,14 +194,13 @@ function P.init(M, shared)
   -- force): `item` a seed it takes or a product of a plant grown from one. Its soil is checked for that seed and
   -- its fuel; farm.lua then adds the harvest inserter and chest (or uses ones already taking from it) and keeps it
   -- fuelled and seeded, as for a tower it built. Fails saying why it can't.
-  function M.add_farm_at(rec, item, at, rate, origin)
+  function M.add_farm_at(rec, item, at, rate, origin, asked)
     local e = rec.entity
     local surface = e.surface
     local tower = surface.find_entities_filtered{type = "agricultural-tower", position = at, radius = 2}[1]
     local where = serpent.line(util.pos(at))
     if not tower then util.fail("No agricultural tower at " .. where .. " (observe or marks give positions)") end
-    local user = tower.last_user
-    if tower.force ~= e.force or (user and not util.may_use(rec, user)) then
+    if not util.may_work(rec, tower) then
       util.fail("The " .. tower.name .. " at " .. where .. " isn't one you may use (another force's, or placed by a player who can't use you)")
     end
     local proto = tower.prototype
@@ -286,7 +261,7 @@ function P.init(M, shared)
         if F.seed ~= seed then
           util.fail("The " .. tower.name .. " at " .. where .. " already farms " .. F.seed .. " (goal " .. goal.id .. "); cancel that goal first")
         end
-        if origin == "PLAYER" then M.asked_again(rec.id, goal) end
+        if asked then M.asked_again(rec.id, goal); M.go_on(rec, goal) end
         return goal, true
       end
     end
@@ -331,7 +306,7 @@ function P.init(M, shared)
 
   local function add_recycle(rec, book, key, rate, origin, route, kit, sort, sci)
     local e = rec.entity
-    local count = math.min(RECYCLE_MAX, math.max(1, math.ceil(rate * RECYCLE_MINUTES - 1e-9)))
+    local count = math.min(RECYCLE_MAX, math.max(1, rates.whole(rate * RECYCLE_MINUTES)))
     -- (A red science goal's item is the pack, made by an assembler of the sorting cell from the copper plates it sorts.)
     local item = sci and sci.recipe or route.item
     local goal = {id = "g" .. book.next, key = key, kind = "recycle", item = item, rate = rate, origin = origin,
@@ -369,7 +344,7 @@ function P.init(M, shared)
     -- The scrap drill (when the force has one and a scrap patch is near): it runs on the same lightning as the recycler, so the
     -- energy per scrap is both machines'; without it the engineer carries the scrap and the recycler alone uses the lightning.
     local home = locate.home(rec)
-    local drilled = salvage.drill_now(e) ~= nil and e.surface.count_entities_filtered{name = "scrap", position = home, radius = 150, limit = 1} > 0
+  local drilled = salvage.drill_now(e) ~= nil and prototypes.entity.scrap ~= nil and sources.present(e.surface, "scrap", {"scrap"}, home)
     local most, acc, by_hand = salvage.sort_limit(e, route, assume or salvage.accumulators(e), drilled)
     local how = function(n) return n .. " accumulator" .. (n == 1 and "" or "s") end
     -- Nothing the lightning could power: said before anything is built.
@@ -416,7 +391,7 @@ function P.init(M, shared)
         local todo = standing and ("recycle " .. s.from .. " for " .. s.item .. " in my " .. s.machine) or milestones.recycle_step(s)
         return {code = "NEEDS_RECYCLER", what = s.item, text = s.item .. " only comes out of a recycler here, fed by hand (not an automated line), " ..
           "and goals don't run one yet: " .. todo ..
-          ((standing or not s.blocker) and ". Do it with place, insert and take; keep-busy does it by itself only for research that needs it" or "") ..
+          ((standing or not s.blocker) and ". Do it with place, insert and take; autopilot does it by itself only for research that needs it" or "") ..
           (salvage.sort_route(s) and ". Once electronics is researched a goal for copper-plate builds a sorting cell (two recyclers, filtered inserters, scrap brought by hand) " ..
             "and, once automation is, one for automation-science-pack adds an assembler to it, so ask for those instead (limited by the lightning power)" or "")}
       end
@@ -485,10 +460,7 @@ function P.init(M, shared)
   function M.farm_stock(rec, item)
     local n, chests = 0, {}
     for _, goal in ipairs(M.farms_of(rec, item)) do
-      local F = goal.farm
-      local at = F.site and F.site.chest
-      local chest = at and rec.entity.surface.find_entities_filtered{type = "container", force = rec.entity.force, position = at, radius = 0.5}[1]
-      if chest then
+      for _, chest in ipairs(M.output_chests(rec.entity, goal)) do
         n = n + chest.get_item_count(item)
         chests[#chests + 1] = chest
       end
@@ -507,11 +479,11 @@ function P.init(M, shared)
   function M.seed_stock(rec, seed)
     local n, chests = 0, {}
     for _, goal in ipairs(M.here(rec)) do
-      local at = goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" and goal.block and goal.block.fluid and goal.block.fluid.chest
-      local chest = at and rec.entity.surface.find_entities_filtered{type = "container", force = rec.entity.force, position = at, radius = 0.5}[1]
-      if chest then
-        n = n + chest.get_item_count(seed)
-        chests[#chests + 1] = chest
+      if goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" then
+        for _, chest in ipairs(M.output_chests(rec.entity, goal)) do
+          n = n + chest.get_item_count(seed)
+          chests[#chests + 1] = chest
+        end
       end
     end
     return n, chests
@@ -615,11 +587,7 @@ function P.init(M, shared)
     for _, tower in ipairs(e.surface.find_entities_filtered{type = "agricultural-tower", force = e.force}) do
       if (rec.built or {})[tower.unit_number] or util.distance(tower.position, home) <= sources.REACH then towers[#towers + 1] = tower end
     end
-    table.sort(towers, function(a, b)
-      local da, db = util.distance(a.position, home), util.distance(b.position, home)
-      if da ~= db then return da < db end
-      return a.unit_number < b.unit_number
-    end)
+    table.sort(towers, geometry.nearer(home))
     for _, tower in ipairs(towers) do
       local ok, goal = pcall(M.add_farm_at, rec, item, tower.position, math.max(1, math.floor(rate or DEFAULT_RATE)), origin)
       if not ok then util.unexpected("farm goal " .. item, goal) end

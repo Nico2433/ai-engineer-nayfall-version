@@ -286,7 +286,7 @@ fn luac() -> Result<String, String> {
 /// read the same lines.)
 fn crafting_outside_owner(shown: &str, line: &str) -> bool {
     if [
-        "mod/scripts/job/crafts.lua",
+        "mod/scripts/crew/crafts.lua",
         "mod/scripts/core/handcraft.lua",
     ]
     .contains(&shown)
@@ -306,13 +306,18 @@ fn crafting_outside_owner(shown: &str, line: &str) -> bool {
         || crate::js_regex!(r"\brec\.crafting(_quiet)?(\s*,\s*[\w.]+)*\s*=([^=]|$)").is_match(code)
 }
 
+/// Whether a Lua line (of `lua_lines`) queues research: asks the force to, or writes its queue.
+fn queues_research(line: &str) -> bool {
+    line.contains("add_research(") || crate::js_regex!(r"research_queue=([^=]|$)").is_match(line)
+}
+
 /// Whether a Lua line puts together its own claims on the ground from the goals' areas (`production/claims.lua` keep_out).
 fn claims_outside_owner(shown: &str, line: &str) -> bool {
     // (autopilot_claims' list is block_site's, another lane's file.)
     if [
         "mod/scripts/production/claims.lua",
         "mod/scripts/production/goals_index.lua",
-        "mod/scripts/production/goals_ledger.lua",
+        "mod/scripts/knowledge/goals_ledger.lua",
         "mod/scripts/auto/autopilot_claims.lua",
     ]
     .contains(&shown)
@@ -333,12 +338,17 @@ fn shore_outside_owner(shown: &str, line: &str) -> bool {
 fn buildings_outside_owner(shown: &str, line: &str) -> bool {
     shown != "mod/scripts/core/built.lua"
         && !line.trim_start().starts_with("--")
-        && crate::js_regex!(r"\b(pairs|next)\(\(?(rec|other)\.built\b").is_match(line)
+        && crate::js_regex!(
+            r"\b(pairs|next)\(\(?((rec|other|r|record|worker|engineer)|storage\.engineers\[[^\]]*\])\.built\b"
+        )
+        .is_match(line)
 }
 
-/// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that).
+/// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that): hands the status on or
+/// gives it. What stays open: the status kept in a variable or a table first.
 fn parts_outside_owner(shown: &str, line: &str) -> bool {
-    shown != "mod/scripts/production/parts.lua" && line.contains(",\"PAUSED_BY_OWNER\"")
+    shown != "mod/scripts/knowledge/parts.lua"
+        && (line.contains(",\"PAUSED_BY_OWNER\"") || line.contains("status=\"PAUSED_BY_OWNER\""))
 }
 
 /// The `local function`s whose name stands nowhere else in the file: (line, name). A mention in a comment or a string counts
@@ -506,17 +516,22 @@ pub fn mod_rules() -> R<()> {
             bad.push(format!("{shown}:{line}: {what}"));
         }
     }
-    // (f) the hand-crafting queue has one owner: job/crafts.lua.
+    // (f) the hand-crafting queue has one owner: crew/crafts.lua.
     let mut mod_lua = vec![];
     files_under(&repo.join("mod"), "lua", &mut mod_lua);
     let mod_lua_files = mod_lua.clone();
     let mut by_line = vec![];
+    let tools = hints::tools()?;
     for f in mod_lua {
         let shown = f.strip_prefix(&repo).unwrap_or(&f).display().to_string();
         let text = crate::disk::text(&f).map_err(|e| format!("{shown}: {e}"))?;
-        let lines = crate::text_views::lua_lines(&text);
+        // (A name for the thing written out, so that the owner rules below aren't passed by naming it first: alias.rs.)
+        let lines = crate::text_views::lua_lines(&crate::alias::expand(&text));
         let radii = supply_names(&lines);
         for (i, line) in lines.iter().enumerate() {
+            for why in hints::wrong(line, &tools) {
+                bad.push(format!("{shown}:{}: {why}", i + 1));
+            }
             if shore_outside_owner(&shown, line) {
                 bad.push(format!(
                     "{shown}:{}: where an offshore pump goes is fluid_line.pump_step's",
@@ -555,13 +570,13 @@ pub fn mod_rules() -> R<()> {
             }
             if pole_reach_outside_owner(&shown, line) {
                 bad.push(format!(
-                    "{shown}:{}: how far a pole's wire or supply reaches is knowledge/poles.lua's (wire_of / supply_of)",
+                    "{shown}:{}: how far a pole's wire or supply reaches is core/proto.lua's (wire_of / supply_of)",
                     i + 1
                 ));
             }
             if crafting_outside_owner(&shown, line) {
                 bad.push(format!(
-                    "{shown}:{}: the hand-crafting queue belongs to job/crafts.lua (order / busy / pending), its rules to core/handcraft.lua",
+                    "{shown}:{}: the hand-crafting queue belongs to crew/crafts.lua (order / busy / pending), its rules to core/handcraft.lua",
                     i + 1
                 ));
             }
@@ -572,6 +587,7 @@ pub fn mod_rules() -> R<()> {
     let list = crate::disk::text(&repo.join(breaks::LIST))
         .map_err(|e| format!("{}: {e}", breaks::LIST))?;
     bad.extend(breaks::problems(&by_line, &list));
+    bad.extend(searches::problems(&by_line, &searches::list()?));
     // (The research queue has two writers: what the engineer queues by itself, and what a player or the AI asks for.)
     for f in &mod_lua_files {
         let shown = f.strip_prefix(&repo).unwrap_or(f).display().to_string();
@@ -582,7 +598,7 @@ pub fn mod_rules() -> R<()> {
         }
         let text = crate::disk::text(f).map_err(|e| format!("{shown}: {e}"))?;
         for (i, line) in crate::text_views::lua_lines(&text).iter().enumerate() {
-            if line.contains("add_research(") || line.contains("research_queue =") {
+            if queues_research(line) {
                 bad.push(format!(
                     "{shown}:{}: only production/research_own.lua queues research by itself",
                     i + 1
@@ -693,6 +709,13 @@ pub fn all() -> R<()> {
     mod_rules()?;
     crate::size::check()?;
     crate::kept::check()?;
+    crate::hands::check()?;
+    crate::names::check()?;
+    crate::standing::RULE.check()?;
+    crate::goal_status::RULE.check()?;
+    engines::check()?;
+    app_engines::check()?;
+    crate::defined::check()?;
     crate::copies::check()?;
     crate::twice::check()?;
     crate::layers::check()?;
@@ -738,9 +761,13 @@ pub fn all() -> R<()> {
 
 use poles::{pole_reach_outside_owner, sources_outside_owner, supply_names, supply_outside_owner};
 
+pub mod app_engines;
 mod breaks;
+pub mod engines;
+mod hints;
 mod kinds;
 mod poles;
+pub mod searches;
 #[cfg(test)]
 mod tests;
 mod unused;

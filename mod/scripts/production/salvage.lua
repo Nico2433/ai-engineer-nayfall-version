@@ -12,7 +12,7 @@ local labs = require("scripts.core.labs")
 local techs = require("scripts.knowledge.tech")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -21,12 +21,13 @@ local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local reach = require("scripts.knowledge.reach")
 local by_type = require("scripts.core.built")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
+local goal_parts = require("scripts.knowledge.parts")
 local M = {}
 
 M.BATCH = 50      -- hand-recycled at a time
 M.FEED = 10       -- put into the recycler at a time, at most
-M.HAND_UNITS = require("scripts.auto.milestones").HAND_UNITS -- (units: bigger lab technologies are asked for)
+M.HAND_UNITS = require("scripts.knowledge.milestones").HAND_UNITS -- (units: bigger lab technologies are asked for)
 
 -- Offsets from the site's tile (the pole's), each the building's center: the recycler (2x4, its output
 -- north at (1.65, -2.3)) east of the pole, the power source west of it, accumulator south, lab north-west.
@@ -74,8 +75,10 @@ local function walk(c, item, n, depth)
     if smelt then
       walk(c, c.h.fuel_item(e), 2, at + 1)
       walk(c, smelt.ingredients[1].name, smelt.ingredients[1].amount * short, at + 1)
-      if e.surface.count_entities_filtered{name = "stone-furnace", force = e.force, position = c.h.search_center(c.rec), radius = 64, limit = 1} == 0 then
-        walk(c, "stone-furnace", 1, at + 1)
+      -- (The furnace hand smelting uses, autopilot's: the engineer's own stone furnace wherever that one crafts it.)
+      local furnace = c.h.hand_machine(c.rec, smelt.prototype)
+      if furnace and e.surface.count_entities_filtered{name = furnace, force = e.force, position = c.h.search_center(c.rec), radius = 64, limit = 1} == 0 then
+        walk(c, prototypes.entity[furnace].items_to_place_this[1].name, 1, at + 1)
       end
       todo.smelt = todo.smelt or {name, short}
       return true
@@ -117,6 +120,19 @@ end
 
 local function at(tile, key) return {x = tile.x + AT[key][1], y = tile.y + AT[key][2]} end
 
+-- `avoid` (claims) without the box of the site that is being looked at again: its own ground is no one else's.
+local function others(avoid, own_box)
+  if not own_box then return avoid end
+  local out = {}
+  for _, a in ipairs(avoid) do
+    if not (a.left_top.x == own_box.left_top.x and a.left_top.y == own_box.left_top.y
+        and a.right_bottom.x == own_box.right_bottom.x and a.right_bottom.y == own_box.right_bottom.y) then
+      out[#out + 1] = a
+    end
+  end
+  return out
+end
+
 -- The engineer's own building of `name` on this surface (the lowest unit number: the same on every peer).
 local function own(rec, name)
   local best, id
@@ -141,12 +157,52 @@ local function own(rec, name)
   if not best then
     local home = locate.home(rec)
     for _, entity in ipairs(rec.entity.surface.find_entities_filtered{name = name, force = rec.entity.force, position = home, radius = 64}) do
-      if not in_cell(entity) and (not id or entity.unit_number < id) then
+      if not in_cell(entity) and (not id or entity.unit_number < id) and util.may_work(rec, entity) then
         best, id = entity, entity.unit_number
       end
     end
   end
   return best
+end
+
+-- Who counts the place jobs that didn't get a site up: the goal being decided, else keep-busy's own state `s`.
+local function holder(rec, s)
+  local goal = rec.deciding_goal
+  return goal and goal.recycle or s
+end
+
+-- `step` with the pole for these plans: one tile (both have just that for it), supplying at least what they were drawn
+-- for, and by what is held.
+local function with_pole(rec, step)
+  local chosen = poles.choose(poles.usable(rec.entity, rec), "cover", {w = 1, h = 1, max_w = 1, max_h = 1, min_supply = 2.5})
+  if not chosen then return step end
+  local out = copies.shallow(step)
+  out.pole = chosen.cover.item
+  return out
+end
+
+-- Why `parts` ({entity}, `at(part)`: its offsets in the plan) can't all stand: two of them take the same tiles.
+local function clash(parts, at)
+  local boxes = {}
+  for _, p in ipairs(parts) do
+    local proto = prototypes.entity[p.entity]
+    local x, y = at(p)
+    local box = geometry.box(x - proto.tile_width / 2, y - proto.tile_height / 2, x + proto.tile_width / 2, y + proto.tile_height / 2)
+    for _, other in ipairs(boxes) do
+      -- (A margin: a 2-wide building on a tile's centre only reaches half into the next.)
+      if geometry.overlaps(box, other.box, 0.1) then return "the " .. p.entity .. " and the " .. other.entity .. " don't fit side by side in this plan" end
+    end
+    boxes[#boxes + 1] = {box = box, entity = p.entity}
+  end
+end
+
+-- Whether the tile at `p` is on none of `avoid`: only then does something standing there stand for a site of one's own.
+local function unclaimed(avoid, p)
+  local tile = geometry.box(p.x - 0.4, p.y - 0.4, p.x + 0.4, p.y + 0.4)
+  for _, a in ipairs(avoid) do
+    if geometry.overlaps(a, tile) then return false end
+  end
+  return true
 end
 
 -- What one turn of a site search spends: a spot asked about 1, one tried (its parts' room) 8.
@@ -175,16 +231,17 @@ local function find_site(c, parts)
   local rec, h = c.rec, c.h
   local e, s = rec.entity, h.state(rec)
   s.salvage = s.salvage or {}
+  local before = s.salvage[e.surface.name]
+  local avoid = others(h.keep_out(rec), before and before.box)
   local standing = own(rec, parts.machine.entity)
-  if standing then
+  if standing and unclaimed(avoid, standing.position) then
     local t = {x = standing.position.x - AT.machine[1], y = standing.position.y - AT.machine[2]}
     s.salvage[e.surface.name] = t
     return t
   end
-  local avoid = h.keep_out(rec)
   local function fits(t)
     if s.skip[t.x .. "," .. t.y] then return false end
-    local area = {left_top = {x = t.x - 2, y = t.y - 4}, right_bottom = {x = t.x + 3, y = t.y + 4}}
+    local area = geometry.box(t.x - 2, t.y - 4, t.x + 3, t.y + 4)
     for _, a in ipairs(avoid) do
       if geometry.overlaps(a, area) then return false end
     end
@@ -199,7 +256,7 @@ local function find_site(c, parts)
     return true
   end
   local old = s.salvage[e.surface.name]
-  if old and (util.standing(e.surface, e.force, parts.pole.entity, at(old, "pole"), 0.3) or fits(old)) then return old end
+  if old and (goal_parts.stands_at(e.surface, e.force, parts.pole.entity, at(old, "pole"), nil, 0.3) and unclaimed(avoid, at(old, "pole")) or fits(old)) then return old end
   -- (No room found: not looked for again at once, it checks every spot near home.)
   if game.tick < (s.salvage_none or 0) then return nil end
   local W = walk_cursor(c, s, "salvage_walk")
@@ -233,51 +290,70 @@ M.TRIES = 6 -- place jobs for one site before the owner is asked instead
 local function build(c, step, lab)
   local rec, h = c.rec, c.h
   local e = rec.entity
+  step = with_pole(rec, step)
   local parts = {pole = part(step.pole), machine = part(step.machine), power = part(step.power),
     accumulator = part(step.accumulator), lab = part(lab or "lab"), chest = part(step.chest)}
   if not (parts.pole and parts.machine and parts.power) then return nil, nil, "there's no pole, recycler or power source to set up", "NO_PLACEMENT" end
+  local planned = {}
+  for _, key in ipairs({"pole", "power", "machine", "chest", "accumulator", "lab"}) do
+    if parts[key] and (key ~= "lab" or lab) then planned[#planned + 1] = {key = key, entity = parts[key].entity} end
+  end
+  local why_not = clash(planned, function(p) return AT[p.key][1], AT[p.key][2] end)
+  if why_not then return nil, nil, why_not, "NO_PLACEMENT" end
   local tile, looking = find_site(c, parts)
   if looking then return nil, nil, "planning the recycler's site" end
   if not tile then return nil, nil, "no room near home for the recycler, its pole and its power", "NO_PLACEMENT" end
+  -- (The site's ground, held from here on for every other search: production/claims.lua.)
+  tile.box, tile.parts = geometry.box(tile.x - 2, tile.y - 4, tile.x + 3, tile.y + 4), {}
+  for _, key in ipairs({"pole", "power", "machine", "chest", "accumulator", "lab"}) do
+    local p = parts[key]
+    if p then
+      local q = at(tile, key)
+      tile.parts[#tile.parts + 1] = {x = q.x, y = q.y, name = p.entity}
+    end
+  end
+  -- (An unlock step of keep-busy's has no goal to say the site is in use: claims.lua asks how lately it looked.)
+  if not rec.deciding_goal then tile.used = game.tick end
+  local function gone(key) return rec.deciding_goal ~= nil and goal_parts.removed_at(rec.deciding_goal, at(tile, key)) end
   -- (Pole, power source and accumulator: any near the recycler stands for them, a hand-placed one is used, not built over.)
-  local near = {power = false, accumulator = "accumulator"}
+  local near = {power = true, accumulator = true}
   local function standing(key)
-    if util.standing(e.surface, e.force, parts[key].entity, at(tile, key), 0.3) then return true end
+    if goal_parts.stands_at(e.surface, e.force, parts[key].entity, at(tile, key), nil, 0.3) then return true end
     -- (A pole stands for the site's when it supplies the recycler.)
     if key == "pole" then
       local body = geometry.footprint(prototypes.entity[parts.machine.entity], at(tile, "machine"), 0, 0)
       return poles.supplier(e.surface, e.force, body) ~= nil
     end
-    if near[key] ~= nil then
-      local filter = {position = at(tile, "machine"), radius = 5, force = e.force, limit = 1}
-      if near[key] then filter.type = near[key] else filter.name = parts[key].entity end
-      return e.surface.count_entities_filtered(filter) > 0
+    if near[key] then
+      return e.surface.count_entities_filtered{position = at(tile, "machine"), radius = 5, force = e.force,
+        type = prototypes.entity[parts[key].entity].type, limit = 1} > 0
     end
     return false
   end
   local places, todo = {}, new_todo(c)
   for _, key in ipairs({"pole", "power", "machine", "chest", "lab"}) do
-    if parts[key] and (key ~= "lab" or lab) and not standing(key) then
+    if parts[key] and (key ~= "lab" or lab) and not gone(key) and not standing(key) then
       walk(c, parts[key].item, 1, 0)
       places[#places + 1] = {parts[key].item, {position = at(tile, key)}}
     end
   end
   -- (An accumulator only once it takes nothing more to get: three times the running time.)
   local acc = parts.accumulator
-  if acc and #places == 0 and not standing("accumulator") and (e.get_item_count(acc.item) > 0 or handcraft.count(e, acc.item) > 0) then
+  if acc and #places == 0 and not gone("accumulator") and not standing("accumulator") and (e.get_item_count(acc.item) > 0 or handcraft.count(e, acc.item) > 0) then
     walk(c, acc.item, 1, 0)
     places[#places + 1] = {acc.item, {position = at(tile, "accumulator")}}
   end
   local s = h.state(rec)
-  if #places == 0 then s.salvage_tries = nil return tile end
+  local counter = holder(rec, s)
+  if #places == 0 then counter.site_tries = nil return tile end
   if todo.leaf then return nil, nil, "a part of the recycler's site needs " .. todo.leaf.item .. ", which only a recycler gives here", "NO_MATERIAL" end
-  if (s.salvage_tries or 0) >= M.TRIES then return nil, nil, "the recycler's site couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
+  if (counter.site_tries or 0) >= M.TRIES then return nil, nil, "the recycler's site couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
   local action, why = get(c)
   if action ~= false then return nil, action, why end
   local a, waiting, steps = h.place_all(rec, c.w, places, {}, "recycler")
   if not steps then return nil, a, waiting end
-  s.salvage_tries = (s.salvage_tries or 0) + 1
-  return nil, {kind = "steps", describe = "setting up the recycler near home", args = {steps = steps}, spot = tile}
+  if #steps == 0 then return tile end
+  return nil, {kind = "steps", describe = "setting up the recycler near home", args = {steps = steps}, spot = tile, tries = true}
 end
 
 -- What build or get answered, as advance's answer.
@@ -294,7 +370,7 @@ local function recycle(c, leaf)
   local tile, action, why, code = build(c, step)
   if code then return nil, why, code end
   if not tile then return answer(action, why) end
-  local r = util.standing(e.surface, e.force, prototypes.item[step.machine].place_result.name, at(tile, "machine"), 0.3)
+  local r = goal_parts.stands_at(e.surface, e.force, prototypes.item[step.machine].place_result.name, at(tile, "machine"), nil, 0.3)
   if not r or r.force ~= e.force then return nil end
   local out = r.get_output_inventory()
   local busy = smelter.holding(r)
@@ -304,7 +380,7 @@ local function recycle(c, leaf)
   end
   if not out.is_empty() and (not busy or r.status == defines.entity_status.full_output or out.get_item_count(leaf.item) >= leaf.n) then
     -- (A goal's products go on into its chest, in that order: route() would sort the visits by distance.)
-    local chest = leaf.goal and util.standing(e.surface, e.force, prototypes.item[step.chest].place_result.name, at(tile, "chest"), 0.3)
+    local chest = leaf.goal and goal_parts.stands_at(e.surface, e.force, prototypes.item[step.chest].place_result.name, at(tile, "chest"), nil, 0.3)
     local n = out.get_item_count(leaf.item)
     if chest and n > 0 then
       return {kind = "steps", args = {steps = {h.take(r).step, h.insert(chest, leaf.item, n).step}}, describe = "collecting " .. leaf.item .. " into the goal's chest"}
@@ -337,7 +413,7 @@ local function hold(c, list)
 end
 
 local shared = {walk = walk, scrap_recipe = scrap_recipe, scrap = function() return SCRAP end, new_todo = new_todo, get = get, WALK = WALK,
-  walk_cursor = walk_cursor, recycle = recycle}
+  walk_cursor = walk_cursor, recycle = recycle, others = others, unclaimed = unclaimed, holder = holder, with_pole = with_pole, clash = clash}
 -- The sorting cell (salvage_sort.lua), handed what it shares with the single recycler.
 require("scripts.production.salvage_sort").init(M, shared)
 local sort_step = shared.sort_step
@@ -353,8 +429,9 @@ local function prerequisite(c, goal, goals)
   local e = rec.entity
   local list = {}
   for _, name in ipairs({"recycler", R.sort.inserter, R.sci.recipe, R.sci.machine}) do
-    local r = e.force.recipes[name]
-    local tech = r and not r.enabled and techs.opening(e.force, name)
+    -- (The machines and the sorter are items, the science one a recipe already.)
+    local r = name == R.sci.recipe and e.force.recipes[name] or handcraft.item_recipe(e.force, name)
+    local tech = r and not r.enabled and techs.opening(e.force, r.name)
     if tech then list[#list + 1] = tech end
   end
   if #list == 0 then return false end
@@ -480,7 +557,7 @@ function M.advance(rec, w, intent, h, unlock)
     if code then return nil, nil, why, code end
     if not tile then return answer(action, why) end
   end
-  local lab = e.surface.find_entities_filtered{type = "lab", position = at(tile, "lab"), radius = 0.3}[1]
+  local lab = util.standing_type(e.surface, nil, "lab", at(tile, "lab"), 0.3)
   if not lab or (rec.built or {})[lab.unit_number] ~= lab then return nil end
   research_own.queue(rec, e.force.technologies[tech.name])
   if e.force.current_research and e.force.current_research.name ~= tech.name then return nil, "waiting: " .. e.force.current_research.name .. " is being researched" end
@@ -508,14 +585,14 @@ goal_kinds.add("recycle", {
     goals.evaluate(rec, goal)
     if goal.status ~= "ACTIVE" then return nil end
     local action, why = M.goal_step(rec, w, goal, h, goals)
-    if action then action.info = {goal_id = goal.id, origin = goal.origin, label = "recycling"} end
+    if action then action.info = {goal_id = goal.id, origin = goal.origin, label = "recycling", tries = action.tries} end
     return action, why
   end,
   measure = function(rec, goal, goals)
     -- What its chest holds (never less than it held before: someone taking from it doesn't undo the collecting).
     local R = goal.recycle
     local surface = game.surfaces[goal.surface]
-    local chest = R.at and surface and surface.valid and surface.find_entities_filtered{name = prototypes.item[R.chest].place_result.name, position = R.at, radius = 0.3}[1]
+    local chest = R.at and surface and surface.valid and goal_parts.stands_at(surface, nil, prototypes.item[R.chest].place_result.name, R.at, nil, 0.3)
     if chest then
       R.reach = R.reach or {total = R.collected, last = R.collected}
       R.collected = goals.arrived(R.reach, chest.get_item_count(goal.item))

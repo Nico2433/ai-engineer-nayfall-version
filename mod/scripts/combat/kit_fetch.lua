@@ -1,17 +1,17 @@
 -- Kit fetch: the chests arm may take from and the plan of what it takes (`fetch_plan`), which chests it visits (memory.take_order).
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
-local threat = require("scripts.combat.threat")
+local supply_given = require("scripts.production.supply_given")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local memory = require("scripts.crew.memory")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
-local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
 local storm = require("scripts.combat.storm")
 local defense_equipment = require("scripts.combat.defense_equipment")
@@ -48,10 +48,8 @@ function M.fetch_plan(rec, more, named, from)
   local main = e.get_main_inventory()
   local chests = from or chests_near(rec)
   local total = {}
-  for _, c in ipairs(chests) do
-    for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
-      if H.quality_name(s.quality) == "normal" then total[s.name] = (total[s.name] or 0) + s.count end
-    end
+  for _, s in ipairs((supply_given.holdings(chests))) do
+    if s.quality == "normal" then total[s.name] = (total[s.name] or 0) + s.count end
   end
   if not next(total) then return {} end
   local function stock(name) return total[name] or 0 end
@@ -189,9 +187,11 @@ function M.fetch_plan(rec, more, named, from)
     end
     local vnames = sorted.keys(vused)
     for _, name in ipairs(vnames) do need(name, vused[name] + math.max((armor_used[name] or 0) - (armor_within[name] or 0), 0) - main.get_item_count(name)) end
-    -- (Fuel for a burner one with none; ammo for each gun that takes some.)
+    -- (Fuel for a burner one short of it - under two minutes' running in reach -; ammo for each gun that takes some.)
     local fuel = vehicle.get_fuel_inventory()
-    if fuel and fuel.is_empty() then
+    local _, left = nil, nil
+    if fuel then _, left = defense.vehicle_fuel(e, vehicle, true) end
+    if left and left < 120 * 60 then
       local cats = defense_equipment.fuel_categories(vehicle)
       if cats then
         local f = can_burn(cats)

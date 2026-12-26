@@ -1,6 +1,6 @@
--- Job part, machine probes: what a furnace or assembler is making, blocked outputs, drills feeding it, keep_waiting, take_out.
+-- Job part, machine probes: what a furnace or assembler is making, blocked outputs, drills feeding it, keep_waiting.
 local rates = require("scripts.core.rates")
-local util = require("scripts.core.util")
+local drills = require("scripts.core.drills")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local jobs_find = require("scripts.job.jobs_find")
@@ -94,19 +94,16 @@ end
 -- Whether drill `d`, which feeds `machine`, gives it something that ends up as `item` there.
 local function drill_gives(machine, d, item)
   local ore = d.mining_target
-  if not (ore and ore.valid) then
-    ore = machine.surface.find_entities_filtered{type = "resource", position = d.position, radius = 1}[1]
-  end
+  if not (ore and ore.valid) then ore = drills.ore_under(d) end
   local drop = ore and ore.prototype.mineable_properties.products
   local product = drop and drop[1] and drop[1].name
   return product == item or (product and smelter.is(machine) and smelts_into(machine.force, product) == item)
 end
 
 local function fed_by_drill(machine, item)
-  if not smelter.is(machine) and machine.type ~= "container" then return false end
-  for _, d in ipairs(machine.surface.find_entities_filtered{type = "mining-drill", force = machine.force,
-      position = machine.position, radius = 5}) do
-    if util.drill_target(d) == machine and drill_gives(machine, d, item) then return true end
+  if not smelter.is(machine) and not containers.is_chest(machine.type) then return false end
+  for _, d in ipairs(drills.feeders(machine)) do
+    if drill_gives(machine, d, item) then return true end
   end
   return false
 end
@@ -173,14 +170,6 @@ local function keep_waiting(job, machine, item, wanted, inside)
   return game.tick - job.progress_at < kw.stall and game.tick - job.wait_from < WAIT_TICKS
 end
 
--- Moves up to `count` of `item` from a building into the engineer's inventory, each item's state kept (a
--- machine's output first, util.move_from); returns how many.
-local function take_out(e, target, item, count, quality)
-  if count <= 0 then return 0 end
-  storage.own_rev = (storage.own_rev or 0) + 1 -- (what the own tier's kept answers say is out of date)
-  return util.move_from(target, e.get_main_inventory(), item, quality, count)
-end
-
 P.WAIT_TICKS = WAIT_TICKS
 P.drill_gives = drill_gives
 P.fed_by_drill = fed_by_drill
@@ -188,7 +177,6 @@ P.keep_waiting = keep_waiting
 P.making = making
 P.output_blocked = output_blocked
 P.short_input = short_input
-P.take_out = take_out
 P.takeable = takeable
 
 return P

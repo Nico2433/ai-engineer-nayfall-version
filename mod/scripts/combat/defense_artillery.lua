@@ -1,5 +1,6 @@
 -- Defense artillery: reach, shells, flares and manual fire.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local claims = require("scripts.production.claims")
 local inventory = require("scripts.core.inventory")
@@ -7,11 +8,12 @@ local handcraft = require("scripts.core.handcraft")
 local copies = require("scripts.core.copy")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
+local supply_given = require("scripts.production.supply_given")
 local jobs_chests = require("scripts.job.jobs_chests")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
-local arms = require("scripts.combat.arms")
-local danger = require("scripts.combat.danger")
+local arms = require("scripts.knowledge.arms")
+local danger = require("scripts.knowledge.danger")
 local enemies_of = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
 local defense_ammo = require("scripts.combat.defense_ammo")
@@ -57,11 +59,8 @@ end
 -- What the guns can be given and what is on hand. The pack and the chests the owner gave count (jobs.allowed_chests).
 local function holdings(rec)
   local e, chests = rec.entity, jobs.allowed_chests(rec, nil, nil, true)
-  return chests, function(name)
-    local n = e.get_item_count(name)
-    for _, c in ipairs(chests) do n = n + c.get_item_count(name) end
-    return n
-  end
+  local _, held = supply_given.holdings(chests)
+  return chests, function(name) return e.get_item_count(name) + held(name) end
 end
 -- Steps that take `need` of `item` into the pack: what the pack lacks, from the chests in turn.
 local function take_steps(chests, item, have, need, steps)
@@ -205,7 +204,7 @@ local function enemy_side(rec, target, proto, base, reach)
       for _, turn in ipairs({0, 0.3, -0.3, 0.6, -0.6}) do
         local c, sn = math.cos(turn), math.sin(turn)
         local p = {x = base.x + (ux * c - uy * sn) * s, y = base.y + (ux * sn + uy * c) * s}
-        if e.surface.is_chunk_generated({x = math.floor(p.x / 32), y = math.floor(p.y / 32)}) then
+        if e.surface.is_chunk_generated(geometry.chunk(p)) then
           local at = e.surface.find_non_colliding_position(proto.name, p, 6, 2)
           if at and util.distance(at, target) <= reach and not own_near(e, at, CLUTTER) and danger.assess(e.surface, at, e.force).level == "safe" then return at end
         end
@@ -245,7 +244,7 @@ local function emplacement(rec, target, proto, units)
       -- (0, +20, -20, +40, ... degrees off the way to the base.)
       local turn = ((k % 2 == 1) and 1 or -1) * math.ceil(k / 2) * ANGLE_STEP * math.pi / 180
       local at = {x = target.x + d * math.cos(toward + turn), y = target.y + d * math.sin(toward + turn)}
-      if e.surface.is_chunk_generated({x = math.floor(at.x / 32), y = math.floor(at.y / 32)})
+      if e.surface.is_chunk_generated(geometry.chunk(at))
         and assessed < ASSESS_MAX and util.can_build(e.surface, e.force, proto.name, at, 0) then
         assessed = assessed + 1
         if danger.assess(e.surface, at, e.force).level == "safe" then return at, auto, manual, d end
@@ -363,11 +362,7 @@ function M.fortified_gun(rec, args)
   local round = copies.shallow(args)
   round.artillery, round.x, round.y = nil, at.x, at.y
   -- (Sized by what the nearest base in its range can send: the gun fires at that one by itself.)
-  local nearest
-  for _, t in ipairs(targets) do
-    local d = util.distance(t, at)
-    if not nearest or d < nearest.d then nearest = {x = t.x, y = t.y, d = d} end
-  end
+  local nearest = geometry.nearest(targets, at)
   if nearest then round.sendable, round.sendable_unit = units_sendable(volley.group_of(e, nearest)) end
   if #steps == 0 then return M.fortify_tool(rec, round) end
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arty", describe = "setting up a fortified artillery at " .. serpent.line(util.pos(at))})
@@ -401,7 +396,7 @@ local function plan_emplacement(rec, target, args)
     util.fail("No artillery reaches " .. serpent.line(util.pos(target)) .. ", and no free, safe spot lies within the manual range (" .. math.floor(manual) ..
       " tiles, automatic " .. math.floor(auto) .. ") of it, outside the reach of the worms and nests there. Clear them another way or aim elsewhere")
   end
-  at = {x = math.floor(at.x) + 0.5, y = math.floor(at.y) + 0.5}
+  at = geometry.tile_center(at.x, at.y)
   -- (Nothing known to stand at the spot - uncharted, or `force`: the shells asked for fall there, no group to finish.)
   local blind = spot and #spot == 0
   local fire = blind and {x = target.x, y = target.y, count = args.count or 1} or fire_order(rec, target, args, targets, at, shell, total)
@@ -449,7 +444,7 @@ jobs.kinds.volley = {
     -- (Looked at once a second.)
     if game.tick % 60 ~= 0 then return nil end
     local e = rec.entity
-    if #e.surface.find_enemy_units(job.at, 60, e.force) > 0 then h.quiet_from, h.seen = game.tick, (h.seen or 0) + 1 end
+    if enemies_of.any_near(e.surface, e.force, job.at, 60, enemies_of.ROAMING_TYPES) then h.quiet_from, h.seen = game.tick, (h.seen or 0) + 1 end
     local quiet = game.tick >= h.quiet_from + QUIET_TICKS
     if not (quiet or game.tick - h.from >= HOLD_TICKS) then return nil end
     h.report.hold = {held_for_seconds = math.floor((game.tick - h.from) / 60), counterattack = (h.seen or 0) > 0 and "it came and was met" or "none came",
@@ -516,6 +511,41 @@ local function fire_at_group(rec, target, args)
   end
   return out
 end
+-- Friendly fire: what the loaded guns would throw spreads as far as its prototype says (an unreadable one counts as 6 tiles) and
+-- a margin more.
+function M.shell_blast(rec, list)
+  local widest = 0
+  if #list == 0 then
+    -- (No gun yet: what the shells it would bring throw.)
+    local _, total = holdings(rec)
+    local proto = turret_on_hand(total)
+    local shell = proto and shell_choice(rec, arms.proto_categories(proto), total)
+    if shell then widest = math.max(widest, next(threat.ammo(shell).damage) == nil and 6 or threat.ammo(shell).radius) end
+  end
+  for _, a in ipairs(list) do
+    local inv = ammo_inventory(a)
+    for _, stack in ipairs(inv and inv.get_contents() or {}) do
+      local info = threat.ammo(stack.name)
+      widest = math.max(widest, next(info.damage) == nil and 6 or info.radius)
+    end
+  end
+  return widest
+end
+-- Why nothing is fired at `target` with a blast of `widest`, or nil: nothing of ours, a friend's or a peaceful player's may stand
+-- inside it and its margin, the engineer included. Asked in the tick a flare goes down, and while it waits (defense_volley).
+function M.blast_blocker(e, target, widest)
+  local reach = widest + BLAST_MARGIN
+  local own, own_d = own_near(e, target, reach)
+  if util.distance(e.position, target) < reach and (not own_d or util.distance(e.position, target) < own_d) then
+    return "Not fired: " .. serpent.line(util.pos(target)) .. " is " .. math.floor(util.distance(e.position, target)) ..
+      " tiles from the engineer itself and the shells' blast reaches " .. math.floor(widest) .. " tiles (plus " .. BLAST_MARGIN .. " margin)"
+  end
+  if own then
+    return "Not fired: " .. serpent.line(util.pos(target)) .. " is " .. math.floor(own_d) .. " tiles from " .. (own.force == e.force and "your " or "") ..
+      arms.named(e, own) .. " at " .. serpent.line(util.pos(own.position)) .. " and the shells' blast reaches " .. math.floor(widest) ..
+      " tiles (plus " .. BLAST_MARGIN .. " margin). Aim further from your own buildings"
+  end
+end
 function M.artillery(rec, args)
   local e = rec.entity
   local list = args.guns or artillery_of(e)
@@ -561,40 +591,14 @@ function M.artillery(rec, args)
     local target = {x = x, y = y}
     local flare = flare_name()
     if not flare then util.fail("This game has no artillery flare (the artillery targeting remote's target), so artillery can't be aimed by script") end
-    -- Friendly fire: what the loaded guns would throw spreads as far as its prototype says (an unreadable one counts as 6 tiles) and
-    -- a margin more; nothing of ours may stand inside, the engineer included.
-    local widest = 0
-    if #list == 0 then
-      -- (No gun yet: what the shells it would bring throw.)
-      local _, total = holdings(rec)
-      local proto = turret_on_hand(total)
-      local shell = proto and shell_choice(rec, arms.proto_categories(proto), total)
-      if shell then widest = math.max(widest, next(threat.ammo(shell).damage) == nil and 6 or threat.ammo(shell).radius) end
-    end
-    for _, a in ipairs(list) do
-      local inv = ammo_inventory(a)
-      for _, stack in ipairs(inv and inv.get_contents() or {}) do
-        local info = threat.ammo(stack.name)
-        widest = math.max(widest, next(info.damage) == nil and 6 or info.radius)
-      end
-    end
-    local reach = widest + BLAST_MARGIN
-    local own, own_d = own_near(e, target, reach)
-    if util.distance(e.position, target) < reach and (not own_d or util.distance(e.position, target) < own_d) then
-      own, own_d = nil, util.distance(e.position, target)
-      util.fail("Not fired: " .. serpent.line(util.pos(target)) .. " is " .. math.floor(own_d) .. " tiles from the engineer itself and the shells' blast reaches " ..
-        math.floor(widest) .. " tiles (plus " .. BLAST_MARGIN .. " margin)")
-    end
-    if own then
-      util.fail("Not fired: " .. serpent.line(util.pos(target)) .. " is " .. math.floor(own_d) .. " tiles from your " .. own.name .. " at " ..
-        serpent.line(util.pos(own.position)) .. " and the shells' blast reaches " .. math.floor(widest) .. " tiles (plus " .. BLAST_MARGIN ..
-        " margin). Aim further from your own buildings")
-    end
+    local widest = M.shell_blast(rec, list)
+    local blocked = M.blast_blocker(e, target, widest)
+    if blocked then util.fail(blocked) end
     -- From the tool: nothing standing within the blast of a charted spot is not fired at (force overrides); uncharted is said and allowed.
     if args.from_tool and not args.force then
       if util.distance(e.position, target) <= ENGINEER_SIGHT or e.force.is_chunk_charted(e.surface, {math.floor(x / 32), math.floor(y / 32)}) then
         if #enemies_of.near(e.surface, e.force, target, widest + BLAST_MARGIN + volley.BLAST_MIN, enemies_of.BASE_TYPES) == 0 then
-          local near, nd = enemies_of.enemy_bases(e.surface, target, 600, e.force), nil
+          local near, nd = enemies_of.enemy_bases(e.surface, target, 600, e.force, true), nil
           for _, b in ipairs(near) do local d = util.distance(b.position, target); if not nd or d < nd then nd, out.nearest_base = d, util.pos(b.position) end end
           util.fail("Not fired: no nest or worm stands within the blast of " .. serpent.line(util.pos(target)) .. (nd and (", the nearest one is at " ..
             serpent.line(out.nearest_base) .. ", " .. math.floor(nd) .. " tiles away") or " or within 600 tiles of it") .. ". Pass force true to fire anyway")

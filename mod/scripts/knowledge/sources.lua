@@ -18,7 +18,7 @@ M.START_ORES = {"iron-ore", "copper-ore", "coal", "stone"}
 local PRESENT_TICKS = 1800
 
 local TYPES = {"resource", "tree", "simple-entity", "fish", "plant"}
-local mined_from, spoiled_from, smelted_by -- item -> list
+local mined_from, spoiled_from, smelted_by, launched_by -- item -> list
 
 local add = sorted.push
 
@@ -42,8 +42,12 @@ local STAGES = {
     end},
   {list = function(_, budget) return staged.names("item", budget) end,
     each = function(out, name)
-      local result = prototypes.item[name].spoil_result
+      local proto = prototypes.item[name]
+      local result = proto.spoil_result
       if result then add(out.spoiled, result.name, name) end
+      for _, product in ipairs(proto.rocket_launch_products or {}) do
+        add(out.launched, product.name, {name = name, amount = core_proto.average(product)})
+      end
     end},
   -- Recipes of one item ingredient making the item (smelting-shaped; the caller checks the machine).
   {list = function(_, budget) return staged.names("recipe", budget) end,
@@ -59,11 +63,12 @@ local STAGES = {
 }
 local build = staged.new(STAGES, function()
   local character = prototypes.entity.character
-  return {mined = {}, spoiled = {}, smelted = {}, categories = character and character.resource_categories or {["basic-solid"] = true}}
+  return {mined = {}, spoiled = {}, smelted = {}, launched = {}, categories = character and character.resource_categories or {["basic-solid"] = true}}
 end, function(out)
   for _, list in pairs(out.mined) do table.sort(list, function(a, b) return a.name < b.name end) end
   for _, list in pairs(out.spoiled) do table.sort(list) end
   for _, list in pairs(out.smelted) do table.sort(list) end
+  for _, list in pairs(out.launched) do table.sort(list, function(a, b) return a.name < b.name end) end
 end)
 
 -- The index a slice at a time (core/staged.lua), for callers that spread the build over ticks.
@@ -71,7 +76,7 @@ function M.warm(budget)
   if mined_from then return true end
   local out = build(budget)
   if not out then return false end
-  mined_from, spoiled_from, smelted_by = out.mined, out.spoiled, out.smelted
+  mined_from, spoiled_from, smelted_by, launched_by = out.mined, out.spoiled, out.smelted, out.launched
   return true
 end
 
@@ -133,8 +138,16 @@ function M.plant_text(item, hint)
     or (item .. " is given by the " .. hint.plant)
   local by_hand = #hint.harvest > 0 and ("; mine " .. table.concat(hint.harvest, ", ") .. " by hand to harvest (a mining drill can't mine living things)") or ""
   return chain .. by_hand .. ". To farm it: plant " .. hint.seed ..
-    (hint.seed_from == "makeable" and " (made from other items here)" or "") .. " with a " .. hint.tower ..
+    (hint.seed_from == "makeable" and " (made from other items here)" or hint.seed_from == "held" and " (you hold some)" or
+      hint.seed_from == "starter chest" and " (in the starter chest)" or "") .. " with a " .. hint.tower ..
     ": `goal` for " .. hint.seed
+end
+
+-- How a rocket launch gives `item` (an item's `rocket_launch_products`: no recipe does), in words; nil when none does.
+function M.launch_text(item)
+  if not mined_from then M.warm() end
+  local from = launched_by[item] and launched_by[item][1]
+  return from and ("it comes from launching " .. from.name .. " in a rocket (" .. from.amount .. " a launch; I don't launch cargo, your owner does)")
 end
 
 -- Whether any entity in `names` is within REACH of `center` on `surface`. A wide search, so the answer is
@@ -149,8 +162,11 @@ M.YIELD = {}
 local SWEEP_EVERY = 300
 -- An expired answer is kept this much longer (STALE_TICKS) and served while the tick's refresh allowance (REFRESH_PER_TICK wide searches) is used up,
 -- so answers that all began in one tick don't all come due in one tick: each key also lives PRESENT_TICKS plus a spread (JITTER) derived from the key
--- itself (same on every peer), and an absent answer lives ABSENT_TICKS (a missing source is looked for again less often).
+-- itself (same on every peer), and an absent answer lives ABSENT_TICKS (a missing source is looked for again less often). "Not here"
+-- over ground not made yet says little: it lives only UNMADE_TICKS and a spread, which still isn't a search each decision where a far
+-- edge stays unmade for good (a platform, a narrow map).
 local ABSENT_TICKS = 3600
+local UNMADE_TICKS = 300
 local JITTER = 900
 local STALE_TICKS = 1800
 local REFRESH_PER_TICK = 1
@@ -158,6 +174,25 @@ local function spread(k)
   local h = 0
   for i = 1, #k do h = (h * 31 + k:byte(i)) % 1000003 end
   return h % JITTER
+end
+-- Whether every chunk within REACH of `center` is made.
+local function all_made(surface, center)
+  local r = M.REACH
+  for cx = math.floor((center.x - r) / 32), math.floor((center.x + r) / 32) do
+    local dx = math.max(cx * 32 - center.x, center.x - cx * 32 - 32, 0)
+    for cy = math.floor((center.y - r) / 32), math.floor((center.y + r) / 32) do
+      local dy = math.max(cy * 32 - center.y, center.y - cy * 32 - 32, 0)
+      if dx * dx + dy * dy <= r * r and not surface.is_chunk_generated({cx, cy}) then return false end
+    end
+  end
+  return true
+end
+-- How long key `k`'s answer lives: `whole` is whether it found all that was asked, else `made` says whether the ground it
+-- looked over is all made.
+local function life(k, whole, made)
+  if whole then return PRESENT_TICKS + spread(k) end
+  if made then return ABSENT_TICKS + spread(k) end
+  return UNMADE_TICKS + spread(k) % UNMADE_TICKS
 end
 local function sweep(seen)
   if seen.swept and game.tick - seen.swept < SWEEP_EVERY then return end
@@ -186,7 +221,7 @@ local function pinned(field, k, look)
   return v
 end
 
-local function kept(surface, k, count)
+local function kept(surface, k, count, center)
   storage.sources_seen = storage.sources_seen or {}
   local seen = storage.sources_seen
   local hit = seen[k]
@@ -199,7 +234,7 @@ local function kept(surface, k, count)
     budget.left = budget.left - 1
   end
   local found = count() > 0
-  seen[k] = {found = found, till = game.tick + (found and PRESENT_TICKS or ABSENT_TICKS) + spread(k)}
+  seen[k] = {found = found, till = game.tick + life(k, found, not found and all_made(surface, center))}
   return found
 end
 
@@ -207,8 +242,8 @@ local function near_key(surface, center, key) return surface.name .. "|" .. math
 
 local function seen_near(surface, key, center, count)
   local k = near_key(surface, center, key)
-  if M.pinned then return pinned("seen", k, function() return kept(surface, k, count) end) end
-  return kept(surface, k, count)
+  if M.pinned then return pinned("seen", k, function() return kept(surface, k, count, center) end) end
+  return kept(surface, k, count, center)
 end
 
 -- A plant in an agricultural tower's planting area is the tower's crop: a mine job never takes it (jobs_find's `towers`), so it is
@@ -219,7 +254,7 @@ function M.tower_box(proto, p)
   if proto.type ~= "agricultural-tower" then return nil end
   local r, g = proto.agricultural_tower_radius or 0, proto.growth_grid_tile_size or 3
   local half = (2 * r + 1) * g / 2
-  return {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+  return geometry.box_around(p, half)
 end
 
 -- The planting areas of towers within `radius` of `center`, as keep-out boxes (cells.keep_out).
@@ -234,9 +269,24 @@ function M.tower_areas(surface, center, radius)
   end)
   return out
 end
-local function tower_areas(surface, center) return M.tower_areas(surface, center, M.REACH + 32) end
+-- The same within reach of `center`, kept a while like a presence answer (a tower search is milliseconds): per surface and center
+-- tile, in storage, a job's pins first. Asked about plants only, nothing else is a tower's crop.
+local function tower_areas(surface, center)
+  local k = near_key(surface, center, "towers")
+  local function look()
+    storage.sources_seen = storage.sources_seen or {}
+    local seen = storage.sources_seen
+    local hit = seen[k]
+    if hit and game.tick < hit.till then return hit.boxes end
+    sweep(seen)
+    local boxes = M.tower_areas(surface, center, M.REACH + 32)
+    seen[k] = {boxes = boxes, till = game.tick + PRESENT_TICKS + spread(k)}
+    return boxes
+  end
+  if M.pinned then return pinned("seen", k, look) end
+  return look()
+end
 local function cropped(entity, towers)
-  if entity.type ~= "plant" then return false end
   local p = entity.position
   for _, box in ipairs(towers) do
     if geometry.inside(p, box) then return true end
@@ -244,18 +294,30 @@ local function cropped(entity, towers)
   return false
 end
 
+M.cropped = cropped -- (`towers`: M.tower_areas)
+
+local function plant_names(names)
+  local plants = {}
+  for _, n in ipairs(names) do
+    local p = prototypes.entity[n]
+    if p and p.type == "plant" then plants[#plants + 1] = n end
+  end
+  return plants
+end
+
 -- How many of `names` stand within REACH of `center` and aren't a tower's crop, up to `limit`.
 local function free_count(surface, names, center, limit)
   local function count(n) return surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = n} end
   local n = count(limit)
-  if n == 0 then return 0 end
+  local plants = n > 0 and plant_names(names) or NONE
+  if #plants == 0 then return n end
   local crops, seen = 0, {}
   for _, box in ipairs(tower_areas(surface, center)) do
-    for _, e in ipairs(surface.find_entities_filtered{name = names, area = box}) do
+    for _, e in ipairs(surface.find_entities_filtered{name = plants, area = box}) do
       local p = e.position
       local at = p.x .. "," .. p.y -- (areas overlap: each counted once)
       local dx, dy = p.x - center.x, p.y - center.y
-      if e.type == "plant" and not seen[at] and dx * dx + dy * dy <= M.REACH * M.REACH then seen[at], crops = true, crops + 1 end
+      if not seen[at] and dx * dx + dy * dy <= M.REACH * M.REACH then seen[at], crops = true, crops + 1 end
     end
   end
   if crops == 0 then return n end
@@ -282,9 +344,11 @@ function M.prime(surface, groups, center, tiles)
   -- (A single one is `present`'s own search.)
   if #open < 2 then return end
   sweep(seen)
+  local made -- (looked up once: every group asks over the same ground)
   local function answer(g, found)
     local k = at .. g.key
-    seen[k] = {found = found, till = game.tick + (found and PRESENT_TICKS or ABSENT_TICKS) + spread(k)}
+    if not found and made == nil then made = all_made(surface, center) end
+    seen[k] = {found = found, till = game.tick + life(k, found, made)}
     if pins then pins[k] = found end
   end
   local budget = M.cold_budget
@@ -303,7 +367,7 @@ function M.prime(surface, groups, center, tiles)
     local find = tiles and surface.find_tiles_filtered or surface.find_entities_filtered
     local one = find(filter)[1]
     -- (A tower's crop answers nothing: its groups are left to be asked one by one.)
-    local crop = one ~= nil and not tiles and cropped(one, tower_areas(surface, center))
+    local crop = one ~= nil and not tiles and one.type == "plant" and cropped(one, tower_areas(surface, center))
     local rest = {}
     for _, g in ipairs(open) do
       local holds = false
@@ -335,7 +399,9 @@ local function kept_count(surface, k, names, center, limit)
     budget.left = budget.left - 1
   end
   local n = free_count(surface, names, center, limit)
-  seen[k] = {n = n, limit = limit, till = game.tick + PRESENT_TICKS + spread(k)}
+  -- (A count short of its limit is partly an absence; over made ground it is a count like any other.)
+  local whole = n >= limit or all_made(surface, center)
+  seen[k] = {n = n, limit = limit, till = game.tick + life(k, whole)}
   return n
 end
 
@@ -357,21 +423,42 @@ function M.present(surface, key, names, center)
   end)
 end
 
+-- Where the tiles of resource `name` are, within `where` ({position, radius} or {area}, and a `limit`): {x, y (its position), amount}, in no
+-- order. THE one question for a site search; asked of the map each time (a search that takes several calls keeps its own list).
+function M.tiles(surface, name, where)
+  local out = {}
+  for _, t in ipairs(surface.find_entities_filtered{name = name, position = where.position, radius = where.radius, area = where.area,
+    limit = where.limit}) do
+    local p = t.position
+    out[#out + 1] = {x = p.x, y = p.y, amount = t.amount}
+  end
+  return out
+end
+-- How many of them there are.
+function M.count_tiles(surface, name, where)
+  return surface.count_entities_filtered{name = name, position = where.position, radius = where.radius}
+end
+
 -- Whether `entity` is a plant still growing: mined by hand before `tick_grown` it gives nothing and is gone
 -- (Obsidiax's starter rock plants, created at its first visit, take 5 minutes).
 function M.growing(entity)
   return entity.type == "plant" and (entity.tick_grown or 0) > game.tick
 end
 
+-- Whether a plant among `names` within REACH of `center` is grown and no tower's crop.
+function M.grown(surface, names, center)
+  local towers = tower_areas(surface, center)
+  for _, e in ipairs(surface.find_entities_filtered{name = names, position = center, radius = M.REACH}) do
+    if (e.tick_grown or 0) <= game.tick and not cropped(e, towers) then return true end
+  end
+  return false
+end
+
 -- Ticks until the first plant among `names` within REACH of `center` is grown, or nil when none of them is
 -- growing there, and that plant's name. Only plants are scanned (a few hundred at most: trees and rocks are
 -- other types). Ties go to the first name, so every peer says the same.
 function M.grown_in(surface, names, center)
-  local plants = {}
-  for _, n in ipairs(names) do
-    local p = prototypes.entity[n]
-    if p and p.type == "plant" then plants[#plants + 1] = n end
-  end
+  local plants = plant_names(names)
   if #plants == 0 then return nil end
   local soon, which
   local towers = tower_areas(surface, center)
@@ -411,11 +498,21 @@ function M.hand_near(surface, item, center)
   return M.present(surface, "hand:" .. item, M.hand(item), center)
 end
 
+-- Whether `item` is on `surface`: a patch that gives it anywhere, or something near `center` a hand gets it from.
+function M.there(surface, item, center)
+  local patches = {}
+  for _, s in ipairs(M.of(item)) do
+    if s.resource then patches[#patches + 1] = s.name end
+  end
+  if #patches > 0 and surface.count_entities_filtered{name = patches, limit = 1} > 0 then return true end
+  return M.hand_near(surface, item, center)
+end
+
 -- The fuel found around the start (goals.fuel_item, until fuel_for): the best by fuel value, then name, of
 -- what the resource patches within 192 tiles (a square) of `center` give, and wood when there are trees
 -- there. Lignumis: peat. Nil when nothing there burns.
 function M.start_fuel(surface, center)
-  local area = {{center.x - 192, center.y - 192}, {center.x + 192, center.y + 192}}
+  local area = geometry.box_around(center, 192)
   local candidates, names = {}, {}
   for _, e in ipairs(surface.find_entities_filtered{area = area, type = "resource"}) do
     if not names[e.name] then

@@ -1,7 +1,8 @@
--- The pure rules of hand-crafting (no storage, no queue: job/crafts.lua has those): whether the engineer can make a recipe by
+-- The pure rules of hand-crafting (no storage, no queue: crew/crafts.lua has those): whether the engineer can make a recipe by
 -- hand, how many it can make now, what a craft makes, and the walk down a recipe tree.
 local proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
+local labs = require("scripts.core.labs")
 
 local M = {}
 
@@ -70,6 +71,30 @@ function M.makes(recipe, item)
   return n
 end
 
+-- Whether the recipe prototype `recipe` is a way to `item`: its main product is; of one with none, everything it gives more
+-- of than it takes (uranium processing gives both uraniums).
+function M.gives(recipe, item)
+  local main = recipe.main_product
+  if main then return main.name == item end
+  local taken = 0
+  for _, i in ipairs(recipe.ingredients) do
+    if i.name == item then taken = taken + i.amount end
+  end
+  return M.makes(recipe, item) > taken
+end
+
+-- What the recipe prototype `recipe` is for, where one name is wanted: its main product, else the item it is named after,
+-- else the first item it gives.
+function M.product(recipe)
+  if recipe.main_product then return recipe.main_product.name end
+  local first
+  for _, p in ipairs(recipe.products) do
+    if p.name == recipe.name then return p.name end
+    if p.type == "item" then first = first or p.name end
+  end
+  return first
+end
+
 -- How many of `item` one craft of `recipe` gives for certain (0 for a roll): what the crafts for a count are worked out by.
 function M.sure(recipe, item)
   local n = 0
@@ -105,6 +130,19 @@ function M.enabled_for(force, item)
   for _, name in ipairs(proto.recipes_making(item)) do
     local r = force.recipes[name]
     if r and r.enabled and another(r, item) then return r end
+  end
+end
+
+labs.enabled_for = M.enabled_for
+
+-- The recipe `item` is made by for `force`, researched or not: the enabled one (M.enabled_for), else the one of its name,
+-- else the first by name that makes it out of something else. nil: none.
+function M.item_recipe(force, item)
+  local r = M.enabled_for(force, item) or force.recipes[item]
+  if r then return r end
+  for _, name in ipairs(proto.recipes_making(item)) do
+    local other = force.recipes[name]
+    if other and another(other, item) then return other end
   end
 end
 
@@ -184,7 +222,7 @@ end
 
 -- "about 8 min", for `seconds` of crafting.
 function M.about(seconds)
-  if seconds < 90 then return "about " .. math.ceil(seconds) .. " s" end
+  if seconds < 90 then return "about " .. math.max(1, math.ceil(seconds)) .. " s" end -- (never "0 s", nor "-0 s")
   return "about " .. math.ceil(seconds / 60) .. " min"
 end
 

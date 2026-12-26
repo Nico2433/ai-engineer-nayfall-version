@@ -1,6 +1,7 @@
 -- Where a goal's site is looked for, a share a call: the one stepping place of the belt line's, fluid line's, outpost's and
 -- farm's searches. The engineer's decision calls it, and between decisions every tick does (autopilot.step_searches):
 -- `goal.planning` says a search is under way. Each search takes its turn of the tick's budget (util.turn, util.take).
+local locate = require("scripts.core.where")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local lines = require("scripts.production.lines")
@@ -16,17 +17,15 @@ function P.init(M, shared)
   local keep_out = shared.keep_out
 
   local function line_site(rec, goal, h)
-    local s, e, L = h.state(rec), rec.entity, goal.line
+    local s, L = h.state(rec), goal.line
     local belt = L.mode == "belt"
     local b, code, why
-    if belt then
-      if goal.id and not util.turn(rec.id .. ":" .. goal.id, nil, util.budget_left() >= util.SEARCH_UNITS) then
-        return nil, "planning the " .. goal.item .. " belt line"
-      end
-      util.take(util.SEARCH_UNITS)
-      b, code, why = belt_line.step(rec, goal, goal.site or s.home or e.position, keep_out(rec, s, h))
-    else b, why = lines.place(rec, goal, goal.site or s.home or e.position, keep_out(rec, s, h)) end
-    if not b and belt and not code then return nil, "planning the " .. goal.item .. " belt line" end
+    local looking = "planning the " .. goal.item .. (belt and " belt line" or " line")
+    if goal.id and not util.turn(rec.id .. ":" .. goal.id, nil, util.budget_left() >= util.SEARCH_UNITS) then return nil, looking end
+    util.take(util.SEARCH_UNITS)
+    if belt then b, code, why = belt_line.step(rec, goal, goal.site or locate.home(rec), keep_out(rec, s, h))
+    else b, why = lines.place(rec, goal, goal.site or locate.home(rec), keep_out(rec, s, h)) end
+    if not (b or code or why) then return nil, looking end
     if not b then return nil, why, true, code end
     goal.block = b goals.touch(goal, rec.id)
     if belt then
@@ -45,8 +44,8 @@ function P.init(M, shared)
 
   -- (The claims are read when the search starts and again as the layout is published, and the block is kept in the same tick.)
   local function fluid_site(rec, goal, h)
-    local s, e = h.state(rec), rec.entity
-    local home = goal.site or s.home or e.position
+    local s = h.state(rec)
+    local home = goal.site or locate.home(rec)
     local b, code, why = fluid_line.step(rec, goal, home, function(near) return keep_out(rec, s, h, nil, near) end, M)
     if code then return nil, why, true, code end
     if not b then return nil, "planning the " .. goal.item .. " fluid line" end

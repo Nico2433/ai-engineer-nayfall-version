@@ -5,10 +5,12 @@
 -- the new pair is built first and the old one picked up after, so the base never has fewer pairs (and
 -- the growth goals don't build burner ones again). Electric drills need no coal, so most refueling ends.
 
+local locate = require("scripts.core.where")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local power = require("scripts.knowledge.power")
 local cells = require("scripts.production.cells")
+local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local ap_layout = require("scripts.auto.autopilot_layout")
@@ -30,6 +32,7 @@ local EDRILL = ap_steps.EDRILL
 local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local offsets = ap_layout.offsets
+local look, SPOT, WAY = ap_layout.look, ap_layout.SPOT, ap_layout.WAY
 local rotate = ap_claims.rotate
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -40,7 +43,7 @@ local function epair_parts(p, kind)
   if kind == "chest" then
     local v = prototypes.entity[EDRILL].vector_to_place_result or {0, -2.3}
     local vx, vy = rotate(v, SOUTH)
-    return {drill = p, chest = {x = math.floor(p.x + vx) + 0.5, y = math.floor(p.y + vy) + 0.5}, pole = {x = p.x + 2, y = p.y}}
+    return {drill = p, chest = geometry.tile_center(p.x + vx, p.y + vy), pole = {x = p.x + 2, y = p.y}}
   end
   return {drill = p, furnace = {x = p.x - 0.5, y = p.y + 2.5}, pole = {x = p.x + 2, y = p.y}}
 end
@@ -50,48 +53,45 @@ local function epair_fits(surface, force, ore, p, kind)
   local parts = epair_parts(p, kind)
   local counts = jobs.drill_resources(surface, prototypes.entity[EDRILL], p)
   local name, n = next(counts)
+  if name ~= ore or next(counts, name) ~= nil or n < 12 then return false end
   local out = parts.chest and can_place(surface, force, CHEST, parts.chest, NORTH) or (parts.furnace and can_place(surface, force, FURNACE, parts.furnace, NORTH))
-  return name == ore and next(counts, name) == nil and n >= 12 and can_place(surface, force, EDRILL, p, SOUTH)
-    and out and can_place(surface, force, POLE, parts.pole, NORTH)
+  return can_place(surface, force, EDRILL, p, SOUTH) and out and can_place(surface, force, POLE, parts.pole, NORTH)
 end
 
--- A spot for the electric pair replacing `pair`, near it, and the poles that connect it to the network.
-local function epair_spot(rec, w, pair)
+-- A spot for the electric pair replacing `pair`, near it, and the poles that connect it to the network. Nil and true while it is
+-- still looking (ap_layout.look: a patch the network can't reach has hundreds of spots with ore and no way to any).
+local function epair_spot(rec, pair)
   local s, e = state(rec), rec.entity
-  local usable = poles.usable(e, rec)
-  local network = cells.network_poles(e, pair.drill.position)
+  local from = pair.drill.position
+  local network = cells.network_poles(e, from)
   if #network == 0 then return nil end
+  local usable = poles.usable(e, rec)
   local avoid = claims.keep_out(rec)
-  local bases = util.enemy_bases(e.surface, pair.drill.position, 30 + util.NEST_CLEARANCE)
-  local ax, ay = math.floor(pair.drill.position.x), math.floor(pair.drill.position.y)
+  for _, box in ipairs(pair.off or {}) do avoid[#avoid + 1] = box end
+  local bases = util.enemy_bases(e.surface, from, 30 + util.NEST_CLEARANCE)
+  local ax, ay = math.floor(from.x), math.floor(from.y)
   -- (The candidates lie within 20 of the drill, their parts a few tiles past that.)
-  local taken = claims.round(avoid, geometry.box_around(pair.drill.position, 26))
-  local function unclaimed(p)
+  local taken = claims.round(avoid, geometry.box_around(from, 26))
+  local ring = offsets()
+  return look(rec, "pair " .. pair.ore .. " " .. (pair.kind or "") .. ax .. "," .. ay, #ring, function(i, asked)
+    local p = {x = ax + ring[i][1] + 0.5, y = ay + ring[i][2] + 0.5}
+    if s.skip[p.x .. "," .. p.y] or util.base_near(bases, p) then return nil end
     local parts = epair_parts(p, pair.kind)
-    return claims.free(taken, geometry.box_around(parts.drill, 1.5)) and claims.free(taken, geometry.box_around(parts.pole, 0.5))
-      and claims.free(taken, geometry.box_around(parts.chest or parts.furnace, parts.chest and 0.5 or 1))
-  end
-  for _, o in ipairs(offsets()) do
-    local p = {x = ax + o[1] + 0.5, y = ay + o[2] + 0.5}
-    if not s.skip[p.x .. "," .. p.y] and not util.base_near(bases, p) and epair_fits(e.surface, e.force, pair.ore, p, pair.kind) and unclaimed(p)
-      and owner_clear(e.surface, e.force, p) then
-      local parts = epair_parts(p, pair.kind)
-      local nearest = network[1]
-      for _, pole in ipairs(network) do
-        if util.distance(pole.position, parts.pole) < util.distance(nearest.position, parts.pole) then nearest = pole end
-      end
-      -- (The way there stays off the ground the pair's own drill and chest or furnace are about to take.)
-      local n = #avoid
-      avoid[n + 1] = geometry.box_around(parts.drill, 1.5)
-      avoid[n + 2] = geometry.box_around(parts.chest or parts.furnace, parts.chest and 0.5 or 1)
-      local line, item = poles.way(e, usable, POLE, nearest.position, poles.wire_of(nearest.name), parts.pole, avoid)
-      avoid[n + 1], avoid[n + 2] = nil, nil
-      if line then
-        parts.line, parts.line_item = line, item
-        return parts
-      end
-    end
-  end
+    local drill = geometry.box_around(parts.drill, 1.5)
+    local out = geometry.box_around(parts.chest or parts.furnace, parts.chest and 0.5 or 1)
+    -- (By arithmetic first: ground that's taken costs no question.)
+    if not (claims.free(taken, drill) and claims.free(taken, geometry.box_around(parts.pole, 0.5)) and claims.free(taken, out)) then return nil end
+    asked.n = asked.n + SPOT
+    if not (epair_fits(e.surface, e.force, pair.ore, p, pair.kind) and owner_clear(e.surface, e.force, p)) then return nil end
+    local nearest = poles.nearest(network, from, parts.pole)
+    -- (The way there stays off the ground the pair's own drill and chest or furnace are about to take.)
+    local n = #avoid
+    avoid[n + 1], avoid[n + 2] = drill, out
+    asked.n = asked.n + WAY
+    parts.line, parts.line_item = poles.way(e, usable, POLE, nearest.position, parts.pole, avoid, nil, nil, asked)
+    avoid[n + 1], avoid[n + 2] = nil, nil
+    return parts.line and parts
+  end)
 end
 
 -- place_all's answer for an electric pair `plan` (epair_spot's), its furnace's coal among the steps.
@@ -102,8 +102,10 @@ local function epair_build(rec, w, plan, label)
   places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
   if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
   else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
-  local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{"coal", 5}} or nil, label)
-  if steps and plan.furnace then steps[#steps + 1] = {action = "insert", item = "coal", count = 5, x = plan.furnace.x, y = plan.furnace.y} end
+  local fuel = plan.furnace and goals.carried_fuel(prototypes.entity[FURNACE], rec.entity, state(rec).home, 5)
+  if plan.furnace and not fuel then return nil, label .. ": nothing that burns in a furnace can be had here" end
+  local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{fuel, 5}} or nil, label)
+  if steps and plan.furnace then steps[#steps + 1] = {action = "insert", item = fuel, count = 5, x = plan.furnace.x, y = plan.furnace.y} end
   return action, waiting, steps
 end
 
@@ -121,7 +123,7 @@ local FULL_LOAD = 0.95
 -- The build order's electric pair step (build's late hook: `build` calls it once the coal belt runs).
 ap_build.build_electric = function(rec, w, goal)
   local s, e = state(rec), rec.entity
-  local load = power_load(e, s.home or e.position)
+  local load = power_load(e, locate.home(rec))
   if not load then return nil, "electric drills: waiting for power" end
   if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (power at " .. math.floor(load * 100) .. "%)" end
   local anchor = w.first[key(goal)]
@@ -130,7 +132,8 @@ ap_build.build_electric = function(rec, w, goal)
     anchor = jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, bases)
     if not anchor then return nil, "there's no " .. goal.ore .. " within 256 tiles that's safe from enemy nests", true end
   end
-  local plan = epair_spot(rec, w, {drill = anchor, ore = goal.ore, kind = goal.kind})
+  local plan, looking = epair_spot(rec, {drill = anchor, ore = goal.ore, kind = goal.kind})
+  if looking then return nil, "looking for a clear spot for an electric drill on " .. goal.ore end
   if not plan then return nil, "there's no room for an electric drill on " .. goal.ore .. " near the others", true end
   local action, waiting, steps = epair_build(rec, w, plan, goal.label)
   if not steps then return action, waiting end
@@ -138,6 +141,7 @@ ap_build.build_electric = function(rec, w, goal)
 end
 
 function P.init(facade) M = facade end
+P.epair_fits = epair_fits
 P.epair_spot = epair_spot
 P.epair_build = epair_build
 P.power_load = power_load

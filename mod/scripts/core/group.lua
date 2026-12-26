@@ -28,8 +28,7 @@ function M.chain(seed, opts)
   while out[head] and #out < opts.max do
     local box = out[head].bounding_box
     head = head + 1
-    local query = {force = force, area = {left_top = {x = box.left_top.x - pad, y = box.left_top.y - pad},
-      right_bottom = {x = box.right_bottom.x + pad, y = box.right_bottom.y + pad}}}
+    local query = {force = force, area = geometry.grow(box, pad)}
     for k, v in pairs(opts.filter) do query[k] = v end
     local found = surface.find_entities_filtered(query)
     table.sort(found, function(a, b) return (a.unit_number or 0) < (b.unit_number or 0) end)

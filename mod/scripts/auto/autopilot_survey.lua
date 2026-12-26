@@ -1,12 +1,15 @@
 -- What the engineer has built, by role: adopt (saves from before buildings were tracked), fuel/ore_under helpers and survey (rec.built -> counts, burners, furnaces, science units...).
 
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
+local drills = require("scripts.core.drills")
 local smelter = require("scripts.core.smelter")
 require("scripts.job.jobs")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local by_type = require("scripts.core.built")
+local barred = require("scripts.job.jobs_supply").barred
 local DRILL = ap_core.DRILL
 local PACK = ap_core.PACK
 local GEAR = ap_core.GEAR
@@ -41,8 +44,7 @@ local function ore_under(drill)
   local unit, p = drill.unit_number, drill.position
   local kept = storage.drill_ore[unit]
   if kept and kept.resource.valid and kept.x == p.x and kept.y == p.y then return kept.name end
-  local r = drill.prototype.mining_drill_radius
-  local found = drill.surface.find_entities_filtered{type = "resource", area = {{p.x - r, p.y - r}, {p.x + r, p.y + r}}, limit = 1}[1]
+  local found = drills.ore_under(drill)
   storage.drill_ore[unit] = found and {resource = found, name = found.name, x = p.x, y = p.y} or nil
   return found and found.name
 end
@@ -50,6 +52,11 @@ end
 local function add(w, k, entity)
   w.count[k] = (w.count[k] or 0) + 1
   w.first[k] = w.first[k] or entity
+end
+
+local function planned(name, t)
+  local p = name and prototypes.entity[name]
+  return p and p.type == t
 end
 
 -- The engineer's buildings by role. count["pair:iron-ore"] is the number of iron drills feeding a furnace,
@@ -138,6 +145,14 @@ local function survey(rec)
   -- The ore lines' own parts (ore_lines below): their drills, furnaces and plate chests.
   local lines = (rec.auto and rec.auto.ore_plan) or {}
   local line_at = lines.parts or {}
+  -- (And what stands of a layout being replaced, until the new one is built.)
+  local old = rec.auto and rec.auto.old_lines
+  if old then
+    local both = {}
+    for k, v in pairs(old.parts or {}) do both[k] = v end
+    for k, v in pairs(line_at) do both[k] = v end
+    line_at = both
+  end
   local entities, kinds, names = by_type.surveyed(rec)
   local cells -- (goals.cell_lookup: made when a furnace is first asked about)
   local function cell_recipe(furnace)
@@ -146,11 +161,15 @@ local function survey(rec)
   end
   for id, entity in pairs(entities) do
     local t, name = kinds[id], names[id]
+    -- (Its chest made a logistic one is fed and emptied like any.)
+    if t == "logistic-container" then t = "container" end
     if not entity.valid then
       by_type.remove(rec, id)
-    elseif next(line_at) and line_at[key_of(entity.position)] == name then
+    -- (By its type: a player's upgrade leaves it the lines' part.)
+    elseif next(line_at) and planned(line_at[key_of(entity.position)], t) then
       if smelter.is_kind(t, name) then w.line_furnaces[#w.line_furnaces + 1] = entity
-      elseif t == "container" then w.plate_chests[#w.plate_chests + 1] = entity
+      elseif t == "container" then
+        if not barred(rec, entity) then w.plate_chests[#w.plate_chests + 1] = entity end
       elseif t == "electric-pole" then w.poles[#w.poles + 1] = entity
       elseif t == "inserter" then w.inserters[#w.inserters + 1] = entity end
     elseif t == "mining-drill" and burns(name)
@@ -173,18 +192,18 @@ local function survey(rec)
         fed[target.unit_number] = true
         if ore then add(w, "pair:" .. ore, entity) end
         w.electric_pairs[#w.electric_pairs + 1] = {drill = entity, furnace = target, ore = ore}
-      elseif target and target.type == "container" and ore_under(entity) == "coal" then
+      elseif target and containers.is_chest(target.type) and ore_under(entity) == "coal" then
         -- The coal mine: electric drills filling chests the engineer takes coal from.
         w.mine_drills = (w.mine_drills or 0) + 1
         w.mine_chests = w.mine_chests or {}
-        w.mine_chests[#w.mine_chests + 1] = target
+        if not barred(rec, target) then w.mine_chests[#w.mine_chests + 1] = target end
         -- (And its parts, which the coal belt growing over the coal may move: mine_parts' pole beside it.)
         w.mine_parts = w.mine_parts or {}
         w.mine_parts[#w.mine_parts + 1] = entity
         w.mine_parts[#w.mine_parts + 1] = target
-        local pole = entity.surface.find_entities_filtered{type = "electric-pole", position = {entity.position.x + 2, entity.position.y}, radius = 0.3}[1]
+        local pole = util.standing_type(entity.surface, nil, "electric-pole", {entity.position.x + 2, entity.position.y}, 0.3)
         if pole then w.mine_parts[#w.mine_parts + 1] = pole end
-      elseif target and target.type == "container" then
+      elseif target and containers.is_chest(target.type) and not barred(rec, target) then
         -- The stone drill's electric replacement.
         local ore = ore_under(entity)
         if ore then add(w, "chest:" .. ore, entity) end
@@ -196,11 +215,13 @@ local function survey(rec)
     elseif t == "mining-drill" then
       local ore = ore_under(entity)
       local target = util.drill_target(entity)
-      local kind = target and ((smelter.is(target) and "pair") or (target.type == "container" and "chest")) or nil
+      local kind = target and ((smelter.is(target) and "pair") or (containers.is_chest(target.type) and "chest")) or nil
       local first = target and target.unit_number and not fed[target.unit_number]
       if target and target.unit_number then fed[target.unit_number] = true end
       if ore and target and target.type == "mining-drill" then
         links[entity.unit_number] = {drill = entity, target = target, ore = ore}
+      elseif ore and kind == "chest" and barred(rec, target) then
+        -- (What it digs is somebody else's: refueled, and no outlet of the engineer's.)
       elseif ore and kind then
         add(w, kind .. ":" .. ore, entity)
         if kind == "pair" and first and smelter.by_recipe(target) then jobs_place_spot.set_furnace(entity, (rec.built or {})[target.unit_number] == target) end
@@ -238,7 +259,7 @@ local function survey(rec)
       w.burners[#w.burners + 1] = entity
       w.furnaces[#w.furnaces + 1] = entity
     elseif t == "container" then
-      w.chests[#w.chests + 1] = entity
+      if not barred(rec, entity) then w.chests[#w.chests + 1] = entity end
     elseif t == "boiler" then
       w.burners[#w.burners + 1] = entity
     elseif t == "generator" then
@@ -308,14 +329,14 @@ local function survey(rec)
   for _, inserter in ipairs(w.inserters) do
     local from, drop = inserter.pickup_target, inserter.drop_target
     local unit = drop and drop.unit_number and by_unit[drop.unit_number]
-    if unit and from and from.type == "container" then unit.chest = from end
+    if unit and from and containers.is_chest(from.type) then unit.chest = from end
     if unit and from and from.type == "assembling-machine" then
       local recipe = from.get_recipe()
       if recipe and recipe.name == GEAR and from.is_connected_to_electric_network() and inserter.is_connected_to_electric_network() then
         unit.gear = from
       end
     end
-    if from and from.type == "container" and drop and drop.type == "assembling-machine" then
+    if from and containers.is_chest(from.type) and drop and drop.type == "assembling-machine" then
       local recipe = drop.get_recipe()
       if recipe and recipe.name == GEAR then gear_chests[drop.unit_number] = from end
     end

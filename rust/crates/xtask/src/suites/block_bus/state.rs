@@ -11,7 +11,22 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 20] = [
+pub(super) const NAMES: [&str; 35] = [
+    "power over water",
+    "power over too much water",
+    "a rare machine lost",
+    "cancelled while building, engineer away",
+    "cancelled while mending, engineer away",
+    "cancelled while mending, a player's ghost there",
+    "losses while it goes up",
+    "an order midway",
+    "a save half-way",
+    "two side by side",
+    "taken over half built",
+    "power off claimed ground",
+    "power round claimed ground",
+    "power from a short pole",
+    "upgraded machines",
     "another bus and a removed engineer",
     "a tap that fails",
     "a tap that raises",
@@ -39,8 +54,17 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
     for name in NAMES {
         if only.take(name) {
             println!("{name}");
+            // (Two servers, one after the other.)
+            if name == "a save half-way" {
+                super::going_up::reload(s).await?;
+                continue;
+            }
             s.server(
                 StartOptions {
+                    mods: (name == "a rare machine lost")
+                        .then(|| "quality".to_string())
+                        .into_iter()
+                        .collect(),
                     fixture_mods: [
                         "no steel",
                         "an unfed chest",
@@ -54,6 +78,26 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     ..StartOptions::port(ports::BLOCK_BUS)
                 },
                 async |server: &Server| match name {
+                    "power over water" => super::power::river(server).await,
+                    "power over too much water" => super::power::sea(server).await,
+                    "a rare machine lost" => super::power::rare(server).await,
+                    "cancelled while building, engineer away" => {
+                        super::going_up::cancel_building(server).await
+                    }
+                    "cancelled while mending, engineer away" => {
+                        super::going_up::cancel_mending(server).await
+                    }
+                    "cancelled while mending, a player's ghost there" => {
+                        super::going_up::cancel_theirs(server).await
+                    }
+                    "losses while it goes up" => super::going_up::losses(server).await,
+                    "an order midway" => super::going_up::ordered(server).await,
+                    "two side by side" => super::going_up::beside(server).await,
+                    "taken over half built" => super::going_up::taken_over(server).await,
+                    "power off claimed ground" => super::power::claimed(server).await,
+                    "power round claimed ground" => super::power::round(server).await,
+                    "power from a short pole" => super::power::short_pole(server).await,
+                    "upgraded machines" => super::power::upgraded(server).await,
                     "a tap that fails" => tap(server, false).await,
                     "a tap that raises" => tap(server, true).await,
                     "quiet jobs" => quiet(server).await,
@@ -363,19 +407,28 @@ async fn finished_parts(server: &Server) -> R<()> {
     let added = goal(server, json!({"item": CASES[0].goal, "x": x, "y": y})).await?;
     remember(server, &added["id"]).await?;
     wait(server, "done", |s| s["phase"] == json!("done")).await?;
-    // Two machines of one recipe: the first is destroyed, the second taken out as events_build.lua does it.
+    // Four machines (the first two of one recipe): the first is destroyed, the second taken out as events_build.lua does it, the third taken
+    // away by a script that raises the event, the fourth by one that says nothing.
     modj(server, "local b = mod('block_build').get(storage.block) storage.two = {} for _, t in ipairs(b.todo) do \
-          if t.recipe and t.recipe == (storage.two[1] or t).recipe and #storage.two < 2 then storage.two[#storage.two + 1] = t end end \
+          if t.recipe and (#storage.two ~= 1 or t.recipe == storage.two[1].recipe) and #storage.two < 4 then storage.two[#storage.two + 1] = t end end \
         local function at(t) return game.surfaces[1].find_entity(t.name, t.position) end at(storage.two[1]).die() \
-        local m = at(storage.two[2]) mod('parts').taken(m.unit_number) m.destroy() rcon.print('{}')").await?;
+        local m = at(storage.two[2]) mod('parts').taken(m.unit_number) m.destroy() \
+        at(storage.two[3]).destroy{raise_destroy = true} at(storage.two[4]).destroy() \
+        mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id).check_at = nil rcon.print('{}')").await?;
     let state = "local function at(t) local m = game.surfaces[1].find_entity(t.name, t.position) return m and m.get_recipe() and m.get_recipe().name == t.recipe or false end \
         local g = mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id) \
-        rcon.print(helpers.table_to_json({died = at(storage.two[1]), taken = at(storage.two[2]), status = g.status, id = g.id}))";
+        rcon.print(helpers.table_to_json({died = at(storage.two[1]), taken = at(storage.two[2]), raised = at(storage.two[3]), silent = at(storage.two[4]), status = g.status, id = g.id}))";
     server
         .until(
-            "the destroyed machine to be built again",
+            "the destroyed and the removed machines to be built again",
             120.0,
-            async || Ok((modj(server, state).await?["died"] == json!(true)).then_some(())),
+            async || {
+                let got = modj(server, state).await?;
+                Ok(["died", "raised", "silent"]
+                    .iter()
+                    .all(|k| got[*k] == json!(true))
+                    .then_some(()))
+            },
         )
         .await?;
     later(server, 3600).await?;
@@ -393,6 +446,30 @@ async fn finished_parts(server: &Server) -> R<()> {
             async || Ok((modj(server, state).await?["taken"] == json!(true)).then_some(())),
         )
         .await?;
+    // Another mod upgrades two of its inserters, one saying so and one not: they are still the block's, nothing is put over them.
+    modj(server, "local b = mod('block_build').get(storage.block) local s, n = game.surfaces[1], 0 storage.up = {} \
+          for _, t in ipairs(b.todo) do local m = n < 2 and t.name == 'inserter' and s.find_entity(t.name, t.position) \
+            if m then n = n + 1 storage.up[n] = m.position \
+              s.create_entity{name = 'fast-inserter', position = m.position, direction = m.direction, force = m.force, fast_replace = true, spill = false, raise_built = n == 1} end end \
+          assert(n == 2, 'two inserters') rcon.print('{}')").await?;
+    // (Asked in one go, before anything has had a tick to mend it: what the goal has there, and what it says is down.)
+    let got = modj(server, "local b = mod('block_build').get(storage.block) local s, g, P = game.surfaces[1], mod('goals').get(storage.who, b.goal_id), mod('parts') \
+        local said = P.tier_at(g, storage.up[1]) g.check_at = nil local down = #P.lost(g) \
+        rcon.print(helpers.table_to_json({said = said, silent = P.tier_at(g, storage.up[2]), down = down}))").await?;
+    check!(
+        T,
+        got == json!({"said": "fast-inserter", "silent": "fast-inserter", "down": 0}),
+        "an upgrade by another mod is bound, said or silent: {got}"
+    );
+    later(server, 3600).await?;
+    let got = modj(server, "local s, g = game.surfaces[1], mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id) local fast, ghosts = 0, 0 \
+        for _, p in ipairs(storage.up) do fast = fast + s.count_entities_filtered{name = 'fast-inserter', position = p} ghosts = ghosts + s.count_entities_filtered{name = 'entity-ghost', position = p} end \
+        rcon.print(helpers.table_to_json({fast = fast, ghosts = ghosts, down = #mod('parts').lost(g), status = g.status}))").await?;
+    check!(
+        T,
+        got == json!({"fast": 2, "ghosts": 0, "down": 0, "status": "COMPLETE"}),
+        "upgraded by another mod, they are still its parts: {got}"
+    );
     Ok(())
 }
 

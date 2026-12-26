@@ -4,12 +4,13 @@ local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
+local put_away = require("scripts.core.put_away")
 local smelter = require("scripts.core.smelter")
+local core_proto = require("scripts.core.proto")
 local inventory = require("scripts.core.inventory")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
-local base_supply = require("scripts.production.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
@@ -34,6 +35,8 @@ local SMALL_BURNERS = {["agricultural-tower"] = true, ["mining-drill"] = true, i
 local STORES = {container = "chest", ["logistic-container"] = "chest", ["linked-container"] = "chest", ["infinity-container"] = "chest",
   ["temporary-container"] = "chest", ["cargo-wagon"] = "cargo_wagon", car = "car_trunk", ["spider-vehicle"] = "spider_trunk",
   ["cargo-landing-pad"] = "cargo_landing_pad_main", ["space-platform-hub"] = "hub_main"}
+
+local AMMO_SLOTS = {["ammo-turret"] = true, ["artillery-turret"] = true, ["artillery-wagon"] = true}
 
 local function store_of(target)
   local id = STORES[target.type]
@@ -82,6 +85,41 @@ local function store_tick(rec, job)
   return {into = job.target.name, inserted = tally(put), did_not_fit = tally(left)}
 end
 
+-- The next batch of an insert is got: from the base where that has some, else mined or made (M.insert_plan).
+local function fetch(rec, job, args)
+  local target, want = job.target, args.count and math.min(args.count, INSERT_BATCH)
+  local have = rec.entity.get_item_count(args.item)
+  -- The engineer's own buildings and the chests given to it, then the force's production (never the
+  -- building it's putting them into), then the rest is planned (M.stock_stage).
+  if want and have < want and M.in_stock(rec, args.item, want - have, args.drills_ready, target.unit_number) then
+    M.stock_stage(rec, job, args.item, want, args.drills_ready, target.unit_number)
+    job.describe = "taking " .. args.item .. " from the base for the " .. target.name
+  else
+    M.insert_plan(rec, job, args)
+  end
+end
+
+-- Past its first batch an order whose way ends stops with what is in and says why; before that it fails.
+local function carry_on(rec, job, fn, ...)
+  if (job.done or 0) == 0 then return fn(...) end
+  local ok, out = pcall(fn, ...)
+  if ok then return out end
+  util.unexpected("insert batch", out)
+  job.ran_out = type(out) == "table" and out.message or tostring(out)
+  job.stock, job.collect, job.gather, job.making = nil, nil, nil, nil
+  return true
+end
+
+-- One batch is in and more is asked for: the next is got as the first was. False: there is nothing more to put.
+local function next_batch(rec, job)
+  local at = job.plan_args or job.target.position
+  -- (No drills for a later batch: part of the order is in, and the order that starts again after them would be the whole of it.)
+  job.plan_args = {x = at.x, y = at.y, item = job.item, count = job.count - job.done, drills_ready = true}
+  job.walk = nil
+  carry_on(rec, job, fetch, rec, job, job.plan_args)
+  return job.stock ~= nil or job.gather ~= nil or job.making ~= nil or rec.entity.get_item_count(job.item) > 0
+end
+
 local kind_insert = {
   start = function(rec, args)
     if args.all then
@@ -104,9 +142,9 @@ local kind_insert = {
     -- fuel its burner takes but wood.
     local world_fuel = target.type == "mining-drill" and goals.fuel_item(target.surface, target.force)
     local burner = world_fuel and reach.burner(target.prototype)
-    local own = burner and burner.fuel_categories and not reach.burns(burner, world_fuel)
-      and reach.fuel_for(target.prototype, target.surface, target.force) or nil
-    local fits = own and (args.item == own or (args.item ~= "wood" and reach.burns(burner, args.item)))
+    local other = burner and burner.fuel_categories and not reach.burns(burner, world_fuel)
+    local own = other and reach.fuel_for(target.prototype, target.surface, target.force) or nil
+    local fits = other and (args.item == own or (args.item ~= "wood" and reach.burns(burner, args.item)))
     local accepted = own or world_fuel
     if world_fuel and args.item ~= "coal" and args.item ~= world_fuel and not fits and prototypes.item[args.item].fuel_value > 0 then
       util.fail("Fuel this drill with " .. accepted .. " only, not " .. args.item ..
@@ -119,24 +157,27 @@ local kind_insert = {
       local current = target.get_recipe()
       if (not current or current.name ~= args.recipe) and smelter.may_set(rec, target) and target.get_output_inventory().is_empty()
           and target.get_inventory(defines.inventory.crafter_input).is_empty() and not target.is_crafting() then
-        local ok, err = pcall(target.set_recipe, args.recipe)
-        if not ok then util.fail("The " .. target.name .. " can't be set to " .. tostring(args.recipe) .. ": " .. util.words(err)) end
+        local recipe = target.force.recipes[args.recipe]
+        if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end
+        if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
+        local why = core_proto.recipe_refusal(target.prototype, recipe, target.surface)
+        if why then util.fail(why) end
+        if not core_proto.set_recipe(target, args.recipe) then util.fail("The " .. target.name .. " can't be set to " .. args.recipe) end
       end
     end
     -- (`gun_part`, a turret's load by the engineer's own doing (tag "ammo"): its own gun keeps its magazines.)
     local job = {target = target, item = args.item, count = args.count, recipe = args.recipe, swap = args.swap,
       gun_part = args.tag == "ammo" and target.type == "ammo-turret" or nil, describe = "putting " .. args.item .. " into " .. target.name}
-    local have = rec.entity.get_item_count(args.item)
-    -- With base_supply's setting on: the engineer's own buildings, then the force's production (never the
-    -- building it's putting them into), then the rest is planned (M.stock_stage).
-    if args.count and have < math.min(args.count, INSERT_BATCH)
-        and (base_supply.on() or #M.allowed_chests(rec, args.item, target.unit_number) > 0) then
-      M.stock_stage(rec, job, args.item, math.min(args.count, INSERT_BATCH), args.drills_ready, target.unit_number)
-      job.plan_args = {x = args.x, y = args.y, item = args.item, count = args.count, drills_ready = args.drills_ready}
-      job.describe = "taking " .. args.item .. " from the base for the " .. target.name
+    -- (A higher quality is only what is in the pack: nothing is fetched or made of it.)
+    if args.quality and args.quality ~= "normal" then
+      job.quality = args.quality
       return job
     end
-    M.insert_plan(rec, job, args)
+    -- (What it never takes isn't fetched first.)
+    local never = rec.entity.get_item_count(args.item) < (args.count or 1) and M.never_takes(target, args.item)
+    if never then util.fail(target.name .. " won't accept " .. args.item .. never) end
+    job.plan_args = {x = args.x, y = args.y, item = args.item, count = args.count, drills_ready = args.drills_ready}
+    fetch(rec, job, job.plan_args)
     return job
   end,
   tick = function(rec, job)
@@ -144,17 +185,37 @@ local kind_insert = {
     if job.all then return store_tick(rec, job) end
     if job.direct and M.order_pickup(rec, job) then return nil end
     if job.stock then
-      if not M.stock_done(rec, job) then return nil end
-      M.insert_plan(rec, job, job.plan_args)
+      if not carry_on(rec, job, M.stock_done, rec, job) then return nil end
+      if not job.ran_out then carry_on(rec, job, M.insert_plan, rec, job, job.plan_args) end
       return nil
     end
     if job.making then
-      if not kinds.steps.tick(rec, job.making) then return nil end
+      if not carry_on(rec, job, kinds.steps.tick, rec, job.making) then return nil end
       job.making, job.walk = nil, nil
     end
-    return M.insert_tick(rec, job)
+    local out = M.insert_tick(rec, job)
+    if out then out.not_taken = job.not_taken end
+    return out
   end,
 }
+
+-- Why `target` never takes `item`, whatever it holds now, as a sentence to append; nil when it may. Asked of furnaces and turrets.
+function M.never_takes(target, item)
+  if target.type == "furnace" then
+    local p = target.prototype
+    local burner = p.burner_prototype
+    local module = prototypes.item[item].type == "module" and target.get_module_inventory()
+    if module or burner and reach.burns(burner, item) then return nil end
+    for _, r in pairs(prototypes.get_recipe_filtered{{filter = "has-ingredient-item", elem_filters = {{filter = "name", name = item}}}}) do
+      if core_proto.crafted_by(r, p.crafting_categories) then return nil end
+    end
+    return ": nothing is made of it there, nor is it a fuel it burns"
+  end
+  if AMMO_SLOTS[target.type] and prototypes.item[item].type ~= "ammo" then
+    local fuel = target.get_fuel_inventory()
+    if not (fuel and fuel.can_insert{name = item, count = 1}) then return M.refusal_why(target, item) end
+  end
+end
 
 -- Why a building takes no `item`, as a sentence to append: a chest that is full, an ammo slot that takes other ammo categories only.
 function M.refusal_why(target, item)
@@ -167,8 +228,8 @@ function M.refusal_why(target, item)
       return ": it is full (" .. used .. " of " .. #inv .. " slots used)"
     end
   end
-  local ammo = target.get_inventory(defines.inventory.turret_ammo) or target.get_inventory(defines.inventory.artillery_turret_ammo)
-    or target.get_inventory(defines.inventory.artillery_wagon_ammo)
+  -- (Inventory numbers repeat between types: a furnace has one where a turret has its ammo.)
+  local ammo = AMMO_SLOTS[target.type]
   local okc, category = pcall(function() return prototypes.item[item].ammo_category end) -- (an item that isn't ammo may raise)
   if not okc then category = nil end
   if ammo then
@@ -188,10 +249,12 @@ end
 function M.insert_plan(rec, job, args)
   local target = job.target
   local have = rec.entity.get_item_count(args.item)
+  -- (Said in the result: what it left alone although it had to dig or make.)
+  job.not_taken = args.count and have < args.count and M.not_taken(rec, args.item) or nil
   do
     if args.count and start_gathering(rec, job, args.item, math.min(args.count, INSERT_BATCH), target.position) then
       job.describe = "getting " .. args.item .. " for the " .. target.name
-    elseif args.count and have < args.count then
+    elseif args.count and have < math.min(args.count, INSERT_BATCH) then
       -- Plates, bricks or anything hand-crafted: made as give makes them ("put 100 plates in a chest").
       local steps, why, ores = M.make_steps(rec, args.item, math.min(args.count, INSERT_BATCH), nil, args.drills_ready, target.unit_number)
       if steps then
@@ -202,7 +265,7 @@ function M.insert_plan(rec, job, args)
       elseif ores then
         M.wait_for_drills(rec, why, ores, {kind = "insert", args = {x = args.x, y = args.y, item = args.item, count = args.count}})
       elseif have == 0 then
-        util.fail("No " .. args.item .. " in inventory, and you can't make it here: " .. why)
+        util.fail("No " .. args.item .. " in inventory, and you can't make it here: " .. why .. (job.not_taken and (". Not taken: " .. job.not_taken) or ""))
       end
     elseif have == 0 then
       util.fail("No " .. args.item .. " in inventory")
@@ -225,11 +288,11 @@ function M.insert_tick(rec, job)
       return M.insert_equipment(rec, job)
     end
     local done = job.done or 0
-    local have = e.get_item_count(job.item)
+    local have = e.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item)
     local count = math.min(job.count and (job.count - done) or have, have)
     local slot = not job.count and SMALL_BURNERS[job.target.type] and job.target.get_fuel_inventory()
     local filled = false
-    if slot and count > 0 and slot.can_insert({name = job.item, count = 1}) then
+    if slot and count > 0 and slot.can_insert({name = job.item, quality = job.quality, count = 1}) then
       local room = math.max(FUEL_DEFAULT - slot.get_item_count(job.item), 0)
       if room == 0 then
         util.fail(job.target.name .. " already holds " .. slot.get_item_count(job.item) .. " " .. job.item .. "; give count to put more")
@@ -239,7 +302,7 @@ function M.insert_tick(rec, job)
     -- An inserter takes fuel only into its fuel slot: LuaEntity.insert put it in the inserter's hand, which dropped
     -- it into the chest it serves (wood in a farm's chest).
     local into = job.target.type == "inserter" and job.target.get_fuel_inventory() or job.target
-    if into ~= job.target and count > 0 and not into.can_insert({name = job.item, count = 1}) then
+    if into ~= job.target and count > 0 and not into.can_insert({name = job.item, quality = job.quality, count = 1}) then
       local held = into.get_contents()[1]
       util.fail(job.target.name .. " won't take " .. job.item .. (held and (": its fuel slot holds " .. held.name) or ": it isn't fuel it burns"))
     end
@@ -264,9 +327,13 @@ function M.insert_tick(rec, job)
     -- (Each item as it is: its durability, spoilage and tags go with it.)
     local inserted = 0
     if count > 0 then
-      inserted = job.gun_part and util.feed_turret(e, into, job.item, count) or util.move_from(e, into, job.item, nil, count)
+      inserted = job.gun_part and util.feed_turret(e, into, job.item, count) or util.move_from(e, into, job.item, job.quality, count)
     end
     if inserted > 0 and goals.farm_inserted then goals.farm_inserted(rec, job.target, job.item, inserted) end
+    -- (What an order had it put into a chest is left there by its own work: get_items.)
+    if inserted > 0 and not rec.job.auto and containers.is_chest(job.target.type) then
+      put_away.mark(rec, job.target, job.item)
+    end
     -- A furnace still smelting with no room left: wait for room, as a player feeding it would (a batch of
     -- ore for one furnace can arrive before the last batch is smelted).
     if inserted > 0 or not job.progress_at then job.progress_at = game.tick end
@@ -278,7 +345,7 @@ function M.insert_tick(rec, job)
     -- Fuel into a burner whose fuel slot is already full of it: nothing to add, the machine has what it needs (not a failure a build
     -- order would then repeat for good).
     local fuel_slot = done + inserted == 0 and count > 0 and job.target.get_fuel_inventory()
-    if fuel_slot and fuel_slot.get_item_count(job.item) > 0 and not fuel_slot.can_insert({name = job.item, count = 1}) then
+    if fuel_slot and fuel_slot.get_item_count(job.item) > 0 and not fuel_slot.can_insert({name = job.item, quality = job.quality, count = 1}) then
       return {inserted = 0, item = job.item, into = job.target.name, full = true, from_base = job.from_base,
         note = job.target.name .. " already holds " .. fuel_slot.get_item_count(job.item) .. " " .. job.item .. ": its fuel is full"}
     end
@@ -286,15 +353,14 @@ function M.insert_tick(rec, job)
       util.fail(count == 0 and ("No " .. job.item .. " in inventory") or (job.target.name .. " won't accept " .. job.item .. M.refusal_why(job.target, job.item)))
     end
     job.done = done + inserted
-    local full = not job.target.can_insert({name = job.item})
+    local full = not job.target.can_insert({name = job.item, quality = job.quality})
     -- More to go: mine the next batch and come back.
-    if job.count and job.done < job.count and not full and not job.exhausted and inserted == count
-      and start_gathering(rec, job, job.item, math.min(job.count - job.done, INSERT_BATCH), job.target.position) then
-      job.walk = nil
+    if job.count and job.done < job.count and not full and not job.exhausted and inserted == count and inserted > 0
+        and next_batch(rec, job) then
       return nil
     end
     local note = short_note(job.done, job.count, job.item,
-      full and "it's full" or job.exhausted and "none left nearby to mine" or "that's all you had")
+      full and "it's full" or job.exhausted and "none left nearby to mine" or job.ran_out or "that's all you had")
     if filled then note = "That fills its fuel; you kept the rest (give count to put more)" end
     -- A burner machine given ore but no fuel just sits there.
     local fuel = job.target.get_fuel_inventory()

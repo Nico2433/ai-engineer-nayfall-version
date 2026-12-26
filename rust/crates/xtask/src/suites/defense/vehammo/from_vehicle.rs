@@ -211,7 +211,7 @@ pub(super) async fn fight(server: &Server, feed: &mut Feed, scene: Scene<'_>) ->
     .await?;
     let low = num(server, "rcon.print(storage.low)").await?;
     let trace = server.lua("local lost=0 for _,t in ipairs(storage.own or {}) do lost=lost+(t.valid and (t.max_health-t.health) or 1e4) end local gone={} for i,t in ipairs(storage.own or {}) do if not t.valid then gone[#gone+1]=i end end print('destroyed own #'..table.concat(gone,',')) rcon.print(math.floor(storage.mind*10)/10 ..' '..storage.hull_ticks..' '..storage.fight_ticks..' '..storage.slow..' '..storage.stops..' '..math.floor(lost))").await?;
-    if std::env::var("VA_TRACE").is_ok() {
+    if crate::case::selector("VA_TRACE").is_some() {
         println!(
             "close: {}",
             server

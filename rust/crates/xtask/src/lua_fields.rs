@@ -553,7 +553,7 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
         let shown = format!("mod/{}.lua", m.replace('.', "/"));
         reads(&mut out, &shown, &x.tokens, &names, 1, &tables);
     }
-    // The suites: `local J, T = mod("jobs"), mod("job.triggers")` and `mod("jobs").f`, each literal on its own.
+    // The suites: `local J, T = mod("jobs"), mod("crew.triggers")` and `mod("jobs").f`, each literal on its own.
     let by_suffix = |wanted: &str| {
         let wanted = format!(".{}", wanted.replace('/', "."));
         let mut hits = modules

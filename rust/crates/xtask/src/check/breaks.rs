@@ -79,23 +79,35 @@ pub(super) fn problems(files: &[(String, Vec<String>)], list: &str) -> Vec<Strin
                 tagged.insert(c[1].to_string());
             }
             if path != HOME && path != JOBS {
-                for c in crate::js_regex!(r#"\b(?:job|running|current|trip|dropped|arming|order|mine|j|kind)(?:\.(kind|defense))?(?:==|~=)"(\w+)""#)
+                // (Either way round: `job.kind == "clear"` and `"clear" == job.kind`.)
+                let asked = crate::js_regex!(r#"\b(?:job|running|current|trip|dropped|arming|order|mine|j|kind)(?:\.(kind|defense))?(?:==|~=)"(\w+)""#)
                     .captures_iter(line)
-                {
-                    let one = match c.get(1).map(|m| m.as_str()) {
+                    .map(|c| (c.get(1).map(|m| m.as_str()), c.get(2).map_or("", |m| m.as_str())));
+                let reversed = crate::js_regex!(r#""(\w+)"(?:==|~=)(?:[\w.]*\.)?(?:job|running|current|trip|dropped|arming|order|mine|j)\.(kind|defense)\b|"(\w+)"(?:==|~=)kind\b"#)
+                    .captures_iter(line)
+                    .map(|c| {
+                        let said = c.get(1).or(c.get(3)).map_or("", |m| m.as_str());
+                        (c.get(2).map(|m| m.as_str()), said)
+                    });
+                for (of, said) in asked.chain(reversed) {
+                    let one = match of {
                         Some("defense") => true,
-                        Some(_) => kinds.contains(&c[2]),
+                        Some(_) => kinds.contains(said),
                         None => false,
                     };
                     if one {
                         there
-                            .entry((path.clone(), c[2].to_string()))
+                            .entry((path.clone(), said.to_string()))
                             .or_default()
                             .push(i + 1);
                     }
                 }
             }
-            if path.starts_with("mod/scripts/job/") && path != JOBS {
+            // (base_supply keeps looks round the map there, no jobs.)
+            if path.starts_with("mod/scripts/job/")
+                && !path.starts_with("mod/scripts/job/base_supply")
+                && path != JOBS
+            {
                 bad.extend(clocks(line).into_iter().filter(|c| !known.contains(c)).map(|c| {
                     format!("{path}:{}: `{c}` holds a tick and jobs.lua's CLOCKS doesn't say what a cut does to it", i + 1)
                 }));
@@ -161,6 +173,7 @@ mod tests {
     fn a_job_is_asked_by_name_in_one_place() {
         for asks in [
             "if rec.job.kind == \"clear\" then",
+            "if \"clear\" == rec.job.kind then",
             "if job.defense ~= \"arm\" then",
         ] {
             let found = said(asks, "");

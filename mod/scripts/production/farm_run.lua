@@ -7,10 +7,10 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local memory = require("scripts.crew.memory")
-local stash = require("scripts.auto.stash")
-local ledger = require("scripts.production.goals_ledger")
+local stash = require("scripts.production.stash")
+local ledger = require("scripts.knowledge.goals_ledger")
 
 local P = {}
 
@@ -342,7 +342,7 @@ function P.init(M, shared)
       if not place then return action, waiting end
       for _, step in ipairs(place) do steps[#steps + 1] = step end
       s.stash = s.stash or {}
-      s.stash[#s.stash + 1] = to
+      s.stash[#s.stash + 1] = {x = to.x, y = to.y, surface = rec.entity.surface.index}
     end
     steps[#steps + 1] = {action = "take", item = name, count = n, x = p.x, y = p.y}
     steps[#steps + 1] = {action = "insert", item = name, count = n, x = to.x, y = to.y}
@@ -383,7 +383,7 @@ function P.init(M, shared)
   -- The next job for a farm goal, or nil and what it waits for. `C` is cells.lua (keep-out areas, power lines).
   function M.decide(rec, w, goal, h, C)
     M.evaluate(rec, goal)
-    if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
+    if not goals.running(goal) then return nil end
     local F, e = goal.farm, rec.entity
     if not F.site then
       -- (The site: cells_plan, a share now and every tick until it's found.)
@@ -487,15 +487,13 @@ function P.init(M, shared)
     end
   end
 
-  local function running(goal) return goal.status == "ACTIVE" or goal.status == "COMPLETE" end
-
   function M.tower_mined(event)
     local tower, buffer = event.tower, event.buffer
     if not (tower and tower.valid and buffer and buffer.valid) then return end
     each_farm_of(tower, function(goal, F)
       local n = buffer.get_item_count(goal.item)
       if n > 0 then F.harvested = (F.harvested or 0) + n end
-      if F.loop and running(goal) then cap(tower.surface, F, tower) end
+      if F.loop and goals.running(goal) then cap(tower.surface, F, tower) end
     end)
   end
 
@@ -507,7 +505,7 @@ function P.init(M, shared)
       local L = F.loop
       if not L then return end
       L.planted = (L.planted or 0) + 1
-      if running(goal) then cap(tower.surface, F, tower) end
+      if goals.running(goal) then cap(tower.surface, F, tower) end
     end)
   end
 
@@ -558,7 +556,7 @@ function P.init(M, shared)
       end
       local asm, arm = part_at(surface, L, "assembler", F.force), part_at(surface, L, "seed", F.force)
       local recipe = asm and asm.get_recipe()
-      if not (recipe and recipe.name == F.seed) then built = false
+      if not (recipe and handcraft.makes(recipe, F.seed) > 0) then built = false
       else
         local crafted = asm.products_finished * L.yield
         L.crafted = math.max(L.crafted, crafted)

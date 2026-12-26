@@ -1,11 +1,13 @@
 -- The jobs keep-busy starts: insert/take items, walk (route), mine and fetch coal; each says what it is for.
 
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
+local power = require("scripts.knowledge.power")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local state = ap_core.state
 local tell = ap_core.tell
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local supply = require("scripts.production.supply")
 local sources = require("scripts.knowledge.sources")
 local jobs = require("scripts.job.jobs")
@@ -26,10 +28,10 @@ local function take(entity, item, count)
   return {pos = entity.position, step = {action = "take", item = item, count = count, x = x, y = y}}
 end
 
--- Visits in nearest-first order from the engineer, as one steps job (at most 20).
+-- Visits in nearest-first order from the engineer, as one steps job.
 local function route(rec, todo, describe)
   local out, here = {}, rec.entity.position
-  while #todo > 0 and #out < 20 do
+  while #todo > 0 and #out < steps_job.MAX do
     local best, best_d
     for i, visit in ipairs(todo) do
       local d = util.distance(here, visit.pos)
@@ -60,7 +62,7 @@ end
 -- left when digging it is less effort for each one brought back (sources.effort, the way back counted for both).
 local function from_stock(rec, name, count, dig)
   if not (rec and prototypes.item[name]) then return nil end
-  local src, told = supply.find(rec, name, "normal", count, {min_tier = 3})
+  local src, told = supply.find(rec, name, "normal", count, {min_tier = 3, own_work = true})
   if src == "scanning" then return nil, "looking through the base for " .. name end
   if told and base_supply.tell_due(rec, name) then tell(rec, told) end
   if not src or dig and src.tier == 4 and sooner_dug(rec, src, name, count, dig.home) then return nil end
@@ -71,7 +73,7 @@ local function from_stock(rec, name, count, dig)
   end
   local along = src.kind == "line" -- (a few at a stop: along the belt in one go)
   return {kind = "supply", args = {item = name, count = along and count or math.min(src.avail, count), trips = not along and 1 or nil,
-    from = src.tier == 4 and {x = src.x, y = src.y, unit = src.unit} or nil}, describe = "taking " .. name .. " from the base"}
+    from = not along and {x = src.x, y = src.y, unit = src.unit} or nil}, describe = "taking " .. name .. " from the base"}
 end
 
 -- `home`: the search center (it also searches around the engineer), the one presence was checked around.
@@ -87,7 +89,12 @@ local function mine(name, count, describe, home)
   end
   if wait then rec.auto.grow_wait[name] = nil end
   -- (Nothing near home gives it: the job would fail at once, the same way every time, so it isn't made at all.)
-  if rec and prototypes.item[name] and not M.minable_near(rec, name) then return nil, "no " .. name .. " within reach to mine" end
+  if rec and prototypes.item[name] and not M.minable_near(rec, name) then
+    local text = "no " .. name .. " within reach to mine"
+    -- (A goal waiting on this is blocked on what it lacks, as for a part nothing makes: autopilot_decide's goal_work.)
+    rec.unmade = {text = text, tick = game.tick}
+    return nil, text
+  end
   return {kind = "mine", args = {name = name, count = count, home = home and util.pos(home)}, describe = describe}
 end
 
@@ -102,11 +109,8 @@ local function get_coal(rec, w, amount, item)
   local line = state(rec).coal_line
   if item == "coal" and w.count.coal_belt and line and line.drills then
     local e = rec.entity
-    local best, best_n
-    for _, belt in ipairs(e.surface.find_entities_filtered{type = "transport-belt", force = e.force, position = line.drills[1].position, radius = 12}) do
-      local n = belt.get_transport_line(1).get_item_count("coal") + belt.get_transport_line(2).get_item_count("coal")
-      if not best_n or n > best_n then best, best_n = belt, n end
-    end
+    -- (Its own belts: one of the base's comes from the supply engine, by its rules: mine, below.)
+    local best, best_n = power.coal_on_belts(e.surface, e.force, line.drills[1].position, function(belt) return base_supply.owned(rec, belt) end)
     if best and best_n >= 4 then
       return {kind = "steps", args = {steps = {{action = "take", item = "coal", count = math.max(amount, 50), x = best.position.x, y = best.position.y}}},
         describe = "taking coal off the coal belt"}
@@ -114,7 +118,7 @@ local function get_coal(rec, w, amount, item)
   end
   -- The coal mine's chests first: electric drills fill them much faster than loops make spare coal.
   for _, chest in ipairs(item == "coal" and w.mine_chests or {}) do
-    local n = chest.valid and chest.get_item_count("coal") or 0
+    local n = chest.valid and (rec.built or {})[chest.unit_number] and util.held(chest, "coal") or 0 -- (one a player put by its drill is theirs)
     if n >= 10 and got < amount then
       todo[#todo + 1] = take(chest, "coal", math.min(n, amount - got + 50))
       got = got + n
@@ -139,7 +143,9 @@ local function get_coal(rec, w, amount, item)
     end
   end
   -- (A belt line's fuel feeder, for its own burners, before mining by hand.)
-  return M.feeder_fuel(rec, item, math.min(amount, 50)) or mine(item, math.min(amount, 50), "mining " .. item)
+  local action = M.feeder_fuel(rec, item, math.min(amount, 50))
+  if action then return action end
+  return mine(item, math.min(amount, 50), "mining " .. item)
 end
 
 function P.init(facade) M = facade end

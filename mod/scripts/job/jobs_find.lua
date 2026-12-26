@@ -77,9 +77,10 @@ end
 -- With `want` ({item, count}), it's the least effort per useful item on that trip (sources.effort) instead,
 -- looking wider while something farther could still be better, up to 128 tiles once anything was found.
 -- `towers` (boxes, site.tower_areas): plants inside one are a tower's crop and never taken.
+-- `off` (position -> true): what is put off, not looked at.
 -- A forest or an ore patch holds thousands of them: the rings grow in small steps, and an entity is looked at
 -- closer only when its trip alone could still beat the best.
-function M.nearest(surface, names, from, skip, max_radius, bases, home, want, towers)
+function M.nearest(surface, names, from, skip, max_radius, bases, home, want, towers, off)
   local limit = max_radius or sources.REACH
   local best, best_d = nil, math.huge
   local apart = home and util.distance(from, home) or 0
@@ -103,7 +104,7 @@ function M.nearest(surface, names, from, skip, max_radius, bases, home, want, to
     if d >= best_d then return end
     -- (A plant still growing would give nothing and be gone.)
     if (skip and skip[position.x .. "," .. position.y]) or (bases and util.base_near(bases, position))
-      or sources.growing(entity) or in_tower(entity) then return end
+      or (off and off(position)) or sources.growing(entity) or in_tower(entity) then return end
     best, best_d = entity, d
   end
   local function look(center, radius)
@@ -140,6 +141,87 @@ function M.nearest(surface, names, from, skip, max_radius, bases, home, want, to
   return nil
 end
 
+-- The nearest tile of each of the `limit` nearest patches of resource `name` within `radius` of `from`: {entity, distance}. A
+-- patch here is the 8-tile cells that hold the resource and touch each other (found through 128-tile blocks and their 32-tile
+-- squares, so empty ground costs one look a block). A cell is asked for one tile only, and tiles are read only of the cells that may hold a listed
+-- patch's nearest, so the cost hardly grows with a patch (by its area in cells, not in tiles).
+local BLOCK, SQUARE, CELL = 128, 32, 8
+function M.patches(surface, name, from, limit, radius)
+  if surface.count_entities_filtered{name = name, position = from, radius = radius, limit = 1} == 0 then return {} end
+  -- The square or cell `x`, `y` of side `size` when some of it is in reach and it holds the resource; else false.
+  local function look(x, y, size)
+    local dx = math.max(x * size - from.x, 0, from.x - (x + 1) * size)
+    local dy = math.max(y * size - from.y, 0, from.y - (y + 1) * size)
+    local s = {x = x, y = y, d = math.sqrt(dx * dx + dy * dy), area = {{x * size, y * size}, {x * size + size, y * size + size}}}
+    return s.d <= radius and surface.count_entities_filtered{name = name, area = s.area, limit = 1} > 0 and s
+  end
+  local function nearer(a, b) if a.d ~= b.d then return a.d < b.d end if a.x ~= b.x then return a.x < b.x end return a.y < b.y end
+  local squares, list = {}, {}
+  local within = BLOCK / SQUARE
+  for bx = math.floor((from.x - radius) / BLOCK), math.floor((from.x + radius) / BLOCK) do
+    for by = math.floor((from.y - radius) / BLOCK), math.floor((from.y + radius) / BLOCK) do
+      if look(bx, by, BLOCK) then
+        for x = bx * within, bx * within + within - 1 do
+          for y = by * within, by * within + within - 1 do
+            local s = look(x, y, SQUARE)
+            if s then squares[x .. "," .. y], list[#list + 1] = s, s end
+          end
+        end
+      end
+    end
+  end
+  table.sort(list, nearer)
+  local cells = {}
+  local function cell(x, y)
+    local key = x .. "," .. y
+    if cells[key] == nil then
+      cells[key] = squares[math.floor(x * CELL / SQUARE) .. "," .. math.floor(y * CELL / SQUARE)] and look(x, y, CELL) or false
+    end
+    return cells[key]
+  end
+  local out = {}
+  local function patch_of(first)
+    first.taken = true
+    local patch, todo = {}, {first}
+    while todo[1] do
+      local c = table.remove(todo)
+      patch[#patch + 1] = c
+      for dx = -1, 1 do
+        for dy = -1, 1 do
+          local o = cell(c.x + dx, c.y + dy)
+          if o and not o.taken then o.taken, todo[#todo + 1] = true, o end
+        end
+      end
+    end
+    table.sort(patch, nearer)
+    local best, best_d
+    for _, c in ipairs(patch) do
+      if best and c.d >= best_d then break end
+      for _, o in ipairs(surface.find_entities_filtered{name = name, area = c.area}) do
+        local d = util.distance(from, o.position)
+        if d <= radius and (not best or d < best_d) then best, best_d = o, d end
+      end
+    end
+    if best then
+      out[#out + 1] = {entity = best, distance = best_d}
+      table.sort(out, function(a, b) return a.distance < b.distance end)
+    end
+  end
+  local per = SQUARE / CELL
+  for _, s in ipairs(list) do
+    -- (No square further off than the last one listed holds anything nearer.)
+    if #out >= limit and s.d >= out[limit].distance then break end
+    for x = s.x * per, s.x * per + per - 1 do
+      for y = s.y * per, s.y * per + per - 1 do
+        local c = cell(x, y)
+        if c and not c.taken then patch_of(c) end
+      end
+    end
+  end
+  for i = #out, limit + 1, -1 do out[i] = nil end
+  return out
+end
+
 -- The entity whose footprint covers `position`, else the nearest one within a tile.
 -- In order: a non-hidden entity covering it, a hidden one covering it, the nearest non-hidden within a tile, the
 -- nearest hidden one. (A mod's helper under a building, like the heater the Obsidiax compat pack puts under our
@@ -157,11 +239,7 @@ local function entity_at(surface, position, filter)
   end
   local near = surface.find_entities_filtered{position = position, radius = 1.2}
   for _, hidden in ipairs({false, true}) do
-    local best, best_d
-    for _, entity in ipairs(near) do
-      local d = util.distance(position, entity.position)
-      if ok(entity, hidden) and (not best_d or d < best_d) then best, best_d = entity, d end
-    end
+    local best = geometry.nearest(near, position, function(entity) return ok(entity, hidden) end)
     if best then return best end
   end
 end
@@ -170,8 +248,8 @@ end
 local function smelts_into(force, item)
   for _, name in ipairs(smelter.by_input(item)) do
     local r = prototypes.recipe[name]
-    local recipe = #r.ingredients == 1 and r.main_product and force.recipes[name]
-    if recipe and recipe.enabled then return r.main_product.name end
+    local out = #r.ingredients == 1 and handcraft.product(r)
+    if out and force.recipes[name] and force.recipes[name].enabled then return out end
   end
 end
 

@@ -13,6 +13,7 @@ local plan = require("scripts.knowledge.plan")
 local sources = require("scripts.knowledge.sources")
 local sorted = require("scripts.core.sorted")
 local staged = require("scripts.core.staged")
+local containers = require("scripts.core.containers")
 local M = {}
 
 local NONE = {}
@@ -220,7 +221,12 @@ local function works(ctx, kind, proto)
   return ok
 end
 
-local function obtainable(ctx, item) return plan.have_recipe_for(ctx.plan, item) end
+local function obtainable(ctx, item)
+  local has = ctx.plan.has -- (the context's own, plan.lua's pick fills it too)
+  local out = has[item]
+  if out == nil then out = plan.have_recipe_for(ctx.plan, item); has[item] = out end
+  return out
+end
 
 -- Questions run into each other in circles (a pack's recipes all do, through their machines), so a no said while another
 -- question is still open may only be waiting for that one. They are asked in rounds (`M.makeable`): in a round each question is
@@ -295,26 +301,44 @@ end
 -- `want(m)` filters the list (a pump's fluid, a drill's fluid input).
 local function any_made(ctx, list, item, want)
   for _, m in ipairs(list or NONE) do
-    if m.item ~= item and (not want or want(m)) and obtainable(ctx, m.item) and works(ctx, "e:", prototypes.entity[m.entity]) and
-      makeable(ctx, m.item) then return true end
+    if m.item ~= item and (not want or want(m)) and obtainable(ctx, m.item) then
+      -- (The prototype is fetched only for an entity the context hasn't answered for.)
+      local ok = ctx.works["e:" .. m.entity]
+      if ok == nil then ok = works(ctx, "e:", prototypes.entity[m.entity]) end
+      if ok and makeable(ctx, m.item) then return true end
+    end
   end
   return false
+end
+
+-- What by_recipe reads of a recipe prototype, kept for the load: whether the character crafts it by hand, its categories and
+-- its ingredients. (The game makes new tables at every read, and every plan asks of the same thousands of recipes.)
+local read_of = {}
+local function read(recipe)
+  local name = recipe.name
+  local out = read_of[name]
+  if not out then
+    local character = prototypes.entity.character
+    out = {hand = handcraft.by_hand(recipe, character and character.crafting_categories) and true or false,
+      categories = util.categories(recipe), ingredients = recipe.ingredients}
+    read_of[name] = out
+  end
+  return out
 end
 
 -- An enabled recipe for `item` that works here, crafted by hand or in a makeable machine (any of its
 -- categories), from makeable ingredients.
 local function by_recipe(ctx, item)
-  local character = prototypes.entity.character
-  local hand = character and character.crafting_categories
   local function crafted(recipe)
-    if handcraft.by_hand(recipe, hand) then return true end
-    for _, c in ipairs(util.categories(recipe)) do
+    local r = read(recipe)
+    if r.hand then return true end
+    for _, c in ipairs(r.categories) do
       if any_made(ctx, T.machines[c], item) then return true end
     end
     return false
   end
   local function fed(recipe)
-    for _, i in ipairs(recipe.ingredients) do
+    for _, i in ipairs(read(recipe).ingredients) do
       local got = false
       if i.type == "item" then got = makeable(ctx, i.name) elseif ctx.fluids then got = fluid_makeable(ctx, i.name) end
       if not got then return false end
@@ -323,8 +347,7 @@ local function by_recipe(ctx, item)
   end
   local function try(list)
     for _, recipe in ipairs(list or NONE) do
-      local r = ctx.force.recipes[recipe.name]
-      if r and plan.enabled(ctx.plan, recipe.name) and works(ctx, "r:", recipe) and crafted(recipe) and fed(recipe) then return true end
+      if plan.enabled(ctx.plan, recipe.name) and works(ctx, "r:", recipe) and crafted(recipe) and fed(recipe) then return true end
     end
     return false
   end
@@ -558,12 +581,11 @@ function M.burns(burner, item)
   return false
 end
 
--- The fuel `e` holds that `burner` takes, the first by `fuels`' order, or nil: what is in the pack burns whether or not more can be got
--- (`fuel_for` answers the other question).
+-- The fuel in `e`'s pack that `burner` takes, or nil, and its quality (proto.held_fuel chooses): what is held burns whether or not
+-- more can be got (`fuel_for` answers the other question).
 function M.held_fuel(burner, e)
-  for _, f in ipairs(M.fuels()) do
-    if M.burns(burner, f.name) and e.get_item_count(f.name) > 0 then return f.name end
-  end
+  local cats = burner and burner.fuel_categories
+  if cats then return core_proto.held_fuel(e.get_main_inventory(), cats) end
 end
 
 -- Answers are kept this long per surface, force, machine and center (like sources.present: game ticks, the
@@ -622,7 +644,8 @@ end
 -- qualifies when it gives the item or one it spoils into it, grows here and has a seed and a tower.
 function M.plant_hint(ctx, item)
   tables()
-  local targets, via, depth = {[item] = true}, {}, 0
+  -- targets[x]: x gives `item`, itself or by spoiling into targets[x].
+  local targets, depth = {[item] = false}, 0
   local frontier = {item}
   local resources = {}
   while #frontier > 0 and depth < 3 do
@@ -634,36 +657,50 @@ function M.plant_hint(ctx, item)
         resources[s.name] = true
       end
       for _, from in ipairs(sources.spoils_into(name)) do
-        if not targets[from] then
-          targets[from] = true
-          via[#via + 1] = from
+        if targets[from] == nil then
+          targets[from] = name
           nxt[#nxt + 1] = from
         end
       end
     end
     frontier, depth = nxt, depth + 1
   end
+  -- Of the plants that give it, the one whose seed is at hand (held, in a starter chest, off one near home), else one whose
+  -- seed can be made, else by name. Its own route alone is told: ways side by side aren't one chain.
+  local chest = containers.starter_contents(ctx.surface, ctx.center)
+  local supplies = {held = {}, chest = chest}
+  if ctx.held then for _, seeds in pairs(T.seeds) do for _, s in ipairs(seeds) do if ctx.held(s) then supplies.held[s] = true end end end end
+  local AT_HAND = {held = 4, ["starter chest"] = 3, harvested = 2, makeable = 1}
+  local best, best_plant, best_gives
   for _, plant in ipairs(sorted_keys(T.seeds)) do
     local proto = prototypes.entity[plant]
-    local gives = false
+    local gives
     for _, p in ipairs(proto and proto.mineable_properties and proto.mineable_properties.products or NONE) do
-      if p.type == "item" and targets[p.name] then gives = true end
+      if p.type == "item" and targets[p.name] ~= nil and (not gives or p.name < gives) then gives = p.name end
     end
-    local planting = gives and M.planting(ctx, plant)
+    local planting = gives and M.planting(ctx, plant, supplies)
     if planting and planting.grows and planting.tower then
-      -- Living things near home that give it by hand (what mine harvests).
-      local harvest = {}
-      for name in pairs(targets) do
-        for _, s in ipairs(sources.of(name)) do
-          local sp = prototypes.entity[s.name]
-          if s.hand and sp and (sp.type == "plant" or sp.type == "tree") and M.present(ctx, s.name) then harvest[s.name] = true end
-        end
+      if not best or (AT_HAND[planting.seed_from] or 0) > (AT_HAND[best.seed_from] or 0) then
+        best, best_plant, best_gives = planting, plant, gives
       end
-      return {harvest = sorted_keys(harvest), via = via, plant = plant, seed = planting.seed, tower = planting.tower.item,
-        tower_unlocked = planting.tower.unlocked, seed_from = planting.seed_from}
     end
   end
-  return nil
+  if not best then return nil end
+  local via, at = {}, best_gives
+  while targets[at] do
+    table.insert(via, 1, at)
+    at = targets[at]
+  end
+  -- Living things near home that give it by hand (what mine harvests).
+  local harvest = {}
+  for _, name in ipairs({item, table.unpack(via)}) do
+    for _, s in ipairs(sources.of(name)) do
+      local sp = prototypes.entity[s.name]
+      if s.hand and sp and (sp.type == "plant" or sp.type == "tree") and M.present(ctx, s.name) then harvest[s.name] = true end
+    end
+  end
+  return {harvest = sorted_keys(harvest), via = via, plant = best_plant, seed = best.seed, tower = best.tower.item,
+    tower_unlocked = best.tower.unlocked, seed_from = best.seed_from}
 end
 
 function M.planting(ctx, plant, supplies, power)

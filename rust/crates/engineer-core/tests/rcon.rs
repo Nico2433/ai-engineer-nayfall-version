@@ -291,3 +291,22 @@ async fn connecting_to_an_address_that_never_answers_is_given_up_in_time() {
     assert!(rcon.connect().await.is_err());
     assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
 }
+
+/// A write given up on midway (a game that reads nothing, a stop) leaves half a packet on the line: the next packet
+/// would be read as its rest, so the connection goes.
+#[tokio::test]
+async fn a_half_sent_packet_closes_the_connection() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        let (id, _, _) = read_packet(&mut s).await.unwrap();
+        s.write_all(&encode(id, 2, "")).await.unwrap();
+        // Reads nothing from here on.
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    });
+    let mut r = rcon(port, "pw", 300);
+    r.connect().await.unwrap();
+    assert!(r.command(&"x".repeat(32 * 1024 * 1024)).await.is_err());
+    assert!(!r.connected());
+}

@@ -18,6 +18,7 @@ local plan = require("scripts.knowledge.plan")
 local fluid_line = require("scripts.production.fluid_line")
 local imports = require("scripts.knowledge.imports")
 local rings = require("scripts.core.rings")
+local sources = require("scripts.knowledge.sources")
 
 local mined_out = require("scripts.production.mined_out")
 local kits = require("scripts.production.goal_kit")
@@ -45,7 +46,6 @@ function P.init(M, shared)
 
   local FUEL_LOW, FUEL_HIGH = 10, 50
 
-  local MAX_STEPS = 20
 
   local SEED_RADII = {12, 24, 36, 48, 64, 80, 96, 112, 128, 160, 200}
 
@@ -99,13 +99,13 @@ function P.init(M, shared)
   local GIVEN = 16
 
   local function any_within(surface, name, at, r)
-    return surface.count_entities_filtered{name = name, position = at, radius = r, limit = 1} > 0
+    return sources.tiles(surface, name, {position = at, radius = r, limit = 1})[1] ~= nil
   end
 
   -- One step of the seed search (rings.lua): the seed, or false while looking, or nil when there is none. With `given` only
   -- tiles within GIVEN of the spot count.
-  local function seed_step(surface, O)
-    return rings.step(surface, O.resource, O.seed_from, O.at and {GIVEN} or SEED_RADII, O)
+  local function seed_step(surface, O, nests)
+    return rings.step(surface, O.resource, O.seed_from, O.at and {GIVEN} or SEED_RADII, O, nests)
   end
 
   -- The hand-built way round a blocker, said only for a resource a drill mines without a fluid into items. It is one drill
@@ -131,6 +131,21 @@ function P.init(M, shared)
       "output check handle one item only, so mixed output isn't supported yet" .. by_hand() .. " (the chest collects the mix)"
   end
 
+  -- Whether mine_patch makes a mine of `item` here: the resource's name, or nil and why not (goal's refusal of an ore).
+  function M.way(surface, at, item)
+    local res = M.resource_of(item, surface)
+    if not res then return nil, "no resource gives " .. item end
+    local props = res.mineable_properties
+    if props.required_fluid then
+      return nil, res.name .. " needs " .. props.required_fluid .. " to mine, which an outpost doesn't bring yet"
+    end
+    local mixed = product_blocker(res.name, props.products or {})
+    if mixed then return nil, mixed end
+    local reach_of = SEED_RADII[#SEED_RADII]
+    if not any_within(surface, res.name, at, reach_of) then return nil, "no " .. res.name .. " patch within " .. reach_of .. " tiles of home" end
+    return res.name
+  end
+
   -- A new outpost goal (the mine_patch tool): `args` {resource, per_second | drills | whole, x, y}. NO_PATCH is
   -- said at once (no tile of the resource where asked); the rest is planned by the engineer's goal work.
   -- Returns the goal and whether it already existed.
@@ -146,8 +161,10 @@ function P.init(M, shared)
     local beside
     for _, goal in ipairs(goals.list(rec.id)) do
       if goal.key == key_ and goal.status ~= "CANCELLED" and not goal.succeeded then
-        -- (A blocked one is planned again, and one whose ore is used up: the world may have changed. One with too few
-        -- drills left, asked for by a player, stays and another is planned beside it: mined_out.again.)
+        -- (A blocked one asked for that has something built goes on with it. Else it is planned again, as is one whose ore
+        -- is used up: the world may have changed. One with too few drills left, asked for by a player, stays and another is
+        -- planned beside it: mined_out.again.)
+        if args.asked and goals.go_on(rec, goal) then return goal, true end
         local again = goal.status == "BLOCKED" or mined_out.again(goal, args.asked)
         if not again then
           goals.asked_again(rec.id, goal)
@@ -374,7 +391,7 @@ function P.init(M, shared)
     end
     if O.drills_asked then n = O.drills_asked
     elseif O.whole then n = most
-    else n = math.max(1, math.ceil(O.rate_s / per - 1e-9)) end
+    else n = math.max(1, rates.whole(O.rate_s / per)) end
     if n > most then
       return no("RATE_LIMIT", n .. " " .. drill.item .. "s mine " .. string.format("%.2f", n * per) .. " " .. O.product .. "/s, more than one outpost's chest takes (" ..
         (most < MAXN and ("the two " .. kit.inserter .. "s into it move " .. string.format("%.2f", cap) .. "/s") or (MAXN .. " drills")) ..
@@ -504,7 +521,7 @@ function P.init(M, shared)
       local tx, ty = unkey(k)
       x0, y0, x1, y1 = math.min(x0 or tx, tx), math.min(y0 or ty, ty), math.max(x1 or tx, tx), math.max(y1 or ty, ty)
     end
-    L.core = {left_top = {x = x0, y = y0}, right_bottom = {x = x1 + 1, y = y1 + 1}}
+    L.core = geometry.box(x0, y0, x1 + 1, y1 + 1)
     L.at, L.sides, L.tx0, L.tx1 = at, sides, tx0, tx1
     return L
   end
@@ -527,7 +544,7 @@ function P.init(M, shared)
       local kx = math.floor(p.x) .. "," .. math.floor(p.y)
       if not seen[kx] and not L.taken[key(math.floor(p.x), math.floor(p.y))] then
         seen[kx] = true
-        sites[#sites + 1] = {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}
+        sites[#sites + 1] = geometry.tile_center(p.x, p.y)
       end
     end
     for side = 1, 2 do
@@ -631,7 +648,7 @@ function P.init(M, shared)
     local function apart(a, b) return (a.wire or b.wire) and math.min(a.wire or plain, b.wire or plain) or wire end
     local boxes = {L.core}
     for _, a in ipairs(avoid) do boxes[#boxes + 1] = a end
-    for _, p in ipairs(chosen) do boxes[#boxes + 1] = {left_top = {x = p.x - 0.5, y = p.y - 0.5}, right_bottom = {x = p.x + 0.5, y = p.y + 0.5}} end
+    for _, p in ipairs(chosen) do boxes[#boxes + 1] = geometry.box_around(p, 0.5) end
     local extra = {}
     -- Pieces (union by wire reach), joined nearest pair first.
     for _ = 1, 8 do
@@ -664,7 +681,7 @@ function P.init(M, shared)
       if not line then return nil, "no room for the poles to join across the field" end
       for _, p in ipairs(line) do
         extra[#extra + 1] = p
-        boxes[#boxes + 1] = {left_top = {x = p.x - 0.5, y = p.y - 0.5}, right_bottom = {x = p.x + 0.5, y = p.y + 0.5}}
+        boxes[#boxes + 1] = geometry.box_around(p, 0.5)
       end
     end
     return extra, boxes
@@ -687,11 +704,7 @@ function P.init(M, shared)
     end
     local tried = {}
     for _, from in ipairs(O.anchors or {O.poles_from}) do
-      local near, nd
-      for _, p in ipairs(pts) do
-        local d = util.distance(from, p)
-        if not nd or d < nd then near, nd = p, d end
-      end
+      local near, nd = geometry.nearest(pts, from)
       tried[#tried + 1] = {from = from, near = near, d = nd}
     end
     table.sort(tried, function(a, b)
@@ -701,8 +714,8 @@ function P.init(M, shared)
     end)
     for i = 1, math.min(#tried, 3) do
       local t = tried[i]
-      if t.d <= wire then return extra end
-      local line, item = poles.way(e, usable, kits.of(O).pole, t.from, nil, t.near, boxes)
+      if t.d <= math.min(wire, poles.wire_at(e, t.from, kits.of(O).pole)) then return extra end
+      local line, item = poles.way(e, usable, kits.of(O).pole, t.from, t.near, boxes)
       if line then
         for _, p in ipairs(line) do
           if item ~= kits.of(O).pole then p.item, p.half = item, prototypes.item[item].place_result.tile_width / 2 end
@@ -724,7 +737,6 @@ function P.init(M, shared)
   shared.FUEL_LOW = FUEL_LOW
   shared.KEEP = KEEP
   shared.MAXLEN = MAXLEN
-  shared.MAX_STEPS = MAX_STEPS
   shared.ORDER = ORDER
   shared.OUTPOST_UNITS = OUTPOST_UNITS
   shared.PICK = PICK

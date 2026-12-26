@@ -6,7 +6,7 @@ use super::*;
 pub(super) async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
     let clean = "local s=game.surfaces[1] \
         for _, u in pairs(s.find_entities_filtered{type={'unit','character-corpse','turret','unit-spawner','character'}}) do u.destroy() end \
-        local r=storage.engineers[0] r.deaths=nil r.corpse=nil r.corpses=nil r.corpse_forgotten=nil \
+        local r=storage.engineers[0] r.deaths=nil r.corpse=nil r.corpses=nil r.corpse_forgotten=nil r.corpse_held=nil \
         game.forces.player.set_cease_fire('enemy', false) game.forces.enemy.set_cease_fire('player', false) storage.aggressors=nil rcon.print(1)";
     feed.game.tool("stop", json!({})).await?;
     mod_ctx(server, clean).await?;
@@ -68,10 +68,11 @@ pub(super) async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
     // and a corpse that isn't its own is never taken.
     mod_ctx(server, clean).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
-    server.lua(&format!("local c={ENGINEER} c.teleport({{120,5}}) c.insert{{name=\"stone-brick\",count=80}} c.insert{{name=\"submachine-gun\",count=1}} c.die()")).await?;
+    // (The one with the gun holds fewer things and lies farther than the other: only the gun puts it first.)
+    server.lua(&format!("local c={ENGINEER} c.teleport({{120,5}}) c.insert{{name=\"stone-brick\",count=30}} c.insert{{name=\"submachine-gun\",count=1}} c.die()")).await?;
     mod_ctx(server, NO_AUTO).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
-    server.lua(&format!("local c={ENGINEER} c.teleport({{-60,5}}) c.insert{{name=\"stone-brick\",count=30}} c.die()")).await?;
+    server.lua(&format!("local c={ENGINEER} c.teleport({{-60,5}}) c.insert{{name=\"stone-brick\",count=80}} c.die()")).await?;
     mod_ctx(server, NO_AUTO).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     // (Nearer and richer than either, and nobody's of ours: another body's corpse.)
@@ -97,7 +98,7 @@ pub(super) async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
             && listed[0]["x"]
                 .as_f64()
                 .is_some_and(|x| (x - 120.0).abs() < 2.0)
-            && listed[0]["items"].as_i64().unwrap_or(0) >= 80
+            && listed[0]["items"].as_i64() < listed[1]["items"].as_i64()
             && listed[0]["gear"]
                 .as_str()
                 .is_some_and(|g| g.contains("submachine-gun")),
@@ -120,6 +121,19 @@ pub(super) async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
         go.ok,
         "recover_corpse with no arguments: {}",
         go.error
+    );
+    let first = super::super::util::modl(
+        server,
+        "local j = storage.engineers[0].job rcon.print(j and j.target and j.target.x or 'none')",
+    )
+    .await?;
+    check!(
+        "survive/list",
+        first
+            .trim()
+            .parse::<f64>()
+            .is_ok_and(|x| (x - 120.0).abs() < 2.0),
+        "it goes to the one with the gun first (x {first})"
     );
     feed.until(server, "all its corpses recovered", 120.0, |f| {
         f.count("job_done") > jobs_done
@@ -313,8 +327,9 @@ pub(super) async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
         .await?;
     check!(
         "survive/hostile",
+        !hunt.ok && hunt.error.contains("cease-fire"),
+        "under our cease-fire the gun fires nothing, so no hunt of them starts and the reason is said: {} {}",
         hunt.ok,
-        "clear at the biters starts (it hunts loose units with no nests): {}",
         hunt.error
     );
     feed.game.tool("stop", json!({})).await?;

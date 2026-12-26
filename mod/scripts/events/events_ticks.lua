@@ -2,7 +2,7 @@
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local gui = require("scripts.ui.gui")
 local bridge = require("scripts.net.bridge")
 local autopilot = require("scripts.auto.autopilot")
@@ -12,7 +12,7 @@ local deaths = require("scripts.crew.deaths")
 local tasks = require("scripts.job.tasks")
 local compat = require("scripts.compat.loader")
 local reach = require("scripts.knowledge.reach")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local index = require("scripts.production.index")
 local group_judge = require("scripts.production.group_judge")
 local defense = require("scripts.combat.defense")
@@ -28,7 +28,7 @@ local warm = require("scripts.knowledge.warm")
 local travel_ride = require("scripts.job.travel_ride")
 local block_build = require("scripts.production.block_build")
 
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local goals = require("scripts.production.goals")
 local mined_out = require("scripts.production.mined_out")
 
@@ -47,15 +47,14 @@ local function keep_busy() -- (the corpse first, then the task queue, then a pac
 end
 local function upkeep()
   defense.tick()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the lightning look", function(rec)
     if rec.entity and rec.entity.valid then storm.tick(rec, rec.entity) end
-  end
+  end)
 end
 -- A dead engineer comes back at the starting area once its owner is online. The tasks view is redrawn too (the current job and
 -- goals change without the queue changing), each engineer's, for its owner and its guests, even with the owner offline.
 local function respawn()
-  for _, id in ipairs(engineer.ids()) do bridge.refresh_tasks(id) end
+  util.each_engineer("the tasks view", function(_, id) bridge.refresh_tasks(id) end)
   ship.sweep() -- (a trip with nobody running it; a platform deleted with the engineer aboard, before it respawns)
   pins.sweep() -- (players' pins on an engineer, after a trip or a death)
   engineer.respawn_dead(game.get_player)

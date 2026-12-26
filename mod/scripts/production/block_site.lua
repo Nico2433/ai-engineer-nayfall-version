@@ -11,7 +11,7 @@ local bus_read = require("scripts.production.bus_read")
 local bus_taps = require("scripts.production.bus_taps")
 local bus_planned = require("scripts.production.bus")
 local goals = require("scripts.production.goals")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local claims = require("scripts.production.claims")
 
 local M = {}
@@ -108,20 +108,23 @@ local function own_bus(rec, bus)
   return false
 end
 
+-- What a block on `bus` keeps out of within `near`: what every goal's search does, this engineer's own plant room and plans too.
+function M.kept(rec, bus, near)
+  return claims.site_keep_out(rec, {without_bus = own_bus(rec, bus), near = near})
+end
+
 -- What is wrong with the rectangle of the block at `at`, or nil: what stands there and what is planned there.
 local function rectangle(search, rec, at)
   local block = search.block
   local e = rec.entity
   -- (One free tile on each long side and past the tail.)
   local box = frame.box(at.m, at.o, -1, 1, block.w + 1, block.h + 2)
-  local inner = {left_top = {x = box.left_top.x + 0.1, y = box.left_top.y + 0.1},
-    right_bottom = {x = box.right_bottom.x - 0.1, y = box.right_bottom.y - 0.1}}
+  local inner = geometry.grow(box, -0.1)
   local found = e.surface.find_entities_filtered{area = inner, type = geometry.PASSABLE, invert = true, limit = 1}[1]
   if found then return found.name .. " at " .. geometry.short_text(found.position) end
   -- (Two free tiles to a neighbour: a walking player and a pole line.)
   local apart = frame.box(at.m, at.o, -2, 1, block.w + 2, block.h + 2)
-  -- (What every goal's search keeps out of, this engineer's own plant room and plans too: only what reaches `apart`.)
-  if not claims.free(claims.keep_out(rec, {without_bus = own_bus(rec, search.bus), near = apart}), apart) then
+  if not claims.free(M.kept(rec, search.bus, apart), apart) then
     return "ground another plan or goal holds"
   end
 end
@@ -159,7 +162,7 @@ end
 local function side_text(search, n) return bus_read.side_name(search.bus, search.sides[n]) .. " of the bus" end
 
 local function no_room(search)
-  return "NO_ROOM: the block needs " .. search.block.w .. " by " .. search.block.h .. " tiles beside the bus and its taps on the lines. "
+  return "NO_ROOM: the block needs " .. search.block.w .. " by " .. search.block.h .. " tiles beside the bus, with a free tile on both sides and past its end, and its taps on the lines. "
 end
 
 local function next_place(search, why)

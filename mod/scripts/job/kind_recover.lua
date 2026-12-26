@@ -2,13 +2,54 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
-local danger = require("scripts.combat.danger")
+local geometry = require("scripts.core.geometry")
+local danger = require("scripts.knowledge.danger")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 
 local P = {}
+
+-- What is put on straight from a corpse, into the worn slot when that is free.
+local GEAR = {armor = defines.inventory.character_armor, gun = defines.inventory.character_guns, ammo = defines.inventory.character_ammo}
+
+-- Takes what the engineer has room for of that corpse: armor, guns and ammo first (and puts on the best: a worn armor brings its
+-- slots), then the rest. What doesn't fit stays in the corpse, still remembered: nothing is left lying on the ground.
+function M.take_corpse(rec, corpse)
+  local e = rec.entity
+  local from, pack = corpse.get_inventory(defines.inventory.character_corpse), e.get_main_inventory()
+  local all, entry = from.get_item_count(), deaths.find(rec, corpse)
+  local function move(gear)
+    for i = 1, #from do
+      local stack = from[i]
+      if stack.valid_for_read and (not gear or GEAR[stack.type]) then
+        if gear then util.move_stack(stack, e.get_inventory(GEAR[stack.type])) end
+        util.move_stack(stack, pack)
+      end
+    end
+  end
+  local function arm()
+    if not M.corpse_grabbed then return end
+    local ok, err = pcall(M.corpse_grabbed, rec)
+    if not ok then util.unexpected("arming from the corpse", err) end
+  end
+  move(true)
+  arm()
+  move(false)
+  arm()
+  local left, stays = from.get_item_count(), nil
+  if left > 0 then
+    local names = {}
+    for _, x in ipairs(from.get_contents()) do names[#names + 1] = x.count .. " " .. x.name end
+    stays = "Not all of it fits my pack: " .. table.concat(names, ", ", 1, math.min(#names, 6)) .. (#names > 6 and " and more" or "") ..
+      " stay in my corpse at " .. geometry.short_text(corpse.position) .. ". It needs room: empty some of my pack and call recover_corpse again."
+  elseif corpse.valid then
+    e.mine_entity(corpse, true)
+  end
+  if entry then entry.full = stays and true or nil end
+  return {recovered = all - left, left_in_corpse = stays and left or nil, needs_room = stays, inventory = util.contents(pack)}
+end
 
 -- Walk to the engineer's corpse and take everything back (mining its own corpse, like a player). `force`:
 -- the owner said to try even though it's dangerous. Turns back if the way gets deadly on the way.
@@ -21,21 +62,18 @@ local P = {}
 function M.grab_corpse(rec)
   local e = rec.entity
   if not (e and e.valid and rec.corpses and #rec.corpses > 0) then return nil end
+  local no_room = e.get_main_inventory().count_empty_stacks() == 0
   local best, best_d
   for _, c in ipairs(rec.corpses) do
-    if c.entity and c.entity.valid and c.entity.surface == e.surface and e.can_reach_entity(c.entity) then
+    if c.entity and c.entity.valid and c.entity.surface == e.surface and not (c.full and no_room) and e.can_reach_entity(c.entity) then
       local d = util.distance(e.position, c.entity.position)
       if not best_d or d < best_d then best, best_d = c, d end
     end
   end
   if not best then return nil end
-  local before = e.get_main_inventory().get_item_count()
-  if not e.mine_entity(best.entity, true) then return nil end
-  if M.corpse_grabbed then
-    local ok, err = pcall(M.corpse_grabbed, rec)
-    if not ok then util.unexpected("arming from the corpse", err) end
-  end
-  return {recovered = e.get_main_inventory().get_item_count() - before, inventory = util.contents(e.get_main_inventory()), grabbed_at_once = true}
+  local got = M.take_corpse(rec, best.entity)
+  got.grabbed_at_once = true
+  return got, best
 end
 
 -- How near a hostile unit may be before a trip the mod started by itself turns back.
@@ -63,6 +101,7 @@ end
 
 local kind_recover = {
   start = function(rec, args)
+    if not args.quiet then rec.corpse_held = nil end -- (asked for: what a stop held is let go)
     local e = rec.entity
     local job = {force = args.force or nil, quiet = args.quiet or nil}
     local c
@@ -98,14 +137,18 @@ local kind_recover = {
   end,
   tick = function(rec, job)
     local e = rec.entity
-    if not (job.corpse and job.corpse.valid) then
-      -- Taken by the one grab (or gone): an explicit trip goes on to the next, or ends with what it got.
+    local there = job.corpse and job.corpse.valid and job.corpse.surface
+    if there ~= e.surface then
+      -- Taken by the one grab, gone, or left behind on another surface: an explicit trip goes on to the next one here, or ends
+      -- with what it got.
       local c = job.all and next_corpse(rec, job)
       if not c then
-        if (job.taken or 0) > 0 then return {recovered = job.recovered, corpses = job.taken, left = #deaths.corpses(rec)} end
-        util.fail("The corpse is gone")
+        if (job.taken or 0) > 0 then
+          return {recovered = job.recovered, corpses = job.taken, left = #deaths.corpses(rec), needs_room = job.stays and table.concat(job.stays, " ")}
+        end
+        util.fail(there and ("The corpse is on " .. there.name .. ", another surface") or "The corpse is gone")
       end
-      job.corpse, job.target = c.entity, util.pos(c.entity.position)
+      job.corpse, job.target, job.walk = c.entity, util.pos(c.entity.position), nil
     end
     if not job.force and game.tick % 60 == 0 then
       local a = danger.assess(e.surface, e.position, e.force)
@@ -116,24 +159,32 @@ local kind_recover = {
       util.fail("Turned back on the way to the corpse: hostile units came near")
     end
     -- (Within reach is enough: grabbed and away, not walked up to and stood beside while the enemies come.)
-    local got = M.grab_corpse(rec)
+    local got, which = M.grab_corpse(rec)
     if not got then
       if not approach(rec, job, job.target, 2) then return nil end
-      got = M.grab_corpse(rec)
+      got, which = M.grab_corpse(rec)
     end
     if not got then
-      local before = e.get_main_inventory().get_item_count()
-      e.mine_entity(job.corpse, true)
-      got = {recovered = e.get_main_inventory().get_item_count() - before, inventory = util.contents(e.get_main_inventory())}
+      which = deaths.find(rec, job.corpse)
+      got = M.take_corpse(rec, job.corpse)
     end
     job.taken, job.recovered = (job.taken or 0) + 1, (job.recovered or 0) + got.recovered
+    if got.needs_room then
+      job.stays = job.stays or {}
+      job.stays[#job.stays + 1] = got.needs_room
+      -- (Left with things in it: an explicit trip goes on to the others, not back to this one.)
+      if which then
+        job.skipped = job.skipped or {}
+        job.skipped[which.position.x .. "," .. which.position.y] = true
+      end
+    end
     if job.all then
       job.corpse = nil -- (the next tick goes on to the next corpse, or ends)
       return nil
     end
     -- (The grab takes the nearest own corpse in reach: when that wasn't the one asked for, the job goes on until it is taken.)
-    if job.corpse.valid then return nil end
-    got.recovered = job.recovered
+    if job.corpse.valid and not (which and which.entity == job.corpse) then return nil end
+    got.recovered, got.needs_room = job.recovered, job.stays and table.concat(job.stays, " ")
     return got
   end,
 }

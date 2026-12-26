@@ -5,7 +5,7 @@ local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local plan = require("scripts.knowledge.plan")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local poles = require("scripts.knowledge.poles")
 
 local P = {}

@@ -1,8 +1,10 @@
 -- Getting anything else, by hand: hand machines and furnaces, hand smelting from sources and the obtain step (acquire's last resort).
 
+local locate = require("scripts.core.where")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
-local crafts_queue = require("scripts.job.crafts")
+local crafts_queue = require("scripts.crew.crafts")
+local jobs = require("scripts.job.jobs")
 local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -19,6 +21,7 @@ local ap_place = require("scripts.auto.autopilot_place")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
 local ap_sources = require("scripts.auto.autopilot_sources")
 local by_type = require("scripts.core.built")
+local claims = require("scripts.production.claims")
 local FURNACE = ap_core.FURNACE
 local NORTH = ap_core.NORTH
 local state = ap_core.state
@@ -229,7 +232,7 @@ P.FUEL_RESERVE = 5 -- (held of a fuel only a hand machine makes, kept for it)
 function P.running_machine(rec, name)
   local e = rec.entity
   for _, at in pairs(state(rec).hand_spots or {}) do
-    local m = e.surface.find_entities_filtered{name = name, force = e.force, position = at, radius = 0.5}[1]
+    local m = util.standing(e.surface, e.force, name, at, 0.5)
     local fi = m and m.get_fuel_inventory()
     if fi and not fi.is_empty() then return true end
   end
@@ -311,7 +314,7 @@ end
 -- areas, a tile's margin round it; odd sizes centered on a tile.
 local function hand_spot(rec, name)
   local s, e = state(rec), rec.entity
-  local home = s.home or e.position
+  local home = locate.home(rec)
   local avoid = cells.keep_out(rec, s, H)
   local proto = prototypes.entity[name]
   local odd = proto and proto.tile_width % 2 == 1 and 0.5 or 0
@@ -347,16 +350,14 @@ local function hand_spot(rec, name)
     -- (A ring no heat reaches has no warm spot: looked through only for the fallback.)
     local heated = not cold or M.site.heat_reaches(e.surface, geometry.box_around({x = hx, y = hy}, REACH + half + 1))
     local ring = (heated or (fallback and not first)) and offsets() or {}
+    -- (Of all that is claimed on the surface only what lies about this ring.)
+    local taken = claims.round(avoid, geometry.box_around({x = hx, y = hy}, REACH + half + 1))
     for _, o in ipairs(ring) do
       local p = {x = hx + o[1] + odd, y = hy + o[2] + odd}
       local area = geometry.box_around(p, half)
       -- (With the fallback settled only a warm spot can still win: asked first, it costs least.)
       local warm = cold and M.site.stays_warm(e.surface, name, p, 0)
-      local clear = (not cold or warm or (fallback and not first)) and not s.skip[p.x .. "," .. p.y]
-      for _, a in ipairs(avoid) do
-        if clear and a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
-            and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then clear = false end
-      end
+      local clear = (not cold or warm or (fallback and not first)) and not s.skip[p.x .. "," .. p.y] and claims.free(taken, area)
       if clear and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} == 0
           and util.can_place_cold(e.surface, e.force, name, p, NORTH) and owner_clear(e.surface, e.force, p) then
         -- (A spot that doesn't stay warm is the fallback `first` below, not a refused one.)
@@ -389,7 +390,7 @@ function P.burner_lab(rec, w, name)
   end
   -- (A lab standing on the spot counts only when it's the engineer's own: someone else's is left alone.)
   local spot = s.burner_lab
-  local there = spot and spot.name == name and e.surface.find_entities_filtered{name = name, position = {spot.x, spot.y}, radius = 0.5}[1]
+  local there = spot and spot.name == name and util.standing(e.surface, nil, name, {spot.x, spot.y}, 0.5)
   local own = there and (rec.built or {})[there.unit_number] == there
   if not (spot and spot.name == name and (own or (not there and can_place(e.surface, e.force, name, spot, NORTH)))) then
     local p = M.hand_spot(rec, name)
@@ -397,8 +398,10 @@ function P.burner_lab(rec, w, name)
     spot = {x = p.x, y = p.y, name = name}
     s.burner_lab = spot
   end
-  local action, waiting, steps = place_all(rec, w, {{item.name, {position = {x = spot.x, y = spot.y}}}}, fuel_item and {{fuel_item, 5}} or nil, "lab")
+  local action, waiting, steps = place_all(rec, w, {{item.name, {position = {x = spot.x, y = spot.y}}}}, fuel_item and {{fuel_item, 5}} or nil, "lab",
+    not rec.deciding_goal and s.works or nil)
   if not steps then return action, waiting end
+  if #steps == 0 and steps.out then return nil, steps.out end
   if fuel_item then steps[#steps + 1] = {action = "insert", item = fuel_item, count = 5, x = spot.x, y = spot.y} end
   return {kind = "steps", describe = "building a " .. name .. " near home", args = {steps = steps}}
 end
@@ -409,6 +412,11 @@ H.fuel_item = function(e) return goals.fuel_item(e.surface, e.force) end
 H.keep_out = function(rec) return cells.keep_out(rec, state(rec), H) end
 H.search_center = ap_sources.search_center
 H.smelt_recipe = M.smelt_recipe
+-- (goals.can_have's: whether the engineer can get all of `bill`, counting what it holds at every level, ore cooking included.)
+H.gathers = function(rec, bill)
+  return not jobs.bill_lacks(rec, bill, function(name) return goals.outside.in_machines(rec, name) end)
+end
+H.hand_machine = M.hand_machine
 H.hand_spot = M.hand_spot
 -- (A goal's prerequisite steps, salvage.lua's: the same executor keep-busy's trigger steps use.)
 H.unlock_advance = function(rec, w, tech, h) return M.unlock.advance(rec, w, tech, h) end
@@ -470,7 +478,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   if not fuel_item then return nil, cycle or ("nothing here fuels the " .. machine .. " to smelt " .. plate) end
   -- (Only the engineer's own machine at that spot: someone else may have built there since.)
   local function standing(at)
-    local m = at and e.surface.find_entities_filtered{name = machine, force = e.force, position = at, radius = 0.5}[1]
+    local m = at and util.standing(e.surface, e.force, machine, at, 0.5)
     return m and (rec.built or {})[m.unit_number] == m and m or nil
   end
   local at = by_recipe and (s.hand_spots or {})[recipe.name] or s.hand_furnace

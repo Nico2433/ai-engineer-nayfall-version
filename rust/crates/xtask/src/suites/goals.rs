@@ -17,23 +17,28 @@ mod green;
 mod parts;
 mod site;
 mod stop;
+mod words;
 use green::green;
 use site::site;
 use stop::goal_job_stops;
+use words::words;
+
+/// What `ONLY` takes.
+pub(super) const NAMES: [&str; 9] = [
+    "goals",
+    "goals-rates",
+    "goals-fresh",
+    "goals-steamed",
+    "goals-supply",
+    "goals-green",
+    "goals-site",
+    "goals-parts",
+    "goals-words",
+];
 
 pub async fn run() -> R<()> {
-    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-supply, goals-green, goals-site, goals-parts).
-    let names = [
-        "goals",
-        "goals-rates",
-        "goals-fresh",
-        "goals-steamed",
-        "goals-supply",
-        "goals-green",
-        "goals-site",
-        "goals-parts",
-    ];
-    let only = select("ONLY", &names)?;
+    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-rates, goals-fresh, goals-steamed, goals-supply, goals-green, goals-site, goals-parts, goals-words).
+    let only = select("ONLY", &NAMES)?;
     let want = |name: &str| only.take(name);
     if want("goals") {
         with_server(
@@ -105,6 +110,18 @@ pub async fn run() -> R<()> {
                 ..Default::default()
             },
             site,
+        )
+        .await?;
+    }
+    if want("goals-words") {
+        with_server(
+            "goals-words",
+            StartOptions {
+                space_age: space_age(),
+                port: Some(ports::GOALS),
+                ..Default::default()
+            },
+            words,
         )
         .await?;
     }
@@ -323,8 +340,7 @@ async fn wait_goal(
 }
 
 async fn body(server: &Server) -> R<()> {
-    let speed: f64 = std::env::var("SPEED")
-        .ok()
+    let speed: f64 = crate::case::selector("SPEED")
         .and_then(|v| v.parse().ok())
         .unwrap_or(10.0);
     let game = server.game("test-app");
@@ -629,13 +645,14 @@ async fn body(server: &Server) -> R<()> {
         num(&smelted["packs"]) > 0.0,
         "military science collects in the output chest"
     );
-    // Stone isn't wasted: a stone-wall goal (bricks into walls) started while the engineer holds plenty of bricks: the brick furnace's
+    // Stone isn't wasted: a stone-wall goal (bricks into walls) started while the engineer holds plenty of bricks (for all the minutes it is measured): the brick furnace's
     // raw input is not refilled (no stone mined for it) and the wall assembler is given bricks by hand instead. (The finished military
-    // goal is no longer fed.)
+    // goal is paused: it would be fed on, with the iron plates meant for this one's machines, and there is no ore here.)
+    tool(&game, "goal", json!({"action": "pause", "id": id})).await?;
     server
         .lua(concat!(
             "local s=game.surfaces[1] local c=s.find_entities_filtered{type=\"character\"}[1] ",
-            "c.remove_item{name=\"stone\",count=100000} c.insert{name=\"stone-brick\",count=600} c.insert{name=\"iron-plate\",count=200} c.insert{name=\"copper-plate\",count=100} rcon.print(\"bricks\")",
+            "c.remove_item{name=\"stone\",count=100000} c.insert{name=\"stone-brick\",count=2000} c.insert{name=\"iron-plate\",count=200} c.insert{name=\"copper-plate\",count=100} rcon.print(\"bricks\")",
         ))
         .await?;
     let wall_goal = tool(
@@ -706,8 +723,8 @@ async fn body(server: &Server) -> R<()> {
     );
     check!(
         "goals/stone",
-        bricks_after < 600.0,
-        "the walls were made from the bricks carried ({bricks_after} of 600 left)"
+        bricks_after < 2000.0,
+        "the walls were made from the bricks carried ({bricks_after} of 2000 left)"
     );
     // (A few stone are mined to craft the goal's own furnaces, 5 each: what the rule stops is stone for refilling the furnace's input,
     // which was 32 and 50 at a time.)
@@ -718,6 +735,7 @@ async fn body(server: &Server) -> R<()> {
     );
     // Research by goal, not bulk inserts: while a goal makes military science, the first insert of it into a lab answers with a pointer
     // to the goal; the same insert asked again (the owner's explicit request) goes through.
+    tool(&game, "goal", json!({"action": "resume", "id": id})).await?;
     server
         .lua(concat!(
             "local s=game.surfaces[1] local lab=s.create_entity{name=\"lab\",position={-4.5,30.5},force=\"player\"} ",

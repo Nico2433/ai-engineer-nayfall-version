@@ -16,7 +16,7 @@ From the owner's Lignumis game of 2026-12-20. Status in 0.2.80, 2026-12-21. See 
 
 Status describes the implementation, not a test run.
 
-1. **Done.** `job/crafts.lua` alone starts and cancels hand crafts. `check` refuses direct calls elsewhere.
+1. **Done.** `crew/crafts.lua` alone starts and cancels hand crafts. `check` refuses direct calls elsewhere.
 2. **Done.** `/ai stop` and the `stop` tool with `crafting: true` hold kit, upkeep and autopilot crafts. A new message or turning autopilot on releases the hold. Request and care crafts are exempt. `/ai stop` also holds keep-fed orders.
 3. **Done for `craft` requests.** `craft_gather` expands intermediates with `autopilot_acquire.plan_crafts`, reserves planned pickups and ends the steps job with the craft. A separate `take` does not reserve anything. Starting a request craft or stopping crafting clears the reservation; otherwise it expires after three game minutes. Upkeep is exempt, and kit restock currently uses that exemption too. `game/craft-gathers` checks a storage chest, a craft and the rest of the inventory.
 4. **Guard done; investigation open.** Turret upkeep checks the held count before crafting more ammo. Trace why the turrets didn't take the darts on a copy of the owner's save. Test that the count stays bounded.

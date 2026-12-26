@@ -1,6 +1,7 @@
 -- Storage set-up, on_init and on_configuration_changed (split out of control.lua; each event is registered once, in one file: a later registration replaces the earlier).
+local stash = require("scripts.production.stash")
 local kept = require("scripts.core.kept")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local warm = require("scripts.knowledge.warm")
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
@@ -9,7 +10,7 @@ local gui = require("scripts.ui.gui")
 local goals = require("scripts.production.goals")
 local memory = require("scripts.crew.memory")
 local world = require("scripts.knowledge.world")
-local milestones = require("scripts.auto.milestones")
+local milestones = require("scripts.knowledge.milestones")
 local index = require("scripts.production.index")
 local tasks = require("scripts.job.tasks")
 local block_build = require("scripts.production.block_build")
@@ -20,7 +21,7 @@ local block_build = require("scripts.production.block_build")
 -- ends before the goal it works for is blocked, and goals before what is chosen from them.
 local KEEP_NAMES = {
   require("scripts.job.jobs"),
-  require("scripts.job.crafts"),
+  require("scripts.crew.crafts"),
   goals,
   block_build, -- (after its goals)
   require("scripts.production.outside"),
@@ -62,6 +63,7 @@ script.on_init(function()
   init_storage()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   storage.schema = engineer.SCHEMA -- (a new game needs no migration)
+  storage.put_away_marked = true
   index.list_ground()
 end)
 script.on_configuration_changed(function(data)
@@ -79,6 +81,7 @@ script.on_configuration_changed(function(data)
   world.reset()
   index.list_ground()
   for _, owner in ipairs(KEEP_NAMES) do owner.forget_missing() end
+  goals.migrate_pauses()
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
@@ -86,4 +89,8 @@ script.on_configuration_changed(function(data)
     if rec.auto then rec.auto.opening = nil end -- (mods changed: whether the fixed opening can be built here is asked again)
   end
   parts.adopt_saved() -- (after the goals' own migrations)
+  if not storage.put_away_marked then
+    for _, id in ipairs(util.engineer_order()) do stash.mark_old(storage.engineers[id]) end
+    storage.put_away_marked = true
+  end
 end)

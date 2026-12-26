@@ -25,12 +25,12 @@ M.KEYS = {
   arm_far = {"combat/defense_arm", "surface force"},
   attack_counts = {"combat/defense_attack"},
   ["attack_counts.at"] = {"combat/defense_attack", "surface:force:*"},
-  base_supply = {"production/base_supply", mods = true},
-  ["base_supply.cells"] = {"production/base_supply_view", "surface|force"},
-  ["base_supply.far_look"] = {"production/base_supply_view", "engineer", "surface|*"},
-  ["base_supply.far_told"] = {"production/base_supply_view", "engineer"},
-  ["base_supply.res_sigs"] = {"production/base_supply", "surface"},
-  ["base_supply.scans"] = {"production/base_supply_view", "surface|force"},
+  base_supply = {"job/base_supply", mods = true},
+  ["base_supply.cells"] = {"job/base_supply_view", "surface|force"},
+  ["base_supply.far_look"] = {"job/base_supply_view", "engineer", "surface|*"},
+  ["base_supply.far_told"] = {"job/base_supply_view", "engineer"},
+  ["base_supply.res_sigs"] = {"job/base_supply", "surface"},
+  ["base_supply.scans"] = {"job/base_supply_view", "surface|force"},
   blocks = {"production/block_build"},
   blueprint_snap_off = {"job/blueprint_place", "player"},
   bus_refused = {"production/block_goal", "force_name|surface_name|*"},
@@ -49,11 +49,11 @@ M.KEYS = {
   chat_view = {"ui/gui_tasks", "player"},
   clear_armed = {"ui/gui_chat", "player"},
   compat_obsidiax = {"compat/obsidiax"}, -- by unit number; the helpers go with their building
-  craft_order = {"job/crafts"},
-  deaths = {"combat/danger", "surface_name"},
+  craft_order = {"crew/crafts"},
+  deaths = {"knowledge/danger", "surface_name"},
   decision_turn = {"core/budget"},
   drill_fed = {"job/jobs_making", "body"},
-  drill_ore = {"auto/autopilot_survey"}, -- by unit number; goes with its drill (core/built.lua)
+  drill_ore = {"auto/autopilot_survey", mods = true}, -- by unit number; goes with its drill (core/built.lua)
   engineer_order = {"core/event_queue", engineers = true},
   engineers = {"crew/engineer_body", "engineer", always = true}, -- {id, owner (player index), entity, name, job, ...}
   ["engineers.*.auto_by_surface"] = {"crew/by_planet", "surface_name"},
@@ -66,7 +66,7 @@ M.KEYS = {
   fuel_for = {"knowledge/reach", "surface|force|*", mods = true, research = true},
   fuel_items = {"production/goals_capabilities", "surface_name", mods = true},
   goal_plans = {"production/goals_planning", "engineer", mods = true, research = true}, -- a goal's plan being looked for
-  goals = {"production/goals_ledger", "engineer"},
+  goals = {"knowledge/goals_ledger", "engineer"},
   grants = {"crew/roster", "engineer", "player"},
   ground = {"production/index", "surface"},
   had_budget = {"knowledge/reach"},
@@ -74,7 +74,7 @@ M.KEYS = {
   had_open = {"knowledge/reach", "force|surface|*", mods = true},
   hands_off = {"production/goals_supply", "engineer"},
   job_log = {"job/jobs"},
-  jobs_from = {"auto/milestones"},
+  jobs_from = {"knowledge/milestones"},
   keep_busy = {"auto/autopilot", "engineer", always = true},
   lab_chains = {"production/cells_labs", "force", mods = true},
   last_speaker = {"ui/gui_window"}, -- (0.2.1's)
@@ -84,8 +84,9 @@ M.KEYS = {
   lignumis_silos = {"compat/lignumis"},
   mark_ticks = {"crew/marks", "engineer"},
   memory_turn = {"crew/memory"},
-  milestones = {"auto/milestones", "engineer"},
-  ["milestones.*.records"] = {"auto/milestones", "surface_name"},
+  milestones = {"knowledge/milestones", "engineer"},
+  put_away_marked = {"events/events_boot"}, -- (the one marking of an older save's chests is done)
+  ["milestones.*.records"] = {"knowledge/milestones", "surface_name"},
   mined = {"production/goals_supply", mods = true}, -- (nothing reads it any more)
   models = {"net/bridge_models", always = true}, -- by app: {catalog, active, pending, request}
   model_seq = {"net/bridge_models"},
@@ -97,30 +98,32 @@ M.KEYS = {
   outpost_turn = {"core/budget"},
   ["outpost_turn.q"] = {"core/budget", "#1=engineer:*"},
   outside = {"production/outside"},
+  robot_progress = {"job/jobs_ghost_rules"}, -- by logistic network id: the tick its robots last built; old ones dropped
   ["outside.arrivals"] = {"production/outside", "surface|force"},
   ["outside.asked"] = {"production/outside", "engineer|*"},
   ["outside.handed"] = {"production/outside", "surface|force"},
-  own_rev = {"job/jobs_machines"},
+  own_rev = {"job/base_supply_hand"},
+  chest_rev = {"core/standing"}, -- moves with every chest built or gone
   own_tags = {"crew/marks", "engineer"},
-  pads = {"production/base_supply_pads", mods = true},
-  ["pads.lists"] = {"production/base_supply_pads", "surface|force"},
-  ["pads.stores"] = {"production/base_supply_pads", "surface|force"},
+  pads = {"job/base_supply_pads", mods = true},
+  ["pads.lists"] = {"job/base_supply_pads", "surface|force"},
   pair_fails = {"net/bridge_app", "player"},
   pairing = {"net/bridge_app", always = true}, -- by code: {app, tick}
   pairing_seq = {"net/bridge_app"},
-  parts = {"production/parts"},
-  ["parts.tiles"] = {"production/parts", "surface_name"},
+  parts = {"knowledge/parts"},
+  ["parts.tiles"] = {"knowledge/parts", "surface_name"},
   path_requests = {"job/jobs_walking", "*", "=engineer", always = true},
-  pilots = {"combat/vehicle_route"},
+  pilots = {"crew/vehicle_route"},
   pollution_read = {"auto/pollution"}, -- the tick one was read: one a tick
   pings = {"crew/marks", "engineer", "#index=player,surface=surface_name"},
   placed_pings = {"crew/marks", "#id=engineer,surface=surface_name"},
   put_at = {"core/inventory"}, -- (the last put into a machine or chest: outside.holdings walks them again)
   readings = {"production/group_judge", "engineer", mods = true},
   remove_armed = {"crew/roster", "player"},
+  replacing = {"core/built", "surface|*"}, -- an engineer's buildings built over or mined this tick, by surface and spot
   request_points = {"crew/marks", "engineer"},
   request_since = {"crew/marks", "engineer"},
-  research_rev = {"auto/milestones", "force"},
+  research_rev = {"knowledge/milestones", "force"},
   sally = {"combat/sally", "surface:force:*"},
   sally_weighed = {"combat/sally"},
   schema = {"crew/engineer_migrate"},
@@ -133,14 +136,16 @@ M.KEYS = {
   sources_refresh = {"knowledge/sources"},
   sources_seen = {"knowledge/sources", "surface_name|*"},
   sources_sets = {"knowledge/sources", mods = true}, -- (an older version's)
+  standing = {"core/standing", "surface|force", mods = true},
   status = {"ui/gui_chat", "engineer", always = true},
   stir = {"core/util"},
   tasks = {"job/tasks", "engineer"},
+  threats = {"core/enemies", "surface_name|*"},
   test_players = {"net/bridge_test_ops"},
   test_world = {"net/bridge_test_ops"},
   tick_budget = {"core/budget"},
   timelapses = {"ui/director", "player", always = true}, -- {folder, interval, ...} while /ai-timelapse runs
-  trigger_progress = {"job/triggers", "force_name/*"},
+  trigger_progress = {"crew/triggers", "force_name/*"},
   world_dynamic = {"knowledge/world_cache", "force", "surface", "*|engineer", always = true},
   world_rev = {"knowledge/world_cache", "force", always = true}, -- (by surface index in it: it only grows, so no old answer is taken for a new one)
   world_static = {"knowledge/world_cache", "surface", always = true},

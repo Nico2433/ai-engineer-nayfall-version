@@ -5,8 +5,8 @@ use crate::server::Server;
 
 /// (Goal, its fields besides a goal's own, the answers as y or n.) In order: keep-busy's own counts as fed by hand (block_goal),
 /// cancelled long ago it is kept (goals_lifecycle.prune), another goal may count on what it makes (goals_shared), it takes supply
-/// (goals_supply), its measured rate is shown and it is said to be fed by hand (goals_view), blocked it is planned again
-/// (goals_lifecycle), and cancelled it holds no search (goals_index).
+/// (goals_supply), its measured rate is shown and it is said to be fed by hand (goals_view), blocked its plan is looked for and
+/// it is planned again (goals_lifecycle), and cancelled it holds no search (goals_index).
 const ROWS: [(&str, &str, &str); 15] = [
     ("plain", "", "ynyyyyyy"),
     ("line", "line = LINE", "nnynynyy"),
@@ -39,14 +39,14 @@ const ROWS: [(&str, &str, &str); 15] = [
     (
         "mall on a bus slot",
         "kind = 'mall', products = {'pipe'}, block = SLOT",
-        "nynnnnny",
+        "nynnnnyy",
     ),
     // (Only another mod's items could make these two.)
     ("line, fluid", "line = LINE, fluid = FLUID", "nnynynyy"),
     (
         "mall, fluid",
         "kind = 'mall', products = {'pipe'}, fluid = FLUID",
-        "nnnnnnny",
+        "nnnnnnyy",
     ),
 ];
 
@@ -136,7 +136,7 @@ const VIEW: [(&str, &str, &str, &str); 9] = [
         "hung",
         "hung = {boxes = {}, doing = 'tapping the lines', short = 'coal ran short', warning = 'few plates to spare'}",
         "{kind = 'BUILD', target = 'iron-plate', item = 'iron-plate', executor = 'hung', rate = 60}, {kind = 'VERIFY', target = 'iron-plate', rate = 60}",
-        r#"{fed = "from the bus's lines, by a block of machines hung beside it", now = "tapping the lines", problem = "coal ran short", tasks = {"[available] hang a block making iron-plate from the bus (1/s)", "[available] check 1/s of iron-plate for a minute"}, warning = "few plates to spare"}"#,
+        r#"{fed = "from the bus's lines, by a block of machines hung beside it", now = "tapping the lines", problem = "coal ran short", tasks = {"[available] hang a block making iron-plate from the bus (1/s)", "[available] check 1/s of iron-plate over 5 minutes"}, warning = "few plates to spare"}"#,
     ),
     (
         "recycle",
@@ -235,7 +235,7 @@ const PLACES: &str = r#"local names = {}
     local OUTPOST = {boxes = {box("O", 18)}, fuel_chests = {at("o", 38.5)}}
     local HUNG = {boxes = {box("H", 20)}}"#;
 
-const HOLDS: &str = r#"local ledger, supply, bad = mod('production.goals_ledger'), mod('production.base_supply'), {}
+const HOLDS: &str = r#"local ledger, supply, bad = mod('knowledge.goals_ledger'), mod('job.base_supply'), {}
     local function holds()
       local ground, kept, fuel = "", "", ""
       for _, b in ipairs(ledger.areas(0)) do ground = ground .. names[b.left_top.x] end
@@ -306,23 +306,31 @@ const ASK: &str = r#"local bus, bad = mod('production.block_goal'), {}
         G.blocked(g, {{code = "NOT_MADE", text = "a test"}})
         book.replan_at = 0
         local util, asked = mod('core.util'), false
-        local add, turn, left = G.add, util.turn, util.budget_left
+        local add, add_mall, turn, left = G.add, G.add_mall, util.turn, util.budget_left
         G.add = function() asked = true util.fail("not now") end
+        G.add_mall = G.add
         util.turn, util.budget_left = function() return true end, function() return 1000 end
+        -- (First its plan is looked for, over ticks; with that there it is planned again.)
+        G.drop_plans(rec)
         local ok, err = pcall(G.replan_tick, rec)
-        G.add, util.turn, util.budget_left = add, turn, left
+        local early = asked
+        local looked = plan_out(rec)
+        if ok then ok, err = pcall(G.replan_tick, rec) end
+        G.add, G.add_mall, util.turn, util.budget_left = add, add_mall, turn, left
+        G.drop_plans(rec)
         assert(ok and g.status == "BLOCKED", tostring(err) .. " " .. g.status)
+        assert(not early and looked == asked, "planned again before its plan was looked for, or without")
         return asked
       end,
       function(fields)
         local g, O, F = made(fields)
         O, F = g.outpost, g.farm
-        for _, k in ipairs({"column_search", "fluid_search", "fluid_cache", "row_retries", "belt_search"}) do g[k] = {} end
+        for _, k in ipairs({"column_search", "fluid_search", "fluid_cache", "row_retries", "belt_search", "line_search"}) do g[k] = {} end
         for _, k in ipairs(O and {"search", "slist", "sj", "sbest", "sd"} or {}) do O[k] = {} end
         if F then F.search = {} end
         g.status = "CANCELLED"
         G.touch(g, 0)
-        return not (g.column_search or g.fluid_search or g.fluid_cache or g.row_retries or g.belt_search or (F and F.search)
+        return not (g.column_search or g.fluid_search or g.fluid_cache or g.row_retries or g.belt_search or g.line_search or (F and F.search)
           or (O and (O.search or O.slist or O.sj or O.sbest or O.sd)))
       end,
     }

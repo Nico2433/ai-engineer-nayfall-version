@@ -1,12 +1,12 @@
--- Shared by autopilot's parts: the build order's constants, its state record (rec.auto) and its log (note, tell).
+-- Shared by autopilot's parts: the build order's constants, and what failed too often set aside. (Its state record and its log are crew/news.lua's.)
 
+local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
-local where = require("scripts.core.where")
-local gui = require("scripts.ui.gui")
+local news = require("scripts.crew.news")
 local P = {}
 
 -- (DRILL is what an order's starter places: jobs.from_patch checks exactly that drill.)
-local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, "stone-furnace", "wooden-chest"
+local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, jobs.STARTER_FURNACE, jobs.STARTER_CHEST
 local POLE, LAB, PACK = "small-electric-pole", "lab", "automation-science-pack"
 local NORTH, EAST, SOUTH, WEST = 0, 1, 2, 3 -- tool direction arguments
 
@@ -39,51 +39,6 @@ local GEAR, GEAR_TARGET, GEAR_BATCH = "iron-gear-wheel", 100, 10
 local function id(goal) return goal.count or (goal.kind .. ":" .. goal.ore) end
 local key = id
 
-local function state(rec)
-  rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}}
-  return rec.auto
-end
-
--- What the build order did, for the app's terminal (it gets the last lines with each poll) and as a log
--- line in the owner's chat window (unless `told`: tell shows it as a progress line instead).
-local LOG_KEEP = 20
-local function note(rec, text, told)
-  local s = state(rec)
-  s.log = s.log or {}
-  if #s.log > 0 and s.log[#s.log].text == text then return end
-  -- (Off Nauvis a goal's job and keep-busy's waiting line alternate while one waits on the other: a line
-  -- among the last few isn't said again.)
-  if s.route == "general" then
-    for i = math.max(1, #s.log - 3), #s.log do
-      if s.log[i].text == text then return end
-    end
-  end
-  s.log_n = (s.log_n or 0) + 1
-  s.log[#s.log + 1] = {n = s.log_n, text = text}
-  if #s.log > LOG_KEEP then table.remove(s.log, 1) end
-  local player = not told and where.owner_player(rec) or nil
-  if player then gui.note(rec.id, "build order: " .. text) end
-end
-
--- Tell the owner in the chat window (as a grey progress line), and keep it for observe.
-local function tell(rec, text)
-  local s = state(rec)
-  s.news = text
-  note(rec, text, true)
-  local player = where.owner_player(rec)
-  if player then gui.log(rec.id, rec.name or "Engineer", text, true) end
-end
-
--- The same failure said once: again only when the reason is another (what was given up is tried again after a while).
-local function tell_once(rec, key, text)
-  local s = state(rec)
-  s.said = s.said or {}
-  if s.said[key] == text then return end
-  s.said[key] = text
-  tell(rec, text)
-end
-P.tell_once = tell_once
-
 P.DRILL = DRILL
 P.CHEST = CHEST
 P.FURNACE = FURNACE
@@ -103,6 +58,15 @@ P.MAX_FAILS = MAX_FAILS
 local ASIDE_FOR, ASIDE_MOST, FORGET = 5 * 3600, 60 * 3600, 60 * 3600
 local function same(text) return (tostring(text):gsub("%d+", "#")) end
 function P.open(rec, action)
+  -- (A machine another force's guns keep it from is left out of a round, the others are served.)
+  if action and action.kind == "steps" and rec.guns_left and not action.args.tolerant then
+    local kept = {}
+    for _, s in ipairs(action.args.steps) do
+      if not ((s.action == "insert" or s.action == "take") and enemies.left_out(rec, s.x, s.y)) then kept[#kept + 1] = s end
+    end
+    if #kept == 0 then return nil end
+    action.args.steps = kept
+  end
   local aside = action and rec.auto and rec.auto.aside
   local entry = aside and aside[same(action.describe)]
   return (not entry or game.tick >= entry.till) and action or nil
@@ -160,7 +124,5 @@ function P.on_nauvis(rec)
   local planet = rec.entity.surface.planet
   return planet ~= nil and planet.name == "nauvis"
 end
-P.state = state
-P.note = note
-P.tell = tell
+P.state, P.note, P.tell, P.tell_once = news.state, news.note, news.tell, news.tell_once
 return P

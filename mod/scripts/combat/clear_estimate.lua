@@ -6,9 +6,10 @@ local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
-local threat = require("scripts.combat.threat")
+local supply_given = require("scripts.production.supply_given")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 require("scripts.combat.vehicle")
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
@@ -23,7 +24,6 @@ local dash = clear_scan.dash
 local fight = clear_scan.fight
 local foes = clear_scan.foes
 local healing = clear_scan.healing
-local hostile = clear_scan.hostile
 local keeping_up = clear_scan.keeping_up
 local positions = clear_scan.positions
 local foot_cost, shield_of, walk_seconds = clear_scan.foot_cost, clear_scan.shield_of, clear_scan.walk_seconds
@@ -52,9 +52,7 @@ local function electric_note(rec, reach)
   local e = rec.entity
   local names = arms.electric_turret_items()
   local have = {}
-  for _, c in ipairs(jobs.allowed_chests(rec, nil, nil, true)) do
-    for _, st in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do have[st.name] = true end
-  end
+  for _, st in ipairs((supply_given.holdings(jobs.allowed_chests(rec, nil, nil, true)))) do have[st.name] = true end
   local out = {}
   for _, n in ipairs(names) do
     local ok, ap = pcall(function() return gunproto.attack(prototypes.item[n].place_result) end)
@@ -275,7 +273,7 @@ local function foot_plan(rec, group, explicit)
 end
 local function loaded_artillery(e, group)
   local reach = {}
-  for _, a in ipairs(e.surface.find_entities_filtered{force = e.force, type = {"artillery-turret", "artillery-wagon"}}) do
+  for _, a in ipairs(defense.artillery_of(e)) do
     if a.get_item_count() > 0 then
       local _, manual = defense.ranges(a)
       for _, t in ipairs(group) do
@@ -313,11 +311,16 @@ end
 local ROAMER_SEEN = 45   -- tiles from a point of the route that roaming enemies are looked for
 -- The hostile mobile things within `radius` of `at`.
 local function roamers(e, at, radius)
-  local out = {}
-  for _, u in ipairs(e.surface.find_entities_filtered{position = at, radius = radius, type = enemies.ROAMING_TYPES}) do
-    if hostile(e.force, u) then out[#out + 1] = u end
+  return enemies.near(e.surface, e.force, at, radius, enemies.ROAMING_TYPES)
+end
+-- Of `list`, what our guns and turrets will fire at: a force our side holds a cease-fire with is hostile (it attacks us) but they
+-- leave it alone. Second, the first force spared.
+local function fired_at(e, list)
+  local out, spared = {}, nil
+  for _, t in ipairs(list) do
+    if e.force.is_enemy(t.force) then out[#out + 1] = t else spared = spared or t.force.name end
   end
-  return out
+  return out, spared
 end
 -- Whether the engineer on foot comes through meeting `units` (nothing spawns more): nil when it does, else why not. The guns it has
 -- loaded against their resistances, what they deal to its armor, over the time it takes, against its health, shield and healing.
@@ -330,11 +333,16 @@ local function outmatched(rec, units)
     if not f then f = {proto = u.prototype, n = 0}; by[u.name] = f; list[#list + 1] = f end
     f.n = f.n + 1
   end
+  -- (What it can't tell the harm of, it doesn't come through.)
+  for _, f in ipairs(list) do
+    local unread = threat.bite(f.proto).unread
+    if unread then return "the harm of " .. f.proto.name .. " can't be read: " .. unread end
+  end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
   local shield = shield_of(e)
   local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local why = "no loaded gun against them"
+  local why, short = "no loaded gun against them", nil
   for i = 1, #guns do
     local gun, slot = guns[i], slots[i]
     if gun.valid_for_read and slot.valid_for_read and threat.blast(slot.name) == 0 then
@@ -348,12 +356,58 @@ local function outmatched(rec, units)
         local cost, absorbed = foot_cost(shield, incoming * seconds / 2 + blasts / 2, raw * seconds / 2 + blasts / 2)
         local budget = e.health + shield + healing(e, seconds)
         local rounds = e.get_item_count(slot.name) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
-        if (cost - absorbed) * MARGIN <= (budget - shield) * 0.6 and rounds >= seconds * rate * 1.5 then return nil end
-        why = "about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing with " .. gun.name
+        local needed = math.ceil(seconds * rate * 1.5)
+        local survives = (cost - absorbed) * MARGIN <= (budget - shield) * 0.6
+        if survives and rounds >= needed then return nil end
+        local damage = "about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing with " .. gun.name
+        -- (Counted in rounds, said in magazines.)
+        local size = math.max(prototypes.item[slot.name].magazine_size or 1, 1)
+        local ammo = "not the rounds for them: " .. e.get_item_count(slot.name) .. " magazines of " .. slot.name .. " and about " ..
+          math.ceil(needed / size) .. " needed"
+        if survives then short = ammo
+        else why = damage .. (rounds < needed and ("; and " .. ammo) or "") end
       else why = incoming .. " resists " .. slot.name end
     end
   end
-  return why
+  return short or why
+end
+-- Tiles from one unit to the next within which they stand together and are met as one crowd. Chosen, not read from the game (a
+-- unit's prototype has no call radius): a standing crowd's units are a few tiles apart, hunts were won against groups 15 and more apart.
+local TOGETHER = 10
+-- Whether the engineer comes through each crowd in `units`, met one at a time (the units of a whole radius don't come at once):
+-- nil when it does, else why not and the crowd it is.
+local function outmatched_crowd(rec, units)
+  local cells, taken = {}, {}
+  local function cell(x, y) return x .. "," .. y end
+  for i, u in ipairs(units) do
+    local k = cell(math.floor(u.position.x / TOGETHER), math.floor(u.position.y / TOGETHER))
+    cells[k] = cells[k] or {}
+    table.insert(cells[k], i)
+  end
+  for first, unit in ipairs(units) do
+    if not taken[first] then
+      taken[first] = true
+      local crowd, at = {unit}, 1
+      while crowd[at] do
+        local p = crowd[at].position
+        local x, y = math.floor(p.x / TOGETHER), math.floor(p.y / TOGETHER)
+        for dx = -1, 1 do
+          for dy = -1, 1 do
+            for _, i in ipairs(cells[cell(x + dx, y + dy)] or {}) do
+              local q = units[i].position
+              if not taken[i] and (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 <= TOGETHER ^ 2 then
+                taken[i] = true
+                crowd[#crowd + 1] = units[i]
+              end
+            end
+          end
+        end
+        at = at + 1
+      end
+      local why = outmatched(rec, crowd)
+      if why then return why, crowd end
+    end
+  end
 end
 -- (defense's stance: whether a crowd is one it comes through, on its feet.)
 defense.comes_through = function(rec, units) return not rec.entity.vehicle and outmatched(rec, units) == nil end
@@ -508,6 +562,15 @@ end
 -- vehicle inside the blast and its margin, nor with no way to run, nor a swarm outside the blast that would run it down.
 local BIG_BLAST = 8          -- an ammo whose blast over what is its own is wider than this is this kind
 local BLAST_MARGIN = 6
+-- What of ours (or a friend's, or another player's at peace) an atomic blast of `radius` at `at` would reach, said; nil: nothing.
+-- (Players and engineers are people: never in it. The engineer's own combat robots may be: they follow it, not the impact.)
+local function in_blast(e, at, radius)
+  local o = arms.own_near(e, at, radius + BLAST_MARGIN, nil, "combat-robot")
+  if o then
+    return "atomic rocket: my " .. (o.type == "character" and "character (a player or another engineer)" or arms.named(e, o)) .. " at " ..
+      serpent.line(util.pos(o.position)) .. " is inside the blast (" .. math.floor(radius) .. " tiles) and its margin"
+  end
+end
 local ESCAPE_FACTOR = 1.3
 local REACTION = 8           -- ticks before the legs carry it (the shot itself, turning)
 -- How fast the engineer runs, tiles a tick: the game's own figure, which counts the research, the exoskeletons the grid runs, the ground
@@ -517,19 +580,14 @@ local function atomic_plan(rec, group)
   local e = rec.entity
   if e.vehicle then return nil, "atomic rocket: not from a vehicle" end
   local guns = e.get_inventory(defines.inventory.character_guns)
-  local gun, ammo, radius, range
+  local gun, ammo, quality, radius, range
   local held = e.get_main_inventory().get_contents()
   local slots = e.get_inventory(defines.inventory.character_ammo)
-  for i = 1, #slots do if slots[i].valid_for_read then held[#held + 1] = {name = slots[i].name, count = slots[i].count} end end
+  for i = 1, #slots do if slots[i].valid_for_read then held[#held + 1] = {name = slots[i].name, quality = slots[i].quality.name, count = slots[i].count} end end
   -- Not in the pack: the chests it may take from (jobs.allowed_chests) - fetched only if this plan is the one chosen.
   local from_chest
-  for _, c in ipairs(jobs.allowed_chests(rec, nil, nil, true)) do
-    for _, st in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
-      local it = prototypes.item[st.name]
-      if it.type == "ammo" and (threat.blast(st.name) or 0) > BIG_BLAST then
-        held[#held + 1] = {name = st.name, count = st.count, chest = c}
-      end
-    end
+  for _, st in ipairs((supply_given.holdings(jobs.allowed_chests(rec, nil, nil, true)))) do
+    if prototypes.item[st.name].type == "ammo" and (threat.blast(st.name) or 0) > BIG_BLAST then held[#held + 1] = st end
   end
   for _, st in ipairs(held) do
     local item = prototypes.item[st.name]
@@ -537,7 +595,7 @@ local function atomic_plan(rec, group)
     if own and own > BIG_BLAST and not (ammo and own >= radius) then
       -- (Of the launchers that take it, the one that reaches farthest; the first on a tie. Not the last one found.)
       local pick, pick_range = arms.launcher(guns, st.name)
-      if pick then gun, ammo, radius, from_chest, range = pick, st.name, own, st.chest, pick_range end
+      if pick then gun, ammo, quality, radius, from_chest, range = pick, st.name, st.quality, own, st.chest, pick_range end
     end
   end
   if not ammo then return nil, "atomic rocket: none held, or no launcher for it" end
@@ -557,14 +615,9 @@ local function atomic_plan(rec, group)
     end
   end
   if not best or best.spawners + best.worms < 2 then return nil, "atomic rocket: no point where it kills at least two nests or worms" end
-  -- Nothing of its own near the blast.
-  for _, o in ipairs(e.surface.find_entities_filtered{position = best.at, radius = radius + BLAST_MARGIN, force = e.force}) do
-    -- (Other players and engineers are people: never in it. The engineer's own combat robots may be: they follow it, not the impact.)
-    if (o.type ~= "character" or o ~= e) and o.type ~= "character-corpse" and o.type ~= "combat-robot" then
-      return nil, "atomic rocket: my " .. (o.type == "character" and "character (a player or another engineer)" or o.name) .. " at " .. serpent.line(util.pos(o.position)) ..
-        " is inside the blast (" .. math.floor(radius) .. " tiles) and its margin"
-    end
-  end
+  -- Nothing of its own near the blast (asked again in the tick it fires: clear_siege).
+  local blocked = in_blast(e, best.at, radius)
+  if blocked then return nil, blocked end
   local fire_d = math.max(range - 1.5, 5)
   local fire = geometry.toward(best.at, e.position, fire_d)
   local flight = threat.flight(ammo)
@@ -584,15 +637,13 @@ local function atomic_plan(rec, group)
   local free = e.surface.find_non_colliding_position("character", out, 8, 1)
   if not free or util.distance(free, out) > 6 then return nil, "atomic rocket: no free way to run from the impact" end
   -- A swarm outside the blast that outruns the engineer would catch it on the way.
-  for _, u in ipairs(e.surface.find_entities_filtered{position = best.at, radius = radius + 60, type = enemies.ROAMING_TYPES}) do
-    if not hostile(e.force, u) then goto skip end
+  for _, u in ipairs(enemies.near(e.surface, e.force, best.at, radius + 60, enemies.ROAMING_TYPES)) do
     local ok, sp = pcall(function() return u.prototype.speed end)
     if util.distance(u.position, best.at) > radius and ok and sp and sp > speed then
       return nil, "atomic rocket: " .. u.name .. "s outside the blast are faster than me (" .. string.format("%.2f", sp * 60) .. " against " .. string.format("%.2f", speed * 60) .. " tiles a second)"
     end
-    ::skip::
   end
-  return {gun = gun, ammo = ammo, range = range, radius = radius, from_chest = from_chest, impact = best.at, fire = fire, escape = free, flight_ticks = ticks, gain = gain, need = need,
+  return {gun = gun, ammo = ammo, quality = quality, range = range, radius = radius, from_chest = from_chest, impact = best.at, fire = fire, escape = free, flight_ticks = ticks, gain = gain, need = need,
     spawners = best.spawners, worms = best.worms, n = 0, each = 0}
 end
 local function choose(rec, job, group)
@@ -667,4 +718,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}

@@ -6,8 +6,8 @@ local jobs = require("scripts.job.jobs")
 local marks = require("scripts.crew.marks")
 local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.defense_shared")
-local route = require("scripts.combat.vehicle_route")
-local arms = require("scripts.combat.arms")
+local route = require("scripts.crew.vehicle_route")
+local arms = require("scripts.knowledge.arms")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
@@ -34,6 +34,7 @@ function M.status(rec)
   local arty = artillery_of(e)
   local arty_auto = 0
   for _, a in ipairs(arty) do if a.artillery_auto_targeting then arty_auto = arty_auto + 1 end end
+  local robots = jobs.robots_count(rec)
   return {
     weapons = weapons_text(e), worn = M.equipment(rec),
     nests = M.nests and M.nests(rec) or nil,
@@ -43,6 +44,7 @@ function M.status(rec)
     under_attack = M.attack_state(rec),
     kit = M.kit and M.kit.summary(rec) or nil,
     on_planned_ground = d.on_planned,
+    robots = robots > 0 and (robots .. " destroyed or damaged: the base's construction robots see to them") or nil,
     repairs = (d.repairs and next(d.repairs)) and "buildings of yours are damaged and waiting for repair" or (d.last_repair and d.last_repair.ok and d.last_repair.result) or nil,
     ammo_shortage = d.short and {turrets_low = d.short.turrets_low, why = d.short.why} or nil,
     automation = "Turret ammo is carried by hand by me while idle; walls and turrets are hand-placed.",

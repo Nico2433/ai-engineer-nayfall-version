@@ -1,13 +1,16 @@
 -- Keeping machines running: refuel and collect plates (maintenance), the boilers' fuel, stuck drills.
 
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
+local put_away = require("scripts.core.put_away")
 local goals = require("scripts.production.goals")
 local sources = require("scripts.knowledge.sources")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local by_type = require("scripts.core.built")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
+local jobs = require("scripts.job.jobs")
 local pollution = require("scripts.auto.pollution")
 local REFUEL = ap_core.REFUEL
 local LOW = ap_core.LOW
@@ -19,11 +22,10 @@ local state = ap_core.state
 local tell = ap_core.tell
 local fuel = ap_survey.fuel
 local ore_under = ap_survey.ore_under
+local mine = ap_actions.mine
 local insert = ap_actions.insert
 local take = ap_actions.take
 local route = ap_actions.route
-local mine = ap_actions.mine
-local get_coal = ap_actions.get_coal
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
@@ -42,7 +44,7 @@ local function top_at(b) return math.floor(fill_to(b) * 3 / 4) end
 -- A job taking `fuel` off the backed-up feeder of one of the engineer's belt lines with fuel drills (belt_line.lua),
 -- off those feeder tiles alone (`belt_only`: never the line's own belt, the coal belt or anyone else's), at most
 -- `want` and what the line's own hand-fuelled burners (its ore drills, fuel drills and output inserters) lack of FILL,
--- or nil. Asked only where the fuel would otherwise be mined by hand (get_coal's last branch, maintenance's mine).
+-- or nil. Asked where the fuel would otherwise be got another way (get_coal's last branch, acquire).
 function P.feeder_fuel(rec, fuel, want)
   local e = rec.entity
   local s = e.surface
@@ -53,7 +55,7 @@ function P.feeder_fuel(rec, fuel, want)
     if F then
       local short = 0
       local function lack(p, type)
-        local x = s.find_entities_filtered{type = type, position = p, radius = 0.5, force = e.force}[1]
+        local x = util.standing_type(s, e.force, type, p, 0.5)
         local fi = x and x.get_fuel_inventory()
         if fi then short = short + math.max(0, FILL - fi.get_item_count(fuel)) end
       end
@@ -64,7 +66,7 @@ function P.feeder_fuel(rec, fuel, want)
       -- (Backed up: a tile with 3 or more on it, its lane all but full.)
       local tiles = {}
       for _, b in ipairs(cap > 0 and F.belts or {}) do
-        local belt = s.find_entities_filtered{type = "transport-belt", position = b.position, radius = 0.3, force = e.force}[1]
+        local belt = util.standing_type(s, e.force, "transport-belt", b.position, 0.3)
         local n = belt and (belt.get_transport_line(1).get_item_count(fuel) + belt.get_transport_line(2).get_item_count(fuel)) or 0
         if n >= 3 then tiles[#tiles + 1] = {belt = belt, n = n} end
       end
@@ -103,7 +105,7 @@ function P.report_stuck_drills(rec)
       local ore = ore_under(entity)
       local at = serpent.line(util.pos(entity.position))
       s.told_drills[entity.unit_number] = game.tick
-      if target and target.type == "container" then
+      if target and containers.is_chest(target.type) then
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: its chest is full of " .. tostring(ore) .. ". I take from it when I need that; empty it or add a chest to keep it running.")
       elseif target and target.type == "mining-drill" and ore and not sources.feeds_drills(ore, goals.fuel_item(entity.surface, entity.force)) then
         tell(rec, "The " .. entity.name .. " at " .. at .. " is stuck: " .. ore .. " brings something its neighbour's burner can't take, and drills feeding each other stop for good. Give each drill a chest instead.")
@@ -144,6 +146,7 @@ local function maintenance(rec, w, refuel_only)
     -- biolab: nutrients; Obsidiax's foundry: obsidian cubes), from what the engineer holds of it.
     -- (One coal stays for the loop that is to go up: P.coal_first.)
     local spare = {[fuel_item] = math.max(0, coal - (M.coal_first(rec, w) and 1 or 0))}
+    local quality = {} -- (of a fuel held only in a higher one)
     local function fuel_of(b)
       local burner = M.reach.burner(b.prototype)
       -- (Nothing here fuels it, but what has come from elsewhere does.)
@@ -154,8 +157,11 @@ local function maintenance(rec, w, refuel_only)
       end
       if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then return fuel_item end
       local f = M.reach.fuel_for(b.prototype, e.surface, e.force, M.search_center(rec))
-      if not f or e.get_item_count(f) == 0 then f = M.reach.held_fuel(burner, e) or f end
-      if f and spare[f] == nil then spare[f] = e.get_item_count(f) end
+      if not f or e.get_item_count({name = f, quality = "normal"}) == 0 then
+        local held, q = M.reach.held_fuel(burner, e)
+        if held then f, quality[held] = held, q ~= "normal" and q or nil end
+      end
+      if f and spare[f] == nil then spare[f] = e.get_item_count({name = f, quality = quality[f] or "normal"}) end
       return f
     end
     local world_dead = false
@@ -193,7 +199,7 @@ local function maintenance(rec, w, refuel_only)
       -- (A fuel slot holding another fuel can't take it: a burner inserter fuels itself from what it carries,
       -- a farm's from the fruit, and the insert failed again every minute, stopping everything else.)
       local fi = f and l.entity.get_fuel_inventory()
-      if fi and not fi.can_insert({name = f, count = 1}) then f = nil end
+      if fi and not fi.can_insert({name = f, quality = quality[f], count = 1}) then f = nil end
       -- (A fuel of another kind, Obsidiax's cubes of 50 MJ, is only topped up to a few.)
       local fill = f and f ~= fuel_item and math.min(l.fill, M.OTHER_FILL) or l.fill
       -- (A fuel only a hand machine of ours makes (Obsidiax's cubes): FUEL_RESERVE of it stays for that machine, which makes more;
@@ -203,7 +209,12 @@ local function maintenance(rec, w, refuel_only)
         available = math.max(spare[f] - M.FUEL_RESERVE, l.fuel < 1 and math.min(spare[f], 1) or 0)
       end
       local n = f and math.min(fill - l.fuel, available) or 0
-      if n > 0 then todo[#todo + 1] = insert(l.entity, f, n); spare[f] = spare[f] - n end
+      if n > 0 then
+        local visit = insert(l.entity, f, n)
+        visit.step.quality = quality[f]
+        todo[#todo + 1] = visit
+        spare[f] = spare[f] - n
+      end
       if f == fuel_item then need = need + l.fill - l.fuel end
       l.other = f and f ~= fuel_item and spare[f] <= 0 and fill - l.fuel > 0 and f or nil
     end
@@ -225,32 +236,33 @@ local function maintenance(rec, w, refuel_only)
     -- else, that fuel is inserted when held.)
     local only_other = #low + #dead > 0 and need == 0 and not world_dead
     if #todo == 0 and not only_other then
-      -- (Not coal: a belt line's fuel feeder before mining by hand, as get_coal's last branch does.)
-      -- Mined only where something gives it: where the last of it is gone (Obsidiax's coal comes off wood-rock-trees, which don't grow
-      -- back), the mine job failed at once, again after each pause, and the refuelling went first every time: the goals starved for good.
+      -- Got like any item (get_items: given chests, its own buildings, the force's production, the loops, the coal belt and
+      -- the mine's chests, a line's feeder, mined last). A walk to the chests only for 10 or more; never one that needs
+      -- fuel first (nested). Where there is none to dig, the last few are worth it too.
+      -- (Back in reach: said again when it is gone anew. Before the returns below, which are taken while it is.)
       local reachable = M.minable_near(rec, fuel_item) or w.count.coal_belt or #(w.mine_chests or {}) > 0 or #w.loop_drills > 0
         or M.outlet_productive(rec, fuel_item)
-      -- What the engineer's buildings and the chests it was given hold (supply tiers 1-2: a drill's chest, one inside a saved place) is taken
-      -- before anything is mined or fetched; a trip only for 10 or more (get_coal's own threshold at the mine's chests).
+      if reachable then state(rec).no_fuel_said = nil end
       local want = math.min(math.max(need, COAL_RESERVE), 50)
-      local action = M.from_chests(rec, w, fuel_item, want, math.min(want, 10))
-      -- Then the force's production (tier 3, its map setting on), the errand get_items uses: before get_coal's and the mine's hand-mining.
-      -- While the base is still being looked through (`looking`), nothing is mined or said: it decides again once the view is made.
-      local looking
-      if not action and M.base.on() then
-        local why
-        action, why = M.from_base(rec, {{fuel_item, e.get_item_count(fuel_item) + want}}, {})
-        looking = not action and why
+      local action = M.nested(rec, function()
+        return M.get_items(rec, w, {{fuel_item, e.get_item_count(fuel_item) + want}}, fuel_item .. " for fuel",
+          {least = M.minable_near(rec, fuel_item) and math.min(want, 10) or 1})
+      end, "fuel:" .. fuel_item)
+      -- (Fuel is coming: when it is out of reach again, that is said again.)
+      if action then state(rec).no_fuel_said = nil return action end
+      local looking = state(rec).base_look_at == game.tick
+      -- Nothing that burns is coming (the loops' spare is waited for, and a loop that is paused never has any): dug.
+      if not looking and not rec.fuel_loops and M.minable_near(rec, fuel_item) then
+        state(rec).no_fuel_said = nil
+        return mine(fuel_item, want, "gathering " .. fuel_item .. " for fuel")
       end
-      if not action and not looking then
-        action = reachable and ((fuel_item == "coal" or rec.fuel_loops) and get_coal(rec, w, math.max(need, COAL_RESERVE), fuel_item) or nil)
-          or M.feeder_fuel(rec, fuel_item, want)
-          or (reachable and not rec.fuel_loops and mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel") or nil)
-      end
-      if action then return action end
+      -- (Said once, in its own words; nothing while the base is still being looked through.)
       if not looking and not reachable and not state(rec).no_fuel_said then
         state(rec).no_fuel_said = true
-        tell(rec, "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
+        local chest, n = put_away.kept_back(rec, fuel_item)
+        tell(rec, chest and "I leave the " .. n .. " " .. fuel_item .. " put in the chest at " .. serpent.line(util.pos(chest.position)) ..
+          " by order (`take` takes it): with nothing else within reach the burners stay as they are while the goals go on."
+          or "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
       end
     end
   end
@@ -291,9 +303,11 @@ function P.ammo_waits(rec)
   local s = rec.auto
   if power_down(rec) then return "power or fuel is down" end
   local e = rec.entity
-  if s and s.works and s.works.surface == e.surface.name and #parts.lost(s.works) > 0 then return "something destroyed is to be put back" end
+  if s and s.works and s.works.surface == e.surface.name and jobs.robots_owed(rec, s.works, parts.lost(s.works)) > 0 then
+    return "something destroyed is to be put back"
+  end
   for _, goal in ipairs(goals.here(rec)) do
-    if goal.lost then return "something destroyed is to be put back" end
+    if goal.lost and jobs.robots_owed(rec, goal, parts.lost(goal)) > 0 then return "something destroyed is to be put back" end
   end
   if s and s.opened and s.home and ap_core.on_nauvis(rec) then
     for _, guard in ipairs(pollution.status(rec, s.home).guards or {}) do
@@ -303,5 +317,7 @@ function P.ammo_waits(rec)
 end
 
 function P.init(facade) M = facade end
-P.maintenance = maintenance
+-- (`mine` weighs a chest farther off against digging only for who is being decided for: said here for every caller, the keep-fed
+-- order's tick and an order's refuelling trips decide outside keep-busy's `decide`.)
+function P.maintenance(rec, w, refuel_only) return util.during(M, "deciding", rec, maintenance, rec, w, refuel_only) end
 return P

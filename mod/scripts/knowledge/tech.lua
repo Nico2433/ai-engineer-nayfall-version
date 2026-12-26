@@ -13,7 +13,16 @@ function M.trigger_text(trigger)
   local what = name(trigger.item) or name(trigger.entity) or name(listed)
   local verbs = {["craft-item"] = "craft", ["mine-entity"] = "mine", ["build-entity"] = "build",
     ["craft-fluid"] = "produce", ["send-item-to-orbit"] = "launch", ["capture-spawner"] = "capture"}
-  return (verbs[trigger.type] or trigger.type) .. " " .. ((trigger.count or 1) > 1 and (trigger.count .. " ") or "") .. tostring(what or "")
+  if trigger.type == "create-space-platform" then return "create a space platform" end
+  -- (A capture trigger with no entity of its own takes any nest.)
+  if trigger.type == "capture-spawner" and not what then what = "an enemy nest" end
+  return (verbs[trigger.type] or trigger.type) .. ((trigger.count or 1) > 1 and (" " .. trigger.count) or "") .. (what and (" " .. what) or "")
+end
+
+-- How far `force` is with `tech`, 0 to 1: the labs' progress when it is what they are on, else what it has kept.
+function M.progress(force, tech)
+  local current = force.current_research
+  return current and current.name == tech.name and force.research_progress or tech.saved_progress
 end
 
 -- Unresearched technologies up to and including `tech`, prerequisites first (by name).
@@ -73,10 +82,51 @@ function M.opening(force, recipe) return M.best(force, core_proto.unlockers(reci
 -- The first to research on the way to `tech` (`tech` itself when nothing is before it).
 function M.first(tech) return M.path(tech)[1] or tech end
 
+-- The first technology on `path` the game keeps disabled (a mod opens it later), by name; nil: all open.
+function M.shut(path)
+  for _, t in ipairs(path) do if not t.enabled then return t.name end end
+end
+
+-- What to say of one that isn't open.
+function M.shut_text(name)
+  return name .. " isn't open yet: nothing can research it until the game (a mod) opens it"
+end
+
+-- What to say when `recipes` (prototypes, of `item`) have nothing to research because it isn't open; nil: that's not why.
+function M.not_open_for(force, recipes, item)
+  for _, recipe in ipairs(recipes) do
+    for _, name in ipairs(core_proto.unlockers(recipe.name)) do
+      local tech = force.technologies[name]
+      local shut = tech and not tech.researched and not tech.prototype.hidden and M.shut(M.path(tech))
+      if shut then
+        return "A recipe for " .. item .. " is behind " .. shut ..
+          ", which isn't open yet: nothing can research it until the game (a mod) opens it"
+      end
+    end
+  end
+end
+
 -- "automation", or "steam-power (craft 50 iron-plate)".
 function M.text(tech)
   local trigger = tech.prototype.research_trigger
   return tech.name .. (trigger and (" (" .. M.trigger_text(trigger) .. ")") or "")
+end
+
+-- One line for a research list: what it takes, and whether it can start now.
+function M.line(tech)
+  local trigger = tech.prototype.research_trigger
+  local text
+  if trigger then
+    text = tech.name .. ": unlocks when you " .. M.trigger_text(trigger)
+  else
+    local parts = {}
+    for _, i in ipairs(tech.research_unit_ingredients) do parts[#parts + 1] = i.name end
+    local minutes = tech.research_unit_count * tech.research_unit_energy / 3600
+    text = tech.name .. ": " .. (#parts > 0 and (tech.research_unit_count .. " x (" .. table.concat(parts, " + ") .. ") in labs") or
+      "in labs, no science packs") .. ", about " ..
+      math.max(1, math.ceil(minutes)) .. " lab-minutes"
+  end
+  return text .. (core_proto.prerequisites_done(tech) and " (ready now)" or "")
 end
 
 return M

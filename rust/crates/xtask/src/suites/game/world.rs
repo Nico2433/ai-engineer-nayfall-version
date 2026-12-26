@@ -148,7 +148,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         "game/catalog",
         mod_tools,
         fixture,
-        "the snapshot of mod/scripts/net/catalog.lua (changed on purpose? UPDATE_FIXTURES=1 cargo xtask test game)"
+        "the snapshot of mod/scripts/core/catalog.lua (changed on purpose? UPDATE_FIXTURES=1 cargo xtask test game)"
     );
 
     // Model picker (protocol 5): each app's models and the owner's choice stay with that pairing. A is the test owner 0, B another

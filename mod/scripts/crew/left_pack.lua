@@ -40,7 +40,7 @@ function M.here(rec)
   for i = #left.chests, 1, -1 do
     local c = left.chests[i]
     if not c.chest.valid then
-      c.chest = e.surface.find_entities_filtered{position = c.position, radius = 0.6, force = e.force, type = containers.CHEST_TYPES}[1] or c.chest
+      c.chest = util.standing_type(e.surface, e.force, containers.CHEST_TYPES, c.position) or c.chest
     end
     local chest = c.chest
     local usable = chest.valid and chest.surface == e.surface and chest.force == e.force

@@ -2,10 +2,12 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
-local danger = require("scripts.combat.danger")
+local walkable = require("scripts.core.walkable")
+local danger = require("scripts.knowledge.danger")
 local deaths = require("scripts.crew.deaths")
 local enemies = require("scripts.core.enemies")
 local shut_in = require("scripts.job.shut_in")
+local gui = require("scripts.ui.gui")
 
 local P = {}
 
@@ -13,6 +15,7 @@ local STUCK_TICKS = 120   -- no movement for this long counts as stuck
 
 local REPATHS = 2         -- path requests before giving up / teleporting
 local DETOURS = 4         -- points to go round worms by, a walk
+local LOOK_AGAIN = 24     -- tiles walked before the way is looked at again
 -- Jobs that weigh enemies on their way by their own rules: no way round is added to their walks.
 local OWN_WAY = {clear = true, recover = true, drive = true, evade = true}
 
@@ -63,22 +66,79 @@ end
 ---------------------------------------------------------------------------
 -- Walking
 
+-- What is walked of `walk`'s path from `from`: up to where it comes within reach of the target, which is where it would
+-- stand (a furnace inside a gun's range may be fed from outside it). A leg round something is walked to its end.
+local function walked(from, walk)
+  local points, last, target = {from}, from, walk.target
+  for i = walk.index or 1, #walk.path do
+    local p = walk.path[i].position
+    if not walk.by and util.distance(p, target) <= walk.radius then
+      local d = util.distance(last, target)
+      local k = d > walk.radius and walk.radius / d or 1
+      points[#points + 1] = {x = target.x + (last.x - target.x) * k, y = target.y + (last.y - target.y) * k}
+      return points
+    end
+    points[#points + 1], last = p, p
+  end
+  return points
+end
+
+-- A way that still goes under another force's fixed gun (core/enemies.gun_over), once no way round is left, isn't walked: the
+-- job ends here, saying whose gun and where. `rec.guns_refused` keeps the gun for who asked (a goal waits for it to be gone),
+-- `rec.guns_left` the spot, which autopilot leaves out while the gun stands.
+local function refuse_guns(rec, walk)
+  local e = rec.entity
+  local gun, where = enemies.gun_over(e.surface, e.force, walked(e.position, walk))
+  if not gun then return end
+  if walk.by then where = "way" end
+  local owner = gun.force.players[1]
+  local at = util.pos(gun.position)
+  local message = (owner and (owner.name .. "'s ") or "Enemy ") .. gun.name .. " at (" .. at.x .. ", " .. at.y .. ") reaches " ..
+    (where == "place" and "that place" or "the way there")
+  rec.guns_refused = {message = message, x = gun.position.x, y = gun.position.y}
+  local key = walk.target.x .. "," .. walk.target.y
+  local from = where == "way" and {x = e.position.x, y = e.position.y} or nil
+  rec.guns_left = rec.guns_left or {}
+  if not rec.guns_left[key] and rec.job and rec.job.auto then
+    gui.note(rec.id, message .. ": I leave (" .. util.pos(walk.target).x .. ", " .. util.pos(walk.target).y .. ") out while it stands.")
+  end
+  rec.guns_left[key] = {x = gun.position.x, y = gun.position.y, from = from}
+  util.fail(message)
+end
+
+-- Where a path is asked from. (Pressed against water its box reaches over the shore, and the pathfinder answers "no path" to
+-- everything asked from there, reachable or not: then from the nearest spot beside it that is free.)
+local function path_start(e)
+  local box, p = prototypes.entity.character.collision_box, e.position
+  for _, x in ipairs({p.x + box.left_top.x, p.x + box.right_bottom.x}) do
+    for _, y in ipairs({p.y + box.left_top.y, p.y + box.right_bottom.y}) do
+      local tile = e.surface.get_tile(x, y)
+      if tile.valid and tile.collides_with("player") then -- (not valid: ground the game has yet to make)
+        return e.surface.find_non_colliding_position("character", p, 2, 0.1) or p
+      end
+    end
+  end
+  return p
+end
+
 local function request_path(rec, walk)
   local e = rec.entity
   local proto = prototypes.entity.character
   walk.path, walk.index = nil, 1
   -- Armor that gives flight (a mech armor, with charge in its grid): a script character in it walks over water, cliffs and buildings
   -- (tested: across a lake, where it stops at the shore without), so the route is planned with the flying collision mask.
-  local mask = proto.collision_mask
+  local mask, flying = proto.collision_mask, false
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   -- (Not again once a walk got stuck on such a path: it didn't carry it over what it planned over, a cliff line, and the ground path is the
   -- one that can be followed.)
   if armor and armor.valid_for_read and not walk.ground_only then
     local ok, flies = pcall(function() return armor.prototype.provides_flight end)
-    if ok and flies and armor.grid and armor.grid.available_in_batteries > 0 and proto.flying_collision_mask then mask = proto.flying_collision_mask end
+    if ok and flies and armor.grid and armor.grid.available_in_batteries > 0 and proto.flying_collision_mask then
+      mask, flying = proto.flying_collision_mask, true
+    end
   end
   walk.request = e.surface.request_path{bounding_box = proto.collision_box, collision_mask = mask,
-    start = e.position, goal = walk.by or walk.target, force = e.force, radius = walk.by and 3 or math.max(walk.radius - 0.5, 0.5),
+    start = flying and e.position or path_start(e), goal = walk.by or walk.target, force = e.force, radius = walk.by and 3 or math.max(walk.radius - 0.5, 0.5),
     entity_to_ignore = e, can_open_gates = true, pathfind_flags = {cache = false}}
   storage.path_requests[walk.request] = rec
 end
@@ -90,6 +150,7 @@ local function walk_waiting(job, id)
   if type(job) ~= "table" then return nil end
   if job.walk and job.walk.request == id then return job.walk end
   return walk_waiting(job.current, id) or walk_waiting(job.making, id) or walk_waiting(job.gather, id)
+    or walk_waiting(job.stock and job.stock.fetch, id)
 end
 
 function M.path_finished(event)
@@ -128,7 +189,7 @@ end
 local function unstick(rec, walk)
   local e = rec.entity
   if settings.global["ai-engineer-teleport-when-stuck"].value then
-    local spot = e.surface.find_non_colliding_position("character", walk.target, walk.radius + 4, 0.5)
+    local spot = walkable.spot(e.surface, e.force, walk.target, walk.target, walk.radius + 4)
     if spot then
       -- (The job that asked for the walk says so in its result, whatever it was for: jobs.lua `finish`.)
       rec.job.teleported = (rec.job.teleported or 0) + math.floor(util.distance(e.position, spot))
@@ -169,7 +230,9 @@ local function step_walk(rec, walk, job)
   if walk.no_path then
     e.walking_state = {walking = false}
     local t = util.pos(walk.target)
-    return "No path to (" .. t.x .. "," .. t.y .. ") from here (water/lava or cliffs in the way)"
+    local why = shut_in.crowd(rec)
+    return "No path to (" .. t.x .. "," .. t.y .. ") from here" ..
+      (why and (": " .. why) or " (no way there on foot: water, lava, cliffs or buildings in between)")
   end
   if not walk.path then
     e.walking_state = {walking = false}
@@ -180,15 +243,23 @@ local function step_walk(rec, walk, job)
     walk.by, walk.path = nil, nil -- (round it: on to the target)
     return nil
   end
-  if not walk.looked then
-    walk.looked = true
-    if (walk.detours or 0) < DETOURS and not (rec.job and OWN_WAY[rec.job.kind]) then
-      local by = danger.way_round(e.surface, e.force, walk.path, e.position, walk.by or walk.target)
+  -- (Looked at again as it goes: what it couldn't see from further off has been charted meanwhile.)
+  if not walk.looked or walk.looked_at and util.distance(e.position, walk.looked_at) > LOOK_AGAIN then
+    walk.looked, walk.looked_at = true, {x = e.position.x, y = e.position.y}
+    local own = rec.job and OWN_WAY[rec.job.kind]
+    if (walk.detours or 0) < DETOURS and not own then
+      local rest = walk.path
+      if (walk.index or 1) > 1 then
+        rest = {}
+        for i = walk.index, #walk.path do rest[#rest + 1] = walk.path[i] end
+      end
+      local by = danger.way_round(e.surface, e.force, rest, e.position, walk.by or walk.target)
       if by then
         walk.by, walk.path, walk.detours = e.surface.find_non_colliding_position("character", by, 8, 0.5) or by, nil, (walk.detours or 0) + 1
         return nil
       end
     end
+    if not own then refuse_guns(rec, walk) end
   end
   local waypoint = walk.path[walk.index]
   while waypoint and util.distance(e.position, waypoint.position) < 0.6 do
@@ -227,7 +298,7 @@ local function step_walk(rec, walk, job)
           walk.escaped, walk.repaths = true, 0
           return nil
         end
-        walk.shut = why or nil
+        walk.shut = why or (walk.blocked and shut_in.crowd(rec)) or nil
         return unstick(rec, walk)
       end
       walk.path = nil
@@ -279,6 +350,12 @@ local function walk_radius(surface, target)
 end
 
 P.approach = approach
+
+-- The nest or worm that holds the ground at `position` (core/enemies) and would be on the engineer there now (knowledge/danger), if any.
+function P.nest_on(e, position)
+  local base = enemies.base_near(enemies.enemy_bases(e.surface, position, 64, e.force), position)
+  if base and danger.assess(e.surface, position, e.force).base then return base end
+end
 P.wait_for_robots = wait_for_robots
 P.check_safe = check_safe
 P.walk_radius = walk_radius

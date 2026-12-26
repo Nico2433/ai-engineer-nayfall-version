@@ -26,7 +26,7 @@
 --
 -- Prototypes and the map only; it requires nothing that requires it (goals.lua and cells.lua use it).
 
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 local M = {}
 local shared = {} -- locals shared between the parts (read once at load, never reassigned)
 
@@ -35,7 +35,7 @@ require("scripts.core.util")
 require("scripts.core.geometry")
 require("scripts.core.layout")
 require("scripts.knowledge.plan")
-require("scripts.production.site")
+require("scripts.knowledge.site")
 require("scripts.compat.loader")
 
 require("scripts.production.fluid_line_geometry").init(M, shared)
@@ -49,6 +49,6 @@ require("scripts.production.fluid_line_verify").init(M, shared)
 require("scripts.production.fluid_line_outlets").init(M, shared)
 
 -- (Its other machines take what the base supplies, though its view says its pump feeds it.)
-goal_kinds.add("fluid", {tells_fed = true})
+goal_kinds.add("fluid", {stays = true, tells_fed = true, resource = function(goal) return goal.fluid.fluid end})
 
 return M

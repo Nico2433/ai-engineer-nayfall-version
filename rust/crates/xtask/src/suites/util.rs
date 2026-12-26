@@ -59,6 +59,13 @@ pub fn list(v: &Value) -> Vec<Value> {
     }
 }
 
+/// Whether there is something in `items` and `ok` holds for each: `all` alone passes an empty list, so a check that found nothing
+/// would be green.
+pub fn each<I: IntoIterator>(items: I, ok: impl FnMut(I::Item) -> bool) -> bool {
+    let mut items = items.into_iter().peekable();
+    items.peek().is_some() && items.all(ok)
+}
+
 /// An integer field, or -1 when it isn't one (so a comparison with it fails rather than the suite).
 pub fn int(v: &Value) -> i64 {
     v.as_i64().unwrap_or(-1)
@@ -225,7 +232,7 @@ fn catalog_snapshot() -> std::path::PathBuf {
     root().join("rust/crates/xtask/src/suites/mod_catalog.json")
 }
 
-/// The tool catalog the mod must answer: a snapshot of `mod/scripts/net/catalog.lua` as the game sends it, so a change of the texts
+/// The tool catalog the mod must answer: a snapshot of `mod/scripts/core/catalog.lua` as the game sends it, so a change of the texts
 /// every model reads shows up in review.
 pub fn expected_catalog() -> R<Value> {
     let path = catalog_snapshot();
@@ -236,7 +243,7 @@ pub fn expected_catalog() -> R<Value> {
 /// `UPDATE_FIXTURES=1 cargo xtask test game` writes the catalog the mod answers today over the snapshot: after changing catalog.lua,
 /// or merging branches that did.
 pub fn update_catalog(now: &Value) -> R<bool> {
-    if std::env::var("UPDATE_FIXTURES").as_deref() != Ok("1") {
+    if crate::case::selector("UPDATE_FIXTURES").as_deref() != Some("1") {
         return Ok(false);
     }
     let path = catalog_snapshot();
@@ -248,8 +255,7 @@ pub fn update_catalog(now: &Value) -> R<bool> {
 
 /// The number in the environment variable `name` (JavaScript's `Number`), `default` when it isn't set or isn't a number.
 pub fn env_num(name: &str, default: f64) -> f64 {
-    std::env::var(name)
-        .ok()
+    crate::case::selector(name)
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
 }
@@ -316,16 +322,18 @@ pub const LUA_OBJ: &str = concat!(
 
 pub use crate::server::errors_in;
 
-/// Goals as an older version could have saved them, with no kit of their own: every reader takes the parts they were built with.
-/// The kits are taken off, each line's places are read, and the goals are looked at for ten game seconds.
+/// Goals as an older version saved them, with no kit of their own: loading gives each the parts it was built with.
+/// The kits are taken off, the save is migrated, each line's places are read, and the goals are looked at for ten game seconds.
 pub async fn without_kits(server: &Server, case: &str) -> R<()> {
     let read = modl(
         server,
         "local n = 0 for id, book in pairs(storage.goals) do local rec = storage.engineers[id] for _, g in ipairs(book.list or {}) do \
          local b = g.block g.kit = nil if g.outpost then g.outpost.kit = nil end if b then b.kit = nil \
-         if b.fluid then for _, sb in ipairs(mod('fluid_line').slot_blocks(b)) do sb.kit = nil end end \
+         if b.fluid then for _, sb in ipairs(mod('fluid_line').slot_blocks(b)) do sb.kit = nil end end end n = n + 1 end end \
+         mod('goals').migrate('0.2.80') \
+         for id, book in pairs(storage.goals) do local rec = storage.engineers[id] for _, g in ipairs(book.list or {}) do local b = g.block if b then \
          if b.direct then mod('lines').places(b) end \
-         if b.belt then mod('belt_line').places(g) mod('belt_line').fuel_chest(rec, g) end end n = n + 1 end end rcon.print(n)",
+         if b.belt then mod('belt_line').places(g) mod('belt_line').fuel_chest(rec, g) end end end end rcon.print(n)",
     )
     .await?;
     check!(
@@ -351,7 +359,7 @@ pub(super) const OWN_TABLES: &str = concat!(
     "local function own_tables() ",
     "local memo = {} local function note(t, what) if type(t) ~= 'table' or memo[t] then return end memo[t] = what for _, v in pairs(t) do note(v, what) end end ",
     "for name, m in pairs(all_modules()) do note(m, 'module ' .. name) end ",
-    "local P, S, A, sm = mod('core.proto'), mod('knowledge.sources'), mod('combat.arms'), mod('core.smelter') ",
+    "local P, S, A, sm = mod('core.proto'), mod('knowledge.sources'), mod('knowledge.arms'), mod('core.smelter') ",
     "for name in pairs(prototypes.item) do note(P.recipes_making(name), 'recipes_making') note(P.recipes_making_raw(name), 'recipes_making_raw') ",
     "note(P.recipes_using(name), 'recipes_using') note(S.of(name), 'sources.of') note(S.hand(name), 'sources.hand') note(S.spoils_into(name), 'sources.spoils_into') ",
     "note(S.smelted_by(name), 'sources.smelted_by') note(sm.by_input(name), 'smelter.by_input') end ",

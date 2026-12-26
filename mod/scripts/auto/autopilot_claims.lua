@@ -24,10 +24,7 @@ end
 local function wire_reach() return poles.wire_of(POLE) end
 
 local SIDES = {[0] = {0, -1}, {1, 0}, {0, 1}, {-1, 0}}
-local function grow(box, by)
-  return {left_top = {x = box.left_top.x - by, y = box.left_top.y - by},
-    right_bottom = {x = box.right_bottom.x + by, y = box.right_bottom.y + by}}
-end
+local grow = geometry.grow
 
 -- The area the power plant grows into (from its plan; else around the steam engine), which nothing else
 -- is built in: poles are cheap, so the lab and its assembler go outside it, on a line of poles.

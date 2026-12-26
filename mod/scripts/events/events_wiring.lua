@@ -1,16 +1,17 @@
 -- Hook fields on jobs and the small registrations that feed other modules (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
 local jobs = require("scripts.job.jobs")
+local churn = require("scripts.knowledge.churn")
 local goals = require("scripts.production.goals")
 local farm = require("scripts.production.farm")
 local outpost = require("scripts.production.outpost")
 local defense = require("scripts.combat.defense")
 local memory = require("scripts.crew.memory")
 local replace = require("scripts.auto.replace")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 
 -- Farm goals count their harvest from what their tower mines, never from stock (farm.tower_mined); a tower the
 -- engineer builds for one is bound to it (farm.placed).
-jobs.on_placed = function(rec, entity) farm.placed(rec, entity) outpost.placed(rec, entity) goals.part_placed(rec, entity) parts.placed(rec, entity) replace.placed(rec, entity) end
+jobs.on_placed = function(rec, entity) churn.placed(rec, entity) farm.placed(rec, entity) outpost.placed(rec, entity) goals.part_placed(rec, entity) parts.placed(rec, entity) replace.placed(rec, entity) end
 parts.goals, goals.drop_job, goals.parts_forget = goals, jobs.drop_goal, parts.forget
 parts.fluid_built, parts.fluid_taken, parts.fluid_restore = goals.part_built, goals.part_taken, goals.parts_restored
 parts.fluid_adopt = goals.parts_adopt

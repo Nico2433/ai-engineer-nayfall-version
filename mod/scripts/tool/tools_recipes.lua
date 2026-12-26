@@ -4,7 +4,7 @@ local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local gather = require("scripts.job.craft_gather")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local jobs = require("scripts.job.jobs")
@@ -22,6 +22,7 @@ local FURTHER_RADIUS = common.FURTHER_RADIUS
 local off_world = common.off_world
 local advice = require("scripts.tool.tools_advice")
 local plant_note = advice.plant_note
+local sources = require("scripts.knowledge.sources")
 local how_to_get = advice.how_to_get
 local import_note = advice.import_note
 local machine_category = advice.machine_category
@@ -101,6 +102,8 @@ tools.recipes = function(rec, args)
   -- Plant-sourced (gold-ore): the real path, whatever recipes there are.
   local plant = type(args.item) == "string" and plant_note(rec, args.item)
   if #out == 0 and plant then return {recipes = {}, note = plant} end
+  local launch = #out == 0 and type(args.item) == "string" and sources.launch_text(args.item)
+  if launch then return {recipes = {}, note = args.item .. ": " .. launch} end
   if #out == 0 and elsewhere > 0 then
     util.fail("No recipe for " .. tostring(args.item) .. " works on " .. imports.planet_name(e.surface) ..
       " (its " .. elsewhere .. " need another planet's conditions)")
@@ -295,11 +298,13 @@ local function craft(rec, args)
       return started
     end
   end
+  -- (What the kit or keep-busy is crafting may hold what it lacks: that gives way.)
+  if can < wanted and crafts.give_way_for(rec, args.recipe, wanted) then can = handcraft.count(e, args.recipe) end
   if can == 0 then
     local import = away()
     if import then util.fail(import) end
     local missing = {}
-    local waiting = waiting_output(e, FURTHER_RADIUS)
+    local waiting = waiting_output(rec, FURTHER_RADIUS)
     local chk, ctx = nil, {}
     for _, i in ipairs(recipe.ingredients) do
       local have = e.get_item_count(i.name)

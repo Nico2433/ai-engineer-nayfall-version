@@ -1,19 +1,21 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
 local jobs = require("scripts.job.jobs")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local jobs_chests = require("scripts.job.jobs_chests")
+local base_supply = require("scripts.job.base_supply")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local marks = require("scripts.crew.marks")
 local locate = require("scripts.core.where")
@@ -194,7 +196,7 @@ local function put_away(rec, items, tiers, tag)
   local placed, left = memory.store_plan(rec, tiers, items)
   local steps = {}
   for _, p in ipairs(placed) do
-    if #steps < 20 then
+    if #steps < steps_job.MAX then
       steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = tag, bundle = #steps + 1}
     end
   end
@@ -211,7 +213,8 @@ function M.stow(rec, args)
   if #tiers == 0 then
     local near = e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = containers.CHEST_TYPES}
     table.sort(near, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
-    for i = #near, 1, -1 do if containers.hands_off(near[i]) then table.remove(near, i) end end
+    local res = base_supply.reservations(e.surface)
+    for i = #near, 1, -1 do if not jobs_chests.may_name(rec, near[i], res) then table.remove(near, i) end end
     if near[1] then tiers[1], why[1] = near, "the nearest chest of yours" end
   end
   if #tiers == 0 then util.fail("No chest to store things in: none designated as storage, none pinged and none of yours within 40 tiles") end
@@ -473,10 +476,9 @@ function M.fetch_left(rec)
 end
 -- Back where it left its pack: that first, before keep-busy decides anything.
 function M.back()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the kit's pack fetch", function(rec)
     if rec.pack_left and rec.pack_left.fresh then M.fetch_left(rec) end
-  end
+  end)
 end
 -- Whether enemies are on the engineer (roaming units within CHASE_RADIUS; a quiet nest or worm doesn't count): a fetch or a restock toward the
 -- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
@@ -634,7 +636,7 @@ local function signature(rec, e, d)
   for _, v in ipairs({(storage.research_rev or {})[e.force.index] or 0, e.surface.index, math.floor(p.x / 32), math.floor(p.y / 32),
       defense.any_hostile(e, 45) and 1 or 0, e.is_flying and 1 or 0, foes(rec, e, d), taken, d.last and d.last.tick or 0, d.clear_target and d.clear_target.tick or 0,
       ping and (ping.x .. "," .. ping.y) or "", d.low and 1 or 0, d.short and 1 or 0,
-      jobs.saving_plates and jobs.saving_plates(rec) and 1 or 0}) do
+      jobs.saving_plates and jobs.saving_plates(rec) and 1 or 0, crafts.trip(rec) and 1 or 0}) do
     parts[#parts + 1] = tostring(v)
   end
   return table.concat(parts, "|")
@@ -675,12 +677,12 @@ local STAGES = {
       local name = def.item
       local recipe = handcraft.enabled_for(e.force, name)
       -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
-      -- (Rods keep it alive here: made as soon as they can be, not only from what is spare, but never of what was just fetched for a job.)
-      local may = def.key == "rods" and not H.uses_fetched(rec, name) or H.surplus_ok(rec, name)
+      -- (Rods keep it alive here: made as soon as they can be, the last set of materials too, but never of what is somebody else's.)
+      local may = def.key == "rods" or H.surplus_ok(rec, name)
       if recipe and recipe.enabled and H.can_craft(e, name) and may then
         -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
-        local n = math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5))
-        if H.craft(rec, name, n, true, "kit") > 0 then return true end
+        local n = crafts.spare(rec, name, math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5)))
+        if n > 0 and H.craft(rec, name, n, true, "kit") > 0 then return true end
       end
     end
     if not rec.job and not crafts.busy(rec) and signature(rec, e, d) == run.sig then
@@ -709,13 +711,13 @@ local function step(rec)
 end
 -- Every tick: one part of one engineer's pass, when one is under way.
 function M.step_all()
-  for _, id in ipairs(util.engineer_order()) do
-    local d = storage.engineers[id].defense
+  util.each_engineer("the kit pass", function(rec)
+    local d = rec.defense
     if d and d.kit_run and d.kit_run.tick < game.tick then
-      step(storage.engineers[id])
-      return
+      step(rec)
+      return true
     end
-  end
+  end)
 end
 -- After a change of mods: the pass under way and what the last one lacked are made again, and what was taken or put away of things that
 -- are gone is forgotten.

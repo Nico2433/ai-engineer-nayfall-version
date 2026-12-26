@@ -7,12 +7,12 @@ local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
 local M = require("scripts.combat.defense_shared")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local faster = require("scripts.combat.faster")
 local geometry = require("scripts.core.geometry")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local gunproto = require("scripts.core.gun_proto")
 local ammo_for = defense_ammo.ammo_for
@@ -37,12 +37,8 @@ end
 -- The nearest turret of ours that can fire (whoever built it) within `within` of the engineer: it and how far.
 local function loaded_turret(rec, within)
   local e = rec.entity
-  local best, best_d
-  for _, t in ipairs(arms.defenders(e.surface, e.force, e.position, within)) do
-    local d = util.distance(e.position, t.position)
-    if d < within and (not best_d or d < best_d) then best, best_d = t, d end
-  end
-  return best, best_d
+  local best, d = geometry.nearest(arms.defenders(e.surface, e.force, e.position, within), e.position)
+  if best and d < within then return best, d end
 end
 -- Where it falls back to: the nearest such turret within 60 tiles, else home.
 local function refuge(rec)
@@ -64,7 +60,7 @@ local function range_of(en)
 end
 -- An enemy that shoots from afar or doesn't move: keeping the distance works against it however fast it is.
 local function ranged(en)
-  if en.type == "turret" then return true end
+  if enemies.is_gun(en.type) then return true end
   local r = range_of(en)
   return r and r >= RANGED or false
 end
@@ -74,7 +70,7 @@ local function outruns(e, en)
 end
 local function attackers(hostile)
   local out = {}
-  for _, en in ipairs(hostile) do if en.type ~= "unit-spawner" then out[#out + 1] = en end end
+  for _, en in ipairs(hostile) do if en.type ~= "unit-spawner" and enemies.can_fire(en) then out[#out + 1] = en end end
   return out
 end
 -- A carried turret that can be put down in a fight and has ammo held. None with a minimum range: what is on the engineer is inside it.
@@ -84,13 +80,20 @@ local function carried_turret(e)
     if placed and placed.type == "ammo-turret" and (gunproto.attack(placed).min_range or 0) == 0 and arms.pick{holder = util.for_turrets(e), cats = arms.proto_categories(placed)} then return stack.name, placed end
   end
 end
--- What to do about these attackers: "retreating" (unarmed, badly hurt or swamped), "to turrets" (melee enemies faster than it,
+-- What to do about these attackers: "retreating" (unarmed, badly hurt, swamped, or under another force's guns), "to turrets" (melee enemies faster than it,
 -- and turrets to fight by: standing loaded ones, or ones it carries), "standing" (the same with no turret to be had), else
 -- "fighting" on the move.
 -- Whether `en` can hit the engineer where it stands (its own reach plus a little).
 local function reaches_me(e, en)
   return util.distance(e.position, en.position) <= (range_of(en) or 0) + 2
 end
+-- Another force's fixed gun that has it in reach (core/enemies.covers).
+local function under_guns(e, list)
+  for _, en in ipairs(list) do
+    if enemies.covers(en, e.position) then return en end
+  end
+end
+
 -- What the selected gun reaches.
 local function gun_reach(e)
   local i = e.selected_gun_index or 1
@@ -103,12 +106,16 @@ local function stance(rec, hostile)
   -- Out-ranged by a worm (it reaches farther than the gun), the engineer has to stand in its spit to fight: it gives up sooner.
   local hurt_at = 0.35
   for _, en in ipairs(list) do
-    if en.type == "turret" then
+    if enemies.is_gun(en.type) then
       if (range_of(en) or 0) > gun_reach(e) then hurt_at = 0.6 end
     end
   end
   -- (More than eight at once is a crowd to run from, unless the on-foot estimate says it comes through them.)
   local crowd = #list > 8 and not (M.comes_through and M.comes_through(rec, list))
+  -- (Circling a gun that reaches as far as its own only loses health, and `clear` never takes those: out of their range, the
+  -- second value that gun.)
+  local gun = under_guns(e, list)
+  if gun then return "retreating", gun end
   if not armed(e) or e.health < e.max_health * hurt_at or crowd then return "retreating" end
   for _, en in ipairs(list) do
     if outruns(e, en) then
@@ -201,14 +208,7 @@ end
 local function step_toward(e, dx, dy, fires)
   return (choose(probe(e, fires), math.atan2(dy, dx)))
 end
-local function nearest_of(e, list)
-  local best, best_d
-  for _, en in ipairs(list) do
-    local d = util.distance(e.position, en.position)
-    if not best_d or d < best_d then best, best_d = en, d end
-  end
-  return best, best_d
-end
+local function nearest_of(e, list) return geometry.nearest(list, e.position) end
 -- Where to walk while fighting on the move, as a direction: never standing still while something can shoot it. Spit and worm
 -- acid is slow and aimed where one stands, so it goes across the line of fire, changing side now and then; it leans away when they
 -- close in and toward them when they are out of the gun's reach, so it holds about 85% of that reach, and never walks into the
@@ -312,7 +312,7 @@ function M.engaged(rec, target)
   if rec.fall_back or not jobs.may_break(rec, "near") then return end
   local d = rec.defense or {}
   if game.tick < (d.calm_until or 0) then return end
-  if target.type == "turret" or target.type == "unit-spawner" then return end
+  if not enemies.moves(target.type) then return end
   local hostile = hostile_near(e, 32)
   local now = stance(rec, hostile)
   if now == "standing" then return end
@@ -322,6 +322,14 @@ function M.engaged(rec, target)
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
 engineer.engaged = M.engaged
+-- A walk into them is given up (reload_safety): the escape takes it from there, to a loaded turret or home, whichever is away
+-- from them, and what was being done goes on after. Halting would leave it standing where it turned.
+function M.withdraw(rec)
+  local e = rec.entity
+  if not (jobs.may_break(rec, "near") and any_hostile(e, 60)) then return end
+  jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
+    describe = "they are too much at those turrets: getting away"})
+end
 jobs.kinds.evade = {
   start = function(_, args) return args end,
   tick = function(rec, job)
@@ -362,7 +370,12 @@ jobs.kinds.evade = {
       end
       local fires = hazards(e)
       local inside = burning(fires, e.position, 1.6) > 0
-      if full or not job.stance then job.stance = job.keep or stance(rec, hostile) end
+      if full or not job.stance then
+        local now_, guns = stance(rec, hostile)
+        -- (Once out of their range it doesn't go back to fight them.)
+        if guns then job.keep = "retreating" end
+        job.stance = job.keep or now_
+      end
       if job.stance == "fighting" then
         rec.defense = rec.defense or {}
         local dx, dy = kite_vector(rec, hostile, fires)
@@ -391,9 +404,7 @@ jobs.kinds.evade = {
             -- (Home near the threat would lead it there; home or a turret nearer the threat than it stands is no way out: away, then.)
             local near = nearest_of(e, list)
             if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or (not turret and util.distance(at, near.position) < 30)) then
-              local dx, dy = e.position.x - near.position.x, e.position.y - near.position.y
-              local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
-              at, where = {x = e.position.x + dx / len * 40, y = e.position.y + dy / len * 40}, "away from them (home is on their side)"
+              at, where = geometry.toward(e.position, near.position, -40), "away from them (home is on their side)"
             end
             job.to = where
             if util.distance(e.position, at) > (turret and 3.5 or 6) then

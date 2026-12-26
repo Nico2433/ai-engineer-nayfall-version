@@ -12,26 +12,41 @@ local jobs_policy = require("scripts.job.jobs_policy")
 local short_note = jobs_policy.short_note
 local working_stock = require("scripts.job.working_stock")
 local jobs_machines = require("scripts.job.jobs_machines")
-local keep_waiting, making, output_blocked, short_input, take_out = jobs_machines.keep_waiting, jobs_machines.making, jobs_machines.output_blocked, jobs_machines.short_input, jobs_machines.take_out
+local keep_waiting, making, output_blocked, short_input = jobs_machines.keep_waiting, jobs_machines.making, jobs_machines.output_blocked, jobs_machines.short_input
+local jobs_supply = require("scripts.job.jobs_supply")
+local take_off, take_out = jobs_supply.take_off, jobs_supply.take_out
 local jobs_chests = require("scripts.job.jobs_chests")
+local crafts = require("scripts.crew.crafts")
 local container_at = jobs_chests.container_at
 
 local P = {}
 
--- Up to `count` of `item` off the belts in reach (a belt tile holds 8), as much as fits; with `only`, off that
--- belt alone (a step's `belt_only`: a belt line's fuel feeder, never the belts around it).
-local function take_off_belts(e, item, count, only)
-  local inv = e.get_main_inventory()
-  local got = 0
-  for _, belt in ipairs(only and {only} or e.surface.find_entities_filtered{type = "transport-belt", position = e.position, radius = e.reach_distance - 0.5, force = e.force}) do
-    for l = 1, belt.get_max_transport_line_index() do
-      local line = belt.get_transport_line(l)
-      local n = math.min(line.get_item_count(item), count - got)
-      if n > 0 and inv.can_insert{name = item, count = n} then
-        -- (The belt's own stacks, each item's state kept; what doesn't fit stays on the belt.)
-        got = got + util.move_off_line(line, inv, item, nil, n)
+-- The belt tiles in reach that `belt` is one with: itself, then those joined to it either way, the nearest joined first.
+local function belt_line(e, belt)
+  local out, seen = {belt}, {[belt.unit_number] = true}
+  local i = 1
+  while out[i] do
+    local near = out[i].belt_neighbours
+    for _, side in ipairs({near.inputs, near.outputs}) do
+      for _, b in ipairs(side) do
+        if b.type == "transport-belt" and b.force == belt.force and not seen[b.unit_number] and util.distance(b.position, e.position) <= e.reach_distance - 0.5 then
+          seen[b.unit_number] = true
+          out[#out + 1] = b
+        end
       end
     end
+    i = i + 1
+  end
+  return out
+end
+
+-- Up to `count` of `item` off the belt taken from, as much as fits: the tile named and those joined to it within reach (a tile holds
+-- 8), never another belt that runs by; with `only` that tile alone (a step's `belt_only`). `as`: jobs_supply.may_take's.
+local function take_off_belt(rec, belt, item, count, only, as)
+  local e = rec.entity
+  local got = 0
+  for _, tile in ipairs(only and {belt} or belt_line(e, belt)) do
+    got = got + take_off(rec, tile, item, count - got, as)
     if got >= count then break end
   end
   return got
@@ -58,8 +73,8 @@ end
 
 local kind_take = {
   start = function(rec, args)
-    local line, floor = M.line_at(rec, args)
-    if line then return M.group_job(rec, args, line, floor) end
+    local line, floor, as = M.line_at(rec, args)
+    if line then return M.group_job(rec, args, line, floor, as) end
     local belt = args.item and rec.entity.surface.find_entities_filtered{position = {x = args.x, y = args.y}, type = "transport-belt"}[1]
     local target = belt or container_at(rec, args, true)
     -- (A planned source by unit number: another entity put there since isn't taken from.)
@@ -70,17 +85,19 @@ local kind_take = {
     -- (A take with no tag is the model's or the owner's own, on purpose: the gear it brings is not given back by arm or the idle give-back for a
     -- while. The ones of arm, the kit, fortify and the like carry a tag.)
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name,
-      on_purpose = args.tag == nil or nil, upto = args.upto, external = args.external, optional = args.optional, quality = args.quality}
+      on_purpose = args.tag == nil or nil, upto = args.upto, external = args.external, optional = args.optional, quality = args.quality,
+      as = args.external and "asked" or args.tag and "gear" or "work"}
   end,
   tick = function(rec, job)
     local e = rec.entity
     if job.group then return M.group_tick(rec, job) end
+    local as = job.as or (job.external and "asked" or "work") -- (none in a job of an older save)
     if not job.target.valid then util.fail("The building is gone") end
     if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
     if job.target.type == "transport-belt" then
-      local got = take_off_belts(e, job.item, job.count or 50, job.only and job.target)
+      local got = take_off_belt(rec, job.target, job.item, job.count or 50, job.only, as)
       -- (A feeder tile that moved on meanwhile: nothing taken, the steps go on.)
-      if got == 0 and not job.only then util.fail("No " .. job.item .. " on the belts here") end
+      if got == 0 and not job.only then util.fail("No " .. job.item .. " on that belt here") end
       return {taken = {{name = job.item, count = got}}, from = "belts"}
     end
     -- Asked for more than is ready: wait while the machine is still making them.
@@ -101,7 +118,8 @@ local kind_take = {
     end
     local taken = {}
     for _, stack in ipairs(wanted) do
-      local kept = take_out(e, job.target, stack.name, stack.count, stack.quality)
+      local kept, refused = take_out(rec, job.target, stack.name, stack.count, stack.quality, as)
+      if refused then util.fail("I may not take from the " .. job.target.name .. " at " .. geometry.short_text(job.target.position) .. ": " .. refused) end
       if kept > 0 then
         taken[#taken + 1] = {name = stack.name, count = kept}
         if (stack.quality or "normal") == "normal" then left_pack.taken(rec, job.target, stack.name, kept) end
@@ -124,7 +142,7 @@ local kind_take = {
       local output = job.target.get_output_inventory() or job.target.get_inventory(defines.inventory.chest)
       if output and CHESTS[job.target.type] then
         local list = {}
-        for _, st in ipairs(output.get_contents()) do list[#list + 1] = st.name .. " x" .. st.count end
+        for _, st in ipairs(output.get_contents()) do list[#list + 1] = st.name .. " x" .. st.count .. (st.quality ~= "normal" and (" (" .. st.quality .. ")") or "") end
         table.sort(list)
         holds = #list == 0 and " (it is empty)" or (" (it holds: " .. table.concat(list, ", ", 1, math.min(#list, 12)) .. (#list > 12 and ", ..." or "") .. ")")
       end
@@ -151,6 +169,7 @@ local kind_take = {
       rec.defense.taken = rec.defense.taken or {}
       for _, t in ipairs(taken) do
         rec.defense.taken[t.name] = game.tick
+        crafts.took(rec, {[t.name] = t.count})
       end
     end
     local you_have = job.item and e.get_item_count(job.item) or nil

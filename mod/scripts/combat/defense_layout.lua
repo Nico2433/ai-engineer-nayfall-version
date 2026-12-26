@@ -2,6 +2,7 @@
 -- enemies come - the choice among them (by the threat's direction, the ground and what stands there), and the points of each: the
 -- places of the turrets (a front band and a band behind it) and the tiles of a wall that closes it. Geometry and terrain only;
 -- fortify (defense_fortify.lua) places things on them.
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local M = {}
 
@@ -75,12 +76,7 @@ function M.points(shape, r, n)
       local t = -half + (i + 0.5) * step
       out[#out + 1] = {x = c.x + r * dx + t * px, y = c.y + r * dy + t * py}
     end
-    table.sort(out, function(a, b)
-      local da, db = util.distance(a, {x = c.x + r * dx, y = c.y + r * dy}), util.distance(b, {x = c.x + r * dx, y = c.y + r * dy})
-      if da ~= db then return da < db end
-      if a.x ~= b.x then return a.x < b.x end
-      return a.y < b.y
-    end)
+    table.sort(out, geometry.nearer_spot({x = c.x + r * dx, y = c.y + r * dy}))
   end
   return out
 end
@@ -91,7 +87,7 @@ end
 function M.wall_loop(shape, rw)
   local out, seen, c = {}, {}, shape.center
   local function add(x, y)
-    local p = {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5}
+    local p = geometry.tile_center(x, y)
     local key = p.x .. "," .. p.y
     if seen[key] then return end
     seen[key] = true

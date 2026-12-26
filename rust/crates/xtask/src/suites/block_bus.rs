@@ -3,7 +3,9 @@
 //! lines, groups of four, and one bus with both. Each is a world of its own: lines fed by loaders, plates counted from
 //! furnaces far to one side, one engineer who builds the block by hand. Measured: the science that reaches the chests, the
 //! side it stands on, and every line still carrying to its end.
+mod going_up;
 mod keep_busy;
+mod power;
 mod reading;
 mod room;
 mod short;
@@ -405,14 +407,19 @@ const OTHERS: [&str; 10] = [
     "keep-busy",
 ];
 
-pub async fn run() -> R<()> {
-    let names: Vec<&str> = CASES
+/// Every case's name: what `BLOCK_BUS_CASE` takes a part of.
+pub(super) fn names() -> Vec<&'static str> {
+    CASES
         .iter()
         .map(|c| c.name)
         .chain(taps::NAMES)
         .chain(state::NAMES)
         .chain(OTHERS)
-        .collect();
+        .collect()
+}
+
+pub async fn run() -> R<()> {
+    let names = names();
     let only = crate::case::filter_part("BLOCK_BUS_CASE", &names)?;
     with_session(T, async |s: &Session| {
         let at = || StartOptions::port(ports::BLOCK_BUS);

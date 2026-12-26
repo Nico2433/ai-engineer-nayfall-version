@@ -11,8 +11,8 @@ pub(super) async fn part_one(server: &Server, save: &std::path::Path) -> R<()> {
         .game("travel")
         .test_spawn(Some((0.0, 0.0)), None, None)
         .await?;
-    // (The kit is off until the set-up is read: with ten magazines and iron plates a free engineer's kit makes ten more, as it
-    // should, and the plates are then not the hundred given.)
+    // (The kit is off for the whole first part, and in the world it saves until the first landing is read: a free engineer's kit
+    // makes ten more magazines of the plates given, and fetches the gear it left as soon as it is down, as it should.)
     modl(server, "local r=storage.engineers[0] r.defense=r.defense or {} r.defense.kit_on=false local e=r.entity while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000} end r.crafts=nil rcon.print(1)").await?;
     // Armor with a grid, a gun, ammo in its slot and a pack with something in it.
     server
@@ -31,12 +31,6 @@ pub(super) async fn part_one(server: &Server, save: &std::path::Path) -> R<()> {
             && before["plates"] == json!(100),
         "set up: {before}"
     );
-    modl(
-        server,
-        "storage.engineers[0].defense.kit_on=nil rcon.print(1)",
-    )
-    .await?;
-
     // Its build-order state belongs to the planet: a home here (the surface it leaves keeps it, the platform starts with none).
     m(server, &format!("{REC}.auto = {{home = {{x = 11, y = 22}}, fails = {{}}, skip = {{}}, skipped = {{}}}} rcon.print('{{}}')")).await?;
     // Nothing remembered: it asks, listing the ships; it never picks one itself.
@@ -87,6 +81,23 @@ pub(super) async fn part_one(server: &Server, save: &std::path::Path) -> R<()> {
         json!("Probe Ship"),
         "and it is in the memory list"
     );
+
+    // With no spidertron at all, `drive all` still says why none is sent.
+    refused(
+        server,
+        "drive",
+        json!({"all": true, "vehicle": "tank", "x": 5, "y": 5}),
+        "None can be sent. only spidertrons can be sent together",
+    )
+    .await?;
+
+    // A ship that can't move is said from the ground, before the pack is looked at, with `fly` too.
+    for args in [
+        json!({"to": "vulcanus"}),
+        json!({"to": "vulcanus", "fly": true}),
+    ] {
+        refused(server, "travel", args, "can't move: it has no thrusters").await?;
+    }
 
     // A pack with something in it and no chest: refused, nothing dropped or destroyed.
     let e = refused(
@@ -216,6 +227,15 @@ pub(super) async fn part_one(server: &Server, save: &std::path::Path) -> R<()> {
         "observe works aboard: {}",
         seen["engineer"]["surface"]
     );
+    let aboard = seen.to_string();
+    check!(
+        T,
+        !aboard.contains("water-like tile"),
+        "the empty space round the platform is no fluid: {aboard}"
+    );
+    // A stop only an interrupt would send the ship to counts: it is heading there, or will.
+    let heads = modl(server, "local p for _,x in pairs(game.forces.player.platforms) do if x.name=='Probe Ship' then p=x end end local sch=p.get_schedule() sch.add_interrupt{name='probe', conditions={}, targets={{station='vulcanus'}}, inside_interrupt=false} local heads=mod('crew.ship').heads_for(p,'vulcanus') sch.remove_interrupt(1) rcon.print(tostring(heads))").await?;
+    check_eq!(T, heads.trim(), "true", "an interrupt's stop counts");
     let text = m(
         server,
         &format!("rcon.print(helpers.table_to_json({{t = mod('memory').text({REC})}}))"),

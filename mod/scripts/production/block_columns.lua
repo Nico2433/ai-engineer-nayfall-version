@@ -2,6 +2,7 @@
 -- one or more makers, each with the machines feeding it directly; those stand above and below it, so a column is a straight
 -- chain. Each part leaves the head one way: onto the parts belt from the left or the right column (a lane each), or, for a
 -- third part, onto the outer belt of either side. An ingredient the final machines take straight off the bus rides a lane of
+local rates = require("scripts.core.rates")
 -- the parts belt beside one part, or beside another such item: two lanes are all that belt has.
 local M = {}
 
@@ -17,7 +18,7 @@ local function node(plan, item, rate)
     local maker = plan.steps[need.name]
     if not maker then out.bus[#out.bus + 1] = {item = need.name, rate = r}
     else
-      local n = math.max(1, math.ceil(r / (maker.yield * maker.per_s) - 0.001))
+      local n = rates.count(r / (maker.yield * maker.per_s))
       for _ = 1, n do out.made[#out.made + 1] = node(plan, need.name, r / n) end
     end
   end
@@ -61,7 +62,7 @@ function M.parts(plan, count, extra)
     local maker = plan.steps[need.name]
     local rate = count * per / top.yield * need.amount
     if not maker then bus[#bus + 1] = {item = need.name, rate = rate} goto continue end
-    local least = math.max(1, math.ceil(rate / (maker.yield * maker.per_s) - 0.001)) + (extra or 0)
+    local least = rates.count(rate / (maker.yield * maker.per_s)) + (extra or 0)
     local part
     -- (A maker too busy for its own makers to stand beside it: more of them, each doing less.)
     for n = least, least + SPARE do

@@ -9,8 +9,8 @@ local util = require("scripts.core.util")
 local memory = require("scripts.crew.memory")
 local left_pack = require("scripts.crew.left_pack")
 local ship = require("scripts.crew.ship")
-local crafts = require("scripts.job.crafts")
-local danger = require("scripts.combat.danger")
+local crafts = require("scripts.crew.crafts")
+local danger = require("scripts.knowledge.danger")
 local compat = require("scripts.compat.loader")
 local travel_ride = require("scripts.job.travel_ride")
 local shared = require("scripts.job.jobs_shared")
@@ -189,6 +189,19 @@ local kind_travel = {
     job.describe = "travelling to " .. target.name
     job.by = by
     job.warnings = ship.warnings(rec, kind == "planet" and target or nil)
+    -- A ship that can't get where this trip needs it: said before anything is done, with everything that shows from here.
+    local legs = {}
+    if not aboard and args.fly and here.planet then legs[1] = here.planet.name end
+    if kind == "planet" then legs[#legs + 1] = target.name end
+    for _, leg in ipairs(legs) do
+      local why = ship.stuck(carrier, leg, args.fly and rec)
+      if why then util.fail(why) end
+      local at = carrier.space_location
+      if not args.fly and not (at and at.name == leg) and not ship.heads_for(carrier, leg) then
+        job.warnings[#job.warnings + 1] = carrier.name .. " has no stop at " .. leg ..
+          " on its schedule: I'll wait in its hub until it gets one (I don't fly it unless asked)"
+      end
+    end
     if not aboard then
       -- The ship has to be where the rocket goes: above this planet.
       local at = carrier.space_location
@@ -227,9 +240,8 @@ local kind_travel = {
     if (job.stage == "recall" or job.stage == "wait_ship") and game.tick % WAIT_LOOK ~= 0 then return nil end
     if job.stage == "recall" then
       -- (Only for the ship named mine: a temporary stop above this planet.)
-      if carrier.paused and not rec.recall_token then
-        util.fail(carrier.name .. " is paused: I don't unpause a ship. Unpause it (or bring it above " .. e.surface.planet.name .. " yourself) and ask again")
-      end
+      local why = not rec.recall_token and ship.stuck(carrier, e.surface.planet.name, rec)
+      if why then util.fail(why) end
       rec.recall_token = rec.recall_token or ship.send(carrier, e.surface.planet.name, rec, true)
       local at = carrier.space_location
       if at and at.name == e.surface.planet.name then
@@ -304,6 +316,7 @@ local kind_travel = {
         return result
       end
       job.stage = "wait_ship"
+      job.describe = "aboard " .. carrier.name .. ", waiting to reach " .. job.planet
     end
     if job.stage == "wait_ship" then
       if not t then util.fail("I'm not aboard any ship any more") end
@@ -322,18 +335,17 @@ local kind_travel = {
       if at and at.name == job.planet then
         job.stage = "descend"
       else
+        local why
+        if not job.sent then why = ship.stuck(carrier, job.planet, job.fly and rec) end
         if job.fly and not t.token and not job.sent then
-          -- (A paused ship isn't unpaused: it is the owner's.)
-          if carrier.paused then
-            util.fail(carrier.name .. " is paused: I don't unpause a ship. Unpause it (or let it fly by its own schedule) and ask again")
-          end
+          if why then util.fail(why) end
           t.token = ship.send(carrier, job.planet, rec)
           job.sent = true
         end
         if game.tick - job.started > WAIT_TELL and not job.told then
           job.told = true
-          util.emit(rec.id, "travel_waiting", {job = job.describe, note = carrier.name .. " is " .. ship.where(carrier) ..
-            (job.fly and "" or " and not heading for " .. job.planet .. " (I don't fly it unless asked)") .. "; I wait in its hub."})
+          util.emit(rec.id, "travel_waiting", {job = job.describe, note = (why or carrier.name .. " is " .. ship.where(carrier) ..
+            (job.fly and "" or " and not heading for " .. job.planet .. " (I don't fly it unless asked)")) .. "; I wait in its hub."})
         end
         return nil
       end

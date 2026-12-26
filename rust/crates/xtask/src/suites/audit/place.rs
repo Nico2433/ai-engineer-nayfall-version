@@ -64,7 +64,18 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         end
         assert(inserter and inserter.x == 5.5 and inserter.y == 8.5, serpent.line(a.args.steps))
         assert(pole and math.abs(pole.x - 5.5) <= 2 and math.abs(pole.y - 8.5) <= 2,
-          "a pole 3 tiles off was taken for supplying the inserter: " .. serpent.line(a.args.steps))"#,
+          "a pole 3 tiles off was taken for supplying the inserter: " .. serpent.line(a.args.steps))
+        -- (The inserter a player upgraded is the one standing there: no plain one goes into it.)
+        local fast = put("fast-inserter", inserter.x, inserter.y) fast.direction = inserter.direction * 4
+        local state = {fails = {}, skip = {}, skipped = {}, coal_line = {belts = {}}, plant = {offshore_pump = {direction = 3},
+          boiler = {position = {x = 0.5, y = 10}, direction = 0}, room = {left_top = {x = 0, y = 5}, right_bottom = {x = 12, y = 20}}, rows = {5}}}
+        rec.auto = state e.insert{name = "inserter", count = 2} e.insert{name = "small-electric-pole", count = 2}
+        ok, a = pcall(mod('autopilot_steam').feed_boilers, rec, {count = {coal_belt = 1}, poles = {}, belt_boilers = 1}, true)
+        rec.auto = was e.clear_items_inside() fast.destroy()
+        assert(ok, a)
+        for _, st in ipairs(a and a.args and a.args.steps or {}) do
+          assert(st.item ~= "inserter", "a plain inserter goes where the upgraded one stands: " .. serpent.line(st))
+        end"#,
         ]
         .concat(),
     )
@@ -661,7 +672,7 @@ pub(super) async fn plan_poles(server: &Server) -> R<()> {
         "mine_line",
         &[PATCH, APART, rec, r#"coal(-2, -2, 2, 2)
         f.technologies["electric-mining-drill"].researched = true
-        put("boiler", 10, 10)
+        mod('built').add(rec, put("boiler", 10, 10)) -- (its own: coal drills are for those)
         put("small-electric-pole", 0.5, -12.5) put("electric-energy-interface", -1, -13)
         put("wooden-chest", 2.5, -12.5) -- (the line's first way round is taken: the other turns where the drill goes)
         rec.auto.mine_anchor = {x = 0.5, y = 0.5}

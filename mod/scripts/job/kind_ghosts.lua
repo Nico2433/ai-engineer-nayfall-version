@@ -1,12 +1,13 @@
 -- Job part, job kind ghosts (building blueprint ghosts), preflight and results.
 local shared = require("scripts.job.jobs_shared")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local engineer = require("scripts.crew.engineer")
-local base_supply = require("scripts.production.base_supply")
+local chain = require("scripts.core.job_chain")
+local base_supply = require("scripts.job.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
@@ -18,7 +19,7 @@ local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local base_ready, stocked = jobs_own_stock.base_ready, jobs_own_stock.stocked
 local jobs_making = require("scripts.job.jobs_making")
 local drill_fed, raw_for, raw_source, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.raw_source, jobs_making.supplied, jobs_making.wait_for_drills
-local chest_stock, in_store = jobs_making.chest_stock, jobs_making.in_store
+local in_store = jobs_making.in_store
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.ghost_unobtainable
 local SOURCES = 6 -- sources one errand for a part goes round
@@ -30,25 +31,23 @@ local P = {}
 
 -- The raw materials `need` ({item = count}) takes from ore patches the starter's drills could mine
 -- (jobs.from_patch), as ore: {ore = {count, plate = the item smelted from it or nil}}.
--- `stock`: jobs' `stocked` (base_supply on): what's stocked of the items and their intermediates is used
--- first, else what the chests it may take from hold; the ore in those (and in the pack) isn't counted as to be mined.
+-- `stock`: jobs' `stocked`: what's stocked of the items and their intermediates is used first; the ore in it (and in the
+-- pack) isn't counted as to be mined.
 local function patch_raw(rec, need, stock)
   local e = rec.entity
   local out = {}
   local left = {} -- what of each ore is in store and no item has used yet
-  local chests = chest_stock(rec)
-  local have = stock or chests
   for _, item in ipairs(sorted.keys(need)) do
-    local raw, _, used = raw_for(e, item, need[item], have)
-    for name, n in pairs(used) do have(name, n) end
+    local raw, _, used = raw_for(e, item, need[item], stock)
+    for name, n in pairs(used) do stock(name, n) end
     for _, name in ipairs(sorted.keys(raw)) do
-      local from = raw_source(rec, name, raw[name], stock, chests)
+      local from = raw_source(rec, name, raw[name], stock)
       local ore = from.ore
       if from_patch(ore, rec) then
         local o = out[ore] or {count = 0, plate = from.recipe and name or nil}
         local dig = from.ore_n
         if from.recipe then
-          left[ore] = left[ore] or in_store(rec, ore, stock, chests)
+          left[ore] = left[ore] or in_store(rec, ore, stock)
           dig = math.max(from.ore_n - left[ore], 0)
           left[ore] = math.max(left[ore] - from.ore_n, 0)
         end
@@ -63,8 +62,40 @@ end
 -- Whether what ghost entry `g` planned stands there now (built by someone else; jobs from older saves have no `tile`).
 local function stands(e, g)
   if not g.pos then return false end
-  if g.tile or not prototypes.entity[g.name] then return e.surface.get_tile(g.pos.x, g.pos.y).name == g.name end
-  return e.surface.find_entities_filtered{name = g.name, position = g.pos, radius = 0.5, force = e.force, limit = 1}[1] ~= nil
+  if g.tile or not prototypes.entity[g.name] then
+    local tile = util.tile(e.surface, g.pos.x, g.pos.y)
+    return tile ~= nil and tile.name == g.name
+  end
+  return util.standing(e.surface, e.force, g.name, g.pos, 0.5) ~= nil
+end
+
+local function spot(name, p) return name .. "@" .. math.floor(p.x) .. "," .. math.floor(p.y) end
+
+-- Construction robots built `name` at `position` (events_build): a ghost job under way on that surface remembers it was theirs.
+function M.note_robot_build(surface_index, name, position)
+  for _, rec in pairs(storage.engineers or {}) do
+    local job = chain.find(rec, function(j) return j.kind == "ghosts" end)
+    if job and rec.entity and rec.entity.valid and rec.entity.surface.index == surface_index then
+      job.robot_built = job.robot_built or {}
+      job.robot_built[spot(name, position)] = true
+    end
+  end
+end
+
+-- Ghost entry `g` is no more and the engineer didn't build it: counted as the robots' work, somebody else's, or taken away.
+local function count_gone(rec, job, g)
+  if not g.pos then return end -- (a job from an older save)
+  local into = not stands(rec.entity, g) and "removed" or (job.robot_built or {})[spot(g.name, g.pos)] and "by_robots" or "by_others"
+  job[into] = job[into] or {}
+  job[into][g.name] = (job[into][g.name] or 0) + 1
+end
+
+-- {name, count} by name.
+local function listed(map)
+  local out = {}
+  for name, n in pairs(map or {}) do out[#out + 1] = {name = name, count = n} end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return out
 end
 
 -- The ghost job's result: what was built and what was skipped, by name (and why), plus anything left.
@@ -76,9 +107,12 @@ local function ghost_result(job, left)
     built_total = built_total + n
   end
   table.sort(built, function(a, b) return a.name < b.name end)
-  local robots = {}
-  for name, n in pairs(job.by_robots or {}) do robots[#robots + 1] = {name = name, count = n} end
-  table.sort(robots, function(a, b) return a.name < b.name end)
+  local robots, others, removed = listed(job.by_robots), listed(job.by_others), listed(job.removed)
+  local said = {}
+  if job.to_robots then said[#said + 1] = "Left " .. job.to_robots .. " ghosts to the construction robots now that they cover them (in range, powered and stocked with what they take)." end
+  if #robots > 0 then said[#said + 1] = "Construction robots built the ones under built_by_robots before the engineer got there." end
+  if #others > 0 then said[#said + 1] = "Somebody else built the ones under built_by_others before the engineer got there." end
+  if #removed > 0 then said[#said + 1] = "The ghosts of those under removed_before were taken away before the engineer got there: they aren't built." end
   local by = {}
   for _, s in ipairs(job.skipped) do
     local k = s.name .. "\0" .. s.why
@@ -96,15 +130,18 @@ local function ghost_result(job, left)
   table.sort(waiting, function(a, b) return a.name < b.name end)
   return {robots_lack = job.robots_lack, built = #built > 0 and built or nil, skipped = #skipped > 0 and skipped or nil,
     items_not_delivered = #waiting > 0 and waiting or nil,
-    note = (#robots > 0 or #waiting > 0 or job.to_robots) and ((job.to_robots and ("Left " .. job.to_robots .. " ghosts to the construction robots now that they cover them (in range, powered and stocked with what they take). ") or "") .. (#robots > 0 and "Construction robots built the ones under built_by_robots before the engineer got there. " or "") ..
-      (#waiting > 0 and "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" or "")) or nil,
+    note = (function()
+      if #waiting > 0 then said[#said + 1] = "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" end
+      return #said > 0 and table.concat(said, " ") or nil
+    end)(),
     left = left, stopped = left and ("Stopped after " .. math.floor(GHOST_JOB_TICKS / 3600) .. " minutes; " .. left .. " ghosts left: call " ..
       (job.blueprint and "build_ghosts at the blueprint's place" or "build_ghosts") .. " again for them") or nil,
     blueprint = job.blueprint and {name = job.blueprint.name, ghosts = job.blueprint.ghosts, built = built_total} or nil,
     mined_by_hand = next(job.mined) and job.mined or nil,
     built_by_robots = #robots > 0 and robots or nil,
+    built_by_others = #others > 0 and others or nil, removed_before = #removed > 0 and removed or nil,
     left_to_robots = job.to_robots,
-    nothing_built = (#built == 0 and #robots == 0 and not job.to_robots) or nil,
+    nothing_built = (#built == 0 and #robots == 0 and #others == 0 and not job.to_robots) or nil,
     by_script = #built > 0 and "built at once by script (revive: no build time)" or nil}
 end
 
@@ -132,11 +169,11 @@ function M.ghost_preflight(rec, list, center, radius, name, keep)
     if need[item] <= 0 then need[item] = nil end
   end
   local starter = {}
-  -- (With base_supply on, what the engineer's own buildings and the force's production hold of the ghosts'
+  -- (What the engineer's own buildings, the chests given to it and the force's production hold of the ghosts'
   -- items and their intermediates is counted first: no drills for what's stocked.)
   for ore, o in pairs(patch_raw(rec, need, stocked(rec))) do
     local made = o.plate or ore
-    if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made, o.count) and drill_fed(e, made, true) == 0 then
+    if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made) and drill_fed(rec, made, true) == 0 then
       starter[#starter + 1] = {ore = ore, kind = o.plate and "pair" or "chest", target = 1, count = o.count}
     end
   end
@@ -180,7 +217,7 @@ local function hand_over(rec, job)
   -- (Those they built before the engineer got to them.)
   for i = job.index, #job.todo do
     local g = job.todo[i]
-    if not g.ghost.valid and stands(rec.entity, g) then job.by_robots[g.name] = (job.by_robots[g.name] or 0) + 1 end
+    if not g.ghost.valid then count_gone(rec, job, g) end
   end
   job.making = nil
   job.to_robots = #rest
@@ -238,7 +275,7 @@ local kind_ghosts = {
       local keep = args.only and {only = args.only, blueprint = args.blueprint, goal = args.goal} or nil
       -- (With base_supply's setting on, the force's production is looked through before drills are
       -- ordered: while that's still being scanned, the check waits for it in the job's first ticks.)
-      if base_supply.on() and not base_supply.ready(rec) then
+      if not base_supply.ready(rec) then
         job.preflight = {x = center.x, y = center.y, radius = radius, name = args.name, keep = keep}
       else
         M.ghost_preflight(rec, list, center, radius, args.name, keep)
@@ -276,7 +313,10 @@ local kind_ghosts = {
       if not ok then
         if key then job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(done) == "table" and done.message or tostring(done)) end
       elseif not done and game.tick - job.making_since > GHOST_MAKING then
-        if key then job.cant[key] = "getting " .. g.item .. " took over " .. math.floor(GHOST_MAKING / 3600) .. " minutes" end
+        if key then
+          job.cant[key] = "getting " .. g.item .. " took over " .. math.floor(GHOST_MAKING / 3600) .. " minutes" ..
+            (crafts.busy(rec) and not crafts.moving(rec) and (": " .. crafts.stands(rec)) or "")
+        end
         done = true
       end
       if not ok or done then
@@ -314,10 +354,8 @@ local kind_ghosts = {
         return ghost_result(job, nil)
       end
       if not g.ghost.valid then
-        -- (Built or removed by someone else meanwhile. Built: the entity stands there now, the robots' work: counted, not "nothing built".)
-        if stands(e, g) then
-          job.by_robots[g.name] = (job.by_robots[g.name] or 0) + 1
-        end
+        -- (Built or removed by someone else meanwhile: counted either way, never passed over unsaid.)
+        count_gone(rec, job, g)
         job.index, job.walk, job.since = job.index + 1, nil, nil
         g = nil
       elseif not g.checked then
@@ -354,23 +392,53 @@ local kind_ghosts = {
     local ghost, per = g.ghost, g.per
     local stack = {name = g.item, quality = g.quality}
     if e.get_item_count(stack) < per then
-      if crafts.busy(rec) then return nil end -- (crafting it, or something it needs)
-      -- Another quality can't be made here: it is taken from a chest it may use that holds it, for the ghosts near ahead too.
+      -- (A craft of the kit or keep-busy may hold what the part is made of: asked before it is waited for, after it the materials are
+      -- gone. ghost_unobtainable has that craft give way when only that makes the part possible.)
+      local craft = crafts.now_id(rec)
+      if g.quality == "normal" and crafts.busy(rec) and (craft ~= job.way_craft or game.tick - (job.way_since or -60) >= 60) then
+        job.way_craft, job.way_since = craft, game.tick
+        job.ctx = job.ctx or {}
+        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack), job.ctx)
+      end
+      -- (Crafting it, or something it needs.)
+      local ok, waits = pcall(crafts.awaits, rec, job)
+      if not ok then util.unexpected("ghosts: crafting", waits) job.cant[key] = waits.message or tostring(waits) end
+      if not ok or waits then return nil end
+      -- Another quality can't be made here: it is taken from a chest it may use that holds it, else from the force's production
+      -- (the supply engine's own look, by quality), for the ghosts near ahead too.
       if g.quality ~= "normal" then
         local id = {name = g.item, quality = g.quality}
-        for _, c in ipairs(M.allowed_chests(rec)) do
-          if c.get_item_count(id) > 0 then
-            local want = per
-            for i = job.index + 1, math.min(#job.todo, job.index + 200) do
-              local o = job.todo[i]
-              if o.item == g.item and o.quality == g.quality then want = want + o.per end
-            end
-            local sub = kinds.take.start(rec, {x = c.position.x, y = c.position.y, item = g.item, quality = g.quality, optional = true,
-              count = math.min(want - e.get_item_count(id), prototypes.item[g.item].stack_size), tag = "ghosts", expect_unit = c.unit_number})
-            sub.kind = "take"
-            job.making, job.making_since, job.walk = sub, game.tick, nil
-            return nil
+        local function short()
+          local want = per
+          for i = job.index + 1, math.min(#job.todo, job.index + 200) do
+            local o = job.todo[i]
+            if o.item == g.item and o.quality == g.quality then want = want + o.per end
           end
+          return math.min(want - e.get_item_count(id), prototypes.item[g.item].stack_size)
+        end
+        local function go(kind, args)
+          local sub = kinds[kind].start(rec, args)
+          sub.kind = kind
+          job.making, job.making_since, job.walk = sub, game.tick, nil
+        end
+        -- (Its own and given buildings, the nearest that keeps none for what it feeds, then the force's production.)
+        local c = base_supply.source_near(rec, g.item, g.quality, per)
+        if c then
+          return go("take", {x = c.position.x, y = c.position.y, item = g.item, quality = g.quality, optional = true,
+            count = short(), tag = "ghosts", expect_unit = c.unit_number})
+        end
+        local src, status
+        if (job.tries[key] or 0) < GHOST_TRIES then src, status = base_supply.find(rec, g.item, g.quality, per) end
+        if status == "scanning" then
+          engineer.halt(rec)
+          return nil
+        end
+        if src then
+          -- (An errand that brings something is no failed try, as for any other part.)
+          job.tries[key] = (job.tries[key] or 0) + 1
+          job.before = {}
+          for _, c in ipairs(e.get_main_inventory().get_contents()) do job.before[c.name .. "/" .. c.quality] = c.count end
+          return go("supply", {item = g.item, quality = g.quality, count = short(), ghost = g.ghost})
         end
         job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
         return nil
@@ -397,7 +465,7 @@ local kind_ghosts = {
       local want = math.max(per, math.min(scan.want, stack_size))
       local have = e.get_item_count(stack)
       job.ctx = job.ctx or {}
-      -- (With base_supply on, a building stocked in the engineer's own buildings or the force's production
+      -- (A building stocked in the engineer's own buildings, a chest given to it or the force's production
       -- is taken from there even when it can't be made here: an imported one in an output chest.)
       -- (The engineer moved since the job began: the view of the force's production is made again, and until it's done "none
       -- in the base" would be a guess, said to the model as "can't be made". The tick waits for it, as the preflight does.)
@@ -407,7 +475,7 @@ local kind_ghosts = {
       local refusal = ghost_refusal(rec, job, ghost)
       if refusal then return skip(g, refusal) end
       local stock = stocked(rec)
-      local why = not (stock and stock(g.item) >= per - have) and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
+      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
       if why then
         -- (Not all of them: as many as what there is makes, then the rest is told by what is short.)
         local low, high = 0, want - have - 1
@@ -418,16 +486,16 @@ local kind_ghosts = {
         if low >= per - have then want, why = have + low, nil end
       end
       if why then
-        job.cant[key] = why
+        job.cant[key] = why .. (M.far_note and M.far_note(rec, g.item) or "")
         return nil
       end
       -- Plates aren't fetched while a goal saves them up to build with (cells' saving_plates), unless what's
       -- stocked covers it.
-      local patch = patch_raw(rec, {[g.item] = want - have})
+      local patch = patch_raw(rec, {[g.item] = want - have}, stocked(rec, nil, true))
       local plates = {}
       for _, o in pairs(patch) do if o.plate then plates[o.plate] = true end end
       if M.saving_plates and M.saving_plates(rec) then
-        for _, o in pairs(stock and patch_raw(rec, {[g.item] = want - have}, stock) or patch) do
+        for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, stock)) do
           if o.plate then
             job.retry_at = game.tick + GHOST_RETRY
             job.waiting_since = job.waiting_since or game.tick

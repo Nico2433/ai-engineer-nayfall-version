@@ -2,7 +2,7 @@
 local access = require("scripts.core.access")
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local smelter = require("scripts.core.smelter")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
@@ -10,15 +10,17 @@ local hostility = require("scripts.core.enemies")
 require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local pollution = require("scripts.auto.pollution")
 local sources = require("scripts.knowledge.sources")
-local handcraft = require("scripts.core.handcraft")
-local site = require("scripts.production.site")
+local imports = require("scripts.knowledge.imports")
+local plan = require("scripts.knowledge.plan")
+local ways = require("scripts.knowledge.ways")
+local site = require("scripts.knowledge.site")
 local marks = require("scripts.crew.marks")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local index_view = require("scripts.production.index_view")
 local defense = require("scripts.combat.defense")
 require("scripts.combat.vehicle")
@@ -26,11 +28,18 @@ local kit = require("scripts.combat.kit")
 local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
 local deaths = require("scripts.crew.deaths")
-local stash = require("scripts.auto.stash")
+local stash = require("scripts.production.stash")
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
 local number_arg = common.number_arg
 local waiting_output = common.waiting_output
+
+-- (nil from the look: the view is being made after a move: said, not left out as if there were none.)
+local function base_surplus(rec)
+  local surplus = base_supply.surplus(rec, 8)
+  if not surplus then return "still being looked through: ask again in a moment" end
+  return #surplus > 0 and surplus or nil
+end
 local FURTHER_RADIUS = common.FURTHER_RADIUS
 local FURTHER_TYPES = common.FURTHER_TYPES
 local off_world = common.off_world
@@ -139,8 +148,14 @@ local function ghost_summary(rec, found)
     if i <= 8 then out[#out + 1] = {name = k.name, count = k.count, nearest = k.nearest} end
   end
   local now, missing = 0, {}
+  local chests -- (those it may take from, as a blueprint's bill and the ghosts job count them: listed once, when something is short)
   for _, n in pairs(need) do
-    local have = e.get_item_count({name = n.item, quality = n.quality})
+    local id = {name = n.item, quality = n.quality}
+    local have = e.get_item_count(id)
+    if have < n.ghosts * n.per then
+      chests = chests or jobs.allowed_chests(rec)
+      for _, chest in ipairs(chests) do have = have + chest.get_item_count(id) end
+    end
     local can = math.min(n.ghosts, math.floor(have / n.per))
     now = now + can
     if can < n.ghosts then
@@ -205,6 +220,14 @@ local function people_near(rec, radius)
   return #out > 0 and out or nil
 end
 
+-- What a Stop still holds back, in words, or nil: the standing orders, and the walk back to a corpse.
+local function stop_holds(rec)
+  local held = {}
+  if rec.keep_held and (memory.keeping(rec)[1] or memory.replacing(rec)) then held[#held + 1] = "standing orders" end
+  if rec.corpse_held and deaths.any(rec) then held[#held + 1] = "the walk back to your corpse" end
+  if held[1] then return table.concat(held, " and ") .. ": held since Stop, until a new message or Autopilot turned on" end
+end
+
 tools.observe = function(rec, args)
   local e = rec.entity
   local radius = args.radius or 24
@@ -214,7 +237,7 @@ tools.observe = function(rec, args)
       driving = e.vehicle and e.vehicle.valid and route.name(e.vehicle) or nil,
       start_kit = start_kit_note(rec),
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
-      job = jobs.describe(rec),
+      job = jobs.describe(rec), held = stop_holds(rec),
       crafting_queue = crafts.busy(rec) and crafts.size(rec) or nil,
       automatic_crafting = crafts.held(rec) and "stopped (a new request or the autopilot turned on resumes it)" or nil,
       build_order = autopilot.describe(rec.id, rec), goals = goals.summary(rec.id)},
@@ -323,16 +346,12 @@ tools.observe = function(rec, args)
   if #machines > 30 then result.more_buildings = #machines - 30 end
   local ready = {}
   -- From every machine within reach of a short walk, not just the ones in view: the AI forgets the rest.
-  for item, f in pairs(waiting_output(e, FURTHER_RADIUS)) do ready[#ready + 1] = {item = item, count = f.count, take_from = f.at} end
+  for item, f in pairs(waiting_output(rec, FURTHER_RADIUS)) do ready[#ready + 1] = {item = item, count = f.count, take_from = f.at} end
   table.sort(ready, function(a, b) return a.count > b.count end)
   result.ready_to_take = #ready > 0 and ready or nil
   -- What the force's production holds past its floors within 64 tiles, apart from what's carried (with
   -- base_supply's map setting on; left out while the base is still being looked through).
-  if base_supply.on() then
-    local surplus = base_supply.surplus(rec, 8)
-    -- (nil: the view is being made after a move: said, not left out as if there were none.)
-    result.base_surplus = surplus == nil and "still being looked through: ask again in a moment" or (#surplus > 0 and surplus or nil)
-  end
+  result.base_surplus = base_surplus(rec)
   -- Machines out of sight, so the AI remembers what's already built instead of building it again: every
   -- kind, counted, with the nearest one (a list of the nearest few left a far power plant out).
   local kinds = {}
@@ -377,6 +396,32 @@ tools.observe = function(rec, args)
 end
 
 -- What the ground gives: entities that drop `args.name`, the nearest of each kind.
+-- Why exploring won't find `name` (dropped by the entities `all`): the planet's map places none, and what brings it then. Nil
+-- when it does place some.
+local function none_here(rec, name, all)
+  local e = rec.entity
+  local mgs = e.surface.map_gen_settings
+  for _, entity in ipairs(all) do
+    if imports.placed(mgs, entity) then return nil end
+  end
+  local planet = imports.planet_name(e.surface)
+  local text = planet .. " has no " .. name .. " in its ground, so exploring won't find any"
+  local out = prototypes.item[name] and ways.recycled(e.force, e.surface, name, function(from)
+    for _, source in ipairs(sources.of(from)) do
+      if imports.placed(mgs, source.name) then return true end
+    end
+    return false
+  end)
+  if out then return text .. "; recycling " .. out.from .. " gives it (recipe " .. out.name .. ")" end
+  if prototypes.item[name] then
+    local how = ways.recipe(e, name, plan)
+    if how and not how.locked then return text .. "; the recipe " .. how.name .. " makes it here" end
+    local planets = imports.origins(name, imports.others(e.surface), plan.context(e.force).index)
+    if planets[1] then return text .. "; ask your owner to bring it (found on " .. table.concat(planets, ", ") .. ")" end
+  end
+  return text
+end
+
 local function natural(rec, args)
   local e = rec.entity
   -- Each kind of source is searched separately, so a stone patch isn't hidden behind nearer rocks.
@@ -398,6 +443,14 @@ local function natural(rec, args)
   local note = plant_note(rec, args.name)
   -- (Plants in a tower's field are its crop, never offered: the boxes jobs.nearest skips, as mine does.)
   local towers = site.tower_areas(e.surface, e.position, 512)
+  -- (An ore is listed a patch at a time: the other tiles of one aren't more places to go.)
+  for _, name in ipairs(kinds.resource or {}) do
+    for _, p in ipairs(jobs.patches(e.surface, name, e.position, args.limit or 3, 512)) do
+      found[#found + 1] = {name = name, position = util.pos(p.entity.position), distance = math.floor(p.distance),
+        threat = hostility.hostile(e.force, p.entity) and util.threat(p.distance) or nil}
+    end
+  end
+  kinds.resource = nil
   for _, names in pairs(kinds) do
     local skip = {}
     for _ = 1, args.limit or 3 do
@@ -422,6 +475,9 @@ local function natural(rec, args)
     -- An item this planet never gives (Lignumis's iron ore): who can bring it, not "none found".
     local away = off_world(rec, args.name)
     if away then util.fail(away) end
+    -- (What this planet's map never places won't be found by exploring.)
+    local never = none_here(rec, args.name, all)
+    if never then util.fail(never) end
     util.fail("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again")
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
@@ -436,19 +492,24 @@ local function how_made(rec, name)
   for _, source in ipairs(sources.of(name)) do
     if not prototypes.entity[source.name].items_to_place_this then return nil end
   end
-  local e, locked = rec.entity, false
-  for _, recipe in pairs(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = name}}}}) do
-    local own = e.force.recipes[recipe.name]
-    if own and not recipe.hidden and (recipe.main_product or recipe.products[1]).name == name then
-      if not own.enabled then
-        locked = true
-      else
-        if handcraft.by_hand(own, e.prototype.crafting_categories) then return "craft it (craft item=" .. name .. ")" end
-        return "a machine makes it (recipes name=" .. name .. " says which)"
-      end
+  local how = ways.recipe(rec.entity, name, plan)
+  if not how then return nil end
+  if how.locked then return "its recipe isn't researched yet (recipes item=" .. name .. ")" end
+  if how.by_hand then return "craft it (craft recipe=" .. how.name .. ")" end
+  return "a machine makes it (recipes item=" .. name .. " says which)"
+end
+
+-- What a starter chest round home holds of `name`, said with where to take it from; nil: none does.
+local function in_starter(rec, name)
+  local e = rec.entity
+  if not prototypes.item[name] then return nil end
+  for _, chest in ipairs(containers.starters(e.surface, locate.home(rec))) do
+    local n = chest.get_item_count(name)
+    if n > 0 then
+      local at = util.pos(chest.position)
+      return "the starter chest at (" .. at.x .. "," .. at.y .. ") holds " .. n .. ": take item " .. name .. ", with a count and that x, y"
     end
   end
-  return locked and ("its recipe isn't researched yet (recipes name=" .. name .. ")") or nil
 end
 
 tools.find = function(rec, args)
@@ -475,7 +536,13 @@ tools.find = function(rec, args)
   local ok, result = pcall(natural, rec, args)
   if not ok then
     if not (base and type(result) == "table" and result.expected) then
-      local how = not base and type(result) == "table" and result.expected and not off_world(rec, args.name) and how_made(rec, args.name)
+      local failed = not base and type(result) == "table" and result.expected
+      local how = failed and in_starter(rec, args.name)
+      if failed and not how then
+        local launch = sources.launch_text(args.name)
+        if launch then util.fail(args.name .. ": " .. launch) end
+        how = not off_world(rec, args.name) and how_made(rec, args.name)
+      end
       if how then util.fail("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how) end
       error(result, 0)
     end
@@ -501,9 +568,13 @@ tools.memory = function(rec, args)
     if args.x == nil and args.y == nil then return nil end
     return {x = number_arg(args, "x"), y = number_arg(args, "y")}
   end
-  if action == "list" then return memory.list(rec) end
+  if action == "list" then
+    local out = memory.list(rec)
+    out.held = stop_holds(rec)
+    return out
+  end
   if action == "get" then
-    if args.name == nil and args.id == nil then util.fail("get needs name (or role, or id)") end
+    if args.name == nil and args.role == nil and args.id == nil then util.fail("get needs name (or role, or id)") end
     return memory.get(rec, args.name or args.role, args.id)
   end
   local sets = action == "chest" or action == "vehicle" or action == "place" or action == "order" or action == "note" or action == "forget"
@@ -585,9 +656,7 @@ end
 tools.inventory = function(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local on = base_supply.on()
-  local surplus = on and base_supply.surplus(rec, 8) or nil
   return {inventory = util.contents(main), free_slots = main.count_empty_stacks(), total_slots = #main,
     weapons = defense.h.weapons_text(e), crafting_queue = crafts.size(rec),
-    base_surplus = (on and surplus == nil) and "still being looked through: ask again in a moment" or (surplus and #surplus > 0 and surplus or nil)}
+    base_surplus = base_surplus(rec)}
 end

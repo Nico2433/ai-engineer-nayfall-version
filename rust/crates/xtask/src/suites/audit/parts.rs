@@ -1,4 +1,4 @@
-//! The audit's cases of "what a player takes out stays out" (production/parts.lua), on goals made up round real
+//! The audit's cases of "what a player takes out stays out" (knowledge/parts.lua), on goals made up round real
 //! buildings: each kind's parts, lost against removed, put back, upgraded, and the pause when nothing comes of it.
 use super::case;
 use crate::R;
@@ -36,7 +36,8 @@ const GOAL: &str = r#"e.teleport({-18, -18}) storage.goals = {} storage.parts = 
     goals.news = function(_, _, text) said[#said + 1] = text end
     local function take(k) parts.taken(made[k].unit_number) made[k].destroy() end
     local function quiet() goal.parts_news.tick = game.tick - 600 parts.tick() end
-    local function done() goals.news = news storage.goals = {} storage.parts = nil end
+    local works = rec.auto and rec.auto.works
+    local function done() goals.news = news storage.goals = {} storage.parts = nil if rec.auto then rec.auto.works = works end end
     "#;
 
 pub(super) async fn cases(server: &Server) -> R<()> {
@@ -50,6 +51,32 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         .concat();
         async move { case(server, name, &code).await }
     };
+    // Something of it destroyed, then its parts forgotten (planned anew): the mark goes with them, and nothing asks for it for ever.
+    run(
+        "lost_forgotten",
+        r#"made.asm.die()
+        assert(goal.lost and #parts.lost(goal) == 1, "not lost: " .. tostring(goal.lost))
+        parts.forget(goal)
+        assert(not goal.lost and #parts.lost(goal) == 0, "still marked")
+        goal.lost = true -- (a save from before)
+        local ok, err = pcall(mod('autopilot_upkeep').ammo_waits, rec)
+        assert(ok, "a decision fails for it: " .. tostring(err))"#,
+    )
+    .await?;
+    // Time it stood blocked, or was still going up, isn't time it gave nothing: built with the spot left empty, and judged then.
+    run(
+        "parts_waited",
+        r#"take("pole") quiet()
+        local function waited() goal.parts_out.tick = game.tick - 8000 parts.tick() end
+        goal.status = "BLOCKED" waited() goal.status = "ACTIVE" parts.tick()
+        assert(goal.status == "ACTIVE", "judged on the time it stood blocked: " .. goal.status)
+        goal.block.placed = nil waited()
+        assert(goal.status == "ACTIVE", "judged while it goes up: " .. goal.status)
+        goal.block.placed = true waited()
+        assert(goal.status == "ACTIVE", "judged the moment it is built: " .. goal.status)
+        waited() assert(goal.status == "PAUSED_BY_OWNER", "never judged: " .. goal.status)"#,
+    )
+    .await?;
     // Taken out: left out of every build, the rest goes on, said once with counts.
     run(
         "part_taken",

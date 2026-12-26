@@ -5,7 +5,7 @@ pub(super) fn supply_outside_owner(shown: &str, code: &str, radii: &[String]) ->
     // (The last two are other lanes' files: listed in docs/plans/one-owner.md until they call the owner.)
     if [
         "mod/scripts/knowledge/poles.lua",
-        "mod/scripts/combat/arms.lua",
+        "mod/scripts/knowledge/arms.lua",
         "mod/scripts/production/block_poles.lua",
     ]
     .contains(&shown)
@@ -20,9 +20,9 @@ pub(super) fn supply_outside_owner(shown: &str, code: &str, radii: &[String]) ->
         .is_match(code)
 }
 
-/// Whether a Lua line reads how far a pole's wire or supply reaches from a prototype (`knowledge/poles.lua` supply_of / wire_of).
+/// Whether a Lua line reads how far a pole's wire or supply reaches from a prototype (`core/proto.lua` supply_of / wire_of).
 pub(super) fn pole_reach_outside_owner(shown: &str, code: &str) -> bool {
-    shown != "mod/scripts/knowledge/poles.lua"
+    shown != "mod/scripts/core/proto.lua"
         && crate::js_regex!(r"get_supply_area_distance|get_max_wire_distance|max_wire_distance")
             .is_match(code)
 }
@@ -61,5 +61,18 @@ pub(super) fn sources_outside_owner(shown: &str, line: &str) -> bool {
     static PAIR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let pair = PAIR
         .get_or_init(|| regex::Regex::new(&format!("{power},{power}")).expect("a fixed pattern"));
-    pair.captures_iter(line).any(|c| c[1] != c[2])
+    // (And the same names as a set, `{generator = true, …}`; a table that gives each something of its own asks another question.
+    // What stays open: one a line, or a set filled field by field.)
+    static KEY: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let key = KEY.get_or_init(|| {
+        regex::Regex::new(&format!(r"[{{,](?:\[{power}\]|(generator))=true\b"))
+            .expect("a fixed pattern")
+    });
+    let mut keys: Vec<&str> = key
+        .captures_iter(line)
+        .filter_map(|c| c.get(1).or(c.get(2)).map(|m| m.as_str()))
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    pair.captures_iter(line).any(|c| c[1] != c[2]) || keys.len() > 1
 }

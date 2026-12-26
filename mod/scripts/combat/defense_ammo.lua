@@ -4,11 +4,13 @@ local techs = require("scripts.knowledge.tech")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
-local crafts = require("scripts.job.crafts")
-local threat = require("scripts.combat.threat")
-local arms = require("scripts.combat.arms")
+local crafts = require("scripts.crew.crafts")
+local threat = require("scripts.knowledge.threat")
+local arms = require("scripts.knowledge.arms")
 local gunproto = require("scripts.core.gun_proto")
 local by_type = require("scripts.core.built")
+local containers = require("scripts.core.containers")
+local jobs_supply = require("scripts.job.jobs_supply")
 
 -- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.
 local AMMO_LOW, AMMO_FILL, AMMO_START = 10, 25, 10
@@ -26,7 +28,7 @@ local TURRET_TYPES = {["ammo-turret"] = true}
 local ARTILLERY_TYPES = {["artillery-turret"] = true, ["artillery-wagon"] = true}
 
 ---------------------------------------------------------------------------
--- Prototype knowledge and ammo choices are combat/arms.lua's (the one owner); these are its names for the defense parts.
+-- Prototype knowledge and ammo choices are knowledge/arms.lua's (the one owner); these are its names for the defense parts.
 local ammo_names, items_of_type, categories_of = arms.ammo_list, arms.items_of_type, arms.categories
 local proto_categories, turret_categories, ammo_rank, gun_rank = arms.proto_categories, arms.turret_categories, arms.rank, arms.gun_rank
 local ammo_inventory = arms.ammo_inventory
@@ -59,12 +61,12 @@ local function ammo_for(e, ammo, turret_entity, center, n, wave)
   local each = math.ceil(needed / size * threat.KILL_MARGIN / math.max(n, 1))
   return math.min(math.max(each, floor_), cap), count
 end
--- The engineer's own buildings of some types on its surface, by unit number.
+-- The engineer's own buildings of some types on its surface, by unit number (no chest a player marked for another engineer).
 local function owned(rec, types)
   local out = {}
   for t in pairs(types) do
     for _, entity in pairs(by_type.of(rec, t)) do
-      if entity.valid then out[#out + 1] = entity end
+      if entity.valid and not (containers.is_chest(t) and jobs_supply.siblings(rec, entity)) then out[#out + 1] = entity end
     end
   end
   table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
@@ -88,28 +90,15 @@ end
 local function can_craft(e, name)
   return handcraft.count(e, name) > 0
 end
--- Whether making `name` would use something just fetched for a job (autopilot_acquire's get_items).
-local function uses_fetched(rec, name)
-  local f = rec.auto and rec.auto.fetched
-  if not (f and game.tick < f.till) then return false end
-  local made = handcraft.expand(rec.entity, {{name, 1}}, {fresh = true})
-  for item in pairs(made.raw) do
-    if f.items[item] then return true end
-  end
-  for _, mid in ipairs(made.mid) do
-    if f.items[mid[1]] then return true end
-  end
-  return false
-end
 -- Whether making `name` now takes only what is spare: nothing is saved up for a goal, the turrets aren't short of ammo (ammo first),
--- nothing it takes was just fetched for a job, and what is held covers two of it (so the last set of materials stays for whatever needs it).
+-- and what is held and nobody else's (crafts.spare) covers two of it (so the last set of materials stays for whatever needs it).
 local function surplus_ok(rec, name)
   local d = rec.defense or {}
   if d.low or d.short then return false end
   if jobs.saving_plates and jobs.saving_plates(rec) then return false end
-  return handcraft.count(rec.entity, name) >= 2 and not uses_fetched(rec, name)
+  return crafts.spare(rec, name, 2) == 2
 end
--- Orders hand-crafting (job/crafts.lua). `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
+-- Orders hand-crafting (crew/crafts.lua). `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
 local function craft(rec, name, count, quiet, by)
   by = by or "upkeep"
   local n = math.min(count, crafts.available(rec, name, by, count))
@@ -121,4 +110,4 @@ end
 ---------------------------------------------------------------------------
 -- Equipment grids (armor and vehicles)
 
-return {AMMO_FILL = AMMO_FILL, AMMO_LOW = AMMO_LOW, AMMO_START = AMMO_START, ARTILLERY_TYPES = ARTILLERY_TYPES, ATTACK_TOLD = ATTACK_TOLD, RADIUS_MAX = RADIUS_MAX, RING_SLACK = RING_SLACK, SHELL_FILL = SHELL_FILL, SHELL_LOW = SHELL_LOW, SHORT_TOLD = SHORT_TOLD, SPACE_FOR_SPLASH = SPACE_FOR_SPLASH, TURRET_TYPES = TURRET_TYPES, UPKEEP_TICKS = UPKEEP_TICKS, WALL_GAP = WALL_GAP, WALL_MAX = WALL_MAX, ammo_count = ammo_count, ammo_for = ammo_for, ammo_inventory = ammo_inventory, ammo_names = ammo_names, ammo_rank = ammo_rank, can_craft = can_craft, categories_of = categories_of, craft = craft, gun_rank = gun_rank, items_of_type = items_of_type, owned = owned, proto_categories = proto_categories, surplus_ok = surplus_ok, uses_fetched = uses_fetched, turret_categories = turret_categories, why_not = why_not}
+return {AMMO_FILL = AMMO_FILL, AMMO_LOW = AMMO_LOW, AMMO_START = AMMO_START, ARTILLERY_TYPES = ARTILLERY_TYPES, ATTACK_TOLD = ATTACK_TOLD, RADIUS_MAX = RADIUS_MAX, RING_SLACK = RING_SLACK, SHELL_FILL = SHELL_FILL, SHELL_LOW = SHELL_LOW, SHORT_TOLD = SHORT_TOLD, SPACE_FOR_SPLASH = SPACE_FOR_SPLASH, TURRET_TYPES = TURRET_TYPES, UPKEEP_TICKS = UPKEEP_TICKS, WALL_GAP = WALL_GAP, WALL_MAX = WALL_MAX, ammo_count = ammo_count, ammo_for = ammo_for, ammo_inventory = ammo_inventory, ammo_names = ammo_names, ammo_rank = ammo_rank, can_craft = can_craft, categories_of = categories_of, craft = craft, gun_rank = gun_rank, items_of_type = items_of_type, owned = owned, proto_categories = proto_categories, surplus_ok = surplus_ok, turret_categories = turret_categories, why_not = why_not}

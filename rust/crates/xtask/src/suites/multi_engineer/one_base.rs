@@ -429,7 +429,7 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
         "an untagged plan follows its body until migration tags it: {untagged}"
     );
 
-    // With using the base off, a sibling's private chest isn't collected from (selection and right before taking); one nobody owns is.
+    // With using the base off, a sibling's private chest isn't collected from, nor one no engineer owns (a player's); its own is.
     ml(
         server,
         "settings.global['ai-engineer-use-force-production'] = {value = false} rcon.print('ok')",
@@ -440,28 +440,16 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
         concat!(
             "storage.test_furnace.destroy() local s = game.surfaces[1] local c = s.create_entity{name = 'wooden-chest', position = {80, 80}, force = 'player'} c.insert{name = 'iron-plate', count = 50} ",
             "local a, b = storage.engineers[11], storage.engineers[12] b.built = b.built or {} b.built[c.unit_number] = c a.entity.teleport({82, 80}) a.entity.clear_items_inside() local J = mod('jobs') ",
-            "local ok1, err = pcall(J.start, a, 'collect', {item = 'iron-plate', count = 10}) local out = {sibling = ok1, why = ok1 and '' or (type(err) == 'table' and err.message or tostring(err))} J.cancel(a) ",
-            "b.built[c.unit_number] = nil local ok2 = pcall(J.start, a, 'collect', {item = 'iron-plate', count = 10}) out.nobody = ok2 J.cancel(a) c.destroy() rcon.print(helpers.table_to_json(out))",
+            "local function n() a.own_view, a.given_view = nil, nil J.start(a, 'collect', {item = 'iron-plate', count = 10}) local k = #(a.job.collect or {}) J.cancel(a) return k end ",
+            "local out = {sibling = n()} b.built[c.unit_number] = nil out.nobody = n() a.built[c.unit_number] = c out.own = n() a.built[c.unit_number] = nil c.destroy() rcon.print(helpers.table_to_json(out))",
         ),
     )
     .await?;
     check_eq!(
         "multi/privacy",
-        privacy["sibling"],
-        json!(false),
-        "a sibling's chest isn't collected from: {privacy}"
-    );
-    check_match!(
-        "multi/privacy",
-        privacy["why"].as_str().unwrap_or(""),
-        "Nothing nearby has or makes iron-plate",
-        "why"
-    );
-    check_eq!(
-        "multi/privacy",
-        privacy["nobody"],
-        json!(true),
-        "the same chest with no owner is"
+        privacy,
+        json!({"sibling": 0, "nobody": 0, "own": 1}),
+        "only its own chest is collected from"
     );
 
     // Claims are reciprocal and belong to the plan, not the body. Engineer #12 published an ore plan (its future bus corridor
@@ -581,12 +569,12 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
         .map_err(|e| e.to_string())?
         .captures(&survey)
         .and_then(|c| c[1].parse::<f64>().ok())
-        .unwrap_or(f64::NAN);
-    check!(
+        .ok_or_else(|| format!("[multi/survey] the surveys weren't timed: {survey}"))?;
+    crate::timing::limit(
         "multi/survey",
         ms < 10.0,
-        "the whole tick of three engineers' order checks took {ms} ms"
-    );
+        format!("the whole tick of three engineers' order checks took {ms} ms"),
+    )?;
 
     // Starvation: twelve ready engineers, the production cadence (a decision every 30 ticks, in turn): every planner waiting for its turn
     // is served again and again, none gives up its place.

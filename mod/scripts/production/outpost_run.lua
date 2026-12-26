@@ -1,11 +1,14 @@
 -- Running an outpost: its parts, evaluation, fuel, M.decide and removals.
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
+local ledger = require("scripts.knowledge.parts")
 local goals = require("scripts.production.goals")
-local goal_parts = require("scripts.production.parts")
+local goal_parts = require("scripts.knowledge.parts")
 local mined_out = require("scripts.production.mined_out")
 local kits = require("scripts.production.goal_kit")
+local feeders = require("scripts.core.feeders")
 
 local P = {}
 
@@ -13,7 +16,6 @@ function P.init(M, shared)
   local EVAL = shared.EVAL
   local FUEL_HIGH = shared.FUEL_HIGH
   local FUEL_LOW = shared.FUEL_LOW
-  local MAX_STEPS = shared.MAX_STEPS
   local VERIFY_SHARE = shared.VERIFY_SHARE
   local VERIFY_TICKS = shared.VERIFY_TICKS
   local entity_of = shared.entity_of
@@ -30,6 +32,16 @@ function P.init(M, shared)
     local bound = O.units[i]
     if bound ~= nil and (bound == 0 or ent.unit_number == bound) then return ent, false end
     return nil, true
+  end
+
+  -- Ticks a whole outpost takes to give what it can: a minute at least, and never less than its belts take to fill end to end.
+  local function settle(O)
+    local ticks = 0
+    for _, pl in ipairs(O.places) do
+      local proto = prototypes.entity[entity_of(pl[1])]
+      if proto.belt_speed then ticks = ticks + 1 / proto.belt_speed end
+    end
+    return math.max(VERIFY_TICKS, ticks)
   end
 
   local function chest_of(surface, O)
@@ -70,7 +82,7 @@ function P.init(M, shared)
     local O = goal.outpost
     local e = rec.entity
     local surface = e.surface
-    local ok, absent, foreign = 0, 0, {}
+    local ok, absent, out, foreign = 0, 0, 0, {}
     for i, pl in ipairs(O.places) do
       local name = entity_of(pl[1])
       local ent = util.standing(surface, nil, name, pl[2].position)
@@ -83,11 +95,11 @@ function P.init(M, shared)
         end
       else
         -- (What a player took out stays out: not missing, nothing to put back.)
-        if not goal_parts.removed_at(goal, pl[2].position) then absent = absent + 1 end
+        if goal_parts.removed_at(goal, pl[2].position) then out = out + 1 else absent = absent + 1 end
         O.units[i] = nil
       end
     end
-    return ok, absent, foreign
+    return ok, absent, foreign, out
   end
 
   -- The goal's statuses from the world (like farm.lua's evaluate): its parts (ours, absent, someone else's), drills
@@ -101,11 +113,12 @@ function P.init(M, shared)
     if not O.places then return end
     local e = rec.entity
     local surface = e.surface
-    local present_n, absent, foreign = parts_state(rec, goal)
+    local present_n, absent, foreign, out = parts_state(rec, goal)
     O.missing, O.foreign = absent, #foreign
-    local drills, powered, reason, working = 0, 0, nil, 0
+    local drills, powered, reason, working, gone = 0, 0, nil, 0, 0
     for _, p in ipairs(O.drills) do
-      local d = util.standing(surface, e.force, O.drill.entity, p)
+      -- (Each drill by what it is now: one of them upgraded renames none of the others.)
+      local d = goal_parts.stands_at(surface, e.force, O.drill.entity, p)
       if d then
         drills = drills + 1
         if O.mode == "burner" or d.is_connected_to_electric_network() then powered = powered + 1 end
@@ -113,21 +126,24 @@ function P.init(M, shared)
         if st == defines.entity_status.working then working = working + 1 end
         if st == defines.entity_status.no_fuel then reason = "NO_FUEL"
         elseif st == defines.entity_status.no_power or st == defines.entity_status.low_power then reason = "INSUFFICIENT_POWER" end
+      elseif goal_parts.removed_at(goal, p) then gone = gone + 1
       end
     end
     O.drills_built = drills
-    local built = present_n == #O.places and powered == #O.drills
+    -- (What a player took out isn't waited for: the rest goes on, and is measured.)
+    local built = present_n == #O.places - out and powered == #O.drills - gone and drills > 0
     local chest = chest_of(surface, O)
     local n = chest and chest.get_item_count(O.product) or 0
     -- (Room by what an insertion would really do, not a stack count: the chest may hold other things.)
     local full = chest ~= nil and not chest.get_inventory(defines.inventory.chest).can_insert{name = O.product, count = 1}
     O.full = full
     O.reach = O.reach or {total = O.delivered or 0, last = O.last}
-    -- A chest something takes from as it fills can't tell what reached it (an inserter of the owner's keeps it empty for ever, and the
+    -- A chest something takes from as it fills can't tell what reached it (an arm or loader of the owner's keeps it empty for ever, and the
     -- goal waited for ore that had long gone through): then what the working drills mine counts, and the goal says so.
     local took = chest and O.reach.last and n < O.reach.last
-    for _, i in ipairs(chest and surface.find_entities_filtered{type = "inserter", position = O.chest, radius = 3} or {}) do
-      if i.pickup_target == chest then took = true end
+    if chest then
+      local arms, loaders = feeders.taking(chest)
+      took = took or #arms + #loaders > 0
     end
     if took then O.drained = game.tick end
     O.last = nil
@@ -136,7 +152,9 @@ function P.init(M, shared)
     local drained = O.drained and game.tick - O.drained < 2 * VERIFY_TICKS
     if drained and O.looked and drills > 0 then
       local mined = O.expect_s * working / #O.drills * math.min(game.tick - O.looked, 2 * EVAL) / 60
-      O.reach.total = before + math.max(O.reach.total - before, mined)
+      -- (Instead of the chest's rises, never the larger of the two look by look: an ore caught in the chest has been counted as it was
+      -- mined, and taking it whole again told a 0.25/s drill as 0.31.)
+      O.reach.total = before + mined
     end
     O.looked = game.tick
     O.delivered = O.reach.total
@@ -149,6 +167,8 @@ function P.init(M, shared)
     else
       goal.samples = {}
     end
+    -- (Since when it has been whole and not full without a break.)
+    O.whole_since = built and not full and (O.whole_since or game.tick) or nil
     local s = goal.samples
     local rate
     if #s >= 2 and s[#s].tick - s[1].tick >= VERIFY_TICKS - EVAL then
@@ -156,6 +176,13 @@ function P.init(M, shared)
     end
     O.measured = rate or O.measured_before
     if rate then O.measured_before = rate end
+    -- (Too little, over a window that began once the belt had filled and the arms got going: a new line gives less at first.)
+    if out > 0 and rate and goal.status == "ACTIVE" and rate < VERIFY_SHARE * O.expect_s
+        and s[1].tick - (O.whole_since or game.tick) >= settle(O) then
+      goal_parts.give_up(rec.id, goal, "without what was taken out only " .. util.rate_text(rate * 60) .. " of the " ..
+        util.rate_text(O.expect_s * 60) .. " " .. O.product .. " arrives")
+      return
+    end
     local dry, blocked = mined_out.report(goals, rec, goal, O.placed)
     if dry then
       -- (Nothing comes of drills with nothing under them: no fuel is carried to a field wholly dry.)
@@ -180,8 +207,8 @@ function P.init(M, shared)
     elseif full then
       op = "OUTPUT_FULL"
       problem = full_text
-    elseif powered < #O.drills then
-      op, problem = reason or "NO_POWER", (reason or "NO_POWER") .. ": " .. (#O.drills - powered) .. " drills aren't powered"
+    elseif powered < #O.drills - gone then
+      op, problem = reason or "NO_POWER", (reason or "NO_POWER") .. ": " .. (#O.drills - gone - powered) .. " drills aren't powered"
     else
       op = "RUNNING"
     end
@@ -201,6 +228,7 @@ function P.init(M, shared)
         t.status = (built and rate and rate >= VERIFY_SHARE * O.expect_s) and "COMPLETE" or (built and "VERIFYING" or "BLOCKED")
         t.reason = (built and not rate and op ~= "RUNNING" and op) or ((built and rate and rate < VERIFY_SHARE * O.expect_s) and reason) or nil
         t.detail = t.status ~= "COMPLETE" and O.counting or nil
+        goals.stood_long(goal, built)
       end
       if t.status ~= before then t.changed = game.tick end
     end
@@ -215,7 +243,7 @@ function P.init(M, shared)
       local asked = O.rate_s and string.format("asked %.2f/s", O.rate_s) or O.drills_asked and ("asked " .. O.drills_asked .. " drills") or "the whole of what one belt takes"
       goals.finish(rec, goal, "COMPLETE", string.format("%s outpost running: %d %s%s%s (%s) onto a belt into a %s at (%d,%d), measured %.2f %s/s into the chest " ..
         "over a game minute (the drills mine up to %.2f/s; %s); the rest of the patch (%d tiles) is free",
-        O.resource, O.n, O.drill.item, O.n == 1 and "" or "s", O.rows == 2 and " in two shifted rows" or "", how, kits.of(O).chest, math.floor(at_.x), math.floor(at_.y),
+        O.resource, drills, O.drill.item, drills == 1 and "" or "s", O.rows == 2 and " in two shifted rows" or "", how, kits.of(O).chest, math.floor(at_.x), math.floor(at_.y),
         rate, O.product, O.expect_s, asked, math.max(0, (O.patch_tiles or 0) - (O.tiles_used or 0))))
     end
   end
@@ -274,7 +302,7 @@ function P.init(M, shared)
   -- network poles, pole lines).
   function M.decide(rec, w, goal, h, C)
     M.evaluate(rec, goal)
-    if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
+    if not goals.running(goal) then return nil end
     local O, e = goal.outpost, rec.entity
     if not O.places then
       if goal.status ~= "ACTIVE" then return nil end
@@ -293,7 +321,7 @@ function P.init(M, shared)
         local missing = 0
         for _, pl in ipairs(O.places) do
           if pl[1] == kits.of(O).inserter and not goal_parts.removed_at(goal, pl[2].position)
-              and not util.standing(surface, e.force, entity_of(pl[1]), pl[2].position) then missing = missing + 1 end
+              and not ledger.stands_at(surface, e.force, entity_of(pl[1]), pl[2].position) then missing = missing + 1 end
         end
         if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
       end
@@ -318,8 +346,7 @@ function P.init(M, shared)
           end
           return nil, text
         end
-        local partial = #steps > MAX_STEPS
-        while #steps > MAX_STEPS do table.remove(steps) end
+        local partial = steps_job.cap(steps)
         return {kind = "steps", describe = "building the " .. goal.item .. " outpost", args = {steps = steps},
           info = {goal_id = goal.id, origin = goal.origin, label = goal.item .. " outpost", partial = partial}}
       end

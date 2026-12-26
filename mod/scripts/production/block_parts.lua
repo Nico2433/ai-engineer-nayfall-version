@@ -7,8 +7,9 @@ local tasks = require("scripts.job.tasks")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local bus_read = require("scripts.production.bus_read")
+local base_supply = require("scripts.job.base_supply")
 
 local P = {}
 local blocked, doing, goal_of -- (block_build's, given by init)
@@ -118,6 +119,93 @@ function P.in_hole(b, s)
   return left ~= nil and (left[parts.key(s.position)] or (s.old and s.old.position and left[parts.key(s.old.position)])) == true
 end
 
+-- The quality to put a lost `name` back at: `wanted` where one can be had (held, in a chest it may take from, or the
+-- force's production), else the best below it that can, else normal. Never above what stood.
+local function quality_for(rec, name, wanted)
+  if not wanted or wanted == "normal" then return "normal" end
+  local item, ladder = item_of(name), {}
+  local q = prototypes.quality.normal
+  while q do
+    ladder[#ladder + 1] = q.name
+    if q.name == wanted then break end
+    q = q.next
+  end
+  for i = #ladder, 2, -1 do
+    local id = {name = item, quality = ladder[i]}
+    if rec.entity.get_item_count(id) > 0 or jobs.allowed_chests(rec, id)[1]
+        or base_supply.available(rec, item, ladder[i]) > 0 then
+      return ladder[i]
+    end
+  end
+  return "normal"
+end
+
+-- A ghost carries the block that made it (the game's own, left where a part of it died, too). One found without it is a
+-- player's: used, never taken away.
+function P.ours(b, ghost) return (ghost.tags or {}).aie_block == b.id end
+
+-- The ghosts at `position`, of `name` and `force` alone where they are said.
+local function ghosts_at(surface, position, name, force)
+  return surface.find_entities_filtered{type = "entity-ghost", ghost_name = name, position = position, force = force}
+end
+
+-- The ghosts of `b` still unbuilt taken away: those in `list` but a player's found on a part's spot, and any of its own on
+-- a spot of the block (a part that died since the last look).
+function P.scrap(b, list)
+  for _, g in ipairs(list or {}) do
+    if g.valid and not (b.theirs and b.theirs[g.unit_number]) then g.destroy{raise_destroy = true} end
+  end
+  local surface = b.bus and game.surfaces[b.bus.surface]
+  if not surface then return end
+  for _, parts_of in ipairs({b.todo or {}, b.tap_parts or {}}) do
+    for _, t in ipairs(parts_of) do
+      for _, g in ipairs(ghosts_at(surface, t.position)) do
+        if P.ours(b, g) then g.destroy{raise_destroy = true} end
+      end
+    end
+  end
+end
+
+-- A ghost to put `t` (of b.todo or b.tap_parts) back with, the one there or a new one: what stood there, a player's upgrade
+-- of it too. Nil: it can't stand there now.
+local function ghost_of(b, rec, goal, t)
+  local e = rec.entity
+  local surface = e.surface
+  local name, quality = parts.tier_at(goal, t.position)
+  name = name or t.name
+  quality = quality_for(rec, name, quality)
+  local ghost = ghosts_at(surface, t.position, name, e.force)[1]
+  if ghost and not P.ours(b, ghost) then
+    b.theirs = b.theirs or {}
+    b.theirs[ghost.unit_number] = true
+  elseif ghost and ghost.quality.name ~= quality then
+    ghost.destroy{raise_destroy = true}
+    ghost = nil
+  end
+  if not ghost and util.can_build(surface, e.force, name, t.position, t.dir) then
+    ghost = surface.create_entity{name = "entity-ghost", inner_name = name, quality = quality, force = e.force,
+      position = t.position, direction = t.dir * 4, type = t.type, tags = {aie_block = b.id}, raise_built = true}
+  end
+  if ghost and t.recipe then ghost.set_recipe(t.recipe) end
+  return ghost
+end
+
+-- Each of b.todo is the goal's part as it stands, so that one lost while the rest goes up is known.
+local function bind_built(b, rec, goal)
+  for k, g in ipairs(b.ghosts) do
+    local i = b.ghost_t and b.ghost_t[k]
+    if i and not g.valid then
+      local t = b.todo[i]
+      local built = parts.on_spot(rec.entity.surface, rec.entity.force, t.name, t.position, t.dir)
+      if built then
+        dress(built, t)
+        parts.bind(b.engineer, goal, built)
+        b.ghost_t[k] = nil
+      end
+    end
+  end
+end
+
 -- The parts the ghosts `left` are of, said, and what for them can't be got as things are, if anything (jobs.bill_lacks;
 -- then `b.lacks` keeps the bill, and the block goes on when nothing of it lacks: P.arrived).
 function P.lacking(b, rec, left)
@@ -153,6 +241,8 @@ end
 
 -- The `build` phase: the ghosts built by hand, then each machine given its recipe.
 function P.build(b, rec)
+  local goal = goal_of(b)
+  if goal then bind_built(b, rec, goal) end
   if ordered(rec) then return end -- ours, or an order that came in between: the ghosts wait
   local left = {}
   for _, g in ipairs(b.ghosts) do
@@ -183,25 +273,41 @@ function P.build(b, rec)
     local at = left[1].position
     return start_job(b, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = left, goal = b.goal_id, blueprint = {name = b.goal, ghosts = #left}})
   end
-  -- Every ghost is gone: built, or taken away.
-  local surface, goal = rec.entity.surface, goal_of(b)
-  for _, t in ipairs(b.todo) do
-    local built = surface.find_entity(t.name, t.position)
-    if not built then return blocked(b, "the " .. t.name .. " at " .. geometry.short_text(t.position) .. " isn't there: its ghost was taken away") end
-    dress(built, t)
-    if goal then parts.bind(b.engineer, goal, built) end -- (from here on they are the goal's parts)
+  -- Every ghost is gone: built, taken away, or built and lost since.
+  local e = rec.entity
+  b.ghosts, b.ghost_t = {}, {}
+  for i, t in ipairs(b.todo) do
+    local built = parts.on_spot(e.surface, e.force, t.name, t.position, t.dir)
+    if built then
+      dress(built, t)
+      if goal then parts.bind(b.engineer, goal, built) end
+    elseif not (goal and parts.removed_at(goal, t.position)) then -- (a player's taking stays)
+      -- (Destroyed: put back and built like the rest.)
+      local ghost = goal and parts.tier_at(goal, t.position) and ghost_of(b, rec, goal, t)
+      if not ghost then
+        local turned = util.standing(e.surface, e.force, t.name, t.position)
+        return blocked(b, "the " .. t.name .. " at " .. geometry.short_text(t.position) ..
+          (turned and " was turned: turn it back, or remove it, then resume this goal" or " isn't there: its ghost was taken away"))
+      end
+      b.ghosts[#b.ghosts + 1] = ghost
+      b.ghost_t[#b.ghosts] = i
+    end
   end
-  b.ghosts, b.tries, b.tried, b.job_error = nil, 0, nil, nil
+  if b.ghosts[1] then
+    b.tries, b.tried, b.left_at = 0, nil, nil
+    return
+  end
+  b.ghosts, b.ghost_t, b.tries, b.tried, b.job_error = nil, nil, 0, nil, nil
   b.phase = "taps"
 end
 
 -- The entries of `list` that are down and to be put back; one that stands again is bound.
-local function missing(b, goal, surface, list, down, skip)
+local function missing(b, goal, e, list, down, skip)
   local lost = {}
   for _, t in ipairs(list) do
     local key = parts.key(t.position)
     if down[key] and not (skip and skip[key]) then
-      local built = surface.find_entity(t.name, t.position)
+      local built = parts.on_spot(e.surface, e.force, t.name, t.position, t.dir)
       if built then
         dress(built, t)
         parts.bind(b.engineer, goal, built)
@@ -211,22 +317,34 @@ local function missing(b, goal, surface, list, down, skip)
   return lost
 end
 
+P.due = parts.due
+
 -- A done block's parts that were destroyed, or that a resume wants back (parts.lua sets `goal.lost`): built again by
 -- hand, as the block was.
 function P.mend(b, rec, goal)
   if ordered(rec) or (rec.job and rec.job.auto and rec.job.auto.block == b.id) then return end
   local down = {}
-  for _, x in ipairs(parts.lost(goal)) do down[x[1]] = true end
+  local lost_now = parts.lost(goal)
+  local robots = jobs.robots_rebuild(rec, goal, lost_now)
+  for _, x in ipairs(lost_now) do down[x[1]] = not robots[x[1]] or nil end
   local e = rec.entity
-  local surface, taps = e.surface, {}
+  local taps = {}
   for _, t in ipairs(b.tap_parts or {}) do taps[parts.key(t.position)] = true end
   -- (The taps first: until they stand, somebody's line is cut.)
-  local lost = missing(b, goal, surface, b.tap_parts or {}, down)
-  if not lost[1] then lost = missing(b, goal, surface, b.todo, down, taps) end
+  local lost = missing(b, goal, e, b.tap_parts or {}, down)
+  if not lost[1] then lost = missing(b, goal, e, b.todo, down, taps) end
   if not lost[1] then b.mend = nil return end
   local m = b.mend or {tries = 0, at = -RETRY}
   b.mend = m
   if m.left and #lost < m.left then m.tries, m.told = 0, nil end
+  -- (A loss since the last look never waits behind one that can't be had.)
+  local seen, fresh = {}, false
+  for _, t in ipairs(lost) do
+    local key = parts.key(t.position)
+    seen[key], fresh = true, fresh or not (m.seen and m.seen[key])
+  end
+  m.seen = seen
+  if fresh then m.tries, m.told, m.at = 0, nil, -RETRY end
   -- (Given up on for now: said once, and tried again much later.)
   if game.tick - m.at < ((m.told and m.tries == 0) and PARTS_WAIT or RETRY) then return end
   m.at = game.tick
@@ -241,16 +359,9 @@ function P.mend(b, rec, goal)
   m.tries, m.left = m.tries + 1, #lost
   local ghosts = {}
   for _, t in ipairs(lost) do
-    local ghost = surface.find_entities_filtered{ghost_name = t.name, position = t.position, force = e.force}[1]
-    if not ghost and util.can_build(surface, e.force, t.name, t.position, t.dir) then
-      ghost = surface.create_entity{name = "entity-ghost", inner_name = t.name, force = e.force, position = t.position,
-        direction = t.dir * 4, type = t.type, raise_built = true}
-    end
-    if ghost then
-      if t.recipe then ghost.set_recipe(t.recipe) end
-      ghosts[#ghosts + 1] = ghost
-    end
+    ghosts[#ghosts + 1] = ghost_of(b, rec, goal, t)
   end
+  m.ghosts = ghosts
   if ghosts[1] then
     local at = ghosts[1].position
     start_job(b, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = ghosts, goal = b.goal_id, blueprint = {name = b.goal, ghosts = #ghosts}})

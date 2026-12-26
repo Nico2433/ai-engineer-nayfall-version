@@ -1,6 +1,7 @@
 -- The one place the rest of the mod reaches the shared helpers. The parts in core/ hold the code; this facade
 -- re-exports each by assignment (same keys, same values) and keeps what is written from outside (`tower_ok`, set by
--- production/site.lua; `can_build` reads it through this table at call time).
+-- knowledge/site.lua; `can_build` reads it through this table at call time).
+local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
 local proto = require("scripts.core.proto")
 local inventory = require("scripts.core.inventory")
@@ -36,13 +37,14 @@ M.settled = proto.settled
 M.remote_driving = proto.remote_driving
 
 M.contents = inventory.contents
+M.held = inventory.held
 M.move_stack = inventory.move_stack
 M.move_items = inventory.move_items
 M.move_off_line = inventory.move_off_line
 M.inventories = inventory.inventories
 M.move_from = inventory.move_from
 M.feed_turret = inventory.feed_turret
-M.turret_spare, M.for_turrets, M.turret_total = inventory.turret_spare, inventory.for_turrets, inventory.turret_total
+M.turret_spare, M.for_turrets, M.turret_total, M.gun_short = inventory.turret_spare, inventory.for_turrets, inventory.turret_total, inventory.gun_short
 
 M.emit = event_queue.emit
 M.first_engineer = event_queue.first_engineer
@@ -50,6 +52,7 @@ M.engineer_order = event_queue.engineer_order
 M.engineer_ids = event_queue.engineer_ids
 
 M.may_use = access.may_use
+M.may_work = access.may_work
 M.default_model = access.default_model
 M.owns_app = access.owns_app
 M.owned_selected = access.owned_selected
@@ -78,6 +81,10 @@ M.decision_turn = budget.decision_turn
 -- The building `name` of `force` (nil: anyone's) standing at p, within `radius`, or nil: the one rule for "one is there already".
 function M.standing(surface, force, name, p, radius)
   return surface.find_entities_filtered{name = name, force = force, position = p, radius = radius or 0.6, limit = 1}[1]
+end
+-- The same by type (one, or a list).
+function M.standing_type(surface, force, type, p, radius)
+  return surface.find_entities_filtered{type = type, force = force, position = p, radius = radius or 0.6, limit = 1}[1]
 end
 
 -- Something changed that an engineer with nothing to do should look at again (autopilot's idle wait): research, a job or goal; with
@@ -129,6 +136,79 @@ M.DIG_TICKS = 20 * 60
 function M.tower_ok() return true end
 -- (site.lua sets warm_ok too: where machines freeze, a machine goes only where it stays warm, site.stays_warm.)
 function M.warm_ok() return true end
+-- What a building does more of than another of its fast-replace group: speed, slots, reach; 0 where there is nothing to compare.
+function M.rank(p, quality)
+  local t = p.type
+  if t == "transport-belt" or t == "underground-belt" or t == "splitter" then return p.belt_speed end
+  if t == "inserter" then return p.get_inserter_rotation_speed(quality) end
+  if t == "assembling-machine" or t == "furnace" then return p.get_crafting_speed(quality) end
+  if containers.is_chest(t) then return p.get_inventory_size(defines.inventory.chest, quality) end
+  if t == "electric-pole" then return proto.wire_of(p.name, quality) / 1000 + proto.supply_of(p.name, quality) end
+  if t == "mining-drill" then return p.mining_speed end
+  return 0
+end
+
+-- Whether the standing `old` does less than a `name` of normal quality would.
+function M.lower(old, name)
+  local proto = prototypes.entity[name]
+  return old.type == proto.type and M.rank(old.prototype, old.quality.name) < M.rank(proto, "normal")
+end
+
+-- Why a planner's `proto` of `quality` leaves the standing `old` (of its fast-replace group, on its spot) where it is, or nil when it
+-- may take its place: the one rule, asked by can_build and by the build itself (job/build_site.lua). Tiers are compared within a
+-- type only; a splitter into a belt row is a tap, whatever the belt's tier. Another quality is a replacement like any: only named.
+function M.why_kept(old, proto, quality)
+  if proto.type == "splitter" and old.type == "transport-belt" then return nil end
+  if old.name == proto.name then
+    if old.quality.name ~= quality then return "is of " .. old.quality.name .. " quality" end
+    return nil
+  end
+  if old.type == proto.type then
+    local new, had = M.rank(proto, quality), M.rank(old.prototype, old.quality.name)
+    if new < had then return "is better than a " .. proto.name end
+    if new > had then return nil end
+  end
+  return "is another kind of thing than a " .. proto.name
+end
+
+-- Another building of `name`'s fast-replace group on the ground: the game's check calls that free (it could be replaced), but a script
+-- builds on top of it (job/build_site.lua replaces or refuses), so a site search asks what the build would answer (why_kept). One a
+-- person put there counts as kept: whether its owner lets this engineer work it isn't known here. The same name standing is taken
+-- already (can_place_cold). Only what could be replaced can have made the game say yes: the others of the group with the same
+-- footprint (for a belt the splitters too, for a splitter the belts). Read from the prototypes once a name.
+local kin = {}
+local function kin_of(name)
+  local proto = prototypes.entity[name]
+  local group, type, w, h = proto.fast_replaceable_group, proto.type, proto.tile_width, proto.tile_height
+  local belt = type == "transport-belt" or type == "underground-belt"
+  local splitter = type == "splitter"
+  local names = {}
+  for other, q in pairs(group and prototypes.entity or {}) do
+    if other ~= name and q.fast_replaceable_group == group and ((q.tile_width == w and q.tile_height == h) or (belt and q.type == "splitter")
+        or (splitter and (q.type == "transport-belt" or q.type == "underground-belt"))) then
+      names[#names + 1] = other
+    end
+  end
+  local box = proto.collision_box.right_bottom
+  return {names = names, hx = box.x - 0.1, hy = box.y - 0.1, splitter = splitter}
+end
+local function group_taken(surface, force, name, p, dir, removable)
+  local k = kin[name]
+  if not k then k = kin_of(name); kin[name] = k end
+  if not k.names[1] then return false end
+  local x, y, hx, hy = p.x or p[1], p.y or p[2], k.hx, k.hy
+  if dir == 1 or dir == 3 then hx, hy = hy, hx end
+  for _, o in ipairs(surface.find_entities_filtered{area = {{x - hx, y - hy}, {x + hx, y + hy}}, name = k.names}) do
+    if not (removable and removable[o.unit_number]) then
+      local over = k.splitter and o.type == "transport-belt"
+      -- (A force by its object, its name or its index.)
+      local ours = o.force == force or o.force.name == force or o.force.index == force
+      if not ours or o.last_user or not (over or (math.abs(o.position.x - x) < 0.1 and math.abs(o.position.y - y) < 0.1))
+          or M.why_kept(o, prototypes.entity[name], "normal") then return true end
+    end
+  end
+  return false
+end
 -- `own_tower` (a unit number): a part of that tower's seed loop: its area allows it, and plants there are chopped too.
 -- `can_place_cold` is the spot check without warmth: a planner that tells "it freezes here" apart from "no room" (belt lines' NO_WARM_SITE,
 -- outposts, fluid lines, farms, the hand machines' fallback spot) asks it and checks warmth itself; `can_build` is it plus warmth, asked
@@ -137,7 +217,13 @@ function M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own
   if not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
   -- (The game would turn the same building standing there, a turret that swung round to shoot too: that spot is taken, unless it goes first.)
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
-    build_check_type = defines.build_check_type.manual} and not surface.find_entity(name, p) then return true end
+    build_check_type = defines.build_check_type.manual} and surface.count_entities_filtered{position = p, name = name, limit = 1} == 0 then return not group_taken(surface, force, name, p, dir, removable) end
+  -- Only what gets cleared may stand between the game's no and our yes. As a ghost forced down it leaves that out (trees, rocks, items,
+  -- characters) and still says no to the tiles (Aquilo's ice) and to a drill with no ore. It lets a pole stand in the sea, hence the
+  -- water below; and it says no over what goes first (`removable`), which only the rest can judge.
+  local ground = surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
+    build_check_type = defines.build_check_type.blueprint_ghost, forced = true}
+  if not (ground or removable) then return false end
   local foot = geometry.footprint(prototypes.entity[name], p, dir)
   local area = {{foot.left_top.x, foot.left_top.y}, {foot.right_bottom.x, foot.right_bottom.y}}
   if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return false end
@@ -149,8 +235,9 @@ function M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own
   if not removable then return surface.count_entities_filtered{area = area, type = passable, invert = true, limit = 1} == 0 end
   for _, other in ipairs(surface.find_entities_filtered{area = area, type = passable, invert = true}) do
     if not (other.unit_number and removable[other.unit_number]) then return false end
+    ground = true
   end
-  return true
+  return ground
 end
 
 function M.can_build(surface, force, name, p, dir, removable, adjacent, own_tower)
@@ -197,6 +284,26 @@ function M.unexpected(what, err)
   log("[ai-engineer] " .. text)
 end
 
+-- One engineer's turn of a pass over them: a fault of ours there costs that engineer this look and a line in the log, not the
+-- player's game. (Whatever reaches this far is said, an error of util.fail's too.) False after a fault, else true and fn's first answer.
+function M.guarded(what, id, fn, ...)
+  local ok, out = pcall(fn, ...)
+  if not ok then M.unexpected(what .. " of engineer #" .. id, M.words(out)) return false end
+  return true, out
+end
+
+-- A tick handler's pass over the engineers: `fn(rec, id)` for each in `order` (nil: the one order), each guarded. `fn` answering true
+-- ends the pass.
+function M.each_engineer(what, fn, order)
+  for _, id in ipairs(order or M.engineer_order()) do
+    local rec = storage.engineers[id] -- (the pass itself may remove one)
+    if rec then
+      local _, done = M.guarded(what, id, fn, rec, id)
+      if done then return end
+    end
+  end
+end
+
 -- The color engineer `rec` talks in, as "r,g,b" for rich text: its own (/ai color), lightened as far as the chat's dark background needs, as the
 -- game does with a player's; else `other` (a color), else nil.
 function M.chat_color(rec, other)
@@ -212,9 +319,15 @@ end
 function M.say(rec, text, other)
   for _, p in pairs(game.connected_players) do
     if M.may_use(rec, p) then
-      p.print({"", "[color=" .. (M.chat_color(rec, other) or "1,1,1") .. "]" .. (rec.name or "Engineer") .. ":[/color] ", text})
+      p.print({"", "[color=" .. (M.chat_color(rec, other) or "1,1,1") .. "]", rec.name or {"ai-engineer.engineer"}, ":[/color] ", text})
     end
   end
+end
+
+-- The tile at (x, y), or nil where the game hasn't made the ground yet (any read of such a tile raises).
+function M.tile(surface, x, y)
+  local tile = surface.get_tile(x, y)
+  if tile.valid then return tile end
 end
 
 return M

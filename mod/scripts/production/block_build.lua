@@ -1,7 +1,6 @@
--- Hanging a block from a standing bus, from the request to the last tap (docs/plans/bus-blocks.md, sections 4 and 8). One
--- engineer each, everything in the save: read the bus, what its lines have left (bus_budget), the block (block_plan,
--- block_shape), a site (block_site), ghosts the engineer builds by hand (the job `ghosts`; robots take what they can), then
--- the taps. A step a tick.
+-- Hanging a block from a standing bus, from the request to the last tap (docs/plans/bus-blocks.md, sections 4 and 8). One engineer
+-- each, everything in the save: read the bus, what its lines have left (bus_budget), the block (block_plan, block_shape), a site
+-- (block_site), ghosts the engineer builds by hand (the job `ghosts`; robots take what they can), then the taps. A step a tick.
 --
 -- The taps go in last and all in one tick: every line the block takes is tapped, or none is. So no death, save or failure can
 -- leave a line half done. What each step undoes to is written to the block first, and run back when one of them fails.
@@ -18,6 +17,8 @@ local bus_find = require("scripts.production.bus_find")
 local bus_budget = require("scripts.production.bus_budget")
 local block_plan = require("scripts.production.block_plan")
 local block_shape = require("scripts.production.block_shape")
+local parts = require("scripts.knowledge.parts")
+local standing = parts.on_spot
 local block_site = require("scripts.production.block_site")
 local goals = require("scripts.production.goals")
 local can_have = require("scripts.knowledge.reach")
@@ -26,6 +27,7 @@ local gui = require("scripts.ui.gui")
 local rates = require("scripts.production.block_rates")
 local block_parts = require("scripts.production.block_parts")
 local block_taps = require("scripts.production.block_taps")
+local power = require("scripts.production.block_power")
 local jobs = require("scripts.job.jobs")
 
 local M = {}
@@ -36,7 +38,6 @@ local SETTLE, WINDOW = 3600, 7200 -- ticks before the tapped block is measured, 
 local LOOK = 600 -- ticks between two looks at what reaches it
 local GOOD = block_watch.GOOD
 local WINDOWS = 3 -- windows measured before a slow block with every bus item arriving is told as it is
-local POWER_FAR = 40 -- tiles to the nearest pole that a run is laid from
 
 local function store()
   storage.blocks = storage.blocks or {next = 1, list = {}}
@@ -77,7 +78,7 @@ local function had(rec, force)
 end
 
 -- The pole and chest of a block nobody named them for: the goals' (goals.cell_kit).
-local function parts(rec, force)
+local function kit_of(rec, force)
   local ctx, has = had(rec, force)
   return goals.cell_kit(force, true, ctx, nil, has, has)
 end
@@ -87,11 +88,11 @@ end
 -- goal_id (its goal, block_goal.lua), auto (keep-busy's: any bus near home that will do, and no question to anyone)}.
 -- Returns the block's id.
 function M.start(rec, args)
-  local kit = parts(rec, rec.entity.force)
+  local kit = kit_of(rec, rec.entity.force)
   local all = store()
   local id = all.next
   all.next = id + 1
-  all.list[id] = {id = id, engineer = rec.id, goal = args.item, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
+  all.list[id] = {id = id, engineer = rec.id, goal = args.item, recipe = args.recipe, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
     names = {pole = args.pole or kit.pole, chest = args.chest or kit.chest, belt = args.belt},
     auto = args.auto, asked_belt = args.belt, force = rec.entity.force.name,
     phase = args.x and "read" or "find", started = game.tick, tries = 0}
@@ -100,11 +101,20 @@ end
 
 function M.get(id) return store().list[id] end
 
--- A cancelled goal's block: its ghosts go and its taps are taken out, the lines whole again. What stands, stays.
+-- The block's ghosts still unbuilt, the ones put back for destroyed parts too: gone at once, which needs no engineer (robots
+-- would build them).
+local function drop_ghosts(b)
+  block_parts.scrap(b, b.ghosts)
+  block_parts.scrap(b, b.mend and b.mend.ghosts)
+  b.ghosts, b.mend, b.theirs = nil, nil, nil
+end
+
+-- A cancelled goal's block: its ghosts go, and its engineer takes its taps out, the lines whole again. What stands, stays.
 function M.cancel(goal)
   local b = goal.hung and store().list[goal.hung.block]
   if not b or b.phase == "cancelled" then return end
   block_parts.keep_holes(b, goal)
+  drop_ghosts(b)
   b.phase, b.tries, b.tried = "cancel", 0, nil
   b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
   local rec = storage.engineers[b.engineer]
@@ -112,9 +122,7 @@ function M.cancel(goal)
 end
 
 local function drop(id)
-  for _, g in ipairs(store().list[id].ghosts or {}) do
-    if g.valid then g.destroy{raise_destroy = true} end
-  end
+  drop_ghosts(store().list[id])
   store().list[id] = nil
 end
 
@@ -169,7 +177,7 @@ function M.forget_missing()
       drop(id)
       if goes_on then
         local belt = b.asked_belt and prototypes.entity[b.asked_belt] and b.asked_belt or nil
-        local kit = parts(rec, game.forces[b.force])
+        local kit = kit_of(rec, game.forces[b.force])
         list[id] = {id = id, engineer = b.engineer, goal = b.goal, goal_id = b.goal_id, mark = b.mark, rate = b.rate, force = b.force,
           names = {pole = kit.pole, chest = kit.chest, belt = belt}, asked_belt = belt,
           phase = "blocked", started = game.tick, tries = 0}
@@ -339,7 +347,7 @@ function phases.read(b, rec)
     for _, name in pairs(l.lanes) do carried[name] = true end
   end
   if carried[b.goal] then return M.no_shape(b, rec, b.goal .. " is already a line of the bus") end
-  b.recipes = block_plan.search(b.goal, carried, e.force, e.surface, b.mark)
+  b.recipes = block_plan.search(b.goal, carried, e.force, e.surface, b.mark, b.recipe)
   b.phase = "recipes"
   doing(b, "choosing the recipes")
 end
@@ -466,12 +474,12 @@ function phases.shape(b, rec)
   b.block = search.block
   local _, takes = rates.counts(search.spec.plan, b.block.rate)
   b.product_recipe = search.spec.plan.steps[b.goal].recipe
+  b.step_recipes = {} for _, step in pairs(search.spec.plan.steps) do b.step_recipes[step.recipe] = true end -- (a set)
   b.machines = 0
   for _, element in ipairs(b.block.entities) do
     if element.kind == "machine" then b.machines = b.machines + 1 end
   end
-  b.takes = {}
-  for _, branch in ipairs(b.block.branches) do b.takes[branch.item] = takes[branch.item] end
+  b.takes = {} for _, branch in ipairs(b.block.branches) do b.takes[branch.item] = takes[branch.item] end
   b.shape = nil
   local worst = warning(b)
   b.warning = b.tier_note and (b.tier_note .. (worst and (" " .. worst) or "")) or worst
@@ -487,71 +495,18 @@ function phases.shape(b, rec)
   b.phase = "site"
 end
 
--- Poles from the nearest one with a power source on its network to the block's, when none of the block's is within wire
--- reach of such a one: {position}, or nil and why.
-local function power(b, rec)
-  local e, at = rec.entity, b.site
-  local reach = poles.facts(prototypes.entity[b.names.pole], "normal").wire
-  local ours = {}
-  for _, element in ipairs(b.block.entities) do
-    if element.kind == "pole" then ours[#ours + 1] = block_site.place_of(at, element) end
-  end
-  local area = {left_top = {x = ours[1].x, y = ours[1].y}, right_bottom = {x = ours[1].x, y = ours[1].y}}
-  for _, p in ipairs(ours) do
-    area.left_top = {x = math.min(area.left_top.x, p.x - POWER_FAR), y = math.min(area.left_top.y, p.y - POWER_FAR)}
-    area.right_bottom = {x = math.max(area.right_bottom.x, p.x + POWER_FAR), y = math.max(area.right_bottom.y, p.y + POWER_FAR)}
-  end
-  local fed = poles.fed(e.surface.find_entities_filtered{type = poles.SOURCES})
-  local from, to, best
-  for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, area = area}) do
-    if fed(pole) then
-      local wire = math.min(reach, poles.facts(pole.prototype, pole.quality).wire)
-      for _, p in ipairs(ours) do
-        local d = util.distance(pole.position, p)
-        if d <= wire then return {} end
-        if not best or d < best then from, to, best = pole.position, p, d end
-      end
-    end
-  end
-  if not from then return nil, "NO_POWER: no powered electric pole within " .. POWER_FAR .. " tiles of the block's ground" end
-  -- (The run stays off the block's own ground: nothing of it stands there yet.)
-  local ground = frame.box(at.m, at.o, 0, 1, b.block.w, b.block.h + 1)
-  local function ours_ground(p)
-    return p.x > ground.left_top.x and p.x < ground.right_bottom.x and p.y > ground.left_top.y and p.y < ground.right_bottom.y
-  end
-  local run = {}
-  local last = from
-  while util.distance(last, to) > reach - 0.5 do
-    local spot, left
-    local span = math.ceil(reach)
-    local cx, cy = math.floor(last.x), math.floor(last.y)
-    for dy = -span, span do
-      for dx = -span, span do
-        local p = {x = cx + dx + 0.5, y = cy + dy + 0.5}
-        local d = util.distance(p, to)
-        if util.distance(last, p) <= reach - 0.5 and (not left or d < left) and not ours_ground(p) and util.can_build(e.surface, e.force, b.names.pole, p, 0) then
-          spot, left = p, d
-        end
-      end
-    end
-    if not spot or left >= util.distance(last, to) or #run > 20 then
-      return nil, "NO_POWER: no way for poles from " .. geometry.short_text(from) .. " to the block"
-    end
-    run[#run + 1] = spot
-    last = spot
-  end
-  return run
-end
-
 function phases.site(b, rec)
-  -- (What follows a found site, the look for power above all, gets a tick of its own.)
-  if not b.siting.done then
-    block_site.step(b.siting, rec)
-    return
+  -- (What follows a found site, the look for power above all, gets ticks of its own.)
+  if b.siting then
+    if not b.siting.done then
+      block_site.step(b.siting, rec)
+      return
+    end
+    if not b.siting.site then return blocked(b, b.siting.refusal) end
+    b.site, b.siting, b.run = b.siting.site, nil, nil
   end
-  if not b.siting.site then return blocked(b, b.siting.refusal) end
-  b.site, b.siting = b.siting.site, nil
-  local run, why = power(b, rec)
+  local run, why, looking = power(b, rec)
+  if looking then return end
   if not run then return blocked(b, why) end
   local accepted = goal_of(b)
   if b.auto and not b.told and accepted and M.accepted then
@@ -565,7 +520,7 @@ function phases.site(b, rec)
     local item = item_of(name)
     bill[item] = (bill[item] or 0) + 1
   end
-  for _, p in ipairs(run) do add(b.names.pole, p, 0) end
+  for _, p in ipairs(run) do add(p.name, p.position, 0) end
   -- (Poles, then machines, then the rest.)
   for _, kind in ipairs({"pole", "machine", "belt", "inserter", "chest"}) do
     for _, element in ipairs(b.block.entities) do
@@ -582,6 +537,7 @@ function phases.site(b, rec)
     local at = b.site
     local boxes = {frame.box(at.m, at.o, 0, 1, b.block.w, b.block.h + 1)}
     for _, s in ipairs(at.taps.steps) do boxes[#boxes + 1] = geometry.box_around(s.position, 0.5) end
+    for _, p in ipairs(run) do boxes[#boxes + 1] = geometry.box_around(p.position, prototypes.entity[p.name].tile_width / 2) end
     goal.hung.boxes = boxes
     goals.touch(goal, rec.id)
   end
@@ -604,21 +560,24 @@ function phases.ghosts(b, rec)
   local e = rec.entity
   for i = b.made + 1, math.min(#b.todo, b.made + GHOSTS_AT_ONCE) do
     local t = b.todo[i]
-    if not e.surface.find_entity(t.name, t.position) and not util.can_build(e.surface, e.force, t.name, t.position, t.dir) then
+    local goal = goal_of(b)
+    -- (What a player took out stays out.)
+    local out = goal and parts.removed_at(goal, t.position)
+    local there = out or standing(e.surface, e.force, t.name, t.position, t.dir)
+    if not there and not util.can_build(e.surface, e.force, t.name, t.position, t.dir) then
       -- (Someone built there since the site was chosen: ours go, and another place is looked for, once.)
       for _, g in ipairs(b.ghosts) do
         if g.valid then g.destroy{raise_destroy = true} end
       end
       if b.resited then return blocked(b, "NO_ROOM: something was built on the block's ground at " .. geometry.short_text(t.position)) end
       b.resited, b.todo, b.ghosts = true, nil, nil
-      local goal = goal_of(b)
       if goal and goal.hung then goal.hung.boxes = {}; goals.touch(goal, rec.id) end
       b.siting = site_search(b)
       b.phase = "site"
       return
     end
-    local ghost = not e.surface.find_entity(t.name, t.position) and e.surface.create_entity{name = "entity-ghost", inner_name = t.name, force = e.force, position = t.position,
-      direction = t.dir * 4, raise_built = true}
+    local ghost = not there and e.surface.create_entity{name = "entity-ghost", inner_name = t.name, force = e.force, position = t.position,
+      direction = t.dir * 4, tags = {aie_block = b.id}, raise_built = true}
     if ghost == nil then
       for _, g in ipairs(b.ghosts) do
         if g.valid then g.destroy{raise_destroy = true} end
@@ -628,6 +587,8 @@ function phases.ghosts(b, rec)
     if ghost then
       if t.recipe then ghost.set_recipe(t.recipe) end
       b.ghosts[#b.ghosts + 1] = ghost
+      b.ghost_t = b.ghost_t or {}
+      b.ghost_t[#b.ghosts] = i -- (which of b.todo it is: bound once it stands)
     end
   end
   b.made = b.made + GHOSTS_AT_ONCE
@@ -691,7 +652,7 @@ function phases.measure(b, rec)
   local secs = (game.tick - s.tick) / 60
   local per_s = (made - s.made) / secs
   b.sample = nil
-  goal.tasks[#goal.tasks].measured = per_s * 60
+  goal.tasks[#goal.tasks].measured, goal.tasks[#goal.tasks].over = per_s * 60, game.tick - s.tick
   local text = string.format("%s: %d machines hung from %s, measured %.2f/s of %.2f/s planned", b.goal, b.machines,
     b.near or "the bus", per_s, b.block.rate)
   if per_s < GOOD * b.block.rate then
@@ -718,9 +679,7 @@ function phases.measure(b, rec)
   for _, t in ipairs(goal.tasks) do t.status = "COMPLETE" end
   b.phase = "done"
   goals.finish(rec, goal, "COMPLETE", text)
-  if not b.short and M.measured and M.measured(rec, goal) > 0 then
-    b.watch = {measured = per_s, next = game.tick + block_watch.EVERY}
-  end
+  block_watch.start(b, per_s, not b.short and M.measured ~= nil and M.measured(rec, goal) > 0)
 end
 
 -- A step of every block that is under way. Its engineer dead or away: it waits.
@@ -731,11 +690,11 @@ function M.tick()
   if game.tick % 60 == 0 and M.released and M.measured then
     for _, id in ipairs(sorted.keys(all.list)) do
       local b = all.list[id]
-      if b.phase == "done" and b.watch and game.tick >= b.watch.next then
+      if b.phase == "done" and (b.watch == nil or b.watch and game.tick >= b.watch.next) then
         local ok, err = pcall(block_watch.watch, b, goal_of, M.released, M.measured)
         if not ok then
-          b.watch = nil
-          util.unexpected("watching the " .. b.goal .. " block", err)
+          b.watch = false
+          util.unexpected("watching the " .. tostring(b.goal) .. " block", err)
         end
         break
       end
@@ -745,11 +704,11 @@ function M.tick()
     local b = all.list[id]
     if (b.phase == "done" or b.phase == "measure") and b.todo and game.tick % 60 == 0 then
       local rec, goal = storage.engineers[b.engineer], goal_of(b)
-      if goal and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and rec and rec.entity
+      if goal and goals.running(goal) and rec and rec.entity
           and rec.entity.valid and rec.entity.surface.name == goal.surface then
         local ok, err = pcall(function()
           if b.tap_parts then block_parts.taps_news(b, rec, goal) end
-          if goal.lost then block_parts.mend(b, rec, goal) end
+          if goal.lost or block_parts.due(goal) then block_parts.mend(b, rec, goal) end
         end)
         if not ok then
           goal.lost = nil
@@ -762,13 +721,13 @@ function M.tick()
     local last = worker and worker.last_end
     if last and last.block == b.id and b.heard ~= last.tick then
       b.heard = last.tick
-      if last.cut then b.tries, b.tried = math.max(b.tries - 1, 0), nil else b.job_error = last.why end
+      if last.cut then b.tries, b.tried = math.max(b.tries - 1, 0), nil elseif last.churned and not over(b) then blocked(b, "LAYOUT_CONFLICT: " .. last.why) else b.job_error = last.why end
     end
     if not over(b) and b.phase ~= "cancelled" then
       local rec = storage.engineers[b.engineer]
       local goal = goal_of(b)
       -- (A goal paused, stopped or gone: nothing of it moves; a cancelled one only takes its taps out.)
-      local runs = not b.goal_id or b.phase == "cancel" or (goal and (goal.status == "ACTIVE" or goal.status == "COMPLETE"))
+      local runs = not b.goal_id or b.phase == "cancel" or (goal and goals.running(goal))
       if runs and rec and rec.entity and rec.entity.valid and rec.entity.surface.name == (goal and goal.surface or rec.entity.surface.name) then
         -- (An error here would stop everybody's game: the block is blocked and the log says it.)
         local ok, err = pcall(phases[b.phase], b, rec)

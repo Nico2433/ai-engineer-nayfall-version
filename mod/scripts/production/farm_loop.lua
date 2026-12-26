@@ -7,8 +7,8 @@ local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
-local site = require("scripts.production.site")
-local ledger = require("scripts.production.goals_ledger")
+local site = require("scripts.knowledge.site")
+local ledger = require("scripts.knowledge.goals_ledger")
 
 local P = {}
 
@@ -63,8 +63,8 @@ function P.init(M, shared)
   local function seed_loop(rec, goal, tower, reused)
     local F, e = goal.farm, rec.entity
     local surface, force = e.surface, e.force
-    local recipe = force.recipes[F.seed]
-    if F.self_seeding or not (F.fuel and recipe and recipe.enabled) then return nil end
+    local recipe = handcraft.enabled_for(force, F.seed)
+    if F.self_seeding or not (F.fuel and recipe) then return nil end
     local ing, out = recipe.ingredients, recipe.products
     if #ing ~= 1 or ing[1].type ~= "item" or ing[1].name ~= goal.item then return nil end
     if #out ~= 1 or out[1].type ~= "item" or out[1].name ~= F.seed or not out[1].amount then return nil end
@@ -123,7 +123,7 @@ function P.init(M, shared)
       if reused then
         harvest = {inserter = reused.inserter, chest = reused.chest}
         for _, p in ipairs({reused.inserter, reused.chest}) do
-          boxes[#boxes + 1] = {left_top = {x = p.x - 0.5, y = p.y - 0.5}, right_bottom = {x = p.x + 0.5, y = p.y + 0.5}}
+          boxes[#boxes + 1] = geometry.box_around(p, 0.5)
         end
       else
         harvest = {inserter = at(-2, 0), chest = at(-3, 0)}
@@ -164,8 +164,7 @@ function P.init(M, shared)
       if ok then
         local cells = 0
         for _, c in ipairs(centers) do
-          local cell = {left_top = {x = c.x - g / 2 + 0.01, y = c.y - g / 2 + 0.01},
-            right_bottom = {x = c.x + g / 2 - 0.01, y = c.y + g / 2 - 0.01}}
+          local cell = geometry.box(c.x - g / 2 + 0.01, c.y - g / 2 + 0.01, c.x + g / 2 - 0.01, c.y + g / 2 - 0.01)
           if not overlaps_any(cell, boxes) then cells = cells + 1 end
         end
         if cells > 0 then

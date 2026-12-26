@@ -55,7 +55,8 @@ async fn errand(server: &Server, count: u32) -> R<Value> {
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     server.lua(&format!("{FIELD}{RING}")).await?;
-    let ring = seen(server, |v| v["kind"] == "ring").await?;
+    // (45: what the look round it says, fifty less the five each keeps. The look over the whole surface knows it sooner.)
+    let ring = seen(server, |v| v["kind"] == "ring" && v["avail"] == json!(45)).await?;
     println!("coal, a ring: {ring}");
     check_eq!(
         "far-stock/coal",

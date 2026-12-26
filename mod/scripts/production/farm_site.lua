@@ -5,8 +5,9 @@ local electric_poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
+local feeders = require("scripts.core.feeders")
 local goals = require("scripts.production.goals")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local compat = require("scripts.compat.loader")
 
 local P = {}
@@ -49,11 +50,10 @@ function P.init(M, shared)
     local keep = C.keep_out(rec, h.state(rec), h)
     local tiles = site.plant_tiles(F.plant)
     if not S or S.surface ~= surface.name or game.tick - S.tick > 3600 then
-      local odd = (proto.tile_width or 3) % 2 == 1
-      local function snap(v) return odd and (math.floor(v) + 0.5) or math.floor(v + 0.5) end
+      local wide = proto.tile_width or 3
       local cands, seen = {}, {}
       local function add(x, y)
-        local p = {x = snap(x), y = snap(y)}
+        local p = {x = geometry.snap(x, wide), y = geometry.snap(y, wide)}
         local k = p.x .. "," .. p.y
         if not seen[k] then seen[k] = true; cands[#cands + 1] = p end
       end
@@ -78,11 +78,7 @@ function P.init(M, shared)
                 n.d, n.x, n.y = d, x, y
               end
             end
-            table.sort(list, function(a, b)
-              if a.d ~= b.d then return a.d < b.d end
-              if a.x ~= b.x then return a.x < b.x end
-              return a.y < b.y
-            end)
+            table.sort(list, geometry.by_d)
             cands, seen = {}, {}
             for _, c in ipairs(list) do
               add(c.cx * g + g / 2, c.cy * g + g / 2)
@@ -96,12 +92,7 @@ function P.init(M, shared)
           for y = -GRID_SEARCH, GRID_SEARCH, g do add(home.x + x, home.y + y) end
         end
       end
-      table.sort(cands, function(a, b)
-        local da, db = util.distance(a, home), util.distance(b, home)
-        if da ~= db then return da < db end
-        if a.x ~= b.x then return a.x < b.x end
-        return a.y < b.y
-      end)
+      table.sort(cands, geometry.nearer_spot(home))
       S = {surface = surface.name, home = home, cands = cands, i = 1, scored = {}, cold = false, blocked = 0, tried = 0}
       F.search = S
     end
@@ -113,8 +104,7 @@ function P.init(M, shared)
       work = work - 1
       local t = cands[S.i]
       S.i = S.i + 1
-      local box = {left_top = {x = t.x + own.left_top.x, y = t.y + own.left_top.y},
-        right_bottom = {x = t.x + own.right_bottom.x, y = t.y + own.right_bottom.y}}
+      local box = geometry.box(t.x + own.left_top.x, t.y + own.left_top.y, t.x + own.right_bottom.x, t.y + own.right_bottom.y)
       if not overlaps_any(box, keep) and util.can_place_cold(surface, force, F.entity, t, 0) then
         if not warm(surface, F.entity, t, 0) then
           S.cold = true
@@ -162,7 +152,7 @@ function P.init(M, shared)
           -- (The way there keeps off the farm's own tower, inserter and chest too.)
           local avoid = {geometry.box_around(s.tower, half_tiles), geometry.box_around(s.parts.inserter, 0.5),
             geometry.box_around(s.parts.chest, 0.5), table.unpack(keep)}
-          line, item = electric_poles.way(e, electric_poles.usable(e, rec), default, poles[1].position, nil, s.parts.pole, avoid, 0)
+          line, item = electric_poles.way(e, electric_poles.usable(e, rec), default, poles[1].position, s.parts.pole, avoid, 0)
           if line and item ~= default then for _, at in ipairs(line) do at.item = item end end
         end
       end
@@ -213,20 +203,18 @@ function P.init(M, shared)
     local t = tower.position
     F.loop_at = game.tick + LOOP_RECHECK -- (asked here: add_loop waits)
     local n, total = site.plantable(surface, F.entity, t, {plant = F.plant, free = true})
-    local b = tower.bounding_box
-    local around = {{b.left_top.x - 1.5, b.left_top.y - 1.5}, {b.right_bottom.x + 1.5, b.right_bottom.y + 1.5}}
-    local inserters = surface.find_entities_filtered{type = "inserter", force = e.force, area = around}
+    local inserters = feeders.taking(tower, e.force)
     table.sort(inserters, function(a, c)
       if a.position.x ~= c.position.x then return a.position.x < c.position.x end
       return a.position.y < c.position.y
     end)
-    -- (By where it picks up and drops: an inserter's targets are only set once it has run.)
+    -- (By where it drops: an inserter's targets are only set once it has run.)
     for _, ins in ipairs(inserters) do
       local drop = ins.drop_target or surface.find_entities_filtered{position = ins.drop_position, force = e.force,
         type = containers.CHEST_TYPES}[1]
       local ii = ins.prototype.items_to_place_this
       local ci = drop and drop.prototype.items_to_place_this
-      if (ins.pickup_target == tower or geometry.inside(ins.pickup_position, b)) and drop and (containers.is_chest(drop.type))
+      if drop and containers.is_chest(drop.type)
           and drop.force == e.force and ii and ii[1] and ci and ci[1] then
         F.inserter, F.chest = ii[1].name, ci[1].name
         -- (Its own fuel, not the kit inserter's; and what the chest held already isn't harvest.)

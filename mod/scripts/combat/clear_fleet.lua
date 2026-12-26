@@ -1,15 +1,17 @@
 -- Clear with several spidertrons, nobody aboard: what a player does with the remote and their own automatic targeting. The engineer
 -- stays where it is. They stand on an arc outside worm reach and fire by themselves; one below HURT of its health or out of ammo is
 -- sent home, the rest follow when the nests are dead. No ammo moves: they fight with what is in their slots. Each one's targeting
--- setting is switched only while the job runs and put back however it ends (M.release).
+-- setting is switched only while the job lasts, waiting included, and put back however it ends (M.release).
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local spider_aim = require("scripts.core.spider_aim")
+local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
-local arms = require("scripts.combat.arms")
-local threat = require("scripts.combat.threat")
+local arms = require("scripts.knowledge.arms")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local remote = require("scripts.combat.vehicle_remote")
 local containers = require("scripts.core.containers")
 local clear_scan = require("scripts.combat.clear_scan")
@@ -111,11 +113,7 @@ end
 
 -- The one of `standing` they take next: the nearest to where they came from.
 local function next_target(from, standing)
-  local best
-  for _, t in ipairs(standing) do
-    if not best or util.distance(from, t.position) < util.distance(from, best.position) then best = t end
-  end
-  return best
+  return (geometry.nearest(standing, from))
 end
 
 -- Ticks a straight walk from `a` to `b` spends within `reach` of `p`.
@@ -152,10 +150,10 @@ local function worst(rec, group, plan, from)
   local MARGIN = 80 -- (past the farthest a worm reaches and the spots stand off)
   area = {{area[1][1] - MARGIN, area[1][2] - MARGIN}, {area[2][1] + MARGIN, area[2][2] + MARGIN}}
   local worms = {}
-  for _, t in ipairs(e.surface.find_entities_filtered{area = area, type = "turret"}) do
-    if clear_scan.hostile(e.force, t) then
-      worms[#worms + 1] = {entity = t, position = t.position, reach = worm_range(t) + 3, ticks = 0, dead = false}
-    end
+  local middle = {x = (area[1][1] + area[2][1]) / 2, y = (area[1][2] + area[2][2]) / 2}
+  local round = math.sqrt((area[2][1] - area[1][1]) ^ 2 + (area[2][2] - area[1][2]) ^ 2) / 2
+  for _, t in ipairs(enemies.near(e.surface, e.force, middle, round, {"turret"})) do
+    worms[#worms + 1] = {entity = t, position = t.position, reach = worm_range(t) + 3, ticks = 0, dead = false}
   end
   -- (Each one's shots at each kind of thing there: a flat resistance bites every shot.)
   local mults = {}
@@ -282,9 +280,21 @@ local function head_home(job, why)
   end
 end
 
-function stages.fleet(rec, job)
-  if game.tick % EVERY ~= 0 then return end
+-- Each of them looked at: one somebody got into is theirs, and every EVERY ticks a hurt or empty one goes home and one on its way
+-- there is kept going. Those still in the fight, on the ticks it looks.
+local function watch(rec, job)
   local e = rec.entity
+  -- Somebody got into one: it is theirs at once - their targeting back, the way it was sent taken away - and out of this fight.
+  for _, m in ipairs(job.fleet) do
+    local v = m.vehicle
+    local who = not m.gone and v.valid and route.occupant(v)
+    if who and who ~= e then
+      restore(m)
+      v.autopilot_destination = nil
+      m.gone, m.ended, m.why = true, true, route.who(who) .. " got into it"
+    end
+  end
+  if game.tick % EVERY ~= 0 then return end
   local fighting = {}
   for _, m in ipairs(job.fleet) do
     local v = m.vehicle
@@ -294,9 +304,25 @@ function stages.fleet(rec, job)
       elseif rounds(v) == 0 then send_home(m, "out of ammo")
       else fighting[#fighting + 1] = m end
     elseif m.homing and not job.returning and v.valid and not v.autopilot_destination and util.distance(v.position, m.start) > 6 then
-      v.autopilot_destination = m.start -- (the job was put aside on its way home)
+      v.autopilot_destination = m.start -- (its way was taken from it)
     end
   end
+  return fighting
+end
+
+-- While the clear only waits (the engineer gets away from a bite) they fight on by themselves, watched all the same.
+function M.waiting(rec, job)
+  local at = job.engaged and job.engaged.valid and job.engaged.position
+  for _, m in ipairs(watch(rec, job) or {}) do
+    local near = unsafe(rec.entity, m, at or nil)
+    if near then send_home(m, "its rockets would reach your " .. near.name) end
+  end
+end
+
+function stages.fleet(rec, job)
+  local e = rec.entity
+  local fighting = watch(rec, job)
+  if not fighting then return end
 
   if job.returning then
     local out = false
@@ -359,10 +385,10 @@ function stages.fleet(rec, job)
   end
 end
 
--- However the job ends or is put aside: nothing left walking on, every targeting setting as its owner had it.
+-- However the job ends (not while it only waits): nothing left walking on, every targeting setting as its owner had it.
 function M.release(job)
   for _, m in ipairs(job.fleet or {}) do
-    if m.vehicle.valid then
+    if m.vehicle.valid and not m.gone then
       restore(m)
       m.vehicle.autopilot_destination = nil
       m.spot = nil

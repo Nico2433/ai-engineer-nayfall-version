@@ -1,17 +1,17 @@
 -- What keep-busy does with a free engineer: goal_work and autonomous (goals' next job, science kept going), decide (the order of everything), and the held order's refuelling trip (cut_for_fuel, fuel_order).
 
+local locate = require("scripts.core.where")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
-local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local pollution = require("scripts.auto.pollution")
 local bus = require("scripts.production.bus")
 local ap_core = require("scripts.auto.autopilot_core")
 local id = ap_core.id
-local stash = require("scripts.auto.stash")
+local stash = require("scripts.production.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_upkeep = require("scripts.auto.autopilot_upkeep")
@@ -54,6 +54,7 @@ local gun_ammo = ap_defend.gun_ammo
 local radar = ap_defend.radar
 local scout = ap_defend.scout
 local rebuild = require("scripts.auto.autopilot_rebuild").rebuild
+local block_goal = require("scripts.production.block_goal")
 local H = ap_helpers.H
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -64,11 +65,17 @@ local AUTO_RATE = 10
 -- Ticks between looks for a technology while there is none to research.
 local PICK_EVERY = 600
 
+-- Whether something of `goal`'s has been built.
+local function stands(goal)
+  return (goal.block and goal.block.placed) or (goal.farm and goal.farm.site) or (goal.outpost and (goal.outpost.drills_built or 0) > 0)
+end
+
 -- The next job for goals from `origin`, or nil and what the first of them waits for.
 local function goal_work(rec, w, origin, keep_busy)
   local why
   cells.watch_piped(rec, keep_busy, H)
-  local list = goals.runnable(rec, keep_busy)
+  local list = goals.hurt(rec, keep_busy)
+  for _, goal in ipairs(goals.runnable(rec, keep_busy)) do list[#list + 1] = goal end
   for i, goal in ipairs(list) do
     if goal.origin == origin then
       -- (An error in one goal is that goal's: it is blocked, looked at again later, and those behind get their turn.)
@@ -78,6 +85,21 @@ local function goal_work(rec, w, origin, keep_busy)
         goals.block(rec, goal, "EXECUTOR_ERROR", type(action) == "table" and tostring(action.message) or tostring(action))
         action = nil
       end
+      -- (Its machines have stood a while without giving its rate: what is short, once.)
+      if goal.slow_says then
+        tell(rec, goal.slow_says .. (goal.origin == "PLAYER" and "." or ". I stay on it and go on with the next."))
+        goal.slow_says = nil
+      end
+      -- (The parts of something it waits for that can't be got: blocked with that bill, not waited for for ever. Only before
+      -- anything stands: planning a built one again is another matter, its wait stays a wait.)
+      local unmade = not action and rec.unmade
+      -- (With a plan, what is asked is what still has to go up of it, as when it is taken up again: goals.take_again.)
+      local bill = unmade and unmade.tick == game.tick and unmade.bill and (goals.parts_left(rec, goal) or unmade.bill)
+      if bill and goal.status == "ACTIVE" and not stands(goal)
+          and type(waiting) == "string" and waiting:find(unmade.text, 1, true)
+          and not goals.can_have(rec, bill, H.gathers, M.search_center(rec)) then
+        goals.block_bill(rec, goal, waiting, bill)
+      end
       -- (A job that keeps failing is set aside, see tally: the goals behind this one get their turn, and it says why.)
       if action and not open(rec, action) then
         waiting = "'" .. action.describe .. "' keeps failing (" .. ap_core.why_aside(rec, action) .. "): left a while"
@@ -85,13 +107,14 @@ local function goal_work(rec, w, origin, keep_busy)
         action = nil
       end
       -- (What stood once and is put back isn't growth.)
-      local held = action and origin == "AUTONOMOUS" and goal.status == "ACTIVE" and pollution.held(rec, action)
+      local held = action and origin == "AUTONOMOUS" and goal.status == "ACTIVE" and not goals.stood(goal) and pollution.held(rec, action)
       if held then
         waiting, action = held, nil
         goals.note_waiting(rec, goal, nil, waiting)
       end
       if action then
         action.for_goal = goal.id -- (cancelling or pausing the goal ends the job too)
+        rec.goal_turn, goal.turn_at = goal.id, game.tick
         -- (Those behind aren't asked this time: one with nothing built yet, and nothing to say, says what it waits behind.)
         for j = i + 1, #list do
           local other = list[j]
@@ -135,7 +158,7 @@ local function autonomous(rec, w, hold)
       if not goals.planned(rec, item) then return planning() end
       ok, goal = pcall(goals.add_mall, rec, "AUTONOMOUS")
     else
-      local hung = ap_core.bus_goal.auto(rec, item, AUTO_RATE, ap_core.STALL_TICKS)
+      local hung = block_goal.by_itself.auto(rec, item, AUTO_RATE, ap_core.STALL_TICKS)
       if hung == "wait" then return goal_work(rec, w, "AUTONOMOUS", true) end
       if not hung and not goals.planned(rec, item, AUTO_RATE) then return planning() end
       ok, goal = true, hung
@@ -178,7 +201,7 @@ local function choose(rec, w, keep_busy, held)
   -- (Defense, scouting, the build order's repairs and storage chests are Nauvis's, on either route; maintenance
   -- runs everywhere.)
   local nauvis = keep_busy and ap_core.on_nauvis(rec)
-  if keep_busy then ap_core.bus_goal.offer(rec, ap_core.STALL_TICKS) end
+  if keep_busy then block_goal.by_itself.offer(rec, ap_core.STALL_TICKS) end
   if nauvis then gun_ammo(rec, w, true) end
   local function essential(a)
     if a then a.essential = true end
@@ -234,7 +257,7 @@ local function choose(rec, w, keep_busy, held)
   -- Off Nauvis, keep-busy's general route: never the vanilla steps below.
   if not vanilla then return M.general(rec, w) end
   -- While what pollutes is held back: no new drills, boilers or machines (the owner's goals still run).
-  local limited = pollution.hold(rec, s.home or e.position)
+  local limited = pollution.hold(rec, locate.home(rec))
   local why, stuck, done
   if goal then
     action, why, stuck = build(rec, w, goal)
@@ -263,7 +286,7 @@ local function choose(rec, w, keep_busy, held)
       if open(rec, feed_action) then return feed_action end
       local mine_action = not limited and not feed_why and coal_mine(rec, w)
       if open(rec, mine_action) then return mine_action end
-      local load = power_load(e, s.home or e.position)
+      local load = power_load(e, locate.home(rec))
       local power_action = load and more_power(rec, w, load, limited)
       if open(rec, power_action) then return power_action end
       -- Burner drills out of the ore fields early: ore lines for iron and copper, electric ones pollute less

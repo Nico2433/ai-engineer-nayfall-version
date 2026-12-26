@@ -1,9 +1,13 @@
 -- Building a goal's cells: belt lines, fluid lines and the column itself.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local locate = require("scripts.core.where")
+local steps_job = require("scripts.core.steps")
 local mall_stock = require("scripts.production.mall_stock")
+local handcraft = require("scripts.core.handcraft")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
+local ledger = require("scripts.knowledge.parts")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
@@ -13,7 +17,7 @@ local bus = require("scripts.production.bus")
 local lines = require("scripts.production.lines")
 local belt_line = require("scripts.production.belt_line")
 local reach = require("scripts.knowledge.reach")
-local site = require("scripts.production.site")
+local site = require("scripts.knowledge.site")
 local fluid_line = require("scripts.production.fluid_line")
 local piped = require("scripts.production.piped_column")
 local kits = require("scripts.production.goal_kit")
@@ -23,8 +27,7 @@ local P = {}
 function P.init(M, shared)
   local CHEST = shared.CHEST
   local INSERTER = shared.INSERTER
-  local MAX_STEPS = shared.MAX_STEPS
-  local PASSABLE = shared.PASSABLE
+  local in_the_way = shared.in_the_way
   local take_down = shared.take_down
   local arrange = shared.arrange
   local belt_makeable = shared.belt_makeable
@@ -58,7 +61,7 @@ function P.init(M, shared)
     if f and prototypes.item[f] then
       local missing = 0
       for _, pl in ipairs(places) do
-        if pl[1] == name and not util.standing(e.surface, e.force, name, pl[2].position) then missing = missing + 1 end
+        if pl[1] == name and not ledger.stands_at(e.surface, e.force, name, pl[2].position) then missing = missing + 1 end
       end
       if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
     end
@@ -68,8 +71,7 @@ function P.init(M, shared)
       goal.block.placed = true
       return nil
     end
-    local partial = #steps > MAX_STEPS
-    while #steps > MAX_STEPS do table.remove(steps) end
+    local partial = steps_job.cap(steps)
     return {kind = "steps", describe = "building the " .. goal.item .. " line", args = {steps = steps},
       info = {label = goal.item .. " line", partial = partial}}
   end
@@ -124,15 +126,11 @@ function P.init(M, shared)
     local surface = e.surface
     local fuel = goals.burner_fuel(proto, surface, e.force, home)
     if fuel then return fuel, true, {} end
-    local held = reach.held_fuel(burner, e)
-    if held then return held, false, {} end
+    local held, q = reach.held_fuel(burner, e)
+    if held and q == "normal" then return held, false, {} end
     local F = goal.block.fluid
     if goal.origin ~= "PLAYER" or game.tick < (F.chest_at or 0) then return nil, false, {} end
-    local chests = surface.find_entities_filtered{position = home, radius = goals.STARTER_RADIUS, type = containers.CHEST_TYPES, force = "neutral"}
-    table.sort(chests, function(a, c)
-      if a.position.x ~= c.position.x then return a.position.x < c.position.x end
-      return a.position.y < c.position.y
-    end)
+    local chests = containers.starters(surface, home)
     for _, f in ipairs(reach.fuels()) do
       if reach.burns(burner, f.name) then
         for _, c in ipairs(chests) do
@@ -153,8 +151,8 @@ function P.init(M, shared)
   local FLUID_FUEL = 3
 
   local function build_fluid(rec, w, goal, h)
-    local s, e = h.state(rec), rec.entity
-    local home = goal.site or s.home or e.position
+    local e = rec.entity
+    local home = goal.site or locate.home(rec)
     if not goal.block then
       local ok, why, stuck, code = M.plan_site(rec, goal, h)
       if not ok then return nil, why, stuck, code end
@@ -199,8 +197,7 @@ function P.init(M, shared)
       b.placed = true
       return nil
     end
-    local partial = #steps > MAX_STEPS
-    while #steps > MAX_STEPS do table.remove(steps) end
+    local partial = steps_job.cap(steps)
     return {kind = "steps", describe = "building the " .. goal.item .. " fluid line", args = {steps = steps},
       info = {label = goal.item .. " fluid line", partial = partial}}
   end
@@ -235,7 +232,7 @@ function P.init(M, shared)
     local kept = F.supply[item]
     -- (A kept chest: by position, and only the one with the unit number it was chosen with.)
     local function resolve(ref)
-      local c = e.surface.find_entities_filtered{type = "container", position = ref.pos, radius = 0.6, force = e.force}[1]
+      local c = goals.chest_at(e.surface, e.force, ref.pos)
       return c and c.unit_number == ref.unit and c or nil
     end
     local function chests_of(list)
@@ -264,7 +261,7 @@ function P.init(M, shared)
       if not (sup.goal == goal.id and sup.engineer == rec.id) then
         local refs = {}
         for _, cp in ipairs(sup.chests) do
-          local c = e.surface.find_entities_filtered{type = "container", position = cp, radius = 0.6, force = e.force}[1]
+          local c = goals.chest_at(e.surface, e.force, cp)
           if c and c.unit_number then refs[#refs + 1] = {unit = c.unit_number, pos = {x = c.position.x, y = c.position.y}} end
         end
         if #refs > 0 then list[#list + 1] = {goal = sup.goal, refs = refs} end
@@ -320,10 +317,10 @@ function P.init(M, shared)
   local function keep_fluid(rec, w, goal, h)
     local b = goal.block
     if not (b and b.placed and b.fluid) then return nil end
-    local s, e = h.state(rec), rec.entity
+    local e = rec.entity
     local F = b.fluid
     -- (Where the line was planned from: the starter chests are looked for there, wherever the engineer is.)
-    local home = F.home or goal.site or s.home or e.position
+    local home = F.home or goal.site or locate.home(rec)
     local d = goal.fluid_diag or {}
     local code, text, structural = d.code, d.text, d.structural
     -- (Said once per break: the key is the code, so a count going down as parts come back isn't said again.)
@@ -370,9 +367,10 @@ function P.init(M, shared)
           if not (ifuel and ifuel.is_empty()) then return false end
           local burner = ins.prototype.burner_prototype
           local world = goals.fuel_item(e.surface, e.force)
-          local pick = reach.burns(burner, world) and e.get_item_count(world) > 0 and world or reach.held_fuel(burner, e)
+          local pick, q = world, "normal"
+          if not (reach.burns(burner, world) and e.get_item_count(world) > 0) then pick, q = reach.held_fuel(burner, e) end
           if pick then
-            steps[#steps + 1] = {action = "insert", item = pick, count = math.min(util.PRIME_FUEL, e.get_item_count(pick)),
+            steps[#steps + 1] = {action = "insert", item = pick, quality = q, count = math.min(util.PRIME_FUEL, e.get_item_count({name = pick, quality = q})),
               x = ins.position.x, y = ins.position.y, expect_unit = ins.unit_number}
             return true
           end
@@ -523,13 +521,19 @@ function P.init(M, shared)
   -- A bus goal cancelled before anything of it stands gives back its slot and its lane to the labs.
   local function bus_release(goal, owner)
     local rec = (storage.engineers or {})[owner]
-    local b, s = goal.block, rec and rec.auto
-    if not (b and b.bus and not b.placed and s and s.bus_slots and s.bus_slots[tostring(b.bus.slot)] == goal.id) then return end
-    local e = rec.entity
-    local g = e and e.valid and e.surface.name == goal.surface and bus.geometry(s.ore_plan)
+    local b = goal.block
+    if not (rec and b and b.bus and not b.placed) then return end
+    -- (Counted on the goal's own surface, wherever its engineer is, and whether it has a body.)
+    local e = rec.entity and rec.entity.valid and rec.entity or nil
+    local here = rec.auto_at or (e and e.surface.name) or rec.died_on
+    local s = here == goal.surface and rec.auto or (rec.auto_by_surface or {})[goal.surface]
+    local surface = game.surfaces[goal.surface]
+    if not (surface and s and s.bus_slots and s.bus_slots[tostring(b.bus.slot)] == goal.id) then return end
+    local force = e and e.force or goal.force
+    local g = bus.geometry(s.ore_plan)
     if not g then return end
     local k = b.bus.slot
-    if e.surface.count_entities_filtered{area = b.area, force = e.force, limit = 1} > 0 then return end
+    if surface.count_entities_filtered{area = b.area, force = force, limit = 1} > 0 then return end
     local taken = {}
     for slot in pairs(s.bus_slots) do if tonumber(slot) ~= k then taken[tonumber(slot)] = true end end
     local places = bus.slot(g, k, taken, 10 + CELL_STEP * (#b.recipes - 1) + 1)
@@ -537,7 +541,7 @@ function P.init(M, shared)
       for _, pl in ipairs((bus.riser(g, k, b.science.lane, 10 + CELL_STEP * (b.outputs[#b.outputs].cell - 1)))) do places[#places + 1] = pl end
     end
     for _, pl in ipairs(places) do
-      if util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position) then return end
+      if ledger.stands_at(surface, force, prototypes.item[pl[1]].place_result.name, pl[2].position) then return end
     end
     s.bus_slots[tostring(k)] = nil
     if b.science and s.science_lanes then
@@ -552,22 +556,6 @@ function P.init(M, shared)
   -- What has been put on the planned ground since the site was chosen (a belt of the owner's): the first thing where a part
   -- is still to be placed, or nil. Trees, rocks, items and characters are cleared or stepped round by the placing job; a
   -- part replaced by another of its kind (an upgraded machine) isn't in the way.
-  local function in_the_way(e, places)
-    for _, pl in ipairs(places) do
-      local proto, at = prototypes.item[pl[1]].place_result, pl[2]
-      if not util.standing(e.surface, e.force, proto.name, at.position) and not e.surface.can_place_entity{name = proto.name,
-          position = at.position, direction = at.direction, force = e.force, build_check_type = defines.build_check_type.manual} then
-        local p = at.position
-        for _, x in ipairs(geometry.in_the_way(e.surface, proto, p, geometry.direction_index(at.direction))) do
-          if not PASSABLE[x.type] and x.type ~= "resource" and x.type ~= "item-entity"
-              and not (x.type == proto.type and math.abs(x.position.x - p.x) < 0.1 and math.abs(x.position.y - p.y) < 0.1) then
-            return x
-          end
-        end
-      end
-    end
-  end
-
   -- A column whose ground was taken moves whole: what this engineer put up of it (rec.built) comes into its pack and a new
   -- site is searched (near the named one, if any). The poles stay: what was built since may draw on them. A finished one is
   -- never moved by itself: it is blocked (NO_PLACEMENT, which resume with x, y takes). Returns the step that does it (or nil
@@ -579,7 +567,9 @@ function P.init(M, shared)
       local other = in_the_way(e, places)
       if not other then return false end
       local why = other.name .. " at " .. geometry.short_text(other.position) .. " is where the " .. goal.item .. " machines go"
-      if goal.status == "COMPLETE" or goal.was_complete then
+      if goals.stood(goal) or goal.was_complete then
+        -- (One blocked already keeps its own reason.)
+        if goal.status == "BLOCKED" then return nil, why end
         goal.was_complete = true
         goals.block(rec, goal, "NO_PLACEMENT", why .. "; the finished machines stay: clear it, or goal resume with x, y to move them")
         return nil, why
@@ -591,12 +581,12 @@ function P.init(M, shared)
     end
     local parts = {}
     for _, pl in ipairs(places) do
-      local part = prototypes.item[pl[1]].place_result.type ~= "electric-pole" and util.standing(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
+      local part = prototypes.item[pl[1]].place_result.type ~= "electric-pole" and ledger.stands_at(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
       if part and part.unit_number and rec.built and rec.built[part.unit_number] then parts[#parts + 1] = part end
     end
     local steps = take_down(parts)
     if #steps > 0 then
-      while #steps > MAX_STEPS do table.remove(steps) end
+      steps_job.cap(steps)
       return {kind = "steps", describe = "taking up the " .. goal.item .. " machines, whose site is taken", args = {steps = steps},
         info = {label = "moving the " .. goal.item .. " machines", partial = true}}
     end
@@ -620,15 +610,17 @@ function P.init(M, shared)
         product = {}
         for _, r in ipairs(goal.products) do product[r] = true end
       end
-      local burner_kit = goal.kit ~= nil and not goal.kit.pole
-      local order = arrange(recipes, machines, can_long_kit(e.force, kits.of(goal)), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit), product,
-        belt_makeable(e.force, e.surface, goal.site or s.home or e.position, burner_kit))
+      -- (A goal saved before kits, with nothing sited yet, chooses now.)
+      goal.kit = goal.kit or goals.kit_for(rec, reach.context(e.force, e.surface, goal.site or locate.home(rec)), machines)
+      local burner_kit = not goal.kit.pole
+      local order = arrange(recipes, machines, can_long_kit(e.force, kits.of(goal)), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, goal.site or locate.home(rec), burner_kit), product,
+        belt_makeable(e.force, e.surface, goal.site or locate.home(rec), burner_kit))
       order = piped.order(order, recipes, machines)
       local rs, ms = {}, {}
       for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
       local c, why, searching, code = find_column(rec, s, rs, product, ms, h, kits.of(goal), goal)
       if not c then
-        if not searching and why:find("there's no clear", 1, true) and shrink_column(goal) then
+        if not searching and (why:find("there's no clear", 1, true) or why:find("no way for poles", 1, true)) and shrink_column(goal) then
           goals.touch(goal, rec.id)
           return nil, "no room for all the " .. goal.item .. " machines; looking for room for fewer"
         end
@@ -678,7 +670,7 @@ function P.init(M, shared)
         local proto = prototypes.entity[name]
         if best and proto and smelter.is(proto) and name ~= best.proto.name
             and util.crafted_by(prototypes.recipe[b.recipes[i]], best.proto.crafting_categories)
-            and not surface.find_entities_filtered{name = name, position = goals.machine_pos(b, i), radius = 0.6, limit = 1}[1] then
+            and not util.standing(surface, nil, name, goals.machine_pos(b, i)) then
           b.machines[i] = best.proto.name
         end
       end
@@ -695,7 +687,7 @@ function P.init(M, shared)
       local _, old = bus.base(g)
       local room, back, need = {}, {}, {}
       for _, o in ipairs(old) do
-        local inserter, chest = util.standing(surface, e.force, INSERTER, o.inserter), util.standing(surface, e.force, CHEST, o.chest)
+        local inserter, chest = ledger.stands_at(surface, e.force, INSERTER, o.inserter), ledger.stands_at(surface, e.force, CHEST, o.chest)
         if inserter then room[#room + 1] = {action = "pick_up", x = o.inserter.x, y = o.inserter.y} end
         if chest then
           if not chest.get_inventory(defines.inventory.chest).is_empty() then room[#room + 1] = {action = "take", x = o.chest.x, y = o.chest.y} end
@@ -703,7 +695,7 @@ function P.init(M, shared)
         end
         -- (Taken away too early, and the bus's belt not there yet: put back, or no plates come out at all.
         -- The chest first: an inserter with nothing to drop into drops onto the ground.)
-        if not steps and not util.standing(surface, e.force, "transport-belt", o.inserter) then
+        if not steps and not ledger.stands_at(surface, e.force, "transport-belt", o.inserter) then
           if not chest then
             back[#back + 1] = {action = "place", item = CHEST, x = o.chest.x, y = o.chest.y, exact = true}
             need[CHEST] = (need[CHEST] or 0) + 1
@@ -736,25 +728,22 @@ function P.init(M, shared)
     if s.saving_plates and s.saving_plates.goal == goal.id then s.saving_plates = nil end
     if #steps == 0 then
       -- All placed: an electric cell without power means the column isn't on the network.
-      for i in ipairs(b.cells) do
-        local m = e.surface.find_entities_filtered{type = {"assembling-machine", "furnace"}, position = goals.machine_pos(b, i), radius = 0.6}[1]
-        if m and not goals.hooked_up(m) then
-          if M.relink(rec, h, b) then return nil, "wiring the " .. goal.item .. " machines to the power network again" end
-          return nil, "the machines for " .. goal.item .. " have no power", true
-        end
+      local _, dark = goals.column_power(e.surface, b)
+      if dark then
+        if M.relink(rec, h, b) then return nil, "wiring the " .. goal.item .. " machines to the power network again" end
+        return nil, "the machines for " .. goal.item .. " have no power", true, "INSUFFICIENT_POWER"
       end
       b.placed = true
       if b.piped then b.piped.laid = true end
       -- The mall's chests take only what is kept (mall_stock): its machines stop there instead of using up plates.
       for _, out in ipairs(goal.products and b.outputs or {}) do
-        local chest = out.chest and util.standing(e.surface, e.force, kit(b).chest, out.chest)
-        local product = prototypes.recipe[b.recipes[out.cell]].products[1]
-        if chest and product then chest.get_inventory(defines.inventory.chest).set_bar(mall_stock.slots(product.name) + 1) end
+        local chest = out.chest and ledger.stands_at(e.surface, e.force, kit(b).chest, out.chest)
+        local product = handcraft.product(prototypes.recipe[b.recipes[out.cell]])
+        if chest and product then chest.get_inventory(defines.inventory.chest).set_bar(mall_stock.slots(product) + 1) end
       end
       return nil
     end
-    local partial = #steps > MAX_STEPS
-    while #steps > MAX_STEPS do table.remove(steps) end
+    local partial = steps_job.cap(steps)
     return {kind = "steps", describe = "building machines for " .. goal.item, args = {steps = steps},
       info = {label = "machines for " .. goal.item, partial = partial}}
   end

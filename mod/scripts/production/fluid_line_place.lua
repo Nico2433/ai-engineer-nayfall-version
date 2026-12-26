@@ -5,6 +5,8 @@ local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local kits = require("scripts.production.goal_kit")
 
+local FEWER_HELPS = {NO_FLUID_SITE = true, NO_PIPE_ROUTE = true, NO_POWER_LINE = true, LOW_YIELD = true}
+
 local P = {}
 
 function P.init(M, shared)
@@ -228,7 +230,9 @@ function P.init(M, shared)
       goal.fluid_variant = nil
       goal.fluid_cache = nil
       local hint = ""
-      if goal.fluid.graph and (goal.fluid.units or 1) > 1 and goal.fluid.ask_rate then
+      -- (Only want of room or of yield gets better with fewer machines: not a well or a shore that isn't there.)
+      if goal.fluid.graph and (goal.fluid.units or 1) > 1 and goal.fluid.ask_rate and FEWER_HELPS[S.code]
+          and not tostring(S.why):find("no shore of", 1, true) then
         -- (A layout of fewer machines: about the rate with one machine less.)
         hint = "; ask for at most " .. util.rate_text_down(goal.fluid.ask_rate * (goal.fluid.units - 1) / goal.fluid.units) .. " (a layout of fewer machines)"
       end
@@ -295,7 +299,7 @@ function P.init(M, shared)
         local avoid = M.layout_boxes(L, o)
         for _, a in ipairs(o.avoid or {}) do avoid[#avoid + 1] = a end
         L[part[1]] = line
-        local better, item = poles.way(e, usable, o.pole, line.from, nil, to, avoid)
+        local better, item = poles.way(e, usable, o.pole, line.from, to, avoid)
         if better and item ~= o.pole then
           local name = prototypes.item[item].place_result.name
           local half = prototypes.entity[name].tile_width / 2

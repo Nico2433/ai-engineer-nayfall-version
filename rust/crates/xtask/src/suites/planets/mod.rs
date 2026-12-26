@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 mod advice;
+mod burns;
 mod late;
 mod lignumis;
 mod machines;
@@ -215,6 +216,9 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
     if ["lignumis", "fulgora", "nauvis"].contains(&name) {
         println!("  {}", late::check_trigger_exec(name, &w).await?);
     }
+    if name == "nauvis" {
+        println!("  {}", site::check_plate_trigger(&w).await?);
+    }
     if name == "fulgora" {
         println!("  {}", late::check_delivery(&w).await?);
         println!("  {}", late::check_recycle_step(&w).await?);
@@ -247,10 +251,7 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
 }
 
 pub async fn run() -> R<()> {
-    let wanted = std::env::var("PLANET")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| NAMES.join(","));
+    let wanted = crate::case::selector("PLANET").unwrap_or_else(|| NAMES.join(","));
     let names: Vec<String> = wanted
         .split(',')
         .map(|n| n.trim().to_string())
@@ -373,6 +374,49 @@ pub async fn run() -> R<()> {
                         "fulgora sorting cell (science {science}, drill {drill}): FAILED {e}"
                     );
                 }
+            }
+        }
+        if names.iter().any(|n| n == "gleba") {
+            let o = options("gleba", ports::PLANETS)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "gleba", None).await?;
+                    println!("  {}", burns::check_gleba(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("gleba burns: FAILED {e}");
+            }
+        }
+        if names.iter().any(|n| n == "nauvis") {
+            let o = options("nauvis", ports::PLANETS)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "nauvis", None).await?;
+                    println!("  {}", burns::check_no_coal_ore(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("no coal ore: FAILED {e}");
+            }
+        }
+        if names.iter().any(|n| n == "nauvis") {
+            let mut o = options("nauvis", ports::PLANETS)?;
+            burns::coal_no_fuel(&mut o);
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "nauvis", None).await?;
+                    println!("  {}", burns::check_coal_no_fuel(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("coal no fuel: FAILED {e}");
             }
         }
         if names.iter().any(|n| n == "obsidiax") {

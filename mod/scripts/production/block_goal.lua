@@ -4,18 +4,19 @@
 -- shape can make, the goal is the usual column.
 -- Keep-busy hangs its own too (M.auto, M.offer; "keep-busy hangs its own goals" in the plan): it never asks, a refusal is
 -- its usual way, and what it fed by hand stops being fed once the block gives the rate.
+local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
 local marks = require("scripts.crew.marks")
 local goals = require("scripts.production.goals")
-local goal_kinds = require("scripts.production.goal_kinds")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 local bus_read = require("scripts.production.bus_read")
 local bus_find = require("scripts.production.bus_find")
 local block_build = require("scripts.production.block_build")
 local block_parts = require("scripts.production.block_parts")
-local base_supply = require("scripts.production.base_supply")
-local milestones = require("scripts.auto.milestones")
-local ap_core = require("scripts.auto.autopilot_core")
+local base_supply = require("scripts.job.base_supply")
+local milestones = require("scripts.knowledge.milestones")
+local news = require("scripts.crew.news")
 
 local M = {}
 
@@ -30,11 +31,17 @@ goal_kinds.add("hung", {
     for _, box in ipairs(goal.hung.boxes or {}) do area(box, true) end
   end,
   holds = function() return true end,
+  -- (Built once it is measured: taps and all.)
+  going_up = function(goal)
+    local b = block_build.get(goal.hung.block)
+    return b ~= nil and b.phase ~= "measure" and b.phase ~= "done"
+  end,
   -- (A block that waits for a part goes on when it comes: block_parts.lacking.)
   again = function(rec, goal)
     local b = block_build.get(goal.hung.block)
     return b ~= nil and b.lacks ~= nil and block_parts.arrived(b, rec) and block_build.resume(goal)
   end,
+  resume = function(goal) return block_build.resume(goal) end,
   -- (block_build.lua does its work and measures it.)
   decide = function(_, _, goal) return nil, goal.status == "ACTIVE" and goal.hung.doing or nil end,
   measure = function() end,
@@ -79,16 +86,16 @@ local function same_goal(rec, item)
   end
 end
 
-local function create(rec, item, at, rate, origin)
+local function create(rec, item, at, rate, origin, recipe)
   local e = rec.entity
   local goal = goals.add_custom(rec, {kind = "automate", item = item, rate = rate or 0, origin = origin,
     surface = e.surface.name, force = e.force.name, key = "hung:" .. item .. ":" .. e.surface.name, status = "ACTIVE",
     trace = {at and "hung from the bus at (" .. math.floor(at.x) .. "," .. math.floor(at.y) .. ")" or "no place named"},
-    created = game.tick, hung = {boxes = {}, doing = at and "reading the bus" or "looking for a main bus near home", looking = not at or nil},
+    created = game.tick, hung = {boxes = {}, doing = at and "reading the bus" or "looking for a main bus near home", looking = not at or nil, recipe = recipe},
     tasks = {{kind = "BUILD", target = item, item = item, executor = "hung", rate = rate or 0},
       {kind = "VERIFY", target = item, rate = rate or 0}}})
   goal.hung.block = block_build.start(rec, {item = item, x = at and at.x, y = at and at.y, rate = rate and rate / 60,
-    goal_id = goal.id, auto = origin == "AUTONOMOUS" or nil})
+    goal_id = goal.id, auto = origin == "AUTONOMOUS" or nil, recipe = recipe})
   return goal
 end
 
@@ -104,7 +111,7 @@ local function standing(rec, item)
     if g.item == item then
       if g.status == "CANCELLED" then
         if g.owner_cancelled then return true end
-      elseif not hand_fed(g) then return true end
+      elseif not hand_fed(g) or g.status == "BLOCKED" and goals.holds(g) then return true end
     end
   end
   return false
@@ -116,8 +123,7 @@ local function refusal_key(rec, item) return rec.entity.force.name .. "|" .. rec
 -- look's table, so that the belts are counted once in it.
 local function decided_on(rec, seen)
   local e = rec.entity
-  seen.belts = seen.belts or e.surface.count_entities_filtered{force = e.force,
-    type = {"transport-belt", "underground-belt", "splitter"}, position = where.home(rec), radius = bus_find.RADIUS}
+  seen.belts = seen.belts or bus_find.belt_count(e.surface, e.force, where.home(rec))
   return milestones.research_rev(e.force) .. "|" .. seen.belts
 end
 
@@ -125,9 +131,9 @@ end
 -- being built, and this one could be hung after it. `stall`: ticks without progress after which the usual way goes on.
 local function auto(rec, item, rate, stall, seen)
   local e = rec.entity
-  if not (prototypes.item[item] and base_supply.on()) or standing(rec, item) then return nil end
-  local recipe = e.force.recipes[item]
-  if not (recipe and recipe.enabled) then return nil end
+  if not (prototypes.item[item] and base_supply.may_tap()) or standing(rec, item) then return nil end
+  local recipe = handcraft.enabled_for(e.force, item)
+  if not recipe then return nil end
   for _, i in ipairs(recipe.ingredients) do
     if i.type == "fluid" then return nil end
   end
@@ -153,7 +159,7 @@ end
 -- Whether a bus may stand near home for a goal that is an item's, fed by hand.
 function M.bus_near(rec, goal)
   local e = rec.entity
-  return goal.kind == "automate" and prototypes.item[goal.item] ~= nil and base_supply.on()
+  return goal.kind == "automate" and prototypes.item[goal.item] ~= nil and base_supply.may_tap()
     and bus_find.possible(e.surface, e.force, where.home(rec))
 end
 
@@ -164,7 +170,7 @@ function M.offer(rec, stall)
   rec.bus_offered = game.tick
   local seen = {}
   for _, g in ipairs(goals.here(rec)) do
-    if hand_fed(g) and not g.tag and (g.status == "ACTIVE" or g.status == "COMPLETE") then
+    if hand_fed(g) and not g.tag and goals.running(g) then
       local got = M.auto(rec, g.item, g.rate, stall, seen)
       if got == "wait" then return end
       if got then return got end
@@ -180,15 +186,15 @@ function M.refused(rec, goal, why)
   local said = (storage.bus_refused[key] or {}).said
   storage.bus_refused[key] = {on = decided_on(rec, {}), said = kind,
     till = why:find("^RATE_LIMIT") and game.tick + RATE_AGAIN or nil}
-  goal.status, goal.reason = "CANCELLED", "not hung from the bus: " .. why
-  goals.touch(goal, rec.id)
+  goals.cancel(rec.id, goal)
+  goal.reason = "not hung from the bus: " .. why
   -- (Asked again and answered the same: not said again.)
-  if said ~= kind then ap_core.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): made the usual way.") end
+  if said ~= kind then news.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): made the usual way.") end
 end
 
 -- A block of keep-busy's has its place.
 function M.accepted(rec, goal, from)
-  ap_core.tell(rec, "Hanging a block for " .. goal.item .. " from " .. from .. ".")
+  news.tell(rec, "Hanging a block for " .. goal.item .. " from " .. from .. ".")
 end
 
 -- A block at its rate: keep-busy stops feeding its own hand-fed machines for the item. They stay where they are. How many
@@ -199,8 +205,8 @@ function M.measured(rec, hung)
     -- (One paused with keep-busy off too: it mustn't start again when it's turned on. A blocked one too, the dry bus may
     -- have starved it: planned again later, it would be fed beside the block.)
     if g ~= hung and hand_fed(g) and g.item == hung.item and g.surface == hung.surface and not g.superseded
-        and (g.status == "ACTIVE" or g.status == "COMPLETE" or g.status == "BLOCKED" or (g.status == "PAUSED" and g.paused_from)) then
-      if g.status ~= "PAUSED" then goals.pause(rec.id, g) end
+        and (goals.running(g) or g.status == "BLOCKED" or (g.status == "PAUSED" and g.paused_from)) then
+      if g.status ~= "PAUSED" then goals.pause(rec.id, g, nil, "autopilot") end
       g.superseded, g.reason_before, g.reason = hung.id, g.reason, "the block on the bus makes it now"
       goals.touch(g, rec.id)
       n = n + 1
@@ -214,29 +220,49 @@ function M.released(rec, goal_id)
   local busy = (storage.keep_busy or {})[rec.id]
   for _, g in ipairs(goals.list(rec.id)) do
     if g.superseded == goal_id and g.status == "PAUSED" then
-      if busy then g.status, g.paused_from = g.paused_from or "ACTIVE", nil end
+      -- (One a player paused stays so. A save from before kept nobody: the block paused it.)
+      if g.paused_by ~= "player" then
+        if g.origin == "PLAYER" or busy then goals.come_back(rec.id, g)
+        else g.paused_by = "autopilot" end
+      end
       g.reason, g.superseded, g.reason_before = g.reason_before, nil, nil
       goals.touch(g, rec.id)
     end
   end
 end
 
+-- Whether `at` names the place `before` (what somebody pointed at first).
+local function same_place(at, before)
+  return before ~= nil and math.abs(at.x - before.x) < 1 and math.abs(at.y - before.y) < 1
+end
+
 -- A goal for `item` hung from the bus at `at` (a position, or nil: the asker's last ping, else the bus near home, looked
--- for over some ticks), at `rate` a minute (or nil).
+-- for over some ticks), at `rate` a minute (or nil), by `recipe` (or nil: the planner's choice).
 -- Returns the goal and whether it was there already; nil for the usual column, with why when a place was named.
-function M.try(rec, item, at, rate)
+function M.try(rec, item, at, rate, recipe)
   local e = rec.entity
+  -- (One that doesn't exist: the usual way says which do.)
+  if recipe and not (prototypes.recipe[recipe] and not prototypes.recipe[recipe].hidden) then return nil end
   local there = same_goal(rec, item)
   local before
   if there then
-    if there.status == "PAUSED" then goals.take_up(rec.id, there) end
-    if there.status ~= "BLOCKED" then
+    if there.status == "PAUSED" then goals.take_up(rec.id, there) end -- (a blocked one paused comes back blocked, below)
+    local b = block_build.get(there.hung.block)
+    -- (What was asked before, or any step's of the block once it is planned.)
+    local other = recipe and recipe ~= there.hung.recipe and not (b and b.step_recipes and b.step_recipes[recipe])
+        and recipe ~= (b and b.product_recipe or not there.hung.recipe and item)
+    -- (A blocked one with something of it standing goes on with it, unless another place or recipe is named.)
+    if there.status ~= "BLOCKED" or not other and (not at or same_place(at, block_build.pointed(there))) and goals.go_on(rec, there) then
+      if other then
+        util.fail("Goal " .. there.id .. " already hangs a block for " .. item .. ": cancel it, then add again with this recipe")
+      end
       -- (Keep-busy's own, asked for: the owner's from here.)
       there.origin = "PLAYER"
       block_build.owned(there)
       return there, true
     end
     before = block_build.pointed(there)
+    recipe = recipe or there.hung.recipe
     block_build.cancel(there) -- (first: it reads which parts a player took, which cancel forgets)
     goals.cancel(rec.id, there)
     there.owner_cancelled = nil
@@ -254,27 +280,27 @@ function M.try(rec, item, at, rate)
     if not (bus and by(bus, at)) then
       return nil, nil, "no bus within " .. NEAR .. " tiles of (" .. math.floor(at.x) .. "," .. math.floor(at.y) .. ")"
     end
-    if not base_supply.on() and not pinged(rec, bus) then
+    if not base_supply.may_tap() and not pinged(rec, bus) then
       util.fail("Tapping that bus takes the base's production, which the map setting ai-engineer-use-force-production has off. " ..
         "Your owner can ping the bus and ask again, or turn the setting on.")
     end
   else
     -- (Nobody pointed at a bus: none is tapped with the base's production off, and a standing goal isn't asked twice.)
-    if has_goal(rec, item) or not base_supply.on() then return nil end
+    if has_goal(rec, item) or not base_supply.may_tap() then return nil end
     if not bus_find.possible(e.surface, e.force, where.home(rec)) then
       return nil, nil, "no main bus within " .. bus_find.RADIUS .. " tiles of home"
     end
   end
-  return create(rec, item, at, rate, "PLAYER"), false
+  return create(rec, item, at, rate, "PLAYER", recipe), false
 end
 
 -- No block's shape makes it after all: the same goal, id and all, becomes the usual column, told why.
 function M.column(rec, goal, why, at)
   local list = goals.list(rec.id)
-  local id, created = goal.id, goal.created
+  local id, created, recipe = goal.id, goal.created, goal.hung and goal.hung.recipe
   goals.cancel(rec.id, goal)
   goal.hung = nil
-  local ok, new, stood = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER")
+  local ok, new, stood = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER", recipe)
   if not ok then util.unexpected("goal " .. goal.item, new) end
   if not ok then
     if not (type(new) == "table" and new.expected) then error(new, 0) end
@@ -285,7 +311,7 @@ function M.column(rec, goal, why, at)
   if stood then
     goal.reason = "not hung from the bus: " .. why .. "; goal " .. new.id .. " makes it already"
     goals.touch(goal, rec.id)
-    ap_core.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): goal " .. new.id .. " makes it already.")
+    news.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): goal " .. new.id .. " makes it already.")
     return
   end
   for i = #list, 1, -1 do
@@ -300,14 +326,14 @@ function M.column(rec, goal, why, at)
   goals.touch(goal, rec.id)
   -- (on_change reports to the app too, as goal_blocked for anything not COMPLETE: for one that goes on, only the line.)
   local said = goal.item .. " isn't hung from the bus (" .. why .. "): built the usual way"
-  if goal.status == "ACTIVE" then ap_core.tell(rec, said:sub(1, 1):upper() .. said:sub(2) .. ".")
+  if goal.status == "ACTIVE" then news.tell(rec, said:sub(1, 1):upper() .. said:sub(2) .. ".")
   elseif goals.on_change then goals.on_change(rec, goal, said) end
 end
 
--- (Keep-busy reaches this through autopilot_core.)
+-- What keep-busy asks (`auto`, `offer`) when it chooses for itself.
 -- Off for now: on a copy of the owner's base it made less with it (docs/plans/bus-blocks.md, "Keep-busy hangs its own goals").
 local BY_ITSELF = false
-ap_core.bus_goal = BY_ITSELF and M or {auto = function() end, offer = function() end}
+M.by_itself = BY_ITSELF and M or {auto = function() end, offer = function() end}
 
 block_build.column, block_build.refused, block_build.measured, block_build.released, block_build.accepted =
   M.column, M.refused, M.measured, M.released, M.accepted

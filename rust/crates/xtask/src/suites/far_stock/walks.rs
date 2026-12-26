@@ -12,6 +12,8 @@ const SETUP: &str = concat!(
     "for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end ",
     "for _,x in pairs(s.find_entities_filtered{force=f}) do if x.type~='character' then x.destroy() end end ",
     "for _,x in pairs(s.find_entities_filtered{type={'tree','resource'}}) do x.destroy() end ",
+    // (The same column goes up on the same spot scene after scene: not one that doesn't stay, knowledge/churn.lua.)
+    "rec.placed=nil ",
     "rec.memory=nil rec.job=nil rec.crafts=nil rec.given_view=nil rec.own_view=nil rec.auto=nil storage.base_supply=nil storage.keep_busy={} e.clear_items_inside() e.teleport({0,0}) ",
     "local function put(name,x,y,dir) local b=s.create_entity{name=name,position={x,y},direction=dir,force=f} assert(b,name) return b end ",
     "put('electric-energy-interface',-4,2) put('small-electric-pole',-1.5,2.5) ",

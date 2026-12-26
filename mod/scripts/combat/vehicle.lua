@@ -6,21 +6,23 @@
 -- pathfinder gave for the vehicle's own collision box); a spidertron walks by itself with `autopilot_destination` and needs no path.
 -- Trains are not covered. Fuel and ammo are put in by hand from what the engineer carries.
 local util = require("scripts.core.util")
+local base_supply = require("scripts.job.base_supply")
 local geometry = require("scripts.core.geometry")
 local copies = require("scripts.core.copy")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
-local danger = require("scripts.combat.danger")
-local arms = require("scripts.combat.arms")
-local threat = require("scripts.combat.threat")
+local danger = require("scripts.knowledge.danger")
+local arms = require("scripts.knowledge.arms")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
 local memory = require("scripts.crew.memory")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local remote = require("scripts.combat.vehicle_remote")
 local marks = require("scripts.crew.marks")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local wait_for_robots = require("scripts.job.jobs_walking").wait_for_robots
 local containers = require("scripts.core.containers")
+local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
 local M = {}
 local ARRIVE, brake = route.ARRIVE, route.brake
@@ -36,7 +38,7 @@ local PINGED = 8 -- tiles: a ping this near a vehicle means it
 -- its clearance, a quiet one only the ground next to it, ten roaming enemies...). Deaths there are a warning, never a refusal, and the
 -- vehicle's own place is never refused: boarding what is within reach goes ahead.
 local function refuse_danger(rec, target)
-  local a = danger.assess(rec.entity.surface, target, rec.entity.force)
+  local a = danger.assess(rec.entity.surface, target, rec.entity.force, nil, true)
   if a.level == "deadly" then
     util.fail(serpent.line(util.pos(target)) .. " is too dangerous (" .. danger.describe(a) .. "). To attack what is there with the vehicle, " ..
       "call clear with vehicle (it drives there itself and fights from it)")
@@ -47,15 +49,10 @@ end
 -- surface, not only within SEARCH).
 local function candidates(rec, name, anywhere)
   local e, out = rec.entity, {}
-  for _, v in ipairs(e.surface.find_entities_filtered{position = not anywhere and e.position or nil, radius = not anywhere and SEARCH or nil,
-    force = e.force, type = containers.VEHICLE_TYPES}) do
+  for _, v in ipairs(route.vehicles(e, not anywhere and SEARCH or nil)) do
     if (not name or route.is_kind(v, name)) and route.free_for(rec, v) then out[#out + 1] = v end
   end
-  table.sort(out, function(a, b)
-    local da, db = util.distance(a.position, e.position), util.distance(b.position, e.position)
-    if da ~= db then return da < db end
-    return a.unit_number < b.unit_number
-  end)
+  table.sort(out, geometry.nearer(e.position))
   return out
 end
 
@@ -132,35 +129,32 @@ local function carried_fuel(e, v)
 end
 
 -- What the vehicle needs that the engineer doesn't carry and the chests it may take from hold (jobs.allowed_chests: the owner's role
--- chests and the ones at a ping): fuel when it has none, and ammo for its guns with none loaded. {chest, item, count} each, by the
+-- chests and the ones at a ping): fuel when it has none, and ammo for its guns with none loaded. {chest, item, quality (nil: normal), count} each, by the
 -- fuel's categories and the guns' ammo categories, read from the prototypes.
 local function wanted_from_chests(rec, v)
   local e = rec.entity
   local chests = jobs.allowed_chests(rec, nil, nil, true)
   local out = {}
   if #chests == 0 then return out end
-  local function best_in(accepts)
-    local best
-    for _, c in ipairs(chests) do
-      for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
-        if s.quality == nil or s.quality == "normal" or (type(s.quality) == "table" and s.quality.name == "normal") then
-          local value = accepts(s.name)
-          if value and (not best or value > best.value) then best = {chest = c, item = s.name, count = s.count, value = value} end
-        end
-      end
-    end
-    return best
-  end
   local fuel = v.get_fuel_inventory()
   local cats = defense.fuel_categories(v)
   if fuel and fuel.is_empty() and cats and not carried_fuel(e, v) then
-    local names = {}
+    -- (Each chest's best and its quality by the one picker, then the best of those: of the chests holding it, one at normal first.)
+    local found, names = {}, {}
     for _, c in ipairs(chests) do
-      for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do names[#names + 1] = s.name end
+      local name, quality = proto.held_fuel(c.get_inventory(defines.inventory.chest), cats)
+      if name then
+        found[#found + 1], names[#names + 1] = {chest = c, item = name, quality = quality}, name
+      end
     end
-    local pick = defense.best_fuel(names, cats)
-    local f = pick and best_in(function(name) return name == pick and 1 or nil end)
-    if f then out[#out + 1] = {chest = f.chest, item = f.item, count = math.min(f.count, FUEL_FILL)} end
+    local pick, f = proto.best_fuel(names, cats), nil
+    for _, one in ipairs(found) do
+      if one.item == pick and (not f or (one.quality == "normal" and f.quality ~= "normal")) then f = one end
+    end
+    if f then
+      local held = f.chest.get_item_count({name = f.item, quality = f.quality})
+      out[#out + 1] = {chest = f.chest, item = f.item, quality = f.quality, count = math.min(held, FUEL_FILL)}
+    end
   end
   local inv = containers.ammo_of(v)
   local okg, guns = pcall(function() return gunproto.guns(v.prototype) end)
@@ -184,16 +178,33 @@ local function wanted_from_chests(rec, v)
   return out
 end
 
--- Fuel from the pack into an empty burner vehicle; returns what went in, as a line for the result (or nil).
-local function fuel_up(e, v)
-  local fuel = v.get_fuel_inventory()
-  if fuel and fuel.is_empty() then
+-- How long (ticks at full power) burner vehicle `v` still runs on what it can reach: what is burning, its fuel slots, its trunk
+-- (the engine takes from it by itself) and the pack of `e`. nil: it burns nothing.
+local function runs_for(e, v)
+  local cats = defense.fuel_categories(v)
+  if not cats then return nil end
+  local joules = v.burner.remaining_burning_fuel
+  for _, inv in pairs({v.get_fuel_inventory(), v.type == "car" and v.get_inventory(defines.inventory.car_trunk) or nil, e.get_main_inventory()}) do
+    for _, st in ipairs(inv.get_contents()) do
+      local item = prototypes.item[st.name]
+      if proto.burns(item, cats) then joules = joules + st.count * item.fuel_value end
+    end
+  end
+  return joules * v.prototype.burner_prototype.effectivity / v.prototype.get_max_energy_usage()
+end
+
+-- The one answer about a vehicle's fuel: an empty burner is fuelled from the pack (not when only `asked`); returns what went in, as a
+-- line for the result (or nil), and how long it runs on what it can reach (runs_for).
+local function fuel_up(e, v, asked)
+  local fuel, line = v.get_fuel_inventory(), nil
+  if not asked and fuel and fuel.is_empty() then
     local name, quality = carried_fuel(e, v)
     if name and fuel.can_insert{name = name, quality = quality, count = 1} then
       local n = util.move_items(e.get_main_inventory(), fuel, name, quality, FUEL_FILL)
-      if n > 0 then return "fuel " .. name .. " x" .. n end
+      if n > 0 then line = "fuel " .. name .. " x" .. n end
     end
   end
+  return line, runs_for(e, v)
 end
 local function supply(rec, e, v)
   local put = {}
@@ -259,14 +270,14 @@ local OFFSETS = {0, -1 / 12, 1 / 12, -1 / 6, 1 / 6, -0.28, 0.28} -- (turns, off 
 local function blocked(v, p, margin)
   local box = v.prototype.collision_box
   local half = math.max(box.right_bottom.x, box.right_bottom.y) + 0.3
-  local area = {{p.x - half, p.y - half}, {p.x + half, p.y + half}}
+  local area = geometry.box_around(p, half)
   if v.surface.count_tiles_filtered{area = area, collision_mask = "player"} > 0 then return true end
   for _, o in ipairs(v.surface.find_entities_filtered{area = area}) do
     if o ~= v and o.type ~= "unit" and o.type ~= "spider-unit" and o.type ~= "character" and o.type ~= "corpse" and o.type ~= "spider-leg"
       and threat.collides(v.prototype, o.prototype) then return true end
   end
   local wide = half + (margin or 1.5)
-  for _, o in ipairs(v.surface.find_entities_filtered{area = {{p.x - wide, p.y - wide}, {p.x + wide, p.y + wide}}, force = v.force}) do
+  for _, o in ipairs(v.surface.find_entities_filtered{area = geometry.box_around(p, wide), force = v.force}) do
     if o ~= v and o.type ~= "character" and o.type ~= "corpse" and o.type ~= "spider-leg" and not containers.is_vehicle(o.type)
       and o.type ~= "entity-ghost" and threat.collides(v.prototype, o.prototype) then return true end
   end
@@ -480,7 +491,7 @@ jobs.kinds.drive = {
         job.current.radius = 3
         if not jobs.kinds.walk.tick(rec, job.current) then return nil end
         job.current = nil
-        util.move_items(w.chest.get_inventory(defines.inventory.chest), e.get_main_inventory(), w.item, nil, w.count)
+        base_supply.take_out(rec, w.chest, w.item, w.count, w.quality, "gear")
         table.remove(job.fetch, 1)
         return nil
       end

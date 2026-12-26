@@ -1,10 +1,11 @@
 -- Clear plans, the vehicle part: what a vehicle's guns hold and may fire, the gun that takes a group soonest, and the vehicle chosen.
 -- (A part of scripts.combat.clear_estimate; clear.lua names the whole.)
-local threat = require("scripts.combat.threat")
+local util = require("scripts.core.util")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local vehicle = require("scripts.combat.vehicle")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_edge = require("scripts.combat.clear_edge")
 local containers = require("scripts.core.containers")
@@ -208,19 +209,21 @@ local function board_load(rec, job)
   local st = plan.gun and held_in(inv, plan.gun)
   if st then plan.ammo, plan.blast = st.name, (threat.blast(st.name)) end
 end
+-- A fight from a car is left when less than this much running (ticks at full power) is left in reach; a way there is reckoned at this
+-- speed (tiles a tick).
+local FUEL_RESERVE, DRIVE_SPEED = 20 * 60, 0.15
 -- The vehicle of ours (cars, tanks, spidertrons) that takes the group losing the least of its health (its guns against their
 -- resistances, their damage against its own), or nil and why not.
 -- `only`: the vehicle the owner named (its name, or what it called one of its own): no other is considered.
 local function vehicle_plan(rec, group, only)
   local e = rec.entity
   -- (A vehicle the owner named is found wherever it stands on the surface; else the ones within 80 tiles.)
-  local list = e.surface.find_entities_filtered{position = (not only) and e.position or nil, radius = (not only) and 80 or nil, force = e.force, type = {"car", "spider-vehicle"}}
+  local list = route.vehicles(e, (not only) and 80 or nil)
   if only then
     local keep = {}
     for _, v in ipairs(list) do if vehicle.is_named(rec, v, only) then keep[#keep + 1] = v end end
     list = keep
   end
-  table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
   local free, busy = {}, {}
   for _, v in ipairs(list) do
     local taken = route.taken(rec, v)
@@ -233,14 +236,16 @@ local function vehicle_plan(rec, group, only)
   if #items > 0 then why = why .. "; but " .. table.concat(items, "; ") end
   local enemies = threat.enemies(e.surface, e.force, group[1].position, 40)
   for _, v in ipairs(free) do
-    local fuel = v.get_fuel_inventory()
-    local cats = fuel and defense.fuel_categories(v)
-    local fuelled = not fuel or not fuel.is_empty() or (cats ~= nil and defense.fuel_for(e.get_main_inventory(), cats) ~= nil)
-    if not fuelled then why = "the " .. route.name(v) .. " has no fuel"
+    local _, left = defense.vehicle_fuel(e, v, true)
+    if left and left <= 0 then why = "the " .. route.name(v) .. " has no fuel"
     else
       -- (Judged by what it would be loaded with: nothing moves until the engineer gets into the one chosen.)
       local plan, no = vehicle_gun(rec, group, v, false, defense.plan_load(rec, v, enemies))
+      local takes = plan and FUEL_RESERVE + util.distance(v.position, group[1].position) / DRIVE_SPEED + plan.seconds * 60
       if not plan then why = no
+      elseif left and left < takes then
+        why = string.format("the %s has fuel for about %d s (burner, trunk and my pack), and getting there and fighting takes about %d s",
+          route.name(v), math.floor(left / 60), math.ceil(takes / 60))
       else
         others[#others + 1] = route.name(v) .. " " .. string.format("%.1f s, %.1f%% of its health lost", plan.seconds, plan.loss * 100)
         if not best or plan.loss < best.loss or (plan.loss == best.loss and plan.seconds < best.seconds) then best = plan end
@@ -251,4 +256,4 @@ local function vehicle_plan(rec, group, only)
   return best, why
 end
 
-return {tune = TUNE, held_report = held_report, held_text = held_text, usable_rounds = usable_rounds, vehicle_gun = vehicle_gun, fleet_guns = fleet_guns, wreck_limit = TUNE, board_load = board_load, retarget = retarget, vehicle_plan = vehicle_plan}
+return {FUEL_RESERVE = FUEL_RESERVE, tune = TUNE, held_report = held_report, held_text = held_text, usable_rounds = usable_rounds, vehicle_gun = vehicle_gun, fleet_guns = fleet_guns, wreck_limit = TUNE, board_load = board_load, retarget = retarget, vehicle_plan = vehicle_plan}

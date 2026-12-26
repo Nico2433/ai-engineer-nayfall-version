@@ -4,7 +4,7 @@
 -- platform goes with it aboard (`lost`). The job that does the trip is `job/kind_travel.lua`.
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")
@@ -50,9 +50,11 @@ function M.where(p)
   return "flying" .. (connection and (" along " .. connection.name) or "") .. (from and (" from " .. from.name) or "")
 end
 
+local function thruster_count(p) return p.surface.count_entities_filtered{type = "thruster", limit = 1} end
+
 -- One platform as the model reads it: name, where, and whether a traveller can use it (a hub to land in, thrusters that move it).
 function M.entry(p)
-  local thrusters = p.surface.count_entities_filtered{type = "thruster", limit = 1}
+  local thrusters = thruster_count(p)
   return {name = p.name, where = M.where(p), thrusters = thrusters > 0 or nil, no_thrusters = thrusters == 0 and "cannot move" or nil}
 end
 
@@ -66,7 +68,7 @@ end
 function M.list_text(rec)
   local names = {}
   for _, p in ipairs(M.platforms(rec.entity.force)) do
-    names[#names + 1] = p.name .. " (" .. M.where(p) .. (p.surface.count_entities_filtered{type = "thruster", limit = 1} == 0 and ", no thrusters" or "") .. ")"
+    names[#names + 1] = p.name .. " (" .. M.where(p) .. (thruster_count(p) == 0 and ", no thrusters" or "") .. ")"
   end
   return #names > 0 and table.concat(names, "; ") or "none"
 end
@@ -108,11 +110,13 @@ function M.planets_text()
   return table.concat(names, ", ")
 end
 
+local function silos(surface, force) return surface.find_entities_filtered{type = "rocket-silo", force = force} end
+
 -- The rocket silo of the engineer's force on its surface that is ready to launch (nearest), and otherwise what each one lacks.
 function M.silo(rec)
   local e = rec.entity
   local best, best_d, states = nil, nil, {}
-  for _, s in ipairs(e.surface.find_entities_filtered{type = "rocket-silo", force = e.force}) do
+  for _, s in ipairs(silos(e.surface, e.force)) do
     local state = status_name(s)
     -- (A rocket the owner has filled with cargo for a ship is theirs: it isn't used for a passenger.)
     local cargo = false
@@ -142,7 +146,7 @@ function M.warnings(rec, to_planet)
   if to_planet then
     local surface = to_planet.surface
     local up = false
-    for _, s in ipairs(surface and surface.find_entities_filtered{type = "rocket-silo", force = e.force} or {}) do
+    for _, s in ipairs(surface and silos(surface, e.force) or {}) do
       if s.prototype.launch_to_space_platforms ~= false then up = true break end
     end
     if not up then
@@ -307,27 +311,61 @@ function M.lost(rec)
   return true
 end
 
+-- The claim on `p`'s schedule that somebody still holds, or nil (claims of engineers that are gone or no longer hold a stop are dropped).
+local function claim_of(p)
+  local claim = (storage.ship_claims or {})[p.index]
+  if not claim then return nil end
+  for id in pairs(claim.holders) do
+    local other = storage.engineers[id]
+    if not (other and ((other.travel and other.travel.token) or other.recall_token)) then claim.holders[id] = nil end
+  end
+  if next(claim.holders) then return claim end
+  storage.ship_claims[p.index] = nil
+end
+
+local function claimed_text(p, claim)
+  local names = {}
+  for id in pairs(claim.holders) do names[#names + 1] = (storage.engineers[id] or {}).name or tostring(id) end
+  table.sort(names)
+  return p.name .. " is already sent to " .. claim.station .. " for " .. table.concat(names, ", ") .. ": one place at a time. Wait for them, or ask your owner"
+end
+
+-- Why `p` won't get to `location` (a space location's name) as things stand, or nil; nil too when it is there.
+-- `flyer`: the engineer that is to send it, so another's claim for another place counts (not its own: a new trip of its own
+-- replaces the old one's stop). The one question of `travel`, before anything is done, and of its waits.
+function M.stuck(p, location, flyer)
+  local at = p.space_location
+  if at and at.name == location then return nil end
+  if thruster_count(p) == 0 then return p.name .. " is " .. M.where(p) .. " and can't move: it has no thrusters. Ask your owner to build some" end
+  if p.paused then return p.name .. " is paused: I don't unpause a ship. Unpause it (or bring it to " .. location .. " yourself) and ask again" end
+  local claim = flyer and claim_of(p)
+  if claim and claim.station ~= location and (not claim.holders[flyer.id] or table_size(claim.holders) > 1) then
+    return claimed_text(p, claim)
+  end
+end
+
+-- Whether `p`'s schedule has a stop at `location` (it is heading there, or will): its own, or one an interrupt sends it to.
+function M.heads_for(p, location)
+  local schedule = p.get_schedule()
+  local lists = {schedule.get_records() or {}}
+  for _, interrupt in ipairs(schedule.get_interrupts()) do lists[#lists + 1] = interrupt.targets end
+  for _, list in ipairs(lists) do
+    for _, r in ipairs(list) do
+      if r.station == location then return true end
+    end
+  end
+  return false
+end
+
 -- `fly`: a temporary stop at `location` on the schedule of the ship the owner named as the engineer's, and the ship sent to it. Returns what it
 -- changed (kept in `rec.travel.token`, or `rec.recall_token` before boarding). Our stop is known by its wait: 3600 ticks plus the engineer's id
 -- (`recall`: ten minutes plus the id, the time to walk to the chests and the silo), so it is never mistaken for the owner's or another
 -- engineer's stop at the same planet. One claim a ship (`storage.ship_claims`): a second engineer may ask for the same place and shares
--- it (the ship goes back to its own schedule when the last one is done), never for another place. The caller refuses a paused ship.
+-- it (the ship goes back to its own schedule when the last one is done), never for another place. The caller asks M.stuck first.
 function M.send(p, location, rec, recall)
   storage.ship_claims = storage.ship_claims or {}
-  local claim = storage.ship_claims[p.index]
-  if claim then
-    -- (Claims of engineers that are gone or no longer hold a stop are dropped.)
-    for id in pairs(claim.holders) do
-      local other = storage.engineers[id]
-      if not (other and ((other.travel and other.travel.token) or other.recall_token)) then claim.holders[id] = nil end
-    end
-    if next(claim.holders) == nil then claim = nil storage.ship_claims[p.index] = nil end
-  end
-  if claim and claim.station ~= location then
-    local names = {}
-    for id in pairs(claim.holders) do names[#names + 1] = (storage.engineers[id] or {}).name or tostring(id) end
-    util.fail(p.name .. " is already sent to " .. claim.station .. " for " .. table.concat(names, ", ") .. ": one place at a time. Wait for them, or ask your owner")
-  end
+  local claim = claim_of(p)
+  if claim and claim.station ~= location then util.fail(claimed_text(p, claim)) end
   local schedule = p.get_schedule()
   local records = schedule.get_records() or {}
   local at, at_station = schedule.current, records[schedule.current] and records[schedule.current].station
@@ -381,8 +419,7 @@ end
 -- Every couple of seconds (events_ticks): trips nobody is running a job for still end right (a stopped job in a pod), a schedule is put back,
 -- and a lost platform is noticed.
 function M.sweep()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the ship sweep", function(rec)
     if rec.travel then
       if rec.entity and rec.entity.valid then
         M.update(rec)
@@ -404,7 +441,7 @@ function M.sweep()
       if rec.auto_at and rec.auto_at ~= at then M.switch_surface(rec, rec.auto_at, at) end
       rec.auto_at = at
     end
-  end
+  end)
 end
 
 -- A line of memory's index for the remembered ship.

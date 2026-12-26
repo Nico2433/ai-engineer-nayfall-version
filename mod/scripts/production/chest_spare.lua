@@ -1,18 +1,19 @@
 -- What a source chest has to spare of an item for a build: not what a machine fed from it needs (given chests), nor what another
 -- engineer is on its way to take. Read from the world and the other engineers' jobs each time: nothing is kept.
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local group = require("scripts.core.group")
+local core_proto = require("scripts.core.proto")
+local feeders = require("scripts.core.feeders")
 
 local M = {}
-
-local REACH = 3 -- how far off an inserter taking from a chest may stand
 
 -- Whether `m`, fed from a chest, needs `item`; nil when that can't be told (a belt, a machine with no recipe yet, anything else).
 local function needs(m, item)
   local proto, t = prototypes.item[item], m.type
-  if t == "container" or t == "logistic-container" then return false end
+  if containers.is_chest(t) then return false end
   local burner = m.burner
-  if burner and proto.fuel_category and burner.fuel_categories[proto.fuel_category] then return true end
+  if burner and core_proto.burns(proto, burner.fuel_categories) then return true end
   if t == "assembling-machine" or t == "furnace" or t == "rocket-silo" then
     local r = group.recipe_of(m)
     if not r then return nil end
@@ -35,20 +36,12 @@ end
 
 -- What inserters and loaders take out of `chest` into: the machines (and belts) fed, `loader` set for a loader.
 local function fed_by(chest)
-  local box, out = chest.bounding_box, {}
-  local l, t, r, b = box.left_top.x, box.left_top.y, box.right_bottom.x, box.right_bottom.y
-  local around = {{l - REACH, t - REACH}, {r + REACH, b + REACH}}
-  for _, x in ipairs(chest.surface.find_entities_filtered{area = around, type = {"inserter", "loader", "loader-1x1"}}) do
-    if x.type ~= "inserter" then
-      if x.loader_type == "output" and x.loader_container == chest then out.loader = true end
-    else
-      local from = x.pickup_position
-      if from.x >= math.floor(l) and from.x <= math.ceil(r) and from.y >= math.floor(t) and from.y <= math.ceil(b) then
-        -- (By where it drops: drop_target isn't set until the inserter has run.)
-        for _, to in ipairs(x.drop_target and {x.drop_target} or x.surface.find_entities_filtered{position = x.drop_position, force = x.force}) do
-          if to ~= x and to.type ~= "character" then out[#out + 1] = to end
-        end
-      end
+  local arms, loaders = feeders.taking(chest)
+  local out = {loader = #loaders > 0}
+  for _, x in ipairs(arms) do
+    -- (By where it drops: drop_target isn't set until the inserter has run.)
+    for _, to in ipairs(x.drop_target and {x.drop_target} or x.surface.find_entities_filtered{position = x.drop_position, force = x.force}) do
+      if to ~= x and to.type ~= "character" then out[#out + 1] = to end
     end
   end
   return out
@@ -90,11 +83,11 @@ function M.half(rec, chest, item)
   return math.floor(M.counter(rec)(chest, item, true) / 2)
 end
 
--- A counter for one decision: (chest, item, given, part) -> how many it has to spare. What a chest feeds is looked up once.
+-- A counter for one decision: (chest, item, given, part, quality) -> how many it has to spare. What a chest feeds is looked up once.
 function M.counter(rec)
   local fed = {}
-  return function(chest, item, given, part)
-    local n = chest.get_item_count(item)
+  return function(chest, item, given, part, quality)
+    local n = chest.get_item_count(quality and {name = item, quality = quality} or item)
     if n <= 0 then return 0 end
     if given then
       local unit = chest.unit_number

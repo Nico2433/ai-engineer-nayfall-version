@@ -1,10 +1,12 @@
 -- Defense attack events: note_attack (the base_attacked event) and what counts as a real attack.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local geometry = require("scripts.core.geometry")
+local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
-local route = require("scripts.combat.vehicle_route")
+local route = require("scripts.crew.vehicle_route")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local M = require("scripts.combat.defense_shared")
 local defense_expect = require("scripts.combat.defense_expect")
 local defense_ammo = require("scripts.combat.defense_ammo")
@@ -26,15 +28,12 @@ function M.attack_refusal(rec, args, tool)
   if type(args.x) == "number" and type(args.y) == "number" then dest = {x = args.x, y = args.y}
   elseif tool == "clear" then
     -- (No point named: the nearest nest or worm within the radius.)
-    local best
-    for _, b in ipairs(enemies.enemy_bases(e.surface, e.position, math.min(args.radius or 200, 500), e.force)) do
-      local d = util.distance(e.position, b.position)
-      if not best or d < best then best, dest = d, b.position end
-    end
+    local base = geometry.nearest(enemies.enemy_bases(e.surface, e.position, math.min(args.radius or 200, 500), e.force, true), e.position)
+    dest = base and base.position
   end
   if not dest then return nil end
   if util.distance(dest, last.position) <= TRIP_NEAR then return nil end
-  for _, u in ipairs(e.surface.find_enemy_units(last.position, 60, e.force)) do
+  for _, u in ipairs(enemies.near(e.surface, e.force, last.position, 60, enemies.ROAMING_TYPES)) do
     if util.distance(dest, u.position) <= TRIP_NEAR then return nil end
   end
   return string.format("your base is under attack: %d enemies hit a %s at %s %d s ago, and %s leads %d tiles away from it", last.attackers, tostring(last.what),
@@ -54,7 +53,7 @@ function M.mark_damaged(entity)
     local d = storage.engineers[id].defense
     if d and d.repairs and d.repairs[unit] then return end
   end
-  if (entity.type == "car" or entity.type == "spider-vehicle") and route.occupant(entity) then return end
+  if containers.is_vehicle(entity.type) and route.occupant(entity) then return end
   local nearest, nearest_d = nil, HOME_NEAR
   for _, id in ipairs(order) do
     local rec = storage.engineers[id]
@@ -86,9 +85,22 @@ local function attackers_at(entity)
     if seen.n >= COUNT_KEPT then seen.n, seen.at = 0, {} end
     seen.n = seen.n + 1
   end
-  c = {tick = game.tick, count = #entity.surface.find_enemy_units(p, 40, entity.force)}
+  c = {tick = game.tick, count = #enemies.near(entity.surface, entity.force, p, 40, enemies.ROAMING_TYPES)}
   seen.at[key] = c
   return c.count
+end
+-- A bite the clear's own fight draws: near what it is taking on, or near whoever fights it (not the engineer who sent spidertrons
+-- and stays behind). One elsewhere is an attack like any.
+local CLEAR_NEAR = 80
+local function clears_own(rec, at)
+  local job = rec.job
+  if not (job and job.kind == "clear") then return false end
+  if not job.fleet and util.distance(at, rec.entity.position) < CLEAR_NEAR then return true end
+  if job.hunt_from and util.distance(at, job.hunt_from) < CLEAR_NEAR then return true end
+  for _, t in ipairs(job.group or job.groups[1] or {}) do
+    if t.valid and util.distance(at, t.position) < CLEAR_NEAR then return true end
+  end
+  return false
 end
 -- Biters hit something of the force's: remembered (where the engineer defends next) and told to the app, at most every 30 s.
 function M.note_attack(entity)
@@ -97,7 +109,7 @@ function M.note_attack(entity)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
-    if e and e.valid and e.force == entity.force and e.surface == entity.surface and not (rec.job and rec.job.kind == "clear")
+    if e and e.valid and e.force == entity.force and e.surface == entity.surface and not clears_own(rec, entity.position)
       and util.distance(entity.position, locate.home(rec)) < HOME_NEAR then
       local d = rec.defense or {}
       rec.defense = d

@@ -2,7 +2,9 @@
 //! its vehicles (`memory/vehicles.rs`), keep-fed orders (`memory/fed.rs`), the upkeep that drops or flags what's gone, and all of it through a save and a load.
 mod fed;
 mod groups;
+mod replace_held;
 mod replace_one;
+mod unbuilt;
 mod vehicles;
 
 use crate::R;
@@ -495,7 +497,7 @@ async fn first(server: &Server) -> R<String> {
         text.contains("replacing my car"),
         "the order stays pending: {text}"
     );
-    lua(server, "rec.entity.insert{name = 'car', count = 1} rec.entity.insert{name = 'coal', count = 40} M.replacing(rec).pending.retry = nil rcon.print('ok')").await?;
+    replace_held::run(server).await?;
     until(
         server,
         "the new car",
@@ -509,6 +511,7 @@ async fn first(server: &Server) -> R<String> {
         "a new car, fuelled, under the old name"
     );
     until(server, "the job to end", "rec.job == nil").await?;
+    unbuilt::run(server, &app).await?;
     replace_one::run(server, &app).await?;
     until(server, "the job to end", "rec.job == nil").await?;
     memory(&app, json!({"action": "forget", "name": "main base"})).await?;

@@ -7,11 +7,11 @@ local core_proto = require("scripts.core.proto")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
 local chain = require("scripts.core.job_chain")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local autopilot = require("scripts.auto.autopilot")
 local goals = require("scripts.production.goals")
 local common = require("scripts.tool.tools_common")
-local catalog = require("scripts.net.catalog")
+local catalog = require("scripts.core.catalog")
 local tools = common.tools
 local number_arg = common.number_arg
 local waiting_output = common.waiting_output
@@ -19,7 +19,8 @@ local FURTHER_RADIUS = common.FURTHER_RADIUS
 local off_world = common.off_world
 local at_place = common.at_place
 tools.stop = function(rec, args)
-  local stopped = jobs.stop(rec)
+  -- (With the autopilot off this is the player's word passed on. With it on nothing would ever let go of a held corpse.)
+  local stopped = jobs.stop(rec, not (storage.keep_busy or {})[rec.id])
   local cancelled = 0
   if args.crafting then
     cancelled = crafts.stop(rec) -- (also holds the automatic crafting: kit, upkeep, autopilot, until a new request)
@@ -54,8 +55,9 @@ end
 tools.follow_me = function(rec, args) return jobs.start_after(rec, "follow", {player = args.player, engineer = args.engineer}) end
 tools.come_to_me = function(rec, args) return jobs.start_after(rec, "come", {player = args.player, engineer = args.engineer}) end
 -- Small models hand-mine ore for plates that are already waiting in furnaces: say so when they do.
-local function plates_waiting(e, ore)
-  local waiting = waiting_output(e, FURTHER_RADIUS)
+local function plates_waiting(rec, ore)
+  local e = rec.entity
+  local waiting = waiting_output(rec, FURTHER_RADIUS)
   for _, rname in ipairs(core_proto.recipes_using(ore)) do
     local recipe = e.force.recipes[rname]
     local i, p = recipe.ingredients[1], recipe.prototype.main_product
@@ -103,7 +105,7 @@ tools.mine = function(rec, args)
   end
   local proto = prototypes.entity[tostring(args.name)]
   local ore = (proto and proto.type == "resource" and args.name) or (prototypes.item[tostring(args.name)] and args.name)
-  local note = ore and type(result) == "table" and plates_waiting(rec.entity, ore)
+  local note = ore and type(result) == "table" and plates_waiting(rec, ore)
   if note then result.note = result.note and (result.note .. ". " .. note) or note end
   return result
 end
@@ -119,10 +121,10 @@ local function lab_advisory(rec, args)
   if not (type(args.item) == "string" and type(args.x) == "number" and type(args.y) == "number") then return nil end
   local e = rec.entity
   -- (A pack is whatever the lab at that spot takes as input: the item's own type no longer says, 2.1 has no "tool" type.)
-  local lab = e.surface.find_entities_filtered{type = "lab", position = {args.x, args.y}, radius = 0.5}[1]
+  local lab = labs.at(e.surface, {args.x, args.y})
   if not (lab and labs.takes_item(lab.prototype, args.item)) then return nil end
   for _, goal in ipairs(goals.here(rec)) do
-    if goal.item == args.item and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
+    if goal.item == args.item and goals.running(goal) then
       return "Goal " .. goal.id .. " makes " .. args.item .. ": a science goal keeps labs supplied with packs, so there's no need to insert them by hand in bulk " ..
         "(if research is too slow, cancel it and add it again at a higher rate). This insert goes ahead because it was asked for"
     end
@@ -274,6 +276,11 @@ tools.steps = function(rec, args)
     -- (The others that go somewhere require x and y.)
     if step.action == "walk_to" then number_arg(step, "x"); number_arg(step, "y") end
     checked[i] = external_step(rec, step, i)
+    -- (Somebody named this building for this spot: job/build_site.lua.)
+    if step.action == "place" then
+      checked[i] = copies.shallow(checked[i])
+      checked[i].asked = true
+    end
   end
   return jobs.start(rec, "steps", {steps = checked})
 end

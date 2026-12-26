@@ -1,6 +1,6 @@
 use super::{
     buildings_outside_owner, claims_outside_owner, crafting_outside_owner, hidden_modules,
-    parts_outside_owner, shore_outside_owner, sources_outside_owner, supply_names,
+    parts_outside_owner, queues_research, shore_outside_owner, sources_outside_owner, supply_names,
     supply_outside_owner, unknown_globals, unused_local_functions,
 };
 use crate::text_views::lua_lines;
@@ -60,7 +60,7 @@ fn hand_crafting_calls_belong_to_crafts_lua() {
         concat!("e.cancel", "_crafting{index = 1}")
     ));
     assert!(!crafting_outside_owner(
-        "mod/scripts/job/crafts.lua",
+        "mod/scripts/crew/crafts.lua",
         &read(call)
     ));
     for code in [
@@ -153,6 +153,26 @@ fn a_rule_is_neither_got_round_nor_tripped_by_quotes_spacing_or_comments() {
 }
 
 #[test]
+fn research_is_queued_by_two_modules_and_reading_the_queue_is_not_queueing() {
+    for code in [
+        "f.research_queue = {\"automation\"}",
+        "force[\"research_queue\"]=queue",
+        "f.research_queue =",
+        "f.add_research(\"automation\")",
+    ] {
+        assert!(queues_research(&read(code)), "{code}");
+    }
+    for code in [
+        "local q = f.research_queue",
+        "if f.research_queue == nil then end",
+        "if x ~= f.research_queue[2] then end",
+        "-- f.research_queue = {}",
+    ] {
+        assert!(!queues_research(&read(code)), "{code}");
+    }
+}
+
+#[test]
 fn walking_every_planets_buildings_is_built_luas() {
     let walks = [
         "for u, x in pairs(rec.built or {}) do",
@@ -170,5 +190,47 @@ fn walking_every_planets_buildings_is_built_luas() {
     assert!(!buildings_outside_owner(
         "mod/scripts/a.lua",
         "if (rec.built or {})[unit] == m then pairs(rec.built_info) end"
+    ));
+}
+
+#[test]
+fn a_hint_names_arguments_its_tool_takes() {
+    let tools = super::hints::tools().unwrap();
+    let wrong = |l: &str| !super::hints::wrong(l, &tools).is_empty();
+    assert!(wrong(r#"return "craft it (craft item="..name"#));
+    assert!(wrong(r#""(recipes name=processing-unit says which)""#));
+    assert!(!wrong(
+        r#""craft recipe=x, defense arm with vehicle=<name>, remind_me(seconds=5)""#
+    ));
+    assert!(!wrong("if x==mine then at=i end"));
+}
+
+#[test]
+fn a_part_taken_out_and_the_power_sources_are_seen_in_their_other_forms() {
+    assert!(parts_outside_owner(
+        "mod/scripts/x.lua",
+        &read("g.status = \"PAUSED_BY_OWNER\"")
+    ));
+    assert!(!parts_outside_owner(
+        "mod/scripts/x.lua",
+        &read("if g.status == \"PAUSED_BY_OWNER\" or g.status ~= \"PAUSED_BY_OWNER\" then")
+    ));
+    assert!(sources_outside_owner(
+        "mod/scripts/x.lua",
+        &read("local from = {generator = true, [\"solar-panel\"] = true}")
+    ));
+    assert!(!sources_outside_owner(
+        "mod/scripts/x.lua",
+        &read("local by = {[\"solar-panel\"] = solar, other = true}")
+    ));
+    for code in ["pairs(r.built)", "next(storage.engineers[id].built)"] {
+        assert!(
+            buildings_outside_owner("mod/scripts/x.lua", &read(code)),
+            "{code}"
+        );
+    }
+    assert!(!buildings_outside_owner(
+        "mod/scripts/x.lua",
+        &read("pairs(job.built)")
     ));
 }

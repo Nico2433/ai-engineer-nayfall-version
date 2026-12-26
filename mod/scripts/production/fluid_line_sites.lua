@@ -1,6 +1,8 @@
 -- The wells field scan, the sites step, M.advance and M.search.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local geometry = require("scripts.core.geometry")
+local sources = require("scripts.knowledge.sources")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
@@ -135,10 +137,10 @@ function P.init(M, shared)
       S.fc = S.fc + 1
       local x0, y0 = c[1] * FIELD_CELL, c[2] * FIELD_CELL
       local reach2 = FIELD_RADII[#FIELD_RADII] ^ 2
-      for _, w in ipairs(ctx.surface.find_entities_filtered{area = {{x0, y0}, {x0 + FIELD_CELL, y0 + FIELD_CELL}}, name = F.resource}) do
+      for _, w in ipairs(sources.tiles(ctx.surface, F.resource, {area = {{x0, y0}, {x0 + FIELD_CELL, y0 + FIELD_CELL}}})) do
         -- (An area's corner may lie past the reach: only wells within it count.)
-        if (w.position.x - o.home.x) ^ 2 + (w.position.y - o.home.y) ^ 2 <= reach2 then
-          S.wells[#S.wells + 1] = {x = w.position.x, y = w.position.y, amount = w.amount}
+        if (w.x - o.home.x) ^ 2 + (w.y - o.home.y) ^ 2 <= reach2 then
+          S.wells[#S.wells + 1] = w
         end
       end
       return W
@@ -163,12 +165,7 @@ function P.init(M, shared)
     end
     local bucket = S.bkeys[S.bi] and S.bk[S.bkeys[S.bi]]
     if bucket and S.bj == 1 and not S.bsorted then
-      table.sort(bucket, function(a, c)
-        local da, dc = (a.x - o.home.x) ^ 2 + (a.y - o.home.y) ^ 2, (c.x - o.home.x) ^ 2 + (c.y - o.home.y) ^ 2
-        if da ~= dc then return da < dc end
-        if a.x ~= c.x then return a.x < c.x end
-        return a.y < c.y
-      end)
+      table.sort(bucket, geometry.nearer_spot(o.home))
       S.bsorted = true
     end
     local w = bucket and bucket[S.bj]
@@ -217,13 +214,9 @@ function P.init(M, shared)
   -- when a layout is published: its check reads what is round it, and what clashes joins the avoided boxes).
   local START_REACH = 96
 
-  local function grown_box(a, m)
-    return {left_top = {x = a.left_top.x - m, y = a.left_top.y - m}, right_bottom = {x = a.right_bottom.x + m, y = a.right_bottom.y + m}}
-  end
-
   local function start_avoid(avoid, home)
     if type(avoid) ~= "function" then return avoid end
-    return avoid({left_top = {x = home.x - START_REACH, y = home.y - START_REACH}, right_bottom = {x = home.x + START_REACH, y = home.y + START_REACH}})
+    return avoid(geometry.box_around(home, START_REACH))
   end
 
   -- Why the tiles round a route's two ends can't be piped: each with the sets that hold it (N beside another net, p beside a port, R reserved, X a part's,
@@ -572,7 +565,7 @@ function P.init(M, shared)
     return nil, S.code, S.why
   end
 
-  shared.grown_box = grown_box
+  shared.grown_box = geometry.grow
   shared.start_avoid = start_avoid
 end
 

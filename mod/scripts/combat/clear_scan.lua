@@ -1,9 +1,10 @@
 -- Clear: scanning for the groups to take on (nests, worms, forces), the fight estimate's inputs and the summary.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
+local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
-local threat = require("scripts.combat.threat")
+local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
 local M = require("scripts.combat.clear_shared")
 local locate = require("scripts.core.where")
@@ -25,10 +26,10 @@ local function hostile(force, entity) return enemies.hostile(force, entity) end
 -- Spawners and worms (any mod's: enemy `unit-spawner` and `turret` entities) round `center` (`radius` nil: on the whole surface).
 local function targets(e, center, radius, charted, polluted)
   local out = {}
-  for _, t in ipairs(e.surface.find_entities_filtered{position = radius and center, radius = radius, type = enemies.BASE_TYPES}) do
+  for _, t in ipairs(enemies.near(e.surface, e.force, radius and center, radius, enemies.BASE_TYPES)) do
     local p = t.position
-    if hostile(e.force, t) and (not charted or util.distance(p, e.position) <= SIGHT
-      or e.force.is_chunk_charted(e.surface, {math.floor(p.x / 32), math.floor(p.y / 32)}))
+    if (not charted or util.distance(p, e.position) <= SIGHT
+      or e.force.is_chunk_charted(e.surface, geometry.chunk(p)))
       and (not polluted or e.surface.get_pollution(p) > 0) then out[#out + 1] = t end
   end
   return out
@@ -233,7 +234,8 @@ local function fight(list, ammo, per_second, mult, resist, moving)
   local info, seconds, incoming, blasts = threat.ammo(ammo), 0, 0, 0
   for _, f in ipairs(list) do
     local theirs = threat.resistances(f.proto)
-    local dps = threat.per_shot(info, theirs, mult) * per_second + threat.over_time(info, theirs, mult)
+    -- (What it heals back while shot at comes off.)
+    local dps = threat.per_shot(info, theirs, mult) * per_second + threat.over_time(info, theirs, mult) - (f.proto.healing_per_tick or 0) * 60
     if dps < 0.5 * per_second then return nil, f.proto.name end
     seconds = seconds + f.n * f.proto.get_max_health() / dps
     incoming = incoming + f.n * damage_per_second(f.proto, resist, moving)

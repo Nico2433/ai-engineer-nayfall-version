@@ -3,8 +3,10 @@
 -- to and gets them from), no further than GAP belt tiles past the last of them, never through a splitter. What crosses
 -- that edge is the group's inputs ("sources"). Drills are a group of their own: to machines they are outside.
 -- `start` then `step` once a tick until true; the state is plain data and entities, so it can wait in the save.
+local containers = require("scripts.core.containers")
 local sorted = require("scripts.core.sorted")
 local group = require("scripts.core.group")
+local feeders = require("scripts.core.feeders")
 local F = require("scripts.production.block_facts")
 local belts = require("scripts.knowledge.belts")
 local ahead, behind = belts.ahead, belts.behind
@@ -20,7 +22,7 @@ local INDEXED, GROWN, LAID = 150, 2, 40 -- entities indexed, members followed an
 
 local MAKERS = {["assembling-machine"] = true, furnace = true, ["mining-drill"] = true}
 local TYPES = {"assembling-machine", "furnace", "mining-drill", "inserter", "transport-belt", "underground-belt", "splitter",
-  "container", "logistic-container", "lab"}
+  "container", "logistic-container", "lab", "loader", "loader-1x1"}
 local BELT = {["transport-belt"] = true, ["underground-belt"] = true}
 
 local function key(x, y) return math.floor(x) * 131072 + math.floor(y) end
@@ -110,6 +112,21 @@ function stages.link(s)
     elseif e.valid and e.type == "mining-drill" then
       local to = at(s, e.drop_position)
       note(s.dropping, to, e)
+    end
+    -- (A loader at a machine is its arm, the belt at its other end: core/feeders says which are.)
+    if e.valid and MAKERS[e.type] then
+      local _, giving = feeders.giving(e)
+      for _, loader in ipairs(giving) do
+        local link = {e = loader, from = loader.belt_neighbours.inputs[1], to = e}
+        note(s.takes, link.from, link)
+        note(s.gives, e, link)
+      end
+      local _, taking = feeders.taking(e)
+      for _, loader in ipairs(taking) do
+        local link = {e = loader, from = e, to = loader.belt_neighbours.outputs[1]}
+        note(s.takes, e, link)
+        note(s.gives, link.to, link)
+      end
     end
   end
   s.at = s.at + INDEXED
@@ -247,7 +264,7 @@ function stages.lay(s)
     for _, link in ipairs(links) do
       put(link.e)
       for _, e in ipairs({link.from, link.to}) do
-        if e and e.valid and (e.type == "container" or e.type == "logistic-container") then put(e) end
+        if e and e.valid and containers.is_chest(e.type) then put(e) end
         if e and e.valid and BELT[e.type] then s.belts[e.unit_number] = e end
       end
     end

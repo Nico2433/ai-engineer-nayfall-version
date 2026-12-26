@@ -1,7 +1,7 @@
 //! The task queue on a fresh map: queued walks run one after another without waking the AI (task_done rides
 //! along, queue_done at the end), a failing task pauses the queue, a direct job puts the running task back at the front, stop
 //! pauses the queue, and tasks can be moved and cancelled.
-use super::util::{Feed, flat, int, list};
+use super::util::{Feed, flat, int, list, wait_ticks};
 use crate::case::filter;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -14,17 +14,38 @@ mod chain;
 mod chests;
 mod cuts;
 mod ending;
+mod hands;
+mod line_whose;
 mod shut_in;
 mod waiting;
 use chain::chain;
 use chests::{big_blocker, empty_take, fed_furnace, inside, long_craft, store_all};
 use ending::{line, over_build_order, stopped};
-use shut_in::{pipe_rings, placed, shore, shut_in};
+use line_whose::line_whose;
+use shut_in::{hold_mod, kept_rings, pipe_rings, placed, shore, shut_in};
 use waiting::{by_a_tower, goal_parts, made_for_insert, obstructed, short_orders, waits_on_crafts};
 
+/// The parts `CASE` takes; without it all run.
+pub(super) const ONLY: [&str; 8] = [
+    "chain", "cuts", "hands", "inside", "lines", "made", "rings", "short",
+];
+
 pub async fn run() -> R<()> {
-    with_server("tasks", StartOptions::port(ports::TASKS), body).await?;
-    if std::env::var_os("CASE").is_some() {
+    // (On its own server: it has a second engineer.)
+    let case = crate::case::selector("CASE").unwrap_or_default();
+    if case.is_empty() || case == "hands" {
+        let options = StartOptions::port(ports::TASKS);
+        with_server("tasks-hands", options, hands::hands).await?;
+    }
+    if case == "hands" {
+        return Ok(());
+    }
+    let options = StartOptions {
+        fixture_mods: vec![hold_mod()],
+        ..StartOptions::port(ports::TASKS)
+    };
+    with_server("tasks", options, body).await?;
+    if !case.is_empty() {
         return Ok(());
     }
     // (An agricultural tower is Space Age's.)
@@ -72,6 +93,38 @@ fn status_of(q: &Value, title: &str) -> R<Value> {
         .unwrap_or(Value::Null))
 }
 
+/// A task whose tool answers without a job ends like any other: its own answer as the result, and the queue runs out aloud.
+async fn answered_at_once(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.poll().await?;
+    let ran_out = feed.count("queue_done");
+    queue(feed, json!({"action": "resume"})).await?;
+    queue(
+        feed,
+        json!({"tool": "recover_corpse", "args": {"forget": true}, "title": "at once"}),
+    )
+    .await?;
+    feed.until(server, "the queue to run out", 20.0, |f| {
+        f.count("queue_done") > ran_out
+    })
+    .await?;
+    check!(
+        "tasks/at-once-done",
+        done("at once")(feed),
+        "task_done is said"
+    );
+    let result = tasks_of(&queue(feed, json!({"action": "list"})).await?)?
+        .iter()
+        .find(|t| t["title"] == "at once")
+        .map(|t| t["result"].clone())
+        .unwrap_or(Value::Null);
+    check!(
+        "tasks/at-once-result",
+        result.is_object(),
+        "the result is the tool's answer: {result}"
+    );
+    Ok(())
+}
+
 async fn body(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("tasks-test"));
     server.lua("rcon.print(1)").await?;
@@ -79,7 +132,7 @@ async fn body(server: &Server) -> R<()> {
     server.lua(&flat(120, true)).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
-    let only = filter("CASE", &["chain", "cuts", "inside", "made", "short"])?;
+    let only = filter("CASE", &ONLY)?;
     if only.names("chain") {
         return chain(server).await;
     }
@@ -91,6 +144,13 @@ async fn body(server: &Server) -> R<()> {
     }
     if only.names("short") {
         return short_orders(server, &mut feed).await;
+    }
+    if only.names("rings") {
+        return kept_rings(server, &mut feed).await;
+    }
+    if only.names("lines") {
+        line(server, &mut feed).await?;
+        return line_whose(server, &mut feed).await;
     }
     if only.names("inside") {
         return inside(server, &mut feed).await;
@@ -243,6 +303,7 @@ async fn body(server: &Server) -> R<()> {
         "clear cancels every open task"
     );
     check!("tasks/ids-grow", int(&b) > int(&a), "task ids grow");
+    answered_at_once(server, &mut feed).await?;
     fed_furnace(server, &mut feed).await?;
     long_craft(server, &mut feed).await?;
     empty_take(server, &mut feed).await?;
@@ -252,11 +313,13 @@ async fn body(server: &Server) -> R<()> {
     big_blocker(server, &mut feed).await?;
     shore(server, &mut feed).await?;
     pipe_rings(server, &mut feed).await?;
+    kept_rings(server, &mut feed).await?;
     shut_in(server, &mut feed).await?;
     waits_on_crafts(server, &mut feed).await?;
     made_for_insert(server, &mut feed).await?;
     short_orders(server, &mut feed).await?;
     line(server, &mut feed).await?;
+    line_whose(server, &mut feed).await?;
     goal_parts(server, &mut feed).await?;
     stopped(server, &mut feed).await?;
     over_build_order(server, &mut feed).await?;

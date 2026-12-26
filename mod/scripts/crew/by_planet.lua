@@ -6,17 +6,17 @@
 local M = {}
 
 -- Of the planet.
-local REC_STAYS = [[base_look bus_offered farm_tried farm_why fuel_cycle fuel_loops fuel_wait no_fuel_mine own_view pack_left pollution
-  pollution_control seed_tried starved supply_tried]]
-local DEFENSE_STAYS = [[better_at choice clear_refused evo_mark clear_target fortify hoard_looked hoard_next hoard_told kit_foes kit_idle last last_craft last_repair low
-  next_better next_repair next_upkeep on_planned refuge repairs repairs_n shelled short short_told skips slot_probe smelting_till swapped told worst]]
+local REC_STAYS = [[base_look bus_offered farm_tried farm_why fuel_cycle fuel_loops fuel_wait goal_turn guns_left guns_refused no_fuel_mine own_view pack_left placed pollution
+  pollution_control refused seed_tried starved supply_tried]]
+local DEFENSE_STAYS = [[better_at choice clear_refused evo_mark clear_target fortify guns_told hoard_looked hoard_next hoard_told kit_foes kit_idle last last_craft last_repair low
+  next_better next_repair reload_waits no_packs_told no_packs_till next_upkeep on_planned refuge repairs repairs_n robots shelled short short_told skips slot_probe smelting_till swapped told worst]]
 -- The engineer's own (or with its surface written in it, and looked at before use).
 local REC_ALONG = [[adopted aim aimed ammo_swap armor_again ate_at blueprint_view built built_index built_info capsule_clouds
-  capsule_last capsule_next capsule_sent capsule_thrown chart chat_gen color corpse corpse_forgotten corpses craft_mark crafting crafting_quiet
-  crafts deaths deciding_goal died_on discharge_next discharged dying engage entity escape fall_back given_view healed held_order held_stock history id
-  job keep_at keep_held kit_given kit_told label last_end left_behind legacy machine_waits marker marker_name memory model name number outside_chests own_research
-  owner owner_wrote paused_told pins place_told queued recall_token remind respawn_note ride shooting speaker speaker_next starter stay_in storm task_asker
-  travel turn_stamp unlock_short unlocked velocity world_surface]]
+  capsule_last capsule_next capsule_sent capsule_thrown chart chat_gen color corpse corpse_forgotten corpse_held corpses craft_mark crafting crafting_quiet
+  crafts deaths deciding_goal died_on discharge_next discharged dying dying_told engage entity escape fall_back given_view healed held_order held_stock history id
+  job keep_at keep_held kit_given kit_told label last_end left_behind legacy machine_waits marker marker_name memory model name number outside_chests marked own_research shown
+  owner owner_wrote paused_told pins place_told put_away queued recall_token remind respawn_note ride shooting speaker speaker_next starter stay_in storm task_asker
+  travel turn_stamp unlock_short unmade unlocked velocity world_surface]]
 local DEFENSE_ALONG = [[aim arm_done busy_at calm_until had_turn hit hit_by_vehicle hit_told kit kit_next kit_on kit_run kite taken]]
 -- Kept here by surface name: `auto` and what the lists above say stays.
 local REC_KEPT = [[auto auto_at auto_by_surface defense defense_by_surface left_by_surface]]
@@ -36,12 +36,23 @@ local function move(list, from, to)
   return to
 end
 
+-- What it said (autopilot_core's `log`, numbered) is the engineer's own: the app asks for what came after the last number it had, so the
+-- numbers never start again, and a line said as it lands, before this is called, isn't put away unread with the planet it left.
+local function keep_log(rec, was)
+  if not (was and was.log) then return end
+  rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}}
+  rec.auto.log, rec.auto.log_n = was.log, was.log_n
+  if rec.auto ~= was then was.log, was.log_n = nil, nil end
+end
+
 -- It left the surface named `from` and is on `to` now.
 function M.switch(rec, from, to)
   if from == to then return end
   for _, key in ipairs({"auto_by_surface", "defense_by_surface", "left_by_surface"}) do rec[key] = rec[key] or {} end
   if rec.auto then rec.auto.coal_work = nil end -- (a search's tables: not kept for a planet that was left)
-  rec.auto_by_surface[from], rec.auto = rec.auto, rec.auto_by_surface[to]
+  local was = rec.auto
+  rec.auto_by_surface[from], rec.auto = was, rec.auto_by_surface[to]
+  keep_log(rec, was)
   rec.left_by_surface[from] = move(STAYS, rec, {})
   rec.defense_by_surface[from] = move(WAR, rec.defense or {}, {})
   move(STAYS, rec.left_by_surface[to] or {}, rec)
@@ -60,7 +71,9 @@ end
 
 -- The surface it is on, or was last, is gone, or cleared: what it has of it goes.
 function M.forget_here(rec)
+  local was = rec.auto
   rec.auto = nil
+  keep_log(rec, was)
   move(STAYS, rec, {})
   move(WAR, rec.defense or {}, {})
 end

@@ -1,5 +1,6 @@
 -- Belt routing for the ore lines: the belt world (what is in the way, what may be removed), a priority heap and belt_route (a belt between two points, undergrounds allowed).
 
+local geometry = require("scripts.core.geometry")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_coal = require("scripts.auto.autopilot_coal")
@@ -62,9 +63,9 @@ function P.belt_world(surface, area, removable)
   for _, t in ipairs(surface.find_tiles_filtered{area = area, collision_mask = "water_tile"}) do solid[t.position.x * 100000 + t.position.y] = true end
   for _, thing in ipairs(surface.find_entities_filtered{area = area, type = PASSABLE, invert = true}) do
     local set = removable and thing.unit_number and removable[thing.unit_number] and clear or solid
-    local lt, rb = thing.bounding_box.left_top, thing.bounding_box.right_bottom
-    for x = math.floor(lt.x + 0.01), math.ceil(rb.x - 0.01) - 1 do
-      for y = math.floor(lt.y + 0.01), math.ceil(rb.y - 0.01) - 1 do set[x * 100000 + y] = true end
+    local l, t, r, b = geometry.tiles(thing.bounding_box)
+    for x = l, r do
+      for y = t, b do set[x * 100000 + y] = true end
     end
   end
   for _, u in ipairs(surface.find_entities_filtered{area = area, type = "underground-belt"}) do
@@ -104,14 +105,15 @@ local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug,
       if world.clear[k] then clear[idx(x, y)] = true end
     end
   end
-  local function block(lt, rb)
-    for x = math.floor(lt.x + 0.01), math.ceil(rb.x - 0.01) - 1 do
-      for y = math.floor(lt.y + 0.01), math.ceil(rb.y - 0.01) - 1 do
+  local function block(box)
+    local l, t, r, b = geometry.tiles(box)
+    for x = l, r do
+      for y = t, b do
         if inside(x, y) then blocked[idx(x, y)] = true end
       end
     end
   end
-  for _, box in ipairs(keep_out) do block(box.left_top, box.right_bottom) end
+  for _, box in ipairs(keep_out) do block(box) end
   -- (Reserved tiles go into the grid once: a string per tile looked at is most of the search's time.)
   for k in pairs(reserved) do
     local x, y = k:match("^(-?%d+),(-?%d+)$")
@@ -180,10 +182,35 @@ local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug,
     local d = m % 4
     return d ~= (from_dir + 2) % 4 and (m < 4 or d == from_dir)
   end
+  -- The exit of the underground entrance in state `st`: the tile before the one the belt goes on to.
+  local function exit_of(st, after)
+    local side = SIDES[st % 4]
+    return (after - after % 8) / 8 - (side[1] * H + side[2])
+  end
+  -- Whether state `ps`, going on to `st`, would put a second part on a tile the way from `st` uses: a belt that has to
+  -- come at an entrance from behind would loop round over itself. (The last LOOK steps: a loop to turn round is short;
+  -- a longer one is caught on the finished route.)
+  local LOOK = 16
+  local function crosses(ps, st)
+    local a = (ps - ps % 8) / 8
+    local b = ps % 8 >= 4 and exit_of(ps, st) or a
+    local cur = st
+    for _ = 1, LOOK do
+      if not cur then return false end
+      local t = (cur - cur % 8) / 8
+      if t == a or t == b then return true end
+      if cur % 8 >= 4 then
+        local x = exit_of(cur, nxt[cur])
+        if x == a or x == b then return true end
+      end
+      cur = nxt[cur]
+    end
+    return false
+  end
   local function relax(ps, nc, st)
     local ti = (ps - ps % 8) / 8
     if clear[ti] then nc = nc + CLEAR_COST end
-    if reach[ti] and (not cost[ps] or nc < cost[ps]) then
+    if reach[ti] and (not cost[ps] or nc < cost[ps]) and not crosses(ps, st) then
       cost[ps], nxt[ps] = nc, st
       push(nc + est(ti) - nc / 4096, ps, nc)
     end
@@ -253,6 +280,12 @@ local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug,
     if cost[cur] == 0 then break end
     cur = nxt[cur]
     if not cur then return nil, "the belt route broke off" end
+  end
+  local used = {}
+  for _, b in ipairs(belts) do
+    local k = b.position.x .. "," .. b.position.y
+    if used[k] then return nil, "the only belt route crosses itself at " .. k end
+    used[k] = true
   end
   return belts
 end

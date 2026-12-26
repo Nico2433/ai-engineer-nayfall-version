@@ -5,13 +5,12 @@ local enemies = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local jobs_policy = require("scripts.job.jobs_policy")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local gunproto = require("scripts.core.gun_proto")
-local arms = require("scripts.combat.arms")
+local arms = require("scripts.knowledge.arms")
 local defense = require("scripts.combat.defense")
 local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_walk = require("scripts.combat.clear_walk")
-local ap_core = require("scripts.auto.autopilot_core")
 
 local CELL = 32                  -- bites this close are one place
 local RECENT = 180               -- ticks: bites that stopped longer ago than this need nobody
@@ -77,18 +76,17 @@ local function pick(s)
   local surface, force = game.surfaces[s.surface], game.forces[s.force]
   if not (surface and force) or enemies.any_near(surface, force, s.position, RADIUS, enemies.BASE_TYPES) then return nil end
   local best, best_rank, units
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the sally look", function(rec)
     if free(rec, s) then
       local own = s.user == nil or rec.owner == s.user
       if own or not (rec.job or rec.starter or rec.held_order) then
-        units = units or clear_estimate.roamers(rec.entity, s.position, RADIUS)
-        if #units == 0 then return nil end
+        units = units or clear_estimate.fired_at(rec.entity, clear_estimate.roamers(rec.entity, s.position, RADIUS))
+        if #units == 0 then return true end
         local rank = util.distance(rec.entity.position, s.position) + (own and 0 or 10000)
-        if (not best or rank < best_rank) and not clear_estimate.outmatched(rec, units) then best, best_rank = rec, rank end
+        if (not best or rank < best_rank) and not clear_estimate.outmatched_crowd(rec, units) then best, best_rank = rec, rank end
       end
     end
-  end
+  end)
   return best, units and #units or 0
 end
 
@@ -188,5 +186,4 @@ function M.tick()
 end
 
 defense.sally = M
-ap_core.sally_holds = M.holds -- (the autopilot is loaded by combat: it can't require it back)
 return M

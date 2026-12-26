@@ -1,7 +1,9 @@
 -- Labs and research: lab chains, science rate, growing and filling labs.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local rates = require("scripts.core.rates")
 local pole_facts = require("scripts.knowledge.poles")
+local arm_ends = require("scripts.core.feeders")
 local research_own = require("scripts.production.research_own")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
@@ -9,14 +11,15 @@ local smelter = require("scripts.core.smelter")
 local sorted = require("scripts.core.sorted")
 local core_labs = require("scripts.core.labs")
 local core_proto = require("scripts.core.proto")
+local techs = require("scripts.knowledge.tech")
 local goals = require("scripts.production.goals")
 local bus = require("scripts.production.bus")
 local reach = require("scripts.knowledge.reach")
-local unlock = require("scripts.auto.unlock")
+local unlock = require("scripts.production.unlock")
 local by_type = require("scripts.core.built")
 local copies = require("scripts.core.copy")
 local geometry = require("scripts.core.geometry")
-local base_supply = require("scripts.production.base_supply")
+local base_supply = require("scripts.job.base_supply")
 local jobs_supply = require("scripts.job.jobs_supply")
 local poles_rules = require("scripts.knowledge.poles")
 
@@ -109,22 +112,10 @@ function P.init(M, shared)
     return h.burner_lab(rec, w, name)
   end
 
-  local function powered(lab)
-    if util.energy_kind(lab.prototype) == "electric" then
-      return lab.is_connected_to_electric_network() and lab.status ~= defines.entity_status.no_power
-    end
-    local inv = lab.get_fuel_inventory()
-    return inv ~= nil and (not inv.is_empty() or lab.burner.remaining_burning_fuel > 0)
-  end
+  local powered = core_labs.powered
 
   -- The inserters dropping into `lab`.
-  local function feeders(lab)
-    local out = {}
-    for _, ins in ipairs(lab.surface.find_entities_filtered{type = "inserter", position = lab.position, radius = 4}) do
-      if ins.drop_target == lab then out[#out + 1] = ins end
-    end
-    return out
-  end
+  local function feeders(lab) return (arm_ends.giving(lab)) end
 
   -- Whether `pack` is really coming to `lab` from the base: an inserter into it from what holds some, from an assembler crafting
   -- it now, or (the lab still has some) from a source of it that is only between lots. Else the engineer brings it like any other.
@@ -158,7 +149,7 @@ function P.init(M, shared)
     local e = rec.entity
     local reserved = base_supply.reservations(e.surface, true)
     local home, out, key = h.search_center(rec), {}, {}
-    for _, lab in ipairs(e.surface.find_entities_filtered{type = "lab", force = e.force}) do
+    for _, lab in ipairs(core_labs.standing(e.surface, e.force)) do
       if (rec.built or {})[lab.unit_number] ~= lab and lab_takes(lab.prototype, tech) and powered(lab)
           and not jobs_supply.siblings(rec, lab) and not base_supply.reserved(lab, reserved) then
         local passed = 0
@@ -212,7 +203,7 @@ function P.init(M, shared)
     local s = h.state(rec)
     local g = bus.geometry(s.ore_plan)
     if g and s.science_lanes then
-      local lab = rec.entity.surface.find_entities_filtered{name = "lab", position = bus.lab_positions(g)[1], radius = 0.6}[1]
+      local lab = util.standing(rec.entity.surface, nil, "lab", bus.lab_positions(g)[1])
       if lab and lab.is_connected_to_electric_network() and lab_takes(lab.prototype, tech) then return lab, s.science_lanes end
     end
     return lab_for(w, tech), nil
@@ -304,7 +295,7 @@ function P.init(M, shared)
     end
     if not amount or unit <= 0 then return nil end
     local lab = M.lab_group(w, tech)[1]
-    return math.max(1, math.ceil(60 * M.group_speed(rec, w, tech) / unit * amount * core_labs.drain(lab and lab.prototype) - 1e-9))
+    return math.max(1, rates.whole(60 * M.group_speed(rec, w, tech) / unit * amount * core_labs.drain(lab and lab.prototype)))
   end
 
   -- Labs one gap (one tile) apart in a row or a column pass packs on by an inserter in the gap (inserters take packs out of a lab into the
@@ -484,17 +475,10 @@ function P.init(M, shared)
   end
 
   -- Where one small pole gives `lab` power: its supply reaching the lab, within wire reach of a pole on a network that
-  -- already feeds a lab near by. Nil when no one pole will do.
+  -- has a power source. Nil when no one pole will do.
   local function pole_spot(e, lab, name)
     local supply, wire = pole_facts.supply_of(name), pole_facts.wire_of(name)
-    local live = {}
-    for _, other in ipairs(e.surface.find_entities_filtered{type = "lab", force = e.force, position = lab.position, radius = 24}) do
-      if other.electric_network_id then live[other.electric_network_id] = true end
-    end
-    local poles = {}
-    for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = lab.position, radius = wire + supply + 2}) do
-      if live[pole.electric_network_id] then poles[#poles + 1] = pole end
-    end
+    local poles = pole_facts.powered(e.surface, e.force, {position = lab.position, radius = wire + supply + 2})
     local best, best_d
     -- (A pole powers what its supply square overlaps: the lab's own box, some mods' are bigger.)
     local box = lab.bounding_box
@@ -506,7 +490,7 @@ function P.init(M, shared)
         if (not best_d or d < best_d) and poles_rules.supplies(p, supply, box)
             and util.can_build(e.surface, e.force, name, p, defines.direction.north) then
           for _, pole in ipairs(poles) do
-            if geometry.distance(pole.position, p) <= wire then best, best_d = p, d break end
+            if geometry.distance(pole.position, p) <= math.min(wire, pole_facts.wire_of(pole.name, pole.quality)) then best, best_d = p, d break end
           end
         end
       end
@@ -552,7 +536,7 @@ function P.init(M, shared)
     local K = dark and goals.cell_kit(force, true, reach.context(force, e.surface, e.position), nil, goals.outside.holdings(rec))
     local spot = K and K.pole and pole_spot(e, dark, K.pole)
     if spot then
-      local action, waiting, steps = h.place_all(rec, own, {{K.pole, {position = spot}}}, nil, "lab power")
+      local action, waiting, steps = h.place_all(rec, own, {{K.pole, {position = spot}}}, nil, "lab power", not rec.deciding_goal and h.state(rec).works or nil)
       if not steps then return action, waiting end
       if #steps > 0 then return {kind = "steps", describe = "giving a lab power with a pole", args = {steps = steps}} end
     end
@@ -658,13 +642,13 @@ function P.init(M, shared)
     return tiers[pack] or 99
   end
 
-  -- Recipes the engineer's assemblers make.
+  -- Items the engineer's assemblers make (a pack's recipe need not carry its name).
   local function made_by_machines(rec)
     local out = {}
     for _, entity in pairs(by_type.of(rec, "assembling-machine")) do
       if entity.valid and not smelter.is(entity) then
         local r = entity.get_recipe()
-        if r then out[r.name] = true end
+        for _, p in ipairs(r and r.products or {}) do out[p.name] = true end
       end
     end
     return out
@@ -746,7 +730,7 @@ function P.init(M, shared)
       local action, waiting = h.feed_science(rec, w)
       if action then return action, waiting end
     end
-    return nil, "researching " .. tech.name .. " (" .. math.floor(force.research_progress * 100) .. "%)"
+    return nil, "researching " .. tech.name .. " (" .. math.floor(techs.progress(force, tech) * 100) .. "%)"
   end
 
   shared.next_research = next_research

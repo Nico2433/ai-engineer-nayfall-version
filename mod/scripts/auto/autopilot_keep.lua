@@ -4,6 +4,7 @@
 -- the packs are taken where production/supply.lua finds them (own, given, then the force's production) and put into every lab that is low.
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
+local core_labs = require("scripts.core.labs")
 local jobs = require("scripts.job.jobs")
 local memory = require("scripts.crew.memory")
 local supply = require("scripts.production.supply")
@@ -45,7 +46,7 @@ local function machines(rec, k)
   if seen.tick == game.tick and seen[key] then return seen[key][1], seen[key][2] end
   if seen.tick ~= game.tick then seen = {tick = game.tick} end
   local at = {x = k.x, y = k.y}
-  local labs = e.surface.find_entities_filtered{type = "lab", position = at, radius = k.r, force = e.force}
+  local labs = core_labs.standing(e.surface, e.force, {position = at, radius = k.r})
   local names = burners_by_name()
   local burners = #names > 0 and e.surface.find_entities_filtered{name = names, position = at, radius = k.r, force = e.force} or {}
   local function by_unit(a, b) return a.unit_number < b.unit_number end
@@ -128,8 +129,7 @@ end
 
 -- Starts it when the engineer is free (`busy`: replace.lua's test); autopilot asks `action` itself first when it decides.
 function P.tick(busy)
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the chest keeping", function(rec)
     if rec.entity and rec.entity.valid and rec.memory and not rec.keep_held and not where.aboard(rec) and not busy(rec) then
       local action = P.action(rec)
       if action then
@@ -142,10 +142,10 @@ function P.tick(busy)
           util.unexpected("job " .. action.kind, err)
           jobs.on_auto_finished(rec, {auto = whose, describe = action.describe}, false, type(err) == "table" and err.message or tostring(err))
         end
-        return
+        return true
       end
     end
-  end
+  end)
 end
 
 return P

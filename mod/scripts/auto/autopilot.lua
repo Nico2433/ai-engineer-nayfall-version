@@ -11,13 +11,14 @@
 -- It yields to the AI: it only acts while the engineer has no other job and the AI isn't in a turn, so
 -- the owner's requests come first. Every decision looks at the world again, so a step cut short is picked
 -- up again.
+local enemies = require("scripts.core.enemies")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
-require("scripts.job.triggers")
+require("scripts.crew.triggers")
 require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
@@ -28,13 +29,13 @@ require("scripts.production.bus")
 local M = {}
 M.sources = require("scripts.knowledge.sources") -- (on M: this file is at Lua's limit of 200 locals)
 M.reach = require("scripts.knowledge.reach")
-M.site = require("scripts.production.site")
+M.site = require("scripts.knowledge.site")
 M.built = require("scripts.core.built")
-M.milestones = require("scripts.auto.milestones")
-M.unlock = require("scripts.auto.unlock")
-M.parts = require("scripts.production.parts")
+M.milestones = require("scripts.knowledge.milestones")
+M.unlock = require("scripts.production.unlock")
+M.parts = require("scripts.knowledge.parts")
 M.salvage = require("scripts.production.salvage")
-M.base = require("scripts.production.base_supply")
+M.base = require("scripts.job.base_supply")
 local P_core = require("scripts.auto.autopilot_core")
 local again = require("scripts.auto.autopilot_again")
 local DRILL = P_core.DRILL
@@ -49,7 +50,7 @@ M.AI_QUIET_TICKS = P_core.AI_QUIET_TICKS
 M.MAX_FAILS = P_core.MAX_FAILS
 M.OTHER_FILL = P_core.OTHER_FILL
 M.UPKEEP_HOLD = 18000 -- ticks: the most the goals are given before upkeep again
-require("scripts.auto.stash")
+require("scripts.production.stash")
 M.memory = require("scripts.crew.memory")
 local P_survey = require("scripts.auto.autopilot_survey")
 local adopt = P_survey.adopt
@@ -75,6 +76,7 @@ M.can_gather = P_acquire.can_gather
 local P_build = require("scripts.auto.autopilot_build")
 local build = P_build.build
 local P_steam = require("scripts.auto.autopilot_steam")
+local defense = require("scripts.combat.defense")
 P_steam.init(M)
 M.belt_drill_spot = P_steam.belt_drill_spot
 M.shore = P_steam.shore
@@ -117,6 +119,7 @@ local P_defend = require("scripts.auto.autopilot_defend")
 local turrets_first = P_defend.turrets_first
 P_defend.init(M)
 M.attacked = P_defend.attacked
+M.robot_built, M.ghost_taken = P_defend.robot_built, P_defend.ghost_taken
 M.guard_first = P_defend.guard_first
 M.planned_tiles = P_defend.planned_tiles
 M.rebuild = require("scripts.auto.autopilot_rebuild")
@@ -130,7 +133,6 @@ M.FUEL_DRILL_TRIES = P_sources.FUEL_DRILL_TRIES
 M.RECURRING = P_sources.RECURRING
 M.SEED_HOLD = P_sources.SEED_HOLD
 M.SEED_LIMIT = P_sources.SEED_LIMIT
-M.from_chests = P_sources.from_chests
 M.from_drills = P_sources.from_drills
 M.fuel_drill = P_sources.fuel_drill
 M.line_fuel_drill = P_sources.line_fuel_drill
@@ -223,7 +225,7 @@ local function searching(rec, why)
   end
   for _, goal in ipairs(goals.here(rec)) do
     if goal.status == "ACTIVE" and (goal.column_search or goal.fluid_search) then return true end
-    if (goal.status == "ACTIVE" or goal.status == "COMPLETE") and fluid_line.sweeping(goal.block) then return true end
+    if goals.running(goal) and fluid_line.sweeping(goal.block) then return true end
   end
   return false
 end
@@ -251,7 +253,7 @@ local function run(eid, rec, keep_busy)
   -- only: it runs with keep-busy alone, never for the owner's goals.)
   if keep_busy then
     if P_core.on_nauvis(rec) then
-      pollution.manage(rec, s.home or rec.entity.position, function(text) tell(rec, text) end)
+      pollution.manage(rec, where.home(rec), function(text) tell(rec, text) end)
       turrets_first(rec)
       M.rebuild.news(rec)
     end
@@ -293,7 +295,7 @@ local function run(eid, rec, keep_busy)
   s.route = M.route(rec)
   vanilla = s.route == "vanilla"
   -- (The turrets' upkeep takes turns with keep-busy's own jobs: defense_upkeep.)
-  if keep_busy and M.upkeep_turn and M.upkeep_turn(rec) then return end
+  if keep_busy and defense.upkeep_turn(rec) then return end
   local w = survey(rec)
   s.stands = {surface = rec.entity.surface.name, force = rec.entity.force.name, count = w.count} -- (for the other engineers: build_order's shared)
   s.progress = vanilla and progress(rec, w) or nil
@@ -318,7 +320,7 @@ local function run(eid, rec, keep_busy)
   if action.kind == "mine" and not action.args.home then action.args.home = util.pos(M.search_center(rec)) end
   local info = action.info or {goal = action.goal and id(action.goal), label = action.goal and action.goal.label, spot = action.spot, fix = action.fix,
     partial = action.partial, upgrade = action.upgrade, grow_power = action.grow_power, mine = action.mine, turrets = action.turrets,
-    guard_turrets = action.guard_turrets}
+    guard_turrets = action.guard_turrets, tries = action.tries}
   if action.starter_order then info.starter_order = true end
   info.what, info.essential, info.for_goal = action.describe, action.essential, action.for_goal
   local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)
@@ -330,9 +332,30 @@ end
 function M.finished(rec, job, ok, result)
   local s, info = state(rec), job.auto
   s.idle = nil
+  -- (A recycler's site or sorting cell gets so many jobs that ran to their end: one cut off never gets here.)
+  if info.tries then
+    local goal = info.goal_id and goals.get(rec.id, info.goal_id)
+    local holder = goal and goal.recycle or s
+    -- (Not `tries`: keep-busy's state has its failed jobs under that name, autopilot_core's tally.)
+    holder.site_tries = (holder.site_tries or 0) + 1
+  end
   -- (After an upkeep trip the goals get as long as it took before the next: refuelling never takes the whole day.)
   if info.upkeep then s.upkeep_after = game.tick + math.min(M.UPKEEP_HOLD, game.tick - info.upkeep) end
   if info.order_supply then return end
+  -- (The engineer was taken to another surface in the middle of it: nothing failed, and the order it held up ends too.)
+  if job.moved then
+    if info.held_order then jobs.take_back(rec) end
+    return
+  end
+  -- (A job that put the same part down too often, knowledge/churn.lua, comes here as failed. A goal's is blocked for it, the ore
+  -- lines rest and are planned anew, another step of keep-busy's is given up.)
+  if job.churned and not ok then
+    local goal = info.goal_id and goals.get(rec.id, info.goal_id)
+    s.status = job.describe .. " failed: " .. tostring(result)
+    if goal then return goals.block(rec, goal, "LAYOUT_CONFLICT", s.status .. "; to try again: resume goal " .. goal.id) end
+    if info.fix == "ore_lines" then return P_ore_lines.rest(rec, result) end
+    if info.fix or info.goal then s.fails[info.fix or info.goal] = MAX_FAILS - 1 end
+  end
   -- (A goal's jobs too, each by what it does: the goal's own count starts over with any of its jobs that goes through.)
   local known = info.works and M.rebuild.finished(rec, job, ok, result)
   if not info.goal and not known and (ok or not tostring(result):find("still growing", 1, true)) then
@@ -359,6 +382,21 @@ function M.finished(rec, job, ok, result)
     s.status = job.describe .. ": waiting, " .. tostring(result)
     return
   end
+  -- Another force's gun over the spot or the way: a goal being built waits for it to be gone, a finished one leaves that
+  -- machine out and stays finished, anything else is left a while at once.
+  local guns = not ok and enemies.refused_by_gun(rec, result)
+  if guns then
+    local goal = info.goal_id and goals.get(rec.id, info.goal_id)
+    if goal and goals.stood(goal) then
+      goal.parts_checked = game.tick
+      return
+    elseif goal then
+      goals.block_on_guns(rec, goal, guns)
+      return
+    elseif not info.goal_id then
+      for _ = 2, MAX_FAILS do P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential) end
+    end
+  end
   if info.goal_id then
     local key = "goal:" .. info.goal_id
     if ok then
@@ -370,10 +408,12 @@ function M.finished(rec, job, ok, result)
     s.status = job.describe .. " failed: " .. reason
     s.fails[key] = (s.fails[key] or 0) + 1
     local goal = goals.get(rec.id, info.goal_id)
-    if goal and s.fails[key] >= MAX_FAILS and goal.status == "COMPLETE" then
+    if goal and s.fails[key] >= MAX_FAILS and goals.stood(goal) then
       -- (Filling in a finished goal's missing parts: it still works, so it isn't blocked, only left till the
       -- next check.)
       s.fails[key], goal.parts_checked = nil, game.tick
+      -- (Something destroyed that can't be had yet: said, and asked for again every minute, by one try each.)
+      if goal.lost then s.fails[key], goal.lost_why = MAX_FAILS - 1, reason end
       -- (A fluid line puts its parts back at once, not at the 10-minute check: it waits that long too.)
       if goal.fluid then goal.fluid_retry = {at = game.tick + 36000, why = reason} end
     elseif goal and s.fails[key] >= MAX_FAILS then
@@ -394,8 +434,8 @@ function M.finished(rec, job, ok, result)
     if info.upgrade then tell(rec, "Replaced a burner drill on " .. info.upgrade .. " with an electric drill.") end
     if info.grow_power then tell(rec, "Added steam engines to the power plant.") end
     if info.mine and not info.partial then tell(rec, "Built an electric coal drill filling a chest for the boilers.") end
-    if info.turrets then tell(rec, info.turrets == 1 and "Put back a gun turret where biters destroyed one." or "Put up two gun turrets where biters attacked.") end
-    if info.guard_turrets then tell(rec, "Put up two gun turrets on the side pollution is spreading toward a nest.") end
+    if info.turrets then tell(rec, info.turrets == 1 and "Put back a turret where biters destroyed one." or "Put up two turrets where biters attacked.") end
+    if info.guard_turrets then tell(rec, "Put up two turrets on the side pollution is spreading toward a nest.") end
     return
   end
   local reason = tostring(result)
@@ -427,7 +467,6 @@ function M.forget_missing()
     for _, state in ipairs(states) do
       gone.drop_naming(state)
       gone.drop_keys(state.hand_mined)
-      gone.drop_keys(state.fetched and state.fetched.items)
     end
     rec.starved, rec.fuel_cycle, rec.farm_tried, rec.farm_why, rec.seed_tried, rec.supply_tried = nil, nil, nil, nil, nil, nil
   end
@@ -474,8 +513,7 @@ end
 -- Every tick but the decision's own: the searches under way get their shares of the tick's budget (util.turn: one a
 -- tick), whether the engineer is busy or not. A dead one's wait until it's back: they need where it stands.
 function M.step_searches()
-  for _, eid in ipairs(util.decision_order()) do
-    local rec = storage.engineers[eid]
+  util.each_engineer("the searches", function(rec, eid)
     local e = rec.entity
     if e and e.valid and not where.aboard(rec) then
       local keep_busy = (storage.keep_busy or {})[eid] == true
@@ -504,25 +542,24 @@ function M.step_searches()
         end
       end
     end
-  end
+  end, util.decision_order())
 end
 
 function M.tick()
   -- (In the order of the decision turns, so the engineer served last is looked at last: util.decision_turn.)
-  for _, eid in ipairs(util.decision_order()) do
-    local rec = storage.engineers[eid]
+  util.each_engineer("the build order", function(rec, eid)
     local keep_busy = (storage.keep_busy or {})[eid] == true
     -- (A coal belt's search left behind: autopilot_coal.)
     local work = rec.auto and rec.auto.coal_work
     if work and game.tick - work.tick >= M.COAL_STALE then rec.auto.coal_work = nil end
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
-    if rec.entity and rec.entity.valid then goals.replan_tick(rec) end
+    if rec.entity and rec.entity.valid then goals.replan_tick(rec, M.H.gathers) end
     if keep_busy and rec.auto then again.again(rec.auto, MAX_FAILS, M.FUEL_DRILL_TRIES) end
     if rec.entity and rec.entity.valid and game.tick >= (rec.auto and rec.auto.ammo_at or 0) then
       local s = state(rec)
       s.ammo_at, s.ammo_waits = game.tick + 300, P_upkeep.ammo_waits(rec)
     end
-    if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid
+    if not where.aboard(rec) and (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec) or goals.hurt(rec)[1]) and rec.entity and rec.entity.valid
         and not M.looking(rec) then
       local ok, err = pcall(run, eid, rec, keep_busy)
       if not ok then
@@ -532,7 +569,7 @@ function M.tick()
         util.unexpected("the build order", err)
       end
     end
-  end
+  end, util.decision_order())
 end
 
 -- Keep-busy turned on or off: start over on skipped goals, and stop a build order job when it's off (but

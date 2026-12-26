@@ -24,8 +24,11 @@ impl Worker {
             Action::DismissError | Action::Quit => {}
             Action::Unpair => self.say_to_app("unpair"),
             Action::OpenLogFolder => {
-                if let Some(dir) = applog::log_dir(&opts) {
-                    let _ = std::fs::create_dir_all(&dir);
+                if let Some(dir) = applog::log_dir(&opts)
+                    && let Some(data) = dir.parent()
+                {
+                    // Private like the log itself; one that is a link is opened as it is.
+                    let _ = engineer_core::fsx::ensure_private_dir(&dir, data);
                     open_folder(&dir);
                 }
             }
@@ -67,6 +70,10 @@ impl Worker {
             Action::ListModels { url, key, target } => {
                 let _busy = self.busy("Asking the API for its models");
                 let address = url.clone();
+                let (opts, typed) = (self.opts.clone(), key.clone());
+                let note = matches!(target, ModelsTarget::Page | ModelsTarget::Wizard)
+                    .then(|| commands::env_key_withheld(&opts, &url, typed.as_deref()))
+                    .flatten();
                 let result = self
                     .off_thread(move |opts| match target {
                         ModelsTarget::LocalPage(api) | ModelsTarget::LocalWizard(api) => {
@@ -86,6 +93,7 @@ impl Worker {
                     target,
                     url,
                     result,
+                    note,
                 });
             }
             Action::SaveGame {

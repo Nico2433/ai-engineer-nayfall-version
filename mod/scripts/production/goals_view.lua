@@ -3,10 +3,9 @@
 
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
-local plan = require("scripts.knowledge.plan")
 local rank = require("scripts.production.goals_rank")
-local ledger = require("scripts.production.goals_ledger")
-local goal_kinds = require("scripts.production.goal_kinds")
+local ledger = require("scripts.knowledge.goals_ledger")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
 local P = {}
 
@@ -30,7 +29,7 @@ function P.init(M, shared)
       what = "build " .. (t.count or "?") .. " " .. tostring(t.machine) .. " making " .. t.item .. " (" .. util.rate_text(t.rate) ..
         (t.drills and (", fed by " .. t.drills .. " drills on the ore") or (t.executor == "fluid_line" or t.executor == "fluid_stage") and ", fed by its own pump"
           or t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
-    else what = "check " .. util.rate_text(t.rate) .. " of " .. t.target .. " for a minute" .. (t.measured and (", now " .. util.rate_text(t.measured)) or "") end
+    else what = "check " .. util.rate_text(t.rate) .. " of " .. t.target .. " over " .. shared.window(goal, t) .. (t.measured and (", now " .. util.rate_text(t.measured)) or "") end
     return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. (t.detail and (": " .. t.detail) or "") .. ")") or "")
   end
 
@@ -96,13 +95,18 @@ function P.init(M, shared)
     -- A goal asked for per second says the value it was asked, exactly (the minute rate is that times 60).
     if goal.asked_per_second then d.per_second = goal.asked_per_second end
     d.operating, d.beside = goal.operating or d.operating, goal.beside
-    -- The target in items a second, and for a plain goal what was measured over a minute against it (a finished goal says both,
+    -- The target in items a second, and for a plain goal what was measured against it (over the time it has run, five minutes at least once done) (a finished goal says both,
     -- with how it is fed: `verified`). Outposts have their own measure (above); farms and the mall measure something else.
     d.target_per_second = d.per_second or per_s(goal.rate)
     local last = goal.tasks[#goal.tasks]
     if last and last.kind == "VERIFY" and last.measured and not kind.measures_itself then
       d.measured_per_second = per_s(last.measured)
       if goal.status == "COMPLETE" then d.verified = verified_text(goal, last.measured, d.fed) end
+      -- (Done, and giving nothing now: what it lacks, looked up as it is asked. It stays done.)
+      if goal.status == "COMPLETE" and last.measured == 0 and e and e.valid and not away then
+        local lacks = M.lacks(rec, goal, last)
+        if #lacks > 0 then d.problem = d.problem or ("it gives nothing now: " .. table.concat(lacks, "; ")) end
+      end
     end
     -- (Plants: harvested, never planted; step E.)
     if goal.harvests then
@@ -112,6 +116,8 @@ function P.init(M, shared)
       else d.fed = d.fed .. " (" .. text .. ")" end
       d.why_by_hand = d.why_by_hand and (d.why_by_hand .. "; " .. text) or text
     end
+    -- (One being built says it as what it waits for.)
+    if goal.lost and goal.lost_says and goal.status ~= "ACTIVE" then d.problem = goal.lost_says end
     if full then
       d.tasks = {}
       for _, t in ipairs(goal.tasks) do d.tasks[#d.tasks + 1] = task_line(goal, t) end
@@ -130,7 +136,7 @@ function P.init(M, shared)
   function M.say_by_hand(d, goal, on_bus)
     if goal.kind == "automate" and goal.status == "ACTIVE" and (not d.fed or d.fed == BY_HAND)
         and not (goal_kinds.of(goal).tells_fed or on_bus) then
-      d.fed = "by hand (the engineer carries the inputs from the base's chests; goals can't take from a belt yet)"
+      d.fed = "by hand (the engineer carries the inputs from the base's chests)"
     end
   end
 

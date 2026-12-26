@@ -2,7 +2,43 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local poles = require("scripts.knowledge.poles")
+local built = require("scripts.core.built")
 local M = {}
+
+-- What a steam plant is made of: the pump, the boiler and the engine.
+M.PLANT = {"offshore-pump", "boiler", "steam-engine"}
+
+-- Also the one owner of which power plant stands and its coal.
+
+-- The engineer's own boilers that burn fuel, within `radius` of `position` on the surface it stands on: the ones it has to keep in
+-- coal. Somebody else's, and a heat exchanger, aren't.
+function M.own_boilers(rec, position, radius)
+  local n = 0
+  for _, b in pairs(built.of(rec, "boiler")) do
+    if b.valid and b.prototype.burner_prototype and geometry.distance(b.position, position) <= radius then n = n + 1 end
+  end
+  return n
+end
+
+-- The boiler standing by steam engine `engine`, or nil.
+function M.boiler_by(engine)
+  return engine.surface.find_entities_filtered{type = "boiler", position = engine.position, radius = 6, force = engine.force}[1]
+end
+
+-- Whether any engine of `force` stands on `surface`, the engineer's or not.
+function M.engines_standing(surface, force)
+  return surface.count_entities_filtered{type = "generator", force = force, limit = 1} > 0
+end
+
+-- The belt piece of `force` round `position` (a coal drill) with the most coal on it, of those `may(belt)` lets, and how much.
+function M.coal_on_belts(surface, force, position, may)
+  local best, best_n
+  for _, belt in ipairs(surface.find_entities_filtered{type = "transport-belt", force = force, position = position, radius = 12}) do
+    local n = util.held(belt.get_transport_line(1), "coal") + util.held(belt.get_transport_line(2), "coal")
+    if n > (best_n or 0) and may(belt) then best, best_n = belt, n end
+  end
+  return best, best_n
+end
 
 -- What an electric energy interface (many mods' generators are one) can go on giving a tick: what it makes, through its output
 -- limit; what its buffer holds doesn't last. Only a tertiary one, the default, is missing from a network's maximum_production,
@@ -75,7 +111,7 @@ function M.load(surface, force, near)
 end
 
 -- Water-like tiles (colliding as water_tile, so they make shores) by what they hold: the tile's fluid
--- (water, lava on Obsidiax, heavy-oil on Fulgora), or "water-like tile" when it has none. Built once per
+-- (water, lava on Obsidiax, heavy-oil on Fulgora). Built once per
 -- load from prototypes only (names sorted, so every peer searches alike): `label[tile]` and `names[label]`.
 -- Only "water" tiles feed a steam plant.
 local liquid
@@ -84,12 +120,13 @@ local function liquids()
   liquid = {label = {}, names = {}, labels = {}}
   local all = {}
   for name, p in pairs(prototypes.tile) do
-    if p.collision_mask.layers["water_tile"] then all[#all + 1] = name end
+    -- (Not one that holds no fluid, empty space round a platform: nothing is drawn from it.)
+    if p.collision_mask.layers["water_tile"] and p.fluid then all[#all + 1] = name end
   end
   table.sort(all)
   for _, name in ipairs(all) do
     local f = prototypes.tile[name].fluid
-    local label = f and f.name or "water-like tile"
+    local label = f.name
     liquid.label[name] = label
     if not liquid.names[label] then
       liquid.names[label] = {}
@@ -167,7 +204,7 @@ end
 -- Whether an offshore pump at `p` stands only by water (never lava): every water-like tile around it holds water.
 local function pumps_water(surface, p)
   local label = liquids().label
-  for _, tile in ipairs(surface.find_tiles_filtered{area = {{p.x - 1.5, p.y - 1.5}, {p.x + 1.5, p.y + 1.5}}, collision_mask = "water_tile"}) do
+  for _, tile in ipairs(surface.find_tiles_filtered{area = geometry.box_around(p, 1.5), collision_mask = "water_tile"}) do
     if label[tile.name] ~= "water" then return false end
   end
   return true
@@ -178,7 +215,8 @@ function M.shore_next_to(surface, water, from)
   local best, best_d
   for _, offset in ipairs({{0, -1}, {1, 0}, {0, 1}, {-1, 0}}) do
     local p = {x = water.x + offset[1], y = water.y + offset[2]}
-    if not surface.get_tile(p.x, p.y).collides_with("water_tile") then
+    local tile = util.tile(surface, p.x, p.y)
+    if tile and not tile.collides_with("water_tile") then
       local d = util.distance(from, p)
       if not best_d or d < best_d then best, best_d = p, d end
     end
@@ -251,7 +289,7 @@ local function bounds(corners)
   for _, c in ipairs(corners) do
     x1, y1, x2, y2 = math.min(x1, c.x), math.min(y1, c.y), math.max(x2, c.x), math.max(y2, c.y)
   end
-  return {left_top = {x = x1, y = y1}, right_bottom = {x = x2, y = y2}}
+  return geometry.box(x1, y1, x2, y2)
 end
 
 -- Clear for building and growing: no water, cliffs, ore or buildings (trees and rocks can be cleared).

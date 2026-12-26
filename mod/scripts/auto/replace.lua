@@ -4,32 +4,38 @@
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
+local claims = require("scripts.production.claims")
+local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local defense = require("scripts.combat.defense")
+local to_hand = require("scripts.auto.autopilot_acquire").to_hand
 local M = {}
 
 local ENEMY_NEAR = 40
 
--- The item to build: the same vehicle's; `best`, the toughest of its kind held or craftable.
+-- The item to build: the same vehicle's; `best`, the toughest of its kind that can be had (held, in stock, or one the
+-- engineer can hand-craft), the lost one's first among equals.
 local function item_for(rec, order)
   local proto = prototypes.entity[order.pending.name]
   local items = proto and proto.items_to_place_this
   local item = items and items[1] and items[1].name
   if order.replace ~= "best" then return item end
-  local best, health = item, proto and proto.get_max_health() or 0
-  local names = sorted.keys(prototypes.item)
-  for _, name in ipairs(names) do
+  local stock = to_hand(rec)
+  local best, health = nil, 0
+  local function consider(name)
     local result = prototypes.item[name].place_result
     if result and result.type == order.pending.type and result.get_max_health() > health
-      and (rec.entity.get_item_count(name) > 0 or handcraft.enabled_for(rec.entity.force, name)) then
+      and (rec.entity.get_item_count(name) > 0 or stock(name) > 0 or handcraft.recipe_for(rec.entity, name)) then
       best, health = name, result.get_max_health()
     end
   end
-  return best
+  if item then consider(item) end
+  for _, name in ipairs(sorted.keys(prototypes.item)) do consider(name) end
+  return best or item
 end
 
 local function fill(rec, v)
@@ -61,7 +67,7 @@ M.busy = busy -- (the standing keep-fed order starts only when it's free too: au
 
 local function step(rec)
   local order = memory.replacing(rec)
-  if not order then return end
+  if not order or rec.keep_held then return end -- (held by `stop` like a keep-fed order; the order stays)
   local e = rec.entity
   if order.pending.surface and order.pending.surface ~= e.surface.name then return end -- (made where it was lost)
   -- (Tried again a minute after a failure.)
@@ -74,7 +80,12 @@ local function step(rec)
   local action, why
   if e.get_item_count(item) > 0 then
     local proto = prototypes.item[item].place_result
-    local spot = e.surface.find_non_colliding_position(proto.name, e.position, 40, 1)
+    -- (Off planned ground: round the engineer, then further out each way.)
+    local claimed, spot = claims.claimed_in(rec, geometry.box_around(e.position, 48)), nil
+    for _, at in ipairs({{0, 0}, {12, 0}, {0, 12}, {-12, 0}, {0, -12}, {24, 24}, {-24, 24}, {24, -24}, {-24, -24}}) do
+      local p = e.surface.find_non_colliding_position(proto.name, {e.position.x + at[1], e.position.y + at[2]}, 8, 1)
+      if p and not claimed(proto, p) then spot = p break end
+    end
     if not spot then
       order.pending.retry = game.tick + 3600
       return memory.missing(rec, order, "no free spot for the " .. proto.name .. " near me")
@@ -106,10 +117,9 @@ local function step(rec)
 end
 
 function M.tick()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the vehicle replacement", function(rec)
     if rec.entity and rec.entity.valid and rec.memory then step(rec) end
-  end
+  end)
 end
 
 return M

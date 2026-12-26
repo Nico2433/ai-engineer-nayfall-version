@@ -1,11 +1,13 @@
 -- Job part, job kind `unmark` (the `deconstruct` tool's action clear): takes down by hand what is marked for deconstruction in an area,
 -- nearest first, one after the other. Each is mined like a pickup (kind_pickup's tick: walk up, mine); the items go to the inventory.
+local geometry = require("scripts.core.geometry")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
-local parts = require("scripts.production.parts")
+local parts = require("scripts.knowledge.parts")
 local engineer = require("scripts.crew.engineer")
-local kind_pickup = require("scripts.job.kind_pickup").kind_pickup
+local pickup = require("scripts.job.kind_pickup")
+local kind_pickup = pickup.kind_pickup
 local kind_mine = require("scripts.job.kind_mine")
 
 local approach = require("scripts.job.jobs_walking").approach
@@ -17,23 +19,34 @@ local SKIP_TYPES = {character = true, ["entity-ghost"] = true, ["tile-ghost"] = 
 
 local function key(name, p) return name .. "@" .. p.x .. "," .. p.y end
 
+-- Whether the filters of a `deconstruct` call (`name`, `type`, `trees`, `rocks`) take `t`: one rule for mark, cancel and clear. A tree or
+-- rock needs its flag, or a name or type that names it; `marked` (clear: somebody marked it already) takes it unless its flag is false.
+function M.deconstruct_wanted(filter, t, marked)
+  if filter.name and t.name ~= filter.name then return false end
+  if filter.type and t.type ~= filter.type then return false end
+  local flag
+  if t.type == "tree" then flag = filter.trees
+  elseif t.type == "simple-entity" and t.prototype.count_as_rock_for_filtered_deconstruction then flag = filter.rocks
+  else return true end
+  if filter.name or filter.type then return true end
+  if marked then return flag ~= false end
+  return flag == true
+end
+
 -- What is marked for deconstruction in `area` ({{x1,y1},{x2,y2}}) on the engineer's surface, of its force or the neutral one (trees, rocks),
 -- nearest the engineer first (ties by position, so the order is the same on every peer). Third, the same with each one's place and key.
-function M.marked_in(rec, area)
+-- `filter`: the call's (M.deconstruct_wanted), else all of it.
+function M.marked_in(rec, area, filter)
   local e = rec.entity
   local from = e.position
   local list = {}
   for _, t in ipairs(e.surface.find_entities_filtered{area = area, force = {e.force, "neutral"}, to_be_deconstructed = true}) do
-    if t ~= e and not SKIP_TYPES[t.type] and t.minable then
+    if t ~= e and not SKIP_TYPES[t.type] and t.minable and (not filter or M.deconstruct_wanted(filter, t, true)) then
       local p = t.position
       list[#list + 1] = {entity = t, d = util.distance(from, p), x = p.x, y = p.y, key = key(t.name, p)}
     end
   end
-  table.sort(list, function(a, b)
-    if a.d ~= b.d then return a.d < b.d end
-    if a.x ~= b.x then return a.x < b.x end
-    return a.y < b.y
-  end)
+  table.sort(list, geometry.by_d)
   local out, places = {}, {}
   for i = 1, math.min(#list, MAX_TARGETS) do
     local t = list[i]
@@ -89,7 +102,7 @@ end
 -- (The target being worked on is `job.current`: path_finished looks for a walk's path request there.)
 local kind_unmark = {
   start = function(rec, args)
-    local _, n, targets = M.marked_in(rec, args.area)
+    local _, n, targets = M.marked_in(rec, args.area, args.filter)
     if n == 0 then util.fail("Nothing is marked for deconstruction there") end
     return {targets = targets, removed = {}, total = 0, skipped = {}, skip = {}, describe = "taking down " .. n .. " things marked for deconstruction",
       start_held = kind_mine.held(rec.entity)}
@@ -111,9 +124,13 @@ local kind_unmark = {
         -- (Gone: mined by us, or by a robot; unmarked meanwhile: nothing to do.)
         if not target.valid then
           job.skip[cur.key] = true
-          parts.taken(cur.unit) -- (marked, and taken down on somebody's order: a goal's part is taken out)
-          job.removed[cur.name] = (job.removed[cur.name] or 0) + 1
-          job.total = job.total + 1
+          if pickup.got(e, cur) then
+            parts.taken(cur.unit) -- (marked, and taken down on somebody's order: a goal's part is taken out)
+            job.removed[cur.name] = (job.removed[cur.name] or 0) + 1
+            job.total = job.total + 1
+          else
+            job.skipped[#job.skipped + 1] = {name = cur.name, why = pickup.GONE}
+          end
         end
         job.current = nil
         e.mining_state = {mining = false}
@@ -126,7 +143,16 @@ local kind_unmark = {
       end
       -- (A tree or rock is mined from the closer resource reach, like kind_mine does: from a building's reach the mining never progresses.)
       if target.type == "tree" or target.type == "simple-entity" then
-        if not approach(rec, cur, target.position, e.resource_reach_distance - 0.5) then return nil end
+        local ok, there = pcall(approach, rec, cur, target.position, e.resource_reach_distance - 0.5)
+        if not ok then
+          util.unexpected("deconstruct: walking", there)
+          job.skipped[#job.skipped + 1] = {name = cur.name, why = type(there) == "table" and there.message or tostring(there)}
+          job.skip[cur.key] = true
+          job.current = nil
+          engineer.halt(rec)
+          return nil
+        end
+        if not there then return nil end
         cur.since = cur.since or game.tick
         if game.tick - cur.since > util.DIG_TICKS then
           job.skipped[#job.skipped + 1] = {name = cur.name, why = "couldn't be mined"}
@@ -138,6 +164,7 @@ local kind_unmark = {
         -- Select the target itself, as kind_mine does: by position an overlapping tree can be selected instead.
         e.selected = target
         if e.selected ~= target then e.update_selected_entity(target.position) end
+        pickup.mining(e, cur)
         e.mining_state = {mining = true, position = target.position}
         return nil
       end
@@ -157,7 +184,8 @@ local kind_unmark = {
       return result(rec, job)
     end
     local t = nxt.entity
-    job.current = {target = t, name = t.name, unit = t.unit_number, key = nxt.key, describe = "picking up " .. t.name}
+    -- (Somebody's order, for what is in it too: kind_pickup asks the hand as for one asked at that spot.)
+    job.current = {target = t, name = t.name, unit = t.unit_number, key = nxt.key, ordered = true, describe = "picking up " .. t.name}
     return nil
   end,
 }

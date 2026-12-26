@@ -2,17 +2,17 @@
 -- are expanded by autopilot_acquire.plan_crafts, which also uses what is held first), from where production/supply.lua finds them
 -- (own, given, then the force's production; a craft the owner asked for also from the chests given for gear, the kit chest
 -- among them). One steps job: a take per source, then the craft. What is fetched is reserved for the
--- request (job/crafts.lua), so the automatic crafts can't spend it before the craft runs. What none of them has but can be
+-- request (crew/crafts.lua), so the automatic crafts can't spend it before the craft runs. What none of them has but can be
 -- smelted from ore they do have is smelted first, as `give` does (jobs_making); `craft` doesn't mine.
 local sorted = require("scripts.core.sorted")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local supply = require("scripts.production.supply")
 local acquire = require("scripts.auto.autopilot_acquire")
 local handcraft = require("scripts.core.handcraft")
 local making = require("scripts.job.jobs_making")
 local jobs = require("scripts.job.jobs")
 local jobs_chests = require("scripts.job.jobs_chests")
-local memory = require("scripts.crew.memory")
+local jobs_supply = require("scripts.job.jobs_supply")
 
 local P = {}
 
@@ -21,8 +21,8 @@ local P = {}
 -- Nil with no shortage: the craft needs no fetching. `hold`: reserve nothing (the caller will refuse the steps). `ordered`: the
 -- owner asked for this craft, so what is still lacking is also taken from the chests they gave for gear (jobs.allowed_chests: the
 -- kit chest among them, which supply leaves for arming). Fourth, what to tell of it: with the steps, what comes from where that
--- wouldn't be expected; with a shortage, why the chests holding it were left.
-function P.plan(rec, recipe, count, hold, ordered)
+-- wouldn't be expected; with a shortage, why the chests holding it were left. `anyway`: the base has been looked through for long enough.
+function P.plan(rec, recipe, count, hold, ordered, anyway)
   local list = {}
   for _, i in ipairs(recipe.ingredients) do
     if i.type == "item" then list[#list + 1] = {i.name, i.amount * count} end
@@ -32,7 +32,7 @@ function P.plan(rec, recipe, count, hold, ordered)
   local steps, fetched, short, scanning, smelts = {}, {}, {}, {}, {}
   local ore_used, said = {}, {}
   for _, item in ipairs(sorted.keys(raw)) do
-    local left, n, looking, why, stops = supply.take_steps(rec, item, raw[item], steps)
+    local left, n, looking, why, stops = supply.take_steps(rec, item, raw[item], steps, {anyway = anyway})
     if stops then said[#said + 1] = item .. " from " .. stops .. " far chests." end
     if ordered and left > 0 and not looking then
       local got = P.from_gear_chests(rec, item, left, steps, said)
@@ -51,7 +51,8 @@ function P.plan(rec, recipe, count, hold, ordered)
     end
     if left > 0 then
       short[item] = left
-      said[#said + 1] = why
+      -- (Why the nearest chest holding it was refused, else what stands about of it.)
+      said[#said + 1] = why or (jobs.far_note and jobs.far_note(rec, item, true))
     end
   end
   local told = #said > 0 and table.concat(said, " ") or nil
@@ -82,7 +83,7 @@ function P.from_gear_chests(rec, item, need, steps, said)
     got = got + take.count
   end
   if got > 0 then
-    for _, c in ipairs(chests) do kit = kit or memory.role_of(rec, c) == "kit" end
+    for _, c in ipairs(chests) do kit = kit or jobs_supply.kit(rec, c) end
     said[#said + 1] = got .. " " .. item .. " from " .. (kit and "the kit chest" or "the chests you showed me") .. "."
   end
   return got
@@ -111,5 +112,8 @@ function P.plan_list(rec, list)
   crafts.reserve(rec, "request", fetched)
   return steps
 end
+
+-- (For the kinds in this folder: a fetch asked again, kind_steps; an order's stock, jobs_chests.)
+jobs.fetch_steps = supply.take_steps
 
 return P

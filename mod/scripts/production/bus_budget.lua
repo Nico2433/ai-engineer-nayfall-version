@@ -10,6 +10,7 @@ local sorted = require("scripts.core.sorted")
 local proto = require("scripts.core.proto")
 local group = require("scripts.core.group")
 local bus_meter = require("scripts.production.bus_meter")
+local index = require("scripts.production.index")
 
 local M = {}
 
@@ -32,7 +33,7 @@ function M.start(surface, force, bus, takes)
   end
   return {on = on, promised = takes or {}, made = {}, could = {}, asked = {}, taken = {}, smelted = {}, at = 1, pass = 1, watched = {},
     meter = bus_meter.start(surface, bus),
-    machines = surface.find_entities_filtered{type = {"assembling-machine", "furnace"}, force = force}}
+    machines = index.every(surface, force, {"assembling-machine", "furnace"})}
 end
 
 -- Whether a machine stands because what it made has nowhere to go: it could give more.

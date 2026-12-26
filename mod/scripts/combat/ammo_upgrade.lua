@@ -3,10 +3,10 @@
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local gather = require("scripts.job.craft_gather")
-local arms = require("scripts.combat.arms")
-local threat = require("scripts.combat.threat")
+local arms = require("scripts.knowledge.arms")
+local threat = require("scripts.knowledge.threat")
 local enemies_near = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
 local gui = require("scripts.ui.gui")
@@ -15,6 +15,7 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_expect = require("scripts.combat.defense_expect")
 local supply = require("scripts.production.supply")
+local reload_safety = require("scripts.combat.reload_safety")
 local shared = require("scripts.combat.defense_shared")
 local M = {}
 
@@ -29,7 +30,7 @@ local SLICE, SOON = 2, 10
 -- Whether `name` is worth having in place of `than` in `ctx`: more damage on its own (a one-way order, so two kinds never trade places
 -- back and forth) and arms.KEEP (15%) more against the enemies there.
 local function beats(ctx, name, than)
-  return arms.rank(name) > arms.rank(than) and arms.value(name, ctx) > arms.value(than, ctx) * arms.KEEP
+  return not than or arms.rank(name) > arms.rank(than) and arms.value(name, ctx) > arms.value(than, ctx) * arms.KEEP
 end
 -- arms.pick among what `have(name)` counts that beats `than`: name and how many (the blast rules are pick's own).
 local function best(ctx, than, have)
@@ -48,7 +49,7 @@ end
 -- The best ammo of `ctx.cats` that beats `than` and can be had: held (`held(name)`: enough of it for what it is wanted for; any at all
 -- by default), or `count` of it crafted by hand from the pack and what may be
 -- fetched for it. Returns its name, and for one to craft the recipe and how many crafts.
-function M.better_ammo(rec, ctx, than, count, held)
+function M.better_ammo(rec, ctx, than, count, held, now)
   local e, short_of = rec.entity, {}
   held = held or function(n) return e.get_item_count(n) > 0 end
   while true do
@@ -65,6 +66,8 @@ function M.better_ammo(rec, ctx, than, count, held)
     local steps, short, scanning = takes(rec, recipe, times)
     -- (Not known yet: asked again later, rather than settling for less.)
     if scanning and next(scanning) then return nil end
+    -- (`now`: only what needs no smelting first.)
+    for _, step in ipairs(now and steps or {}) do short = short or step.smelted end
     if not short then return name, recipe, times, steps end
     short_of[name] = true
   end
@@ -106,7 +109,7 @@ local function outranked(e, kind, keep)
   end
   return false
 end
--- The enemy at the turrets that the rounds they hold can't hurt (under half a point a shot), and the turrets' kind; nil: none. One
+-- The enemy at the turrets that the rounds they hold can't hurt (under half a point a shot), the turrets' kind and where it is; nil: none. One
 -- search over each kind's turrets, and each sort of enemy judged once, however many stand there.
 local function hopeless(e, kinds)
   for _, kind in ipairs(kinds) do
@@ -118,13 +121,15 @@ local function hopeless(e, kinds)
       left, top, right, bottom = math.min(left, p.x), math.min(top, p.y), math.max(right, p.x), math.max(bottom, p.y)
     end
     local judged = {}
-    for _, foe in ipairs(e.surface.find_entities_filtered{area = {{left - 35, top - 35}, {right + 35, bottom + 35}}, type = enemies_near.ROAMING_TYPES}) do
+    local middle = {x = (left + right) / 2, y = (top + bottom) / 2}
+    local round = math.sqrt((right - left) ^ 2 + (bottom - top) ^ 2) / 2 + 35
+    for _, foe in ipairs(enemies_near.near(e.surface, e.force, middle, round, enemies_near.ROAMING_TYPES)) do
       local name = foe.name
-      if not judged[name] and enemies_near.hostile(e.force, foe) then
+      if not judged[name] then
         judged[name] = true
         local resist = threat.resistances(foe.prototype)
         if threat.per_shot(info, resist, stats.mult) + threat.over_time(info, resist, stats.mult) / math.max(stats.rate, 1) < 0.5 then
-          return name, kind
+          return name, kind, foe.position
         end
       end
     end
@@ -164,6 +169,19 @@ local function outmatched_soon(rec, e, kind, lead)
   local dps = threat.value_vs(e.force, ap, kind.loaded, wave.entries, turret.name)
   return defense_expect.kill_time(wave, dps, side) > defense_expect.wall_life(turret.prototype, wave), wave
 end
+-- For a turret low on rounds with nothing held to make them from: the steps that fetch what its rounds take (finished plates
+-- out of a furnace too) and craft them, `count` or else a few, or nil. Nothing is smelted for it: the turret would stand waiting.
+function M.fetch_rounds(rec, t, count)
+  local e = rec.entity
+  local ctx = arms.turret_ctx(e.force, t.prototype, {surface = t.surface, at = t.position, self = t,
+    enemies = threat.enemies(e.surface, e.force, e.position, threat.AT_TURRET)})
+  if not ctx then return nil end
+  ctx.holder = e
+  for _, n in ipairs({count, defense_ammo.AMMO_LOW}) do
+    local name, _, _, steps = M.better_ammo(rec, ctx, nil, n, function() return false end, true)
+    if name then return steps, name end
+  end
+end
 -- Finished rounds better than `ctx`'s that the base already has: the takes for `count` of them, or nil. Taking them is never held back.
 local function from_base(rec, ctx, than, count)
   local found
@@ -181,6 +199,22 @@ local function waiting(rec)
   if auto and auto.ammo_waits then return auto.ammo_waits, false end
   if (storage.keep_busy or {})[rec.id] and not (auto and auto.idle) then return "there is other work", true end
 end
+-- The kinds a choice kept since an earlier look still has: a turret destroyed or mined since is none of them, and a kind with none
+-- left is dropped. (Reading a gone entity stops the game.)
+local function still_standing(kinds)
+  local out = {}
+  for _, kind in ipairs(kinds) do
+    local list = {}
+    for _, t in ipairs(kind.list) do
+      if t.valid then list[#list + 1] = t end
+    end
+    if list[1] then
+      kind.turret, kind.list = list[1], list
+      out[#out + 1] = kind
+    end
+  end
+  return out
+end
 -- The looks after the one that chose, each a part of what is too dear for one tick: the craft is planned; then, when there is other
 -- work, the group to come is weighed against the turrets; and what was planned is set going: its plates smelting, what it takes
 -- fetched, or the craft.
@@ -188,7 +222,8 @@ local function make(rec, e, d, choice)
   local foe, why, only_work = choice.foe, nil, nil
   if not foe then
     why, only_work = waiting(rec)
-    if (why and not only_work) or defense_reaction.any_hostile(e, 45) then return end
+    -- (Nor while a trip is for something: the plan counts what it is for as held, so the rest was fetched and then nothing made.)
+    if (why and not only_work) or defense_reaction.any_hostile(e, 45) or crafts.trip(rec) then return end
   end
   local plan = choice.plan
   if not plan then
@@ -196,8 +231,13 @@ local function make(rec, e, d, choice)
     local ctx = arms.turret_ctx(e.force, choice.turret.prototype, {enemies = threat.enemies(e.surface, e.force, e.position, threat.AT_TURRET)})
     ctx.holder, ctx.loaded = e, choice.loaded
     -- (A few rounds, too few to hand a turret, are not "held": more are made.)
-    local name, recipe, times, fetch = M.better_ammo(rec, ctx, choice.loaded, choice.want,
-      function(n) return spare(e, n, keep) >= defense_ammo.AMMO_LOW end)
+    local function held(n) return spare(e, n, keep) >= defense_ammo.AMMO_LOW end
+    -- (By turret shares: as many as what it takes can be had for, one at least - with the rounds its own gun keeps, else bare.)
+    local fill, name, recipe, times, fetch = defense_ammo.AMMO_FILL, nil, nil, nil, nil
+    for _, count in ipairs({choice.shares * fill + keep, fill + keep, fill}) do
+      name, recipe, times, fetch = M.better_ammo(rec, ctx, choice.loaded, count, held)
+      if name then break end
+    end
     if not recipe then return end
     -- The engineer never stands at this: smelting is set going and collected on a later look, what is fetched is crafted on the next,
     -- and the craft is one of those that keep-busy's work goes on beside.
@@ -214,7 +254,7 @@ local function make(rec, e, d, choice)
     -- (What making them takes: the smelting and the hand-crafting.)
     local lead, needed = plan.smelting + e.force.recipes[plan.recipe].energy * plan.times * 60, false
     for _, kind in ipairs(choice.kinds) do
-      needed = needed or (kind.loaded == choice.loaded and kind.turret.valid and outmatched_soon(rec, e, kind, lead))
+      needed = needed or (kind.loaded == choice.loaded and outmatched_soon(rec, e, kind, lead))
     end
     if not needed then return end
   end
@@ -228,7 +268,8 @@ local function make(rec, e, d, choice)
     jobs.start(rec, "steps", {steps = plan.walk, tolerant = true, defense = "upkeep",
       describe = (plan.smelting > 0 and "setting the plates smelting for " or "fetching what it takes to make ") .. plan.name .. " for the turrets"})
   else
-    defense_ammo.craft(rec, plan.recipe, plan.times, true, "autopilot")
+    local n = foe and plan.times or crafts.spare(rec, plan.recipe, plan.times)
+    if n > 0 then defense_ammo.craft(rec, plan.recipe, n, true, "autopilot") end
   end
 end
 -- Called by the turret upkeep when no turret is low: a better ammo held is put into the turrets that hold a weaker one (the old one
@@ -238,13 +279,13 @@ end
 -- weighed turret by turret, SLICE a pass (the place kept in `rec.defense.better_at`).
 function M.upgrade(rec, e, all)
   local d = rec.defense
-  local fetched = rec.auto and rec.auto.fetched
   if rec.job or rec.starter or rec.held_order or game.tick < (d.next_better or 0) or crafts.busy(rec)
-      or (jobs.saving_plates and jobs.saving_plates(rec)) or (fetched and game.tick < fetched.till) then return end
+      or (jobs.saving_plates and jobs.saving_plates(rec)) then return end
   local choice = d.choice
   d.choice = nil
   if choice and game.tick - choice.tick < LOOK and choice.turret.valid then
     d.next_better = game.tick + LOOK
+    choice.kinds = still_standing(choice.kinds)
     return make(rec, e, d, choice)
   end
   d.next_better = game.tick + LOOK
@@ -255,7 +296,17 @@ function M.upgrade(rec, e, all)
   end
   if #kinds == 0 then d.better_at = nil return end
   -- (An attack the loaded rounds can't win comes first, whatever else there is to do and whoever is near.)
-  local foe, at = hopeless(e, kinds)
+  local foe, at, from_foe = hopeless(e, kinds)
+  -- (The turret nearest to what it can't hurt is served first.)
+  if foe then
+    local function near(a, b)
+      local x, y = util.distance(a.position, from_foe), util.distance(b.position, from_foe)
+      if x ~= y then return x < y end
+      return a.unit_number < b.unit_number
+    end
+    for _, kind in ipairs(kinds) do table.sort(kind.list, near) end
+    table.sort(kinds, function(a, b) return near(a.list[1], b.list[1]) end)
+  end
   local why, only_work
   if not foe then why, only_work = waiting(rec) end
   -- (Other work doesn't hold back taking rounds that exist, nor making them when the turrets will need them: looked at below.)
@@ -272,10 +323,17 @@ function M.upgrade(rec, e, all)
   local function put(t, name)
     local n = math.min(defense_ammo.AMMO_FILL, left(name))
     if n < defense_ammo.AMMO_LOW then return false end
-    if #steps < TRIPS and not defense_reaction.any_hostile(t, 35) then
-      given[name] = (given[name] or 0) + n
-      steps[#steps + 1] = {action = "insert", item = name, count = n, x = t.position.x, y = t.position.y, swap = true, tag = "ammo"}
+    if #steps >= TRIPS then return true end
+    -- (Enemies at a turret keep it away; one whose rounds can't hurt them is loaded from where they don't reach, else the next is.)
+    local from
+    if defense_reaction.any_hostile(t, 35) then
+      from = foe and reload_safety.far_side(e, t)
+      if not from then return true end
+      steps[#steps + 1] = {action = "walk_to", x = from.x, y = from.y, bundle = #steps + 1}
     end
+    given[name] = (given[name] or 0) + n
+    steps[#steps + 1] = {action = "insert", item = name, count = n, x = t.position.x, y = t.position.y, swap = true, tag = "ammo",
+      bundle = from and #steps or nil}
     return true
   end
   for _, kind in ipairs(kinds) do
@@ -303,24 +361,26 @@ function M.upgrade(rec, e, all)
   end
   if d.better_at then d.next_better = game.tick + SOON end
   if #steps > 0 then
-    jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "putting better ammo into " .. #steps .. " turret(s)"})
+    jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "putting better ammo into the turrets"})
     return
   end
   if not weakest or d.better_at then return end
-  local want = math.min(holding[weakest.loaded] * defense_ammo.AMMO_FILL, MOST) + keep
+  local rounds = math.min(holding[weakest.loaded] * defense_ammo.AMMO_FILL, MOST)
+  local want = rounds + keep
   local taken, made = from_base(rec, weakest, weakest.loaded, want)
   if taken then
     d.next_better = game.tick + LOOK
     jobs.start(rec, "steps", {steps = taken, tolerant = true, defense = "upkeep", describe = "fetching " .. made .. " for the turrets"})
     return
   end
-  -- (Its plates are still in the furnace: collected when they are out.)
-  if game.tick < (d.smelting_till or 0) and not foe then return end
+  -- (Its plates are still in the furnace: collected when they are out. The next batch is planned once this one is in, whatever
+  -- stands at the turrets: planned again meanwhile, each look fed another furnace and the batch's iron ran short.)
+  if game.tick < (d.smelting_till or 0) then return end
   local turret
   for _, kind in ipairs(kinds) do
     if kind.loaded == weakest.loaded then turret = turret or kind.turret end
   end
-  d.choice = {tick = game.tick, turret = turret, loaded = weakest.loaded, want = want, kinds = kinds, foe = foe, foe_in = at and at.loaded}
+  d.choice = {tick = game.tick, turret = turret, loaded = weakest.loaded, shares = math.ceil(rounds / defense_ammo.AMMO_FILL), kinds = kinds, foe = foe, foe_in = at and at.loaded}
   d.next_better = game.tick + SOON
 end
 

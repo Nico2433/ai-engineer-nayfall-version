@@ -1,8 +1,23 @@
 -- Prototype and entity reads: recipe categories, entity status names, drill targets (split from util.lua).
+local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local staged = require("scripts.core.staged")
 
 local M = {}
+
+-- How far a pole of `name` reaches by wire. (The one reading of the prototype's two reaches; knowledge/poles.lua hands them on.)
+function M.wire_of(name, quality)
+  local p = prototypes.entity[name]
+  local ok, v = pcall(function() return p.get_max_wire_distance(quality) end)
+  return (ok and v) or p.max_wire_distance or 7.5
+end
+
+-- Half the side of the square it powers (0 for none).
+function M.supply_of(name, quality)
+  local p = prototypes.entity[name]
+  local ok, v = pcall(function() return p.get_supply_area_distance(quality) end)
+  return ok and v or 2.5
+end
 
 -- A recipe's crafting category (a recipe or its prototype). Factorio 2.1 gives recipes a list of them
 -- (every base recipe has one); 2.0 had a single `category`. Plain tables standing in for recipes (in
@@ -31,6 +46,34 @@ function M.crafted_by(recipe, set)
   end
 end
 
+-- Why crafting machine prototype `p` can't be set to `recipe`, or nil when one of the recipe's categories is its own: the engine takes
+-- any other without a word, so this is asked first. The sentence names what does make it (by hand, and the machines).
+-- Nor does it hold a script to the recipe's surface conditions (the machine crafts it): those are asked here too, of `surface`.
+function M.recipe_refusal(p, recipe, surface)
+  if M.crafted_by(recipe, p.crafting_categories) then
+    local ok, why = M.surface_ok(recipe.prototype, surface)
+    if ok then return nil end
+    return recipe.name .. " can't be made here: " .. why
+  end
+  local names, seen = {}, {}
+  for _, c in ipairs(M.categories(recipe)) do
+    for name, m in pairs(prototypes.get_entity_filtered{{filter = "crafting-category", crafting_category = c}}) do
+      if m.type ~= "character" and not m.hidden and not seen[name] then seen[name] = true; names[#names + 1] = name end
+    end
+  end
+  table.sort(names)
+  local hand = prototypes.entity.character
+  if hand and M.crafted_by(recipe, hand.crafting_categories) then table.insert(names, 1, "hand (craft)") end
+  return "A " .. p.name .. " doesn't make " .. recipe.name .. (#names > 0 and (": it is made by " .. table.concat(names, ", ")) or ": nothing here makes it")
+end
+
+-- Sets `machine` to `recipe`: whether it has it now, read back from the machine (set_recipe raises nothing for one it can't take).
+function M.set_recipe(machine, recipe)
+  local ok = pcall(machine.set_recipe, recipe)
+  local now = ok and machine.get_recipe()
+  return now ~= nil and now ~= false and now.name == recipe
+end
+
 -- Whether item prototype `item` burns in `categories` (a burner's fuel_categories: a set by name).
 function M.burns(item, categories)
   local ok, cats = pcall(function() return item.fuel_categories end)
@@ -38,6 +81,43 @@ function M.burns(item, categories)
     if categories[type(k) == "string" and k or v] then return true end
   end
   return false
+end
+
+-- A prototype's `field`, or nil where this kind has none.
+local function read(it, field)
+  local ok, v = pcall(function() return it[field] end)
+  if ok then return v end
+end
+
+-- Which of `names` (item names) to burn for `categories` (a set of fuel category names), or nil: nothing that is planted while anything
+-- else burns, then the most energy, then the name. What builds something (a wooden chest) isn't burnt. The one choice of fuel: a
+-- machine's, a grid's, a vehicle's, the kit's fetch.
+function M.best_fuel(names, categories)
+  local best, value, planted
+  for _, name in ipairs(names) do
+    local it = prototypes.item[name]
+    local power = read(it, "fuel_value") or 0
+    local seed = read(it, "plant_result") ~= nil
+    if power > 0 and (seed or not read(it, "place_result")) and M.burns(it, categories) then
+      if not best or (planted and not seed) or (planted == seed and (power > value or (power == value and name < best))) then
+        best, value, planted = name, power, seed
+      end
+    end
+  end
+  return best
+end
+
+-- The best of what `inv` holds that burns in `categories`, or nil: its name and the quality held (normal where there is that), which
+-- is what has to be asked for to move it.
+function M.held_fuel(inv, categories)
+  local names, quality = {}, {}
+  for _, s in ipairs(inv.get_contents()) do
+    names[#names + 1] = s.name
+    local q = type(s.quality) == "string" and s.quality or s.quality and s.quality.name or "normal"
+    if not quality[s.name] or q == "normal" then quality[s.name] = q end
+  end
+  local name = M.best_fuel(names, categories)
+  if name then return name, quality[name] end
 end
 
 -- The names of the items `want(prototype, what it places)` picks, hidden ones left out, sorted (from prototypes: callers keep them).
@@ -109,7 +189,7 @@ function M.drill_target(drill)
   local target = drill.drop_target
   if target and target.valid then return target end
   local p = drill.drop_position
-  for _, entity in ipairs(drill.surface.find_entities_filtered{area = {{p.x - 0.01, p.y - 0.01}, {p.x + 0.01, p.y + 0.01}},
+  for _, entity in ipairs(drill.surface.find_entities_filtered{area = geometry.box_around(p, 0.01),
     force = drill.force}) do
     if entity ~= drill and entity.type ~= "character" and (entity.get_fuel_inventory() or entity.get_output_inventory()
       or entity.type == "container") then
@@ -123,7 +203,7 @@ end
 function M.drop_belt(drill)
   local p = drill.drop_position
   -- (By what covers the spot: a splitter's centre is between its two tiles.)
-  return drill.surface.find_entities_filtered{area = {{p.x - 0.01, p.y - 0.01}, {p.x + 0.01, p.y + 0.01}},
+  return drill.surface.find_entities_filtered{area = geometry.box_around(p, 0.01),
     type = {"transport-belt", "underground-belt", "splitter"}, limit = 1}[1]
 end
 

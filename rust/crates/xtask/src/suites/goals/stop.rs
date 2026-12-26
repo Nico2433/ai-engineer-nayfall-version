@@ -90,5 +90,14 @@ pub(super) async fn goal_job_stops(server: &Server, game: &Game) -> R<()> {
             check_eq!(case, resumed.trim(), "ACTIVE", "resumed after {way}");
         }
     }
+    // A blocked goal let go by what stood in for it waits as it did: its next look for a site is not brought forward.
+    let waits = server
+        .lua(&format!(
+            "{ai}local was = goal.status goal.status, goal.paused_from, goal.paused_by, goal.superseded = 'PAUSED', 'BLOCKED', 'autopilot', 'hung' \
+             goal.wake = {{code = 'NO_ROOM', wait = 3600, from = game.tick}} mod('block_goal').released(rec, 'hung') \
+             rcon.print(goal.status .. '|' .. tostring(goal.wake and goal.wake.wait)) goal.status, goal.wake = was, nil"
+        ))
+        .await?;
+    check_eq!(case, waits.trim(), "BLOCKED|3600", "the wait is kept");
     Ok(())
 }

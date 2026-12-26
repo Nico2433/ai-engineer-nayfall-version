@@ -4,17 +4,21 @@ local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
-local crafts_queue = require("scripts.job.crafts")
+local crafts_queue = require("scripts.crew.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local supply_given = require("scripts.production.supply_given")
 local supply = require("scripts.production.supply")
 local chest_spare = require("scripts.production.chest_spare")
-local stash = require("scripts.auto.stash")
+local choice = require("scripts.knowledge.supply_choice")
+local put_away = require("scripts.core.put_away")
+local base_supply = require("scripts.job.base_supply")
+local stash = require("scripts.production.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local by_type = require("scripts.core.built")
+local containers = require("scripts.core.containers")
 local poles = require("scripts.knowledge.poles")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local FURNACE = ap_core.FURNACE
@@ -74,7 +78,7 @@ end
 
 -- Whether a furnace is making these plates, or has the ore to go on with. Plates it holds are stock, not production.
 local function makes(furnace, plate)
-  if furnace.get_item_count(ORE_OF[plate]) > 0 then return true end
+  if util.held(furnace, ORE_OF[plate]) > 0 then return true end
   local recipe = furnace.is_crafting() and furnace.get_recipe()
   return recipe and recipe.name == plate or false
 end
@@ -116,8 +120,9 @@ local function bootstrap(rec, w, plate, wanted, recipe)
     if action or crafts_queue.busy(rec) then return action, "putting back the " .. back.label end
   end
   local goal = {kind = "pair", ore = ORE_OF[plate]}
+  if not prototypes.item[FURNACE] then return nil, "no stone furnace in this game to smelt " .. plate .. " by hand" end
   if e.get_item_count(FURNACE) == 0 and not crafts_queue.busy(rec) then
-    if e.get_item_count("stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
+    if util.held(e, "stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
     craft(rec, FURNACE, 1)
   end
   -- (This world's fuel: coal where the map makes it.)
@@ -172,8 +177,8 @@ function P.outlets(rec, ore)
   for _, entity in pairs(by_type.of(rec, "mining-drill")) do
     if entity.valid then
       local target = util.drill_target(entity)
-      if target and target.valid and target.type == "container" and target.unit_number and built[target.unit_number] == target
-          and ore_under(entity) == ore then
+      if target and target.valid and containers.is_chest(target.type) and target.unit_number and built[target.unit_number] == target
+          and ore_under(entity) == ore and not M.base.barred(rec, target) then
         out[#out + 1] = {drill = entity, chest = target}
       end
     end
@@ -226,7 +231,7 @@ function P.can_gather(rec, item, n, left, depth)
   if M.outlets(rec, item)[1] then return true end
   local chests, coming = goals.supply_chests(rec, item)
   if chests[1] or coming then return true end
-  if supply.find(rec, item, "normal", n, {min_tier = 4}) then return true end -- (fetched from farther off: from_stock)
+  if supply.find(rec, item, "normal", n, {min_tier = 4, own_work = true}) then return true end -- (fetched from farther off: from_stock)
   for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, depth + 1) then return true end
   end
@@ -238,9 +243,38 @@ function P.can_gather(rec, item, n, left, depth)
   return count <= 0 or M.can_gather(rec, ingredient, count, left, depth + 1)
 end
 
+-- What the sweep brings of `plate`: out of a furnace that doesn't keep it for what it feeds (a belt, a machine), and the plate chests.
+local function sweepable(spare, furnace, plate)
+  local n = furnace.get_output_inventory().get_item_count(plate)
+  return n > 0 and spare(furnace, plate, true) > 0 and n or 0
+end
+
+-- What of `name` the sweep has ready nearer than `within`.
+local function swept_ready(rec, w, spare, name, within)
+  local at, sum = rec.entity.position, 0
+  for _, chest in ipairs(w.plate_chests or {}) do
+    if util.distance(chest.position, at) < within then sum = sum + chest.get_item_count(name) end
+  end
+  for _, furnace in ipairs(w.furnaces or {}) do
+    if util.distance(furnace.position, at) < within then sum = sum + sweepable(spare, furnace, name) end
+  end
+  return sum
+end
+
 -- One job toward the missing raw materials, or nil and what it's waiting for.
 local function acquire(rec, w, raw)
   local s, e = state(rec), rec.entity
+  -- (A fuel ready where the fuel drills put it, whatever it is: the loops' spare, a belt line's feeder. Coal's: get_coal.)
+  for _, name in ipairs(sorted.keys(raw)) do
+    if name ~= "coal" then
+      if rec.fuel_loops and name == goals.fuel_item(e.surface, e.force) then
+        local action, why = get_coal(rec, w, raw[name], name)
+        if action or why then return action, why end
+      end
+      local feeder = M.feeder_fuel(rec, name, raw[name])
+      if feeder then return feeder end
+    end
+  end
   if raw.coal then
     local action, why = get_coal(rec, w, raw.coal + 10)
     if action or why then return action, why end
@@ -248,7 +282,7 @@ local function acquire(rec, w, raw)
   if raw.stone then
     local todo, got = {}, 0
     for _, chest in ipairs(w.chests) do
-      local n = chest.get_item_count("stone")
+      local n = util.held(chest, "stone")
       if n > 0 and got < raw.stone then todo[#todo + 1] = take(chest, "stone"); got = got + n end
     end
     -- (w.chests are the engineer's own: survey reads rec.built. What they hold is taken even when short;
@@ -260,7 +294,11 @@ local function acquire(rec, w, raw)
     if outlet or looking then return outlet, looking end
     return mine("stone", math.max(raw.stone, 10), "mining stone", M.search_center(rec))
   end
-  if raw.wood then return M.from_drills(rec, w, "wood", raw.wood) or mine("wood", raw.wood, "getting wood", M.search_center(rec)) end
+  if raw.wood then
+    local action = M.from_drills(rec, w, "wood", raw.wood)
+    if action then return action end
+    return mine("wood", raw.wood, "getting wood", M.search_center(rec))
+  end
   -- Plates, and anything else: mined by hand where it's found nearby, else smelted from what can be got
   -- (one ingredient, in a furnace), else spoiled from something that can be (M.obtain).
   -- (Iron and copper first, then the rest by name, so every game picks the same.)
@@ -299,8 +337,9 @@ local function acquire(rec, w, raw)
         local n = chest.get_item_count(plate)
         if n > 0 and ready < wanted then todo[#todo + 1] = take(chest, plate, n); ready = ready + n end
       end
+      local spare = chest_spare.counter(rec)
       for _, furnace in ipairs(w.furnaces) do
-        local n = furnace.get_output_inventory().get_item_count(plate)
+        local n = sweepable(spare, furnace, plate)
         if n > 0 then todo[#todo + 1] = take(furnace); ready = ready + n end
       end
       -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time. So is
@@ -334,8 +373,13 @@ local function acquire(rec, w, raw)
         end
       elseif not s.base_done then
         -- Still smelting: stock up meanwhile (while the base goes up; after that, wood is collected instead).
-        if e.get_item_count("coal") < COAL_RESERVE then return get_coal(rec, w, COAL_RESERVE) end
-        if e.get_item_count("stone") < STONE_RESERVE then return mine("stone", STONE_RESERVE, "mining stone") end
+        local fuel_item = goals.fuel_item(e.surface, e.force)
+        if prototypes.item[fuel_item] and e.get_item_count(fuel_item) < COAL_RESERVE then
+          if fuel_item == "coal" then return get_coal(rec, w, COAL_RESERVE) end
+          local action = M.obtain(rec, w, fuel_item, COAL_RESERVE)
+          if action then return action end
+        end
+        if prototypes.item.stone and e.get_item_count("stone") < STONE_RESERVE then return mine("stone", STONE_RESERVE, "mining stone") end
       end
       return nil, "waiting for " .. (wanted - ready) .. " more " .. plate .. " to smelt"
     end
@@ -347,7 +391,12 @@ local function acquire(rec, w, raw)
   -- (A fuel that only a machine burning it makes: that cycle, with the one thing that starts it.)
   local c = rec.fuel_cycle
   if c and game.tick - c.tick < 600 and raw[c.item] then return nil, c.text end
-  if other then return nil, "needs " .. other .. ", which can't be made yet" end
+  if other then
+    local text = "needs " .. other .. ", which can't be made yet"
+    -- (What a goal that waits on this is asked about, with the parts get_items was after: autopilot_decide's goal_work.)
+    rec.unmade = {text = text, tick = game.tick}
+    return nil, text
+  end
 end
 
 -- The chests a build takes from, in order, the goals whose harvest chests are among them, what it waits for, and which were
@@ -359,20 +408,27 @@ local function item_sources(rec, opts, wanted)
   -- other chest it was given (supply_given: a remembered place's, a ping's). The two roles are named for the order, and
   -- because supply_given leaves out one that stands in the kit's row.
   local sources = {}
-  for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stash.chests(rec, state(rec)), supply_given.list(rec)}) do
+  -- (A farm's harvest chest that isn't for this: not as one of its own buildings either.)
+  local withheld = {}
+  local stored = stash.chests(rec, state(rec))
+  for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stored, supply_given.list(rec)}) do
     for _, c in ipairs(list) do
-      if not listed[c.unit_number] then listed[c.unit_number] = true; given[c.unit_number] = true; sources[#sources + 1] = c end
+      if not (list == stored and M.base.barred(rec, c)) and not listed[c.unit_number] then listed[c.unit_number] = true; given[c.unit_number] = true; sources[#sources + 1] = c end
     end
   end
   for _, goal in ipairs(goals.here(rec)) do
     for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
-      local chest = out.chest and e.surface.find_entities_filtered{type = "container", force = e.force, position = out.chest, radius = 0.5}[1]
-      if chest then sources[#sources + 1] = chest end
+      local chest = out.chest and util.standing_type(e.surface, e.force, containers.CHEST_TYPES, out.chest, 0.5)
+      if chest and not M.base.barred(rec, chest) then sources[#sources + 1] = chest end
     end
-    -- (A farm's harvest chest, farm.lua.)
-    local f = not (opts and opts.no_harvest) and goal.farm and goal.farm.site and not M.seed_pending(rec) and goal.farm.site
-    local chest = f and e.surface.find_entities_filtered{type = "container", force = e.force, position = f.chest, radius = 0.5}[1]
-    if chest then sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal end
+    -- (A farm's harvest chest, farm.lua: a source, or withheld where this isn't for it, then not as an own building either.)
+    local farm = goal.farm and goal.farm.site
+    local chest = farm and util.standing_type(e.surface, e.force, containers.CHEST_TYPES, farm.chest, 0.5)
+    if chest and ((opts and opts.no_harvest) or M.seed_pending(rec)) then
+      withheld[chest.unit_number] = true
+    elseif chest and not M.base.barred(rec, chest) then
+      sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal
+    end
   end
   -- (What this goal counts on another goal for: from that goal's chests.)
   local wait
@@ -383,7 +439,7 @@ local function item_sources(rec, opts, wanted)
       if not listed[c.unit_number] then listed[c.unit_number] = true; sources[#sources + 1] = c end
     end
   end
-  return sources, farm_of, wait, given
+  return sources, farm_of, wait, given, withheld
 end
 
 -- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and,
@@ -395,9 +451,11 @@ function P.to_hand(rec)
   for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
   return function(item)
     local n = 0
-    for _, chest in ipairs(sources) do n = n + spare(chest, item, given[chest.unit_number], true) end
-    if M.base.on() then n = n + M.base.available(rec, item, "normal", skip) end
-    return n
+    for _, chest in ipairs(sources) do
+      local have = spare(chest, item, given[chest.unit_number], true)
+      if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
+    end
+    return n + M.base.available(rec, item, "normal", skip)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
@@ -405,7 +463,7 @@ poles.stock = P.to_hand
 -- Whether a decision should wait for the force's production to be looked through: only an idle engineer's, only where
 -- there's more than one pole to choose between (what's in chests decides it), and not for ever.
 function P.looking(rec)
-  if rec.job or not M.base.on() or not poles.a_choice(rec.entity.force) or M.base.ready(rec) then
+  if rec.job or not poles.a_choice(rec.entity.force) or M.base.ready(rec) then
     rec.base_look = nil
     return false
   end
@@ -413,19 +471,9 @@ function P.looking(rec)
   return not base_ready(rec, rec.base_look)
 end
 
--- How long what a trip takes stays the job's (the trip), and how long after all of it is in the pack (the job's steps
--- use it): meanwhile it isn't spare for the standing kit (defense_ammo's surplus_ok).
-local FETCH_TRIP, FETCH_USE = 3600, 600
-local function fetching(rec, items)
-  local s = state(rec)
-  local f = s.fetched and game.tick < s.fetched.till and s.fetched or {items = {}}
-  for name in pairs(items) do f.items[name] = true end
-  f.till = game.tick + FETCH_TRIP
-  s.fetched = f
-end
-
 -- Past this many of one ingredient, more chests aren't counted: each one looked at is checked for what it feeds.
 local PLENTY = 1000
+local OWN_LOOKS = 4 -- times its own buildings are asked for one item in one decision (supply_choice.lua says which)
 
 -- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
 -- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
@@ -434,7 +482,7 @@ local PLENTY = 1000
 local function get_items(rec, w, list, label, opts)
   local e = rec.entity
   local todo, taking = {}, {}
-  local sources, farm_of, wait, given = item_sources(rec, opts, list)
+  local sources, farm_of, wait, given, withheld = item_sources(rec, opts, list)
   local spare, trips, planned = chest_spare.counter(rec), {}, {}
   -- What `chest` still has for this trip, and putting `n` of it on the trip. What's on `list` is a part.
   local parts = {}
@@ -448,17 +496,83 @@ local function get_items(rec, w, list, label, opts)
     planned[key] = (planned[key] or 0) + n
     taking[name] = (taking[name] or 0) + n
   end
-  for _, chest in ipairs(sources) do
-    for _, item in ipairs(list) do
-      local n = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
-      if n > 0 then n = math.min(left(chest, item[1]), n) end
-      if n > 0 then
-        fetch(chest, item[1], n)
-        -- (What a farm's chest gave to the machines: counted on its goal.)
-        local fg = farm_of[chest.unit_number]
-        if fg then fg.farm.carried = (fg.farm.carried or 0) + n end
+  -- What `chest` would give of `name` on this trip, one far off only what is worth the walk.
+  local function gives(chest, name)
+    local n = left(chest, name)
+    return n > 0 and M.base.going(rec, chest, name, n, n) and n or 0
+  end
+  -- Puts up to `n` of `name` on the trip out of `from`, the chests supply_choice.lua says; each(chest, count) for every one. How many.
+  local function bring(name, n, from, each)
+    local cands, got = {}, 0
+    for _, chest in ipairs(from) do
+      local have, p = gives(chest, name), chest.position
+      if have > 0 then cands[#cands + 1] = {chest = chest, unit = chest.unit_number, avail = have, x = p.x, y = p.y, lag = 0} end
+    end
+    for _, c in ipairs((choice.pick(cands, n, e.position))) do
+      local k = math.min(c.avail, n - got)
+      if k > 0 then
+        fetch(c.chest, name, k)
+        if each then each(c.chest, k) end
+        got = got + k
       end
     end
+    return got
+  end
+  for _, item in ipairs(list) do
+    local n = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
+    if n > 0 then
+      bring(item[1], n, sources, function(chest, k)
+        -- (What a farm's chest gave to the machines: counted on its goal.)
+        local fg = farm_of[chest.unit_number]
+        if fg then fg.farm.carried = (fg.farm.carried or 0) + k end
+      end)
+    end
+  end
+  -- Then what its own buildings hold, as an order's takes ask (supply's tier 1), each keeping what it feeds, a belt or a loader
+  -- too. Not its furnaces the sweep empties (acquire, below: one way for one thing), nor what an order had it put in a chest.
+  for _, chest in ipairs(sources) do withheld[chest.unit_number] = true end
+  for _, furnace in ipairs(w.furnaces or {}) do withheld[furnace.unit_number] = true end -- (a caller's own `w` may lack the lists)
+  put_away.prune(rec)
+  for _, item in ipairs(list) do
+    local used = {}
+    for unit in pairs(withheld) do used[unit] = true end
+    -- (Once more when what those keep for what they feed leaves it short.)
+    for _ = 1, OWN_LOOKS do
+      local n = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
+      local stops = n > 0 and supply.plan(rec, item[1], "normal", n, {max_tier = 1, exclude = used}) or {}
+      if not stops[1] then break end
+      for _, src in ipairs(stops) do
+        used[src.unit] = true
+        local m = src.entity
+        local have = 0
+        if not base_supply.barred(rec, m) and not put_away.holds(rec, m, item[1]) then
+          have = math.min(n, src.avail, spare(m, item[1], true) - (planned[m.unit_number .. item[1]] or 0))
+        end
+        -- (A craft on the spot beats a walk that brings less than it costs.)
+        local far = util.distance(m.position, e.position)
+        if have > 0 and far > base_supply.FAR_TILES * have then
+          -- (From what is held, and what lies ready nearer: the sweep's, and the given chests'.)
+          local made = handcraft.expand(e, {{item[1], e.get_item_count(item[1]) + have}}, {avail = {}, stock = function(name)
+            local sum = swept_ready(rec, w, spare, name, far)
+            for _, chest in ipairs(sources) do
+              if given[chest.unit_number] and util.distance(chest.position, e.position) < far then sum = sum + math.max(0, left(chest, name)) end
+            end
+            return sum
+          end})
+          if not next(made.raw) and not made.unknown then have = 0 end
+        end
+        if have > 0 then
+          fetch(m, item[1], have)
+          n = n - have
+        end
+      end
+    end
+  end
+  -- (`opts.least`: not worth walking to the chests for fewer than this; what is got another way is asked for in full.)
+  if opts and opts.least and #trips > 0 then
+    local sum = 0
+    for _, t in ipairs(trips) do sum = sum + planned[t.key] end
+    if sum < opts.least then trips, taking, planned = {}, {}, {} end
   end
   -- What the rest is made of, from the given chests, the highest level first (steel, then the plates it's smelted from, then
   -- their ore). Only when something is missing: what the pack can make, it makes.
@@ -468,18 +582,14 @@ local function get_items(rec, w, list, label, opts)
   local look = handcraft.looks(e)
   local short = look(handcraft.expand, e, rest)
   if next(short.raw) and not short.unknown then
+    local shown = {}
+    for _, chest in ipairs(sources) do if given[chest.unit_number] then shown[#shown + 1] = chest end end
     local function stock(name, n)
+      if n then return bring(name, n, shown) end
       local sum = 0
-      for _, chest in ipairs(sources) do
-        if sum >= (n or PLENTY) then break end
-        if given[chest.unit_number] then
-          local have = math.max(0, left(chest, name))
-          if n then
-            have = math.min(have, n - sum)
-            if have > 0 then fetch(chest, name, have) end
-          end
-          sum = sum + have
-        end
+      for _, chest in ipairs(shown) do
+        if sum >= PLENTY then break end
+        sum = sum + gives(chest, name)
       end
       return sum
     end
@@ -504,7 +614,6 @@ local function get_items(rec, w, list, label, opts)
   if #todo > 0 then
     local job = route(rec, todo, "taking what's needed from the mall and storage")
     job.describe = label .. ": " .. job.describe
-    fetching(rec, taking)
     return job, nil, true
   end
   if wait then
@@ -517,21 +626,25 @@ local function get_items(rec, w, list, label, opts)
   if unknown then return nil, label .. ": seeing what can be had here", true end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
-  if M.base.on() then
-    local action, why = look(M.from_base, rec, list, raw)
-    if action or why then
-      if action then
-        action.describe = label .. ": " .. action.describe
-        fetching(rec, {[action.args.item] = true})
-      end
-      -- (A look through the base is over in moments: who has something else to do meanwhile can tell it from a long wait.)
-      if not action then state(rec).base_look_at = game.tick end
-      return action, why and (label .. ": " .. why) or nil, true
-    end
+  -- (Its own before the base's: what the sweep has all of isn't looked for there.)
+  local function own(name) return swept_ready(rec, w, spare, name, math.huge) end
+  local from, looking = look(M.from_base, rec, list, raw, own)
+  if from then
+    from.describe = label .. ": " .. from.describe
+    return from, nil, true
+  elseif looking then
+    -- (A look through the base is over in moments: who has something else to do meanwhile can tell it from a long wait.)
+    state(rec).base_look_at = game.tick
+    return nil, label .. ": " .. looking, true
   end
   if next(raw) then
     local action, why = acquire(rec, w, raw)
     if action then action.describe = label .. ": " .. action.describe end
+    local unmade = rec.unmade
+    if why and unmade and unmade.tick == game.tick and why:find(unmade.text, 1, true) then
+      unmade.bill = {}
+      for _, item in ipairs(list) do unmade.bill[item[1]] = (unmade.bill[item[1]] or 0) + item[2] end
+    end
     return action, why and (label .. ": " .. why) or nil, true
   end
   if #crafts > 0 then
@@ -546,8 +659,6 @@ local function get_items(rec, w, list, label, opts)
       return nil, label .. ": crafting " .. crafts[1][1] .. " doesn't start (crafting is stopped, its parts are set aside, or the game can't chain it)", true
     end
   end
-  local f = state(rec).fetched
-  if f then f.till = math.min(f.till, game.tick + FETCH_USE) end
   return nil, nil, false
 end
 
@@ -558,12 +669,12 @@ P.get_items = get_items -- (maintenance, above, asks for fuel with it)
 -- itself, then the hand-crafted intermediates it's made of, then its raw materials (`raw`, by name), the
 -- first the base has past its floors becomes one trip (a `supply` job), then the build order decides again.
 -- Nil, why while the base is still being looked through; nil, nil when it has none of them.
-function P.from_base(rec, list, raw)
+function P.from_base(rec, list, raw, own)
   local e = rec.entity
   local main = e.get_main_inventory()
   local order, seen = {}, {}
   local function add(name, n)
-    if n > 0 and not seen[name] and prototypes.item[name] then
+    if n > 0 and not seen[name] and prototypes.item[name] and not (own and own(name) >= n) then
       seen[name] = true
       order[#order + 1] = {name, n}
     end

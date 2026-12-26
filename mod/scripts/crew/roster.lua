@@ -9,7 +9,7 @@ local proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local ship = require("scripts.crew.ship")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local jobs = require("scripts.job.jobs")
@@ -111,7 +111,11 @@ function M.create(player, name)
   surface = surface or game.surfaces[1]
   local force = player.force or game.forces.player
   near = near or force.get_spawn_position(surface)
-  local rec = engineer.create(player.index, surface, force, near, player.color or {1, 1, 1}, name)
+  local made, rec = pcall(engineer.create, player.index, surface, force, near, player.color or {1, 1, 1}, name)
+  if not made then
+    if not (type(rec) == "table" and rec.expected) then error(rec, 0) end
+    return false, rec.message -- (no ground for it here)
+  end
   -- (It starts with the model its owner's app has as the default: its own from now on, whatever the default becomes.)
   local default = util.default_model(player.index)
   if default then rec.model = {active = default} end
@@ -444,9 +448,9 @@ local function remove_ownerless(id)
 end
 
 function M.sweep()
-  for _, id in ipairs(util.engineer_order()) do
-    if storage.engineers[id].left_behind then remove_ownerless(id) return end
-  end
+  util.each_engineer("the removal", function(rec, id)
+    if rec.left_behind then remove_ownerless(id) return true end
+  end)
 end
 
 -- A removed player: their engineers go, by the same cleanup as a removal and in id order (what they carried is put down where it

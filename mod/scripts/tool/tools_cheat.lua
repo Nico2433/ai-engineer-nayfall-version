@@ -5,6 +5,10 @@ local locate = require("scripts.core.where")
 require("scripts.crew.engineer")
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
+local M = {}
+-- Whether the map setting allows cheats at all (asked by the guard below, and told to the app).
+function M.allowed() return settings.global["ai-engineer-allow-cheats"].value == true end
+
 -- Cheats: only when the map setting allows them and the app offers them (its setup, sent with every poll).
 local memory = require("scripts.crew.memory")
 local function require_cheats(rec)
@@ -15,7 +19,7 @@ local function require_cheats(rec)
     local o = orders[1]
     util.fail("Cheats are shut while a guest's " .. (o.kind == "order" and "standing order" or "note") .. " stands (#" .. o.id .. " by " .. o.by .. "): your owner can have it forgotten (memory forget id " .. o.id .. ")")
   end
-  if not settings.global["ai-engineer-allow-cheats"].value then util.fail("Cheats are off in this map's settings") end
+  if not M.allowed() then util.fail("Cheats are off in this map's settings") end
   if not ((storage.options or {})[rec.owner] or {}).cheats then util.fail("Cheats are off") end
   -- (Whoever is asking now: a guest's turn stays theirs even once the owner has written meanwhile. A turn nobody asked for is the owner's.)
   local _, state = util.asking(rec)
@@ -53,3 +57,5 @@ tools.run_lua = function(rec, args)
   if #text > 2000 then text = names.cut(text, 2000) .. "..." end
   return {returned = text, printed = #printed > 0 and printed or nil}
 end
+
+return M

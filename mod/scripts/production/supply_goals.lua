@@ -24,7 +24,9 @@ local function standing(rec, item, surface)
   for _, g in ipairs(goals.list(rec.id)) do
     if g.item == item and g.surface == surface then
       if goals.is_supply(g) then n, last = n + 1, g end
-      if g.status ~= "CANCELLED" and g.status ~= "COMPLETE" and not built(g) and not goals.takes_supply(g) then pending = g end
+      -- (One of somebody else's that is paused or blocked isn't counted on: this need gets its own.)
+      local idle = not goals.is_supply(g) and (g.status == "PAUSED" or g.status == "PAUSED_BY_OWNER" or g.status == "BLOCKED")
+      if g.status ~= "CANCELLED" and g.status ~= "COMPLETE" and not idle and not built(g) and not goals.takes_supply(g) then pending = g end
     end
   end
   return pending, last, n
@@ -51,7 +53,7 @@ local function columns_grow(rec, ore)
 end
 
 -- What to say and do about one shortage: (the goal's text, "building" or "cannot", why; "hand" or "grows": nothing to say).
-local function raise(rec, goal, short)
+local function raise(rec, goal, short, tell)
   local item, surface = short.item, goal.surface
   local head = "short of " .. item .. ": " .. a_minute(short.have) .. " of " .. a_minute(short.need) .. " a minute"
   local pending, last, n = standing(rec, item, surface)
@@ -68,7 +70,7 @@ local function raise(rec, goal, short)
     return head, "building", pending.id
   end
   if last and last.owner_cancelled then return head, "cannot", "you cancelled " .. last.id .. ", which was to make it" end
-  if last and last.status == "ACTIVE" then return head, "building", last.id end
+  if last and last.status == "ACTIVE" and not goals.slow(last) then return head, "building", last.id end
   if columns_grow(rec, short.ore.name) then return head, "grows" end
   local key = surface .. "|" .. item
   rec.supply_tried = rec.supply_tried or {}
@@ -85,7 +87,7 @@ local function raise(rec, goal, short)
   local rate = math.ceil(short.need - short.have)
   if not goals.planned(rec, item, rate) then return head, "building" end
   rec.supply_tried[key] = {tick = game.tick}
-  local ok, g = pcall(goals.add, rec, item, rate, goal.origin, nil, "supply" .. (n + 1))
+  local ok, g, _, note = pcall(goals.add, rec, item, rate, goal.origin, nil, "supply" .. (n + 1))
   if not ok then util.unexpected("goal " .. item, g) end
   if not ok then
     local why = type(g) == "table" and g.expected and g.message
@@ -101,6 +103,7 @@ local function raise(rec, goal, short)
     rec.supply_tried[key].by_hand = true
     return head, "hand"
   end
+  if note then tell(rec, note .. ".") end
   if g.status == "BLOCKED" then
     rec.supply_tried[key].why = tostring(g.reason)
     return head, "cannot", g.id .. " is blocked: " .. tostring(g.reason)
@@ -116,7 +119,7 @@ function M.step(rec, goal, tell)
   goal.supply_at = game.tick + CHECK_TICKS
   local said = {}
   for _, short in ipairs(goals.supply_short(rec, goal)) do
-    local head, state, what = raise(rec, goal, short)
+    local head, state, what = raise(rec, goal, short, tell)
     said[#said + 1] = head .. (state == "cannot" and ("; I can't make more: " .. tostring(what))
       or state == "hand" and "; brought by hand"
       or state == "grows" and "; the smelting columns grow for it"
@@ -136,7 +139,7 @@ end
 function M.release(rec)
   local needed = {}
   for _, g in ipairs(goals.list(rec.id)) do
-    if goals.takes_supply(g) and (g.status == "ACTIVE" or g.status == "COMPLETE" or g.status == "PAUSED") then
+    if goals.takes_supply(g) and (goals.running(g) or g.status == "PAUSED" and g.paused_from ~= "BLOCKED") then
       for _, t in ipairs(g.tasks) do
         if t.kind == "SUPPLY" then needed[g.surface .. "|" .. t.target] = true end
       end

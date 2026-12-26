@@ -1,10 +1,10 @@
 -- Building drills and their furnaces and chests (build) and putting back what was destroyed (repair).
 
-local danger = require("scripts.combat.danger")
+local danger = require("scripts.knowledge.danger")
 local geometry = require("scripts.core.geometry")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
-local crafts = require("scripts.job.crafts")
+local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local goals = require("scripts.production.goals")
 local sources = require("scripts.knowledge.sources")
@@ -70,7 +70,11 @@ local function build(rec, w, goal)
   -- No more burner drills once the coal belt runs (electric drills are in by then), but for one in the pack that puts a lost pair back
   -- and a dry pair that is moved (`from`: it got an electric one beside it instead, again and again).
   if (goal.kind == "pair" or goal.kind == "chest") and w.count.coal_belt and not goal.from and not (goal.back and e.get_item_count(DRILL) > 0) then return P.build_electric(rec, w, goal) end
-  if (goal.kind == "loop" or goal.kind == "ring") and not sources.feeds_drills(goal.ore, goal.burn or goal.ore) then
+  local round = goal.kind == "loop" or goal.kind == "ring"
+  if round and not reach.burns(reach.burner(prototypes.entity[DRILL]), goal.burn or goal.ore) then
+    return nil, goal.ore .. " doesn't burn in a " .. DRILL .. ", so drills can't feed each other on it", true
+  end
+  if round and not sources.feeds_drills(goal.ore, goal.burn or goal.ore) then
     return nil, goal.ore .. " gives more than fuel, which would jam drills feeding each other", true
   end
   if goal.kind == "ring" then
@@ -87,8 +91,9 @@ local function build(rec, w, goal)
   end
   local p, why = reuse, nil
   if not p then
-    p, why = find_spot(rec, w, goal)
-    if not p then return nil, why, true end
+    local looking
+    p, why, looking = find_spot(rec, w, goal)
+    if not p then return nil, why, not looking end
   end
   -- Fuel for the drill and its furnace: goal.fuel when an order sized it (M.starter), else 5 each; this
   -- world's fuel (coal on Nauvis, Lignumis's peat). Coal loops and rings burn the coal they mine.
@@ -134,7 +139,9 @@ end
 -- autopilot_rebuild puts back (the engineer walked into the raid that had just taken them).
 function P.put_back(rec, w, goal)
   local e, action = rec.entity, build(rec, w, goal)
-  if action and action.spot and danger.assess(e.surface, action.spot, e.force).level == "deadly" then return nil end
+  if action and action.spot and danger.assess(e.surface, action.spot, e.force).level == "deadly" then
+    return nil
+  end
   return action
 end
 
@@ -190,7 +197,7 @@ local function repair(rec, w)
       if u.ore == "stone" then
         item = chest_for(rec)
         local p = drill.drop_position
-        spot = {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}
+        spot = geometry.tile_center(p.x, p.y)
       else
         item, spot = FURNACE, jobs.feed_spot(drill, prototypes.entity[FURNACE])
       end
@@ -200,7 +207,7 @@ local function repair(rec, w)
       if spot then
         local box = geometry.box_around(spot, prototypes.item[item].place_result.tile_width / 2)
         local planned = claims.planned({science_spot = s.science_spot, ore_plan = s.ore_plan, coal_line = s.coal_line,
-          skipped = s.skipped}, false, e.surface.name)
+          growing = s.growing, skipped = s.skipped}, false, e.surface.name)
         for _, a in ipairs(planned) do taken = taken or geometry.overlaps(box, a) end
       end
       if taken then

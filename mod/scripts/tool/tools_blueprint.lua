@@ -48,5 +48,7 @@ tools.blueprint = function(rec, args)
     end
     if not at then at, used = {x = e.position.x, y = e.position.y}, "where you stand" end
   end
-  return place.build(rec, entry, at, args.direction, used, args.ghosts or (args.by_hand and false or nil))
+  local ghosts_mode = args.ghosts
+  if ghosts_mode == nil and args.by_hand then ghosts_mode = false end
+  return place.build(rec, entry, at, args.direction, used, ghosts_mode)
 end

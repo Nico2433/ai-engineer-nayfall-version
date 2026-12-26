@@ -12,6 +12,8 @@ local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
 local fluid_line = require("scripts.production.fluid_line")
 local kits = require("scripts.production.goal_kit")
+local sources = require("scripts.knowledge.sources")
+local enemies = require("scripts.core.enemies")
 local M = {}
 
 local SEARCH = 200 -- tiles from home searched for the resource
@@ -191,7 +193,7 @@ local function feeder(surface, force, line, kit, L, fuel_ore, avoid, all, cur)
     if ok or all then
       tries, work = tries + 1, work + FEED_FULL
       for _, d in ipairs(drills) do
-        local area = {{d.position.x - 1, d.position.y - 1}, {d.position.x + 1, d.position.y + 1}}
+        local area = geometry.box_around(d.position, 1)
         if surface.count_entities_filtered{area = area, type = "resource"} ~= surface.count_entities_filtered{area = area, name = line.fuel_resource}
             or not util.can_place_cold(surface, force, drill, d.position, d.dir) or not fluid_line.warm(surface, drill, d.position, d.dir) then
           ok = false
@@ -240,7 +242,7 @@ end
 local function fits(surface, force, line, kit, L, all)
   local ok = true
   for _, d in ipairs(L.drills) do
-    local area = {{d.x - 1, d.y - 1}, {d.x + 1, d.y + 1}}
+    local area = geometry.box_around(d, 1)
     if surface.count_entities_filtered{area = area, type = "resource"} ~= surface.count_entities_filtered{area = area, name = line.resource} then
       ok = false
       if not all then return false end
@@ -316,7 +318,8 @@ local function verdict(line, S)
     return nil, "NO_WARM_SITE", "the only room for " .. row .. " on the " .. line.resource .. " near home freezes (no heat there)"
   end
   return nil, "NO_SITE", "there's no room for " .. row .. " with " .. line.furnaces .. " " .. line.furnace .. "s beside it on the " ..
-    line.resource .. " near home (" .. S.tries .. " layouts tried)"
+    line.resource .. " near home (" .. S.tries .. " layouts tried)" ..
+    layout.bounded(CORNERS, S.total or 0, line.resource, "goal resume with x, y on a free part of the patch")
 end
 
 -- One share of the search for a goal with a belt line (goal.line.mode "belt"), nearest home on its resource: the
@@ -329,11 +332,11 @@ function M.step(rec, goal, home, avoid, all)
   local surface, force = e.surface, e.force
   local S = goal.belt_search
   if not S then
-    local found = surface.find_entities_filtered{name = line.resource, position = home, radius = SEARCH}
+    local found = sources.tiles(surface, line.resource, {position = home, radius = SEARCH})
     if #found == 0 then return nil, "NO_SITE", "there's no " .. line.resource .. " within " .. SEARCH .. " tiles" end
     local ore, list = {}, {}
     for _, t in ipairs(found) do
-      local x, y = math.floor(t.position.x), math.floor(t.position.y)
+      local x, y = math.floor(t.x), math.floor(t.y)
       local k = key(x, y)
       if not ore[k] then
         -- (What it holds: a fitted row's drills are ranked and kept by the ore under them.)
@@ -341,17 +344,15 @@ function M.step(rec, goal, home, avoid, all)
         list[#list + 1] = {x = x, y = y, d = (x + 0.5 - home.x) ^ 2 + (y + 0.5 - home.y) ^ 2}
       end
     end
-    goal.belt_search = {list = list, ore = ore, i = 1, f = 1, tries = 0, cold = 0, feedless = 0, far = 0, rows = 0, home = {x = home.x, y = home.y}}
+    goal.belt_search = {total = #list, list = list, ore = ore, i = 1, f = 1, tries = 0, cold = 0, feedless = 0, far = 0, rows = 0, home = {x = home.x, y = home.y}}
     return nil
   end
   if not S.sorted then
     -- (Sorted nearest home in a call of its own, then cut to CORNERS.)
     local list = S.list
-    table.sort(list, function(a, b)
-      if a.d ~= b.d then return a.d < b.d end
-      if a.x ~= b.x then return a.x < b.x end
-      return a.y < b.y
-    end)
+    table.sort(list, geometry.by_d)
+    list = enemies.off_nests(list, avoid)
+    S.list = list
     for i = CORNERS + 1, #list do list[i] = nil end
     for _, c in ipairs(list) do c.d = nil end
     S.sorted = true
@@ -360,9 +361,9 @@ function M.step(rec, goal, home, avoid, all)
   if line.fuel_drills and not S.fuel_ore then
     -- (Fuel drills: their resource's tiles near home, by tile and by 8-tile cell.)
     S.fuel_ore, S.cells = {}, {}
-    for _, t in ipairs(surface.find_entities_filtered{name = line.fuel_resource, position = S.home, radius = SEARCH + FEED_WINDOW + 10}) do
-      S.fuel_ore[key(t.position.x, t.position.y)] = true
-      S.cells[key(t.position.x / 8, t.position.y / 8)] = true
+    for _, t in ipairs(sources.tiles(surface, line.fuel_resource, {position = S.home, radius = SEARCH + FEED_WINDOW + 10})) do
+      S.fuel_ore[key(t.x, t.y)] = true
+      S.cells[key(t.x / 8, t.y / 8)] = true
     end
     return nil
   end
@@ -468,8 +469,9 @@ function M.step(rec, goal, home, avoid, all)
       local blocked = {}
       for _, x in ipairs(x0 and surface.find_entities_filtered{area = {{x0 - r, y0 - r}, {x1 + r + 1, y1 + r + 1}}, type = util.PASSABLE, invert = true} or {}) do
         local bb = x.bounding_box
-        for tx = math.floor(bb.left_top.x + 0.01), math.ceil(bb.right_bottom.x - 0.01) - 1 do
-          for ty = math.floor(bb.left_top.y + 0.01), math.ceil(bb.right_bottom.y - 0.01) - 1 do blocked[key(tx, ty)] = true end
+        local l, t, r, b = geometry.tiles(bb)
+        for tx = l, r do
+          for ty = t, b do blocked[key(tx, ty)] = true end
         end
       end
       local res = prototypes.entity[line.resource]
@@ -560,7 +562,7 @@ function M.fuel_chest(rec, goal)
   local L = goal.block and goal.block.belt
   if not (L and L.fuel_chest) then return nil end
   local e = rec.entity
-  return e.surface.find_entities_filtered{name = entity_of(kits.of(goal.block).chest), position = L.fuel_chest, radius = 0.5, force = e.force}[1]
+  return util.standing(e.surface, e.force, entity_of(kits.of(goal.block).chest), L.fuel_chest, 0.5)
 end
 
 return M

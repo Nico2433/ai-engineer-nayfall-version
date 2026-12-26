@@ -8,6 +8,7 @@ local core_proto = require("scripts.core.proto")
 local labs = require("scripts.core.labs")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
+local machines = require("scripts.knowledge.plan_machines")
 local imports = require("scripts.knowledge.imports")
 local F = require("scripts.knowledge.world_facts")
 local profile = require("scripts.knowledge.world_profile")
@@ -34,6 +35,7 @@ function M.load()
     while not warm() do end
   end
   while not labs.ladder_step() do end
+  while not machines.warm() do end
   at = #PROTOTYPES + 1
 end
 
@@ -42,6 +44,8 @@ end
 local WARMERS = {}
 for i, warm in ipairs(PROTOTYPES) do WARMERS[i] = function() return warm(SLICE) end end
 for _, warm in ipairs({
+  -- (Which machines stand where, first: the recipe structure reads it.)
+  function() return machines.standing(SLICE) ~= nil end,
   -- (Each engineer's surface's recipe structure; a recipe is cheaper to read than the rest, and the first choice comes
   -- about twenty ticks after a load.)
   function()
@@ -61,10 +65,11 @@ for _, warm in ipairs({
   end,
   function()
     local e = engineer()
-    if e then imports.others(e.surface) end
-    return true
+    return not e or imports.warm_others(e.surface, SLICE)
   end,
 }) do WARMERS[#WARMERS + 1] = warm end
+-- (A new game's machine tables after those: a first choice makes what it needs of them; a goal asked for would make them all.)
+WARMERS[#WARMERS + 1] = function() return machines.warm(SLICE) end
 -- (A new game's science ladder last: keep-busy's first choices ask for the surface's memos, and for it only once research comes.)
 WARMERS[#WARMERS + 1] = function() return labs.ladder_step(SLICE) end
 

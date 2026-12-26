@@ -1,9 +1,11 @@
 -- Which route keep-busy takes (vanilla build order or general goals) and the general route: route, goal_making, autonomous rates, reconcile_science (goal science), carry_out, general, settle.
 
+local base_supply = require("scripts.job.base_supply")
 local util = require("scripts.core.util")
-local crafts = require("scripts.job.crafts")
+local core_labs = require("scripts.core.labs")
+local crafts = require("scripts.crew.crafts")
 local sorted = require("scripts.core.sorted")
-local triggers = require("scripts.job.triggers")
+local triggers = require("scripts.crew.triggers")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local pollution = require("scripts.auto.pollution")
@@ -13,6 +15,7 @@ local ap_decide = require("scripts.auto.autopilot_decide")
 local by_type = require("scripts.core.built")
 local reach = require("scripts.knowledge.reach")
 local ap_steps = require("scripts.auto.autopilot_steps")
+local block_goal = require("scripts.production.block_goal")
 local state = ap_core.state
 local tell = ap_core.tell
 local H = ap_helpers.H
@@ -30,6 +33,8 @@ local function lacking(rec)
     local short = goal.target - (w.count[ap_core.key(goal)] or 0)
     local replaced = (goal.ore == "coal" and w.count.coal_belt) or (goal.kind == "pair" and (s.ore_plan or s.lines_work))
     if short > 0 and not replaced then
+      -- (The coal drills fuel the opening: where coal isn't the fuel, hand-chopping can't keep its burners going.)
+      if goal.ore == "coal" and goals.fuel_item(e.surface, e.force) ~= "coal" then return "coal" end
       add(ap_core.DRILL, short)
       if goal.kind == "pair" then add(ap_core.FURNACE, short) end
       if goal.kind == "chest" then add(ap_core.CHEST, short) end
@@ -52,12 +57,24 @@ local function past_start(force)
   return false
 end
 
+-- Said once: why the fixed opening isn't taken here.
+local function no_opening(rec, s, why)
+  if s.opening_told or not (storage.keep_busy or {})[rec.id] then return end
+  s.opening_told = true
+  tell(rec, "The usual starting base can't be built here (" .. why .. "), so I work from what this base can make.")
+end
+
 -- The fixed opening ("vanilla") is for a start on Nauvis: where its own ore lines stand (or are being built) it goes on, as it
 -- grows them; elsewhere until the start is behind (for good), and only while what it still needs can be had here. Else the
 -- general route. Asked on every decision, so kept until research (or mods: events_boot) changes.
 function P.route(rec)
   if not ap_core.on_nauvis(rec) then return "general" end
   local s, e = state(rec), rec.entity
+  local absent = ap_steps.lacking_prototype()
+  if absent then
+    no_opening(rec, s, "this game has no " .. absent)
+    return "general"
+  end
   if s.past_opening then return "general" end
   local stamp = e.surface.index .. "|" .. M.milestones.research_rev(e.force) -- (no key of the save)
   local opening = s.opening
@@ -70,11 +87,7 @@ function P.route(rec)
     if not rec.adopted then return "vanilla" end
     opening = {stamp = stamp, lacking = lacking(rec)}
     s.opening = opening
-    if opening.lacking and not s.opening_told then
-      s.opening_told = true
-      tell(rec, "The usual starting base can't be built here (no " .. opening.lacking ..
-        " to be had), so I work from what this base can make.")
-    end
+    if opening.lacking then no_opening(rec, s, "no " .. opening.lacking .. " to be had") end
   end
   return opening.lacking and "general" or "vanilla"
 end
@@ -87,11 +100,7 @@ local function unmade(rec, w, tech)
     local goal = M.goal_making(rec, pack)
     local there = e.get_item_count(pack) > 0 or #cells.holding(rec, pack) > 0 or (goal and goal.status ~= "BLOCKED")
       or (pack == "automation-science-pack" and next(w.red_labs or {}) ~= nil)
-    for _, lab in ipairs(not there and e.surface.find_entities_filtered{type = "lab", force = e.force} or {}) do
-      local inv = lab.get_inventory(defines.inventory.lab_input)
-      if inv and inv.get_item_count(pack) > 0 then there = true break end
-    end
-    if not there then return pack end
+    if not (there or core_labs.holding(e.surface, e.force, pack)) then return pack end
   end
 end
 
@@ -105,7 +114,7 @@ function P.goal_making(rec, item)
   for _, g in ipairs(goals.here(rec)) do
     -- (Scale goals (reconcile_science) are extras: never the goal that makes the pack.)
     if g.item == item and g.status ~= "CANCELLED" and not M.is_scale(g) then
-      local rank = ((g.status == "ACTIVE" or g.status == "COMPLETE") and 0 or 2) + (g.origin == "PLAYER" and 0 or 1)
+      local rank = (goals.running(g) and 0 or 2) + (g.origin == "PLAYER" and 0 or 1)
       if not best_rank or rank < best_rank then best, best_rank = g, rank end
     end
   end
@@ -152,13 +161,13 @@ function P.reconcile_science(rec, w, tech)
   for _, i in ipairs(tech.research_unit_ingredients or {}) do
     local pack = i.name
     local base = M.goal_making(rec, pack)
-    if base and base.origin ~= "PLAYER" and (base.status == "ACTIVE" or base.status == "COMPLETE") and not M.player_goal_for(rec, pack) then
+    if base and base.origin ~= "PLAYER" and goals.running(base) and not M.player_goal_for(rec, pack) then
       -- The scale goals for the pack here: one the owner paused or cancelled (ours are marked `replaced` when we replace them) is final.
       local scales, pending, final, n = {}, nil, false, 0
       for _, g in ipairs(goals.here(rec)) do
         if M.is_scale(g) and g.item == pack then
           n = n + 1
-          if g.status == "PAUSED" or (g.status == "CANCELLED" and not g.replaced) then final = true end
+          if g.status == "PAUSED" and g.paused_from ~= "BLOCKED" or (g.status == "CANCELLED" and not g.replaced) then final = true end
           if g.status ~= "CANCELLED" then
             scales[#scales + 1] = g
             -- (Nothing placed yet, or blocked: it can still be replaced without abandoning a built column.)
@@ -255,7 +264,7 @@ function P.carry_out(rec, w, intent)
       local hold = pollution.hold(rec, M.search_center(rec))
       if hold then return nil, pollution.HOLDING .. hold end
       local rate = M.autonomous_rate(rec, w, tech, intent.pack)
-      local hung = ap_core.bus_goal.auto(rec, intent.pack, rate, M.STALL_TICKS)
+      local hung = block_goal.by_itself.auto(rec, intent.pack, rate, M.STALL_TICKS)
       if not hung and not goals.planned(rec, intent.pack, rate) then return nil, "planning " .. intent.pack end
       s.replanned[intent.pack] = rev
       if hung == "wait" then return nil, "waiting to hang " .. intent.pack .. " from the bus, after the block being built" end
@@ -266,7 +275,7 @@ function P.carry_out(rec, w, intent)
       goal = added
       if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(rate) .. ") for " .. intent.tech .. ".") end
     end
-    if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
+    if goals.running(goal) then
       return nil, "automating " .. intent.pack .. " (" .. goal.id .. " " .. goal.status:lower() .. ")"
     end
     if goal.origin == "PLAYER" then
@@ -333,7 +342,7 @@ function P.carry_out(rec, w, intent)
     -- bring (item, count, source).
     for _, i in ipairs(tech and tech.research_unit_ingredients or {}) do
       local g = M.goal_making(rec, i.name)
-      if not (g and (g.status == "ACTIVE" or g.status == "COMPLETE")) then
+      if not (g and goals.running(g)) then
         return M.carry_out(rec, w, {kind = "automate", key = intent.key, pack = i.name, tech = intent.tech, text = intent.text})
       end
     end
@@ -353,12 +362,10 @@ function P.machines_working(rec)
   return false
 end
 
--- How many of `item` the engineer has where it can take them: its inventory and its own chests.
+-- How many of `item` the engineer has where it can take them: its inventory, its own chests and those given to it.
 function P.held(rec, item)
   local n = rec.entity.get_item_count(item)
-  for _, entity in pairs(by_type.of(rec, "container")) do
-    if entity.valid then n = n + entity.get_item_count(item) end
-  end
+  for _, chest in ipairs(base_supply.chests_holding(rec, item)) do n = n + chest.get_item_count(item) end
   return n
 end
 
@@ -591,7 +598,7 @@ function P.settle(rec, r, st, reason, action)
       {surface = rec.entity.surface.name, reason = reason, told_owner = st == "needs_owner" or nil})
   end
   if action then return action end
-  return nil, "keep-busy here: " .. (st == "needs_owner" and ("waiting for you to " .. reason) or reason)
+  return nil, "Autopilot here: " .. (st == "needs_owner" and ("waiting for you to " .. reason) or reason)
 end
 
 function P.init(facade) M = facade end

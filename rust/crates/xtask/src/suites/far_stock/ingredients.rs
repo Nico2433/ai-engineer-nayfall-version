@@ -11,7 +11,7 @@ const PRE: &str = concat!(
     "local s=game.surfaces[1] local rec=storage.engineers[0] local e=rec.entity ",
     "for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-30,36},{40,60}}}) do if x.type~='character' then x.destroy() end end ",
-    "local function fresh(r) r.memory=nil r.job=nil r.crafts=nil r.given_view=nil r.own_view=nil if r.auto then r.auto.stash=nil r.auto.fetched=nil end r.entity.clear_items_inside() end ",
+    "local function fresh(r) r.memory=nil r.job=nil r.crafts=nil r.given_view=nil r.own_view=nil if r.auto then r.production.stash=nil end r.entity.clear_items_inside() end ",
     "local function pack(r,items) for n,c in pairs(items) do r.entity.insert{name=n,count=c} end end ",
     "local AM2={['assembling-machine-1']=1,['electronic-circuit']=3,['iron-gear-wheel']=5} ",
     "local function chest(items,at) local c=s.create_entity{name='iron-chest',position=at or {20.5,40.5},force=e.force} for n,k in pairs(items) do c.insert{name=n,count=k} end return c end ",
@@ -111,7 +111,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     case(
         server,
         "a sibling's chest given by role",
-        "local E=mod('engineer') local b=storage.engineers[770] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) local c=chest{['iron-plate']=10} b.built={[c.unit_number]=c} local S=mod('supply') local before=S.find(rec,'iron-plate','normal',1) give(rec,c) rec.given_view=nil local m=S.find(rec,'iron-plate','normal',1) local d=chest({['iron-plate']=10},{1.5,45.5}) b.built[d.unit_number]=d give(rec,d) local F=mod('jobs_shared').facade local j={item='iron-plate'} F.stock_stage(rec,j,'iron-plate',10) F.stock_done(rec,j) b.built=nil rcon.print(helpers.table_to_json({not_given=before~=nil,given=m~=nil and m.unit==c.unit_number,fetched=e.get_item_count('iron-plate')}))",
+        "local E=mod('engineer') local b=storage.engineers[770] or E.create(77,s,e.force,{x=2,y=45},{1,1,1},'Second',770) fresh(b) local c=chest{['iron-plate']=10} b.built={[c.unit_number]=c} local S=mod('supply') local before=S.find(rec,'iron-plate','normal',1) give(rec,c) rec.given_view=nil local m=S.find(rec,'iron-plate','normal',1) local d=chest({['iron-plate']=10},{1.5,45.5}) b.built[d.unit_number]=d give(rec,d) local F=mod('jobs_shared').facade local j={item='iron-plate'} F.stock_stage(rec,j,'iron-plate',10) for _=1,4 do if j.stock then F.stock_done(rec,j) end end b.built=nil rcon.print(helpers.table_to_json({not_given=before~=nil,given=m~=nil and m.unit==c.unit_number,fetched=e.get_item_count('iron-plate')}))",
         json!({"not_given": false, "given": true, "fetched": 10}),
     )
     .await?;
