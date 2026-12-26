@@ -6,8 +6,9 @@
 //! landing pad; a platform deleted with it aboard is a death said as it is.
 use super::util::modj;
 use crate::harness::{Session, with_session};
-use crate::server::{Server, StartOptions, root};
+use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 
@@ -22,16 +23,14 @@ const REC: &str = "storage.engineers[mod('util').first_engineer(0)]";
 
 pub async fn run() -> R<()> {
     with_session("travel", async |s: &Session| {
-        let save = root().join(".local").join("travel-save.zip");
-        std::fs::create_dir_all(save.parent().expect("a parent")).map_err(|e| e.to_string())?;
-        let _remove = RemoveOnDrop(save.clone());
+        let save = OwnSave::new("travel-save")?;
         let mut first = StartOptions::port(ports::TRAVEL);
         first.space_age = true;
         s.server(first, async |server: &Server| part_one(server, &save).await)
             .await?;
         let mut again = StartOptions::port(ports::TRAVEL_2);
         again.space_age = true;
-        again.save = Some(save.clone());
+        again.save = Some(save.to_path_buf());
         s.server(again, async |server: &Server| {
             part_two(server).await?;
             graves::graves(server).await
@@ -42,13 +41,6 @@ pub async fn run() -> R<()> {
         Ok(())
     })
     .await
-}
-
-struct RemoveOnDrop(std::path::PathBuf);
-impl Drop for RemoveOnDrop {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
 }
 
 /// The mod's Lua with `mod` in scope, as JSON.

@@ -4,8 +4,9 @@
 //! game), and with it the refusal for players left behind.
 use super::util::modj;
 use crate::harness::Session;
-use crate::server::{Server, StartOptions, root};
+use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 
@@ -76,8 +77,7 @@ pub async fn run(s: &Session) -> R<()> {
         crate::case::skip("travel/lignumis", &why);
         return Ok(());
     }
-    let save = root().join(".local").join("travel-lignumis-save.zip");
-    std::fs::create_dir_all(save.parent().expect("a parent")).map_err(|e| e.to_string())?;
+    let save = OwnSave::new("travel-lignumis-save")?;
     let mut before = String::new();
     s.server(options(ports::TRAVEL), async |server: &Server| {
         before = case(server).await?;
@@ -85,12 +85,9 @@ pub async fn run(s: &Session) -> R<()> {
     })
     .await?;
     let mut again = options(ports::TRAVEL_2);
-    again.save = Some(save.clone());
-    let done = s
-        .server(again, async |server: &Server| landed(server, &before).await)
-        .await;
-    let _ = std::fs::remove_file(&save);
-    done
+    again.save = Some(save.to_path_buf());
+    s.server(again, async |server: &Server| landed(server, &before).await)
+        .await
 }
 
 fn options(port: u16) -> StartOptions {

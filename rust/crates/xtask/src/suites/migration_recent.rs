@@ -11,8 +11,9 @@
 use super::util::{PRELUDE, errors_in, listy, num};
 use crate::game::Game;
 use crate::harness::Session;
-use crate::server::{Server, StartOptions, private_dir, root};
+use crate::server::{Server, StartOptions, root};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -435,11 +436,9 @@ async fn check_loaded(server: &Server, before: &Value, save: &Path, older: bool)
 }
 
 pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
-    let local = private_dir(&[".local"])?;
-    let (save1, save2) = (
-        local.join("migration-save-1.zip"),
-        local.join("migration-save-2.zip"),
-    );
+    let keep = crate::case::selector("KEEP_SAVES").is_some();
+    let save1 = OwnSave::new("migration-save-1")?.keep(keep);
+    let save2 = OwnSave::new("migration-save-2")?.keep(keep);
     let older = !old_mod.join("scripts/production/goal_kit.lua").exists();
     let mut o = StartOptions::port(ports::MIGRATION);
     o.mod_dir = Some(old_mod);
@@ -451,7 +450,7 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
         })
         .await?;
     let mut o = StartOptions::port(ports::MIGRATION_2);
-    o.save = Some(save1.clone());
+    o.save = Some(save1.to_path_buf());
     let mut last = Value::Null;
     session
         .server(o, async |server: &Server| {
@@ -461,7 +460,7 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
         })
         .await?;
     let mut o = StartOptions::port(ports::MIGRATION_3);
-    o.save = Some(save2.clone());
+    o.save = Some(save2.to_path_buf());
     o.mod_version = Some("0.2.99".into());
     session
         .server(o, async |server: &Server| {
@@ -473,11 +472,6 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
             no_errors(server)
         })
         .await?;
-    if crate::case::selector("KEEP_SAVES").is_none() {
-        for save in [&save1, &save2] {
-            let _ = std::fs::remove_file(save);
-        }
-    }
     println!(
         "Migration test passed (current mod {} loading a {old_ref} save).",
         std::fs::read_to_string(root().join("mod/info.json"))

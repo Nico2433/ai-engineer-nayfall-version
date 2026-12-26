@@ -16,7 +16,7 @@
 //!
 //! Before all that, a save whose mod was removed (`gone.rs`; `CASE=gone` runs only it).
 //!
-//! `UPDATE_FIXTURES=1` rewrites the fixture: an explicit act, never a parity step. `KEEP_SAVES=1` keeps the two saves under `.local/`.
+//! `UPDATE_FIXTURES=1` rewrites the fixture: an explicit act, never a parity step. `KEEP_SAVES=1` keeps the two saves under `.local/` (their names end in the run's process id).
 //! An `OLD_REF` of a later release (its saves have engineer ids, several per player) is built and checked by `migration_recent.rs`.
 //! The state is read through `snap()` below, which understands both storage shapes (an engineer's key is its `id` when it has one,
 //! else its owner), so the same assertions hold before and after the migration.
@@ -27,6 +27,7 @@ use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, exclusive_dir, private_dir, root};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -90,17 +91,9 @@ pub async fn run() -> R<()> {
         if !info.contains("\"0.2.40\"") {
             return super::migration_recent::run(s, old_mod, &old_ref).await;
         }
-        let local = private_dir(&[".local"])?;
-        let (save1, save2) = (
-            local.join("migration-save-1.zip"),
-            local.join("migration-save-2.zip"),
-        );
         let keep = crate::case::selector("KEEP_SAVES").is_some();
-        let _remove = RemoveOnDrop(if keep {
-            vec![]
-        } else {
-            vec![save1.clone(), save2.clone()]
-        });
+        let save1 = OwnSave::new("migration-save-1")?.keep(keep);
+        let save2 = OwnSave::new("migration-save-2")?.keep(keep);
         let fixture = top.join("rust/crates/xtask/fixtures").join(if load_old {
             "protocol-6.json"
         } else {
@@ -110,8 +103,8 @@ pub async fn run() -> R<()> {
             load_old,
             old_mod,
             fixture,
-            save1,
-            save2,
+            save1: save1.to_path_buf(),
+            save2: save2.to_path_buf(),
         };
         // 1. Build the 0.2.40 save.
         let mut o = StartOptions::port(ports::MIGRATION);
@@ -157,15 +150,6 @@ pub async fn run() -> R<()> {
         Ok(())
     })
     .await
-}
-
-struct RemoveOnDrop(Vec<PathBuf>);
-impl Drop for RemoveOnDrop {
-    fn drop(&mut self) {
-        for f in &self.0 {
-            let _ = std::fs::remove_file(f);
-        }
-    }
 }
 
 struct Ctx {

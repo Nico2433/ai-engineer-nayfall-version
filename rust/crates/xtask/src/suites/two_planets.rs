@@ -5,8 +5,9 @@ use super::util::{flat, modl};
 use crate::R;
 use crate::case::{Selection, select};
 use crate::harness::{Session, with_session};
-use crate::server::{Server, StartOptions, root};
+use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use std::cell::RefCell;
 
 /// Lua before every case: the engineer, the two surfaces, `go` (as a trip ends: the state of the planet goes with it), `put` (built by
@@ -77,8 +78,7 @@ impl Cases<'_> {
 pub async fn run() -> R<()> {
     let only = select("ONLY", &CASES)?;
     with_session("two-planets", async |s: &Session| {
-        let save = root().join(".local").join("two-planets-save.zip");
-        std::fs::create_dir_all(save.parent().expect("a parent")).map_err(|e| e.to_string())?;
+        let save = OwnSave::new("two-planets-save")?;
         let failed = RefCell::new(vec![]);
         s.server(
             StartOptions::port(ports::TWO_PLANETS),
@@ -94,7 +94,7 @@ pub async fn run() -> R<()> {
         )
         .await?;
         let mut again = StartOptions::port(ports::TWO_PLANETS_2);
-        again.save = Some(save.clone());
+        again.save = Some(save.to_path_buf());
         let back = s
             .server(again, async |server: &Server| {
                 let c = Cases {
@@ -105,7 +105,6 @@ pub async fn run() -> R<()> {
                 back(&c).await
             })
             .await;
-        let _ = std::fs::remove_file(&save);
         back?;
         let failed = failed.into_inner();
         if failed.is_empty() {

@@ -10,8 +10,9 @@ mod vehicles;
 use crate::R;
 use crate::game::Game;
 use crate::harness::{Session, with_session};
-use crate::server::{Server, StartOptions, root};
+use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{check, check_eq};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -73,8 +74,7 @@ async fn until(server: &Server, what: &str, expr: &str) -> R<()> {
 
 pub async fn run() -> R<()> {
     with_session("memory", async |s: &Session| {
-        let save = root().join(".local").join("memory-save.zip");
-        std::fs::create_dir_all(save.parent().expect("a parent")).map_err(|e| e.to_string())?;
+        let save = OwnSave::new("memory-save")?;
         let saved: RefCell<String> = RefCell::new(String::new());
         s.server(
             StartOptions::port(ports::MEMORY),
@@ -85,12 +85,11 @@ pub async fn run() -> R<()> {
         )
         .await?;
         let mut again = StartOptions::port(ports::MEMORY_2);
-        again.save = Some(save.clone());
+        again.save = Some(save.to_path_buf());
         let text = saved.borrow().clone();
         let result = s
             .server(again, async |server: &Server| second(server, &text).await)
             .await;
-        let _ = std::fs::remove_file(&save);
         result?;
         println!("MEMORY TEST PASSED");
         Ok(())

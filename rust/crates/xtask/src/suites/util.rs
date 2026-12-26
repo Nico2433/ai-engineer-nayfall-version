@@ -1,8 +1,44 @@
 //! Shared by the suites: the mod-context prelude the TS suites repeat, the event feed of a helper app, and JSON odds and ends.
 use crate::game::Game;
-use crate::server::{Server, root};
+use crate::server::{Server, private_dir, root};
 use crate::{R, check};
 use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+/// A save kept from one server to the next, `.local/<name>-<process id>.zip`: each run's own, since two variants of a suite may run
+/// from one tree at the same time. Removed when dropped, after a failure too (`keep` leaves it).
+pub struct OwnSave {
+    path: PathBuf,
+    keep: bool,
+}
+
+impl OwnSave {
+    pub fn new(name: &str) -> R<OwnSave> {
+        let file = format!("{name}-{}.zip", std::process::id());
+        let path = private_dir(&[".local"])?.join(file);
+        Ok(OwnSave { path, keep: false })
+    }
+
+    pub fn keep(mut self, keep: bool) -> OwnSave {
+        self.keep = keep;
+        self
+    }
+}
+
+impl std::ops::Deref for OwnSave {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for OwnSave {
+    fn drop(&mut self) {
+        if !self.keep {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
 
 /// `mod(name)`: the loaded module of the mod whose path under `scripts` ends with `name` (see `server::MOD_PRELUDE`).
 pub const PRELUDE: &str = crate::server::MOD_PRELUDE;
@@ -421,5 +457,48 @@ mod tests {
         for none in [json!(null), json!(0), json!(-1), json!("2")] {
             assert!(!positive(&none), "{none}");
         }
+    }
+
+    /// Where a suite names a file every run from the tree would share, or takes `.local` whole to put one in (OwnSave does that).
+    fn shared_names(source: &str) -> usize {
+        let code: String = source.split_whitespace().collect();
+        let fixed = crate::js_regex!(
+            r#"join\("\.local"\)\.join\("[^"/]*\.|"\.local/[^"/]*\.|private_dir\(&\["\.local"\]\)"#
+        );
+        fixed.find_iter(&code).count()
+    }
+
+    #[test]
+    fn no_suite_names_a_fixed_file_straight_under_local() {
+        assert_eq!(
+            shared_names("root().join(\".local\")\n    .join(\"a-save.zip\")"),
+            1
+        );
+        assert_eq!(shared_names("private_dir(&[\".local\", \"old-mod\"])?"), 0);
+        assert_eq!(
+            shared_names("private_dir(&[\".local\"])?.join(\"a.zip\")"),
+            1
+        );
+        assert_eq!(shared_names("root().join(\".local/a.json\")"), 1);
+        assert_eq!(
+            shared_names("root().join(\".local\").join(\"failed-saves\")"),
+            0
+        );
+        let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/suites")];
+        let mut bad = vec![];
+        while let Some(path) = folders.pop() {
+            if path.is_dir() {
+                let entries = std::fs::read_dir(&path).unwrap();
+                folders.extend(entries.map(|e| e.unwrap().path()));
+            } else if !path.ends_with("util.rs")
+                && shared_names(&std::fs::read_to_string(&path).unwrap()) > 0
+            {
+                bad.push(path.display().to_string());
+            }
+        }
+        assert!(
+            bad.is_empty(),
+            "two runs would share a file, use util::OwnSave: {bad:?}"
+        );
     }
 }

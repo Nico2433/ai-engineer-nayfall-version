@@ -9,8 +9,9 @@
 //!  - a save in the middle of it (a turn queue and a decision turn pending) loads to the same, and both engineers go on.
 use super::util::{OWN_TABLES, PRELUDE, list, num};
 use crate::harness::{Session, with_session};
-use crate::server::{Server, StartOptions, root};
+use crate::server::{Server, StartOptions};
 use crate::suites::ports;
+use crate::suites::util::OwnSave;
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -85,9 +86,7 @@ fn counts(v: &Value) -> Vec<f64> {
 
 pub async fn run() -> R<()> {
     with_session("multi-engineer", async |s: &Session| {
-        let save = root().join(".local").join("multi-save.zip");
-        std::fs::create_dir_all(save.parent().expect("a parent")).map_err(|e| e.to_string())?;
-        let _remove = RemoveOnDrop(save.clone());
+        let save = OwnSave::new("multi-save")?;
         let carried: RefCell<(Value, Value)> = RefCell::new((Value::Null, Value::Null));
         s.server(
             StartOptions {
@@ -102,7 +101,7 @@ pub async fn run() -> R<()> {
         )
         .await?;
         let mut again = StartOptions::port(ports::MULTI_ENGINEER_2);
-        again.save = Some(save.clone());
+        again.save = Some(save.to_path_buf());
         again.fixture_mods = vec![movable_inserters_mod()];
         let (pending, first) = carried.borrow().clone();
         s.server(again, async |server: &Server| {
@@ -113,13 +112,6 @@ pub async fn run() -> R<()> {
         Ok(())
     })
     .await
-}
-
-struct RemoveOnDrop(std::path::PathBuf);
-impl Drop for RemoveOnDrop {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
 }
 
 fn overlap(a: &Value, b: &Value) -> bool {
