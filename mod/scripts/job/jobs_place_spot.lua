@@ -1,7 +1,6 @@
 -- Job part, place spots: clearing nature, drill spot checks, drill outlet and furnace notes, drill reach, container at drill.
 local geometry = require("scripts.core.geometry")
 local shared = require("scripts.job.jobs_shared")
-local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
 local util = require("scripts.core.util")
 local drills = require("scripts.core.drills")
