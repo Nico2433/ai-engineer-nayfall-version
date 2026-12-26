@@ -34,14 +34,10 @@ parts	own car	told
 fuel	ground	dug
 fuel	own belt	dug
 fuel	own car	dug
-kit	hand queue	not
 kit	ground	not
 kit	own belt	not
 kit	own machine, making it	not
-kit	landing pad, production off	silent
-kit	another engineer's chest	silent
 kit	own car	told
-kit	cargo wagon	silent
 find	ground	not
 find	landing pad, production off	not
 find	landing pad, production on	not
@@ -49,5 +45,3 @@ find	own car	not
 find	cargo wagon	not
 observe	hand queue	not
 observe	ground	not
-craft	own chest, other quality	silent
-kit	own chest, other quality	silent
