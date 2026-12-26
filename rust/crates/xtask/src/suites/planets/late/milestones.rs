@@ -293,9 +293,11 @@ async fn kept_from_kit(w: &World<'_>, case: &str, pre: &str) -> R<String> {
     );
     let mut seen = vec![];
     for (what, (set, ask)) in [("lumber", trigger), ("lab", lab)] {
+        // (The goals of the scenes before are paused: an active one had it dig peat for its machines meanwhile, and one dig in ten gives
+        // wood too.)
         let need = number(
             &w.lua(&format!(
-                r##"{pre}mod('crafts').cancel(rec, "all") J.cancel(rec) rec.crafts = nil rec.defense = rec.defense or {{}} rec.defense.kit_on = false for _, n in ipairs({{"wood", "lumber", "{ammo}", "firearm-magazine"}}) do e.remove_item{{name = n, count = 100000}} end local need {set}rcon.print(need or 0)"##
+                r##"{pre}mod('goals').pause_all(rec) mod('crafts').cancel(rec, "all") J.cancel(rec) rec.crafts = nil rec.defense = rec.defense or {{}} rec.defense.kit_on = false for _, n in ipairs({{"wood", "lumber", "{ammo}", "firearm-magazine"}}) do e.remove_item{{name = n, count = 100000}} end local need {set}rcon.print(need or 0)"##
             ))
             .await?,
         );
