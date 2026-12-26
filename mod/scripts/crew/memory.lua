@@ -496,7 +496,7 @@ function M.set_place(rec, name, position, surface, by, radius, no)
   if not i and #m.places >= MAX.places then util.fail("You already remember " .. #m.places .. " places: forget one first") end
   local p = {id = i and m.places[i].id or new_id(m), name = name, x = position.x, y = position.y, surface = surface, by = by,
     radius = radius or (i and m.places[i].radius) or marks.CHEST_RADIUS, no = no or nil}
-  for _, x in ipairs(no and game.surfaces[surface].find_entities_filtered{position = position, radius = p.radius, force = rec.entity.force} or {}) do
+  for _, x in ipairs(no and M.place_chests(rec, p, true) or {}) do
     local user = x.last_user
     if user and user.index ~= rec.owner then p.who = p.who or user.index end
   end

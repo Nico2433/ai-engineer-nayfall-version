@@ -64,8 +64,8 @@ local function supply_done(rec, job, ph)
     end
     ph.scan_from = nil
     if not src then
-      ph.wait_till = ph.wait_till or game.tick + (ph.wait or 0)
-      if game.tick >= ph.wait_till then return true end
+      ph.wait_from = ph.wait_from or game.tick
+      if game.tick - ph.wait_from >= (ph.wait or 0) then return true end
       ph.look_at, ph.skip = game.tick + LOOK_AGAIN, {[ph.exclude or 0] = true}
       return false
     end

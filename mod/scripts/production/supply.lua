@@ -236,14 +236,19 @@ local function other_quality(m, item)
   return 0
 end
 
+-- (What the force has round the engineer.)
+local PLACES, VEHICLES = {"furnace", "assembling-machine"}, {["cargo-wagon"] = true, car = true, ["spider-vehicle"] = true}
+local WITH_VEHICLES = {"furnace", "assembling-machine", "cargo-wagon", "car", "spider-vehicle"}
+local function round_here(e, types)
+  return e.surface.find_entities_filtered{type = types, force = e.force, position = e.position, radius = jobs_supply.SUPPLY_RADIUS}
+end
+
 -- What the choice above leaves alone of `item`, and why, for the words of who asked in vain: the nearest place of the force's with `need` of it
 -- that it wouldn't go to by itself, the fullest when none has that many (own and given ones near, and with the force's production on what it may
 -- take within its radius, are the choice's; a kit chest, a line's fuel, a rocket's hold and what a goal reserves are never named), {n, x, y,
 -- entity, name, quality (when not normal), more (there are others), why (base_supply.left_alone: it may not take there), off (it may, but it is
 -- this many tiles off, past where it looks for one order)}, or nil. `need`: so many are to be fetched now: landing pads and vehicles count too
 -- (planning asks for a pad by itself, outside.have). None (a supply is planned): the fullest.
-local PLACES, VEHICLES = {"furnace", "assembling-machine"}, {["cargo-wagon"] = true, car = true, ["spider-vehicle"] = true}
-local WITH_VEHICLES = {"furnace", "assembling-machine", "cargo-wagon", "car", "spider-vehicle"}
 -- `all`: how many they hold together; `who`: the player who built it, when not the engineer's owner. What it was told not to take from
 -- (memory.told_no) is never named, nor is `exclude` (a unit number).
 function P.left(rec, item, need, exclude)
@@ -256,8 +261,7 @@ function P.left(rec, item, need, exclude)
   local lists, res, radius = {}, base_supply.reservations(e.surface), base_supply.on() and base_supply.RADIUS
   for _, type in ipairs(containers.CHEST_TYPES) do lists[#lists + 1] = base_supply.standing(e.surface, e.force, type) end
   lists[#lists + 1] = need and base_supply.pads(e.surface, e.force) or nil
-  lists[#lists + 1] = e.surface.find_entities_filtered{type = need and WITH_VEHICLES or PLACES, force = e.force, position = e.position,
-    radius = jobs_supply.SUPPLY_RADIUS}
+  lists[#lists + 1] = round_here(e, need and WITH_VEHICLES or PLACES)
   local best, holders, all, normal = nil, 0, 0, {name = item, quality = "normal"}
   local function better(n, off)
     local enough = need and n >= need or false
@@ -347,7 +351,7 @@ local function made_here(rec, item, enough, exclude)
     end
     return true
   end
-  for _, m in ipairs(e.surface.find_entities_filtered{type = PLACES, force = e.force, position = e.position, radius = jobs_supply.SUPPLY_RADIUS}) do
+  for _, m in ipairs(round_here(e, PLACES)) do
     local recipe = m.unit_number ~= exclude and making(m, item)
     if recipe and not base_supply.its_own(rec, m) and not memory.told_no(rec, m) then
       local rate = m.crafting_speed / recipe.energy * rates.yield(recipe, item, rates.standing_bonus(m, recipe))
