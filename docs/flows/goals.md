@@ -16,7 +16,7 @@ flowchart TD
   known -->|yes| bus{Can it go on a bus?}:::ask
   bus -->|yes| hung([A goal with a bus block]):::good
   bus -->|no| same{Is there a goal for it here already?}:::ask
-  same -->|"yes, and it covers this rate"| that([That goal answers; a paused one goes on]):::good
+  same -->|"yes: at this rate, or one not yet giving its own"| that([That goal answers, at its own rate; a paused one goes on]):::good
   same -->|no| resolve[Resolves recipes and machines down to what the base supplies, with research and parts]:::act
   resolve --> plants[Wild plants won't last: a farm goal goes first]:::act
   plants --> special{Only a farm, a recycler or a plain smelting line gives it?}:::ask
@@ -42,7 +42,7 @@ flowchart TD
 | `stop`, `blocked` | `production/goals_create.lua` `add`; `production/goals_measure.lua` `blocked` | `imports/blocked`, `game/planner` |
 | `keep` | `production/goals_capabilities.lua` `tasks_for` | `goals/circuits` |
 
-A player's goal is planned in the call. Autopilot's own, and a blocked goal planned again, spread the same planning over many ticks (`planned` and `plan_step` in `production/goals_planning.lua`; `goals-rates/plans-over-ticks`).
+A player's goal is planned in the call. Autopilot's own, and a blocked goal planned again, spread the same planning over many ticks (`planned` and `plan_step` in `production/goals_planning.lua`; `goals-rates/plans-over-ticks`). A blocked goal asked for again goes on with what stands of it; with nothing standing it is let go and planned anew (`stands`, `go_on`).
 
 ## Worked on
 
@@ -50,7 +50,7 @@ One pass of `decide`, each time autopilot reaches the goals (with autopilot on o
 
 ```mermaid
 flowchart TD
-  turn([It is the goals' turn]):::start --> first[In order: goals that feed others, the player's, then autopilot's]:::act
+  turn([It is the goals' turn]):::start --> first["In order: the player's, then autopilot's; of each, those that feed others first"]:::act
   first --> look[Reads each task's state from the world]:::act
   look --> power{Electric machines and no power?}:::ask
   power -->|yes| steam[A steam plant comes first]:::act
@@ -84,7 +84,7 @@ flowchart TD
 | `feed`, `carry` | `production/cells_feed.lua` `feed` | `goals/military`, `goals/stone` |
 | `wait` | `production/goals_lifecycle.lua` `note_waiting` | `audit/long_wait` |
 
-When there is no room for all the machines it looks again for fewer, and the goal says it was made smaller (`shrink_column`). A blocked goal whose column stood gets its lost parts back all the same (`hurt`; `audit/lost_parts`). Where parts and inputs come from is on the [supply page](supply.md).
+When there is no room for all the machines it looks again for fewer, and the goal says it was made smaller (`shrink_column`). A blocked goal whose column stood gets its lost parts back all the same (`hurt`; `audit/lost_parts`). What an inserter passes on from the machine beside it is left to the inserter. What a machine with no such inserter has made is carried to the one that is short. Where parts and inputs come from is on the [supply page](supply.md).
 
 ## Measured, blocked, and tried again
 
@@ -119,7 +119,7 @@ flowchart TD
 | `done` | `production/goals_measure.lua` `finish`, `news` | `goals/circuits`, `goals/pause` |
 | `fill` | `production/cells_upkeep.lua` `decide_goal`; `knowledge/parts.lua` `lost`, `taken` | `audit/part_died`, `audit/part_taken`, `parts-column` |
 | `fail`, `code` | `production/goals_lifecycle.lua` `block`; `auto/autopilot.lua` `finished` | `goals/stop`, `imports/blocked` |
-| `later` | `production/goals_lifecycle.lua` `revive` | `audit/replan` |
+| `later` | `production/goals_lifecycle.lua` `revive` | `planets/busy-machines` |
 | `there` | `production/goals_lifecycle.lua` `take_again`, `can_have` | `defense/gungoal` |
 | `room` | `production/goals_lifecycle.lua` `site_due`, `ground_stamp` | `audit/site_wakes` |
 | `again` | `production/goals_lifecycle.lua` `replan_tick`, `replannable`, `replan`, `research_changed` | `audit/replan`, `imports/again`, `audit/nest_back` |

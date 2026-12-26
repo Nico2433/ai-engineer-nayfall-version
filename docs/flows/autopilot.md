@@ -81,7 +81,7 @@ flowchart TD
 | `on`, `stop`, `labs` | `auto/autopilot_decide.lua` `choose`; `production/cells_labs.lua` `labs_starved` | `audit/lab_packs` |
 | `route`, `opening`, `general` | `auto/autopilot_routes.lua` `route`, `past_start`, `lacking` | `opening` |
 
-The opening burns coal. Where there is no coal, where coal is no fuel, or where a mod's drill takes something that can't be had, there is no opening: it says so once and works from what the base makes.
+The opening burns coal. Where no coal is known within 256 tiles of the start (looked at again later), where coal is no fuel, or where a mod's drill takes something that can't be had, there is no opening: it says so once and works from what the base makes.
 
 After a refuelling trip, the goals get as long as the trip took before the next one.
 

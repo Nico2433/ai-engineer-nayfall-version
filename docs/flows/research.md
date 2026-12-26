@@ -40,6 +40,8 @@ flowchart TD
 | `trigger` | `production/unlock.lua` `advance` | `planets/trigger-exec` |
 | `packs`, `own`, `wait` | `production/research_own.lua` `queue`, `missing` | `autopilot/research`, `block-bus` |
 
+Called with no technology, the tool queues nothing and answers what is running, what the labs could research next and what unlocks by doing. One that is queued already stays where it is and becomes the player's. On the way to a part's recipe both kinds are taken in one pass: the first ready one for the labs is queued, and the first ready one by doing is done (`toward` in `production/unlock.lua`).
+
 ## Unlocking by doing
 
 ```mermaid
@@ -108,7 +110,7 @@ flowchart TD
 | `short`, `fill` | `production/cells_labs.lua` `in_lab`, `brought`; `production/cells_feed.lua` `holding` | `base-labs/on`, `audit/lab_packs` |
 | `get`, `run` | `production/cells_labs.lua` `in_lab` | `base-labs/goal` |
 
-With another technology under way, the labs are filled for that one first.
+With another technology under way, the labs are filled for that one first. A lab at the science belt is left to the belt, unless it stands dry with none of that pack on the belt: then the packs the engineer holds go in by hand.
 
 ## Its own research taken back
 
@@ -131,3 +133,5 @@ flowchart TD
 |---|---|---|
 | `sweep`, `pack`, `stay`, `out` | `production/research_own.lua` `sweep`, `missing` | `block-bus` |
 | `biters`, `can`, `jump` | `auto/autopilot_defend.lua`; `production/research_own.lua` `turrets_first` | `block-bus` |
+
+Its own research is judged only on the planet where it was queued. The turrets' research stays when it is alone in the queue (`sweep`).

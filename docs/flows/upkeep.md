@@ -38,7 +38,7 @@ flowchart TD
 
 No case: `plates`, `done`, `dig`, `mine`.
 
-A machine that a belt or an arm feeds is left to it. Two burner drills that feed each other count as low when both are empty, and one piece of fuel starts the pair again. An order that waits on machines is set aside for such a trip and taken up again (`fuel_order` in `auto/autopilot_decide.lua`, `order/refuels`). A trip to dig fuel is cut short when a machine is nearly out and it holds enough by then (`cut_for_fuel`). Fuel that an order had it put into a chest is left there, and that is said. A step of upkeep that lacks coal digs it and never becomes an order with drills (`audit/upkeep_own`).
+A machine that a belt or an arm feeds is left to it. Two burner drills that feed each other count as low when both are empty, and one piece of fuel starts the pair again. Where the base burns something else, such as wood, coal in the pack is used before more of that is gathered; a machine that still holds the other fuel burns it out first. An order that waits on machines is set aside for such a trip and taken up again (`fuel_order` in `auto/autopilot_decide.lua`, `order/refuels`). A trip to dig fuel is cut short when a machine is nearly out and it holds enough by then (`cut_for_fuel`). Fuel that an order had it put into a chest is left there, and that is said. A step of upkeep that lacks coal digs it and never becomes an order with drills (`audit/upkeep_own`).
 
 ## Turrets
 
