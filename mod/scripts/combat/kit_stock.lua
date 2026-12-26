@@ -24,6 +24,7 @@ local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
 local gunproto = require("scripts.core.gun_proto")
+local how_near = require("scripts.knowledge.calm")
 local fill_guns = kit_roles.fill_guns
 local heal_names = kit_roles.heal_names
 local is_kit = kit_roles.is_kit
@@ -281,7 +282,7 @@ local function swap_back(rec, e)
   local swapped = d.swapped
   if not swapped or game.tick - swapped.tick < 1800 then return false end
   if not jobs.may_break(rec, "kit_pass") then return false end
-  if defense.any_hostile(e, 45) then return false end
+  if defense.any_hostile(e, how_near.gear) then return false end
   d.swapped = nil
   local steps = {}
   local kit = memory.chests(rec, "kit")
@@ -479,7 +480,7 @@ function M.back()
 end
 -- Whether enemies are on the engineer (roaming units within CHASE_RADIUS; a quiet nest or worm doesn't count): a fetch or a restock toward the
 -- chests then leads them to the chests, so none starts. The one test the arm/kit fetch and the vehicle lane's top-ups share.
-M.CHASE_RADIUS = 40
+M.CHASE_RADIUS = how_near.chase
 function M.chased(rec)
   local e = rec.entity
   return e and e.valid and enemies.any_near(e.surface, e.force, e.position, M.CHASE_RADIUS, enemies.ROAMING_TYPES) or false
@@ -542,7 +543,7 @@ local function give_back_due(d)
 end
 local function give_back_idle(rec, e, d)
   if game.tick < give_back_due(d) then return false end
-  if defense.any_hostile(e, 80) then return false end
+  if defense.any_hostile(e, how_near.give_back) then return false end
   d.hoard_next, d.hoard_looked = game.tick + 1800, game.tick
   local items = M.hoard(rec)
   if #items == 0 then return false end
@@ -631,7 +632,7 @@ local function signature(rec, e, d)
   local ping = marks.current(rec.id)[1]
   local p = e.position
   for _, v in ipairs({(storage.research_rev or {})[e.force.index] or 0, e.surface.index, math.floor(p.x / 32), math.floor(p.y / 32),
-      defense.any_hostile(e, 45) and 1 or 0, e.is_flying and 1 or 0, foes(rec, e, d), taken, d.last and d.last.tick or 0, d.clear_target and d.clear_target.tick or 0,
+      defense.any_hostile(e, how_near.gear) and 1 or 0, e.is_flying and 1 or 0, foes(rec, e, d), taken, d.last and d.last.tick or 0, d.clear_target and d.clear_target.tick or 0,
       ping and (ping.x .. "," .. ping.y) or "", d.low and 1 or 0, d.short and 1 or 0,
       jobs.saving_plates and jobs.saving_plates(rec) and 1 or 0, crafts.trip(rec) and 1 or 0}) do
     parts[#parts + 1] = tostring(v)

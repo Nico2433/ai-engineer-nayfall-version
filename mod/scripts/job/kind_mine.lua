@@ -11,6 +11,7 @@ local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
+local how_near = require("scripts.knowledge.calm")
 local smelts_into = jobs_find.smelts_into
 
 local P = {}
@@ -19,7 +20,7 @@ local P = {}
 local SAME_SPOT, UNREACHED = 12, 5 -- (12: a patch ten tiles by ten across water is one spot)
 local MINE_STALL_TICKS = 90 -- no mining progress for this long: try another target
 
-local BITER_RADIUS = 24 -- biters this close stop a mine job
+local BITER_RADIUS = how_near.mine
 
 local ROAMING = enemies.ROAMING_TYPES
 local AVOID_UNITS = 50 -- the nearest roaming units kept clear of

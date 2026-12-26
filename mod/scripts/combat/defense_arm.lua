@@ -18,6 +18,7 @@ local route = require("scripts.crew.vehicle_route")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local gunproto = require("scripts.core.gun_proto")
 local proto = require("scripts.core.proto")
+local how_near = require("scripts.knowledge.calm")
 local ammo_names = defense_ammo.ammo_names
 local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
@@ -218,7 +219,7 @@ function M.arm(rec, args)
   -- (args.surplus: the standing kit's own call: crafts only from spare materials, quietly. A call from the AI crafts what it can.)
   -- (The standing kit's own crafts are the kit's: an order short of what they hold gets it, crafts.give_way. With enemies about they
   -- are survival, as turret ammo is, and stay.)
-  local by = args.surplus and not M.any_hostile(rec.entity, 45) and "kit" or nil
+  local by = args.surplus and not M.any_hostile(rec.entity, how_near.gear) and "kit" or nil
   local function make(name, n)
     if args.surplus then
       -- (What is under way counts. The gun's own part comes before what a goal saves, too.)

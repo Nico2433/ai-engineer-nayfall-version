@@ -5,6 +5,7 @@ local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs_shared").facade
 local sources = require("scripts.knowledge.sources")
 local handcraft = require("scripts.core.handcraft")
+local how_near = require("scripts.knowledge.calm")
 
 local M = {}
 
@@ -12,7 +13,7 @@ local M = {}
 M.MIN_FREE = 6
 
 local RECIPES = 4 -- going into this many recipes, a material is one a base always needs
-local DANGER = 48 -- an enemy, a nest or a worm this near: it takes what it came for and goes on (tiles)
+local DANGER = how_near.take
 local ALARM = 1800 -- so it does this long after it was last hit (ticks)
 local SMELTING = {smelting = true}
 

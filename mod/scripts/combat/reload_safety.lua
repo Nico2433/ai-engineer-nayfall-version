@@ -7,11 +7,12 @@ local danger = require("scripts.knowledge.danger")
 local gunproto = require("scripts.core.gun_proto")
 local defense_expect = require("scripts.combat.defense_expect")
 local defense = require("scripts.combat.defense_shared")
+local how_near = require("scripts.knowledge.calm")
 local M = {}
 
 local CLEAR = 8 -- tiles beyond an enemy's own range, for a spot a turret under attack is loaded from
 local FARTHEST = 60 -- tiles: no enemy's range and CLEAR reach farther
-local NEAR = 35 -- tiles round a turret for the enemies at it, and the turrets that fight them with it
+local NEAR = how_near.turret
 
 -- How far `foe`'s own attack reaches (0: none).
 local function range_of(foe)
