@@ -78,7 +78,7 @@ function stages.drive(rec, job)
   local _, target, td = aim(e, job, v.position, job.plan.range)
   if not target then
     if e.vehicle == v then engineer.leave_vehicle(rec) end
-    cease(e)
+    cease(rec)
     next_stage(job, "pick")
     return
   end
@@ -139,7 +139,7 @@ function stages.combat(rec, job)
     if left <= 0 then
       job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = "out of fuel", health = math.floor(v.health)}
       engineer.leave_vehicle(rec)
-      cease(e)
+      cease(rec)
       local why = "the " .. route.name(v) .. " ran out of fuel and I got out"
       rec.fall_back = {tick = game.tick, why = why}
       return finish(job, why, rec)
@@ -148,13 +148,13 @@ function stages.combat(rec, job)
   end
   if game.tick - job.since > GROUP_TICKS then return leave("the " .. route.name(v) .. " didn't finish them") end
   if plan.gun then
-    v.selected_gun_index = plan.gun
+    engineer.aim(rec, {slot = plan.gun, vehicle = v})
     local inv = containers.ammo_of(v)
     if not inv[plan.gun].valid_for_read then
       -- (The best safe kind of all it holds, trunk and pack, against what is there; the plan follows the ammo it ends with.)
       local ok, held = retarget(rec, job, v)
       if not ok then return leave("the " .. route.name(v) .. " ran out of " .. plan.ammo .. "; still held: " .. held) end
-      v.selected_gun_index = plan.gun
+      engineer.aim(rec, {slot = plan.gun, vehicle = v})
     end
   end
   -- From the outside in: the post is a spot on the outer side of the group, round from where it is (decided every 20 ticks from the
@@ -184,7 +184,7 @@ function stages.combat(rec, job)
   local close = (plan.blast or 0) > 0 and shot and util.distance(v.position, shot.position) < plan.blast + 2
   -- (Area or direct ammo by the situation, and a spidertron's own aim off only while area ammo is loaded and something is close: defense.tune_vehicle_ammo.)
   if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, engaged and engaged.position or nil) end
-  if close then e.shooting_state = {state = defines.shooting.not_shooting} else shoot(e, shot, v.position, plan.range) end
+  if close then engineer.aim(rec, {hold = true}) else shoot(rec, shot, v.position, plan.range) end
 end
 function stages.leave(rec, job)
   local e, v, plan = rec.entity, job.plan.vehicle, job.plan
@@ -201,7 +201,7 @@ function stages.leave(rec, job)
   end
   if (not clear_of or defense.any_hostile(e, 20)) and game.tick - job.since < 15 * 60 then
     vehicle.orbit(rec, job.orbit, v, center, math.max(plan.range, 30) + 10, true)
-    shoot(e, shot, v.position, plan.range)
+    shoot(rec, shot, v.position, plan.range)
     return
   end
   -- Done with this group: another one waits (taken from the seat), or the job is over and the vehicle goes home with the engineer.
@@ -225,7 +225,7 @@ function stages.leave(rec, job)
       return
     end
   end
-  cease(e)
+  cease(rec)
   if v.type == "spider-vehicle" then route.stop(v)
   elseif math.abs(v.speed) > 0.01 then
     v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
@@ -278,7 +278,7 @@ function stages.hunt(rec, job)
   end
   job.hunt_seen = units
   if job.after_hunt and #units == 0 then
-    cease(e)
+    cease(rec)
     job.stage, job.after_hunt, job.units_left, job.killed, job.met, job.move, job.biting, job.hunt_seen =
       job.after_hunt, nil, nil, nil, nil, nil, nil, nil
     job.sweep_short = nil
@@ -289,7 +289,7 @@ function stages.hunt(rec, job)
   for _, u in ipairs(units) do job.met[u.unit_number] = u end
   count_dead(job)
   if #units == 0 then
-    cease(e)
+    cease(rec)
     return finish(job, nil, rec)
   end
   -- A survivor beside a nest we haven't taken on: evaluate it.
@@ -317,17 +317,17 @@ function stages.hunt(rec, job)
           return
         end
         job.fled_to = {at = util.pos(group[1].position), nests = #group, why = why}
-        cease(e)
+        cease(rec)
         return finish(job, "a survivor ran to the nest at " .. serpent.line(util.pos(group[1].position)) .. " that I can't take on: " .. why, rec)
       end
     end
   end
-  if game.tick - job.since > HUNT_TICKS then cease(e) return finish(job, "units of that nest are still loose", rec) end
+  if game.tick - job.since > HUNT_TICKS then cease(rec) return finish(job, "units of that nest are still loose", rec) end
   local ammo = e.get_inventory(defines.inventory.character_ammo)
   local armed = false
   for i = 1, #ammo do armed = armed or ammo[i].valid_for_read end
   if not armed then
-    cease(e)
+    cease(rec)
     return finish(job, "no loaded gun to hunt the " .. #units .. " units left: " .. table.concat(H.weapons_text(e) or {"no gun held"}, ", ") ..
       (job.sweep_short and ("; " .. job.sweep_short) or ""), rec)
   end
@@ -359,7 +359,7 @@ function stages.hunt(rec, job)
     else job.move = nil end
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
-  shoot(e, job.biting and job.biting.valid and job.biting or nearest, e.position, range)
+  shoot(rec, job.biting and job.biting.valid and job.biting or nearest, e.position, range)
 end
 -- While it walks or waits: a roaming enemy coming (outside what the nests there send, which the plan counted) that it would not come
 -- through on foot ends the job at once and the engineer falls back from it (defense.lua), rather than walking on into it. Shelling from among
@@ -408,7 +408,7 @@ local function stalled(rec, job)
     next_stage(job, "leave")
     return true
   end
-  cease(rec.entity)
+  cease(rec)
   return true, finish(job, why, rec)
 end
 jobs.kinds.clear = {

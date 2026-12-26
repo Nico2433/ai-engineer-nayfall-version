@@ -396,17 +396,6 @@ local function slot_roles(e)
 end
 M.slot_roles = slot_roles
 M.roles = roles
-local BADLY_HURT = 0.5 -- of its health: below this the rounds a siege counts on may be used to save it
--- The ammo a siege under way or ahead counts on (`plan.mags` of `plan.ammo`), while no more than that is held: not the reflex's to
--- use, unless its life hangs on it. Nil when none is held back.
-local function siege_ammo(rec)
-  local e, job = rec.entity, rec.job
-  if job and job.kind ~= "clear" then job = job.aside end
-  local plan = job and job.kind == "clear" and job.stage ~= "hunt" and job.plan
-  if not (plan and plan.method == "siege" and e.health >= e.max_health * BADLY_HURT) then return nil end
-  -- (The count takes in what is in the gun.)
-  if e.get_item_count(plan.ammo) <= plan.mags then return plan.ammo end
-end
 -- Which gun is in hand: the long-range one while the nearest enemy is beyond the short one's reach, the short one when they are
 -- close (cornered), the area one only for a clump of them with nothing of ours in the blast. Never the area one near own buildings.
 function M.select(rec)
@@ -446,7 +435,7 @@ function M.select(rec)
         for _, s in ipairs(loaded) do if s.slot == eng.slot then pick_slot = s end end
       end
       if not pick_slot then
-        if short and long and (nd <= short.range or long.ammo == siege_ammo(rec)) then pick_slot = short else pick_slot = long or short end
+        if short and long and (nd <= short.range or long.ammo == engineer.reserved(rec)) then pick_slot = short else pick_slot = long or short end
       end
     end
   end
@@ -463,10 +452,9 @@ function M.select(rec)
       if s.slot == current and s.area and s.ammo and arms.own_near(e, e.position, threat.blast(s.ammo) + arms.BLAST_MARGIN) then pick_slot = long or short end
     end
   end
-  if pick_slot and pick_slot.slot ~= current then e.selected_gun_index = pick_slot.slot end
+  if pick_slot and pick_slot.slot ~= current then engineer.aim(rec, {slot = pick_slot.slot, defence = true}) end
 end
 engineer.select_gun = M.select
-engineer.holds_back = function(rec, ammo) return ammo == siege_ammo(rec) end
 ---------------------------------------------------------------------------
 -- Target priority and the gun per target (what the engineer shoots first, and with which gun).
 --
@@ -485,7 +473,7 @@ function M.engage(rec)
   local list = slots(e)
   local guns = {}
   local widest = 0
-  local held_back = siege_ammo(rec)
+  local held_back = engineer.reserved(rec)
   for _, s in ipairs(list) do
     if s.ammo and not s.area and s.ammo ~= held_back then
       local ap = gunproto.attack(prototypes.item[s.gun])

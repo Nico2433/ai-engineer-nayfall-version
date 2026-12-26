@@ -323,7 +323,7 @@ function M.tick()
     -- (Its own guns are topped up from the pack between shots while enemies are near, whatever it is doing: nothing is crafted or swapped.)
     -- (Also a gun with nothing loaded while the pack holds ammo for it - area ammo kept out beside the base is loaded once it is clear of it.)
     -- (Not while a job holds the gun in hand with its rocket loaded - clear's atomic fire: unloading it would read as "fired".)
-    if e and e.valid and M.kit and not (rec.job and rec.job.hold_gun) and (any_hostile(e, 45) or M.slots_to_fill(rec, e)) then
+    if e and e.valid and M.kit and not engineer.locked(rec.job) and (any_hostile(e, 45) or M.slots_to_fill(rec, e)) then
       M.kit.fill_ammo(rec, e, M.kit.targets(rec))
     end
     if e and e.valid and M.kit then M.kit.tick(rec, e) end

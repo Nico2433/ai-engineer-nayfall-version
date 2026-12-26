@@ -358,15 +358,16 @@ local function aim(e, job, from, range)
   end
   return unit or target, target, td
 end
-local function shoot(e, target, from, range)
+local function shoot(rec, target, from, range, guard)
   if target and util.distance(from, target.position) <= range then
-    e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
+    engineer.aim(rec, {at = target.position, guard = guard})
   else
-    e.shooting_state = {state = defines.shooting.not_shooting}
+    engineer.aim(rec, {hold = true})
   end
 end
-local function cease(e)
-  e.shooting_state = {state = defines.shooting.not_shooting}
+local function cease(rec)
+  local e = rec.entity
+  engineer.aim(rec, {hold = true})
   e.walking_state = {walking = false}
 end
 -- On foot: to just inside the gun's range (the path checked against other nests).
@@ -387,15 +388,15 @@ end
 -- Shooting while kiting what comes (defense.kite), closing in again when the nest is out of range.
 function stages.fight(rec, job)
   local e, plan = rec.entity, job.plan
-  if hurt(rec, job) then cease(e) return end
+  if hurt(rec, job) then cease(rec) return end
   local shot, target, td = aim(e, job, e.position, plan.range)
   if not target then
-    cease(e)
+    cease(rec)
     job.safe, job.stand = nil, nil
     next_stage(job, "pick")
     return
   end
-  if game.tick - job.since > GROUP_TICKS then cease(e) return finish(job, "I couldn't finish the nest on foot with " .. plan.ammo, rec) end
+  if game.tick - job.since > GROUP_TICKS then cease(rec) return finish(job, "I couldn't finish the nest on foot with " .. plan.ammo, rec) end
   -- (An area gun (explosive rockets) gives way to the one that blasts nothing when something comes close; and holds fire when its blast
   -- would reach something of ours: engineer.shoot_guard.)
   local gun, range = plan.gun, plan.range
@@ -413,11 +414,11 @@ function stages.fight(rec, job)
       range = arms.range_with(gunproto.attack(e.get_inventory(defines.inventory.character_guns)[gun].prototype), loaded.valid_for_read and loaded.name or nil)
     end
   end
-  e.selected_gun_index = gun
+  engineer.aim(rec, {slot = gun})
   local ammo = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
   if not ammo.valid_for_read then
     util.move_items(e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo), plan.ammo, nil, 20)
-    if not ammo.valid_for_read then cease(e) return finish(job, "I ran out of " .. plan.ammo, rec) end
+    if not ammo.valid_for_read then cease(rec) return finish(job, "I ran out of " .. plan.ammo, rec) end
   end
   if game.tick % 5 == 0 then
     local near = {}
@@ -429,11 +430,7 @@ function stages.fight(rec, job)
     else job.move = nil end
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
-  if gun == plan.gun and (plan.blast or 0) > 0 and shot and engineer.shoot_guard and not engineer.shoot_guard(rec, plan.ammo, shot.position) then
-    e.shooting_state = {state = defines.shooting.not_shooting}
-  else
-    shoot(e, shot, e.position, range)
-  end
+  shoot(rec, shot, e.position, range, gun == plan.gun and (plan.blast or 0) > 0 and plan.ammo or nil)
 end
 
 

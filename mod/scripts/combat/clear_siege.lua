@@ -138,7 +138,7 @@ end
 local function siege_end(rec, job)
   siege_unfilter(job)
   engineer.halt(rec)
-  rec.entity.shooting_state = {state = defines.shooting.not_shooting}
+  engineer.aim(rec, {hold = true})
 end
 -- The nearest of `left`, when the engineer is a few tiles short of having it in reach and outside every reach itself, else nil.
 local function close_on(e, left, range)
@@ -174,7 +174,7 @@ function stages.siege_fire(rec, job)
     local near = (job.siege.closing or 0) < CLOSE_TICKS and close_on(e, left, plan.range)
     if near then
       job.siege.closing = (job.siege.closing or 0) + 1
-      e.shooting_state = {state = defines.shooting.not_shooting}
+      engineer.aim(rec, {hold = true})
       local way = H.step_toward(e, near.position.x - e.position.x, near.position.y - e.position.y) -- (nil: walled in)
       e.walking_state = way and {walking = true, direction = way} or {walking = false}
       return
@@ -209,7 +209,6 @@ function stages.siege_fire(rec, job)
     job.siege.order = job.siege.order or {}
     job.siege.order[#job.siege.order + 1] = target.name
   end
-  e.selected_gun_index = plan.gun
   if game.tick % 5 == 0 then
     local near = {}
     for _, u in ipairs(defense.hostile_near(e, 12)) do if enemies.moves(u.type) then near[#near + 1] = u end end
@@ -219,7 +218,7 @@ function stages.siege_fire(rec, job)
     job.siege.near = (job.siege.near or 0) + #near
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
-  e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
+  engineer.aim(rec, {slot = plan.gun, at = target.position, may_cut = 12})
 end
 
 function stages.siege_over(rec, job) return finish(job, job.siege.why, rec) end
@@ -254,7 +253,7 @@ function stages.atomic_go(rec, job)
   local slot = load_rocket(e, plan)
   if not (slot.valid_for_read and slot.name == plan.ammo) then return finish(job, "the atomic rocket couldn't be loaded", rec) end
   job.atomic_held, job.since, job.armed_tick = e.get_item_count({name = plan.ammo, quality = plan.quality}), game.tick, game.tick
-  job.hold_gun = true -- (engineer.defend and the kit leave the gun in hand and the trigger alone until the rocket is away)
+  engineer.lock(job) -- (until the rocket is away)
   next_stage(job, "atomic_fire")
 end
 local BLAST_WAIT = 5 * 60   -- held fire with something of ours in the blast this long: called off
@@ -262,13 +261,15 @@ local SHOT_WAIT = 90        -- ticks a shot that will leave has left by
 local ON_ME = 15            -- enemies this near a rocket still waiting are dealt with first
 -- Another loaded gun in hand and the trigger left to the reflex (crew/engineer_reflex), so the engineer defends itself while the
 -- rocket waits; false when it has no other gun.
-local function stand_by(e, job, plan)
-  if not job.hold_gun then return true end
+local function stand_by(rec, job, plan)
+  local e = rec.entity
+  if not engineer.locked(job) then return true end
   local slots = e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #slots do
     if i ~= plan.gun and slots[i].valid_for_read and threat.blast(slots[i].name) == 0 then
-      cease(e)
-      e.selected_gun_index, job.hold_gun = i, nil
+      cease(rec)
+      engineer.aim(rec, {slot = i})
+      engineer.unlock(job)
       return true
     end
   end
@@ -278,8 +279,8 @@ function stages.atomic_fire(rec, job)
   local e, plan = rec.entity, job.plan
   local slot = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
   if game.tick - job.since > 900 then
-    cease(e)
-    job.hold_gun = nil
+    cease(rec)
+    engineer.unlock(job)
     -- (Said as it stood, not "wasn't fired": where, how far from the impact, the gun in hand and what is nearest.)
     local gun = e.get_inventory(defines.inventory.character_guns)[plan.gun]
     local _, nearest = geometry.nearest(defense.hostile_near(e, plan.range + 5), e.position)
@@ -301,25 +302,25 @@ function stages.atomic_fire(rec, job)
       flight_seconds = plan.flight_ticks / 60, run_speed = (run_speed(e)) * 60, spawners_in_blast = plan.spawners, worms_in_blast = plan.worms,
       why = "no other way beat this group: " .. (plan.others or ""),
       health_before = e.health, fetched = job.atomic_fetched}
-    e.shooting_state = {state = defines.shooting.not_shooting}
+    engineer.aim(rec, {hold = true})
     e.walking_state = {walking = true, direction = H.step_toward(e, plan.escape.x - e.position.x, plan.escape.y - e.position.y)}
-    job.hold_gun = nil
+    engineer.unlock(job)
     next_stage(job, "atomic_flee")
     return
   end
   if hurt(rec, job) then
-    cease(e)
-    job.hold_gun = nil
+    cease(rec)
+    engineer.unlock(job)
     return
   end
   -- The blast is asked again in the tick it fires: what came into it since the plan (a walk, a fetch from a chest) is not destroyed.
   local blocked = clear_estimate.in_blast(e, plan.impact, plan.radius)
   if blocked then
-    if not stand_by(e, job, plan) then cease(e) end
+    if not stand_by(rec, job, plan) then cease(rec) end
     e.walking_state = {walking = false}
     job.blocked_since = job.blocked_since or game.tick
     if game.tick - job.blocked_since > BLAST_WAIT then
-      job.hold_gun = nil
+      engineer.unlock(job)
       job.no_atomic = blocked
       return finish(job, blocked .. ": not fired", rec)
     end
@@ -327,22 +328,22 @@ function stages.atomic_fire(rec, job)
   end
   job.blocked_since = nil
   if job.armed_tick and game.tick - job.armed_tick > SHOT_WAIT and enemies.any_near(e.surface, e.force, e.position, ON_ME, enemies.ROAMING_TYPES)
-      and stand_by(e, job, plan) then
+      and stand_by(rec, job, plan) then
     return
   end
   load_rocket(e, plan)
-  job.hold_gun = true
-  e.selected_gun_index = plan.gun
+  engineer.lock(job)
+  engineer.aim(rec, {slot = plan.gun})
   -- Within the launcher's reach of the impact (a shot aimed past it isn't fired at all: the walk can stop a tile or two short of the
   -- spot it was sent to): the last tiles are walked first, and they don't count against the wait.
   if util.distance(e.position, plan.impact) > plan.range - 0.75 and (job.closing or 0) < 600 then
     job.closing, job.since = (job.closing or 0) + 1, job.since + 1
-    e.shooting_state = {state = defines.shooting.not_shooting}
+    engineer.aim(rec, {hold = true})
     e.walking_state = {walking = true, direction = H.step_toward(e, plan.impact.x - e.position.x, plan.impact.y - e.position.y)}
     return
   end
   e.walking_state = {walking = false}
-  e.shooting_state = {state = defines.shooting.shooting_enemies, position = plan.impact}
+  engineer.aim(rec, {at = plan.impact})
 end
 function stages.atomic_flee(rec, job)
   local e, plan = rec.entity, job.plan
