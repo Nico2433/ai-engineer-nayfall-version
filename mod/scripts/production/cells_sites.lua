@@ -147,9 +147,9 @@ function P.init(M, shared)
         if lane and #c.outputs > 0 then
           -- Up to the labs: a riser from the bottom product cell, and the labs with the science belt.
           local riser, x = bus.riser(g, k, lane, 10 + CELL_STEP * (c.outputs[#c.outputs].cell - 1))
-          for _, pl in ipairs(riser) do places[#places + 1] = pl end
           local head = math.max(s.science_head or 0, x + 1)
           for _, pl in ipairs(bus.labs(g, head)) do places[#places + 1] = pl end
+          for _, pl in ipairs(riser) do places[#places + 1] = pl end
           c.science = {lane = lane, pack = pack, head = head}
         end
         local fits = clear(e, c.area, avoid)
