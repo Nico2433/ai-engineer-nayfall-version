@@ -151,6 +151,9 @@ function M.fate(surface, entry)
   return {kind = "aboard", ship = platform.name, surface = surface}
 end
 
+-- How long a Stop holds what it holds, said in one place: here, and by `observe` and `memory list`.
+M.HELD = "held since Stop, until a new message or Autopilot turned on"
+
 local ALONE = {
   ground = "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
     "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse).",
@@ -158,16 +161,22 @@ local ALONE = {
   aboard = "What it carried is in its corpse aboard the ship %s (a space platform), where nobody walks: it won't go for it. " ..
     "It respawns on a planet.",
   lost = "What it carried was lost with the ship %s: there is no corpse to go back for. It respawns on a planet.",
+  stopped = "Its inventory is in the corpse at that position. It respawns at the starting area. Its things stay there, because it was " ..
+    "stopped: the walk back is " .. M.HELD .. ", or recover_corpse sends it.",
 }
 -- (In a fight's summary, after "What it carried is ".)
 local AMONG = {
   ground = "in corpses on the ground (recover_corpse takes them once the way is clear; it goes for none by itself while hostile units are near it)",
   aboard = "in a corpse aboard the ship %s, which it won't go for",
   lost = "lost with the ship %s, with no corpse",
+  stopped = "in corpses on the ground, where they stay because it was stopped: the walk back is " .. M.HELD .. ", or recover_corpse sends it",
 }
 
+-- Which of the words above: things on the ground that a Stop holds it back from (`held`, rec.corpse_held) are not gone for by itself.
+local function words(fate, held) return held and fate.kind == "ground" and "stopped" or fate.kind end
+
 -- What the news of one death says of it.
-function M.note(fate) return ALONE[fate.kind]:format(fate.ship) end
+function M.note(fate, held) return ALONE[words(fate, held)]:format(fate.ship) end
 
 -- A death of a fight already told: kept for its summary.
 function M.fold_fate(rec, fate)
@@ -175,11 +184,12 @@ function M.fold_fate(rec, fate)
   if f and f.fates then f.fates[#f.fates + 1] = fate end
 end
 
-local function things(fates)
+local function things(fates, held)
   if not fates then return "What it carried is in the corpses it left" end -- (a fight begun before the update)
   local seen, where = {}, {}
   for _, fate in ipairs(fates) do
-    local said = AMONG[fate.kind] and AMONG[fate.kind]:format(fate.ship)
+    local among = AMONG[words(fate, held)]
+    local said = among and among:format(fate.ship)
     if said and not seen[said] then
       seen[said] = true
       where[#where + 1] = said
@@ -237,7 +247,7 @@ function M.tick()
         f.told, f.told_count = game.tick, f.count
         util.emit(id, "engineer_died", {position = f.position, surface = f.surface, cause = f.cause, count = f.count, more = more,
           note = "That is " .. more .. " more death" .. (more == 1 and "" or "s") .. " since the last report (" .. f.count .. " in this fight, within " ..
-            math.floor((f.last - f.first) / 60) .. " s). " .. things(f.fates) .. ". Whatever it was doing ended with it, " ..
+            math.floor((f.last - f.first) / 60) .. " s). " .. things(f.fates, rec.corpse_held) .. ". Whatever it was doing ended with it, " ..
             "unfinished: do not report it as done. Don't send it back into the fight with a pistol: arm it, get help, or wait until they leave."})
         if f.fates then f.fates = {} end
       end

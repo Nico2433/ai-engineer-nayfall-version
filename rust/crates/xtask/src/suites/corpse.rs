@@ -414,6 +414,52 @@ async fn stopped(server: &Server, feed: &mut Feed) -> R<()> {
         ["idle", "recover"],
         "a death after the player's Stop, and the model's stop with Autopilot on"
     );
+    told_stopped(server, feed, die).await
+}
+
+/// A death while it is stopped, alone and in a fight's summary: no promise that it goes back by itself; it says why its things
+/// stay there and what sends it, and its owner is told too.
+async fn told_stopped(server: &Server, feed: &mut Feed, die: &str) -> R<()> {
+    const NOTE: &str = "local n for _, ev in ipairs(storage.events) do if ev.engineer == 0 and ev.kind == 'engineer_died' then n = ev.data.note end end rcon.print(n or '')";
+    mod_ctx(server, &format!("{SAY}say('stop') storage.engineers[0].deaths, storage.events = nil, {{}} \
+        local G, W = mod('gui'), mod('where') local log, who = G.log, W.owner_player storage.said = {{}} \
+        G.log = function(_, _, text) storage.said[#storage.said + 1] = type(text) == 'table' and text[1] or text end W.owner_player = function() return {{connected = true}} end \
+        {die}G.log, W.owner_player = log, who mod('deaths').QUIET = 60 rcon.print(1)")).await?;
+    let alone = mod_ctx(server, NOTE).await?;
+    let said = mod_ctx(
+        server,
+        "rcon.print(table.concat(storage.said, ' | ')) storage.said = nil",
+    )
+    .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    mod_ctx(server, &format!("{die}rcon.print(1)")).await?;
+    let fight = server
+        .until("the fight's summary", 30.0, async || {
+            let note = mod_ctx(server, NOTE).await?;
+            Ok(note.contains("in this fight").then_some(note))
+        })
+        .await?;
+    mod_ctx(server, "mod('deaths').QUIET = 90 * 60 rcon.print(1)").await?;
+    for (which, note) in [("alone", &alone), ("in a fight", &fight)] {
+        check!(
+            "corpse/stopped-told",
+            !note.contains("by itself")
+                && [
+                    "stopped",
+                    "new message",
+                    "Autopilot turned on",
+                    "recover_corpse"
+                ]
+                .iter()
+                .all(|w| note.contains(w)),
+            "{which}: it stays put and says why and what sends it: {note}"
+        );
+    }
+    check!(
+        "corpse/stopped-told",
+        said.contains("ai-engineer-chat.corpse-held"),
+        "and the owner reads it: {said}"
+    );
     Ok(())
 }
 

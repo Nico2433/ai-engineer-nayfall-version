@@ -225,7 +225,7 @@ local function stop_holds(rec)
   local held = {}
   if rec.keep_held and (memory.keeping(rec)[1] or memory.replacing(rec)) then held[#held + 1] = "standing orders" end
   if rec.corpse_held and deaths.any(rec) then held[#held + 1] = "the walk back to your corpse" end
-  if held[1] then return table.concat(held, " and ") .. ": held since Stop, until a new message or Autopilot turned on" end
+  if held[1] then return table.concat(held, " and ") .. ": " .. deaths.HELD end
 end
 
 tools.observe = function(rec, args)
