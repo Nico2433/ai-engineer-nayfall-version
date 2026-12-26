@@ -311,8 +311,7 @@ autopilot.upkeep_turn = function(rec)
   return d.had_turn == true
 end
 function M.tick()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
+  util.each_engineer("the guard and the kit", function(rec)
     local e = rec.entity
     -- (Done with a spidertron - no clear or drive under way and out of its seat -: its own aim again as its owner had it.)
     local aim = rec.defense and rec.defense.aim
@@ -328,7 +327,7 @@ function M.tick()
       M.kit.fill_ammo(rec, e, M.kit.targets(rec))
     end
     if e and e.valid and M.kit then M.kit.tick(rec, e) end
-  end
+  end)
 end
 M.UPKEEP_TICKS = UPKEEP_TICKS
 

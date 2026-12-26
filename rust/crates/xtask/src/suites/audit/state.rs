@@ -210,6 +210,9 @@ async fn logged(server: &Server) -> R<()> {
             end)
           end)
         end)
+        -- The guard and the kit: the engineer loses that look, the game goes on.
+        local defense = mod('combat.defense')
+        with(defense.kit, "tick", boom("a guard"), defense.tick)
         -- A chest marked for an order that waits for its drills.
         local chest = put("steel-chest", 5.5, 5.5)
         rec.starter = {order = {kind = "insert", args = {item = "iron-plate", count = 5, x = 5.5, y = 5.5}}}
@@ -228,6 +231,7 @@ async fn logged(server: &Server) -> R<()> {
         "a goal",
         "a decision",
         "a storm",
+        "a guard",
         "a marked chest",
     ];
     in_the_log(server, "logged", &all).await
