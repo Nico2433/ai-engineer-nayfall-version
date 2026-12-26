@@ -13,6 +13,7 @@ Version: 0.2.81
     - Fix: a research that asks for many crafts is started with what is held instead of after everything has been gathered.
     - Fix: the mall picks its chests and poles from what this planet has, like other goals, instead of waiting for wood where none grows, and when it can't get a part it says so.
     - Fix: a goal that waits for parts goes on once they are brought, and a half-built mall keeps them for building. Stop now holds blocked goals too, and "goal resume" takes any blocked goal up again.
+    - Fix: a goal you took a machine out of is no longer paused for the time it stood blocked or was still being built.
     - Fix: the folders that hold a coding CLI's login are closed to other users of the computer, and a link put in their place is refused.
     - Fix: a chest that feeds a burner machine keeps the machine's fuel for it.
     - Fix: what a recipe of several products makes is found under each of them, uranium-238 too.
