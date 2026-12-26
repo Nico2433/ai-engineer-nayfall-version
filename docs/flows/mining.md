@@ -17,7 +17,7 @@ flowchart TD
   many -->|no| same{The same mining under way already?}:::ask
   same -->|yes| going([Goes on, and says how much it has]):::good
   same -->|no| gives{Does anything give it by hand?}:::ask
-  gives -->|no| not([Refused, saying who could bring it]):::bad
+  gives -->|no| not(["Refused, saying what to name instead; for what only another planet has, to ask the owner to bring it"]):::bad
   gives -->|yes| starts([The job starts; plates already waiting are named]):::good
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
   classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
@@ -113,5 +113,7 @@ flowchart TD
 | `goal` | `production/goals_index.lua` `add_custom` | `outposts/electric` |
 
 No case: `goes`.
+
+The same field means the same ore, the same spot and the same size. The same patch asked for with another size is a new goal.
 
 What the goal then does is under Outpost on the [goal kinds page](goal-kinds.md).

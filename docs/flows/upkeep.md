@@ -14,7 +14,7 @@ flowchart TD
   held -->|no| other{"Does it burn something only made, not dug?"}:::ask
   other -->|yes| make([Gets or makes that]):::good
   other -->|no| store{"Fuel in its chests, buildings, coal belt, or the base's production?"}:::ask
-  store -->|yes| fetch([Fetches 20 to 50]):::good
+  store -->|yes| fetch([Fetches 30 to 50]):::good
   store -->|no| dig{Any left to dig near home?}:::ask
   dig -->|yes| mine([Digs it]):::good
   dig -->|no| said([Says so once, and goes on with the goals]):::bad
@@ -29,16 +29,16 @@ flowchart TD
 |---|---|---|
 | `look`, `low` | `auto/autopilot_upkeep.lua` `maintenance`; `auto/autopilot_survey.lua` `fuel`, `hand_fed` | `order/refuels` |
 | `plates` | `auto/autopilot_upkeep.lua` `maintenance` | no case |
-| `held`, `round` | `auto/autopilot_upkeep.lua` `maintenance`; `knowledge/reach.lua` `fuel_for`, `held_fuel` | `order/refuels`, `audit/upkeep_own` |
+| `held`, `round` | `auto/autopilot_upkeep.lua` `maintenance`; `knowledge/reach.lua` `fuel_for`, `held_fuel` | `order/refuels` |
 | `done` | `auto/autopilot.lua` `finished` | no case |
 | `other`, `make` | `auto/autopilot_upkeep.lua` `maintenance`; `auto/autopilot_acquire.lua` `get_items` | `planets/cube-fuel` |
 | `store`, `fetch` | `auto/autopilot_acquire.lua` `get_items`; `auto/autopilot_upkeep.lua` `feeder_fuel` | `far-stock/coal` |
-| `dig`, `mine` | `auto/autopilot_upkeep.lua` `maintenance`; `knowledge/sources.lua` `start_fuel` | `audit/upkeep_own` |
+| `dig`, `mine` | `auto/autopilot_upkeep.lua` `maintenance`; `knowledge/sources.lua` `start_fuel` | no case |
 | `said` | `auto/autopilot_upkeep.lua` `maintenance` | `audit/fuel_out`, `planets/no-coal` |
 
-No case: `plates`, `done`.
+No case: `plates`, `done`, `dig`, `mine`.
 
-A machine that a belt or an arm feeds is left to it. An order that waits on machines is set aside for such a trip and taken up again (`fuel_order` in `auto/autopilot_decide.lua`, `order/refuels`). A trip to dig fuel is cut short when a machine is nearly out and it holds enough by then (`cut_for_fuel`). Fuel that an order had it put into a chest is left there, and that is said.
+A machine that a belt or an arm feeds is left to it. Two burner drills that feed each other count as low when both are empty, and one piece of fuel starts the pair again. An order that waits on machines is set aside for such a trip and taken up again (`fuel_order` in `auto/autopilot_decide.lua`, `order/refuels`). A trip to dig fuel is cut short when a machine is nearly out and it holds enough by then (`cut_for_fuel`). Fuel that an order had it put into a chest is left there, and that is said. A step of upkeep that lacks coal digs it and never becomes an order with drills (`audit/upkeep_own`).
 
 ## Turrets
 
@@ -76,7 +76,7 @@ flowchart TD
 | `make`, `crafts` | `combat/defense_upkeep.lua` `upkeep`; `combat/ammo_upgrade.lua` `fetch_rounds` | `defense/turretammo` |
 | `short` | `combat/defense_upkeep.lua` `upkeep` | `defense/upkeep` |
 
-It turns back on the way when the answer to "would it come back" changes. From a vehicle's seat it loads what it can reach, and gets out only for an empty turret.
+It turns back on the way when the answer to "would it come back" changes. From a vehicle's seat it loads what it can reach, and gets out only for an empty turret. While at a job, too, it says why it leaves a turret it wouldn't come back from.
 
 ## What was destroyed
 
@@ -118,7 +118,7 @@ With enemies near, robots aren't waited for (`audit/robots_enemy`). When another
 
 ```mermaid
 flowchart TD
-  full([Fewer than 6 free slots]):::start --> spare{"More ore, wood or stone than it keeps on hand?"}:::ask
+  full([Fewer than 6 free slots]):::start --> spare{"More ore, wood or stone than it keeps on hand, or burner drills and furnaces it has outgrown?"}:::ask
   spare -->|no| nothing([Nothing to put away]):::good
   spare -->|yes| chest{A storage chest with room?}:::ask
   chest -->|yes| put([Puts it in]):::good
@@ -169,4 +169,4 @@ flowchart TD
 | `labs`, `packs`, `feed` | `auto/autopilot_keep.lua` `feed_labs`; `production/supply.lua` `take_steps` | `memory/keep-fed` |
 | `fuel`, `refuel`, `rest` | `auto/autopilot_keep.lua` `action`; `auto/autopilot_upkeep.lua` `maintenance` | `keep-fed` |
 
-It works with autopilot on or off. One that keeps failing the same way is left for a while, and the next order gets its turn (`memory/keep-fails`).
+It works with autopilot on or off. One that keeps failing the same way is left for a while, and the next order gets its turn (`memory/keep-fails`). An order can be for the labs only or for the fuel only; then the other half isn't looked at.
