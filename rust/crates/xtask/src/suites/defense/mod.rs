@@ -48,6 +48,7 @@ mod repairlist;
 mod sally;
 mod searches;
 mod siege;
+mod siege_guns;
 mod targets;
 mod turrets;
 mod upgrades;
@@ -509,6 +510,11 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, mends).await?;
         }
+        if wanted("gunsiege") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, siege_guns::siege_guns).await?;
+        }
         if wanted("bystanders") {
             session
                 .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)
@@ -588,7 +594,7 @@ pub(super) const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
     "bystanders",
 ];
 

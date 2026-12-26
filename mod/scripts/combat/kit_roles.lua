@@ -396,6 +396,17 @@ local function slot_roles(e)
 end
 M.slot_roles = slot_roles
 M.roles = roles
+local BADLY_HURT = 0.5 -- of its health: below this the rounds a siege counts on may be used to save it
+-- The ammo a siege under way or ahead counts on (`plan.mags` of `plan.ammo`), while no more than that is held: not the reflex's to
+-- use, unless its life hangs on it. Nil when none is held back.
+local function siege_ammo(rec)
+  local e, job = rec.entity, rec.job
+  if job and job.kind ~= "clear" then job = job.aside end
+  local plan = job and job.kind == "clear" and job.stage ~= "hunt" and job.plan
+  if not (plan and plan.method == "siege" and e.health >= e.max_health * BADLY_HURT) then return nil end
+  -- (The count takes in what is in the gun.)
+  if e.get_item_count(plan.ammo) <= plan.mags then return plan.ammo end
+end
 -- Which gun is in hand: the long-range one while the nearest enemy is beyond the short one's reach, the short one when they are
 -- close (cornered), the area one only for a clump of them with nothing of ours in the blast. Never the area one near own buildings.
 function M.select(rec)
@@ -435,7 +446,7 @@ function M.select(rec)
         for _, s in ipairs(loaded) do if s.slot == eng.slot then pick_slot = s end end
       end
       if not pick_slot then
-        if short and long and nd <= short.range then pick_slot = short else pick_slot = long or short end
+        if short and long and (nd <= short.range or long.ammo == siege_ammo(rec)) then pick_slot = short else pick_slot = long or short end
       end
     end
   end
@@ -455,6 +466,7 @@ function M.select(rec)
   if pick_slot and pick_slot.slot ~= current then e.selected_gun_index = pick_slot.slot end
 end
 engineer.select_gun = M.select
+engineer.holds_back = function(rec, ammo) return ammo == siege_ammo(rec) end
 ---------------------------------------------------------------------------
 -- Target priority and the gun per target (what the engineer shoots first, and with which gun).
 --
@@ -464,14 +476,18 @@ engineer.select_gun = M.select
 -- the priority target. The area gun is left to M.select's clump rule. The pick is kept unless another is clearly better, so it
 -- doesn't flip from tick to tick.
 local KEEP, KEEP_TICKS = threat.KEEP, threat.KEEP_TICKS
--- {slot, target} for the moment, or nil when nothing is in reach of a loaded gun.
+-- A heavy gun (a shot several times another's, fired slower, as in choose_roles) is left out for what the other one kills within this.
+local HEAVY_SHOT, KILL_SECONDS = 3, 3
+-- {slot, target} for the moment, or nil when no loaded gun is for anything in view. The gun may not reach its target yet: it is taken
+-- in hand and waits.
 function M.engage(rec)
   local e = rec.entity
   local list = slots(e)
   local guns = {}
   local widest = 0
+  local held_back = siege_ammo(rec)
   for _, s in ipairs(list) do
-    if s.ammo and not s.area then
+    if s.ammo and not s.area and s.ammo ~= held_back then
       local ap = gunproto.attack(prototypes.item[s.gun])
       s.stats = threat.shot_stats(e.force, ap, s.ammo)
       s.info = threat.ammo(s.ammo)
@@ -486,25 +502,47 @@ function M.engage(rec)
   local tresist = threat.resistances(target.prototype)
   local hp = target.health
   local d = util.distance(e.position, target.position)
-  local pick, pick_value
+  -- What each gun is worth against it, whether or not it reaches yet.
+  local function value_of(s)
+    local per = threat.per_shot(s.info, tresist, s.stats.mult)
+    local value = math.min(per, hp) * s.stats.rate + threat.over_time(s.info, tresist, s.stats.mult)
+    -- (Rounds left: a gun nearly out is the priority target's, and loses the rest.)
+    local rounds = s.count * (prototypes.item[s.ammo].magazine_size or 1)
+    if rounds < 10 and target ~= best then value = value * rounds / 10 end
+    return value
+  end
   for _, s in ipairs(guns) do
-    if s.range >= d then
-      local per = threat.per_shot(s.info, tresist, s.stats.mult)
-      local value = math.min(per, hp) * s.stats.rate + threat.over_time(s.info, tresist, s.stats.mult)
-      -- (Rounds left: a gun nearly out is the priority target's, and loses the rest.)
-      local rounds = s.count * (prototypes.item[s.ammo].magazine_size or 1)
-      if rounds < 10 and target ~= best then value = value * rounds / 10 end
-      if not pick_value or value > pick_value then pick, pick_value = s, value end
+    s.value, s.alpha = value_of(s), threat.per_shot(s.info, {}, s.stats.mult)
+  end
+  -- The heavy one is for what the others hurt badly, what hurts us from past their reach, or when nothing else is loaded.
+  local function reaches_past(s)
+    local ok, ap = pcall(function() return gunproto.attack(target.prototype) end)
+    local theirs = ok and ap and ap.range or 0
+    return theirs > s.range and d <= theirs + 2
+  end
+  local function spares(heavy)
+    for _, s in ipairs(guns) do
+      if s ~= heavy and heavy.alpha >= HEAVY_SHOT * s.alpha and heavy.stats.rate < s.stats.rate and hp <= s.value * KILL_SECONDS
+          and not reaches_past(s) then return true end
     end
+    return false
+  end
+  local function heavier(a, b) return a.alpha >= HEAVY_SHOT * b.alpha and a.stats.rate < b.stats.rate end
+  local fit = {}
+  for _, s in ipairs(guns) do
+    -- (Out of reach it is only waited for when it spares a heavy shot; otherwise what reaches fires.)
+    local waits = false
+    for _, other in ipairs(guns) do waits = waits or (heavier(other, s) and spares(other)) end
+    if not spares(s) and (s.range >= d or waits) then fit[#fit + 1] = s end
+  end
+  local pick
+  for _, s in ipairs(fit) do
+    if s.value > 0 and (not pick or s.value > pick.value) then pick = s end
   end
   if not pick then return nil end
   if held and held.slot ~= pick.slot and game.tick - held.tick < KEEP_TICKS then
-    for _, s in ipairs(guns) do
-      if s.slot == held.slot and s.range >= d then
-        local per = threat.per_shot(s.info, tresist, s.stats.mult)
-        local value = math.min(per, hp) * s.stats.rate + threat.over_time(s.info, tresist, s.stats.mult)
-        if value * KEEP >= pick_value then pick = s end
-      end
+    for _, s in ipairs(fit) do
+      if s.slot == held.slot and s.value * KEEP >= pick.value then pick = s end
     end
   end
   if not held or held.target ~= target or held.slot ~= pick.slot then

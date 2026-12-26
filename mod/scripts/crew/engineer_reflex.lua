@@ -7,7 +7,7 @@ local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
 local M = {}
-local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, use_capsules are read through it when called)
+local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, holds_back, use_capsules are read through it when called)
 function M.init(facade) F = facade end
 
 -- A character without a player never shoots by itself: aim at the nearest biter within gun range.
@@ -79,6 +79,8 @@ function M.defend(rec)
     end
     -- (Area weapons stay quiet with its own buildings in their blast: set by defense.lua.)
     if target and F.shoot_guard and not F.shoot_guard(rec, ammo.name, target.position) then target = nil end
+    -- (Rounds a siege counts on are its own: kit_roles.)
+    if target and F.holds_back and F.holds_back(rec, ammo.name) then target = nil end
   end
   if target then
     e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
