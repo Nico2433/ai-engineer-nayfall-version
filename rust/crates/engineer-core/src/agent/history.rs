@@ -407,6 +407,7 @@ impl Agent {
         if s.stopped {
             all.push(HandoffEntry::new(STOP_KIND, String::new()));
         }
+        let all = thin(&all);
         s.handoff = all[all.len().saturating_sub(HANDOFF_ENTRIES)..].to_vec();
         s.messages.clear();
         s.spoken.clear();

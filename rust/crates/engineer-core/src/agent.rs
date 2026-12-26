@@ -14,7 +14,7 @@ pub use crate::handoff::{
 };
 use crate::handoff::{
     HANDOFF_ENTRIES, STOP_KIND, STOP_NOTE, TOOL_DID, TOOL_FAILED, Why, after_stop, calls_made,
-    record_entry, summary_text,
+    record_entry, summary_text, thin,
 };
 use crate::inference::small_model;
 use crate::prompt::*;
