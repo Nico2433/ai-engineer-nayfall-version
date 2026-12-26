@@ -6,6 +6,7 @@ Open work after 0.3.0. Items are open unless marked otherwise. Reports from earl
 
 ## Next
 
+0. **One engine for "where is it to be had"** (owner, 2026-12-26), before the rest. `production/supply.lua` gets the last word on where, how much, and whether to wait at a machine, make it or go; permission (`base_supply.may_take`) and the facts (`production/index`) are its parts. An order's own round (`job/jobs_own_stock.lua`), the ghosts' direct search and the separate sums of stock ask it. The pack first, then near, then the whole surface.
 1. **Retire Nauvis's fixed opening** (owner, 2026-12-22). Compare both routes from nothing on the same seeds: time to the first lab, red and green science, time by hand and idle, deaths with enemies on, worst tick. The general route reached 26 technologies against 30 at minute 204 in the original comparison. Trace minutes 145–215 (two technologies), including how long one build holds materials from the rest. Keep the opening until the general route does at least as well. Move what helps as general rules, not another list of steps.
 2. **Its own rocket, from nothing.** Plan the silo, power or fuel, fluid inputs, parts and loading from the prototypes, including Igrys and Lignumis. With no rocket ready, `travel` should say what one costs, not start building without being asked.
 3. **Modular designs that scale.** Study the owner's layouts, compare rates and reuse shapes by inputs, outputs and machines per module, not by item name. Include a branch fed from a chest where no bus stands.
