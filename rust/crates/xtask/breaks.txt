@@ -15,11 +15,8 @@ mod/scripts/combat/defense_result.lua fortify
 mod/scripts/combat/defense_upkeep.lua clear
 mod/scripts/combat/defense_upkeep.lua drive
 mod/scripts/combat/defense_vehicle.lua clear
-mod/scripts/combat/defense_vehicle.lua clear
 mod/scripts/combat/defense_vehicle.lua drive
 mod/scripts/combat/defense_vehicle.lua evade
-mod/scripts/combat/storm.lua evade
-mod/scripts/combat/storm.lua shelter
 mod/scripts/combat/storm.lua shelter
 mod/scripts/crew/engineer_care.lua evade
 mod/scripts/crew/engineer_reflex.lua evade

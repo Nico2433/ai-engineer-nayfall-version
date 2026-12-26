@@ -5,7 +5,6 @@ local enemies = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local jobs_policy = require("scripts.job.jobs_policy")
-local crafts = require("scripts.crew.crafts")
 local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.knowledge.arms")
 local defense = require("scripts.combat.defense")
@@ -54,15 +53,14 @@ local function covered(s)
   return false
 end
 
--- Whether `rec` may leave what it does for the place.
-local function free(rec, s)
+-- Whether `rec` may leave what it does for the place (`other`: what is bitten there is another player's).
+local function free(rec, s, other)
   local e = rec.entity
   if not (e and e.valid and e.surface.index == s.surface and e.force.index == s.force) then return false end
-  -- (Not hurt; not after "stop", until it is asked for something again.)
-  if locate.aboard(rec) or e.health < e.max_health * 0.5 or rec.fall_back then return false end
-  if (rec.defense and rec.defense.kit_on == false) or crafts.held(rec) then return false end
+  -- (Hurt, or about to fall back: it doesn't ask.)
+  if e.health < e.max_health * 0.5 or rec.fall_back then return false end
   local job = rec.job
-  if not jobs.may_break(rec, "sally") then return false end
+  if not jobs.may_break(rec, "sally", other) then return false end
   if util.distance(e.position, s.position) > NEAR then return false end
   if job and job.kind == "follow" then
     local them = jobs_policy.person(rec, job.player)
@@ -77,14 +75,12 @@ local function pick(s)
   if not (surface and force) or enemies.any_near(surface, force, s.position, RADIUS, enemies.BASE_TYPES) then return nil end
   local best, best_rank, units
   util.each_engineer("the sally look", function(rec)
-    if free(rec, s) then
-      local own = s.user == nil or rec.owner == s.user
-      if own or not (rec.job or rec.starter or rec.held_order) then
-        units = units or clear_estimate.fired_at(rec.entity, clear_estimate.roamers(rec.entity, s.position, RADIUS))
-        if #units == 0 then return true end
-        local rank = util.distance(rec.entity.position, s.position) + (own and 0 or 10000)
-        if (not best or rank < best_rank) and not clear_estimate.outmatched_crowd(rec, units) then best, best_rank = rec, rank end
-      end
+    local own = s.user == nil or rec.owner == s.user
+    if free(rec, s, not own) then
+      units = units or clear_estimate.fired_at(rec.entity, clear_estimate.roamers(rec.entity, s.position, RADIUS))
+      if #units == 0 then return true end
+      local rank = util.distance(rec.entity.position, s.position) + (own and 0 or 10000)
+      if (not best or rank < best_rank) and not clear_estimate.outmatched_crowd(rec, units) then best, best_rank = rec, rank end
     end
   end)
   return best, units and #units or 0

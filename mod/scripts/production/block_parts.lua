@@ -3,9 +3,7 @@
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
-local tasks = require("scripts.job.tasks")
 local jobs = require("scripts.job.jobs")
-local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
 local parts = require("scripts.knowledge.parts")
 local bus_read = require("scripts.production.bus_read")
@@ -30,17 +28,8 @@ end
 
 local item_of = P.item_of
 
--- An order of the owner's or the AI's, running or queued, or an order waiting for its drills: the block waits. Autopilot's
--- own jobs give way, as they do to a queued task.
-function P.ordered(rec)
-  if not jobs.may_break(rec, "block") or not engineer.may_get_out(rec) then return true end
-  local q = tasks.list(rec.id)
-  if q.paused then return false end
-  for _, t in ipairs(q.tasks or {}) do
-    if t.status == "queued" then return true end
-  end
-  return false
-end
+-- Whether the block waits: jobs_break doesn't give it the engineer.
+function P.ordered(rec) return not jobs.may_break(rec, "block") end
 
 function P.start_job(b, rec, kind, args)
   local ok, err = pcall(jobs.start, rec, kind, args, {block = b.id})

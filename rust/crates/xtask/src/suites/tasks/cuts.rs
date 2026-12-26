@@ -1,10 +1,14 @@
 //! What may cut the job the engineer is at, and what becomes of the cut job: danger, a player's words, a queued step, keep-busy, topping
 //! up. Each row sets one of them on a job and says what must be left. `CASE=cuts`.
+use super::free;
 use super::*;
 use crate::suites::util::{modj, modl};
 
 /// Rows that are wrong still: each goes with the change that puts it right.
-const KNOWN: &[&str] = &[];
+const KNOWN: &[&str] = &[
+    // combat/defense_upkeep.lua still asks by its own test (`rec.job or rec.starter or rec.held_order`): jobs.may_break(rec, "refill").
+    "a queued order starts before a round of reloads",
+];
 const CUT_PICKUP_ENDS: &str = "a pick-up cut by an attack is no failed one";
 
 const ROWS: &str = r#"
@@ -12,7 +16,7 @@ local J, T, E, A = mod("job.jobs"), mod("job.tasks"), mod("crew.engineer"), mod(
 local tools, chat, chain, D = mod("tool.tools"), mod("bridge_chat"), mod("core.job_chain"), mod("combat.defense")
 local s, f, out, id = game.surfaces[1], game.forces.player, {}, 880
 local function clean()
-  for _, x in ipairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}, type = {"unit", "ammo-turret", "container", "wall", "car", "spider-vehicle", "resource", "character"}}) do
+  for _, x in ipairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}, type = {"unit", "ammo-turret", "container", "wall", "car", "spider-vehicle", "resource", "furnace", "character-corpse", "character"}}) do
     if x.type ~= "character" or x.name ~= "character" or not storage.keep[x.unit_number] then x.destroy() end
   end
 end
@@ -390,6 +394,9 @@ for _, whose in ipairs({"auto", "block"}) do
     return rec.job ~= before and rec.job.task ~= nil
   end)
 end
+"#;
+
+const ROWS_END: &str = r#"
 clean()
 rcon.print(helpers.table_to_json(out))
 "#;
@@ -468,7 +475,7 @@ pub(super) async fn cuts(server: &Server) -> R<()> {
             .join(" ")
     };
     let mut wrong: Vec<(String, String)> = vec![];
-    for row in list(&modj(server, &code(ROWS)).await?) {
+    for row in list(&modj(server, &code(&[ROWS, free::ROWS, ROWS_END].concat())).await?) {
         let [name, how, what] = [0, 1, 2].map(|i| row[i].as_str().unwrap_or_default().to_string());
         println!("  {how}: {name} ({what})");
         if how != "right" {

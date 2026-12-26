@@ -7,10 +7,10 @@
 //!
 //! Covered elsewhere, so no row: searches of the world (searches.txt), what takes items or mines, "Take from the force's
 //! production" and a hand set mining (hands.txt), writes of `storage` and of a job (writers.txt), `util.standing`, a goal's
-//! status. Left out as mostly noise: reads of `rec.job`, of a technology's `researched`, of a machine's fuel slot
+//! status. Left out as mostly noise: reads of `rec.job` that don't gate (the row "free" counts the ones that do), of a technology's `researched`, of a machine's fuel slot
 //! (`get_fuel_inventory`), of the walking and shooting states, `insert`, `set_filter`/`set_bar`, `game.players` (who is
-//! there, not who may). Judged and left out, their lines all right for one reason: reads of `held_order` and `keep_busy`
-//! (their writes are kept.rs's), of `rec.owner` (only the owner may, asked of the record), of a fuel's value.
+//! there, not who may). Judged and left out, their lines all right for one reason: single reads of `held_order`, and of
+//! `keep_busy` (their writes are kept.rs's), of `rec.owner` (only the owner may, asked of the record), of a fuel's value.
 use crate::counted::{Of, Rule};
 use crate::{R, server::root};
 use std::sync::LazyLock;
@@ -42,6 +42,7 @@ pub(super) const ROWS: &[Row] = &[
     // The queue: what it is at and what waits.
     ("job-chain", r"\bjob=job\.(?:aside|aside_upkeep|then_job)\b|\brec\.job\.(?:aside|aside_upkeep|then_job)\b", "job=job.aside", "job/jobs* core/job_chain", "what waits under an engineer's job is walked by core/job_chain and written by job/jobs"),
     ("tasks", r"\bstorage\.tasks\b", "for _,q in pairs(storage.tasks)do", "job/tasks", "the task list is job/tasks'"),
+    ("free", r"\b(?:starter|held_order) or (?:not )?rec\.(?:starter|held_order)\b|\brec\.job or rec\.(?:starter|held_order)\b|\bnot rec\.job(?:[^\w.]|$)|\bif rec\.job then return\b|\bfree_hands\b", "if rec.job or rec.starter then return end", "job/jobs* crew/crafts", "who gets a free engineer is jobs.may_break's to say (job/jobs_break.lua): ask it by name"),
     // The body.
     ("walking", r"\.walking_state=[^=]*walking=true", "e.walking_state={walking=true}", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction combat/capsule", "walking is job/jobs_walking's; only a fight or a box it can't path out of steps by itself"),
     ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex combat/clear_* combat/defense_reaction", "shooting is crew/engineer_reflex's and the fights'"),

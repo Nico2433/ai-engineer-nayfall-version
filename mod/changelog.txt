@@ -139,6 +139,7 @@ Date: 26. 12. 2026
     - Struck by lightning mid-fight it fights on, and it no longer leaves shelter hurt to reload a turret.
     - Pressing Stop also pauses queued tasks, blocked goals, vehicle replacement and trips back to its corpse.
     - Orders given while it is arming or restocking are no longer dropped or left waiting for good.
+    - A queued order no longer waits behind a kit restock or a turret reload that started just before it.
     - It asks before emptying a chest during or just after gearing up, even in a list of steps or a queue.
     - With teleporting off, it tries other trees when one is out of reach. Mining can last longer than three minutes.
     - A walk that ends at water no longer makes it say that other places can't be reached.

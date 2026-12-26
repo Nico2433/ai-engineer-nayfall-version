@@ -18,8 +18,6 @@ local jobs_chests = require("scripts.job.jobs_chests")
 local base_supply = require("scripts.job.base_supply")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local marks = require("scripts.crew.marks")
-local locate = require("scripts.core.where")
-local ship = require("scripts.crew.ship")
 local left_pack = require("scripts.crew.left_pack")
 local corpse = require("scripts.crew.corpse")
 local H = defense.h
@@ -282,7 +280,7 @@ local function swap_back(rec, e)
   local d = rec.defense
   local swapped = d.swapped
   if not swapped or game.tick - swapped.tick < 1800 then return false end
-  if rec.job or rec.starter or rec.held_order or e.vehicle then return false end
+  if not jobs.may_break(rec, "kit_pass") then return false end
   if defense.any_hostile(e, 45) then return false end
   d.swapped = nil
   local steps = {}
@@ -448,8 +446,7 @@ local LEFT_AGAIN = 3600 -- ticks before a pack whose chests couldn't be gone to 
 -- raw materials), it takes back before it makes or gathers any new. The rest stays where it lies.
 function M.fetch_left(rec)
   local e, left = rec.entity, rec.pack_left
-  if not (left and e and e.valid) or game.tick < (left.next or 0) or (rec.defense and rec.defense.kit_on == false) or crafts.held(rec)
-      or not crafts.free_hands(rec) or locate.aboard(rec) or ship.traveling(rec) or M.chased(rec) then return false end
+  if not (left and e and e.valid) or game.tick < (left.next or 0) or not jobs.may_break(rec, "pack") or M.chased(rec) then return false end
   local raw, chests = {}, {}
   for _, l in ipairs(inventory(rec, e).leaves) do if l.have < l.want then raw[l.item] = l.want - l.have end end
   for _, c in ipairs(left_pack.here(rec)) do
@@ -700,8 +697,7 @@ local function step(rec)
   local d = rec.defense
   local run, e = d.kit_run, rec.entity
   run.tick = game.tick
-  if not (e and e.valid) or e.unit_number ~= run.unit or e.surface.index ~= run.surface or d.kit_on == false or rec.job or rec.starter or rec.held_order or e.vehicle
-      or locate.aboard(rec) or ship.traveling(rec) then
+  if not (e and e.valid) or e.unit_number ~= run.unit or e.surface.index ~= run.surface or not jobs.may_break(rec, "kit_pass") then
     d.kit_run = nil
     return
   end
@@ -750,7 +746,12 @@ function M.tick(rec, e)
   if d.kit_on == nil then
     if not (arms.available(e.force, "ammo-turret", function(n) return e.get_item_count(n) end) or storm.kit_rod(e)) then return end
   end
-  if not crafts.free_hands(rec) then d.busy_at = game.tick return end
+  local may, waits = jobs.may_break(rec, "kit")
+  if not may then
+    -- (One that only waits its turn hasn't been busy.)
+    if waits ~= "waits" then d.busy_at = game.tick end
+    return
+  end
   if d.kit_run or game.tick < (d.kit_next or 0) then return end
   d.kit_next = game.tick + PERIOD
   local sig = signature(rec, e, d)

@@ -301,7 +301,6 @@
     "init": "function"
   },
   "autopilot_core": {
-    "AI_QUIET_TICKS": "number",
     "ASSEMBLER_FILL": "number",
     "ASSEMBLER_LOW": "number",
     "CARRY_MAX": "number",
@@ -427,6 +426,7 @@
   },
   "autopilot_keep": {
     "CHECK_TICKS": "number",
+    "LOOK": "number",
     "action": "function",
     "tick": "function"
   },
@@ -1259,7 +1259,6 @@
     "for_builds": "function",
     "forget_missing": "function",
     "free": "function",
-    "free_hands": "function",
     "give_way": "function",
     "give_way_for": "function",
     "gun_short": "function",
@@ -1327,6 +1326,7 @@
     "any": "function",
     "at": "function",
     "corpses": "function",
+    "due": "function",
     "fate": "function",
     "find": "function",
     "fold_fate": "function",
@@ -2655,6 +2655,7 @@
     "jobs": "function"
   },
   "jobs": {
+    "AI_QUIET_TICKS": "number",
     "GROUP_MAX": "number",
     "GROUP_REACH": "number",
     "HAND_MAX": "number",
@@ -2748,6 +2749,8 @@
     "plan_fetch": "function",
     "plan_gather": "function",
     "present": "function",
+    "queue_paused": "function",
+    "queued": "function",
     "range_note": "function",
     "refusal_why": "function",
     "release": "function",
@@ -3205,6 +3208,7 @@
     "designate_at": "function",
     "destroyed": "function",
     "drove": "function",
+    "first": "function",
     "followed": "function",
     "forget": "function",
     "forget_missing": "function",
@@ -3214,6 +3218,7 @@
     "get": "function",
     "given": "function",
     "guest_orders": "function",
+    "keep_due": "function",
     "keep_note": "function",
     "keeping": "function",
     "list": "function",
@@ -3222,6 +3227,7 @@
     "place_chests": "function",
     "prune": "function",
     "refresh_all": "function",
+    "replace_due": "function",
     "replaced": "function",
     "replacing": "function",
     "resolve_place": "function",
@@ -3614,9 +3620,9 @@
     "far_side": "function"
   },
   "replace": {
-    "busy": "function",
     "placed": "function",
-    "tick": "function"
+    "tick": "function",
+    "unsafe": "function"
   },
   "research_own": {
     "queue": "function",

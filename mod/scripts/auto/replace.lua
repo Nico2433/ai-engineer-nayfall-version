@@ -4,7 +4,6 @@
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
-local crafts = require("scripts.crew.crafts")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
@@ -38,6 +37,8 @@ local function item_for(rec, order)
   return best or item
 end
 
+local LOOK = 90 -- ticks between two turns of `tick` (events_ticks)
+
 local function fill(rec, v)
   local e = rec.entity
   defense.vehicle_fuel(e, v)
@@ -54,24 +55,24 @@ function M.placed(rec, entity)
   memory.replaced(rec, order, entity)
 end
 
--- Whether it has more urgent things on: a job, crafting, an order being supplied, the model mid-turn, or enemies.
-local function busy(rec)
+-- Whether enemies are about: no errand of a standing order starts then (autopilot_keep's asks this too).
+local function unsafe(rec)
   local e = rec.entity
-  if not crafts.free_hands(rec) then return true end
-  if game.tick - ((storage.ai_turn or {})[rec.id] or -1000) < 180 then return true end
   -- (Not the engine's find_nearest_enemy: under a one-way cease-fire it sees no one while they attack, tested.)
   return enemies.any_near(e.surface, e.force, e.position, ENEMY_NEAR)
 end
 
-M.busy = busy -- (the standing keep-fed order starts only when it's free too: autopilot_keep.tick)
+M.unsafe = unsafe
 
 local function step(rec)
   local order = memory.replacing(rec)
-  if not order or rec.keep_held then return end -- (held by `stop` like a keep-fed order; the order stays)
+  if not order then return end
   local e = rec.entity
   if order.pending.surface and order.pending.surface ~= e.surface.name then return end -- (made where it was lost)
   -- (Tried again a minute after a failure.)
-  if busy(rec) or game.tick < (order.pending.retry or 0) then return end
+  if game.tick < (order.pending.retry or 0) or not jobs.may_break(rec, "replace") then return end
+  -- (Looked at again at its next turn, and what comes after it goes on meanwhile.)
+  if unsafe(rec) then order.pending.retry = game.tick + LOOK return end
   local item = item_for(rec, order)
   if not item then
     order.pending.retry = game.tick + 3600
@@ -113,6 +114,8 @@ local function step(rec)
   elseif why then
     order.pending.retry = game.tick + 3600
     memory.missing(rec, order, why)
+  else
+    order.pending.retry = game.tick + LOOK
   end
 end
 
