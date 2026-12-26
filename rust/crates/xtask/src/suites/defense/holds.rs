@@ -17,6 +17,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("holdcloud") {
         session.server(options(), cloud).await?;
     }
+    if wanted("holdrunout") {
+        session.server(options(), runout).await?;
+    }
     Ok(())
 }
 
@@ -90,7 +93,7 @@ async fn turret(server: &Server) -> R<()> {
     }
     let planned = modl(server, "local j=storage.engineers[0].job local t=j.turrets[1] local i=t.get_inventory(defines.inventory.turret_ammo) i.clear() i.insert{name=j.plan.ammo and j.plan.tammo,count=2} rcon.print(j.plan.each)").await?;
     wait_ticks(server, 320).await?;
-    let got = modl(server, "local j=storage.engineers[0].job local t=j.turrets[1] rcon.print(t.get_inventory(defines.inventory.turret_ammo).get_item_count()..' '..tostring(j.stage))").await?;
+    let got = modl(server, "local j=storage.engineers[0].job local t=j.turrets[1] rcon.print(t.get_inventory(defines.inventory.turret_ammo).get_item_count()..' '..tostring(j and j.stage))").await?;
     let (planned, count): (u32, u32) = (
         planned.trim().parse().unwrap_or(0),
         got.split_whitespace()
@@ -123,6 +126,33 @@ async fn cloud(server: &Server) -> R<()> {
         case,
         (4.0..12.0).contains(&far) && at.trim().ends_with("false"),
         "out of the cloud and standing: {at}"
+    );
+    Ok(())
+}
+
+/// What it held for the fight is gone (set aside under an evade): the usual pick loads the gun, at another quality too.
+async fn runout(server: &Server) -> R<()> {
+    let case = "defense/holdrunout";
+    let _feed = kitnext::world(server).await?;
+    field(server, "{'uranium-rounds-magazine',50}").await?;
+    let run = |held: &str| {
+        format!(
+            "local r=storage.engineers[0] local e=r.entity local a=e.get_inventory(defines.inventory.character_ammo)[1] a.clear() \
+             e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} \
+             local j={{kind='clear',holds={{slot=1,ammo='piercing-rounds-magazine',{held}}}}} r.job={{kind='evade',aside=j}} \
+             local kit=mod('defense').kit kit.fill_ammo(r,e,{{ammo=20}}) \
+             local out=(a.valid_for_read and a.name..'/'..a.quality.name or 'empty') \
+             out=out..' '..tostring(kit.hold(r,j,1,'piercing-rounds-magazine',20,j.holds.quality)) r.job=nil rcon.print(out)"
+        )
+    };
+    let none = modl(server, &run("")).await?;
+    modl(server, "local e=storage.engineers[0].entity e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} e.insert{name='piercing-rounds-magazine',count=30} rcon.print(1)").await?;
+    let quality = modl(server, &run("quality='uncommon'")).await?;
+    check!(
+        case,
+        none.trim() == "uranium-rounds-magazine/normal false"
+            && quality.trim() == "piercing-rounds-magazine/normal false",
+        "the pick loads it and the fight hears no: {none}; another quality only: {quality}"
     );
     Ok(())
 }
