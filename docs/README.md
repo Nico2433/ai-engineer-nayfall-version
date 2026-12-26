@@ -4,6 +4,7 @@
 |---|---|
 | [How it works](how-it-works.md) | What the engineer does with a request and how it decides, in diagrams, for players. |
 | [Every action, step by step](flows/README.md) | The same paths with their files, functions and test cases, for developers. |
+| [architecture.md](architecture.md) | The layers the mod is moving to: engine, action, procedure and knowledge, and their rules. |
 | [decisions.md](decisions.md) | What is settled and why. Read it before reopening a choice. |
 | [coverage.md](coverage.md) | What the engineer can do, which cases check it and what is still unproven. |
 | [main-bus.md](main-bus.md) | The owner's bus and red science: how lines are tapped, the ratios, and the rules for the planner. |
