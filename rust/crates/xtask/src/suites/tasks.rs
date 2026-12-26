@@ -16,18 +16,20 @@ mod cuts;
 mod ending;
 mod hands;
 mod line_whose;
+mod pair;
 mod shut_in;
 mod waiting;
 use chain::chain;
 use chests::{big_blocker, empty_take, fed_furnace, inside, long_craft, store_all};
 use ending::{line, over_build_order, stopped};
 use line_whose::line_whose;
+use pair::pair;
 use shut_in::{hold_mod, kept_rings, pipe_rings, placed, shore, shut_in};
 use waiting::{by_a_tower, goal_parts, made_for_insert, obstructed, short_orders, waits_on_crafts};
 
 /// The parts `CASE` takes; without it all run.
-pub(super) const ONLY: [&str; 8] = [
-    "chain", "cuts", "hands", "inside", "lines", "made", "rings", "short",
+pub(super) const ONLY: [&str; 9] = [
+    "chain", "cuts", "hands", "inside", "lines", "made", "pair", "rings", "short",
 ];
 
 pub async fn run() -> R<()> {
@@ -141,6 +143,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if only.names("made") {
         return made_for_insert(server, &mut feed).await;
+    }
+    if only.names("pair") {
+        return pair(server, &mut feed).await;
     }
     if only.names("short") {
         return short_orders(server, &mut feed).await;
@@ -318,6 +323,7 @@ async fn body(server: &Server) -> R<()> {
     waits_on_crafts(server, &mut feed).await?;
     made_for_insert(server, &mut feed).await?;
     short_orders(server, &mut feed).await?;
+    pair(server, &mut feed).await?;
     line(server, &mut feed).await?;
     line_whose(server, &mut feed).await?;
     goal_parts(server, &mut feed).await?;
