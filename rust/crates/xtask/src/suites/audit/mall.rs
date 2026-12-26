@@ -40,7 +40,7 @@ const RESUME: &str = "mod('tools').run(0, 'goal', {action = 'resume', id = g.id}
 const CLEAR: &str = r#"game.speed = 1 local T = mod('tools')
     pcall(T.run, 0, 'stop', {crafting = true}) pcall(T.run, 0, 'queue', {action = 'clear'})
     for _, o in ipairs(s.find_entities_filtered{force = f, area = {{-64, -64}, {64, 64}}}) do if o ~= e then o.destroy() end end
-    e.clear_items_inside() rec.crafts, rec.unmade = nil, nil storage.goals, storage.sources_seen = {}, nil "#;
+    e.clear_items_inside() rec.crafts, rec.unmade, rec.placed = nil, nil, nil storage.goals, storage.sources_seen = {}, nil "#;
 
 /// Waits until `cond` holds of the first goal `g`, however long the ticks take.
 async fn until(server: &Server, name: &str, cond: &str) -> R<()> {
