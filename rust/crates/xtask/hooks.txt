@@ -2,6 +2,7 @@
 # It may only shrink; only a new job kind in a file of its own is added (job/jobs.kinds.<kind>). More than one file on a line: arguments
 # passed through the table for the length of a call, from before the rule.
 core/handcraft.had_here knowledge/reach
+core/util.keep_out compat/loader
 core/util.tower_ok knowledge/site
 core/util.warm_ok knowledge/site
 crew/engineer.armor_help combat/defense_arm

@@ -30,12 +30,13 @@ These lists in [rust/crates/xtask](rust/crates/xtask/) hold the exceptions. Each
 |---|---|
 | `standing.txt` | No new `util.standing` outside `core/util.lua` and `knowledge/parts.lua`. A name alone misses upgrades. Ask `parts.stands_at` for the building, `parts.served` for whether it still needs building. |
 | `goal_status.txt` | Outside `production/goals*`, don't set a goal's status or compare it with `ACTIVE` or `COMPLETE`. Ask `goals.building` or `goals.built_up`: an active goal may be under measurement already. |
-| `engines.txt` | No new direct mod calls or reads outside the owners in [engines.rs](rust/crates/xtask/src/check/engines.rs). For example, `crew/crafts.lua` owns the hand queue, `production/research_own.lua` the automatic research queue, `job/jobs_ghost_rules.lua` the robots' share. |
+| `engines.txt` | No new direct mod calls or reads outside the owners in [engines.rs](rust/crates/xtask/src/check/engines.rs). For example, `crew/crafts.lua` owns the hand queue, `production/research_own.lua` the automatic research queue, `job/jobs_ghost_rules.lua` the robots' share and `core/guard.lua` every registration of an event, command or remote function. |
 | `app_engines.txt` | The same for shipped Rust, not tests: [app_engines.rs](rust/crates/xtask/src/check/app_engines.rs) names the owners, including `fsx.rs` for file writes, `http.rs` for clients, `game.rs` for game commands and `cli/proc.rs` for child processes. |
 | `changes.txt` | No write or call that changes the game outside the engine of its row in [changes.rs](rust/crates/xtask/src/check/changes.rs). One with no row anywhere is refused: give it an engine, and ask that. `game_writes.txt` is what the game's API lets a script change (`cargo xtask game-writes <runtime-api.json>` after a game update). |
 | `engines_several.txt` | A row names one engine, and [one_engine.rs](rust/crates/xtask/src/check/one_engine.rs) names its function with the last word. No file outside an engine requires its parts. Listed: rows with several engines or none, and the parts required from outside. |
 | `beside.txt` | What an engine decides by (a waiting order, who built it, a Stop, enemies near) isn't read beside it ([beside.rs](rust/crates/xtask/src/check/beside.rs)): ask the engine. |
 | `alike.txt` | No block copied with its names or numbers changed, no sum written in two files ([alike.rs](rust/crates/xtask/src/check/alike.rs)). |
+| `job_fields.txt` | A name on an engineer's job that is read without knowing its kind has its type and the files that write it there ([job_fields.rs](rust/crates/xtask/src/check/job_fields.rs)). Before a new writer: keep the same thing under the name, or take another name. This one may grow. |
 
 ## Mod
 

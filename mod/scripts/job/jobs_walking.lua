@@ -150,7 +150,8 @@ local function walk_waiting(job, id)
   if type(job) ~= "table" then return nil end
   if job.walk and job.walk.request == id then return job.walk end
   return walk_waiting(job.current, id) or walk_waiting(job.making, id) or walk_waiting(job.gather, id)
-    or walk_waiting(job.stock and job.stock.fetch, id) or walk_waiting(job.chest_fetch, id)
+    or walk_waiting(type(job.stock) == "table" and job.stock.fetch, id) -- (a number: a clear's rounds, in a save of a version before)
+    or walk_waiting(job.chest_fetch, id)
 end
 
 function M.path_finished(event)

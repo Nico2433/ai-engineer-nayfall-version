@@ -119,7 +119,9 @@ local function stance(rec, hostile)
   if not armed(e) or e.health < e.max_health * hurt_at or crowd then return "retreating" end
   for _, en in ipairs(list) do
     if outruns(e, en) then
-      if loaded_turret(rec, 60) or carried_turret(e) then return "to turrets" end
+      local _, proto = carried_turret(e)
+      -- (A turret a mod would take away where it stands is none.)
+      if loaded_turret(rec, 60) or (proto and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
       -- (One that leaves a cloud where it dies isn't met standing: it would die on the engineer, and the cloud open on it.)
       if not threat.death(en.prototype).cloud then return "standing" end
     end
@@ -296,9 +298,8 @@ local function drop_turrets(rec, toward, taken_back)
       direction = toward and util.facing(proto, toward.x - spot.x, toward.y - spot.y) or nil}, {item = item})
     if not turret then break end
     if on_claims then claims.say_taken(rec, proto.name, spot) end
-    local inv = ammo_inventory(turret)
     -- (From the pack first, else out of its own gun's slot, where a character keeps inserted magazines: less the gun's part.)
-    if inv and ammo then util.feed_turret(e, inv, ammo, (ammo_for(e, ammo, turret.name, e.position, 2))) end
+    if ammo_inventory(turret) and ammo then M.load_turret(rec, nil, turret, ammo, (ammo_for(e, ammo, turret.name, e.position, 2))) end
     placed = placed + 1
   end
   return placed

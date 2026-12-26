@@ -36,6 +36,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes, the ore for what is smelted |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
 | `core/gone.lua` | Whether a saved name is still in the game, and where a saved table holds one that isn't |
+| `core/guard.lua` | Where every event, command and remote function is registered: an error in one is said in the log and, once, to the owners in the chat, and the game goes on |
 | `core/kept.lua` | Every key of `storage`: who writes it and what it is kept by; empties it when an engineer, a player, a surface or a team goes, and moves it when a surface is renamed |
 | `core/job_chain.lua` | The job an engineer does and the ones waiting on it, in one walk |
 | `core/steps.lua` | How many steps one `steps` job takes, and cutting a longer list |

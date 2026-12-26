@@ -6,7 +6,6 @@ local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
-local compat = require("scripts.compat.loader")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local defense = require("scripts.combat.defense")
@@ -41,8 +40,8 @@ local function tally(job)
 end
 local function settle(rec, job)
   if job.turrets then tally(job) end
-  if job.stock then job.ammo_used = job.ammo_used + math.max(job.stock - stock(rec, job), 0) end
-  job.stock = nil
+  if job.rounds then job.ammo_used = job.ammo_used + math.max(job.rounds - stock(rec, job), 0) end
+  job.rounds = nil
 end
 -- Loose enemy units (of any force that is an enemy's) near `center`.
 local function loose(e, center, radius)
@@ -266,16 +265,10 @@ end
 -- Where a turret put down in a fight goes, near `ideal`: free, buildable (not a farm's ground, not frozen) and not burning. Where the
 -- spot itself is in a cloud a dying unit left or on burning ground (the turret would stand in it the whole fight), the nearest
 -- ground outside it: a few tiles to each side. nil: none.
--- Whether another mod takes a turret at `p` away: too near a hostile building (compat's keep_out).
-local function taken_away(e, p)
-  local range, types = compat.keep_out()
-  return range > 0 and #enemies.near(e.surface, e.force, p, range + 1, types) > 0
-end
 local function turret_spot(e, name, ideal)
   for _, o in ipairs({{0, 0}, {5, 0}, {-5, 0}, {0, 5}, {0, -5}, {7, 7}, {-7, 7}, {7, -7}, {-7, -7}}) do
     local p = e.surface.find_non_colliding_position(name, {x = ideal.x + o[1], y = ideal.y + o[2]}, 4, 0.5, true)
-    if p and util.can_build(e.surface, e.force, name, p, 0) and H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0
-        and not taken_away(e, p) then return p end
+    if p and util.can_build(e.surface, e.force, name, p, 0) and H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 then return p end
   end
 end
 -- (Whose ground isn't asked: the clear picks these turrets up again, and seconds matter in a fight.)
@@ -304,8 +297,7 @@ local function place(rec, job, plan)
       if t then
         job.turrets[#job.turrets + 1] = t
         job.placed = job.placed + 1
-        local inv = t.get_inventory(defines.inventory.turret_ammo)
-        util.feed_turret(e, inv, plan.ammo, plan.each)
+        defense.load_turret(rec, job, t, plan.ammo, plan.each)
       end
     end
   end

@@ -1,4 +1,5 @@
 -- Deaths and damage: our buildings, the engineer, vehicles, storms (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
+local guard = require("scripts.core.guard")
 local containers = require("scripts.core.containers")
 local kept = require("scripts.core.kept")
 local parts = require("scripts.knowledge.parts")
@@ -32,7 +33,7 @@ for i, t in ipairs({"unit", "unit-spawner", "turret", "tree", "fish", "simple-en
   died_filters[i] = {filter = "type", type = t, invert = true, mode = "and"}
 end
 
-script.on_event(defines.events.on_entity_died, function(event)
+guard.on(defines.events.on_entity_died, function(event)
   local entity = event.entity
   if entity.type == "space-platform-hub" then
     if entity.surface.platform then deaths.ship_lost(entity.surface.platform) end
@@ -110,7 +111,7 @@ local function engineer_force(force)
   end
   return false
 end
-script.on_event(defines.events.on_entity_damaged, function(event)
+guard.on(defines.events.on_entity_damaged, function(event)
   local entity = event.entity
   if not (entity and entity.valid and engineer_force(entity.force)) then return end
   -- A vehicle the engineer drives hit one of its own things: remembered for repair (defense.lua).
@@ -131,6 +132,6 @@ script.on_event(defines.events.on_entity_damaged, function(event)
     if (source and source.type == "lightning") or (not source and event.damage_type and event.damage_type.name == "electric") then storm.struck(entity) end
   end
 end, damaged_filters)
-script.on_event(defines.events.on_post_entity_died, function(event)
+guard.on(defines.events.on_post_entity_died, function(event)
   if event.prototype.type == "character" then corpse.post_died(event) else parts.post_died(event) end
 end, died_filters)

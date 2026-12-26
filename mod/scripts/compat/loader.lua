@@ -10,7 +10,7 @@
 --   removed(unit_number): our engineer just picked up the building with that unit number
 --   tick(): every tick
 --   keep_out() -> tiles, types: nothing of ours stands within that many tiles of a hostile thing of those types (0: off).
---     Asked by the fights' turrets alone so far.
+--     Every build asks it through util.kept_out.
 --   boarding(vehicle) -> vehicle: our engineer is about to drive it or send it by remote; the entity as it is after
 --   heats(surface, name, position) -> bool: the pack keeps `name` built there warm (Obsidiax: by lava)
 --   heats_on(surface) -> bool: whether `heats` can be true anywhere on that surface (not given: it may)
@@ -20,6 +20,7 @@
 --     has(force, surface), ready(force, surface) -> rockets {silo, hold}, refusal(force) -> why not, prepare(rocket) -> the silo that will
 --     launch (nil: it couldn't be made), ready_wait = ticks it may take, is_ready(silo), launch(silo, rocket, character, destination) ->
 --     bool: the rocket is used up, its hold's cargo in the character's pack}
+local util = require("scripts.core.util")
 local M = {}
 
 local packs = {}
@@ -112,5 +113,8 @@ function M.tick()
     if pack.tick then pack.tick() end
   end
 end
+
+-- (core asks it: it can't require compat.)
+util.keep_out = M.keep_out
 
 return M
