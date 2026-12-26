@@ -225,6 +225,66 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
     .await
 }
 
+/// Two brick furnaces and one of them with an inserter into the wall assembler: what the other holds is carried there, a batch at a
+/// time (it stood full for good, and the walls came at one furnace's rate).
+pub(super) async fn spare_maker(server: &Server) -> R<()> {
+    const NAME: &str = "spare_maker";
+    if !super::wanted(NAME) {
+        return Ok(());
+    }
+    modl(
+        server,
+        &format!(
+            "{HEAD} {}",
+            r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() e.teleport({-8, 0})
+        storage.t_was, storage.t_built = rec.auto, rec.built
+        rec.auto, rec.built, storage.goals = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}, {}
+        local function own(n, x, y) local m = put(n, x, y) rec.built[m.unit_number] = m return m end
+        put("small-electric-pole", 2.5, 8.5) put("electric-energy-interface", 5, 8)
+        own("stone-furnace", 1, 1) own("stone-furnace", 1, 5)
+        f.recipes["stone-wall"].enabled = true
+        own("assembling-machine-1", 0.5, 8.5).set_recipe("stone-wall")
+        s.create_entity{name = "inserter", position = {0.5, 6.5}, direction = defines.direction.north, force = f}
+        local kit = {inserter = "inserter", pole = "small-electric-pole", chest = "wooden-chest", long = "long-handed-inserter"}
+        storage.t_goal = {id = "g1", kind = "automate", item = "stone-wall", recipe = "stone-wall", rate = 5, surface = s.name,
+          origin = "PLAYER", status = "ACTIVE", made = 0, units = {}, samples = {}, tasks = {}, kit = kit,
+          block = {placed = true, kit = kit, m = {1, 0, 0, 1}, cells = {{x = 0.5, y = 0.5}, {x = 0.5, y = 4.5}, {x = 0.5, y = 8.5}},
+            machines = {"stone-furnace", "stone-furnace", "assembling-machine-1"}, recipes = {"stone-brick", "stone-brick", "stone-wall"}, outputs = {}}}
+        rcon.print('')"#
+        ),
+    )
+    .await?;
+    wait_ticks(server, 30).await?;
+    case(
+        server,
+        NAME,
+        r#"local goal = storage.t_goal
+        local spare = s.find_entities_filtered{name = "stone-furnace", position = {1, 1}, radius = 0.5}[1]
+        local function ask()
+          local a, why = mod('cells').feed(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H)
+          local taken, put_in = 0, 0
+          for _, st in ipairs(a and a.args.steps or {}) do
+            if st.item == "stone-brick" and st.action == "take" then taken = taken + st.count end
+            if st.item == "stone-brick" and st.action == "insert" then put_in = put_in + st.count end
+          end
+          return taken, put_in, serpent.line({a, why})
+        end
+        spare.get_output_inventory().insert{name = "stone-brick", count = 10}
+        local taken, put_in, said = ask()
+        assert(taken == 0 and put_in == 0, "a trip for a few bricks: " .. said)
+        spare.get_output_inventory().insert{name = "stone-brick", count = 50}
+        -- (A chest of the engineer's holds more: what the slot has room for beyond the furnace's bricks isn't fetched from it.)
+        local chest = put("wooden-chest", -3.5, 8.5) rec.built[chest.unit_number] = chest
+        chest.insert{name = "stone-brick", count = 100}
+        taken, put_in, said = ask()
+        assert(taken == 60 and put_in == 60, "what the other furnace holds, no less and no more: " .. taken .. ", " .. put_in .. " " .. said)
+        rec.auto, rec.built, storage.goals, storage.t_goal = storage.t_was, storage.t_built, {}, nil
+        mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()"#,
+    )
+    .await
+}
+
 /// One ask of keep-busy's general route: where it stands.
 const GENERAL: &str = "local A = mod('autopilot') A.general(rec, A.survey(rec)) local r = mod('milestones').record_of(0, s) \
     local asked = 0 for _, x in ipairs(storage.events or {}) do if x.kind == 'keep_busy_needs_owner' then asked = asked + 1 end end \

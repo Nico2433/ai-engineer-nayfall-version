@@ -109,9 +109,9 @@ function P.init(M, shared)
         made_a, made_z = nil, nil
       end
       if made_a and z and z.uses[made_a] and on_machine(b, i, above) and on_machine(b, i + 1, below) then
-        out[#out + 1] = {position = at, direction = toward(b, 0, 1), to = i + 1, item = made_a}
+        out[#out + 1] = {position = at, direction = toward(b, 0, 1), from = i, to = i + 1, item = made_a}
       elseif made_z and a and a.uses[made_z] and on_machine(b, i + 1, below) and on_machine(b, i, above) then
-        out[#out + 1] = {position = at, direction = toward(b, 0, -1), to = i, item = made_z}
+        out[#out + 1] = {position = at, direction = toward(b, 0, -1), from = i + 1, to = i, item = made_z}
       end
     end
     return out

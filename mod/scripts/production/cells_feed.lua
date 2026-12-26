@@ -98,8 +98,8 @@ function P.init(M, shared)
       local m = util.standing_type(e.surface, e.force, {"assembling-machine", "furnace"}, goals.machine_pos(b, i))
       local r = m and (m.type == "furnace" and prototypes.recipe[b.recipes[i]] or (m.get_recipe() and m.get_recipe().prototype))
       if r then
-        machines[#machines + 1] = {entity = m, recipe = r, cell = i}
         local product = handcraft.product(r)
+        machines[#machines + 1] = {entity = m, recipe = r, cell = i, product = product}
         if product then makes[product] = makes[product] or {}; table.insert(makes[product], m) end
         if m.products_finished > 0 and not made_any then
           made_any = finals[r.name] or false
@@ -125,9 +125,14 @@ function P.init(M, shared)
     local gatherable = {}
     -- What comes by inserter from the cell next to it: not carried by hand while that inserter is there.
     local linked, belted = {}, {}
+    -- (The cells an inserter passes on from: what another maker of the same item holds goes across by hand only.)
+    local passes = {}
     for _, link in ipairs(links(b)) do
-      if parts.stands_at(e.surface, e.force, kit(b).inserter, link.position) then linked[link.to .. ":" .. link.item] = true end
+      if parts.stands_at(e.surface, e.force, kit(b).inserter, link.position) then
+        linked[link.to .. ":" .. link.item], passes[link.from] = true, true
+      end
     end
+    for _, i in ipairs(b.parts and b.span and b.parts.producers or {}) do passes[i] = true end
     -- (And what comes down the parts belt, once the inserter off it is there.)
     for _, j in ipairs(b.parts and b.span and b.parts.consumers or {}) do
       local c = b.cells[j]
@@ -169,6 +174,19 @@ function P.init(M, shared)
       end
       return ample_cache[item]
     end
+    -- What the makers of `item` that pass it on to no one hold, less what is promised below (of two brick furnaces one feeds the wall
+    -- assembler). Read once an item.
+    local spare = {}
+    local function left_over(item)
+      if not spare[item] then
+        local n = 0
+        for _, c2 in ipairs(machines) do
+          if c2.product == item and not passes[c2.cell] then n = n + output_count(c2.entity, item) end
+        end
+        spare[item] = n
+      end
+      return spare[item]
+    end
     for _, c in ipairs(machines) do
       local m = c.entity
       local st, since = m.status, starved_since(m)
@@ -201,6 +219,15 @@ function P.init(M, shared)
             gatherable[i.name] = true
             if have < i.amount and since <= game.tick - STARVED then waited[i.name] = true end
           end
+        elseif not mall and linked[c.cell .. ":" .. i.name] and crafts > 0 and have < math.min(i.amount * LOW_CRAFTS, full / 2)
+          and left_over(i.name) >= math.min(i.amount * LOW_CRAFTS, full / 2) then
+          -- The inserter's maker is too few: what another holds is carried to the machine too, a batch at least and no more than it holds.
+          local want = math.min(full - have, spare[i.name])
+          spare[i.name] = spare[i.name] - want
+          short[#short + 1] = {machine = m, item = i.name, want = want}
+          if not need[i.name] then need[i.name] = 0; order[#order + 1] = i.name end
+          need[i.name] = need[i.name] + want
+          stocked[m.unit_number] = true
         elseif linked[c.cell .. ":" .. i.name] and not m.is_crafting() and have < i.amount and crafts > 0
           and (belted[c.cell .. ":" .. i.name] and m.products_finished == 0 or since <= game.tick - STARVED or ample(i.name)) then
           -- A machine fed by inserter from other cells that hasn't made anything yet (off the parts belt: the
