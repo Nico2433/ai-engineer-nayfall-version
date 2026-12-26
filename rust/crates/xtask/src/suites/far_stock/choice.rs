@@ -266,6 +266,29 @@ fn scenes() -> Vec<Scene> {
             "if not T.done and e.position.x<-15 then T.done=true thing(-40.5,0.5).clear_items_inside() end",
             &["T.done", "at(150.5,0.5)==100", "e.position.x<60"],
         ),
+        // (What they hold together isn't enough: the order goes round them.)
+        scene(
+            "a round: its own furnace that an arm empties near, a chest at the far end of the base",
+            false,
+            concat!(
+                armed!(),
+                " own(rec,chest(95.5,0.5,'iron-plate',10)) put('wooden-chest',5.5,5.5)"
+            ),
+            "T.first=mod('jobs_own_stock').machines_with(rec,'iron-plate')[1].position.x tool('insert',{item='iron-plate',count=100,x=5.5,y=5.5})",
+            "",
+            &["T.first==12", "at(5.5,5.5)==70"],
+        ),
+        scene(
+            "a round: a chest a little farther than the furnace that an arm empties",
+            false,
+            concat!(
+                armed!(),
+                " own(rec,chest(30.5,0.5,'iron-plate',10)) put('wooden-chest',5.5,5.5)"
+            ),
+            "T.first=mod('jobs_own_stock').machines_with(rec,'iron-plate')[1].position.x tool('insert',{item='iron-plate',count=100,x=5.5,y=5.5})",
+            "",
+            &["T.first==30.5", "at(5.5,5.5)==70"],
+        ),
         scene(
             "an insert whose chest is emptied goes to the next one near",
             false,

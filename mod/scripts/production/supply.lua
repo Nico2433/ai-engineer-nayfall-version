@@ -17,8 +17,6 @@ local by_type = require("scripts.core.built")
 local jobs_supply = require("scripts.job.jobs_supply")
 local working_stock = require("scripts.job.working_stock")
 local choice = require("scripts.knowledge.supply_choice")
-local feeders = require("scripts.core.feeders")
-local marks = require("scripts.crew.marks")
 local chest_spare = require("scripts.production.chest_spare")
 local may_name = require("scripts.job.jobs_chests").may_name
 local jobs = require("scripts.job.jobs_shared").facade
@@ -94,8 +92,8 @@ function P.plan(rec, item, quality, need, opts)
       local function ask(c)
         if c.tier ~= 1 or c.own or asked[c.unit] then return end
         asked[c.unit] = true
-        if containers.is_chest(c.entity.type) or armed < LOOKS and not feeders.emptied(c.entity) or marks.names(rec, c.entity) then return end
-        armed, c.lag = armed + 1, choice.ARM_LAG
+        local lag = jobs_own_stock.arm_lag(rec, c.entity, armed >= LOOKS)
+        if lag > 0 then armed, c.lag = armed + 1, lag end
       end
       for _, c in ipairs(stops) do ask(c) end
       if armed == before then return stops, covers, cost end

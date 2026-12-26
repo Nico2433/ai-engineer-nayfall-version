@@ -149,10 +149,11 @@ function M.nearest(list, from, accept)
 end
 
 -- For table.sort, the nearest to `from` first: entities (as near: the lower unit number), spots (positions, or things with one; as near:
--- by x, then y), and a list whose entries know their distance (`d`, x, y).
-function M.nearer(from)
+-- by x, then y), and a list whose entries know their distance (`d`, x, y). `lag`: tiles some entities count as farther off, by unit number.
+function M.nearer(from, lag)
   return function(a, b)
     local da, db = M.distance(a.position, from), M.distance(b.position, from)
+    if lag then da, db = da + (lag[a.unit_number] or 0), db + (lag[b.unit_number] or 0) end
     if da ~= db then return da < db end
     return (a.unit_number or 0) < (b.unit_number or 0)
   end
