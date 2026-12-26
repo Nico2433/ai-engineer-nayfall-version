@@ -393,16 +393,16 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
   local left = P.left(rec, item, n, exclude)
   local stands = left and not left.quality and left.all >= n
   if not stands and had + other < enough then return nil end
-  local text = "for " .. (what or "the order") .. " you lack " .. n .. " more " .. item .. " (you hold " .. rec.entity.get_item_count(item) .. "), and "
+  local text = "for " .. (what or "the order") .. " you lack " .. n .. " more " .. item .. " (you hold " .. rec.entity.get_item_count(item) .. "): "
   local yes, at
   local function place(p, more)
     return "memory {\"action\":\"place\",\"name\":\"" .. item .. "\",\"x\":" .. p.x .. ",\"y\":" .. p.y .. more .. "}"
   end
   if stands then
     at = left
-    text = text .. left.all .. " " .. item .. " stand in " .. (left.who and (left.who .. "'s ") or "the ") .. left.name .. " at " .. geometry.short_text(left) ..
-      (left.more and " and others" or "") .. ": " .. (left.why or (left.off .. " tiles off, farther than I go by myself for this"))
-    yes = containers.is_chest(left.entity.type) and place(left, "") .. " (a radius for more chests round it), and what stands there is yours to take for good"
+    text = text .. left.n .. " " .. item .. " in " .. (left.who and (left.who .. "'s ") or "the ") .. left.name .. " at " .. geometry.short_text(left) ..
+      (left.more and (", " .. left.all .. " with the others") or "") .. ": " .. (left.why or (left.off .. " tiles off, farther than I go by myself for this"))
+    yes = containers.is_chest(left.entity.type) and place(left, "") .. " (yours to take from for good; a radius takes in more chests)"
       or "take {\"x\":" .. left.x .. ",\"y\":" .. left.y .. ",\"item\":\"" .. item .. "\",\"count\":" .. n .. "}"
   else
     at = near and near.position or rec.entity.position
@@ -411,9 +411,8 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
         "that is farther than I go by myself for this") or "it goes off on belts, and I take none from those")
     yes = "the same memory call at a chest that gets it, or the map setting"
   end
-  return "ask", text .. ". No drills are built for it. If they already told you to take it from the base, that is the yes. Else ask in this same reply whether " ..
-    "you may take it, saying who has it, how much and what for. Yes: call " .. yes .. ". No: call " .. place(at, ",\"take\":false") ..
-    ", and it isn't asked again. Then the same order again"
+  return "ask", text .. ". No drills are built for it. If they already said to take it from the base, that is the yes. Else ask in this same reply, saying " ..
+    "who has it, how much and what for. Yes: call " .. yes .. ", then the same order again. No: call " .. place(at, ",\"take\":false") .. ", and it isn't asked again"
 end
 
 return P

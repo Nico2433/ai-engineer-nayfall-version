@@ -135,6 +135,14 @@ async fn body(server: &Server) -> R<()> {
     game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     server.lua("game.speed=10").await?;
     server.lua(KIT).await?;
+    // (CASE=asked: only what is asked before drills go up.)
+    if std::env::var("CASE").is_ok_and(|c| c == "asked") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        asked::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: asked only");
+        return Ok(());
+    }
 
     // The chest, not the trees, and enough at once that five minutes later it hasn't been back.
     let first = until(server, 90, |v| {
