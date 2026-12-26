@@ -13,7 +13,7 @@ const NAMED: &str = concat!(
     "local fuel,held=chest(60.5,500),chest(70.5,400) chest(80.5,100) ",
     "local had=storage.goals storage.goals={[rec.id]={list={{status='ACTIVE',surface=s.name,farm={loop={parts={{fuel=true,position=fuel.position}}}},",
     "block={area={{held.position.x-0.4,held.position.y-0.4},{held.position.x+0.4,held.position.y+0.4}}}}}}} ",
-    "mod('base_supply').reservations(s,true) local got=mod('supply').stocked(rec,'iron-gear-wheel') ",
+    "mod('base_supply').reservations(s,true) local got=mod('supply').left(rec,'iron-gear-wheel') ",
     // (A drill-and-furnace line's plates lie in its units' chests: they are a goal's output too.)
     "storage.goals={[rec.id]={list={{id='g1',item='iron-plate',status='COMPLETE',surface=s.name,block={outputs={},direct={units={{chest={x=90.5,y=20.5}}}}}}}}} ",
     "local lines=(mod('goals').suppliers(s.name,rec.id)['iron-plate'] or {}) ",

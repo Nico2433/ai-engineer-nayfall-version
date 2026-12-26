@@ -84,7 +84,7 @@ fn orders() -> Vec<Order> {
             "",
             Tool("place", json!({"item": "iron-chest", "x": 8.5, "y": 3.5})),
             Nothing,
-            Nothing,
+            Some,
         ),
         order(
             "ghosts",

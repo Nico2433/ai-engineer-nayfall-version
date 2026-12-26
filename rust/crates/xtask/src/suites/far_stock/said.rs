@@ -205,6 +205,35 @@ fn scenes() -> Vec<Scene> {
                 "said:find('ammo',1,true)==nil",
             ],
         ),
+        // (A list takes what all its places need in one trip; a build of its own gathered it beforehand and goes for no piece.)
+        scene(
+            "a list of places, one trip for all of them",
+            false,
+            "own(rec,chest(40.5,0.5,'transport-belt',20))",
+            "tool('steps',{steps={{action='place',item='transport-belt',x=2.5,y=4.5},{action='place',item='transport-belt',x=3.5,y=4.5},{action='place',item='transport-belt',x=4.5,y=4.5}}}) T.trips=0",
+            "if e.position.x>30 and not T.there then T.there,T.trips=true,T.trips+1 elseif e.position.x<20 then T.there=nil end",
+            &[
+                "s.count_entities_filtered{name='transport-belt'}==3",
+                "T.trips==1",
+                "at(40.5,0.5,'transport-belt')==17",
+            ],
+        ),
+        scene(
+            "keep-busy's own place goes for no piece",
+            false,
+            "own(rec,chest(12.5,0.5,'transport-belt',20))",
+            "local ok,why=pcall(J.start,rec,'place',{item='transport-belt',x=2.5,y=4.5},'auto') T.ok=ok",
+            "",
+            &["T.ok==false", "at(12.5,0.5,'transport-belt')==20"],
+        ),
+        scene(
+            "what it is crafting is waited for, and said",
+            false,
+            "own(rec,chest(4.5,4.5,nil,nil,'iron-chest')) e.insert{name='iron-plate',count=20}",
+            "tool('craft',{recipe='iron-gear-wheel',count=10}) tool('insert',{item='iron-gear-wheel',count=10,x=4.5,y=4.5})",
+            "local d=J.describe(rec) T.said=T.said or d and d.doing:find('iron-gear-wheel being crafted',1,true)~=nil",
+            &["at(4.5,4.5,'iron-gear-wheel')==10", "T.said==true"],
+        ),
         scene(
             "what goals reserve is read once for a look",
             true,

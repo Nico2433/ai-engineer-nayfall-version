@@ -336,10 +336,13 @@ function M.given_machines(rec, item, exclude)
   return out
 end
 
+-- Whether a ping on `m` gives it for the order: a chest or a machine.
+function M.pingable(m) return containers.is_chest(m.type) or MACHINE[m.type] == true end
+
 -- Whether `m` is one of them, or was when the order under way was planned (base_supply.may_take, whose `look` keeps the request's points;
 -- its `lasting`: whether it was given for good).
 function M.given(rec, m, look)
-  if not (m.unit_number and (containers.is_chest(m.type) or MACHINE[m.type])) then return false end
+  if not (m.unit_number and M.pingable(m)) then return false end
   local lasting = look and look.lasting
   if lasting and MACHINE[m.type] then return false end
   local at = not lasting and rec.shown and rec.shown[m.unit_number]
