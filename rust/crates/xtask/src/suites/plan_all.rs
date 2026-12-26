@@ -95,16 +95,47 @@ async fn body(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Technologies researched by one command: a big pack's mods make each take tens of milliseconds, and all of them in one
+/// command (`research_all_technologies`) holds the game for minutes, longer than an answer is waited for.
+const SLICE: usize = 50;
+
+/// Every enabled technology, a slice a command.
+async fn research_all(server: &Server) -> R<()> {
+    let n = server
+        .mod_lua(
+            "plan_all_techs = {} for name, t in pairs(game.forces.player.technologies) do \
+               if t.enabled and not t.researched then plan_all_techs[#plan_all_techs + 1] = name end end rcon.print(#plan_all_techs)",
+        )
+        .await?;
+    let n: usize = n
+        .trim()
+        .parse()
+        .map_err(|_| format!("how many technologies: {n}"))?;
+    for from in (1..=n).step_by(SLICE) {
+        let to = n.min(from + SLICE - 1);
+        server
+            .mod_lua(&format!(
+                "for i = {from}, {to} do game.forces.player.technologies[plan_all_techs[i]].researched = true end rcon.print(1)"
+            ))
+            .await?;
+    }
+    Ok(())
+}
+
 async fn plan_all(server: &Server, planet: &str, researched: bool) -> R<()> {
-    let (what, research) = if researched {
-        ("all researched", "research_all_technologies")
+    let what = if researched {
+        research_all(server).await?;
+        "all researched"
     } else {
-        ("nothing researched", "reset_technologies")
+        server
+            .mod_lua("game.forces.player.reset_technologies() rcon.print(1)")
+            .await?;
+        "nothing researched"
     };
     let n = server
         .mod_lua(&format!(
             "{ITEMS}local planet = game.planets['{planet}'] if not planet.surface then planet.create_surface() end \
-             game.forces.player.{research}() rcon.print(#items)"
+             rcon.print(#items)"
         ))
         .await?;
     let n: usize = n
