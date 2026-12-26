@@ -3,7 +3,7 @@ use super::*;
 use crate::suites::util::modj;
 
 /// A ground of its own with nothing on it, then one base, a lone furnace, a second base and another player's, then a place the
-/// player named "base".
+/// player named "base"; and the start.
 pub(super) async fn the_base_is_found(c: &Ctx<'_>) -> R<()> {
     modj(
         c.server,
@@ -123,6 +123,34 @@ pub(super) async fn the_base_is_found(c: &Ctx<'_>) -> R<()> {
         named,
         json!({"x": 30, "y": 40}),
         "{named}"
+    );
+    // The start needs no name of its own; a "base" named on another planet is not this one's.
+    let start = modj(
+        c.server,
+        concat!(
+            "local rec, memory, out = storage.engineers[0], mod('memory'), {} ",
+            "local p, said = memory.resolve_place(rec, 'the Spawn') out.spawn = {x = p.x, y = p.y, said = said} ",
+            "for _, place in ipairs(rec.memory.places) do if place.name == 'base' then place.surface = 'nauvis' end end ",
+            "local q, told = memory.resolve_place(rec, 'base') out.base = {x = q.x, said = told} ",
+            "rcon.print(helpers.table_to_json(out))"
+        ),
+    )
+    .await?;
+    check!(
+        "game/base-spawn",
+        start["spawn"]["x"] == json!(0)
+            && start["spawn"]["said"]
+                .as_str()
+                .is_some_and(|s| s.contains("start on aie-base-case")),
+        "{start}"
+    );
+    check!(
+        "game/base-elsewhere",
+        start["base"]["x"].as_f64() != Some(30.0)
+            && start["base"]["said"]
+                .as_str()
+                .is_some_and(|s| s.contains("is on nauvis")),
+        "{start}"
     );
     c.tool("memory", json!({"action": "forget", "name": "base"}))
         .await?;

@@ -51,16 +51,21 @@ pub(crate) const HANDOFF_ENTRIES: usize = 60;
 const SUMMARY_ENTRIES: usize = 200;
 const DONE_SHOWN: usize = 12;
 const FAILED_SHOWN: usize = 8;
+const DID_SHOWN: usize = 12;
+const CALL_CHARS: usize = 100;
 pub(crate) const CURRENT: &str = "[Current request: act on this]\n";
 
 /// How much of a history becomes lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Detail {
+pub enum Detail<'a> {
     /// Requests, replies and finished jobs (what a model switch has always handed over).
     Brief,
     /// Also what failed and why (job failures, a goal blocked, a tool's error), and the same line seen again counted
     /// once ("… (x3)") instead of repeated.
     Full,
+    /// `Full`, and each tool call that changed something (the set: the tools that only read). For a coding CLI, which gets
+    /// no tool calls: a finished job's record names none of what it did.
+    CatchUp(&'a std::collections::HashSet<String>),
 }
 
 /// Why a summary is being given, which words its first line.
@@ -237,6 +242,92 @@ pub fn handoff_entries(
 /// What a `done` record begins with when it is a call the game refused: a coding CLI's calls aren't in the conversation.
 pub(crate) const TOOL_FAILED: &str = "tool_failed: ";
 
+/// What a `done` record begins with when it is a call that changed something (`calls_made`), of a coding CLI.
+pub(crate) const TOOL_DID: &str = "tool_did: ";
+
+/// The words of a call's arguments that say what it was about, in the order they are read. (Where is left out, so that the
+/// same thing done at many spots is one line, counted.)
+const CALL_WORDS: [&str; 11] = [
+    "action",
+    "tool",
+    "item",
+    "name",
+    "recipe",
+    "resource",
+    "technology",
+    "place",
+    "count",
+    "text",
+    "title",
+];
+
+fn call_line(name: &str, args: &Value) -> String {
+    let mut said = vec![name.to_string()];
+    let mut about = false;
+    // (A queued job's own arguments are one level down.)
+    for from in [args, &args["args"]] {
+        for key in CALL_WORDS {
+            match &from[key] {
+                Value::String(s) => said.push(s.clone()),
+                Value::Number(n) => said.push(n.to_string()),
+                _ => continue,
+            }
+            about |= key != "action";
+        }
+    }
+    if !about && args["x"].is_number() && args["y"].is_number() {
+        said.push(format!("at ({},{})", args["x"], args["y"]));
+    }
+    clip_to(&said.join(" "), CALL_CHARS)
+}
+
+/// The lines for a call that went through: none for one that only reads, one a step for a list of steps.
+pub(crate) fn calls_made(
+    name: &str,
+    args: &Value,
+    reads: &std::collections::HashSet<String>,
+) -> Vec<String> {
+    let changes = match args["action"].as_str() {
+        Some(action) => !matches!(action, "list" | "get" | "status"),
+        // (`research` with a technology starts it, though the mod counts it as reading.)
+        None => match name {
+            "research" => args["technology"].is_string(),
+            "goal" => args["item"].is_string(),
+            _ => !reads.contains(name),
+        },
+    };
+    if !changes {
+        return vec![];
+    }
+    match args["steps"].as_array() {
+        Some(steps) if name == "steps" => steps
+            .iter()
+            .filter_map(|step| {
+                let action = step["action"].as_str()?;
+                let mut rest = step.as_object()?.clone();
+                rest.remove("action");
+                Some(call_line(action, &Value::Object(rest)))
+            })
+            .collect(),
+        _ => vec![call_line(name, args)],
+    }
+}
+
+/// The line of one `done` record: a finished job or goal, or (of a coding CLI) a call the game refused or one that changed
+/// something. None: not told in this much detail.
+pub(crate) fn record_entry(text: &str, detail: Detail) -> Option<HandoffEntry> {
+    if let Some(failed) = text.strip_prefix(TOOL_FAILED) {
+        let (name, said) = failed.split_once(": ")?;
+        return (detail != Detail::Brief)
+            .then(|| tool_failure(name, &json!(said)))
+            .flatten();
+    }
+    if let Some(did) = text.strip_prefix(TOOL_DID) {
+        return matches!(detail, Detail::CatchUp(_)).then(|| HandoffEntry::new("did", clip(did)));
+    }
+    Some(HandoffEntry::new("done", clip(text)))
+}
+
 /// What the input after a stop begins with. (Not "[App]": the input it stands before is still a turn's first.)
 pub(crate) const STOP_NOTE: &str = "[Stopped] Your owner stopped you: what was asked before this is over. Don't go on with it unless asked again.";
 
@@ -259,8 +350,8 @@ pub fn handoff_entries_with(
 ) -> Vec<HandoffEntry> {
     let spoken_from = spoken_from.unwrap_or(if spoken.is_some() { 0 } else { messages.len() });
     let mut out = vec![];
-    // The tool each call id named, to say what a failed result was for.
-    let mut tools: HashMap<String, String> = HashMap::new();
+    // The tool each call id named and what it was called with, to say what its result was for.
+    let mut tools: HashMap<String, (String, Value)> = HashMap::new();
     for (i, message) in messages.iter().enumerate() {
         if after_stop(message) {
             out.push(HandoffEntry::new(STOP_KIND, String::new()));
@@ -271,29 +362,25 @@ pub fn handoff_entries_with(
                     out.extend(request_entry(&s.text));
                 }
             }
-            for d in done.iter().filter(|d| d.at == i) {
-                match d.text.strip_prefix(TOOL_FAILED) {
-                    None => out.push(HandoffEntry::new("done", clip(&d.text))),
-                    Some(failed) if detail == Detail::Full => out.extend(
-                        failed
-                            .split_once(": ")
-                            .and_then(|(name, said)| tool_failure(name, &json!(said))),
-                    ),
-                    Some(_) => {}
-                }
-            }
+            let records = done.iter().filter(|d| d.at == i);
+            out.extend(records.filter_map(|d| record_entry(&d.text, detail)));
         }
         for block in blocks_of(message) {
-            if detail == Detail::Full {
+            if detail != Detail::Brief {
                 if block["type"] == "tool_use" {
                     if let (Some(id), Some(name)) = (block["id"].as_str(), block["name"].as_str()) {
-                        tools.insert(id.into(), name.into());
+                        tools.insert(id.into(), (name.into(), block["input"].clone()));
                     }
                 } else if block["type"] == "tool_result"
-                    && block["is_error"] == true
-                    && let Some(name) = block["tool_use_id"].as_str().and_then(|id| tools.get(id))
+                    && let Some((name, args)) =
+                        block["tool_use_id"].as_str().and_then(|id| tools.get(id))
                 {
-                    out.extend(tool_failure(name, &block["content"]));
+                    if block["is_error"] == true {
+                        out.extend(tool_failure(name, &block["content"]));
+                    } else if let Detail::CatchUp(reads) = detail {
+                        let made = calls_made(name, args, reads).into_iter();
+                        out.extend(made.map(|c| HandoffEntry::new("did", c)));
+                    }
                 }
             }
             let Some(text) = text_of(&block) else {
@@ -308,7 +395,7 @@ pub fn handoff_entries_with(
             if text.starts_with("[App]") || text.starts_with("[Prior conversation]") {
                 continue;
             }
-            if detail == Detail::Full && is_user(message) {
+            if detail != Detail::Brief && is_user(message) {
                 out.extend(text.lines().filter_map(failure_line));
             }
             if i < spoken_from {
@@ -316,7 +403,7 @@ pub fn handoff_entries_with(
             }
         }
     }
-    if detail == Detail::Full {
+    if detail != Detail::Brief {
         merge_repeats(out)
     } else {
         out
@@ -460,6 +547,11 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>, cut: bool) -> Str
     lines.extend(section(
         "Finished",
         finished[finished.len().saturating_sub(DONE_SHOWN)..].to_vec(),
+    ));
+    let did: Vec<&HandoffEntry> = list.iter().filter(|e| e.kind == "did").collect();
+    lines.extend(section(
+        "Changed with tools (a job among them was started, not surely finished)",
+        did[did.len().saturating_sub(DID_SHOWN)..].to_vec(),
     ));
     let failed: Vec<&HandoffEntry> = if past {
         kept_failures
