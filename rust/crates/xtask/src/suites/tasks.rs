@@ -323,6 +323,7 @@ async fn body(server: &Server) -> R<()> {
     waits_on_crafts(server, &mut feed).await?;
     made_for_insert(server, &mut feed).await?;
     short_orders(server, &mut feed).await?;
+    pair(server, &mut feed).await?;
     line(server, &mut feed).await?;
     line_whose(server, &mut feed).await?;
     goal_parts(server, &mut feed).await?;
