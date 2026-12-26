@@ -14,7 +14,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
   - An engine may be several files, split by their logic (`<name>_<part>.lua`). It is still one: the parts work things out and propose, one place in it has the last word by its queue and priorities, and the rest of the mod asks there, not a part.
   - A new case is a new rule or input of the engine, not an exception where it is asked.
   - An exception needs the owner's word and a measurement; having read the code isn't enough.
-  - `check` holds it: one engine a row in [engines.rs](../rust/crates/xtask/src/check/engines.rs), whatever its files. A row that still names several engines is a debt, and the list only shrinks.
+  - `check` holds it: one engine a row in [engines.rs](../rust/crates/xtask/src/check/engines.rs), whatever its files. Not finished: some rows still name several engines and nothing refuses that yet. Each is a debt to mend, in a list that may only shrink.
 - **A clean-up after every test build** (owner, 2026-12-23): all of that build's work is gone through so that each engine keeps one owner; the documenter checks once more before a release ([release.md](release.md)).
 - **General logic; what a planet mod needs goes into a pack** (2026-11-29). Everything comes from the loaded prototypes and the map. What can't be derived (tips for a mod that ships none, integration code) lives in `mod/scripts/compat/`, loads only with its mod, and that mod is an optional dependency.
 - **Plan for the current planet** (owner, 2026-11-29). Small models follow whatever is in front of them. Keep local advice and production separate from imports, travel destinations and memory entries on other planets.
