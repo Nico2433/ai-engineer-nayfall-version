@@ -200,6 +200,7 @@ To add a job kind:
 | `knowledge/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
 | `knowledge/danger.lua` | How dangerous a spot is |
 | `knowledge/calm.lua` | How near an enemy has to be to matter, by what is to be done there |
+| `knowledge/calm_walk.lua` | What a walk on foot would cost, by what it has on and what is seen (a part of calm) |
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |
 | `knowledge/arms.lua` | The one owner of which ammo, gun or turret |
 | `knowledge/arms_line.lua` | What stands in a line of fire: what of ours it would hit, and the trees and rocks that take a flying round that doesn't pierce |

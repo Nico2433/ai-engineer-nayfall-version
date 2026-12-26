@@ -324,11 +324,10 @@ end
 
 -- Whether a part of `count` crafts of `name` that it carries is set aside for something else than `task`. From the "kit" nothing is
 -- kept with enemies near, nor what the gun's own part takes: it is alive first.
-M.NEAR = how_near.gear
 local function spoken_for(rec, name, count, task)
   local kit = task == "kit"
   if not (live(rec) or set_aside(rec) or next(on_the_way(rec)) or kit and trip(rec)) then return false end
-  if kit and (count <= M.gun_short(rec, name) or enemies.any_near(rec.entity.surface, rec.entity.force, rec.entity.position, M.NEAR)) then
+  if kit and (count <= M.gun_short(rec, name) or how_near.at(rec.entity, "gear")) then
     return false
   end
   -- (Only what is carried but spoken for: a part it doesn't carry is made on the way, of what is free.)

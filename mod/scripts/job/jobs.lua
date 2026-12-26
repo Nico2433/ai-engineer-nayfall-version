@@ -246,7 +246,7 @@ function M.start(rec, kind, args, whose, waiting)
   end
   M.log(rec, "start", job)
   rec.job = job
-  return {started = job.describe, replaced = replaced and replaced.describe}
+  return {started = job.describe, replaced = replaced and replaced.describe, warning = job.warning}
 end
 
 -- A job asked for while `defense arm` is still fetching the loadout (a job of its own, from the chests) doesn't replace it: it waits and

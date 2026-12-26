@@ -92,8 +92,9 @@ local function ghost_refusal(rec, job, ghost)
   end
   local chunk = geometry.chunk_key(p)
   if job.safe[chunk] == nil then
-    local ok, err = pcall(check_safe, rec, {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16})
-    if not ok then util.unexpected("whether a ghost's place is safe", err) end
+    local ok, err, warning = pcall(check_safe, rec, {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16})
+    if not ok then util.unexpected("whether a ghost's place is safe", err)
+    else job.warning = job.warning or warning end
     job.safe[chunk] = ok or (type(err) == "table" and err.expected and "too dangerous there (enemies)" or "I couldn't tell whether it is safe there")
   end
   if job.safe[chunk] ~= true then return job.safe[chunk] or "too dangerous there (enemies)" end

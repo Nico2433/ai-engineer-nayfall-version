@@ -12,8 +12,9 @@ local P = {}
 local kind_walk = {
   start = function(rec, args)
     local target = {x = args.x, y = args.y}
-    check_safe(rec, target)
-    return {target = target, radius = walk_radius(rec.entity.surface, target), describe = "walking to " .. geometry.short_text({x = args.x, y = args.y})}
+    local spot, warning = check_safe(rec, target, true)
+    return {target = spot, radius = walk_radius(rec.entity.surface, spot), warning = warning, from = util.pos(rec.entity.position),
+      describe = "walking to " .. geometry.short_text({x = spot.x, y = spot.y})}
   end,
   tick = function(rec, job)
     -- (`loose`, for a walk inside another job: no definite "no path" ends it, it heads straight and the stuck handling decides.)

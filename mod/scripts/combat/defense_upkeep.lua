@@ -82,7 +82,7 @@ local function topup(e, low, calm)
   local given = 0
   for _, l in ipairs(emptiest) do
     if given >= 3 then break end
-    if util.distance(e.position, l.t.position) <= e.reach_distance and (calm or any_hostile(l.t, how_near.turret)) then
+    if util.distance(e.position, l.t.position) <= e.reach_distance and (calm or how_near.at(l.t, "turret")) then
       local name, have
       if l.ammo_told then name, have = l.ammo_told, util.for_turrets(e).get_item_count(l.ammo_told)
       else name, have = reload_ammo(util.for_turrets(e), l.t, 1, l.fill) end
@@ -191,7 +191,7 @@ local function upkeep(rec, e)
   local job = rec.job
   if job and jobs.may_break(rec, "reload") then
     for _, l in ipairs(low) do
-      if l.n < AMMO_LOW / 2 and any_hostile(l.t, how_near.turret) and game.tick >= (d.next_upkeep or 0) then
+      if l.n < AMMO_LOW / 2 and how_near.at(l.t, "turret") and game.tick >= (d.next_upkeep or 0) then
         local name, have = reload_ammo(util.for_turrets(e), l.t, 1, l.fill)
         if name and have > 0 then
           local swap = holds_other(l.t, name)
@@ -349,7 +349,7 @@ function M.tick()
     -- (Its own guns are topped up from the pack between shots while enemies are near, whatever it is doing: nothing is crafted or swapped.)
     -- (Also a gun with nothing loaded while the pack holds ammo for it - area ammo kept out beside the base is loaded once it is clear of it.)
     -- (Not while a job holds the gun in hand with its rocket loaded - clear's atomic fire: unloading it would read as "fired".)
-    if e and e.valid and M.kit and not engineer.locked(rec.job) and (any_hostile(e, how_near.gear) or M.slots_to_fill(rec, e)) then
+    if e and e.valid and M.kit and not engineer.locked(rec.job) and (how_near.at(e, "gear") or M.slots_to_fill(rec, e)) then
       M.kit.fill_ammo(rec, e, M.kit.targets(rec))
     end
     if e and e.valid and M.kit then M.kit.tick(rec, e) end

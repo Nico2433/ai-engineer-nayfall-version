@@ -265,7 +265,7 @@ local kind_ghosts = {
       end
     end
     -- The owner's HAND_MAX rule first (M.ghost_preflight).
-    local job = {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
+    local job = {from = util.pos(e.position), todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
       safe = {}, by_robots = {}, by_hand = args.by_hand, started = game.tick, blueprint = args.blueprint, goal = args.goal,
       robots_lack = lacking,
       describe = (args.blueprint and ("building blueprint '" .. args.blueprint.name .. "' (" .. #list .. " ghosts)")

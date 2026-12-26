@@ -356,6 +356,19 @@ end
 -- How many rounds of `info` (an ammo, damage times `mult`) kill everything in `entries` (M.entry's: resist, health, weight), whole
 -- hits after each one's resistances. Who asks adds KILL_MARGIN for the shots that miss or go past the dead.
 M.KILL_MARGIN = 1.5
+
+-- What healing items add to the damage it can take over `seconds` (one use each half second, as engineer.care eats them).
+function M.healing(e, seconds)
+  local uses, total = math.floor(seconds * 2) + 1, 0
+  for _, h in ipairs(M.heal_items()) do
+    local n = math.min(e.get_item_count(h.name), uses)
+    total, uses = total + n * h.heal, uses - n
+  end
+  return total
+end
+-- The shield it wears: its full charge (it recharges between fights, and may have been spent a moment ago), of the character's grid (the
+-- armor stack's reads no shield).
+function M.shield_of(e) return e.grid and e.grid.max_shield or 0 end
 function M.rounds_to_kill(entries, info, mult)
   local sum = 0
   for _, en in ipairs(entries) do

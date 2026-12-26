@@ -82,10 +82,11 @@ local kind_take = {
       util.fail("The " .. target.name .. " at " .. serpent.line({args.x, args.y}) .. " isn't the one planned to take from")
     end
     if args.external then check_count(args, target) end
+    local _, warning = jobs_walking.check_safe(rec, target.position)
     -- (A take with no tag is the model's or the owner's own, on purpose: the gear it brings is not given back by arm or the idle give-back for a
     -- while. The ones of arm, the kit, fortify and the like carry a tag.)
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name,
-      on_purpose = args.tag == nil or nil, upto = args.upto, external = args.external, optional = args.optional, quality = args.quality,
+      on_purpose = args.tag == nil or nil, warning = warning, from = util.pos(rec.entity.position), upto = args.upto, external = args.external, optional = args.optional, quality = args.quality,
       as = args.external and "asked" or args.tag and "gear" or "work"}
   end,
   tick = function(rec, job)

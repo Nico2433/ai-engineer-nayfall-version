@@ -11,12 +11,14 @@ local danger = require("scripts.knowledge.danger")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local lightning = require("scripts.core.lightning")
+local job_chain = require("scripts.core.job_chain")
 local how_near = require("scripts.knowledge.calm")
 local M = {}
 
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
 local DAWN_RECHECK = 10 * 60 -- ticks between looks while a trip waits for the lightning to stop
 local ENEMY_NEAR = how_near.corpse
+local LAST_CALL = 3 * 60 -- seconds
 
 local function tell(rec, text)
   local player = locate.owner_player(rec)
@@ -26,6 +28,10 @@ end
 -- on_entity_died: where it died, for danger.lua and to find the corpse in on_post_entity_died.
 function M.died(rec, entity, cause)
   danger.record_death(entity.surface, entity.position, cause)
+  -- (A forced trip it died on: what it was judged by is kept with that corpse.)
+  local trip = job_chain.find(rec, function(job) return job.kind == "recover" and job.force and job.corpse end)
+  local going = trip and trip.corpse.valid and deaths.find(rec, trip.corpse)
+  if going then going.tried = trip.odds end
   rec.dying = entity.unit_number
 end
 
@@ -44,7 +50,7 @@ function M.post_died(event)
       if told then
         rec.dying_told = nil
         util.emit(rec.id, "engineer_died", {position = told.position, surface = told.surface, cause = told.cause,
-          note = deaths.note(fate, rec.corpse_held)})
+          note = deaths.note(fate, rec.corpse_held), corpse_seconds_left = entry and deaths.seconds_left(entry)})
         if rec.corpse_held and fate.kind == "ground" then tell(rec, {"ai-engineer-chat.corpse-held"}) end
       else
         deaths.fold_fate(rec, fate)
@@ -68,6 +74,15 @@ end
 function M.tick()
   util.each_engineer("the corpse look", function(rec)
     local e = rec.entity
+    -- (Once more, when about three minutes are left and nobody has fetched it.)
+    for _, c in ipairs(deaths.corpses(rec)) do
+      local left = not c.last_call and deaths.seconds_left(c)
+      if left and left <= LAST_CALL then
+        c.last_call = true
+        tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " is gone in " .. math.ceil(left / 60) .. " minutes, with my things.")
+        util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = "it disappears soon", seconds_left = left})
+      end
+    end
     if e and e.valid and jobs.may_break(rec, "corpse") and deaths.due(rec) then
       local list = deaths.ranked(deaths.corpses(rec), e.surface, e.position)
       local no_room = e.get_main_inventory().count_empty_stacks() == 0
@@ -100,7 +115,7 @@ function M.tick()
               tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " has my things, but getting there is " ..
                 danger.describe(a) .. ". I'll leave it for now; tell me if I should arm myself and try.")
               -- (Told to the app for the best one only, and not at all in the middle of a fight: deaths.tick tells that once.)
-              if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = danger.describe(a)}) end
+              if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = danger.describe(a), seconds_left = deaths.seconds_left(c)}) end
             end
           end
           break

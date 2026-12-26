@@ -286,7 +286,7 @@ local function swap_back(rec, e)
   local swapped = d.swapped
   if not swapped or game.tick - swapped.tick < 1800 then return false end
   if not jobs.may_break(rec, "kit_pass") then return false end
-  if defense.any_hostile(e, how_near.gear) then return false end
+  if how_near.at(e, "gear") then return false end
   d.swapped = nil
   local steps = {}
   local kit = memory.chests(rec, "kit")
@@ -488,7 +488,7 @@ end
 M.CHASE_RADIUS = how_near.chase
 function M.chased(rec)
   local e = rec.entity
-  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, M.CHASE_RADIUS, enemies.ROAMING_TYPES) or false
+  return e and e.valid and how_near.at(e, "chase", enemies.ROAMING_TYPES) or false
 end
 
 -- Items the owner's standing orders name (any order text with the item's name in it): gear kept whatever the loadout says.
@@ -548,7 +548,7 @@ local function give_back_due(d)
 end
 local function give_back_idle(rec, e, d)
   if game.tick < give_back_due(d) then return false end
-  if defense.any_hostile(e, how_near.give_back) then return false end
+  if how_near.at(e, "give_back") then return false end
   d.hoard_next, d.hoard_looked = game.tick + 1800, game.tick
   local items = M.hoard(rec)
   if #items == 0 then return false end
@@ -637,7 +637,7 @@ local function signature(rec, e, d)
   local ping = marks.current(rec.id)[1]
   local p = e.position
   for _, v in ipairs({(storage.research_rev or {})[e.force.index] or 0, e.surface.index, math.floor(p.x / 32), math.floor(p.y / 32),
-      defense.any_hostile(e, how_near.gear) and 1 or 0, e.is_flying and 1 or 0, foes(rec, e, d), taken, d.last and d.last.tick or 0, d.clear_target and d.clear_target.tick or 0,
+      how_near.at(e, "gear") and 1 or 0, e.is_flying and 1 or 0, foes(rec, e, d), taken, d.last and d.last.tick or 0, d.clear_target and d.clear_target.tick or 0,
       ping and (ping.x .. "," .. ping.y) or "", d.low and 1 or 0, d.short and 1 or 0,
       jobs.saving_plates and jobs.saving_plates(rec) and 1 or 0, crafts.trip(rec) and 1 or 0}) do
     parts[#parts + 1] = tostring(v)
