@@ -3785,6 +3785,7 @@
     "upto": "function"
   },
   "supply_choice": {
+    "ARM_LAG": "number",
     "BELT_LAG": "number",
     "LAG": "table",
     "MOST": "number",

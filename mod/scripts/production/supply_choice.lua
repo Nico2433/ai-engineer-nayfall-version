@@ -11,6 +11,8 @@ local ROUNDS = 24 -- rounds weighed after the first that brings it all
 -- between about equally good places only. A belt tile holds eight and is what a machine waits for.
 M.LAG = {0, 5, 10, 10}
 M.BELT_LAG = 10
+-- One of its own machines that an arm empties is delivering what it makes: what lies ready this much farther off is taken first.
+M.ARM_LAG = 30
 
 local function between(a, b)
   local dx, dy = a.x - b.x, a.y - b.y
