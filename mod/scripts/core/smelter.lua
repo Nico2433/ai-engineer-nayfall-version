@@ -4,6 +4,8 @@
 local proto_of = require("scripts.core.proto")
 local status = require("scripts.core.status")
 local inventory = require("scripts.core.inventory")
+local sorted = require("scripts.core.sorted")
+local staged = require("scripts.core.staged")
 local M = {}
 
 M.CATEGORY = "smelting"
@@ -59,23 +61,25 @@ function M.burner_items()
 end
 
 -- Smelting recipes by their first ingredient, names sorted: from prototypes only, once per load (the same on every peer; whether
--- a force has one enabled is read per call). A main product per recipe is not asked for here.
-local by_input
-function M.by_input(item)
-  if not by_input then
-    by_input = {}
-    local names = {}
-    for name in pairs(prototypes.recipe) do names[#names + 1] = name end
-    table.sort(names)
-    for _, name in ipairs(names) do
+-- a force has one enabled is read per call). A main product per recipe is not asked for here. A pass over every recipe, so it
+-- is made while the save loads or a slice a tick (knowledge/warm.lua), not in the tick that first asks.
+local SMELTS = {[M.CATEGORY] = true}
+local build = staged.new({
+  {list = function(_, budget) return staged.names("recipe", budget) end,
+    each = function(out, name)
       local r = prototypes.recipe[name]
       local first = r.ingredients[1]
-      if first and proto_of.crafted_by(r, {[M.CATEGORY] = true}) then
-        by_input[first.name] = by_input[first.name] or {}
-        table.insert(by_input[first.name], name)
-      end
-    end
-  end
+      if first and proto_of.crafted_by(r, SMELTS) then sorted.push(out, first.name, name) end
+    end},
+}, function() return {} end)
+local by_input
+-- A slice of about `budget` recipes (all when nil): whether it is complete.
+function M.warm(budget)
+  by_input = by_input or build(budget)
+  return by_input ~= nil
+end
+function M.by_input(item)
+  M.warm()
   return by_input[item] or {}
 end
 
