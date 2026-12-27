@@ -41,11 +41,11 @@ end
 
 -- A reading is made in pieces, a few chunks a tick, and takes the last one's place when it is whole: storage.base_reads is
 -- what is being read, storage.bases what was. Both by surface and force.
-local function key_of(surface, force) return surface.index .. "|" .. force.index end
+local function base_key(surface, force) return surface.index .. "|" .. force.index end
 
 local function begin(surface, force)
   storage.base_reads = storage.base_reads or {}
-  local key = key_of(surface, force)
+  local key = base_key(surface, force)
   -- (`cells` by "cx,cy", `order` as they were found, `up`: each cell's way to the one that stands for its group.)
   storage.base_reads[key] = storage.base_reads[key] or {surface = surface.index, force = force.index, began = game.tick,
     pass = 1, region = 1, list = {}, at = 1, cells = {}, order = {}, up = {}}
@@ -160,7 +160,7 @@ function M.tick(ids, regions_of)
     for _, id in ipairs(ids()) do
       local e = storage.engineers[id].entity
       if e and e.valid and not e.surface.platform then
-        local kept = storage.bases and storage.bases[key_of(e.surface, e.force)]
+        local kept = storage.bases and storage.bases[base_key(e.surface, e.force)]
         if not kept or game.tick - kept.tick >= (kept.list[1] and OLD or BARE) then begin(e.surface, e.force) end
       end
     end
@@ -195,7 +195,7 @@ end
 -- reading that found nothing and was begun before it doesn't answer it.
 function M.base(rec, asker, since)
   local e = rec.entity
-  local kept = storage.bases and storage.bases[key_of(e.surface, e.force)]
+  local kept = storage.bases and storage.bases[base_key(e.surface, e.force)]
   if not kept or (since and not kept.list[1] and (kept.began or 0) < since) then
     begin(e.surface, e.force)
     return nil, true
