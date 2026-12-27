@@ -204,11 +204,53 @@ function M.refuge(e, from)
   return best or from
 end
 
+-- No gun of the body's has ammo.
+local function unarmed(e)
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  for i = 1, #guns do
+    if guns[i].valid_for_read and ammo[i].valid_for_read then return false end
+  end
+  return true
+end
+-- Tiles a second of `f`, when it moves faster than `e` runs; else nil.
+local function faster_than(e, f)
+  local ok, speed = pcall(function() return f.prototype.speed end)
+  if ok and speed and enemies.moves(f.type) and speed > e.character_running_speed then return speed * 60 end
+end
+-- What an order to walk to `to` says before leaving, unarmed with something faster than it known near the way; nil otherwise.
+function M.outrun(e, to)
+  if e.vehicle or not unarmed(e) then return nil end
+  for _, f in ipairs(about(e, to) or {}) do
+    if faster_than(e, f) then
+      return "I'm unarmed: whatever sees me there follows me and I can't outrun it (a gun with rounds or a vehicle would solve it)"
+    end
+  end
+end
+-- Unarmed, a faster unit seen that would catch it before it reached its nearest loaded turret, and that turret farther at the
+-- end of the way than now: the turret, to go back to now rather than at the first bite.
+local BACK = 400
+local function outrun_back(e, to)
+  if e.vehicle or not unarmed(e) then return nil end
+  local turret = geometry.nearest(arms.defenders(e.surface, e.force, e.position, BACK), e.position)
+  if not turret then return nil end
+  local back = geometry.distance(e.position, turret.position)
+  if geometry.distance(to, turret.position) <= back then return nil end
+  local run = e.character_running_speed * 60
+  for _, f in ipairs(enemies.near(e.surface, e.force, e.position, M.corpse, enemies.ROAMING_TYPES)) do
+    local theirs = faster_than(e, f)
+    if theirs and geometry.distance(e.position, f.position) <= theirs * back / run then
+      return turret.position, "Turned back: I'm unarmed, " .. f.name .. " are faster than me and my loaded turrets only get farther this way"
+    end
+  end
+end
+
 -- On the way of an ordered walk (`job.set_out`: where it set out), asked at every look: what is about comes closer, and its health
 -- goes. Nil: go on; else where to get back to, and why.
 local LOOK = 30
 function M.turns(e, job, to, back)
   if game.tick % LOOK ~= 0 then return nil end
+  local turret, why = outrun_back(e, to)
+  if turret then return turret, why end
   local level, v = M.walk(e, to, back)
   if level ~= "death" then return nil end
   return M.refuge(e, job.set_out), "Turned back: going on is sure death (" .. M.seen(v) .. ")"

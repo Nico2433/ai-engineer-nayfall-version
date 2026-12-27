@@ -359,6 +359,20 @@ function M.withdraw(rec)
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
     describe = "they are too much at those turrets: getting away"})
 end
+-- To `at` by a found path: stepping straight at it, it wedged against the base's buildings and stood there being bitten. True
+-- while the path walks it; false while there is none (the straight step goes on meanwhile).
+local function follow(rec, job, at)
+  local sub = job.current
+  if not sub or util.distance(sub.target, at) > 2 then
+    sub = {target = {x = at.x, y = at.y}, radius = 3, urgent = true}
+    job.current = sub
+  end
+  local ok, done = pcall(jobs.kinds.walk.tick, rec, sub)
+  if not ok and type(done) == "table" and done.pending then error(done, 0) end
+  if not ok or done then job.current, job.way = nil, nil return false end
+  return sub.walk ~= nil and sub.walk.path ~= nil
+end
+
 jobs.kinds.evade = {
   start = function(_, args) return args end,
   tick = function(rec, job)
@@ -422,7 +436,7 @@ jobs.kinds.evade = {
           job.move, job.alt, job.frac, job.heading = nil, nil, nil, nil
         end
       elseif full then
-        job.move, job.alt, job.frac, job.heading, job.to = nil, nil, nil, nil, nil
+        job.move, job.alt, job.frac, job.heading, job.to, job.way = nil, nil, nil, nil, nil, nil
         if job.stance == "to turrets" or job.stance == "retreating" then
           local turret = loaded_turret(rec, 60)
           if not turret and job.stance == "to turrets" and not job.dropped then
@@ -443,6 +457,7 @@ jobs.kinds.evade = {
             job.to = where
             if util.distance(e.position, at) > (where == "its loaded turrets" and 3.5 or 6) then
               job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
+              if util.distance(e.position, at) > 12 then job.way = {x = at.x, y = at.y} end
             end
           end
           -- (Spit keeps coming where it stands: there too, it doesn't stand; out of its reach there is nothing to dodge. With no
@@ -459,7 +474,9 @@ jobs.kinds.evade = {
       -- Firing slows the walk (the gun's own movement slow-down): in a puddle, or with acid stuck on it, getting out comes first.
       job.escaping = (e.stickers ~= nil and #e.stickers > 0) or inside
     end
-    if job.move then
+    if job.way and not job.escaping and follow(rec, job, job.way) then
+      -- (The walk has set its own heading.)
+    elseif job.move then
       local direction = job.move
       if job.alt then
         job.acc = (job.acc or 0) + job.frac
