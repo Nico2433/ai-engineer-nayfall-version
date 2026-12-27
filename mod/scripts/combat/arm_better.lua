@@ -9,6 +9,7 @@ local arms = require("scripts.knowledge.arms")
 local jobs_chests = require("scripts.job.jobs_chests")
 local base_supply = require("scripts.job.base_supply")
 local index = require("scripts.production.index")
+local gear = require("scripts.crew.gear_swap")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_equipment = require("scripts.combat.defense_equipment")
@@ -62,6 +63,13 @@ function M.better(rec, args)
     local t = base[name]
     if t then
       return name .. " x" .. t.n .. " in the " .. place(t.entity) .. ": " .. get(t.entity) .. ", then defense arm"
+    end
+    -- (Made out of what it wears: the same answer `craft` gives.)
+    local worn_takes = handcraft.count(e, name) == 0 and gear.ask(rec, name, 1)
+    if worn_takes then
+      if worn_takes.why then return name .. ": " .. gear.said(worn_takes) end
+      return name .. ": craft it (craft recipe=" .. name .. "), you have what it takes: " .. gear.said(worn_takes) ..
+        ", which comes off for it, and " .. name .. " goes on"
     end
     local plan = handcraft.expand(e, {{name, 1}}, {stock = function(item) return base[item] and base[item].total or 0 end})
     if next(plan.raw) or #plan.crafts == 0 then return nil end

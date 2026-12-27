@@ -2,6 +2,7 @@
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local crafts = require("scripts.crew.crafts")
+local gear = require("scripts.crew.gear_swap")
 
 local P = {}
 
@@ -11,9 +12,14 @@ local kind_craft = {
     local e = rec.entity
     -- Collecting may have come up short (the base ran dry): as many as it can, and the give says how many.
     crafts.unslot(e, args.recipe, args.count)
-    local count = math.min(args.count, handcraft.count(e, args.recipe))
+    local count = handcraft.count(e, args.recipe)
+    -- (What it wears counts when it may come off for this: crew/gear_swap.lua.)
+    local worn = count < args.count and gear.ask(rec, args.recipe, args.count, args.worn)
+    if worn then count = math.max(count, worn.n) end
+    count = math.min(args.count, count)
     if count == 0 then
-      util.fail("Can't hand-craft " .. args.count .. " " .. args.recipe .. " from what's in the inventory")
+      util.fail("Can't hand-craft " .. args.count .. " " .. args.recipe .. " from what's in the inventory" ..
+        (worn and (": " .. gear.said(worn)) or ""))
     end
     local note
     if count < args.count then
@@ -23,7 +29,7 @@ local kind_craft = {
       end
       note = "only had ingredients for " .. count .. " of " .. args.count .. (#out > 0 and (": short of " .. table.concat(out, ", ")) or "")
     end
-    local order = crafts.order(rec, {recipe = args.recipe, count = count, by = "request", quiet = true})
+    local order = crafts.order(rec, {recipe = args.recipe, count = count, by = "request", quiet = true, worn = args.worn})
     if not order then util.fail("Couldn't start crafting " .. count .. " " .. args.recipe) end
     local seconds = handcraft.seconds(e, handcraft.named(e, args.recipe), count)
     return {order = order, item = args.recipe, count = count, note = note,
@@ -46,7 +52,7 @@ local kind_craft = {
     -- (An order that is gone isn't one that is made.)
     local short = job.order and crafts.shortfall(rec, job.order)
     if not short then return {crafted = job.count, item = job.item, note = job.note} end
-    local why = "short of " .. short.short_of
+    local why = short.why
     if short.count >= job.count then util.fail("Couldn't craft " .. short.count .. " " .. job.item .. ": " .. why) end
     return {crafted = job.count - short.count, item = job.item, note = "only " .. (job.count - short.count) .. " of " .. job.count .. ": " .. why}
   end,

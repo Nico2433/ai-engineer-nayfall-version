@@ -39,7 +39,7 @@ function M.care(rec, engaged)
   local e = rec.entity
   if F.wear_best and not engaged then F.wear_best(rec) end -- (defense.lua: better armor handed over)
   local armor = e.get_inventory(defines.inventory.character_armor)
-  if armor and armor.is_empty() then
+  if armor and armor.is_empty() and not rec.swap then
     -- The best armor held or hand-craftable now, by the combat code's own value (no enemies at hand: resistances and grid).
     local defense = F.armor_help -- (set by defense_arm.lua: defense requires the engineer, and nothing is required at runtime)
     local pick, best, held = nil, -1, false

@@ -335,7 +335,7 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
     local ok, why = furnace_steps(rec, smelts, steps, exclude)
     if not ok then return nil, why end
   end
-  for _, c in ipairs(times > 0 and crafts or {}) do steps[#steps + 1] = {action = "craft", recipe = c[1], count = c[2]} end
+  for _, c in ipairs(times > 0 and crafts or {}) do steps[#steps + 1] = {action = "craft", recipe = c[1], count = c[2], worn = false} end -- (to give away: what it wears stays on)
   steps[#steps + 1] = {action = "give", item = item, count = count, player = player or "owner", made = true}
   return steps
 end
