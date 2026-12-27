@@ -3856,6 +3856,7 @@
     "by_recipe": "function",
     "cause": "function",
     "fed_with": "function",
+    "fuel_out": "function",
     "holding": "function",
     "is": "function",
     "is_kind": "function",

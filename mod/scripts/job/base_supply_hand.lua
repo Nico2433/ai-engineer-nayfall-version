@@ -164,18 +164,22 @@ return function(M, H)
   end
 
   -- Why `rec` doesn't take from `m` by itself, with what would let it, or nil when it may. THE one text for both: a ping gives it any building of
-  -- the force but a belt line's fuel and a rocket's hold; the map setting only what the base's production fills.
+  -- the force but a belt line's fuel and a rocket's hold; the map setting only what the base's production fills. After it its two halves: why
+  -- not, and what would let it (nil: nothing), for who says the second once for many.
   function M.left_alone(rec, m, look)
     local ok, why = M.may_take(rec, m, nil, look)
     if ok then return nil end
     local off = why:sub(1, #NOT_GIVEN) == NOT_GIVEN
     -- (A landing pad, a wagon: no ping gives it, but it may be taken from at its spot when asked.)
-    local ping = shared.facade.pingable(m)
+    local ping, way = shared.facade.pingable(m), nil
     if off or not ping then
-      return (ping and "not mine to take: ping it" or "not mine to take unasked: call take at its x, y") ..
+      why = ping and "not mine to take" or "not mine to take unasked"
+      way = (ping and "ping it" or "call take at its x, y") ..
         (off and H.source(rec, m, nil, look) and ", or turn on \"Take from the force's production\" in the map settings" or "")
+    elseif why == ANOTHERS or why == RESERVED or why == NOT_FED then
+      way = "ping it if I may"
     end
-    return why .. ((why == ANOTHERS or why == RESERVED or why == NOT_FED) and ": ping it if I may" or "")
+    return why .. (way and ": " .. way or ""), why, way
   end
 
   -- What `m` is as a source of the force's production that `rec` may take from now (an entry of the scan, read afresh), or nil and why not. THE one

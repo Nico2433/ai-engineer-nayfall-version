@@ -6,9 +6,10 @@ use crate::server::Server;
 use crate::suites::util::{modl, wait_ticks};
 
 /// A clean patch with copper ore under the engineer's feet and no belt of the base: `held(f)` a furnace holding one plate
-/// (its drill's ore gone), and an iron furnace at work beside it.
+/// (its drill's ore gone), and an iron furnace at work beside it. The engineer's kit is off in these scenes: with a scene and its
+/// question further apart than usual, restocking it had taken the plate, or kept the hands crafting.
 const DRY: &str = r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
-    mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() e.teleport({-10, 0})
+    mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil rec.defense = {kit_on = false} e.clear_items_inside() e.teleport({-10, 0})
     local was, built = rec.auto, rec.built
     rec.auto, rec.built, storage.goals = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}, {}
     local function own(n, x, y) local m = put(n, x, y) rec.built[m.unit_number] = m return m end
@@ -116,7 +117,7 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
         &format!(
             "{HEAD} {}",
             r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
-        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() e.teleport({-8, 0})
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil rec.defense = {kit_on = false} e.clear_items_inside() e.teleport({-8, 0})
         storage.t_was, storage.t_built = rec.auto, rec.built
         rec.auto, rec.built, storage.goals = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}, {}
         local function own(n, x, y) local m = put(n, x, y) rec.built[m.unit_number] = m return m end
@@ -237,7 +238,7 @@ pub(super) async fn spare_maker(server: &Server) -> R<()> {
         &format!(
             "{HEAD} {}",
             r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
-        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() e.teleport({-8, 0})
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil rec.defense = {kit_on = false} e.clear_items_inside() e.teleport({-8, 0})
         storage.t_was, storage.t_built = rec.auto, rec.built
         rec.auto, rec.built, storage.goals = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}, {}
         local function own(n, x, y) local m = put(n, x, y) rec.built[m.unit_number] = m return m end
