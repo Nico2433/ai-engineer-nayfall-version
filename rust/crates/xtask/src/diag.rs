@@ -1,11 +1,15 @@
-//! The four diagnostics: each starts a server on a **copy** of a save (the save itself is never opened), pauses
+//! The diagnostics: each starts a server on a **copy** of a save (the save itself is never opened), pauses
 //! it and prints what it finds, the same text the TS commands print. `cargo xtask diag base <save>`, `lines <save>`, `red <save>`,
-//! `spot <save> <x> <y> [radius]`.
+//! `spot <save> <x> <y> [radius]`, `joblog <save>`, and `supply <save>`, which measures: it unpauses, and times what finding items
+//! costs there (`OWNER_MODS`: the save's mods folder, only read).
+mod supply;
+
 use crate::R;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// The save to look into: an existing file (it is only ever copied).
 fn save_path(arg: Option<&&str>) -> R<PathBuf> {
@@ -27,6 +31,7 @@ pub async fn run(which: &str, args: &[&str]) -> R<()> {
         "red" => ports::DIAG_3,
         "spot" => ports::DIAG_4,
         "joblog" => ports::DIAG_5,
+        "supply" => ports::DIAG_6,
         other => return Err(format!("unknown diagnostic {other:?}")),
     };
     let spot = if which == "spot" {
@@ -54,6 +59,10 @@ pub async fn run(which: &str, args: &[&str]) -> R<()> {
     };
     let mut options = StartOptions::port(port);
     options.save = Some(save);
+    if which == "supply" {
+        options.mods_from = std::env::var_os("OWNER_MODS").map(PathBuf::from);
+        options.ready_timeout = Some(Duration::from_secs(900));
+    }
     with_server(
         &format!("diag-{which}"),
         options,
@@ -64,6 +73,7 @@ pub async fn run(which: &str, args: &[&str]) -> R<()> {
                 .await?;
             match which {
                 "base" => base(server).await,
+                "supply" => supply::run(server).await,
                 "lines" => lines(server).await,
                 "red" => red(server).await,
                 "joblog" => {

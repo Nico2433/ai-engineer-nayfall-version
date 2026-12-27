@@ -2,7 +2,7 @@
 use std::process::ExitCode;
 use xtask::{R, check, commands, fake, limits, modzip, prune, suite_record, suites};
 
-const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | check-mod | list | prune\n  test <suite>\n  suite-record\n  diag <base|lines|red|spot|joblog> <save> …\n  smoke-app | eval planets\n  mod-api [--write|--check|--keys]\n  searches --write | standing --write | goal-status --write | engines --write | changes --write | beside --write | app-engines --write\n  game-writes <runtime-api.json>\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
+const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | check-mod | list | prune\n  test <suite>\n  suite-record\n  diag <base|lines|red|spot|joblog|supply> <save> …\n  smoke-app | eval planets\n  mod-api [--write|--check|--keys]\n  searches --write | standing --write | goal-status --write | engines --write | changes --write | beside --write | app-engines --write\n  game-writes <runtime-api.json>\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -37,7 +37,7 @@ fn main() -> ExitCode {
             Err("name a suite: cargo xtask test <suite>".into())
         }
         ["diag", which, rest @ ..]
-            if ["base", "lines", "red", "spot", "joblog"].contains(which) =>
+            if ["base", "lines", "red", "spot", "joblog", "supply"].contains(which) =>
         {
             run_diag(which, rest)
         }

@@ -90,7 +90,7 @@ rust/tools/xtask.sh list                  # the game suites and the variables ea
 rust/tools/xtask.sh test <suite>          # against a real headless Factorio in a throwaway world
 rust/tools/xtask.sh smoke-app             # the real app against a test server
 rust/tools/xtask.sh eval planets          # the owner's local model playing scripted requests; one at a time
-rust/tools/xtask.sh diag joblog <save>    # look into a copy of a save (also base, lines, red, spot)
+rust/tools/xtask.sh diag joblog <save>    # look into a copy of a save (also base, lines, red, spot; supply times finding items)
 rust/tools/xtask.sh mod package           # the mod zip
 ```
 

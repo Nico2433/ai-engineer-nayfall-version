@@ -45,6 +45,7 @@ pub const TASKS: u16 = 34460;
 pub const DEFENSE_RESEARCH: u16 = 34461;
 pub const DEFENSE_OUTMATCHED: u16 = 34462;
 pub const DIAG_5: u16 = 34462;
+pub const DIAG_6: u16 = 34464;
 pub const DEFENSE_BASEDRIVE: u16 = 34463;
 pub const DEFENSE_TARGET: u16 = 34464;
 pub const DEFENSE_LAYERS: u16 = 34465;
