@@ -299,5 +299,81 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
         got == json!([1, 3]),
         &got,
     );
+
+    // Two spots of one square, 28 tiles apart: what the north one has counts for the paid pairs, not for the south's first pair, what
+    // stood there, or the hold. (No plates made, and no turret held: whatever goes up is unpaid.)
+    const MOVED: &str = "local rec = eng(900, -20, 0, 0) put('stone-furnace', 16, 3).die('enemy', biter(20, 3)) \
+         local function pair(y) for _, x in ipairs({14, 18}) do put('gun-turret', x, y).insert{name = 'firearm-magazine', count = 10} end end \
+         pair(2) put('stone-furnace', 16, 30).die('enemy', biter(20, 30)) gone() ";
+    const SQUARE: &str = "local G = mod('knowledge.guard_places') local p = G.at(s.index, f.index, {x = 16, y = 30}) ";
+    let y = |t: &Value| t["y"].as_f64().unwrap_or_default();
+    fresh(server).await?;
+    ask(server, &format!("{MOVED} says(1)")).await?;
+    let held = ask(
+        server,
+        &format!("{SQUARE} says(mod('combat.guards').covered(storage.engineers[900], p))"),
+    )
+    .await?;
+    row(
+        wrong,
+        "the only loaded pair at an earlier middle: still held",
+        held == json!(false),
+        &held,
+    );
+    let south = looks(server, 900, 4).await?;
+    row(
+        wrong,
+        "a loss 28 tiles from a pair, in its square: a pair goes there",
+        south.len() == 2 && south.iter().all(|t| y(t) > 20.0),
+        format!("{south:?}"),
+    );
+
+    fresh(server).await?;
+    ask(
+        server,
+        &format!(
+            "{MOVED} pair(30) s.find_entities_filtered{{type = 'ammo-turret', area = {{{{0, 20}}, {{32, 45}}}}}}[1].die('enemy', biter(30, 40)) gone() says(1)"
+        ),
+    )
+    .await?;
+    let back = looks(server, 900, 4).await?;
+    row(
+        wrong,
+        "one turret of a pair lost while the other spot holds the number: it goes back",
+        back.len() == 1 && back.iter().all(|t| y(t) > 20.0),
+        format!("{back:?}"),
+    );
+    let got = ask(
+        server,
+        &format!(
+            "{SQUARE} local before = #(p.also or {{}}) for _, t in ipairs(s.find_entities_filtered{{type = 'ammo-turret', area = {{{{0, -10}}, {{32, 12}}}}}}) do t.destroy() end \
+             p.due, p.looked = true, 0 look(900) says({{before, #(p.also or {{}})}})"
+        ),
+    )
+    .await?;
+    row(
+        wrong,
+        "an earlier middle nothing stands at any more is dropped",
+        got == json!([1, 0]),
+        &got,
+    );
+
+    // Idle units standing about are no raid: nothing of ours was bitten.
+    fresh(server).await?;
+    let got = ask(
+        server,
+        "local rec = eng(900, -20, 0) plates(20000) mod('knowledge.guard_places').cloud(s.index, f.index, 900, {{x = 20, y = 0, near = true}}, {}) \
+         for i = 0, 24 do biter(50 + i % 5, math.floor(i / 5)) end \
+         local a = mod('combat.guards').next(rec, {by = 'autopilot', threatened = true, \
+           kit = {turret = 'gun-turret', proto = prototypes.entity['gun-turret'], ammo = 'firearm-magazine', start = 2}}) \
+         says({a.under_way and a.under_way.n or 0, a.wait or ''})",
+    )
+    .await?;
+    row(
+        wrong,
+        "25 idle units 30 tiles off and nothing bitten: the pair goes up",
+        got == json!([2, ""]),
+        &got,
+    );
     Ok(())
 }

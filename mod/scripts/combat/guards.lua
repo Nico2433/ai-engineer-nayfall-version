@@ -42,6 +42,7 @@ local PLATES = 90                 -- iron plates a turret with its ten magazines
 local SHARE, SHARE_LOST = 0.25, 0.5
 local LOST_LATELY = 10 * 3600
 local PAID_FOR = 2 * 3600         -- a pair paid for and not up yet isn't paid again this long
+local RAID_ON = 2 * 3600          -- a raid is on at a place this long after something there was last bitten or lost
 local WINDOW = 10 * 3600          -- the plates made are counted over this long, and a payment waits this long at the most
 local UNMEASURED = 5 * 3600       -- with no plates to measure, a pair this often
 local CORNERS = {{0, 0}, {-8, -8}, {8, -8}, {-8, 8}, {8, 8}} -- a place's middle and the corners of the turret spot search
@@ -52,7 +53,8 @@ local NOES = {barred = true, too_big = true, lost_again = true, fortified = true
 -- The deciding part: facts in, an answer out.
 
 -- What is done about one place. `f`: now, at (the place, in words), stand (turrets that stand there, or are on their way), empty (those of
--- them an engineer has to load), fire (those that can fire), raid_now (the enemies there now) and need_now (the turrets they take), resists
+-- them an engineer has to load), fire (those that can fire), here, here_empty and here_fire (of those three, what is at the middle the
+-- place has now; left out, all of it is), raid_now (the enemies there now) and need_now (the turrets they take), resists
 -- (the raid's kind, when no ammo for a turret harms it), want (what
 -- the raid asks, two at least), stood (what stood and was lost), asks and wave (the raid's turrets and size), ring (turrets of an ordered
 -- ring it stands in), off_till (no room, or given up, until then), held (turrets the asker holds), made (iron plates made in the last
@@ -62,13 +64,17 @@ local NOES = {barred = true, too_big = true, lost_again = true, fortified = true
 -- barred (why no turret is to stand anywhere at it) and needs (what would let one), slain (the enemy that took what was put back).
 function M.decide(f)
   local want, empty = math.max(f.want, f.stood or 0), f.empty or 0
-  if f.stand - empty >= want then return {done = true} end
+  -- (The first pair and what stood are asked of the middle the place has now: turrets left at an earlier one count for the paid
+  -- pairs only, or a loss a few dozen tiles from a pair got nothing.)
+  local here, here_empty = f.here or f.stand, f.here_empty or empty
+  local lacks = math.max(math.min(2, want), f.stood or 0) - here
+  if lacks <= 0 and f.stand - empty >= want then return {done = true} end
   -- (What stands gets rounds before more go up: the upkeep loads them.)
-  if empty > 0 then
+  if empty > 0 and (lacks <= 0 or here_empty > 0) then
     return {wait = "no_rounds", what = "magazines", till = f.now + NO_GO,
       why = empty .. " turrets at " .. f.at .. " are out of magazines: they get theirs before more go up."}
   end
-  local short = want - f.stand
+  local short = math.max(want - f.stand, lacks)
   if f.resists then
     return {no = "resists", why = "Raids at " .. f.at .. " are " .. f.wave .. " " .. f.resists .. ": no turret ammo I have or can make harms them.",
       needs = "Better turret ammo would hold them."}
@@ -95,12 +101,13 @@ function M.decide(f)
     end
   end
   -- (A pair into a raid it can't hold is lost, and whoever puts it up with it.)
-  if f.raid_now and (f.fire or f.stand) + n < f.need_now then
+  local fires = f.here_fire or f.fire or f.stand
+  if f.raid_now and fires + n < f.need_now then
     return {wait = "raided", what = "the enemies gone from there", till = f.now + NO_GO,
-      why = f.raid_now .. " enemies at " .. f.at .. ": " .. ((f.fire or f.stand) + n) .. " turrets won't hold them, I go when they leave."}
+      why = f.raid_now .. " enemies at " .. f.at .. ": " .. (fires + n) .. " turrets won't hold them, I go when they leave."}
   end
   -- (What stood there, and the first pair, go up whatever the share says.)
-  local free = (f.stood and f.stand < f.stood) or f.stand < 2
+  local free = lacks > 0
   local cost = 0
   if not free then cost = math.max(n - f.held, 0) * PLATES end -- (turrets it holds are paid for)
   if cost > 0 then
@@ -131,8 +138,9 @@ end
 
 local function rank(p)
   local stand = p.stand or 0
-  if p.stood and stand < p.stood then return 1, 0, 0 end
-  if stand < 2 then return 2, (p.lost_at or (p.cloud and p.cloud.near)) and 0 or 1, 0 end
+  local here = p.here or stand
+  if p.stood and here < p.stood then return 1, 0, 0 end
+  if here < 2 then return 2, (p.lost_at or (p.cloud and p.cloud.near)) and 0 or 1, 0 end
   return 3, 0, stand / math.max(p.want or 2, 1)
 end
 
@@ -183,23 +191,28 @@ local function tell(rec, p, answer)
 end
 
 -- How many of the turrets that died at `p` the base's robots see to: not back yet and left to them, or put back by them and not loaded
--- yet (the upkeep's).
+-- yet (the upkeep's). Second: how many of those are of the middle it has now.
 function M.robots_turrets(rec, p)
   local down = p.down
   local surface = down and game.surfaces[down.surface]
-  if not surface then return 0 end
-  local lost, n, seen = {}, 0, {}
+  if not surface then return 0, 0 end
+  local lost, n, here, seen = {}, 0, 0, {}
+  local function add(part)
+    n = n + 1
+    if util.distance(p.position, part) <= places.COVER then here = here + 1 end
+  end
   for key, part in pairs(down.parts) do
     local turret = ledger.stands_at(surface, rec.entity.force, part.name, part) -- (or what a player or the robots made of it)
     if not turret then
       lost[#lost + 1] = {key, part}
     elseif part.mine and part.unit == turret.unit_number and not arms.can_fire(turret)
         and not jobs.under_attack(rec, turret.type, surface, turret.position, seen) then
-      n = n + 1
+      add(part)
     end
   end
   table.sort(lost, function(x, y) return x[1] < y[1] end)
-  return n + table_size(jobs.robots_rebuild(rec, down, lost))
+  for key in pairs(jobs.robots_rebuild(rec, down, lost)) do add(down.parts[key]) end
+  return n, here
 end
 
 -- Whether anything of ours but a character stands round `p`.
@@ -221,29 +234,31 @@ local function against(e, kit, unit, wave)
   return (arms.supply(ctx))
 end
 
--- The turrets of `p`, counted into its record: `fire`, those that can fire, and `empty`, those an engineer has yet to load. Its own
--- are those at its middle or one it had before (places.covers); inside an ordered ring, all of the ring's. Returns how many stand at
--- the middle it has now (the ring's: all).
-local function count(surface, force, p)
+-- The turrets of `p`, counted into its record: `fire`, those that can fire, and `empty`, those an engineer has yet to load, at the
+-- middle it has now and at those it had before (places.covers); `here_fire` and `here_empty`, the same of the present middle alone.
+-- Inside an ordered ring all of the ring's are its present ones. `prune`: an earlier middle nothing stands at is forgotten.
+local function count(surface, force, p, prune)
   local ring = places.ring_of(p)
-  local fire, empty, here, seen = 0, 0, 0, {}
-  local function add(middle, reach, now)
-    for _, t in ipairs(surface.find_entities_filtered{position = middle, radius = reach, force = force, type = arms.DEFENDER_TYPES}) do
+  local fire, empty, seen = 0, 0, {}
+  local function add(middle, reach)
+    local found = surface.find_entities_filtered{position = middle, radius = reach, force = force, type = arms.DEFENDER_TYPES}
+    for _, t in ipairs(found) do
       local can = arms.can_fire(t)
       if not seen[t.unit_number] and (can or (t.type == "ammo-turret" and places.owner_of(t))) then
         seen[t.unit_number] = true
         if can then fire = fire + 1 else empty = empty + 1 end
-        if now then here = here + 1 end
       end
     end
+    return #found
   end
-  if ring then add(ring, ring.reach, true)
-  else
-    add(p.position, places.COVER, true)
-    for _, was in ipairs(p.also or {}) do add(was, places.COVER) end
+  if ring then add(ring, ring.reach) else add(p.position, places.COVER) end
+  p.here_fire, p.here_empty = fire, empty
+  if not ring then
+    for i = #(p.also or {}), 1, -1 do
+      if add(p.also[i], places.COVER) == 0 and prune then table.remove(p.also, i) end
+    end
   end
   p.fire, p.empty = fire, empty
-  return here
 end
 
 -- What stands at `p` now and what it would take.
@@ -267,9 +282,12 @@ local function look(rec, p, kit, threats)
       places.ring_gone(p, i) -- (nothing of it stands)
     end
   end
-  local here = count(surface, force, p)
+  count(surface, force, p, true)
+  local here = p.here_fire + p.here_empty
   if p.stood and here >= p.stood then p.stood, p.down = nil, nil end -- (as many as stood there stand again)
-  local stand = p.fire + p.empty + (p.down and M.robots_turrets(rec, p) or 0)
+  local theirs, theirs_here = 0, 0
+  if p.down then theirs, theirs_here = M.robots_turrets(rec, p) end
+  local stand = p.fire + p.empty + theirs
   -- (The pairs after the first are paid for once they stand.)
   local owed = p.paying
   if owed and stand > owed.from then
@@ -277,7 +295,7 @@ local function look(rec, p, kit, threats)
     p.paying = nil
   elseif owed and game.tick - owed.tick >= WINDOW then p.paying = nil end
   if p.stand and stand > p.stand then p.paid_till = nil end
-  p.stand = stand
+  p.stand, p.here = stand, here + theirs_here
   p.want, p.asks, p.wave, p.ammo, p.resists = 0, 0, 0, nil, nil
   if p.lost_at or p.raid or p.cloud then
     local nests, unit, nest, nest_d = places.nests(p, threats)
@@ -292,7 +310,7 @@ local function look(rec, p, kit, threats)
   end
   -- (A player took a turret out: none goes back until something there is attacked again, and it is said once.)
   if p.taken then
-    p.want = math.min(p.want, p.stand)
+    p.want = math.min(p.want, p.here)
     if not p.taken_told then
       p.taken_told = true
       news.tell(rec, "A turret was taken out at " .. at(p) .. " by hand: I don't put it back, and put no more there until something is attacked there.")
@@ -350,7 +368,7 @@ local function slain_by(p, proto)
     local x = p.slain[unit]
     if not x.enemy.valid then
       p.slain[unit] = nil
-    elseif x.n >= 2 and x.turret == proto.name and (p.stand or 0) <= x.beside then
+    elseif x.n >= 2 and x.turret == proto.name and (p.here or p.stand or 0) <= x.beside then
       return "a " .. x.enemy.name .. " at " .. serpent.line(util.pos(x.enemy.position))
     end
   end
@@ -370,6 +388,7 @@ local function facts(rec, p, kit)
     paid = p.paid_till ~= nil and game.tick < p.paid_till, lost = p.lost_at, claimed = claimed,
     hunt = sally.holds(p.surface, p.force, p.position), who = M.picked(free_for(p), p.user), asker = rec.id, slain = slain_by(p, kit.proto),
     start = kit.start, rounds = defense.kit.spare(rec, ammo), makes = recipe ~= nil and recipe.enabled, empty = p.empty, fire = p.fire,
+    here = p.here, here_empty = p.here_empty, here_fire = p.here_fire,
     resists = p.resists}
 end
 
@@ -382,7 +401,10 @@ local function answer_for(rec, p, kit)
   if not goes(rec, answer) then return answer end
   local e = rec.entity
   f.barred, f.needs = barred(e, p, kit.proto)
-  local there, kinds = enemies.near(e.surface, e.force, p.position, how_near.turret, enemies.ROAMING_TYPES), {}
+  -- (A raid is on where something of ours was bitten or lost a moment ago: a nest's idle units standing about aren't one, and waiting
+  -- for them to leave never ended. Whether the way there is safe is knowledge/danger's, asked as it walks.)
+  local on = (p.counted and game.tick - p.counted < RAID_ON) or (p.lost_at and game.tick - p.lost_at < RAID_ON)
+  local there, kinds = on and enemies.near(e.surface, e.force, p.position, how_near.turret, enemies.ROAMING_TYPES) or {}, {}
   for _, enemy in ipairs(there) do kinds[enemy.name] = (kinds[enemy.name] or 0) + 1 end
   if #there > 0 then
     local _, unit = need.wave({n = #there, kinds = kinds}, 0, nil, #there)
@@ -420,6 +442,7 @@ function M.next(rec, ask)
   local list = {}
   for _, p in ipairs(places.list(surface, force)) do
     local lacking = p.want == nil or p.stand == nil or p.stand - (p.empty or 0) < math.max(p.want, p.stood or 0)
+      or (p.here or p.stand) - (p.here_empty or 0) < math.max(math.min(2, p.want), p.stood or 0)
     if near(rec, p) and not (p.off_till and game.tick < p.off_till) and lacking and (p.lost_at or p.raid or (p.cloud and clouds)) then
       list[#list + 1] = p
     end
@@ -473,13 +496,13 @@ function M.give_up(rec)
   end
 end
 
--- Whether nothing is to be waited for at `p`, a place: its first pair stands and can fire (one, where no more is wanted), or no turret
--- goes there (the answer is a no, or they were taken out). The first pair only: the ones after are paid from the plates made, so
--- holding the drills and furnaces back for them would starve them.
+-- Whether nothing is to be waited for at `p`, a place: its first pair stands at the middle it has now and can fire (one, where no
+-- more is wanted), or no turret goes there (the answer is a no, or they were taken out). The first pair only: the ones after are
+-- paid from the plates made, so holding the drills and furnaces back for them would starve them.
 function M.covered(rec, p)
   if NOES[p.answer] or p.taken then return true end
   count(rec.entity.surface, rec.entity.force, p)
-  return p.fire >= math.min(2, math.max(p.want or 2, 1))
+  return p.here_fire >= math.min(2, math.max(p.want or 2, 1))
 end
 
 -- The place the cloud's nearest nest is toward, or nil.
