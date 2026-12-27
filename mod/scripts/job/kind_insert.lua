@@ -261,7 +261,8 @@ function M.insert_plan(rec, job, args)
       job.describe = "getting " .. args.item .. " for the " .. target.name
     elseif args.count and have < math.min(args.count, INSERT_BATCH) then
       -- Plates, bricks or anything hand-crafted: made as give makes them ("put 100 plates in a chest").
-      local steps, why, ores = M.make_steps(rec, args.item, math.min(args.count, INSERT_BATCH), nil, args.drills_ready, target.unit_number)
+      local steps, why, ores, ask = M.make_steps(rec, args.item, math.min(args.count, INSERT_BATCH), nil, args.drills_ready, target.unit_number)
+      if ask then util.fail("Not started: " .. why) end
       if steps then
         table.remove(steps) -- the give: these go into the building instead
         job.making = kinds.steps.start(rec, {steps = steps})

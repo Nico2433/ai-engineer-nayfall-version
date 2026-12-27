@@ -380,10 +380,9 @@ local function make_steps(rec, item, count, player, drills_ready, exclude)
   if not steps and not by_build_order(rec) and craft_queue.give_way(rec, function(back)
     return plan_steps(rec, item, count, player, drills_ready, exclude, back) ~= nil
   end) then
-    steps, why, ores, ask = plan_steps(rec, item, count, player, drills_ready, exclude)
+    return plan_steps(rec, item, count, player, drills_ready, exclude)
   end
-  if ask then util.fail("Not started: " .. why) end
-  return steps, why, ores
+  return steps, why, ores, ask
 end
 M.make_steps = make_steps -- for test-game (give needs a player, which a headless test has none of)
 
@@ -425,7 +424,8 @@ M.wait_for_drills = wait_for_drills
 -- Starts making the rest of a give's items as a steps job inside it; false (and job.why, and job.ores when
 -- it needs drills first) when it can't.
 local function start_making(rec, job)
-  local steps, why, ores = make_steps(rec, job.item, job.count, job.player, job.drills_ready)
+  local steps, why, ores, ask = make_steps(rec, job.item, job.count, job.player, job.drills_ready)
+  if ask then util.fail("Not started: " .. why) end
   if not steps then
     job.why, job.ores = why, ores
     return false
