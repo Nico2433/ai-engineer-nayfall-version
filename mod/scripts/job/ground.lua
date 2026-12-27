@@ -93,7 +93,6 @@ function M.at(rec, part, row)
   if r.goal and not f.mod then f.goal = M.reserved(rec, part.box or geometry.footprint(proto, part.position, dir), part.own) end
   if proto and not (f.mod or f.goal) then
     if r.tower then f.tower = site.tower_refusal(surface, rec.entity.force, part.name, part.position, dir) ~= nil end
-    if r.cold and not f.tower then f.cold = not site.stays_warm(surface, part.name, part.position, dir) end
   end
   if r.find and not allowed(rec.entity, part, r) then
     f.refused, f.things = true, things(rec, part, proto, r)
@@ -112,7 +111,6 @@ function M.said(answer)
   if no == "mod" then return answer.mod end
   if no == "goal" then return answer.goal.why end
   if no == "tower" then return "in an agricultural tower's planting area" end
-  if no == "cold" then return "it would freeze there: no heat source reaches it" end
   if no == "taken" then return geometry.areas(answer.things) end
   if no == "water" then return "water" end
   if no == "refused" then

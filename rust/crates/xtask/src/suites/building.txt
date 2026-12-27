@@ -6,4 +6,3 @@ goalspot	placed
 wallsin	shut in
 aside	standing there
 lake	skipped
-coldpaste	skipped

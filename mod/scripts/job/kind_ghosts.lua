@@ -22,6 +22,8 @@ local drill_fed, raw_for, raw_source, supplied, wait_for_drills = jobs_making.dr
 local in_store = jobs_making.in_store
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local ground = require("scripts.job.ground")
+local geometry = require("scripts.core.geometry")
+local site = require("scripts.knowledge.site")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable
 local SOURCES = 6 -- sources one errand for a part goes round
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
@@ -110,11 +112,20 @@ local function ghost_result(job, left)
     built_total = built_total + n
   end
   table.sort(built, function(a, b) return a.name < b.name end)
+  -- (Built where it freezes, as by hand: said once, at the end, when what heats in the same paste stands.)
+  local cold = {}
+  for _, b in ipairs(job.made or {}) do
+    if b.valid and not site.stays_warm(b.surface, b.name, b.position, util.direction_index(b.direction) or 0) then cold[#cold + 1] = b end
+  end
   local robots, others, removed = listed(job.by_robots), listed(job.by_others), listed(job.removed)
   local said = {}
   if job.to_robots then
     said[#said + 1] = "Left " .. job.to_robots .. " ghosts to the construction robots" ..
       (job.robots_make and ": the base makes what those take into their network." or " now that they cover them (in range, powered and stocked with what they take).")
+  end
+  if cold[1] then
+    said[#said + 1] = cold[1].name .. " at " .. geometry.short_text(cold[1].position) .. (#cold > 1 and (" and " .. (#cold - 1) .. " more") or "") ..
+      ": " .. site.cold_note(cold[1].surface, cold[1].position) .. "."
   end
   if #robots > 0 then said[#said + 1] = "Construction robots built the ones under built_by_robots before the engineer got there." end
   if job.lacks and #job.skipped > 0 then said[#said + 1] = "No drills were built for it: " .. job.lacks .. ". Tell your owner what is missing and ask where to take it from." end
@@ -685,7 +696,13 @@ local kind_ghosts = {
     job.built[name] = (job.built[name] or 0) + 1
     job.tries[key] = 0
     if proxy and proxy.valid then job.requests[name] = (job.requests[name] or 0) + 1 end
-    if entity and entity.valid then build_site.registered(rec, entity) end
+    if entity and entity.valid then
+      build_site.registered(rec, entity)
+      if site.cold(entity.surface) then
+        job.made = job.made or {}
+        job.made[#job.made + 1] = entity
+      end
+    end
     return go_on()
   end,
 }

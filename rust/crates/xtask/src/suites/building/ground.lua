@@ -41,7 +41,6 @@ is('ghosts: free', 'ghosts', {}, 'ok - 0/0/0/0')
 is('ghosts: the mods before a goal', 'ghosts', {mod = 'x', goal = {why = 'y'}}, 'mod - 0/0/0/0')
 is('ghosts: a goal before a tower', 'ghosts', {goal = {why = 'x'}, tower = true}, 'goal - 0/0/0/0')
 is('ghosts: a planting area', 'ghosts', {tower = true}, 'tower - 0/0/0/0')
-is('ghosts: it would freeze', 'ghosts', {cold = true}, 'cold - 0/0/0/0')
 if not D.movable{ours = true} or D.movable{ours = true, touched = true} or D.movable{} then out[#out + 1] = 'movable' end
 
 rcon.print(#out == 0 and 'ok' or table.concat(out, '; '))
