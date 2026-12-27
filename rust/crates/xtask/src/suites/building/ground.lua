@@ -31,6 +31,8 @@ is('works: its own pole', 'works', on(a('electric-pole', ours)), 'moves - 0/0/1/
 is('works: its own pole and a wall', 'works', on(a('electric-pole', ours), a('wall')), 'taken wall 0/0/1/1')
 is('works: touched by a player', 'works', on(a('electric-pole', {ours = true, touched = true})), 'taken electric-pole 0/0/0/1')
 is('works: what the base runs on', 'works', on(a('transport-belt', {ours = true, base = true})), 'taken transport-belt 0/0/0/1')
+is('works: a goal\'s part', 'works', on(a('container', {ours = true, goal = true})), 'taken container 0/0/0/1')
+is('works: a chest that is kept', 'works', on(a('container', {ours = true, kept = true})), 'taken container 0/0/0/1')
 is('works: a plant', 'works', on(a('plant')), 'refused - 1/0/0/0')
 is('works: a crop of its farm', 'works', on(a('plant', {crop = true})), 'taken plant 0/0/0/1')
 is('works: what has no number', 'works', on(a('cliff', {unit = false})), 'refused - 0/0/0/1')

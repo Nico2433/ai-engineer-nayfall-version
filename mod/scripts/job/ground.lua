@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
+local memory = require("scripts.crew.memory")
 local site = require("scripts.knowledge.site")
 local goals = require("scripts.production.goals")
 local ledger = require("scripts.knowledge.parts")
@@ -39,6 +40,11 @@ local function fact(rec, x, r, proto)
     f.ours = true
     f.touched = x.last_user ~= nil
     f.base = KEEP[x.type] == true and not smelter.is(x)
+    if r.keeps then
+      f.goal = ledger.of_goal(x.unit_number)
+      f.kept = memory.role_of(rec, x) ~= nil
+        or (x.type == "container" or x.type == "logistic-container") and not x.get_inventory(defines.inventory.chest).is_empty()
+    end
   end
   -- (Asked without a record by a look at a spot alone: it has no farm.)
   if proto and r.clears and x.type == "plant" and rec.id then f.crop = not FARM_PARTS[proto.type] and farms.in_farm_area(rec, x.position) end
