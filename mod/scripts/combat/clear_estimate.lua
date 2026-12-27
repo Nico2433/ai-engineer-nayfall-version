@@ -156,6 +156,9 @@ local fleet_guns, wreck_limit = clear_vehicle.fleet_guns, clear_vehicle.wreck_li
 -- medium worm 211 / 310 (refused) / 196; the same with a shield 230 / 296 / 42; big worm with a shield 703 / 2477 / refused.
 local TUNE = clear_vehicle.tune -- (one table with the vehicle plan's: wreck_limit)
 TUNE.foot_fudge = 2.5 -- (the test sets 1.0 to measure the model alone; `vehammo` foot-*)
+local function past(gun, slot, stats)
+  return "the " .. slot.name .. " of the " .. gun.name .. " flies past anything nearer than " .. math.floor(stats.dead) .. " tiles: no gun against what bites"
+end
 local function foot_plan(rec, group, explicit)
   local e = rec.entity
   local list = alive(group)
@@ -186,6 +189,7 @@ local function foot_plan(rec, group, explicit)
       local rate, mult = stats.rate, stats.mult
       local stand_d = reach - 3
       local pos, left, total, worms_cost, worms_raw, bad = {x = e.position.x, y = e.position.y}, {}, 0, 0, 0, nil
+      if stats.dead and #units > 0 then bad = past(gun, slot, stats) end
       local covered = 0
       for _, t in ipairs(list) do left[#left + 1] = t end
       -- (A group of hundreds: the per-prototype figures are worked out once, and the count stops as soon as the worms alone are more
@@ -269,7 +273,7 @@ local function foot_plan(rec, group, explicit)
             string.format("what would make it possible: %d more health, shield or healing (better armor or shields), or a gun that reaches past the worms (mine reaches %d tiles)",
               math.ceil(cost - limit), math.floor(reach))
         -- (The rounds are for what the nests send as well. The damage above counts their time apart: the factor on it was measured so.)
-        elseif rounds < (seconds + useconds) * rate * 1.5 then why = "on foot: not enough " .. slot.name
+        elseif rounds < threat.rounds_for(slot.name, (seconds + useconds) * rate * 1.5) then why = "on foot: not enough " .. slot.name
         elseif not best or cost < best.expected then
           best = {gun = i, range = reach, ammo = slot.name, seconds = seconds, blast = blast, alt = blast > 0 and alt or nil, expected = cost, budget = budget,
             estimate = {method = "on foot", gun = gun.name, ammo = slot.name, expected_damage = math.floor(cost), seconds = math.floor(seconds), budget = math.floor(budget), numbers = numbers}}
@@ -357,13 +361,14 @@ local function outmatched(rec, units)
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local rate, mult = stats.rate, stats.mult
       local seconds, incoming, blasts = fight(list, slot.name, rate, mult, resist, true)
-      if seconds then
+      if stats.dead then why = past(gun, slot, stats)
+      elseif seconds then
         local _, raw = fight(list, slot.name, rate, mult, {}, true)
         -- (No factor here: the 2.5 is the worms'. Measured on groups hunted in the open, this already overstates about threefold.)
         local cost, absorbed = foot_cost(shield, incoming * seconds / 2 + blasts / 2, raw * seconds / 2 + blasts / 2)
         local budget = e.health + shield + healing(e, seconds)
         local rounds = e.get_item_count(slot.name) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
-        local needed = math.ceil(seconds * rate * 1.5)
+        local needed = math.ceil(threat.rounds_for(slot.name, seconds * rate * 1.5))
         local survives = (cost - absorbed) * MARGIN <= (budget - shield) * 0.6
         if survives and rounds >= needed then return nil end
         local damage = "about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing with " .. gun.name
@@ -528,7 +533,7 @@ end
 -- What it says when `mags` magazines, all it carries as it sets off, leave no room for biters in the way; nil: room enough.
 local function may_end_short(plan, mags)
   local have = mags * math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
-  return have < plan.shots * SIEGE_UNITS + plan.blocked and ("I have " .. have .. " rounds for about " .. plan.shots ..
+  return have < threat.rounds_for(plan.ammo, plan.shots * SIEGE_UNITS) + plan.blocked and ("I have " .. have .. " rounds for about " .. plan.shots ..
     " shots, and biters in the way may take half: I may end short of the last nest") or nil
 end
 -- What a siege that ran out of rounds with `left` standing says: how many more, and what is left where.
@@ -536,7 +541,7 @@ local function siege_short(e, plan, left)
   local shots = plan.rate and siege_shots(left, plan.ammo, plan.rate, plan.mult)
   if not shots then return nil end
   local size = math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
-  local more = math.ceil(shots * SIEGE_SPARE / size) - e.get_item_count(plan.ammo)
+  local more = math.ceil(threat.rounds_for(plan.ammo, shots * SIEGE_SPARE) / size) - e.get_item_count(plan.ammo)
   local nests, worms, nest = 0, 0, nil
   for _, t in ipairs(left) do
     if t.type == "unit-spawner" then nests, nest = nests + 1, nest or t else worms = worms + 1 end
@@ -592,7 +597,7 @@ local function siege_plan(rec, group)
   if not spot then
     return nil, "siege: no turret can stand on the ground at " .. math.floor(pos.depth) .. " tiles from the nest, whichever side"
   end
-  local rounds = shots * SIEGE_SPARE + spot.blocked
+  local rounds = threat.rounds_for(gun.ammo, shots * SIEGE_SPARE) + spot.blocked
   seconds = seconds + spot.blocked / gun.rate
   -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
   local mags = math.ceil(rounds / math.max(prototypes.item[gun.ammo].magazine_size or 1, 1))

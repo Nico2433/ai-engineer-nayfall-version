@@ -314,3 +314,158 @@ pub(super) async fn bomb_held(server: &Server) -> R<()> {
     }
     Ok(())
 }
+
+/// Rounds that fly in a direction, as a modpack's rifles: far in a tick with a hit, the same with a small area, and slow ones. With
+/// FACTORIO_MODS, that modpack's own guns as well.
+pub(super) fn fast_rounds() -> StartOptions {
+    let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+    let info = r#"{"name":"fast-rounds","version":"1.0.0","title":"fast rounds","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"for _, spec in ipairs{{"fast-round", 4.5}, {"fast-area-round", 4.5, true}, {"slow-round", 1}} do
+  local p = table.deepcopy(data.raw.projectile["shotgun-pellet"])
+  local hurt = {type = "damage", damage = {amount = 10, type = "physical"}}
+  if spec[3] then hurt = {type = "nested-result", action = {type = "area", radius = 0.75, action_delivery = {type = "instant", target_effects = {hurt}}}} end
+  p.name, p.collision_box, p.acceleration, p.hit_at_collision_position = spec[1] .. "-projectile", {{-0.5, -1}, {0.5, 1}}, -0.018, nil
+  p.force_condition, p.action = "not-same", {type = "direct", action_delivery = {type = "instant", target_effects = {hurt}}}
+  local m = table.deepcopy(data.raw.ammo["firearm-magazine"])
+  m.name = spec[1]
+  m.ammo_type = {target_type = "direction", action = {type = "direct", action_delivery = {type = "projectile", projectile = p.name, starting_speed = spec[2], max_range = 40}}}
+  data:extend{p, m}
+end"#;
+    o.fixture_mods = vec![(
+        "fast-rounds".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data.lua".to_string(), data.to_string()),
+        ],
+    )];
+    if std::env::var_os("FACTORIO_MODS").is_some() {
+        o.space_age = true;
+        o.mods = [
+            "Krastorio2",
+            "Krastorio2Assets",
+            "Krastorio2MenuSimulations",
+            "Krastorio2-spaced-out",
+            "flib",
+        ]
+        .map(String::from)
+        .to_vec();
+    }
+    o
+}
+
+/// Rounds fired in a direction, some of which fly past what is near (a modpack's rifles): what `shot_stats` says of each hand gun and its
+/// ammo against what the game does, on a range of its own; then the gun in hand and the gun for the bulk, with one of each kind held.
+pub(super) async fn fly_past(server: &Server) -> R<()> {
+    let case = "defense/flypast";
+    const NEAR: f64 = 1.5;
+    const FAR: std::ops::RangeInclusive<u32> = 7..=18;
+    let _feed = kitnext::world(server).await?;
+    let pairs = modj(
+        server,
+        "local threat,arms,gp=mod('knowledge.threat'),mod('knowledge.arms'),mod('core.gun_proto') local out={} for _,g in ipairs(arms.hand_guns()) do local ap=gp.attack(prototypes.item[g]) \
+         local cats=ap and arms.categories(ap) or {} for _,a in ipairs(arms.ammo_list()) do local ok,at=pcall(function() return prototypes.item[a.name].get_ammo_type('player') end) \
+         if cats[a.category] and ok and at.target_type=='direction' and threat.blast(a.name)==0 and threat.ammo(a.name).flies then local st=threat.shot_stats(game.forces.player,ap,a.name) \
+         out[#out+1]={gun=g,ammo=a.name,dead=st.dead or 0,share=(threat.ammo(a.name).skips or {share=1}).share,range=arms.range_with(ap,a.name)} end end end rcon.print(helpers.table_to_json(out))",
+    )
+    .await?;
+    let pairs = pairs.as_array().cloned().unwrap_or_default();
+    check!(
+        case,
+        pairs.iter().any(|p| p["dead"].as_f64() > Some(0.0)),
+        "a gun here fires past what is near: {pairs:?}"
+    );
+    // One shooter and one enemy that stands still for each distance, a row each; the game's own damage events are the count.
+    let far: Vec<f64> = FAR.map(f64::from).collect();
+    let at: Vec<f64> = std::iter::once(NEAR).chain(far.iter().copied()).collect();
+    let list = at.iter().map(f64::to_string).collect::<Vec<_>>().join(",");
+    server
+        .lua(&format!(
+            "local s=game.create_surface('range',{{width=200,height=4000}}) s.generate_with_lab_tiles=true for y=0,{},32 do s.request_to_generate_chunks({{0,y}},2) end s.force_generate_chunk_requests() \
+             _G.who,_G.hits,_G.guns={{}},{{}},{{}} script.on_event(defines.events.on_entity_damaged,function(ev) local w=_G.who[ev.entity.unit_number] if w then _G.hits[w]=_G.hits[w]+1 ev.entity.health=ev.entity.max_health end end) rcon.print(1)",
+            pairs.len() * at.len() * 9 + 64
+        ))
+        .await?;
+    for (i, p) in pairs.iter().enumerate() {
+        server
+            .lua(&format!(
+                "local s=game.surfaces.range _G.guns[{i}]={{}} for k,d in ipairs({{{list}}}) do local y=({i}*{}+k)*9 local c=s.create_entity{{name='character',position={{0,y}},force='player'}} \
+                 c.insert{{name={gun},count=1}} c.insert{{name={ammo},count=20}} local b=s.create_entity{{name='medium-biter',position={{d,y}},force='enemy'}} b.disabled_by_script=true b.teleport({{d,y}}) \
+                 local id='{i}/'..k _G.who[b.unit_number]=id _G.hits[id]=0 _G.guns[{i}][k]={{c,c.get_item_count({ammo})*prototypes.item[{ammo}].magazine_size}} \
+                 c.shooting_state={{state=defines.shooting.shooting_enemies,position=b.position}} end rcon.print(1)",
+                at.len(),
+                gun = p["gun"],
+                ammo = p["ammo"],
+            ))
+            .await?;
+    }
+    wait_ticks(server, 600).await?;
+    let mut wrong = Vec::new();
+    for (i, p) in pairs.iter().enumerate() {
+        let shots = server
+            .lua(&format!(
+                "local o={{}} for k,g in ipairs(_G.guns[{i}]) do local a=g[1].get_inventory(defines.inventory.character_ammo)[1] local size=prototypes.item[{ammo}].magazine_size \
+                 local left=g[1].get_item_count({ammo})*size-(a.valid_for_read and size-a.ammo or 0) o[k]=_G.hits['{i}/'..k]/math.max(g[2]-left,1) g[1].destroy() end rcon.print(helpers.table_to_json(o))",
+                ammo = p["ammo"],
+            ))
+            .await?;
+        let hit: Vec<f64> =
+            serde_json::from_str(shots.trim()).map_err(|e| format!("{e}: {shots}"))?;
+        let reach = p["range"].as_f64().unwrap_or(0.0);
+        let within: Vec<f64> = far
+            .iter()
+            .zip(&hit[1..])
+            .filter(|(d, _)| **d < reach)
+            .map(|(_, h)| h.min(1.0))
+            .collect();
+        let mean = within.iter().sum::<f64>() / within.len().max(1) as f64;
+        let (dead, share) = (
+            p["dead"].as_f64().unwrap_or(0.0),
+            p["share"].as_f64().unwrap_or(1.0),
+        );
+        println!(
+            "read\tflypast\t{}\t{}\tdead {dead:.1}\tshare {share:.2}\tat {NEAR}: {:.2}\tfrom 7 to 18: {mean:.2}",
+            p["gun"], p["ammo"], hit[0]
+        );
+        if (dead > NEAR) != (hit[0] < 0.05)
+            || (share < 1.0) != (mean < 0.9)
+            || (share - mean).abs() > 0.2
+        {
+            wrong.push(format!(
+                "{} {}: dead {dead:.1} share {share:.2}, hits {hit:?}",
+                p["gun"], p["ammo"]
+            ));
+        }
+    }
+    check!(
+        case,
+        wrong.is_empty(),
+        "what is said of a gun's rounds is what the game does: {wrong:?}"
+    );
+    // One of each held, a biter beside it: the gun that hits it is in hand, and is the gun for the bulk.
+    let held = modj(
+        server,
+        &format!(
+            "local threat,arms,gp=mod('knowledge.threat'),mod('knowledge.arms'),mod('core.gun_proto') local r=storage.engineers[0] local e={E} local s=e.surface mod('jobs').cancel(r) e.clear_items_inside() e.teleport({{0,0}}) \
+             local past,near for look=1,2 do for _,g in ipairs(arms.hand_guns()) do local ap=gp.attack(prototypes.item[g]) for _,a in ipairs(arms.ammo_list()) do if arms.categories(ap)[a.category] and threat.blast(a.name)==0 then \
+             local st=threat.shot_stats(e.force,ap,a.name) local v=threat.per_shot(threat.ammo(a.name),{{}},st.mult)*st.rate if look==1 and st.dead and (not past or v>past[3]) then past={{g,a.name,v}} end \
+             if look==2 and not st.dead and g~=past[1] and st.rate>=1 and st.range<=20 and v>0 and (not near or v<near[3]) then near={{g,a.name,v}} end end end end end \
+             for i,x in ipairs({{past,near}}) do e.get_inventory(defines.inventory.character_guns)[i].set_stack{{name=x[1]}} e.get_inventory(defines.inventory.character_ammo)[i].set_stack{{name=x[2],count=prototypes.item[x[2]].stack_size}} e.insert{{name=x[2],count=200}} end \
+             e.selected_gun_index=1 local b=s.create_entity{{name='medium-biter',position={{2,0}},force='enemy'}} storage.beside=b r.engage=nil \
+             local general for _,x in ipairs(mod('combat.kit_roles').slot_roles(e)) do if x.role=='general' then general=x.gun end end rcon.print(helpers.table_to_json{{past=past,near=near,general=general}})"
+        ),
+    )
+    .await?;
+    wait_ticks(server, 120).await?;
+    let after = modj(
+        server,
+        &format!("local e={E} rcon.print(helpers.table_to_json{{slot=e.selected_gun_index,alive=storage.beside.valid,health=e.health}})"),
+    )
+    .await?;
+    println!("flypast, one of each held: {held}, two seconds later {after}");
+    check!(
+        case,
+        held["general"] == held["near"][0] && after["alive"] == false,
+        "the gun that hits what is beside it is the one used: {held}, {after}"
+    );
+    Ok(())
+}

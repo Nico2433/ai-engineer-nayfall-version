@@ -237,7 +237,7 @@ local function choose_roles(e, has, count)
     local info = gun_info(e, g, has, count)
     if info.ammo then
       local st = threat.shot_stats(e.force, gunproto.attack(prototypes.item[g]), info.ammo)
-      info.alpha, info.rate = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.rate
+      info.alpha, info.rate, info.near = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.rate, st.dead == nil
       if info.area then
         if not area or (info.enough and not area.enough) or (info.enough == area.enough and info.dps > area.dps) then area = info end
       else
@@ -265,7 +265,14 @@ local function choose_roles(e, has, count)
   local function coverage(p) return p.dps * (0.5 + 0.5 * p.range / math.max(widest, 1)) * (p.line and 0.5 or 1) end
   local general
   for _, p in ipairs(plains) do
-    if p ~= heavy and (not general or (p.enough and not general.enough) or (p.enough == general.enough and coverage(p) > coverage(general))) then general = p end
+    -- (Enough rounds first, then one that hits what bites, then the most damage.)
+    local better = not general
+    if general then
+      if p.enough ~= general.enough then better = p.enough
+      elseif p.near ~= general.near then better = p.near
+      else better = coverage(p) > coverage(general) end
+    end
+    if p ~= heavy and better then general = p end
   end
   if not general then general = heavy; heavy = nil end
   local notes = {}
@@ -414,7 +421,7 @@ local function slot_roles(e)
       if s.ammo then
         local st = threat.shot_stats(e.force, gunproto.attack(prototypes.item[s.gun]), s.ammo)
         s.alpha = threat.per_shot(threat.ammo(s.ammo), {}, st.mult)
-        s.dps = s.alpha * st.rate
+        s.dps, s.near = s.alpha * st.rate, st.dead == nil
       end
     end
   end
@@ -424,7 +431,8 @@ local function slot_roles(e)
   for _, s in ipairs(plain) do
     local v = (s.dps or 0) * (0.5 + 0.5 * s.range / math.max(widest, 1)) * ((s.ammo and threat.ammo(s.ammo).line) and 0.5 or 1)
     s.value = v
-    if not general or v > general.value then general = s end
+    local near, held = s.near or false, general and general.near or false
+    if not general or near and not held or near == held and v > general.value then general = s end
   end
   for _, s in ipairs(list) do
     if s.area then s.role = "area"
@@ -538,6 +546,7 @@ function M.engage(rec)
     -- (Rounds left: a gun nearly out is the priority target's, and loses the rest.)
     local rounds = s.count * (prototypes.item[s.ammo].magazine_size or 1)
     if rounds < 10 and target ~= best then value = value * rounds / 10 end
+    if d < (s.stats.dead or 0) then value = 0 end -- (its rounds fly past it)
     return value
   end
   for _, s in ipairs(guns) do
