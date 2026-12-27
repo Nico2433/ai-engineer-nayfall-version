@@ -198,7 +198,7 @@ local function note_turrets(rec, all)
   local clearing, n, first = false, 0, nil
   for _, job in ipairs(all) do
     clearing = clearing or job.kind == "clear"
-    local put = kinds[job.kind].put_down
+    local put = (kinds[job.kind or ""] or {}).put_down
     for _, t in ipairs(put and put(job) or {}) do
       if t.valid then n, first = n + 1, first or t end
     end
