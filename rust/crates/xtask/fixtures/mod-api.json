@@ -399,10 +399,12 @@
     "clear_way": "function",
     "cleared": "function",
     "footprint": "function",
+    "own_pole": "function",
     "part_fits": "function",
     "pole_bypass": "function",
     "pole_swap": "function",
     "snap": "function",
+    "spent_poles": "function",
     "taken": "function"
   },
   "autopilot_hand": {

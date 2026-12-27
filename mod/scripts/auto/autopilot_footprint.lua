@@ -181,9 +181,8 @@ function P.spent_poles(rec, drill, gone, kept)
   local surface, force = drill.surface, drill.force
   gone[drill.unit_number] = true
   local queue = {}
-  for _, pole in ipairs(surface.find_entities_filtered{type = "electric-pole", force = force, position = drill.position, radius = wire_reach()}) do
-    if poles.supplies(pole.position, poles.supply_of(pole.name, pole.quality), drill.bounding_box) then queue[#queue + 1] = pole end
-  end
+  -- (Every one that powers it: none is taken as the answer.)
+  poles.supplier(surface, force, drill.bounding_box, function(pole) queue[#queue + 1] = pole return false end)
   local function serves(pole)
     local reach = poles.supply_of(pole.name, pole.quality)
     local function other(p) return p ~= pole and not gone[p.unit_number] end
