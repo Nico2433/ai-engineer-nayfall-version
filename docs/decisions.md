@@ -11,6 +11,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **One owner per helper, rule and list** (owner, 2026-12-18): two copies that differ are resolved to one behaviour, the one that is right for a player.
 - **The engine decides, everyone else asks: to the letter** (owner, 2026-12-26). Each decision has one engine, which weighs who owns the thing, who asked, the permissions, the settings, the standing orders and what is going on now. A job, tool, goal or reflex hands it what it wants and why, and does what it answers.
   - Where two want the same thing at once (a job and a reflex), the engine picks, by an order written in one place. "It writes last, so it wins" is a fault even while it comes out right.
+  - **An engine does only its own** (owner, 2026-12-27: single responsibility): one matter, one reason to change. What it lacks it says in its answer, and the procedure asks the next engine ([rule 9](architecture.md#the-rules)).
   - An engine may be several files, split by their logic (`<name>_<part>.lua`). It is still one: the parts work things out and propose, one place in it has the last word by its queue and priorities, and the rest of the mod asks there, not a part.
   - A new case is a new rule or input of the engine, not an exception where it is asked.
   - An exception needs the owner's word and a measurement; having read the code isn't enough.
@@ -53,6 +54,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 ## Combat
 
 - **Every choice comes from the prototypes and the force's research** (owner, 2026-12-16): damage per type after the enemy's resistances, rate, range, area, against the enemies it is sent at. One owner for ammo, guns, turrets and walls, `knowledge/arms.lua`; one for the values, `knowledge/threat.lua`. Loadouts are roles (general, area, priority), not slots.
+- **Which gun and which rounds, three rules** (2026-12-27, not built yet). The gun in slot 1 is the general one, never the heavy, slow gun while another plain gun is there (owner: that one supports, for priority targets). The general gun never gets area rounds, so it may always fire. Rounds whose blast is over 8 tiles are nobody's loadout: only a plan that asks for them (`atomic`) loads them. Found by the blast, never by a name.
 - **Area ammo is never chosen nor kept while something of ours is in its blast.** What is loaded stays unless another is worth 15% more.
 - **It says what is hand-placed and hand-fed.** Turrets are never called automated while nothing feeds them by belt.
 - **`defense`, `fortify` and `drive` are separate tools** (2026-12-11). Status is immediate; fetching gear, firing a volley, fortifying and driving can start jobs. A fortification reports gaps rather than failing the whole job.
@@ -62,7 +64,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 
 | What wants the engineer | It leaves alone | The cut job |
 |---|---|---|
-| A hit on its body, an enemy in reach | a fight; it sits in a vehicle | kept |
+| A hit on its body, an enemy in reach | a fight (a bite, not an enemy only in reach, gets through a `clear` outside the stages that are its fight); it sits in a vehicle | kept |
 | A hit on the vehicle it sits in | a fight, a drive | kept |
 | Lightning, while hurt | a fight, the shelter, a vehicle's seat | kept |
 | A turret under attack nearly dry | a fight, the shelter, a seat, the arming, another reload | kept |
@@ -71,6 +73,8 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 | A hung block's job | the same, another block's job, a queued step | a goal's job, decided again |
 | Keep-busy, the goals, upkeep, the kit | everything | nothing |
 
+  - A `clear` that only watches the spidertrons it sent ahead is no fight of the engineer's: a hit, a turret and a bite have it, and the spidertrons fight on.
+  - Falling back from what a clear can't meet goes over whatever job comes next, which waits.
 - **Who gets the engineer when it is free** (2026-12-26): the same engine, in one order, whichever clock looks first. Nothing takes it while one above could, so before this a queued order sometimes waited behind a turret round that started a few ticks earlier.
 
 | Order | Who | Why there |
@@ -88,6 +92,11 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **Its own work leaves it in a vehicle** (2026-12-24): only keep-busy's and the goals' jobs, or a turret with nothing left that the seat can't reach, take it out, and not while somebody rides with it, the vehicle moves or it was told to get in or stay. What a player asks for does.
 
 - **Turrets sized to the attack, one record a place** (owner, 2026-12-26). `combat/guards.lua` has the last word; what was attacked or has the cloud at it is a place (`knowledge/guard_places.lua`), one a force, never one an engineer, kept while buildings stand there. The raid to expect is the larger of the largest counted there and 1.75 times what the spawners within 200 tiles send, of those the cloud is at or a chunk from; a turret for nine small biters holds it (measured, eight runs of three hours). What a place had and lost, and the first pair of a place with none, go up at once; more are paid from a quarter of the iron plates made in the last ten minutes (half where something was just lost), so the base is still built; turrets the engineer already holds cost nothing. While a side the cloud is at has no first pair, no paid pair goes anywhere; while that pair waits for materials, or its turrets stand empty with no magazines to be had or made, nothing is held back for it. Turrets nobody has loaded for ten minutes, whatever the reason, hold nothing and no other side's pairs wait on them; a side is waited for only by one who has it on their list. The cloud's side is measured from what is kept, never from turrets or walls. One engineer goes. A ring ordered with `fortify` is left as it is, and a turret a player takes out isn't put back.
+- **Falling back, unarmed, and the corpse** (owner, 2026-12-27, not built yet).
+  - After falling back from a nest it goes back for its turrets: only healthy and with nothing hostile near, 90 seconds at most, then it says what stays. After a Stop they stay where they are.
+  - With no gun that can fire it steps back before the first bite; joined only if the plays show no more deaths and no slower building.
+  - An order for the corpse by a risky way goes and says so, like any order to walk. A sure death is refused, and it turns back when the way becomes one.
+  - With its things in hand and enemies near, it gets away first and then says it is done.
 
 ## Memory and conversation
 
@@ -115,6 +124,11 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **An order may use more than the engineer's own works** (owner, 2026-12-27; each is a cell of supply's one table, `job/supply_decide.lua` `ROWS`, and none is built yet). "Build these ghosts" takes the parts it was told to put in a chest, never from a chest that feeds a machine that uses them, nor from the gear chest; ghosts of its own planning leave all three.
 - **One rule for its own works** (owner, 2026-12-27): not what an order had put away, not what a chest keeps for a machine it feeds, no walk that isn't worth it. Keeping labs fed is a player's standing order, so it may use what an order put away; a lab of its own works may not, and says which chest has the packs.
 - **An order takes what a chest keeps** (owner, 2026-12-27), and its answer names the machine left without. The gear chest last of all, and only for its owner.
+- **A far chest that holds only part of what is needed** (owner, 2026-12-27, not built yet): it goes for what lies there when that much is worth the walk (25 rounds needed, 20 in its own chest 300 tiles off), instead of leaving the chest out for not covering it all.
+- **Arming** (owner, 2026-12-27, not built yet). Idle and short of its kit, after a death too, it goes to its gear chest by itself: only with the kit on, nothing hostile near, no order and no Stop in force. "Arm yourself" puts on what there is, makes what lacks, puts that on and only then says it is ready; with a clear or anything else waiting behind it, it doesn't stay to craft. With two tanks and none named, a clear fits the one it is going to use; a plain "arm yourself" still asks which.
+- **Building** (owner, 2026-12-27, not built yet). `place` refuses a tile where a part of a goal is still to go: it names the goal and offers the nearest free spot; the rest of the goal's ground stays open. A blueprint's machines that would freeze are built and said, as `place` does, since the heating tower may be in the same blueprint. A belt or arm of its own that a player turned is said and left as it is, and the rest of the plan goes on.
+- **Feeding** (owner, 2026-12-27, not built yet). "Keep it fed" treats machines as keep-busy treats its own: drills that fuel each other are left alone (one coal when the whole loop is out), a burner lab gets fuel as well as packs. A machine, lab or chest where the walk is sure death isn't fed, and it is said.
+- **Mending** (owner, 2026-12-27, not built yet). A silo, reactor, tank, logistic chest, artillery piece or whatever else a base is made of is watched like the rest: mended, and a bite on it is an attack. A Stop holds mending until a new message or autopilot, and the list isn't forgotten. Walls, and what was built by order, aren't put back by hand: after 0.3.0.
 - **Drills for an order come last** (owner, 2026-12-26, after three iron drills went up beside thousands of plates): first what it may take, however far; then what the base makes, when all of it comes within five minutes (the time one part of a build may take); then the question to the owner, naming who has it, how much and what for. Drills only when nobody has or makes it, or the answer was no. One function, `before_drills` in `job/supply.lua`. A yes is a remembered place; a no is the same place kept with `take` false, and covers what else that player built. `no_drills` on `build_ghosts`, `give` and `insert` is a player's word against them: kept for that player and that order, then it builds or gives what it can and names what is missing. What is missing is said as the item the order takes, never as its ore (a small model went looking for ore). The same question is asked about what no hand makes here and somebody has (steel for a pole). Far chests and machines are found by the index's reading, a minute old at most.
 - **What a player takes out by hand stays out** (owner, 2026-12-23): the engineer never puts back a part of its work that a player mined. It says so once and goes on with what still works; if production stands without the part, the goal pauses until told to put it back. What enemies destroy is always rebuilt. The same for lines, columns, outposts, farms, fluid lines and blocks.
 - **An old save's gaps count as taken out by hand** (owner, 2026-12-24): nobody recorded who took what was missing before the update, so autopilot puts a part of the opening back only where its remains or its ghost lie. The rest stays out, said once, and autopilot off and on brings it back. With less than half of a line, the plant or the lab left (remains and ghosts count as standing) it was taken down on purpose, or never stood: it is forgotten. Rather leave out what biters took long ago than rebuild what a player removed.

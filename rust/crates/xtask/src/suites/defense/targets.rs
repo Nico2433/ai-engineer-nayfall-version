@@ -259,9 +259,9 @@ pub(super) async fn priority(server: &Server) -> R<()> {
     .await?;
     let ammo_for = |better: f64| {
         format!(
-            "local T=mod('threat') local K=mod('kit') local real=T.ammo T.ammo=function(n) local a=real(n) local c={{}} for k,v in pairs(a) do c[k]=v end if n=='shotgun-shell' then c.damage={{physical=100}} elseif n=='piercing-shotgun-shell' then c.damage={{physical=100*{better}}} end return c end \
+            "local T=mod('threat') local real=T.ammo T.ammo=function(n) local a=real(n) local c={{}} for k,v in pairs(a) do c[k]=v end if n=='shotgun-shell' then c.damage={{physical=100}} elseif n=='piercing-shotgun-shell' then c.damage={{physical=100*{better}}} end return c end \
              local e=game.surfaces[1].find_entities_filtered{{type='character'}}[1] local ammo=e.get_inventory(defines.inventory.character_ammo) ammo[1].clear() ammo[1].set_stack{{name='shotgun-shell',count=50}} \
-             local r=K.roles(e,function(n) return n=='combat-shotgun' or prototypes.item[n].type~='gun' end,function() return 50 end) T.ammo=real rcon.print(tostring(r.short and r.short.ammo))"
+             local r=mod('gear').roles_by(e,function(n) return n=='combat-shotgun' or prototypes.item[n].type~='gun' end,function() return 50 end) T.ammo=real rcon.print(tostring(r.short and r.short.ammo))"
         )
     };
     let stays = modl(server, &ammo_for(1.1)).await?;
@@ -290,7 +290,7 @@ pub(super) async fn priority(server: &Server) -> R<()> {
         "{'rocket-launcher',1},{'rocket',50},{'explosive-rocket',50}",
     )
     .await?;
-    let area = modl(server, "local K=mod('kit') local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local r=K.roles(e,function(n) return e.get_item_count(n)>0 end,function(n) return e.get_item_count(n) end) rcon.print(tostring(r.area and r.area.ammo)..' '..tostring(r.long and r.long.ammo))").await?;
+    let area = modl(server, "local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local r=mod('gear').roles_by(e,function(n) return e.get_item_count(n)>0 end,function(n) return e.get_item_count(n) end) rcon.print(tostring(r.area and r.area.ammo)..' '..tostring(r.long and r.long.ammo))").await?;
     println!("priority area ammo: {}", area.trim());
     check!(
         "defense/priority",

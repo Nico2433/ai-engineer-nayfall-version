@@ -309,17 +309,20 @@ local function step_walk(rec, walk, job)
   return nil
 end
 
+-- Turning back, whoever judged it: from now the walk is to `spot` (the refuge calm gives), and the job ends there with `why`.
+local function turn_back(job, spot, why)
+  job.turned, job.walk = {x = spot.x, y = spot.y, why = why}, nil
+end
+
 -- Walk until within `radius` of `position`; true once there. Failures end the job.
 -- `strict` (walk_to): fail when the pathfinder finds no path, instead of walking straight at it.
 local function approach(rec, job, position, radius, strict)
   -- (An ordered walk, `job.set_out` set: what comes into its way turns it back, and it ends where it got back to.)
-  if job.set_out then
-    if not job.turned then
-      local spot, why = how_near.turns(rec.entity, job, position, job.kind == "recover")
-      if why then job.turned, job.walk = {x = spot.x, y = spot.y, why = why}, nil end
-    end
-    if job.turned then position, radius, strict = job.turned, 3, false end
+  if job.set_out and not job.turned then
+    local spot, why = how_near.turns(rec.entity, job, position, job.kind == "recover")
+    if why then turn_back(job, spot, why) end
   end
+  if job.turned then position, radius, strict = job.turned, 3, false end
   local walk = job.walk
   if not walk or walk.target.x ~= position.x or walk.target.y ~= position.y or walk.radius ~= radius then
     walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil}
@@ -373,6 +376,7 @@ local function walk_radius(surface, target)
 end
 
 P.approach = approach
+P.turn_back = turn_back
 
 -- The nest or worm that holds the ground at `position` (core/enemies) and would be on the engineer there now (knowledge/danger), if any.
 function P.nest_on(e, position)

@@ -105,6 +105,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A turret or artillery piece it can't load no longer stops it from repairing, or from making its armor and supplies.
     - Saving while it was still planning an electric outpost no longer stops the game with an error.
     - A siege that may run short of rounds says so before it starts; one that does takes its turrets back and says what is left and how many more it needs.
     - An order to walk, take or build goes by a risky way and says so; only sure death is refused, with what would make it possible, and a walk out of danger never is.
@@ -115,6 +116,8 @@ Date: 26. 12. 2026
     - With biters on it, a siege keeps them off instead of standing there bitten.
     - Retreating with no turret near, it makes for loaded ones farther off, round the buildings instead of getting stuck on them.
     - Sent off with no ammo where something faster than it is about, it says so before leaving and turns back on seeing them.
+    - On a peaceful map or in a cease-fire, biters that won't attack no longer stop it fetching its corpse by itself.
+    - It remembers twelve of its corpses; one more now pushes out the one worth least, not the oldest.
     - A siege takes the other gun to the biters that spit at it from a distance, instead of standing in their acid.
     - A siege shoots the nest or worm standing in front first, not at one its rounds can't reach.
     - The artillery counts the shells a nest really takes as the enemy evolves.
@@ -162,6 +165,8 @@ Date: 26. 12. 2026
     - With mod packs it researches what a mod puts first, and sets furnace recipes right (Krastorio 2).
     - With big mod packs, fewer goals are refused as too many steps away or fail on recipes it can't chain.
     - Where there is no coal, or coal is no fuel (Gleba, some mods), it burns what can be had there, such as wood.
+    - One machine that won't take its fuel no longer keeps the rest from being refuelled: it is passed over and said.
+    - With many machines low on fuel at once, an empty boiler is no longer left for the next trip.
     - Modded labs, science packs and turrets are now used, and heat labs no longer ask for electricity.
     - Solar, fusion and lightning power now count, so it no longer waits for ever for spare power.
     - It no longer says to research what can't be researched, and only queues research it has science packs for.
@@ -248,6 +253,10 @@ Date: 26. 12. 2026
     - With no room in its pack for the equipment, it keeps the armor it wears instead of putting it away with the shields inside.
     - With less than two stacks of its best ammo, arming makes up the rest with the next best, instead of giving back what it held.
     - With a full pack, arming fetches into the room its building items leave, and says what stayed in the chests for want of room.
+    - Bitten in a clear while it makes what it needs or walks to its vehicle, it now gets away or fights back, not just standing.
+    - Stop, a new order or a death in the middle of a clear now says how many turrets it leaves standing, and where.
+    - Falling back from a nest with more work waiting, it now gets away first, not walking on and running off much later.
+    - Putting magazines into a turret that already has its fill no longer fails the order.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

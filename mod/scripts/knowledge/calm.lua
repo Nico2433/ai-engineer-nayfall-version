@@ -55,21 +55,32 @@ local function far()
 end
 
 -- The first hostile to `force` that counts at `at` for `purpose` (a name of M's), of `types` (default: all); nil: calm.
-function M.foe(surface, force, at, purpose, types)
-  local figure, moving, fixed = M[purpose], {}, {}
+-- `attacking`: only those that would attack it (enemies.attackers), not the idle biters of a peaceful map or a cease-fire.
+function M.foe(surface, force, at, purpose, types, attacking)
+  local figure, moving, fixed, among = M[purpose], {}, {}, nil
+  if attacking then
+    among = {}
+    for _, name in ipairs(enemies.attackers(surface, force)) do among[name] = true end
+    if not next(among) then return nil end
+  end
+  local function counts(f) return not among or among[f.force.name] end
   assert(type(figure) == "number", "calm: no such purpose: " .. tostring(purpose))
   for _, t in ipairs(types or enemies.HOSTILE_TYPES) do
     local list = enemies.is_gun(t) and t ~= "character" and fixed or moving
     list[#list + 1] = t
   end
-  if moving[1] and enemies.any_near(surface, force, at, figure, moving) then return enemies.near(surface, force, at, figure, moving)[1] end
+  if moving[1] and enemies.any_near(surface, force, at, figure, moving) then
+    for _, f in ipairs(enemies.near(surface, force, at, figure, moving)) do
+      if counts(f) then return f end
+    end
+  end
   -- (Worms and guns by their own reach alone, whatever the figure; units past it only when some kind reaches that far.)
   for class, list in pairs({guns = fixed, units = moving}) do
     local reach = far()[class]
     if (class == "guns" or reach > figure) and list[1] then
       for _, f in ipairs(enemies.near(surface, force, at, reach, list)) do
         local range = range_of(f.prototype)
-        if range > 0 and geometry.distance(f.position, at) <= range + AROUND and (not enemies.is_gun(f.type) or enemies.can_fire(f)) then
+        if range > 0 and counts(f) and geometry.distance(f.position, at) <= range + AROUND and (not enemies.is_gun(f.type) or enemies.can_fire(f)) then
           return f
         end
       end
@@ -257,8 +268,8 @@ function M.turns(e, job, to, back)
 end
 
 -- The same where `entity` stands, for its force: yes or no.
-function M.at(entity, purpose, types)
-  return M.foe(entity.surface, entity.force, entity.position, purpose, types) ~= nil
+function M.at(entity, purpose, types, attacking)
+  return M.foe(entity.surface, entity.force, entity.position, purpose, types, attacking) ~= nil
 end
 
 return M

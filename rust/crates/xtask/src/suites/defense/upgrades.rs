@@ -5,7 +5,8 @@ use super::*;
 pub(super) async fn upgrade_waits(server: &Server) -> R<()> {
     let case = "defense/upgradewaits";
     let _feed = world(server).await?;
-    // An unfuelled drill, weak turrets, everything for the better rounds but their steel.
+    // A radar with no power (an owner's goal keeps upkeep running, so it is one to be seen to), weak turrets, everything for the better
+    // rounds but their steel.
     modl(
         server,
         &format!(
@@ -14,7 +15,9 @@ pub(super) async fn upgrade_waits(server: &Server) -> R<()> {
              local c=own(s.create_entity{{name='steel-chest',position={{4.5,0.5}},force='player'}}) \
              for _,n in ipairs({{'iron-plate','copper-plate','coal'}}) do c.insert{{name=n,count=400}} end c.insert{{name='stone-furnace',count=2}} \
              e.insert{{name='iron-plate',count=400}} e.insert{{name='copper-plate',count=200}} e.insert{{name='coal',count=20}} \
-             storage.drill=own(s.create_entity{{name='burner-mining-drill',position={{-12,0}},force='player'}}) \
+             storage.dark=own(s.create_entity{{name='radar',position={{-12,0}},force='player'}}) own(s.create_entity{{name='small-electric-pole',position={{-9.5,0.5}},force='player'}}) \
+             local weak=own(s.create_entity{{name='electric-energy-interface',position={{-9,-1}},force='player'}}) weak.power_usage=0 weak.power_production=500 weak.electric_buffer_size=10000 weak.energy=0 \
+             storage.goals=storage.goals or {{}} storage.goals[0]=storage.goals[0] or {{list={{}}}} table.insert(storage.goals[0].list,{{id='g999',status='COMPLETE',surface=s.name,item='x',origin='PLAYER',tasks={{}},trace={{}},evaluated=game.tick+10000000}}) \
              storage.weak={{}} for i,p in ipairs({{{{-4,3}},{{-4,-3}}}}) do local t=own(s.create_entity{{name='gun-turret',position=p,force='player'}}) t.insert{{name='firearm-magazine',count=11}} storage.weak[i]=t end r.auto=r.auto or {{}} r.auto.ammo_at=0 r.defense=r.defense or {{}} r.defense.next_better=game.tick+60 rcon.print(1)"
         ),
     )
@@ -25,7 +28,7 @@ pub(super) async fn upgrade_waits(server: &Server) -> R<()> {
         check!(
             case,
             now.trim().is_empty(),
-            "it waits while power or fuel is down: {now}"
+            "it waits while power is down: {now}"
         );
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     }
@@ -40,7 +43,7 @@ pub(super) async fn upgrade_waits(server: &Server) -> R<()> {
             Ok((!modl(server, busy).await?.trim().is_empty()).then_some(()))
         })
         .await?;
-    modl(server, "storage.drill.destroy() rcon.print(1)").await?;
+    modl(server, "storage.dark.destroy() rcon.print(1)").await?;
     // Short of iron for all that was planned, with enough for a turret at a time: made by shares, the turret nearest the behemoth
     // first. Waited for in game ticks: it is minutes of smelting and hand-crafting.
     let mut stood = String::new();

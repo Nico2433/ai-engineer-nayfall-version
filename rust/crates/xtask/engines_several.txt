@@ -22,3 +22,4 @@ part combat/clear_fleet combat/vehicle_remote L4: the fleet drives by the remote
 part combat/clear_job combat/vehicle_remote L4: a clear drives by the remote's own functions
 where-from none: the choosers go into job/supply one step at a time, until step 9 of obtain-design
 supply-table none: job/base_supply_view has supply_decide choose among the force's places (an errand's next stop): goes with where-from, at step 9 of obtain-design
+gear-choice none: the choosers go into combat/gear one step at a time, until step 4 of arm-design

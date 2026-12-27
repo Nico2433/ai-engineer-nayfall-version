@@ -28,16 +28,24 @@ local function take(entity, item, count)
   return {pos = entity.position, step = {action = "take", item = item, count = count, x = x, y = y}}
 end
 
--- Visits in nearest-first order from the engineer, as one steps job.
+-- Visits in nearest-first order from the engineer, as one steps job. More than it takes: those with a `rank` are kept (1 first, then 2, as
+-- they come), the nearest of the others with them.
 local function route(rec, todo, describe)
   local out, here = {}, rec.entity.position
+  local room = steps_job.MAX
+  for rank = 1, 2 do
+    for _, visit in ipairs(todo) do
+      if visit.rank == rank and room > 0 then visit.kept, room = true, room - 1 end
+    end
+  end
   while #todo > 0 and #out < steps_job.MAX do
     local best, best_d
     for i, visit in ipairs(todo) do
       local d = util.distance(here, visit.pos)
-      if not best_d or d < best_d then best, best_d = i, d end
+      if (visit.kept or room > 0) and (not best_d or d < best_d) then best, best_d = i, d end
     end
     local visit = table.remove(todo, best)
+    if not visit.kept then room = room - 1 end
     out[#out + 1] = visit.step
     here = visit.pos
   end

@@ -56,10 +56,18 @@ local function holds_other(t, name)
   local inv = arms.ammo_inventory(t)
   return inv and inv[1] and inv[1].valid_for_read and inv[1].name ~= name or false
 end
--- The turrets a running fight told of (M.load_turret): the kind and number it planned for this one, or nil.
+-- The kind and number a job under way has for this turret, or nil: a running fight's (M.load_turret), or a trip's that loads what it
+-- puts up (its insert steps with `upto`). The upkeep giving the first one more, the trip had nothing left for the second.
 local function claimed(rec, t)
-  local j = job_chain.find(rec, function(job) return job.loads and job.loads[t.unit_number] end)
-  return j and j.loads[t.unit_number]
+  local told
+  job_chain.find(rec, function(job)
+    told = job.loads and job.loads[t.unit_number]
+    for _, step in ipairs(not told and job.kind == "steps" and job.steps or {}) do
+      if step.upto and step.x == t.position.x and step.y == t.position.y then told = {ammo = step.item, each = step.count} break end
+    end
+    return told
+  end)
+  return told
 end
 -- The one way a fight puts rounds in a turret: `ammo` until it holds `count`. With `job`, that is what the turret is to hold until
 -- the job ends, and the upkeep keeps it so. Returns how many went in.
@@ -154,6 +162,27 @@ local function reachable(rec, e, low, turrets)
   d.reload_waits = waits > 0 or nil
   return ready
 end
+-- What a turret is loaded by: turret_ctx, or just its categories when there is nothing to weigh.
+local function load_ctx(holder, t, fill)
+  return turret_ctx(holder, t, 1, fill) or {cats = arms.turret_categories(t), holder = holder, keep_held = true}
+end
+-- The rounds it can make now for the turret of `ctx`, of what it holds and nothing else has a claim on (nil: none).
+local function rounds_to_make(rec, ctx)
+  return arms.craftable(rec.entity, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
+end
+-- Whether the upkeep is about to use plates for rounds: a gun is low and it can do something about it now. Not about one it won't
+-- go to (d.held), nor one it has nothing for and can make nothing for from what is held (d.short: asked again of what is held now, for
+-- plates may have come since). Mending, what the kit makes from spare materials and the engineer's own armor wait for this, never for
+-- the mark d.low by itself.
+function M.plates_for_rounds(rec)
+  local d = rec.defense
+  if not (d and d.low) or d.held then return false end
+  if not d.short then return true end
+  for _, t in pairs(d.short.guns or {}) do -- (none on a mark an older version left: the next look writes it anew)
+    if t.valid and rounds_to_make(rec, load_ctx(rec.entity, t)) then return true end
+  end
+  return false
+end
 local function upkeep(rec, e)
   local turrets = owned(rec, TURRET_TYPES)
   local arty = owned(rec, ARTILLERY_TYPES)
@@ -180,7 +209,7 @@ local function upkeep(rec, e)
     local n = ammo_count(t)
     if n < SHELL_LOW then low[#low + 1] = {t = t, n = n, fill = SHELL_FILL} end
   end
-  d.low = #low > 0 or nil -- (engineer.care leaves the plates for magazines while this is set)
+  d.low, d.held = #low > 0 or nil, nil -- (`held`: it won't load them now; what waits for them asks M.plates_for_rounds)
   if #low == 0 then
     d.short, d.last_craft, d.reload_waits = nil, nil, nil
     if not e.vehicle then ammo_upgrade.upgrade(rec, e, turrets) end
@@ -190,7 +219,7 @@ local function upkeep(rec, e)
   -- (On foot; from a seat it gets out only as before.)
   if not e.vehicle then
     low = reachable(rec, e, low, turrets)
-    if #low == 0 then return end
+    if #low == 0 then d.held = true return end
   end
   -- A turret that is under attack and nearly dry is topped up even in the middle of another job (as the evade reaction does): the job is
   -- set aside and goes on after. Not while it is fighting or clearing itself (those load their own).
@@ -227,7 +256,7 @@ local function upkeep(rec, e)
     for _, l in ipairs(low) do
       if l.n == 0 then empty[#empty + 1] = l end
     end
-    if #empty == 0 then return end
+    if #empty == 0 then d.held = true return end
     low = empty
   end
   -- Held ammo, then ammo out of the gear chests and wherever supply finds it (kit.at_hand), then crafting.
@@ -237,9 +266,10 @@ local function upkeep(rec, e)
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
   local missing_kind, to_make, lacking, lacks
+  local without = {} -- (one gun of each kind it can make nothing for)
   for _, l in ipairs(low) do
     local pack = pack_for(rec, e, l)
-    local ctx = turret_ctx(pack, l.t, 1, l.fill) or {cats = arms.turret_categories(l.t), holder = pack, keep_held = true}
+    local ctx = load_ctx(pack, l.t, l.fill)
     local name, _, have = arms.pick(ctx)
     have = name and (have - (reserved[name] or 0)) or 0
     local swap = name and holds_other(l.t, name)
@@ -263,11 +293,12 @@ local function upkeep(rec, e)
         bring[found] = (bring[found] or 0) + take
         fed[#fed + 1] = {l = l, insert = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo"}}
       else
-        local make = arms.craftable(e, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
+        local make = rounds_to_make(rec, ctx)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
           if l.guard and M.kit then for_guard[make] = true end
         else
           lacking, lacks = lacking or l.t, (lacks or 0) + l.fill - l.n
+          without[l.t.name] = l.t
           local named = arms.makeable(e.force, ctx)
           to_make = to_make or named
           missing_kind = missing_kind or (named and why_not(e, named) or ("nothing makes ammo for " .. l.t.name))
@@ -278,7 +309,7 @@ local function upkeep(rec, e)
   for _, item in ipairs(sorted.keys(bring)) do M.kit.take(rec, hand, item, bring[item], steps, "ammo") end
   for _, f in ipairs(fed) do serve(steps, f.l, f.insert) end
   if #steps > 0 then
-    if stays then return end -- (it holds rounds for them and stays where it is)
+    if stays then d.held = true return end -- (it holds rounds for them and stays where it is)
     -- (Past 20 steps the rest waits for the next round.)
     steps_job.cap(steps)
     jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "loading ammo into " .. #low .. " turret(s)"})
@@ -321,7 +352,7 @@ local function upkeep(rec, e)
   end
   -- Nothing to load and nothing to make.
   places.dry(rec, low, true)
-  d.short = {turrets_low = #low, make = to_make, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
+  d.short = {turrets_low = #low, make = to_make, guns = without, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
   if game.tick - (d.short_told or -SHORT_TOLD) >= SHORT_TOLD then
     d.short_told = game.tick
     util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why,

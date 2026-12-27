@@ -1,6 +1,7 @@
 -- Shared by autopilot's parts: the build order's constants, and what failed too often set aside. (Its state record and its log are crew/news.lua's.)
 
 local enemies = require("scripts.core.enemies")
+local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local news = require("scripts.crew.news")
 local P = {}
@@ -75,8 +76,10 @@ function P.why_aside(rec, action)
   local entry = rec.auto.aside[same(action.describe)]
   return tostring(entry.why)
 end
-function P.tally(rec, what, ok, result, essential)
-  local s, key, now = P.state(rec), same(what), game.tick
+-- (`key`: what it is counted under, when not its words.)
+function P.tally(rec, what, ok, result, essential, key)
+  local s, now = P.state(rec), game.tick
+  key = key or same(what)
   s.tries, s.aside = s.tries or {}, s.aside or {}
   for k, x in pairs(s.tries) do if now - x.tick > FORGET then s.tries[k] = nil end end
   for k, x in pairs(s.aside) do if now - x.till > FORGET then s.aside[k] = nil end end
@@ -100,6 +103,25 @@ function P.tally(rec, what, ok, result, essential)
   entry.told[why] = true
   P.tell(rec, what .. " failed " .. MAX_FAILS .. " times the same way, so I leave it a while and try again" ..
     (essential and " every 5 minutes (it keeps the base running: have a look)" or " less and less often") .. ": " .. tostring(result))
+end
+-- The stops of a fuel round that went on past those that refused, each counted by its place: what keeps refusing rests alone, and it is said.
+P.FUEL_STOP = "fuel"
+local function stop_key(x, y) return "fuel at " .. x .. "," .. y end
+function P.tally_stops(rec, job)
+  for _, d in ipairs(job.done_steps or {}) do
+    local s = job.steps[d.step]
+    if s.tag == P.FUEL_STOP then P.tally(rec, "", true, nil, true, stop_key(s.x, s.y)) end
+  end
+  for _, s in ipairs(job.skipped or {}) do
+    if s.tag == P.FUEL_STOP then
+      P.tally(rec, "putting " .. s.item .. " into the machine at " .. geometry.short_text(s), false, s.why, true, stop_key(s.x, s.y))
+    end
+  end
+end
+function P.stop_rests(rec, x, y)
+  local aside = rec.auto and rec.auto.aside
+  local entry = aside and aside[stop_key(x, y)]
+  return entry ~= nil and game.tick < entry.till
 end
 P.REFUEL = REFUEL
 P.LOW = LOW

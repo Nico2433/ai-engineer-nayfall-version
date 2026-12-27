@@ -21,7 +21,6 @@
 1 can-place production/fluid_line_sites: a pump spot, then warmth checked
 1 can-place production/pipe_net: a pipe spot, then its neighbours
 1 coal job/jobs_making: a coal loop only where the starter fuel is coal
-1 coal job/kind_insert: coal stays allowed beside the world's fuel
 1 create combat/defense_artillery: the artillery remote's flare (a character needs the remote in the pack to throw it)
 4 create compat/lignumis: Lignumis's rocket ride: the copy silo and its fire
 1 create compat/obsidiax: that mod's heater, as its own script makes it
@@ -140,3 +139,20 @@
 9 where-from production/outside: what planning counts and watches: goes in step 9
 1 where-from production/research_own: whether there is a pack for a research: goes in step 8
 1 where-from tool/tools_observe: the ghosts observe says it can build: goes in step 7
+2 gear-choice auto/autopilot_defend: theirs: a turret's rounds, stays
+1 gear-choice combat/ammo_upgrade: theirs: a turret's rounds, stays
+1 gear-choice combat/arm_better: what would be better to fetch, for the report: goes in step 4
+6 gear-choice combat/clear_estimate: the siege's own gun: the siege's; theirs: its turrets' and vehicles' rounds, stays
+8 gear-choice combat/defense_arm: slot 1's own ranking goes in 2f, what is loaded goes in step 3, the ammo crafted for it in step 4
+2 gear-choice combat/defense_artillery: theirs: a turret's and a vehicle's rounds, stays
+7 gear-choice combat/defense_fortify: theirs: a turret's rounds, stays
+2 gear-choice combat/defense_reaction: theirs: a turret's rounds, stays
+1 gear-choice combat/defense_status: the report's role of each slot, from what is loaded: goes in step 4
+5 gear-choice combat/defense_upkeep: theirs: a turret's rounds, stays
+4 gear-choice combat/defense_vehicle: theirs: a vehicle's rounds, stays
+1 gear-choice combat/guards: theirs: a turret's rounds, stays
+1 gear-choice combat/kit_fetch: theirs: a turret's rounds, stays
+2 gear-choice combat/kit_roles: the role named from what is loaded goes in step 4; what is loaded goes in step 3
+4 gear-choice combat/kit_stock: theirs: a turret's rounds, stays; one is the report's role of each slot: goes in step 4
+1 gear-choice combat/vehicle: theirs: a vehicle's rounds, stays
+2 gear-choice crew/gear_swap: whether what a craft takes off is the worse gun: goes in step 3

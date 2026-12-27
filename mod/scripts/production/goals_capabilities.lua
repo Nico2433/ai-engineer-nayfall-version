@@ -300,6 +300,21 @@ local RECIPE_SLICE = 1400
     return fuel
   end
 
+  -- What drill `drill` burns instead when `item` is a fuel the mod keeps out of it, or nil when it may go in. A coal drill fueled with anything
+  -- else can't take the coal its partner mines (the loop jams), and wood is for poles: drills burn coal or the world's own fuel (Lignumis:
+  -- peat). Only a drill that fuel doesn't burn in (a modded burner) takes another: what reach.fuel_for finds for it, or any its burner takes
+  -- but wood. THE one answer: insert refuses by it, the fuel round plans by it.
+  function M.drill_refuses(drill, item)
+    if drill.type ~= "mining-drill" or item == "coal" or prototypes.item[item].fuel_value <= 0 then return nil end
+    local world = M.fuel_item(drill.surface, drill.force)
+    if item == world then return nil end
+    local burner = reach.burner(drill.prototype)
+    local other = burner and burner.fuel_categories and not reach.burns(burner, world)
+    local own = other and reach.fuel_for(drill.prototype, drill.surface, drill.force) or nil
+    if other and (item == own or item ~= "wood" and reach.burns(burner, item)) then return nil end
+    return own or world
+  end
+
   -- The fuel `e` works with here when it takes `n` of one: the world's own, but while it hasn't that many of it and holds as much coal, the
   -- coal (a map may have none and somebody have brought it): wood was chopped with two hundred of it in the pack. `stocked()`, when
   -- given: the coal its chests hold, which is coal to be had as well.

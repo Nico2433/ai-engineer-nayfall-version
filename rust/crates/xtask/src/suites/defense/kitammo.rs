@@ -11,7 +11,7 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
             "local r=storage.engineers[0] local e={E} local s=e.surface e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).insert{{name='power-armor-mk2'}} \
              e.insert{{name='iron-plate',count=400}} e.insert{{name='copper-plate',count=200}} e.insert{{name='coal',count=20}} e.insert{{name='stone-furnace',count=2}} \
              storage.weak={{}} for i,p in ipairs({{{{-4,3}},{{-4,-3}}}}) do local t=s.create_entity{{name='gun-turret',position=p,force='player'}} t.insert{{name='firearm-magazine',count=11}} storage.weak[i]=t end \
-             r.auto=r.auto or {{}} r.defense=r.defense or {{}} rcon.print(1)"
+             r.auto=r.auto or {{fails={{}},skip={{}},skipped={{}}}} r.defense=r.defense or {{}} rcon.print(1)"
         ),
     )
     .await?;
@@ -22,7 +22,7 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
         modl(
             server,
             &format!(
-                "local r=storage.engineers[0] local e={E} local d=r.defense mod('jobs').cancel(r) \
+                "local r=storage.engineers[0] local e={E} local d=r.defense mod('jobs').cancel(r) while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end \
                  local up=mod('combat.ammo_upgrade') d.choice=nil d.smelting_till=nil d.next_better=0 up.upgrade(r,e,storage.weak) for _=1,2 do if d.choice then d.next_better=0 up.upgrade(r,e,storage.weak) end end \
                  local out=r.job and tostring(r.job.describe) or (e.crafting_queue_size>0 and 'crafting') or 'nothing' \
                  mod('jobs').cancel(r) while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end r.crafts=nil \
@@ -50,7 +50,7 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
     // A goal's belt is destroyed.
     modl(
         server,
-        "local r=storage.engineers[0] local s=r.entity.surface storage.goal={id='g999',status='COMPLETE',surface=s.name,item='x',origin='AUTONOMOUS'} \
+        "local r=storage.engineers[0] local s=r.entity.surface storage.goal={id='g999',status='COMPLETE',surface=s.name,item='x',origin='PLAYER',tasks={},trace={},evaluated=game.tick+1000000} \
          storage.goals=storage.goals or {} storage.goals[0]=storage.goals[0] or {list={}} table.insert(storage.goals[0].list,storage.goal) \
          local belt=s.create_entity{name='transport-belt',position={0.5,40.5},force='player'} mod('parts').bind(0,storage.goal,belt) belt.die('enemy') rcon.print(1)",
     )
@@ -61,6 +61,37 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
         lost.trim(),
         "something destroyed is to be put back | nothing",
         "it waits for the rebuilding"
+    );
+    // What nobody will put back holds nothing: a paused goal's belt, and the works' belt with the autopilot off.
+    modl(server, "storage.goal.status='PAUSED' rcon.print(1)").await?;
+    let paused = look().await?;
+    modl(
+        server,
+        "local r=storage.engineers[0] local s=r.entity.surface storage.goal.status='CANCELLED' storage.goal.lost=nil \
+         r.auto.works={works=true,status='BUILT',owner=0,surface=s.name,parts={}} \
+         local belt=s.create_entity{name='transport-belt',position={2.5,40.5},force='player'} mod('parts').bind(0,r.auto.works,belt) belt.die('enemy') rcon.print(1)",
+    )
+    .await?;
+    let off = look().await?;
+    println!("upgradeholds, paused goal: {paused}; works with the autopilot off: {off}");
+    for (what, got) in [("a paused goal", &paused), ("the autopilot off", &off)] {
+        check!(
+            case,
+            got.starts_with("nil | ") && !got.ends_with("| nothing"),
+            "{what}: nothing is put back, so it doesn't wait: {got}"
+        );
+    }
+    // With the autopilot on it will be put back.
+    modl(
+        server,
+        "storage.keep_busy=storage.keep_busy or {} storage.keep_busy[0]=true rcon.print(1)",
+    )
+    .await?;
+    let on = look().await?;
+    check!(
+        case,
+        on.starts_with("something destroyed is to be put back | "),
+        "the autopilot on: it waits for the rebuilding: {on}"
     );
     // Put back; a guard turret is missing where the pollution reaches a nest.
     modl(
@@ -173,6 +204,75 @@ pub(super) async fn worm_walk(server: &Server) -> R<()> {
         case,
         n.len() == 3 && n[0] > 25 && n[1] == 0 && n[2] >= 88,
         "round the worm's reach of 25, unhurt and there (closest, health lost, x): {seen} {ended:?}"
+    );
+    Ok(())
+}
+
+/// A trip that puts up two turrets loads both, though the upkeep loads what is near it meanwhile: it gives each no more than the trip
+/// means to, and what it put in counts for the trip.
+pub(super) async fn trip_loads(server: &Server) -> R<()> {
+    let case = "defense/triploads";
+    let mut feed = kitnext::world(server).await?;
+    feed.events.clear();
+    let near = modj(
+        server,
+        &format!(
+            "local rec=storage.engineers[0] local e={E} local s=e.surface e.clear_items_inside() e.teleport({{0,0}}) mod('jobs').cancel(rec) \
+             e.insert{{name='submachine-gun'}} e.insert{{name='firearm-magazine',count=30}} \
+             local b=s.create_entity{{name='small-biter',position={{14,3}},force='enemy'}} b.disabled_by_script=true \
+             local steps={{}} storage.t_pair={{}} \
+             for i,y in ipairs({{0,5}}) do local t=s.create_entity{{name='gun-turret',position={{6,y}},force=e.force}} t.disabled_by_script=true mod('core.built').add(rec,t) storage.t_pair[i]=t \
+             steps[i]={{action='insert',item='firearm-magazine',count=10,upto=true,x=t.position.x,y=t.position.y,tag='ammo'}} end \
+             mod('jobs').start(rec,'steps',{{steps=steps,describe='putting up turrets'}}) mod('defense').tick() \
+             local n={{}} for i,t in ipairs(storage.t_pair) do n[i]=t.get_item_count('firearm-magazine') end rcon.print(helpers.table_to_json(n))"
+        ),
+    )
+    .await?;
+    println!("triploads, the upkeep in the middle of the trip: {near}");
+    feed.until(server, "the trip's end", 60.0, |f| {
+        f.count("job_done") + f.count("job_failed") > 0
+    })
+    .await?;
+    let end = modj(server, "local n={} for i,t in ipairs(storage.t_pair) do n[i]=t.get_item_count('firearm-magazine') end rcon.print(helpers.table_to_json(n))").await?;
+    let failed = feed.of("job_failed").last().cloned().cloned();
+    println!("triploads, its end: {end} {failed:?}");
+    check!(
+        case,
+        near == json!([10, 10]),
+        "the upkeep loads both as the trip would: {near}"
+    );
+    check!(
+        case,
+        failed.is_none() && (0..2).all(|i| end[i].as_i64() >= Some(10)),
+        // (Once it is over the upkeep goes on filling them with what is to spare.)
+        "and the trip ends well with them loaded: {end} {failed:?}"
+    );
+    // Set out while its rounds are still being made: it waits for them at the turret.
+    feed.events.clear();
+    modl(
+        server,
+        &format!(
+            "local rec=storage.engineers[0] local e={E} mod('jobs').cancel(rec) e.clear_items_inside() e.insert{{name='submachine-gun'}} \
+             e.insert{{name='firearm-magazine',count=mod('inventory').GUN_PART}} e.insert{{name='iron-plate',count=16}} e.begin_crafting{{recipe='firearm-magazine',count=4}} \
+             local steps={{}} for i,t in ipairs(storage.t_pair) do t.get_inventory(defines.inventory.turret_ammo).clear() \
+             steps[i]={{action='insert',item='firearm-magazine',count=2,upto=true,x=t.position.x,y=t.position.y,tag='ammo'}} end \
+             mod('jobs').start(rec,'steps',{{steps=steps,describe='putting up turrets'}}) rcon.print(1)"
+        ),
+    )
+    .await?;
+    feed.until(
+        server,
+        "the end of the trip whose rounds were being made",
+        60.0,
+        |f| f.count("job_done") + f.count("job_failed") > 0,
+    )
+    .await?;
+    let late = feed.of("job_failed").last().cloned().cloned();
+    println!("triploads, rounds still being made: {late:?}");
+    check!(
+        case,
+        late.is_none(),
+        "rounds still in the hands are waited for: {late:?}"
     );
     Ok(())
 }

@@ -11,6 +11,7 @@ use std::time::Duration;
 mod full;
 mod losses;
 mod survival;
+mod turn;
 use survival::survive;
 
 pub async fn run() -> R<()> {
@@ -293,6 +294,7 @@ async fn body(server: &Server) -> R<()> {
         walk.error
     );
     survive(server, &mut feed).await?;
+    turn::turned(server, &mut feed).await?;
     full::full_pack(server, &mut feed).await?;
     audit(server, &mut feed).await?;
     stopped(server, &mut feed).await?;

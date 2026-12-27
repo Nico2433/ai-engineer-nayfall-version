@@ -47,6 +47,7 @@ flowchart TD
 | `done`, `goes` | `combat/defense_fortify.lua` `on_defense_finished` | `tasks/chain` |
 
 Gun and ammo are chosen by what they do to the enemies near, read from the game's own numbers, so a mod's weapons count too (`knowledge/threat.lua`, `knowledge/arms.lua`).
+Which guns it carries, in which role and with how many rounds is `combat/gear.lua`'s to say, worked out in `combat/gear_decide.lua` (`gear/rows`).
 
 ## The kit, by itself
 

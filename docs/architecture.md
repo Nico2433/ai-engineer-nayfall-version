@@ -18,10 +18,10 @@ The game        touched by the engine alone
 
 | Layer | It does | It never does |
 |---|---|---|
-| **Engine** | Decides, keeps the queue, and is the only one that touches the game for its resource | Ask who called to make an exception; be decided for by someone else |
+| **Engine** | Decides, keeps the queue, and is the only one that touches the game for its resource | Ask who called to make an exception; be decided for by someone else; anything outside its one matter |
 | **Action** | Asks one engine for one thing: place this, craft that, take from there | Choose between two ways; read what an engine decides by; write to the game |
 | **Procedure** | Puts actions in order: a siege, an ore line, rearming. Says which step is next | Decide what an engine decides; touch the game; keep something held when it stops |
-| **Knowledge** | Says what is there, what reaches, what a mod allows | Decide, or change anything |
+| **Knowledge** | Says what is there, what reaches, what a mod allows | Change, start or tell anything. A choice worked out from facts alone, the same for whoever asks, may live here |
 
 Requests go down only. An answer comes back up; a lower layer never calls a higher one.
 
@@ -43,6 +43,13 @@ Requests go down only. An answer comes back up; a lower layer never calls a high
 6. **Knowledge is shared.** A fact has one place, and every engine sees the same one. What only one mod does is read in its [compat pack](decisions.md#what-the-engineer-is) and comes out as a plain fact ("nothing of ours stands within 50 tiles of a nest"), without the mod's name.
 7. **Engines don't talk to each other** (owner). Actions talk to engines, and procedures are made of actions. When one engine's answer calls for another's work ("four are to be crafted", "they're in the chest at 12,40"), it only says so, and the procedure's next action asks the other engine. What an engine needs to know of another's matter it reads in Knowledge.
 8. **A procedure may use another.** What several need is written once: getting items is one procedure, used to arm, build, repair and fight.
+9. **An engine does its own matter and nothing more** (owner, 2026-12-27: single responsibility). It has one reason to change, and its matter stands in one sentence at the top of its file. An "and" in that sentence is a hint to look, not the test.
+   - What it lacks to answer it says in its answer. It doesn't fetch it, walk there, craft it, put the job off or tell the player: those are other engines' and the procedure's. When danger or a clock started it and nobody asked, it hands what happened to the one place that tells.
+   - It may ask another for a fact (is he an enemy, can this be built). It may not ask another engine to act, nor read its private marks.
+   - An engine's clock runs its own matter alone.
+   - It keeps in `storage` only what its own matter needs, and writes nobody else's.
+   - Deciding and doing for one resource are one matter (rule 1). Two questions that change for different reasons are two engines, even when the same procedure asks both. What does several things in order (getting out of a box, sitting out a storm, a sally) is a procedure and says so in its header.
+   - The other way round too: one matter isn't cut in pieces that only call each other. An engine in several files is still one, with one place that has the last word.
 
 ## An example: arming
 
@@ -107,5 +114,10 @@ What is still outside an engine is counted, not guessed: the lists of [`check`](
   3. **Build it** by the design, by someone else.
   4. **The designer evaluates it**, then it is joined.
 - The engines move with the procedures that ask them: a step's decision goes into its engine when that step is done. The order is in the [roadmap](roadmap.md#next); getting an item comes first, because nearly every other procedure uses it.
-- An engine has moved when its row in `check`'s lists is empty, its answers are the four above, and its decisions have cases that need no game played out.
+- An engine has moved when its row in `check`'s lists is empty, nothing in it is outside its one matter, its answers are the four above, and its decisions have cases that need no game played out.
+- **0.3.0 is done when** (owner, 2026-12-27: it is the last restructuring; 0.2.80 was meant to be it and still had repeated code and several places deciding the same thing):
+  1. every question with two answers found level by level has one, or stands written down with why both stay;
+  2. no line of `check`'s lists waits for a step: what is left says "stays, because";
+  3. somebody who designed and built none of it goes through the whole mod looking for a second decider or a copied rule, and what is found is mended before the release.
+- **After it**, a new feature names in its design the engine that decides each of its questions. A question that has an engine becomes a rule of that engine, never a second place; one that has none gets its engine first. A mend that needs a second place is a sign that the engine lacks a fact or a rule.
 - Folders stay as they are. They say what a file is about; the file's header says its layer where it isn't plain.

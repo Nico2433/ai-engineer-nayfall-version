@@ -557,6 +557,9 @@ pub(super) async fn aim_with(server: &Server, item: &str, what: &str) -> R<()> {
         } else {
             String::new()
         };
+        // (The last run's retreat ends with it: still walking to its turret, it took the stage's way back for being stuck and got there
+        // by the owner's "teleport when stuck", out of the group's reach.)
+        modl(server, "for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do u.destroy() end mod('jobs').cancel(storage.engineers[0]) rcon.print(1)").await?;
         stage(server, at, &format!("{gun}{{'{item}',6}}")).await?;
         server
             .mod_lua(&format!("local s=game.surfaces[1] local r=storage.engineers[0] r.built=r.built or {{}} if {sticker} then local t=s.create_entity{{name='gun-turret',position={{-168,-150}},force='player'}} t.insert{{name='piercing-rounds-magazine',count=20}} r.built[t.unit_number]=t end r.capsule_sent=nil r.capsule_next=nil r.capsule_thrown=0 r.history=nil r.capsule_last=nil rcon.print(1)"))
@@ -567,8 +570,12 @@ pub(super) async fn aim_with(server: &Server, item: &str, what: &str) -> R<()> {
         )
         .await?;
         let (mut stuck, mut thrown_at) = (0.0f64, None);
+        let mut seen = Vec::new();
         for step in 0..60 {
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            if thrown_at.is_none() && seen.len() < 24 {
+                seen.push(modl(server, "local r=storage.engineers[0] local e=r.entity local near for _,u in ipairs(storage.units) do if u.valid then local d=((u.position.x-e.position.x)^2+(u.position.y-e.position.y)^2)^0.5 near=math.min(near or 999,d) end end rcon.print(string.format('%d: %.0f,%.0f hp %.0f near %.0f job %s held %d walk %s',game.tick,e.position.x,e.position.y,e.health,near or -1,tostring(r.job and (r.job.kind..'/'..tostring(r.job.defense))),e.get_item_count('slowdown-capsule'),tostring(e.walking_state.walking)))").await?.trim().to_string());
+            }
             let s = modj(server, &format!("local r=storage.engineers[0] local n,left=0,0 for _,u in ipairs(storage.units) do if u.valid then left=left+1 if ({sticker} and u.stickers and #u.stickers>0) or (not {sticker} and u.health<u.max_health) then n=n+1 end end end rcon.print(helpers.table_to_json({{thrown=r.capsule_thrown or 0,stuck=n,left=left}}))")).await?;
             if s["thrown"].as_f64().unwrap_or(0.0) > 0.0 && thrown_at.is_none() {
                 thrown_at = Some(step);
@@ -591,6 +598,9 @@ pub(super) async fn aim_with(server: &Server, item: &str, what: &str) -> R<()> {
             if lead { "ahead" } else { "at the group" },
             thrown_at.is_some()
         );
+        if thrown_at.is_none() {
+            println!("  not thrown: {}", seen.join(" | "));
+        }
     }
     println!(
         "aim {item}: ahead of the group {}/{RUNS} runs hit (mean {:.1} of 8 {what}); at the group {}/{RUNS} (mean {:.1})",
