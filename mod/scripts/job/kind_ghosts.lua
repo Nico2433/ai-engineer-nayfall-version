@@ -134,7 +134,7 @@ local function ghost_result(job, left)
   end)
   for name, n in pairs(job.requests) do waiting[#waiting + 1] = {name = name, count = n} end
   table.sort(waiting, function(a, b) return a.name < b.name end)
-  return {robots_lack = job.robots_lack, built = #built > 0 and built or nil, skipped = #skipped > 0 and skipped or nil,
+  return {warning = job.warning, robots_lack = job.robots_lack, built = #built > 0 and built or nil, skipped = #skipped > 0 and skipped or nil,
     items_not_delivered = #waiting > 0 and waiting or nil,
     note = (function()
       if #waiting > 0 then said[#said + 1] = "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" end
@@ -309,7 +309,7 @@ local kind_ghosts = {
       end
     end
     -- The owner's HAND_MAX rule first (M.ghost_preflight).
-    local job = {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
+    local job = {set_out = args.external and util.pos(e.position) or nil, todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
       safe = {}, by_robots = {}, by_hand = args.by_hand, started = game.tick, blueprint = args.blueprint, goal = args.goal,
       robots_lack = lacking,
       describe = (args.blueprint and ("building blueprint '" .. args.blueprint.name .. "' (" .. #list .. " ghosts)")

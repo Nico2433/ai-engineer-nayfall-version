@@ -181,6 +181,14 @@ function M.to_segment(p, a, b)
   return M.distance(p, {x = a.x + dx * t, y = a.y + dy * t})
 end
 
+-- Where `p` lies beside the way from `a` to `b`: how far along it, and how far off it (both 0 when the way has no length).
+function M.along(a, b, p)
+  local dx, dy = b.x - a.x, b.y - a.y
+  local len = math.sqrt(dx * dx + dy * dy)
+  if len == 0 then return 0, 0 end
+  return ((p.x - a.x) * dx + (p.y - a.y) * dy) / len, math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / len
+end
+
 -- The point `distance` tiles from `from` on the way to `toward`, a negative one away from it (as if it were west of it when they are the same spot).
 function M.toward(from, toward, distance)
   local x, y = toward.x - from.x, toward.y - from.y
