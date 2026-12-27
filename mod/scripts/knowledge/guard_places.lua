@@ -198,10 +198,22 @@ function M.owner_of(entity)
   end
 end
 
+-- A turret a clear put down (combat/guards.placed) is the clear's: bitten or lost, no guard answers it, and it is none of what stood.
+local function cleared(entity) return (storage.clear_turrets or {})[entity.unit_number] ~= nil end
+
+function M.clears(entity)
+  storage.clear_turrets = storage.clear_turrets or {}
+  for unit, t in pairs(storage.clear_turrets) do
+    if not t.valid then storage.clear_turrets[unit] = nil end
+  end
+  storage.clear_turrets[entity.unit_number] = entity
+end
+
 -- Something of ours was destroyed (by `cause`). A turret: as many as stood there are to stand again, and it is what the robots put
 -- back; its enemy is counted once for each time it took one that had been put back since (`p.put`).
 function M.lost(entity, cause)
   if not (entity and entity.valid and entity.force and somebody_near(entity)) then return end
+  if cleared(entity) then return end
   local surface, force, at = entity.surface, entity.force, {x = entity.position.x, y = entity.position.y}
   local p = make(surface.index, force.index, at)
   p.lost_at, p.seen, p.due, p.urgent_until, p.named = game.tick, game.tick, true, game.tick + M.URGENT, "loss"
@@ -213,7 +225,7 @@ function M.lost(entity, cause)
   if entity.type ~= "ammo-turret" then return end
   local stood = 1
   for _, t in ipairs(arms.defenders(surface, force, at, M.COVER)) do
-    if t ~= entity then stood = stood + 1 end
+    if t ~= entity and not cleared(t) then stood = stood + 1 end
   end
   if stood > (p.stood or 0) then
     p.stood = stood
@@ -237,7 +249,7 @@ end
 
 -- Something of ours was bitten by `cause` with `attackers` enemies round it: the raid counted there is the attackers' group, else those.
 function M.bitten(entity, cause, attackers)
-  if not (entity and entity.valid and entity.force and somebody_near(entity)) then return end
+  if not (entity and entity.valid and entity.force and somebody_near(entity)) or cleared(entity) then return end
   local surface, force = entity.surface.index, entity.force.index
   local p = make(surface, force, entity.position)
   p.seen, p.due, p.named = game.tick, true, p.named == "loss" and "loss" or "bite"

@@ -116,6 +116,8 @@ Date: 26. 12. 2026
     - With biters on it, a siege keeps them off instead of standing there bitten.
     - Retreating with no turret near, it makes for loaded ones farther off, round the buildings instead of getting stuck on them.
     - Sent off with no ammo where something faster than it is about, it says so before leaving and turns back on seeing them.
+    - On a peaceful map or in a cease-fire, biters that won't attack no longer stop it fetching its corpse by itself.
+    - It remembers twelve of its corpses; one more now pushes out the one worth least, not the oldest.
     - A siege takes the other gun to the biters that spit at it from a distance, instead of standing in their acid.
     - A siege shoots the nest or worm standing in front first, not at one its rounds can't reach.
     - The artillery counts the shells a nest really takes as the enemy evolves.
