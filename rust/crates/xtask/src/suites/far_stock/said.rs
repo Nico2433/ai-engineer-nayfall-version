@@ -122,10 +122,7 @@ fn scenes() -> Vec<Scene> {
             hand,
             "tool('craft',{recipe='iron-chest',count=1}) T.first=SAID",
             "",
-            &[
-                "T.say(\"nothing of the base's fills it\")",
-                "T.say('ping it')",
-            ],
+            &["T.say('nothing fills or empties it')", "T.say('ping it')"],
         ),
         scene(
             "the same with it off: the setting wouldn't help",
