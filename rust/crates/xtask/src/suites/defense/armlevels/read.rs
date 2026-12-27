@@ -270,11 +270,25 @@ async fn kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> 
                 .flatten()
                 .filter_map(|k| k.as_str().map(String::from))
                 .collect();
-            // (The first kind of the plan is the best: the next only makes up what it lacks.)
-            let first = planned
+            // (The first kind of the plan is the best: the next only makes up what it lacks. But a gun alone holds both roles and is fed
+            // both, the bulk's first, and the hand loads its area ammo: there that one is meant.)
+            let mut first = planned
                 .first()
                 .and_then(|k| k.split(" x").next())
-                .unwrap_or("none");
+                .unwrap_or("none")
+                .to_string();
+            for kind in &planned {
+                let name = kind.split(" x").next().unwrap_or("none");
+                let hits = modl(
+                    server,
+                    &format!("rcon.print(tostring(mod('threat').hits_area('{name}')))"),
+                )
+                .await?;
+                if hits.trim() == "true" {
+                    first = name.to_string();
+                    break;
+                }
+            }
             let same = first == loaded;
             rows += 1;
             differ += u32::from(!same);
