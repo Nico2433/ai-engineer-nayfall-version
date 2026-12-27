@@ -359,7 +359,7 @@
    },
    {
     "set": {
-     "keepBusy": false,
+     "autopilot": false, "keepBusy": false,
      "name": "Bolt"
     }
    },

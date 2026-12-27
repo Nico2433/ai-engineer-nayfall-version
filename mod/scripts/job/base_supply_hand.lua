@@ -166,8 +166,12 @@ return function(M, H)
   function M.left_alone(rec, m, look)
     local ok, why = M.may_take(rec, m, nil, look)
     if ok then return nil end
-    if why:sub(1, #NOT_GIVEN) == NOT_GIVEN then
-      return "not mine to take: ping it" .. (H.source(rec, m, nil, look) and ", or turn on \"Take from the force's production\" in the map settings" or "")
+    local off = why:sub(1, #NOT_GIVEN) == NOT_GIVEN
+    -- (A landing pad, a wagon: no ping gives it, but it may be taken from at its spot when asked.)
+    local ping = shared.facade.pingable(m)
+    if off or not ping then
+      return (ping and "not mine to take: ping it" or "not mine to take unasked: call take at its x, y") ..
+        (off and H.source(rec, m, nil, look) and ", or turn on \"Take from the force's production\" in the map settings" or "")
     end
     return why .. ((why == ANOTHERS or why == RESERVED or why == NOT_FED) and ": ping it if I may" or "")
   end

@@ -181,6 +181,16 @@ pub(super) async fn starved(server: &Server, named: bool) -> R<()> {
                 && !seen["seen"].as_str().unwrap_or("").contains("goal_blocked"),
             "built the usual way, not said to be blocked: {v} {seen}"
         );
+        // The model hears it too, as news of a goal that goes on, and goal status says it for as long as it stands.
+        let how = goal(server, json!({"action": "status", "id": id})).await?;
+        check!(
+            T,
+            seen["seen"].as_str().unwrap_or("").contains("goal_note")
+                && how["not_from_the_bus"]
+                    .as_str()
+                    .is_some_and(|w| w.contains("copper-plate")),
+            "the refusal is the model's to know: {how} {seen}"
+        );
         check!(
             T,
             v["trace"]

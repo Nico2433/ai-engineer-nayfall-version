@@ -1,6 +1,6 @@
 -- Defense, radar and scouting: gun turrets where biters destroyed something, the radar, and scouting toward the pollution cloud's edge.
 --
--- Defense: where turrets go up and how many is combat/guard's (what was attacked, the sides pollution is spreading to); the
+-- Defense: where turrets go up and how many is combat/guards's (what was attacked, the sides pollution is spreading to); the
 -- turret and its ammo are the combat module's choice (arms.lua), and this finds the spots and makes the trip. Keeping turrets
 -- loaded is the combat upkeep's (defense_upkeep.lua); this only fetches what it says it lacks.
 --
@@ -36,7 +36,7 @@ local ap_footprint = require("scripts.auto.autopilot_footprint")
 local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local pole_rules = require("scripts.knowledge.poles")
-local guard = require("scripts.combat.guard")
+local guards = require("scripts.combat.guards")
 local footprint = ap_footprint.footprint
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
@@ -58,7 +58,7 @@ local AMMO_RESERVE = 30
 -- Turret spots for pollution that failed: left alone this long.
 local GUARD_RETRY = 10 * 3600
 
--- Buildings lost to enemies near home: what pollutes is held back for a while (pollution.hold). The places are combat/guard's.
+-- Buildings lost to enemies near home: what pollutes is held back for a while (pollution.hold). The places are combat/guards's.
 function P.attacked(entity)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
@@ -125,7 +125,7 @@ local function turrets_first(rec)
   local _, tech = no_turret(force)
   if not tech or (force.current_research and force.current_research.name == tech.name) then return end
   local threatened = pollution.threatened(rec, locate.home(rec))
-  if not (threatened or guard.any_lost(rec)) then return end
+  if not (threatened or guards.any_lost(rec)) then return end
   for _, pre in pairs(tech.prerequisites) do
     if not pre.researched then return end
   end
@@ -142,8 +142,8 @@ function P.guard_first(rec, w)
   local s = state(rec)
   if #w.turrets > 0 or s.skipped.steam or s.skipped.lab or game.tick < (s.guard_retry or 0) then return false end
   local threatened = pollution.threatened(rec, locate.home(rec))
-  local first = guard.first(rec)
-  if not threatened or (first and guard.left_alone(first)) then return false end
+  local first = guards.first(rec)
+  if not threatened or (first and guards.left_alone(first)) then return false end
   local none, tech = no_turret(rec.entity.force)
   if none then return tech ~= nil end
   return first ~= nil and not pollution.guarded(rec, first.position)
@@ -155,7 +155,7 @@ local function defend(rec, w)
   local threatened = pollution.threatened(rec, locate.home(rec))
   -- Turrets that keep failing to go up (biters still there, no room): give up on those spots for now.
   if (s.fails.turrets or 0) >= MAX_FAILS then
-    guard.give_up(rec)
+    guards.give_up(rec)
     s.fails.turrets = nil
     if threatened then s.guard_retry = game.tick + GUARD_RETRY end
   end
@@ -170,9 +170,9 @@ local function defend(rec, w)
     local ammo = arms.supply(ctx)
     return ammo and {turret = turret, proto = proto, ammo = ammo}
   end
-  -- Where turrets go and how many is combat/guard's to say; the spots are found and the trip made here.
+  -- Where turrets go and how many is combat/guards's to say; the spots are found and the trip made here.
   local with = kit()
-  local answer = guard.next(rec, {by = "autopilot", kit = with, threatened = threatened})
+  local answer = guards.next(rec, {by = "autopilot", kit = with, threatened = threatened})
   local task = answer.under_way
   if not (task and task.by == rec.id and task.n) then return nil end
   local place, turret, proto, ammo = task.place, with.turret, with.proto, with.ammo
@@ -193,7 +193,7 @@ local function defend(rec, w)
     return out
   end
   local a, b = turret_spot(e, proto, place.position, M.planned_tiles(s), rec)
-  if not a then return guard.no_room(rec, place) end
+  if not a then return guards.no_room(rec, place) end
   if task.n == 1 then b = nil end
   return turrets_at(a, b)
 end

@@ -219,31 +219,27 @@ function M.locked_text(item, locked)
   return "the " .. item .. " is in the landing pad at " .. geometry.short_text(locked) .. "; may I take it? (turn on Use force production, or hand it to me)"
 end
 
--- What an ask for `item` adds when a chest planning doesn't count holds some, or a machine it may not take from: the owner decides about
--- a stock. Each with why it is left and what would change that (base_supply.left_alone). `per_minute`: what is needed, when it is a rate. "" when
--- there is none; `plain`: without the brackets, nil when none; `order`: said of something to fetch now, not of a supply.
+-- What an ask for `item` adds when a place it leaves alone holds some (supply.left: which, and why): the owner decides about a stock.
+-- `per_minute`: what is needed, when it is a rate. "" when there is none; `plain`: without the brackets, nil when none; `order`: said of
+-- so many to fetch now, not of a supply.
 function M.far_note(rec, item, per_minute, plain, order)
-  local far, machines
-  if prototypes.item[item] then far, machines = supply.stocked(rec, item) end
-  local said = {}
-  if far then
+  local left = prototypes.item[item] and supply.left(rec, item, order)
+  if not left then return not plain and "" or nil end
+  local why = left.why
+  if left.quality then
+    why = "I fetch the normal quality only"
+  elseif order then
+    why = why or (left.off and (left.off .. " tiles off, farther than I go by myself for this: ") or "") .. "take it from there first"
+  else
     local lasts = ""
     if per_minute and per_minute > 0 then
-      local minutes = math.floor(far.n / per_minute)
+      local minutes = math.floor(left.n / per_minute)
       lasts = ", enough for " .. (minutes < 1 and "under a minute" or ("about " .. minutes .. (minutes == 1 and " minute" or " minutes"))) .. " of this"
     end
-    local why = base_supply.left_alone(rec, far.entity)
-    local off = order and not why and math.floor(util.distance(far, rec.entity.position))
-    said[1] = far.n .. " " .. item .. " in the chest at " .. geometry.short_text(far) .. (far.more and ", more in other chests" or "") .. ": " ..
-      (off and (off .. " tiles off, too far for me to fetch for this: take it from there first") or
-        table.concat({not order and ("a stock, not a supply" .. lasts) or why, not order and why or nil}, "; "))
+    why = "a stock, not a supply" .. lasts .. (why and ("; " .. why) or "")
   end
-  if machines then
-    said[#said + 1] = machines.n .. (far and "" or (" " .. item)) .. " in machines, the most in the " .. machines.name .. " at " ..
-      geometry.short_text(machines) .. ": " .. (base_supply.left_alone(rec, machines.entity) or "take it from there first")
-  end
-  if #said == 0 then return not plain and "" or nil end
-  local text = table.concat(said, "; ")
+  local text = left.n .. " " .. (left.quality and (left.quality .. " ") or "") .. item .. " in the " .. left.name .. " at " .. geometry.short_text(left) ..
+    (left.more and ", more elsewhere" or "") .. ": " .. why
   return plain and text or (" (" .. text .. ")")
 end
 

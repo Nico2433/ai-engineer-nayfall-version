@@ -1,5 +1,6 @@
 -- AAI Programmable Vehicles: an order its AI is still carrying out would move the vehicle against whoever drives it, so it is told to
--- stand (its own remote interface). Its hidden driver and its entity swaps need nothing of ours here (vehicle_route.lua).
+-- stand (its own remote interface). Its turret-creep guard takes away what is built near an enemy base, a script's build too
+-- (its own setting; tested on a save: a turret 47 tiles from a worm went, one 50 off stayed). Its hidden driver and its entity swaps need nothing of ours here (vehicle_route.lua).
 local API = "aai-programmable-vehicles"
 local pack = {name = API}
 
@@ -10,6 +11,12 @@ function pack.boarding(v)
   -- (The order may swap the entity: the unit says which it is now.)
   if v.valid then return v end
   return remote.call(API, "get_units")[unit.unit_id].vehicle
+end
+
+local DENIED_BY = {"unit-spawner", "turret", "ammo-turret", "electric-turret", "fluid-turret", "inserter"} -- hostile ones
+function pack.keep_out()
+  local range = settings.global["deadzone-construction-denial-range"]
+  return range and range.value or 0, DENIED_BY
 end
 
 return pack

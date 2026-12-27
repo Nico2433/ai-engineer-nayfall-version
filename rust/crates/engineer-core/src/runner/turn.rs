@@ -114,6 +114,7 @@ pub(super) fn describe_event(item: &PollItem) -> String {
         ),
         "goal_done" => goal("Tell your owner in a sentence."),
         "goal_blocked" => goal("Tell your owner what's blocking it in a sentence."),
+        "goal_note" => goal("Tell your owner in a sentence."),
         "base_attacked" => {
             let near = [
                 word("attackers").map(|n| format!("{n} attacker(s) near")),
@@ -751,6 +752,7 @@ mod tests {
             "defense_ammo_short",
             "goal_done",
             "goal_blocked",
+            "goal_note",
             "research_finished",
             "owner_died",
             "reminder",

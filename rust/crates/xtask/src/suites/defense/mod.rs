@@ -31,7 +31,9 @@ mod fights;
 mod fortify;
 mod ground;
 mod guard;
+mod holds;
 mod hunt;
+mod keepout;
 mod kit;
 mod kitammo;
 mod kitchests;
@@ -49,6 +51,8 @@ mod repairlist;
 mod sally;
 mod searches;
 mod siege;
+mod siege_guns;
+mod siege_supplies;
 mod targets;
 mod turrets;
 mod upgrades;
@@ -83,7 +87,7 @@ use natives::*;
 use perf::*;
 use powered::*;
 use reach::*;
-use reading::reading;
+use reading::{posts, reading};
 use remote::*;
 use repairlist::repair_list;
 use sally::*;
@@ -253,6 +257,11 @@ pub async fn run() -> R<()> {
             let mut o = StartOptions::port(ports::DEFENSE_THREAT);
             o.space_age = true;
             session.server(o, turrets).await?;
+        }
+        if wanted("posts") {
+            session
+                .server(StartOptions::port(ports::DEFENSE_THREAT), posts)
+                .await?;
         }
         if wanted("bites") {
             session
@@ -524,6 +533,47 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, mends).await?;
         }
+        if wanted("gunsiege") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, siege_guns::siege_guns).await?;
+        }
+        if wanted("gunsupplies") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            o.fixture_mods = vec![siege_supplies::gears_fixture()];
+            session.server(o, siege_supplies::siege_supplies).await?;
+        }
+        if wanted("gunground") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, siege_supplies::siege_ground).await?;
+        }
+        if wanted("gundry") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            session.server(o, siege_supplies::siege_dry).await?;
+        }
+        if wanted("guntrees") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            o.fixture_mods = vec![siege_supplies::stopped_fixture()];
+            session.server(o, siege_supplies::siege_trees).await?;
+        }
+        if wanted("guncreep") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            o.fixture_mods = vec![siege_supplies::creep_fixture()];
+            session.server(o, siege_supplies::siege_creep).await?;
+        }
+        if wanted("gunfollow") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            o.fixture_mods = vec![siege_supplies::creep_fixture()];
+            session.server(o, siege_supplies::siege_follow).await?;
+        }
+        keepout::cases(session).await?;
+        holds::cases(session).await?;
         if wanted("bystanders") {
             session
                 .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)
@@ -603,7 +653,8 @@ pub(super) const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "gunsupplies", "gunground", "gundry", "guntrees", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "posts",
     "bystanders",
 ];
 

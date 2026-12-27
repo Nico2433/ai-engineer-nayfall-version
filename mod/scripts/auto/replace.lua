@@ -12,9 +12,10 @@ local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local defense = require("scripts.combat.defense")
 local to_hand = require("scripts.auto.autopilot_acquire").to_hand
+local how_near = require("scripts.knowledge.calm")
 local M = {}
 
-local ENEMY_NEAR = 40
+local ENEMY_NEAR = how_near.replace
 
 -- The item to build: the same vehicle's; `best`, the toughest of its kind that can be had (held, in stock, or one the
 -- engineer can hand-craft), the lost one's first among equals.

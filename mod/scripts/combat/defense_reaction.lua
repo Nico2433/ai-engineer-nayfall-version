@@ -15,6 +15,7 @@ local geometry = require("scripts.core.geometry")
 local route = require("scripts.crew.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local gunproto = require("scripts.core.gun_proto")
+local how_near = require("scripts.knowledge.calm")
 local ammo_for = defense_ammo.ammo_for
 local ammo_inventory = defense_ammo.ammo_inventory
 
@@ -119,7 +120,9 @@ local function stance(rec, hostile)
   if not armed(e) or e.health < e.max_health * hurt_at or crowd then return "retreating" end
   for _, en in ipairs(list) do
     if outruns(e, en) then
-      if loaded_turret(rec, 60) or carried_turret(e) then return "to turrets" end
+      local _, proto = carried_turret(e)
+      -- (A turret a mod would take away where it stands is none.)
+      if loaded_turret(rec, 60) or (proto and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
       -- (One that leaves a cloud where it dies isn't met standing: it would die on the engineer, and the cloud open on it.)
       if not threat.death(en.prototype).cloud then return "standing" end
     end
@@ -296,9 +299,8 @@ local function drop_turrets(rec, toward, taken_back)
       direction = toward and util.facing(proto, toward.x - spot.x, toward.y - spot.y) or nil}, {item = item})
     if not turret then break end
     if on_claims then claims.say_taken(rec, proto.name, spot) end
-    local inv = ammo_inventory(turret)
     -- (From the pack first, else out of its own gun's slot, where a character keeps inserted magazines: less the gun's part.)
-    if inv and ammo then util.feed_turret(e, inv, ammo, (ammo_for(e, ammo, turret.name, e.position, 2))) end
+    if ammo_inventory(turret) and ammo then M.load_turret(rec, nil, turret, ammo, (ammo_for(e, ammo, turret.name, e.position, 2))) end
     placed = placed + 1
   end
   return placed
@@ -326,7 +328,7 @@ engineer.engaged = M.engaged
 -- from them, and what was being done goes on after. Halting would leave it standing where it turned.
 function M.withdraw(rec)
   local e = rec.entity
-  if not (jobs.may_break(rec, "near") and any_hostile(e, 60)) then return end
+  if not (jobs.may_break(rec, "near") and any_hostile(e, how_near.withdraw)) then return end
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
     describe = "they are too much at those turrets: getting away"})
 end
@@ -432,8 +434,8 @@ jobs.kinds.evade = {
       end
       e.walking_state = {walking = true, direction = direction}
     else e.walking_state = {walking = false} end
-    if job.escaping and job.move then e.shooting_state = {state = defines.shooting.not_shooting}
-    elseif rec.shooting and rec.aim then e.shooting_state = {state = defines.shooting.shooting_enemies, position = rec.aim} end
+    if job.escaping and job.move then engineer.aim(rec, {hold = true})
+    elseif rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
     return nil
   end,
 }

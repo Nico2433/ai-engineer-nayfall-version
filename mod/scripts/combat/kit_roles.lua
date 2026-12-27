@@ -1,10 +1,12 @@
 -- Kit roles: prototype scans for guns, capsules and robots, the three weapon roles, select, engage and the guns' ammo fill.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
+local job_chain = require("scripts.core.job_chain")
 local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
+local arms_line = require("scripts.knowledge.arms_line")
 local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
 local defense = require("scripts.combat.defense")
@@ -435,7 +437,7 @@ function M.select(rec)
         for _, s in ipairs(loaded) do if s.slot == eng.slot then pick_slot = s end end
       end
       if not pick_slot then
-        if short and long and nd <= short.range then pick_slot = short else pick_slot = long or short end
+        if short and long and (nd <= short.range or long.ammo == engineer.reserved(rec)) then pick_slot = short else pick_slot = long or short end
       end
     end
   end
@@ -452,7 +454,7 @@ function M.select(rec)
       if s.slot == current and s.area and s.ammo and arms.own_near(e, e.position, threat.blast(s.ammo) + arms.BLAST_MARGIN) then pick_slot = long or short end
     end
   end
-  if pick_slot and pick_slot.slot ~= current then e.selected_gun_index = pick_slot.slot end
+  if pick_slot and pick_slot.slot ~= current then engineer.aim(rec, {slot = pick_slot.slot, defence = true}) end
 end
 engineer.select_gun = M.select
 ---------------------------------------------------------------------------
@@ -464,14 +466,18 @@ engineer.select_gun = M.select
 -- the priority target. The area gun is left to M.select's clump rule. The pick is kept unless another is clearly better, so it
 -- doesn't flip from tick to tick.
 local KEEP, KEEP_TICKS = threat.KEEP, threat.KEEP_TICKS
--- {slot, target} for the moment, or nil when nothing is in reach of a loaded gun.
+-- A heavy gun (a shot several times another's, fired slower, as in choose_roles) is left out for what the other one kills within this.
+local HEAVY_SHOT, KILL_SECONDS = 3, 3
+-- {slot, target} for the moment, or nil when no loaded gun is for anything in view. The gun may not reach its target yet: it is taken
+-- in hand and waits.
 function M.engage(rec)
   local e = rec.entity
   local list = slots(e)
   local guns = {}
   local widest = 0
+  local held_back = engineer.reserved(rec)
   for _, s in ipairs(list) do
-    if s.ammo and not s.area then
+    if s.ammo and not s.area and s.ammo ~= held_back then
       local ap = gunproto.attack(prototypes.item[s.gun])
       s.stats = threat.shot_stats(e.force, ap, s.ammo)
       s.info = threat.ammo(s.ammo)
@@ -486,25 +492,53 @@ function M.engage(rec)
   local tresist = threat.resistances(target.prototype)
   local hp = target.health
   local d = util.distance(e.position, target.position)
-  local pick, pick_value
+  -- What each gun is worth against it, whether or not it reaches yet.
+  local function value_of(s)
+    local per = threat.per_shot(s.info, tresist, s.stats.mult)
+    local value = math.min(per, hp) * s.stats.rate + threat.over_time(s.info, tresist, s.stats.mult)
+    -- (Rounds left: a gun nearly out is the priority target's, and loses the rest.)
+    local rounds = s.count * (prototypes.item[s.ammo].magazine_size or 1)
+    if rounds < 10 and target ~= best then value = value * rounds / 10 end
+    return value
+  end
   for _, s in ipairs(guns) do
-    if s.range >= d then
-      local per = threat.per_shot(s.info, tresist, s.stats.mult)
-      local value = math.min(per, hp) * s.stats.rate + threat.over_time(s.info, tresist, s.stats.mult)
-      -- (Rounds left: a gun nearly out is the priority target's, and loses the rest.)
-      local rounds = s.count * (prototypes.item[s.ammo].magazine_size or 1)
-      if rounds < 10 and target ~= best then value = value * rounds / 10 end
-      if not pick_value or value > pick_value then pick, pick_value = s, value end
+    s.value, s.alpha = value_of(s), threat.per_shot(s.info, {}, s.stats.mult)
+  end
+  -- The heavy one is for what the others hurt badly, what hurts us from past their reach, or when nothing else is loaded.
+  local function reaches_past(s)
+    local ok, ap = pcall(function() return gunproto.attack(target.prototype) end)
+    local theirs = ok and ap and ap.range or 0
+    return theirs > s.range and d <= theirs + 2
+  end
+  local function spares(heavy)
+    for _, s in ipairs(guns) do
+      if s ~= heavy and heavy.alpha >= HEAVY_SHOT * s.alpha and heavy.stats.rate < s.stats.rate and hp <= s.value * KILL_SECONDS
+          and not reaches_past(s) then return true end
     end
+    return false
+  end
+  local function heavier(a, b) return a.alpha >= HEAVY_SHOT * b.alpha and a.stats.rate < b.stats.rate end
+  local fit = {}
+  for _, s in ipairs(guns) do
+    -- (Out of reach it is only waited for when it spares a heavy shot; otherwise what reaches fires.)
+    local waits = false
+    for _, other in ipairs(guns) do waits = waits or (heavier(other, s) and spares(other)) end
+    if not spares(s) and (s.range >= d or waits) then fit[#fit + 1] = s end
+  end
+  -- A gun whose round a tree or rock takes waits while another's line is clear.
+  local clear = {}
+  for _, s in ipairs(fit) do
+    if s.value > 0 and not arms_line.blocked(rec, target, s.info) then clear[#clear + 1] = s end
+  end
+  if #clear > 0 then fit = clear end
+  local pick
+  for _, s in ipairs(fit) do
+    if s.value > 0 and (not pick or s.value > pick.value) then pick = s end
   end
   if not pick then return nil end
   if held and held.slot ~= pick.slot and game.tick - held.tick < KEEP_TICKS then
-    for _, s in ipairs(guns) do
-      if s.slot == held.slot and s.range >= d then
-        local per = threat.per_shot(s.info, tresist, s.stats.mult)
-        local value = math.min(per, hp) * s.stats.rate + threat.over_time(s.info, tresist, s.stats.mult)
-        if value * KEEP >= pick_value then pick = s end
-      end
+    for _, s in ipairs(fit) do
+      if s.slot == held.slot and s.value * KEEP >= pick.value then pick = s end
     end
   end
   if not held or held.target ~= target or held.slot ~= pick.slot then
@@ -512,6 +546,26 @@ function M.engage(rec)
   end
   rec.engage.seen = game.tick
   return rec.engage
+end
+-- What a running fight holds until it ends, one gun slot and its ammo, said on its job (one set aside under an evade still holds it).
+local function held_ammo(rec, i)
+  local j = job_chain.find(rec, function(job) return job.holds and job.holds.slot == i end)
+  return j and j.holds
+end
+local function is(slot, name, quality) return slot.valid_for_read and slot.name == name and (not quality or slot.quality.name == quality) end
+-- A slot brought to hold `name` (what else is in it back to the pack), up to `count` rounds of it.
+local function load(e, i, name, count, quality)
+  local main, slot = e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo)[i]
+  if slot.valid_for_read and not is(slot, name, quality) then util.move_stack(slot, main) end
+  if slot.valid_for_read and (not is(slot, name, quality) or slot.count >= count) then return end
+  local stack = main.find_item_stack(quality and {name = name, quality = quality} or name)
+  if stack then slot.transfer_stack(stack, math.min(stack.count, count - (slot.valid_for_read and slot.count or 0))) end
+end
+-- A fight's word for its gun: `ammo` in slot `i` until `job` ends. Loads it (the one way a fight loads a gun) and says whether it is in.
+function M.hold(rec, job, i, ammo, count, quality)
+  job.holds = {slot = i, ammo = ammo, quality = quality}
+  load(rec.entity, i, ammo, count or 20, quality)
+  return is(rec.entity.get_inventory(defines.inventory.character_ammo)[i], ammo, quality)
 end
 -- Ammo into every gun slot from the pack, the best by what it does to the enemies of the place armed for (arms.pick, the very choice arm
 -- makes, so the two never trade a gun's ammo back and forth; the enemies are read only when two ammos are weighed), up to `t.ammo` a slot
@@ -524,22 +578,22 @@ local function fill_ammo(rec, e, t)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #guns do
     if guns[i].valid_for_read then
-      local cats = arms.categories(gunproto.attack(guns[i].prototype))
-      local slot = ammo[i]
-      -- (Area ammo comes out with something of ours in its blast.)
-      arms.unload_unsafe(e, slot, main, e.position)
-      local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
-        enemies = function()
-          seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), threat.ARMING)
-          return seen
-        end}
-      if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
-      if name and not slot.valid_for_read then
-        local stack = main.find_item_stack(name)
-        if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo)) end
-      elseif name and slot.valid_for_read and slot.name == name and slot.count < t.ammo then
-        local stack = main.find_item_stack(name)
-        if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo - slot.count)) end
+      -- (What a fight holds counts while there is some of it, in the slot or the pack.)
+      local held = held_ammo(rec, i)
+      if held and (is(ammo[i], held.ammo, held.quality)
+          or main.find_item_stack(held.quality and {name = held.ammo, quality = held.quality} or held.ammo)) then
+        load(e, i, held.ammo, t.ammo, held.quality)
+      else
+        local cats = arms.categories(gunproto.attack(guns[i].prototype))
+        local slot = ammo[i]
+        -- (Area ammo comes out with something of ours in its blast. A fight's own stays: its blast guard holds the fire.)
+        arms.unload_unsafe(e, slot, main, e.position)
+        local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
+          enemies = function()
+            seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), threat.ARMING)
+            return seen
+          end}
+        if name then load(e, i, name, t.ammo) end
       end
     end
   end

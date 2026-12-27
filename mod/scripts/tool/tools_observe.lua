@@ -6,6 +6,9 @@ local route = require("scripts.crew.vehicle_route")
 local smelter = require("scripts.core.smelter")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
+local built = require("scripts.core.built")
+local arms = require("scripts.knowledge.arms")
+local turret_posts = require("scripts.knowledge.turret_posts")
 local hostility = require("scripts.core.enemies")
 require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
@@ -228,6 +231,18 @@ local function stop_holds(rec)
   if held[1] then return table.concat(held, " and ") .. ": " .. deaths.HELD end
 end
 
+-- Where the base is and how far, while the engineer is away from it (no ground, no base: a ship's hub).
+local AWAY = 50
+local function base_far(rec)
+  local e = rec.entity
+  if e.surface.platform then return nil end
+  local base = locate.base(rec, (util.asking(rec)), locate.KEPT)
+  if not base then return nil end
+  local p = e.position
+  if p.x > base.left - AWAY and p.x < base.right + AWAY and p.y > base.top - AWAY and p.y < base.bottom + AWAY then return nil end
+  return {at = geometry.pos(base), distance = math.floor(geometry.distance(p, base))}
+end
+
 tools.observe = function(rec, args)
   local e = rec.entity
   local radius = args.radius or 24
@@ -392,6 +407,7 @@ tools.observe = function(rec, args)
   result.fluids = fluids
   -- How close the pollution cloud is to enemy nests (nests that soak it up send attacks).
   result.pollution = pollution.summary(rec, locate.home(rec))
+  result.base = base_far(rec)
   return result
 end
 
@@ -531,24 +547,36 @@ tools.find = function(rec, args)
     result.shore = shore and util.pos(shore)
     return {found = {result}}
   end
-  -- The base's own makers, stores and ghosts; an item the ground never gives may still be answered by them.
-  local base = index_view.report(rec, args.name)
+  -- What it has itself, then the base's own makers, stores and ghosts; an item the ground never gives may still be answered by them.
+  local held, base = index_view.held(rec, args.name), index_view.report(rec, args.name)
   local ok, result = pcall(natural, rec, args)
   if not ok then
     if not (base and type(result) == "table" and result.expected) then
       local failed = not base and type(result) == "table" and result.expected
       local how = failed and in_starter(rec, args.name)
-      if failed and not how then
-        local launch = sources.launch_text(args.name)
-        if launch then util.fail(args.name .. ": " .. launch) end
-        how = not off_world(rec, args.name) and how_made(rec, args.name)
-      end
-      if how then util.fail("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how) end
+      local launch = failed and not how and sources.launch_text(args.name)
+      if failed and not how and not launch then how = not off_world(rec, args.name) and how_made(rec, args.name) end
+      local text = launch and (args.name .. ": " .. launch)
+        or how and ("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how)
+      if held and failed then return {held = held, note = text or result.message} end
+      if text then util.fail(text) end
       error(result, 0)
     end
+    base.held = held
     return base
   end
   for k, v in pairs(base or {}) do result[k] = v end
+  result.held = held
+  -- A turret: which of mine guard what, and which were left out in the open.
+  local placed = prototypes.item[args.name] and prototypes.item[args.name].place_result or prototypes.entity[args.name]
+  if placed and arms.DEFENDER_SET[placed.type] then
+    local mine = {}
+    for _, t in pairs(built.of(rec, placed.type)) do
+      if t.valid and t.name == placed.name then mine[#mine + 1] = t end
+    end
+    table.sort(mine, function(a, b) return a.unit_number < b.unit_number end)
+    result.turrets = turret_posts.words(mine)
+  end
   return result
 end
 
@@ -635,7 +663,7 @@ tools.memory = function(rec, args)
     -- (`keep`: a standing order to keep the labs and/or burners round x, y (home by default) fed: auto/autopilot_keep.lua.)
     local keep, text = nil, args.text
     if action == "order" and args.keep then
-      local at = spot() or locate.home_or_spawn(rec)
+      local at = spot() or locate.base(rec, (util.asking(rec))) or locate.home_or_spawn(rec)
       keep = {what = args.keep, x = at.x, y = at.y, r = math.max(args.radius or 60, 5)}
       text = text or ("keep the " .. (args.keep == "both" and "labs and burners" or args.keep) .. " fed within " .. keep.r .. " tiles of " .. geometry.short_text(at))
     end

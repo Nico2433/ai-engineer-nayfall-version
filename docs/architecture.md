@@ -60,7 +60,7 @@ What is still outside an engine is counted, not guessed: the lists of [`check`](
 
 ## Moving to it
 
-- **0.3.0:** written down. What is built new follows it, the turrets sized to the attack first (`combat/guard`).
+- **0.3.0:** written down. What is built new follows it, the turrets sized to the attack first (`combat/guards`).
 - **After it, one engine at a time**, each with its cases before and after, and no change a player didn't ask for. The order is in the [roadmap](roadmap.md#next), starting with where an item is had. Not all at once: that would break what works.
 - An engine has moved when its row in `check`'s lists is empty, its answers are the four above, and its decisions have cases that need no game played out.
 - Folders stay as they are. They say what a file is about; the file's header says its layer where it isn't plain.

@@ -118,7 +118,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             e.insert{name = "gun-turret", count = 2} e.insert{name = "firearm-magazine", count = 20} store.insert{name = "gun-turret", count = 1}
             local t = made("gun-turret", 1, 1)
             A.home = {x = 0, y = 0}
-            mod('guard').lost(t)
+            mod('guards').lost(t)
             local at = t.position t.destroy()
             local a = D.defend(rec, {turrets = {}})
             assert(not a, "a second turret beside the robots': " .. serpent.line(a))
@@ -152,11 +152,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(again() == nil and not ghost(at), "put back against the player")
         local A = mod('autopilot_core').state(rec)
         storage.guard, A.home = nil, {x = 0, y = 0}
-        local t = made("gun-turret", 1, -5) mod('guard').lost(t)
+        local t = made("gun-turret", 1, -5) mod('guards').lost(t)
         local pos = t.position t.destroy()
         local turret = s.create_entity{name = "entity-ghost", inner_name = "gun-turret", position = pos, force = f}
         -- (A right click on the ghost is a player's mining of it: the same call as that event makes.)
-        mod("guard").ghost_taken(turret)
+        mod("guards").ghost_taken(turret)
         local place = mod('guard_places').at(s.index, f.index, pos)
         assert(place and not place.down and not place.stood, "the turret is still wanted: " .. serpent.line(place and place.down))
         storage.guard = nil"#,

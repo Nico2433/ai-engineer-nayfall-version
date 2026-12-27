@@ -10,10 +10,6 @@
 5 filters job/shut_in: keeps what a shut-in arm had in a record (one of the five, the pattern can't tell) and puts it back
 3 filters production/farm_layout: filters the arms of the farm it builds
 3 filters production/salvage_sort: filters the arms of the sorting cell at every look
-2 gun-in-hand combat/clear_job: the clear takes the gun it planned; siege-guns moves it to one place
-3 gun-in-hand combat/clear_siege: the siege takes the gun it planned; siege-guns moves it to one place
-1 gun-in-hand combat/clear_stages: a fight's stage takes a gun; siege-guns moves it to one place
-1 gun-in-hand combat/defense_arm: arming takes the gun it just put in; siege-guns moves it to one place
 1 gunner job/travel_ride: gets out before a ride up, past the route engine (mend L4)
 3 insert combat/defense_equipment: gives back to the pack what it took out of a grid or a stack
 1 insert core/smelter: feeds a furnace itself

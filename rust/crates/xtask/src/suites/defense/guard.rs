@@ -1,4 +1,4 @@
-//! Who sees to an attack and with how many turrets (combat/guard). Attacks are the game's own events; what an engineer would set out to
+//! Who sees to an attack and with how many turrets (combat/guards). Attacks are the game's own events; what an engineer would set out to
 //! do is asked of autopilot's look and counted, and no fight is played. The last rows hand the deciding part made-up facts. `CASE=guard`.
 use super::*;
 
@@ -246,7 +246,26 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
     fresh(server).await?;
     ask(
         server,
-        "local rec = eng(900, -20, 0) pcall(function() mod('combat.guard').fortified(rec, {x = 20, y = 0}, 12, 4) end) \
+        "eng(900, -40, 0) local w = put('stone-furnace', 21, 1) w.die('enemy', biter(24, 0)) for _, u in ipairs(s.find_entities_filtered{type = 'unit'}) do u.destroy() end says(1)",
+    )
+    .await?;
+    let got = ask(
+        server,
+        "local hour = 61 * 3600 for _, p in pairs(storage.guard or {}) do if p.position then p.seen, p.lost_at = p.seen - hour, p.lost_at - hour end end \
+         look(900) local n = 0 for _, p in pairs(storage.guard or {}) do if p.position then n = n + 1 end end says(n)",
+    )
+    .await?;
+    row(
+        &mut wrong,
+        "a place quiet an hour with nothing of ours left is forgotten",
+        got == json!(0),
+        &got,
+    );
+
+    fresh(server).await?;
+    ask(
+        server,
+        "local rec = eng(900, -20, 0) pcall(function() mod('combat.guards').fortified(rec, {x = 20, y = 0}, 12, 4) end) \
          for i = 0, 3 do put('gun-turret', 20 + 10 * (i % 2 == 0 and 1 or -1), i < 2 and 8 or -8).insert{name = 'firearm-magazine', count = 10} end \
          local w = put('stone-furnace', 21, 1) local b = group(40, 40, 24, 4, 24, 4) w.damage(1, 'enemy', 'physical', b) w.die('enemy', b) says(1)",
     )
@@ -367,11 +386,68 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
         format!("{before} then {after}"),
     );
 
+    // A mod that takes away what is built within 29 tiles of a nest (compat's keep_out, stood in for): a place all inside it gets
+    // no turret and says why; one partly inside gets them outside it.
+    for (name, nest, inside) in [
+        ("kept out altogether: no, with the reason", 40, true),
+        ("partly kept out: the turrets just outside", 56, false),
+    ] {
+        fresh(server).await?;
+        ask(
+            server,
+            &format!(
+                "local U = mod('core.util') storage.t_keep = U.keep_out U.keep_out = function() return 29, {{'unit-spawner'}} end \
+                 eng(900, -20, 0) plates(20000) local x = s.create_entity{{name = 'biter-spawner', position = {{{nest}, 0}}, force = 'enemy'}} x.disabled_by_script = true \
+                 local w = put('stone-furnace', 21, 1) w.die('enemy', biter(24, 0)) says(1)"
+            ),
+        )
+        .await?;
+        let placed = looks(server, 900, 3).await?;
+        let said = ask(
+            server,
+            "mod('core.util').keep_out = storage.t_keep storage.t_keep = nil local n = 0 for _, p in pairs(storage.guard or {}) do if p.answer == 'kept_out' then n = n + 1 end end says(n)",
+        )
+        .await?;
+        let nest_at = f64::from(nest);
+        let outside = each(placed.iter(), |p| {
+            (p["x"].as_f64().unwrap_or(nest_at) - nest_at).hypot(p["y"].as_f64().unwrap_or(0.0))
+                > 29.0
+        });
+        let right = if inside {
+            placed.is_empty() && said == json!(1)
+        } else {
+            !placed.is_empty() && outside && said == json!(0)
+        };
+        row(
+            &mut wrong,
+            name,
+            right,
+            format!("{}, said {said}", json!(placed)),
+        );
+    }
+
+    // What the engineer says of turrets (turret_posts): with the furnace they stood by gone, they still guard that place.
+    fresh(server).await?;
+    let got = ask(
+        server,
+        "local a, b, c = put('gun-turret', 18, 0), put('gun-turret', 20, 0), put('gun-turret', 90, 0) \
+         eng(900, -20, 0) put('stone-furnace', 21, 5).die('enemy', biter(24, 5)) \
+         local P = mod('turret_posts') local w = P.words({a, b, c}) says({w.guarding or '', w.in_the_open or '', P.left_bare({a, b}) or ''})",
+    )
+    .await?;
+    let said = |i: usize, part: &str| got[i].as_str().unwrap_or_default().contains(part);
+    row(
+        &mut wrong,
+        "turrets still guard a place whose buildings are gone",
+        said(0, "2 at (") && said(1, "1 at (90,0)") && said(2, "the guarded spot at ("),
+        &got,
+    );
+
     // The deciding part alone: made-up facts in, the answer out.
     fresh(server).await?;
     let got = ask(
         server,
-        r#"local G = mod("combat.guard")
+        r#"local G = mod("combat.guards")
 local base = {now = 100000, at = "{0, 0}", stand = 0, want = 7, asks = 7, wave = 60, held = 0, made = 0, who = 1}
 local function d(over)
   local t = {}
@@ -388,7 +464,7 @@ says({
   d{stand = 7}, d{}, d{want = 2, stand = 1}, d{stand = 2}, d{stand = 2, made = 2000}, d{stand = 2, held = 2},
   d{stand = 2, made = 1000, spent = 180}, d{stand = 2, made = 1000, spent = 180, lost = 99000},
   d{stand = 2, made = 600, want = 20, asks = 20, stood = false}, d{stand = 4, made = 500, want = 20, asks = 20},
-  d{stand = 3, stood = 6}, d{stand = 1, off_till = 100100}, d{ring = 4}, d{claimed = 2}, d{hunt = true}, d{who = false},
+  d{stand = 3, stood = 6}, d{stand = 1, off_till = 100100}, d{ring = 4}, d{claimed = 2}, d{hunt = true}, d{who = false}, d{kept = "kept"},
   G.before({key = "a", stand = 0, stood = 2}, {key = "b", stand = 0, lost_at = 9}),
   G.before({key = "a", stand = 0, lost_at = 9}, {key = "b", stand = 2, want = 9}),
   G.before({key = "a", stand = 4, want = 5}, {key = "b", stand = 2, want = 9}),
@@ -415,6 +491,7 @@ says({
         "by 2 nil",
         "hunt",
         "wait nobody_free",
+        "no kept_out",
         true,
         true,
         false,

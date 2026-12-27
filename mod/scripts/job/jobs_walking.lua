@@ -8,6 +8,7 @@ local deaths = require("scripts.crew.deaths")
 local enemies = require("scripts.core.enemies")
 local shut_in = require("scripts.job.shut_in")
 local gui = require("scripts.ui.gui")
+local how_near = require("scripts.knowledge.calm")
 
 local P = {}
 
@@ -144,13 +145,14 @@ local function request_path(rec, walk)
 end
 
 -- The walk of `job` waiting for path `id`, at whatever depth: the walking job may be a steps job's current step, what a
--- give or insert makes first (`making`), what it mines (`gather`), or a job driving inside another (clear). A missed one
+-- give or insert makes first (`making`), what it mines (`gather`), a drill's chest that is fetched (`chest_fetch`), or a job driving inside another (clear). A missed one
 -- is never asked again: the engineer stood still for good.
 local function walk_waiting(job, id)
   if type(job) ~= "table" then return nil end
   if job.walk and job.walk.request == id then return job.walk end
   return walk_waiting(job.current, id) or walk_waiting(job.making, id) or walk_waiting(job.gather, id)
-    or walk_waiting(job.stock and job.stock.fetch, id)
+    or walk_waiting(type(job.stock) == "table" and job.stock.fetch, id) -- (a number: a clear's rounds, in a save of a version before)
+    or walk_waiting(job.chest_fetch, id)
 end
 
 function M.path_finished(event)
@@ -285,7 +287,7 @@ local function step_walk(rec, walk, job)
     walk.last = {x = e.position.x, y = e.position.y}
     -- Sooner with enemies about: standing against a cliff while they come is what killed it.
     local limit = STUCK_TICKS
-    if walk.stuck > 0 and enemies.any_near(e.surface, e.force, e.position, 30, enemies.ROAMING_TYPES) then
+    if walk.stuck > 0 and enemies.any_near(e.surface, e.force, e.position, how_near.stuck, enemies.ROAMING_TYPES) then
       limit = STUCK_TICKS / 4
     end
     if walk.stuck >= limit then

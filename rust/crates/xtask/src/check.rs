@@ -721,6 +721,7 @@ pub fn all() -> R<()> {
     mod_rules()?;
     crate::size::check()?;
     crate::kept::check()?;
+    job_fields::check()?;
     crate::hands::check()?;
     crate::names::check()?;
     crate::standing::RULE.check()?;
@@ -785,6 +786,7 @@ pub mod changes;
 pub mod engines;
 pub mod game_writes;
 mod hints;
+pub mod job_fields;
 mod kinds;
 pub mod one_engine;
 mod poles;

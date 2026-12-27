@@ -95,7 +95,7 @@ pub async fn built(server: &Server) -> R<f64> {
          for _, e in ipairs(b.entities) do local p = {ox + e.x + (e.w or 1) / 2, oy + e.y + (e.h or 1) / 2} \
            local m = make{name = name[e.kind] or e.name or e.fact.name, position = p, direction = (e.kind == 'belt' or e.kind == 'inserter') and e.dir * 4 or 0} \
            if e.kind == 'machine' then m.set_recipe(e.step.recipe) end if e.kind == 'chest' then storage.chests = storage.chests or {} table.insert(storage.chests, m) end end \
-         storage.machines = s.find_entities_filtered{type = 'assembling-machine', area = {{ox, oy}, {ox + 20, oy + 90}}} \
+         storage.block_machines = s.find_entities_filtered{type = 'assembling-machine', area = {{ox, oy}, {ox + 20, oy + 90}}} \
          for _, src in ipairs(b.sources) do local c = make{name = 'infinity-chest', position = {ox + src.x + 0.5, oy - 0.5}} c.set_infinity_container_filter(1, {name = src.item, count = 100, mode = 'at-least', index = 1}) \
            make{name = 'loader-1x1', position = {ox + src.x + 0.5, oy + 0.5}, direction = defines.direction.south, type = 'output'} end \
          game.speed = 30 rcon.print('{}')",
@@ -117,11 +117,11 @@ pub async fn built(server: &Server) -> R<f64> {
     };
     // (Settled four minutes, then watched four: a pack machine makes five every forty seconds.)
     until(read().await?.0 + 14400).await?;
-    modj(server, "storage.finished = {} for i, m in ipairs(storage.machines) do storage.finished[i] = m.products_finished end rcon.print('{}')").await?;
+    modj(server, "storage.finished = {} for i, m in ipairs(storage.block_machines) do storage.finished[i] = m.products_finished end rcon.print('{}')").await?;
     let first = read().await?;
     until(first.0 + 14400).await?;
     let last = read().await?;
-    let busy = modj(server, &format!("local out = {{}} for i, m in ipairs(storage.machines) do local r = m.get_recipe() local full = m.crafting_speed / r.energy * {} / 60 \
+    let busy = modj(server, &format!("local out = {{}} for i, m in ipairs(storage.block_machines) do local r = m.get_recipe() local full = m.crafting_speed / r.energy * {} / 60 \
         out[r.name] = out[r.name] or {{}} table.insert(out[r.name], math.floor(100 * (m.products_finished - storage.finished[i]) / full + 0.5)) end rcon.print(helpers.table_to_json(out))", last.0 - first.0)).await?;
     println!("machines' share of full speed over the window, %: {busy}");
     modj(server, "game.speed = 1 rcon.print('{}')").await?;
@@ -130,12 +130,33 @@ pub async fn built(server: &Server) -> R<f64> {
 
 /// Plans, draws, checks and builds the block for `goal`; returns (planned, measured) items a second.
 pub async fn shaped(server: &Server, goal: &str, bus: &[&str], can: &str) -> R<(f64, f64)> {
+    shaped_at(server, goal, bus, can, None)
+        .await
+        .map(|x| (x.0, x.1))
+}
+
+/// Lua that asks the spec of `spec_lua` for `rate` items a second.
+pub fn asked(rate: Option<f64>) -> String {
+    rate.map_or_else(String::new, |r| {
+        format!("if spec then spec.rate = {r} end ")
+    })
+}
+
+/// `shaped` at an asked rate; also returns the block.
+pub async fn shaped_at(
+    server: &Server,
+    goal: &str,
+    bus: &[&str],
+    can: &str,
+    rate: Option<f64>,
+) -> R<(f64, f64, Value)> {
     let block = modj(
         server,
         &format!(
-            "{} local block, why, draft if spec then local prof = helpers.create_profiler() block, why, draft = Sh.plan(spec) prof.stop() storage.prof = prof else why = unfit end \
+            "{} {}local block, why, draft if spec then local prof = helpers.create_profiler() block, why, draft = Sh.plan(spec) prof.stop() storage.prof = prof else why = unfit end \
              storage.block = block rcon.print(helpers.table_to_json(block or {{why = why, draft = draft}}))",
-            spec_lua(goal, bus, can)
+            spec_lua(goal, bus, can),
+            asked(rate)
         ),
     )
     .await?;
@@ -182,5 +203,5 @@ pub async fn shaped(server: &Server, goal: &str, bus: &[&str], can: &str) -> R<(
     print!("{}", drawing(&block));
     let measured = built(server).await?;
     println!("built and fed: {measured:.3}/s");
-    Ok((planned, measured))
+    Ok((planned, measured, block))
 }

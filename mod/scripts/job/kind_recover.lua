@@ -7,6 +7,7 @@ local danger = require("scripts.knowledge.danger")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local jobs_walking = require("scripts.job.jobs_walking")
+local how_near = require("scripts.knowledge.calm")
 local approach = jobs_walking.approach
 
 local P = {}
@@ -77,7 +78,7 @@ function M.grab_corpse(rec)
 end
 
 -- How near a hostile unit may be before a trip the mod started by itself turns back.
-local TURN_BACK = 40
+local TURN_BACK = how_near.turn_back
 
 -- The next corpse of an explicit trip: ranked, not `skipped`, its way not deadly unless `force`. Returns the entry, or nil and the
 -- reason the first one was refused (nil when none is left at all).

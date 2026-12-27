@@ -38,16 +38,19 @@ pub(super) const ROWS: &[Row] = &[
     ("kit-on", r"\.kit_on=[^=t]", "d.kit_on=false", "combat/defense_status", "the kit is turned off or set by what was asked in combat/defense_status alone"),
     ("paused", r"\brec\.keep_held=[^=]", "rec.keep_held=true", "net/bridge_chat", "a Stop is set and let go by net/bridge_chat alone"),
     ("stay-in", r"\.stay_in=[^=n]", "rec.stay_in=v", "combat/vehicle", "that it stays in the vehicle is set by combat/vehicle alone"),
-    ("hold-fire", r"\.hold_gun=[^=]", "job.hold_gun=true", "combat/clear_siege", "a siege alone holds the engineer's fire"),
+    ("hold-fire", r"\.hold_gun=[^=]", "job.hold_gun=true", "crew/engineer_reflex", "ask engineer.lock"),
     // The queue: what it is at and what waits.
     ("job-chain", r"\bjob=job\.(?:aside|aside_upkeep|then_job)\b|\brec\.job\.(?:aside|aside_upkeep|then_job)\b", "job=job.aside", "job/jobs* core/job_chain", "what waits under an engineer's job is walked by core/job_chain and written by job/jobs"),
     ("tasks", r"\bstorage\.tasks\b", "for _,q in pairs(storage.tasks)do", "job/tasks", "the task list is job/tasks'"),
     ("free", r"\b(?:starter|held_order) or (?:not )?rec\.(?:starter|held_order)\b|\brec\.job or rec\.(?:starter|held_order)\b|\bnot rec\.job(?:[^\w.]|$)|\bif rec\.job then return\b|\bfree_hands\b", "if rec.job or rec.starter then return end", "job/jobs* crew/crafts", "who gets a free engineer is jobs.may_break's to say (job/jobs_break.lua): ask it by name"),
     // Attacks and what is put up for them: one record a place, one engine (the hunt's own list is combat/sally's until it joins it).
-    ("guard", r"\.attacks\b|\b(?:d|defense)\.repairs\b|\bstorage\.sally\b|\bp\.guards\b", "s.attacks={}", "combat/guard*", "what was attacked and who sees to it is combat/guard's: ask it (its record is knowledge/guard_places)"),
+    ("guard", r"\.attacks\b|\b(?:d|defense)\.repairs\b|\bstorage\.sally\b|\bp\.guards\b", "s.attacks={}", "combat/guards*", "what was attacked and who sees to it is combat/guards': ask it (its record is knowledge/guard_places)"),
     // The body.
     ("walking", r"\.walking_state=[^=]*walking=true", "e.walking_state={walking=true}", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction combat/capsule", "walking is job/jobs_walking's; only a fight or a box it can't path out of steps by itself"),
-    ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex combat/clear_* combat/defense_reaction", "shooting is crew/engineer_reflex's and the fights'"),
+    ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "the trigger has one writer: ask engineer.aim"),
+    ("gun-in-hand", r"\.selected_gun_index=[^=]", "e.selected_gun_index=i", "crew/engineer_reflex", "the gun in hand has one writer: ask engineer.aim"),
+    ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/kit*", "what is loaded in a gun is the kit's: a fight tells it what it holds (kit.hold)"),
+    ("turret-ammo", r"\bfeed_turret\([^)]", "util.feed_turret(e,inv,a,n)", "combat/defense_upkeep", "a turret is loaded by the upkeep: tell it the turret, the rounds and the number (defense.load_turret)"),
     ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),
     ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle* crew/vehicle_route", "driving and boarding are the vehicle engine's (combat/vehicle*, crew/vehicle_route)"),
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
@@ -82,7 +85,7 @@ pub(super) const ROWS: &[Row] = &[
     ("enemy", r"\b(?:is_enemy|is_friend|get_friend|set_friend|get_cease_fire|set_cease_fire)\b", "f.is_enemy(g)", "core/enemies", "who is an enemy: ask core/enemies"),
     // Words, and the game around the mod.
     ("print", r#"[\w\]][.:]print\(""#, r#"p.print("x")"#, "events/* ui/*", "a player is told localised text, or by util.say"),
-    ("events", r"\bscript\.on_(?:event|nth_tick|init|load|configuration_changed)\b", "script.on_nth_tick(60,f)", "events/*", "the game's events are registered in events/"),
+    ("events", r"\bscript\.on_(?:event|nth_tick|init|load|configuration_changed)\b|\bcommands\.add_command\b|\bremote\.add_interface\b", "script.on_nth_tick(60,f)", "core/guard", "register through core/guard, which catches what a handler raises"),
     ("mods", r"\bscript\.active_mods\b", "if script.active_mods[n]then", "compat/*", "what another mod changes is its pack's (compat/)"),
 ];
 

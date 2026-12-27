@@ -350,18 +350,27 @@ end
 -- Out of a cloud of ours that can hurt it.
 local function keep_out(rec)
   local e = rec.entity
-  local clouds, keep = rec.capsule_clouds, {}
+  local clouds, keep, inside = rec.capsule_clouds, {}, false
   if not clouds then return end
   for _, c in ipairs(clouds) do
     if game.tick < c.untill then
       keep[#keep + 1] = c
       if util.distance(e.position, c) < c.r then
+        inside = true
         local direction = H.step_toward(e, e.position.x - c.x, e.position.y - c.y)
-        if direction then e.walking_state = {walking = true, direction = direction} end
+        if direction then
+          rec.keeping_out = true
+          e.walking_state = {walking = true, direction = direction}
+        end
       end
     end
   end
   rec.capsule_clouds = keep
+  -- (A walk once set goes on: out of it, or the cloud gone, it is asked to stop. A job that walks writes its step after this.)
+  if rec.keeping_out and not inside then
+    rec.keeping_out = nil
+    engineer.halt(rec)
+  end
 end
 
 -- Every 15 ticks while the engineer fights on foot (engineer.defend).

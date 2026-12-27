@@ -3,6 +3,7 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local crafts = require("scripts.crew.crafts")
 local containers = require("scripts.core.containers")
 local put_away = require("scripts.core.put_away")
 local smelter = require("scripts.core.smelter")
@@ -87,8 +88,10 @@ end
 
 -- The next batch of an insert is got: from the base where that has some, else mined or made (M.insert_plan).
 local function fetch(rec, job, args)
-  local target, want = job.target, args.count and math.min(args.count, INSERT_BATCH)
-  local have = rec.entity.get_item_count(args.item)
+  local target, have = job.target, rec.entity.get_item_count(args.item)
+  -- (Without a count, what it is crafting of it.)
+  local want = args.count or have == 0 and math.ceil(crafts.queued(rec, args.item))
+  want = want and math.min(want, INSERT_BATCH)
   -- The engineer's own buildings and the chests given to it, then the force's production (never the
   -- building it's putting them into), then the rest is planned (M.stock_stage).
   if want and have < want and M.in_stock(rec, args.item, want - have, args.drills_ready, target.unit_number) then
@@ -250,7 +253,7 @@ function M.insert_plan(rec, job, args)
   local target = job.target
   local have = rec.entity.get_item_count(args.item)
   -- (Said in the result: what it left alone although it had to dig or make.)
-  job.not_taken = args.count and have < args.count and M.not_taken(rec, args.item) or nil
+  job.not_taken = args.count and have < args.count and M.not_taken(rec, args.item, args.count - have) or nil
   do
     if args.count and start_gathering(rec, job, args.item, math.min(args.count, INSERT_BATCH), target.position) then
       job.describe = "getting " .. args.item .. " for the " .. target.name

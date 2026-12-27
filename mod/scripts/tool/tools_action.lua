@@ -17,7 +17,6 @@ local number_arg = common.number_arg
 local waiting_output = common.waiting_output
 local FURTHER_RADIUS = common.FURTHER_RADIUS
 local off_world = common.off_world
-local at_place = common.at_place
 tools.stop = function(rec, args)
   -- (With the autopilot off this is the player's word passed on. With it on nothing would ever let go of a held corpse.)
   local stopped = jobs.stop(rec, not (storage.keep_busy or {})[rec.id])
@@ -202,7 +201,11 @@ local function external_step(rec, step, i)
   return check and check(rec, step, "Step " .. i .. ": ") or step
 end
 
-tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", external_pick_up(rec, args)) end
+tools.pick_up = function(rec, args)
+  local result = jobs.start(rec, "pickup", external_pick_up(rec, args))
+  if rec.job and rec.job.left_bare and type(result) == "table" then result.left_bare = rec.job.left_bare end
+  return result
+end
 tools.insert = function(rec, args)
   local result = jobs.start(rec, "insert", external_insert(rec, args))
   local advisory = lab_advisory(rec, args)
@@ -272,7 +275,6 @@ tools.steps = function(rec, args)
     if type(step) ~= "table" or not jobs.STEP_ACTIONS[step.action] then
       util.fail("Step " .. i .. ": action must be one of " .. table.concat(catalog.STEP_ACTIONS, ", "))
     end
-    step = step.action == "walk_to" and at_place(rec, step) or step
     -- (The others that go somewhere require x and y.)
     if step.action == "walk_to" then number_arg(step, "x"); number_arg(step, "y") end
     checked[i] = external_step(rec, step, i)

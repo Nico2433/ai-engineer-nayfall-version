@@ -1,119 +1,43 @@
 # The faults of where-is-it known today: asker, place, word (tab separated). A mended cell: take its line out.
-craft	hand queue	not
 craft	ground	not
 craft	own belt	not
-craft	own chest near	not
-craft	own chest 80 off	not
-craft	own chest 300 off	not
-craft	own chest near, and one 300 off	not
-craft	own machine, output ready	told
 craft	own machine, making it	not
-craft	own machine, stopped with 2	told
-craft	chest given to build from	not
-craft	chest pinged	not
-craft	chest in a remembered place	not
-craft	player's chest, nothing said	silent
-craft	player's chest, production on	silent
-craft	fed chest, production off	silent
-craft	fed chest, production on	not
-craft	player's machine, production off	silent
-craft	player's machine, production on	told
-craft	landing pad, production off	silent
-craft	landing pad, production on	not
-craft	another engineer's chest	silent
-craft	own car	not
-craft	cargo wagon	silent
-craft	own chest marked to be removed	not
+craft	own car	told
 craft raw	ground	not
 craft raw	own belt	not
 craft raw	own machine, making it	not
 craft raw	own machine, stopped with 2	not
-craft raw	landing pad, production off	silent
-craft raw	another engineer's chest	silent
-craft raw	own car	not
-craft raw	cargo wagon	silent
-insert	hand queue	not
+craft raw	own car	told
 insert	ground	not
 insert	own belt	not
 insert	own chest 300 off	told
-insert	landing pad, production off	silent
-insert	another engineer's chest	silent
-insert	own car	not
-insert	cargo wagon	silent
-give	hand queue	not
+insert	own car	told
 give	ground	not
 give	own belt	not
 give	own chest 300 off	told
-give	landing pad, production off	silent
-give	another engineer's chest	silent
-give	own car	not
-give	cargo wagon	silent
-place	hand queue	not
+give	own car	told
 place	ground	not
 place	own belt	not
-place	own chest near	not
-place	own chest 80 off	not
 place	own chest 300 off	told
-place	own chest near, and one 300 off	not
-place	own machine, output ready	not
-place	own machine, making it	not
-place	own machine, stopped with 2	not
-place	chest given to build from	not
-place	chest pinged	not
-place	chest in a remembered place	not
-place	fed chest, production on	not
-place	player's machine, production on	not
-place	landing pad, production off	silent
-place	landing pad, production on	not
-place	another engineer's chest	silent
-place	own car	not
-place	cargo wagon	silent
-place	own chest marked to be removed	not
+place	own car	told
 ghosts	ground	not
 ghosts	own belt	not
 ghosts	own chest 300 off	told
 ghosts	own machine, making it	not
-ghosts	landing pad, production off	silent
-ghosts	another engineer's chest	silent
-ghosts	own car	not
-ghosts	cargo wagon	silent
+ghosts	own car	told
 parts	hand queue	not
 parts	ground	not
 parts	own belt	not
-parts	own chest 300 off	not
+parts	own chest 300 off	told
 parts	own machine, making it	not
-parts	player's chest, nothing said	silent
-parts	player's chest, production on	silent
-parts	fed chest, production off	silent
-parts	player's machine, production off	silent
-parts	landing pad, production off	silent
-parts	another engineer's chest	silent
-parts	own car	not
-parts	cargo wagon	silent
+parts	own car	told
 fuel	ground	dug
 fuel	own belt	dug
 fuel	own car	dug
-kit	hand queue	not
 kit	ground	not
 kit	own belt	not
-kit	own chest near	told
-kit	own chest 80 off	told
-kit	own chest 300 off	told
-kit	own chest near, and one 300 off	not
-kit	own machine, output ready	told
 kit	own machine, making it	not
-kit	own machine, stopped with 2	told
-kit	chest in a remembered place	told
-kit	fed chest, production on	told
-kit	player's machine, production on	told
-kit	landing pad, production off	silent
-kit	landing pad, production on	not
-kit	another engineer's chest	silent
 kit	own car	told
-kit	cargo wagon	silent
-kit	own chest marked to be removed	told
-find	pack	not
-find	hand queue	not
 find	ground	not
 find	landing pad, production off	not
 find	landing pad, production on	not
@@ -121,11 +45,3 @@ find	own car	not
 find	cargo wagon	not
 observe	hand queue	not
 observe	ground	not
-craft	own chest, other quality	silent
-craft raw	own chest, other quality	silent
-insert	own chest, other quality	silent
-give	own chest, other quality	silent
-place	own chest, other quality	silent
-ghosts	own chest, other quality	silent
-parts	own chest, other quality	silent
-kit	own chest, other quality	silent

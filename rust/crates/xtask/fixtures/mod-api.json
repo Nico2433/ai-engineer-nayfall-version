@@ -74,6 +74,13 @@
     "vehicle_items": "function",
     "warm_placing": "function"
   },
+  "arms_line": {
+    "blocked": "function",
+    "blockers": "function",
+    "own_in_line": "function",
+    "rounds_to_clear": "function",
+    "scenery": "function"
+  },
   "autopilot": {
     "AI_QUIET_TICKS": "number",
     "BUILT_WAIT": "number",
@@ -692,6 +699,7 @@
   },
   "block_columns": {
     "arrangements": "function",
+    "one_of": "function",
     "parts": "function"
   },
   "block_facts": {
@@ -968,6 +976,20 @@
     "switch": "function",
     "unlisted": "function"
   },
+  "calm": {
+    "chase": "number",
+    "corpse": "number",
+    "gear": "number",
+    "give_back": "number",
+    "mine": "number",
+    "replace": "number",
+    "shelter": "number",
+    "stuck": "number",
+    "take": "number",
+    "turn_back": "number",
+    "turret": "number",
+    "withdraw": "number"
+  },
   "capsule": {
     "auto": "boolean",
     "choose": "function",
@@ -1170,6 +1192,9 @@
     "summary": "function",
     "tool": "function"
   },
+  "clear_siege_spot": {
+    "positions": "function"
+  },
   "clear_stages": {
     "aim": "function",
     "cease": "function",
@@ -1193,6 +1218,7 @@
   "clear_walk": {
     "HUNT_RADIUS": "number",
     "HUNT_TICKS": "number",
+    "TAKEN": "string",
     "away": "function",
     "count_dead": "function",
     "finish": "function",
@@ -1239,6 +1265,7 @@
     "unsafe": "function"
   },
   "craft_gather": {
+    "coming": "function",
     "from_gear_chests": "function",
     "plan": "function",
     "plan_list": "function"
@@ -1370,6 +1397,7 @@
     "job_sizer": "function",
     "kit": "table",
     "kite": "function",
+    "load_turret": "function",
     "load_vehicle": "function",
     "loaded_turrets_near": "function",
     "may_wear": "function",
@@ -1533,6 +1561,7 @@
     "job_sizer": "function",
     "kit": "table",
     "kite": "function",
+    "load_turret": "function",
     "load_vehicle": "function",
     "loaded_turrets_near": "function",
     "may_wear": "function",
@@ -1637,6 +1666,7 @@
     "job_sizer": "function",
     "kit": "table",
     "kite": "function",
+    "load_turret": "function",
     "load_vehicle": "function",
     "loaded_turrets_near": "function",
     "may_wear": "function",
@@ -1712,6 +1742,7 @@
     "job_sizer": "function",
     "kit": "table",
     "kite": "function",
+    "load_turret": "function",
     "load_vehicle": "function",
     "loaded_turrets_near": "function",
     "may_wear": "function",
@@ -1828,6 +1859,7 @@
   },
   "engineer": {
     "SCHEMA": "number",
+    "aim": "function",
     "allocate": "function",
     "arm": "function",
     "armor_help": "table",
@@ -1843,6 +1875,8 @@
     "id_of": "function",
     "ids": "function",
     "leave_vehicle": "function",
+    "lock": "function",
+    "locked": "function",
     "may_get_out": "function",
     "migrate": "function",
     "offers_cheats": "function",
@@ -1850,6 +1884,7 @@
     "owner_of": "function",
     "rec": "function",
     "require": "function",
+    "reserved": "function",
     "respawn": "function",
     "respawn_dead": "function",
     "safe_respawn_spot": "function",
@@ -1860,6 +1895,7 @@
     "spawn": "function",
     "spawn_at": "function",
     "tag_plans": "function",
+    "unlock": "function",
     "use_capsules": "function",
     "vehicle_range": "function",
     "wear_best": "function"
@@ -1907,8 +1943,13 @@
     "tag_plans": "function"
   },
   "engineer_reflex": {
+    "aim": "function",
     "defend": "function",
     "init": "function",
+    "lock": "function",
+    "locked": "function",
+    "reserved": "function",
+    "unlock": "function",
     "vehicle_range": "function"
   },
   "event_queue": {
@@ -2429,28 +2470,15 @@
     "step": "function"
   },
   "guard": {
-    "any_lost": "function",
-    "before": "function",
-    "bitten": "function",
-    "damaged": "function",
-    "decide": "function",
-    "first": "function",
-    "fortified": "function",
-    "gathered": "function",
-    "ghost_taken": "function",
-    "give_up": "function",
-    "left_alone": "function",
-    "lost": "function",
-    "next": "function",
-    "no_room": "function",
-    "picked": "function",
-    "robot_built": "function",
-    "robots_turrets": "function",
-    "taken": "function"
-  },
-  "guard_need": {
-    "turrets": "function",
-    "wave": "function"
+    "call": "function",
+    "call_local": "function",
+    "command": "function",
+    "interface": "function",
+    "on": "function",
+    "on_configuration_changed": "function",
+    "on_init": "function",
+    "on_load": "function",
+    "player": "function"
   },
   "guard_places": {
     "COVER": "number",
@@ -2484,6 +2512,30 @@
     "spots": "function",
     "take_in": "function",
     "taken": "function"
+  },
+  "guards": {
+    "any_lost": "function",
+    "before": "function",
+    "bitten": "function",
+    "damaged": "function",
+    "decide": "function",
+    "first": "function",
+    "fortified": "function",
+    "gathered": "function",
+    "ghost_taken": "function",
+    "give_up": "function",
+    "left_alone": "function",
+    "lost": "function",
+    "next": "function",
+    "no_room": "function",
+    "picked": "function",
+    "robot_built": "function",
+    "robots_turrets": "function",
+    "taken": "function"
+  },
+  "guards_need": {
+    "turrets": "function",
+    "wave": "function"
   },
   "gui": {
     "clear": "function",
@@ -2680,6 +2732,7 @@
   },
   "index_view": {
     "GROUPS": "number",
+    "held": "function",
     "made": "function",
     "report": "function"
   },
@@ -2724,6 +2777,7 @@
     "clear_direct": "function",
     "container_at_drill": "function",
     "corpse_grabbed": "function",
+    "craft_coming": "function",
     "deconstruct_wanted": "function",
     "defense_result": "function",
     "describe": "function",
@@ -2793,6 +2847,7 @@
     "owe": "function",
     "patches": "function",
     "path_finished": "function",
+    "pingable": "function",
     "place_guard": "function",
     "plan_fetch": "function",
     "plan_gather": "function",
@@ -3017,6 +3072,7 @@
   "kit": {
     "CHASE_RADIUS": "number",
     "ROLE_KEYS": "table",
+    "at_hand": "function",
     "back": "function",
     "best_capsule": "function",
     "better_area": "function",
@@ -3030,8 +3086,8 @@
     "forget_missing": "function",
     "give_back": "function",
     "hoard": "function",
+    "hold": "function",
     "kit_chest": "function",
-    "kit_chests": "function",
     "line": "function",
     "note_priority": "function",
     "priority_line": "function",
@@ -3044,6 +3100,7 @@
     "summary": "function",
     "surplus": "function",
     "swap_steps": "function",
+    "take": "function",
     "targets": "function",
     "tick": "function",
     "vehicle_ammo": "function",
@@ -3073,6 +3130,7 @@
   "kit_shared": {
     "CHASE_RADIUS": "number",
     "ROLE_KEYS": "table",
+    "at_hand": "function",
     "back": "function",
     "best_capsule": "function",
     "better_area": "function",
@@ -3086,8 +3144,8 @@
     "forget_missing": "function",
     "give_back": "function",
     "hoard": "function",
+    "hold": "function",
     "kit_chest": "function",
-    "kit_chests": "function",
     "line": "function",
     "note_priority": "function",
     "priority_line": "function",
@@ -3100,6 +3158,7 @@
     "summary": "function",
     "surplus": "function",
     "swap_steps": "function",
+    "take": "function",
     "targets": "function",
     "tick": "function",
     "vehicle_ammo": "function",
@@ -3109,6 +3168,7 @@
   "kit_stock": {
     "CHASE_RADIUS": "number",
     "ROLE_KEYS": "table",
+    "at_hand": "function",
     "back": "function",
     "best_capsule": "function",
     "better_area": "function",
@@ -3122,8 +3182,8 @@
     "forget_missing": "function",
     "give_back": "function",
     "hoard": "function",
+    "hold": "function",
     "kit_chest": "function",
-    "kit_chests": "function",
     "line": "function",
     "note_priority": "function",
     "priority_line": "function",
@@ -3136,6 +3196,7 @@
     "summary": "function",
     "surplus": "function",
     "swap_steps": "function",
+    "take": "function",
     "targets": "function",
     "tick": "function",
     "vehicle_ammo": "function",
@@ -3200,6 +3261,7 @@
     "boarding": "function",
     "built": "function",
     "heats": "function",
+    "keep_out": "function",
     "loaded": "function",
     "may_heat": "function",
     "removed": "function",
@@ -3904,8 +3966,9 @@
   },
   "supply": {
     "find": "function",
+    "left": "function",
     "plan": "function",
-    "stocked": "function",
+    "stock": "function",
     "take_steps": "function",
     "upto": "function"
   },
@@ -3986,6 +4049,7 @@
     "over_time": "function",
     "per_shot": "function",
     "priority": "function",
+    "reach_of": "function",
     "resistances": "function",
     "robot_context": "function",
     "robot_worth": "function",
@@ -4078,6 +4142,11 @@
     "SIEGE_FRONT": "number",
     "need": "function"
   },
+  "turret_posts": {
+    "left_bare": "function",
+    "of": "function",
+    "words": "function"
+  },
   "unlock": {
     "advance": "function",
     "toward": "function",
@@ -4136,9 +4205,12 @@
     "gun_short": "function",
     "held": "function",
     "inventories": "function",
+    "keep_out": "function",
+    "kept_out": "function",
     "lab_takes": "function",
     "lab_to_make": "function",
     "labs_for": "function",
+    "log_fault": "function",
     "lower": "function",
     "makeable_labs": "function",
     "may_use": "function",
@@ -4150,6 +4222,7 @@
     "natural_name": "function",
     "owned_selected": "function",
     "owner_since": "function",
+    "owners_hear": "function",
     "owns_app": "function",
     "people_text": "function",
     "per_s": "function",
@@ -4243,7 +4316,11 @@
     "seeded": "function"
   },
   "where": {
+    "FRESH": "number",
+    "KEPT": "number",
     "aboard": "function",
+    "base": "function",
+    "builder": "function",
     "home": "function",
     "home_or_spawn": "function",
     "owner_player": "function",

@@ -27,6 +27,13 @@ pub async fn run(mut args: Vec<String>) {
         args.clear();
     }
     crate::events::set_sink(Some(std::sync::Arc::new(crate::events::console_sink)));
+    // (Playing without the window: what an older app left in the mods folder goes now too.)
+    if args.is_empty()
+        && let Ok(dir) = engineer_core::modinstall::mods_dir()
+        && let Some(blocker) = engineer_core::modinstall::status(&dir).blocker()
+    {
+        log(&blocker);
+    }
     if cmd::is_command(&args) {
         let mut secret = |prompt: &str| -> Option<String> {
             if std::io::stdin().is_terminal() {

@@ -17,6 +17,7 @@ local defense_expect = require("scripts.combat.defense_expect")
 local supply = require("scripts.production.supply")
 local reload_safety = require("scripts.combat.reload_safety")
 local shared = require("scripts.combat.defense_shared")
+local how_near = require("scripts.knowledge.calm")
 local M = {}
 
 local LOOK, MADE = 600, 3600 -- ticks between looks, and after something was made
@@ -223,7 +224,7 @@ local function make(rec, e, d, choice)
   if not foe then
     why, only_work = waiting(rec)
     -- (Nor while a trip is for something: the plan counts what it is for as held, so the rest was fetched and then nothing made.)
-    if (why and not only_work) or defense_reaction.any_hostile(e, 45) or crafts.trip(rec) then return end
+    if (why and not only_work) or defense_reaction.any_hostile(e, how_near.gear) or crafts.trip(rec) then return end
   end
   local plan = choice.plan
   if not plan then
@@ -310,7 +311,7 @@ function M.upgrade(rec, e, all)
   local why, only_work
   if not foe then why, only_work = waiting(rec) end
   -- (Other work doesn't hold back taking rounds that exist, nor making them when the turrets will need them: looked at below.)
-  if not foe and (defense_reaction.any_hostile(e, 45) or (why and not only_work)) then d.better_at = nil return end
+  if not foe and (defense_reaction.any_hostile(e, how_near.gear) or (why and not only_work)) then d.better_at = nil return end
   local enemies = threat.enemies(e.surface, e.force, e.position, threat.AT_TURRET)
   local steps, given, weakest, holding = {}, {}, nil, {}
   local from, seen, weighed = d.better_at or 0, 0, 0
@@ -326,7 +327,7 @@ function M.upgrade(rec, e, all)
     if #steps >= TRIPS then return true end
     -- (Enemies at a turret keep it away; one whose rounds can't hurt them is loaded from where they don't reach, else the next is.)
     local from
-    if defense_reaction.any_hostile(t, 35) then
+    if defense_reaction.any_hostile(t, how_near.turret) then
       from = foe and reload_safety.far_side(e, t)
       if not from then return true end
       steps[#steps + 1] = {action = "walk_to", x = from.x, y = from.y, bundle = #steps + 1}

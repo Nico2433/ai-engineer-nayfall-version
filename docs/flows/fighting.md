@@ -101,7 +101,7 @@ flowchart TD
 | `bite`, `told` | `combat/defense_attack.lua` `note_attack`; `combat/sally.lua` `on_bite` | `defense/sally`, `defense/attack-note` |
 | `turrets`, `wait` | `combat/sally.lua` `covered`, `wanted` | `defense/sally` |
 | `who` | `combat/sally.lua` `pick`, `free`; `combat/clear_estimate.lua` `outmatched_crowd` | `defense/sally-two` |
-| `stay` | `combat/sally.lua` `holds`; `combat/guard.lua` `decide` | `defense/sally-two` |
+| `stay` | `combat/sally.lua` `holds`; `combat/guards.lua` `decide` | `defense/sally-two` |
 | `go` | `combat/sally.lua` `go`; `combat/clear_job.lua` `sally_arm`, `sally_fill` | `defense/sally` |
 | `hunt`, `done` | `combat/clear_job.lua` `sally_go`, `hunt` | `defense/sally`, `defense/hunt` |
 | `fail` | `combat/clear_stages.lua` `hurt`; `combat/clear_walk.lua` `safe_spot` | `defense/c79-hunt` |
@@ -138,7 +138,7 @@ flowchart TD
 | `hunt` | `combat/clear_walk.lua` `hunt_job` | `defense/hunt` |
 | `fleet` | `combat/clear_fleet.lua` `start`, `fleet_plan` | `spider-clear` |
 | `holds`, `pick` | `combat/clear_estimate.lua` `choose` | `defense/clear` |
-| `fetch` | `combat/kit_fetch.lua` `fetch_plan`; `combat/defense_status.lua` `arm_up`; `combat/clear_stages.lua` `gather` | `defense/clear-makes` |
+| `fetch` | `combat/kit_fetch.lua` `fetch_plan`; `combat/defense_status.lua` `arm_up`; `combat/clear_stages.lua` `gather`; `job/craft_gather.lua` `plan_list` | `defense/clear-makes`, `defense/gunsupplies` |
 | `again`, `no3` | `combat/clear_job.lua` `tool`, `gear_key` | `defense/c79-refusal` |
 
 ## Clear: how a group is taken
@@ -173,10 +173,12 @@ flowchart TD
 | `pick`, `none` | `combat/clear_stages.lua` `pick`; `combat/clear_estimate.lua` `choose` | `defense/clear`, `defense/c79-refusal` |
 | `guns`, `shells` | `combat/clear_estimate.lua` `loaded_artillery`; `combat/clear_stages.lua` `artillery`, `guard` | `defense/clear` |
 | `turrets`, `creep` | `combat/clear_estimate.lua` `turret_plan`; `combat/clear_stages.lua` `prepare`, `approach`, `wait`, `reload`, `recover` | `defense/clear`, `defense/clear-spent` |
-| `siege`, `snipe` | `combat/clear_estimate.lua` `siege_plan`; `combat/clear_siege.lua` `siege_prepare`, `siege_fire` | `defense/siege`, `defense/siege-short` |
+| `siege`, `snipe` | `combat/clear_estimate.lua` `siege_plan`; `combat/clear_siege.lua` `siege_prepare`, `siege_fire` | `defense/siege`, `defense/siege-short`, `defense/gunground`, `defense/gundry`, `defense/guntrees`, `defense/guncreep`, `defense/gunfollow` |
 | `ride`, `drive` | `combat/clear_vehicle.lua` `vehicle_plan`; `combat/clear_job.lua` `drive`, `combat`, `leave` | `defense/clear`, `defense/spider-left` |
 | `foot`, `walk` | `combat/clear_estimate.lua` `foot_plan`; `combat/clear_stages.lua` `advance`, `fight` | `defense/clear` |
 | `rocket`, `boom` | `combat/clear_estimate.lua` `atomic_plan`; `combat/clear_siege.lua` `atomic_go`, `atomic_fire`, `atomic_flee` | `defense/atomic` |
+
+While a fight runs, the gun it planned with keeps its ammo (`defense/holdammo`) and its turrets are filled to the number it planned, not the upkeep's (`defense/holdturret`). Once the planned rounds are gone, a fight set aside under an evade gets the usual pick (`defense/holdrunout`). Area ammo is held while something of ours is within its blast of the target or of any nest or worm in reach; a foot fight held so for 5 s ends and says why (`defense/holdblast`). On a map where a mod removes what is built near an enemy, nothing is built there: a site search starts outside, a spot asked for inside is refused with the reason, and no turret is counted as a way out (`defense/keepout`, `defense/keepcopy`, `defense/keepitem`).
 
 A vehicle needs fuel for the way and the fight. It is filled from the pack, and left when it runs low (`defense/reading-fuel`, `defense/reading-refuel`). The atomic rocket waits while something of its own is in the blast, and then isn't fired at all (`defense/lateblast`).
 

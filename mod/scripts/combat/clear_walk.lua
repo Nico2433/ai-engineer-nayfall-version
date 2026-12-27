@@ -40,8 +40,8 @@ local function tally(job)
 end
 local function settle(rec, job)
   if job.turrets then tally(job) end
-  if job.stock then job.ammo_used = job.ammo_used + math.max(job.stock - stock(rec, job), 0) end
-  job.stock = nil
+  if job.rounds then job.ammo_used = job.ammo_used + math.max(job.rounds - stock(rec, job), 0) end
+  job.rounds = nil
 end
 -- Loose enemy units (of any force that is an enemy's) near `center`.
 local function loose(e, center, radius)
@@ -75,7 +75,7 @@ local function report(job, stopped)
     methods = job.methods, estimate = job.estimate, atomic = job.atomic,
     spidertrons = job.fleet and fleets.report(job) or nil, left_out = job.left_out,
     siege = job.siege and {gun = job.plan and job.plan.gun_name, targets_in_order = job.siege.order, walls = job.siege.walls,
-      support_turrets = job.siege.support and #job.siege.support, position_moves = job.siege.moves, reloads = job.siege.reloads,
+      support_turrets = job.siege.support and #job.siege.support, position_moves = job.siege.moves,
       units_that_came_near = job.siege.near},
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,
     by_script = (job.placed > 0 or job.recovered > 0) and "turrets put down and picked up at once by script (no build or mining time)" or nil,
@@ -272,6 +272,7 @@ local function turret_spot(e, name, ideal)
   end
 end
 -- (Whose ground isn't asked: the clear picks these turrets up again, and seconds matter in a fight.)
+local TAKEN = "a mod on this map removes the turrets as soon as I put them down there"
 local function place(rec, job, plan)
   local e = rec.entity
   local at, toward = job.at, job.first
@@ -291,11 +292,12 @@ local function place(rec, job, plan)
       -- (The nearest of the 4, 8 or 16 directions the turret's prototype can face: a mod's diagonal turrets.)
       local t = build_site.place(rec, {name = plan.proto, position = spot, force = e.force,
         direction = util.facing(prototypes.entity[plan.proto], toward.x - spot.x, toward.y - spot.y)}, {item = plan.turret})
+      -- (The game had room for it and it isn't there: another mod took it. No other spot is tried for that.)
+      if not t and util.can_build(e.surface, e.force, plan.proto, spot, 0) then job.taken = true break end
       if t then
         job.turrets[#job.turrets + 1] = t
         job.placed = job.placed + 1
-        local inv = t.get_inventory(defines.inventory.turret_ammo)
-        util.feed_turret(e, inv, plan.ammo, plan.each)
+        defense.load_turret(rec, job, t, plan.ammo, plan.each)
       end
     end
   end
@@ -341,4 +343,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

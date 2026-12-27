@@ -1,5 +1,5 @@
 -- Guards, the record: one a place and a force (storage.guard), never one an engineer, and which places are named: where something of
--- ours was lost or bitten, where the cloud nears a nest, what was damaged. combat/guard.lua, its engine, decides what is done about a
+-- ours was lost or bitten, where the cloud nears a nest, what was damaged. combat/guards.lua, its engine, decides what is done about a
 -- place; this only keeps, here so that jobs, the crew and the readings can read it.
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
@@ -48,6 +48,12 @@ function M.at(surface, force, pos)
     end
   end
   return best
+end
+
+-- The place that holds `turret`: one something was lost at lately or the cloud is at, that it can fire on; else nil.
+function M.holding(turret)
+  local p = M.at(turret.surface.index, turret.force.index, turret.position)
+  if p and util.distance(p.position, turret.position) <= M.COVER and (p.cloud or (p.lost_at and game.tick - p.lost_at < M.MEMORY)) then return p end
 end
 
 -- Every place of a surface and force, by key.

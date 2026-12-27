@@ -8,7 +8,7 @@ local crafts = require("scripts.crew.crafts")
 local gather = require("scripts.job.craft_gather")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local jobs = require("scripts.job.jobs")
-jobs.plan_fetch = gather.plan
+jobs.plan_fetch, jobs.craft_coming = gather.plan, gather.coming
 jobs.plan_gather = gather.plan_list -- (clear's: what its plan is short of)
 local sorted = require("scripts.core.sorted")
 local plan = require("scripts.knowledge.plan")
@@ -283,8 +283,9 @@ local function craft(rec, args)
     -- (Only for what was asked is there a job_done to wait for: keep-busy's job, a block's, the kit's give way, as to any job asked for.)
     local busy = jobs.asked(rec)
     local steps
-    steps, short, scanning, told = gather.plan(rec, recipe, wanted, busy, ordered)
-    local looking = scanning and next(scanning) ~= nil
+    local coming = gather.coming(rec, recipe, wanted)
+    if not coming then steps, short, scanning, told = gather.plan(rec, recipe, wanted, busy, ordered) end
+    local looking = coming or scanning and next(scanning) ~= nil
     if (steps or looking) and busy then
       util.fail("A job is running (" .. (busy.describe or busy.kind or "job") .. "): call craft again after its job_done, it then fetches what " .. args.recipe .. " needs")
     elseif steps or looking then
@@ -293,7 +294,8 @@ local function craft(rec, args)
       started.recipe, started.asked = args.recipe, wanted
       local seconds = handcraft.seconds(e, recipe, wanted)
       started.craft_time = seconds > 60 and handcraft.about(seconds) or nil
-      started.note = "It lacked materials: fetching them, then crafting, as one job. Wait for its job_done; start nothing else." ..
+      started.note = "It lacked materials: " .. (coming and ("waiting for the " .. coming .. " being crafted, fetching the rest") or "fetching them") ..
+        ", then crafting, as one job. Wait for its job_done; start nothing else." ..
         (steps and told and (" " .. told) or "")
       return started
     end

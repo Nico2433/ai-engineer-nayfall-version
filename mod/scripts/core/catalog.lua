@@ -29,7 +29,7 @@ M.list = {
   {
     name = "find",
     reads = true,
-    description = "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each. Also where the base makes (made) and stores (stored) it, and its ghosts.",
+    description = "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each. Also what you hold of it (held), where the base makes (made) and stores (stored) it and whether you may take from there, and its ghosts.",
     input_schema = object({name = item_name(), limit = int(1, 10)}, {"name"}),
   },
   {
@@ -130,7 +130,7 @@ M.list = {
   },
   job {
     name = "walk_to",
-    description = "Walk to a position (pathfinding around obstacles): x, y, or place, the name of a place in your memory.",
+    description = "Walk to a position (pathfinding around obstacles): x, y, or place: the name of a place in your memory, or \"base\" (the base of whoever asks, wherever it is) or \"spawn\".",
     input_schema = object({x = coordinate(), y = coordinate(), place = item_name()}),
   },
   job {

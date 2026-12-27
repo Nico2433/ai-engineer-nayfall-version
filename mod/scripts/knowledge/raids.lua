@@ -1,5 +1,5 @@
 -- Knowledge: what there is of a raid, to read and nothing more: the group an attacker belongs to, what the spawners round a spot keep
--- out, and which nests of a pollution reading send raids at a spot. combat/guard decides what to do about it; fortify's wave asks too.
+-- out, and which nests of a pollution reading send raids at a spot. combat/guards decides what to do about it; fortify's wave asks too.
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local M = {}

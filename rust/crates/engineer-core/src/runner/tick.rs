@@ -363,7 +363,10 @@ impl Runner {
             poll.keep_busy_state.as_deref(),
             Some("needs_owner") | Some("nothing_left")
         );
-        let running = poll.busy || poll.crafting || poll.autopilot || told;
+        let working = poll.busy || poll.crafting || poll.autopilot;
+        // (Set after this poll's events: a Stop among them asks what was under way before it.)
+        self.agent.working.set(working);
+        let running = working || told;
         let paused = self.paused();
         {
             let mut i = self.inner.borrow_mut();

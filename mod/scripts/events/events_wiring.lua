@@ -1,4 +1,5 @@
 -- Hook fields on jobs and the small registrations that feed other modules (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
+local guard = require("scripts.core.guard")
 local jobs = require("scripts.job.jobs")
 local churn = require("scripts.knowledge.churn")
 local goals = require("scripts.production.goals")
@@ -19,9 +20,9 @@ parts.fluid_adopt = goals.parts_adopt
 goals.parts_restore, goals.parts_removed = parts.restore, parts.removed
 jobs.place_guard = goals.place_guard
 -- What the engineers remember (memory.lua): a chest or vehicle destroyed, and a little upkeep now and then.
-script.on_event(defines.events.on_object_destroyed, memory.destroyed)
-script.on_event(defines.events.on_tower_mined_plant, farm.tower_mined)
-script.on_event(defines.events.on_tower_planted_seed, farm.tower_planted)
-script.on_event(defines.events.on_script_path_request_finished, jobs.path_finished)
+guard.on(defines.events.on_object_destroyed, memory.destroyed)
+guard.on(defines.events.on_tower_mined_plant, farm.tower_mined)
+guard.on(defines.events.on_tower_planted_seed, farm.tower_planted)
+guard.on(defines.events.on_script_path_request_finished, jobs.path_finished)
 -- What a corpse gave back is put on at once: the best armor and guns, the grid filled.
 jobs.corpse_grabbed = function(rec) defense.arm(rec, {surplus = true, quiet = true, unread = true}) end

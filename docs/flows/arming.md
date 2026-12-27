@@ -57,7 +57,7 @@ flowchart TD
   over -->|no| left{Its pack left here before a trip?}:::ask
   left -->|yes| fetch([Fetches what it needs of it]):::good
   left -->|no| wear[Puts on the best it holds]:::act
-  wear --> raw{Does a chest of its own hold materials the kit lacks?}:::ask
+  wear --> raw{"Do its own chests, given ones or the base hold what the kit lacks, or its materials?"}:::ask
   raw -->|yes| restock([Fetches them]):::good
   raw -->|no| make{Can it craft a missing piece from what is spare?}:::ask
   make -->|yes| craft([Crafts a few]):::good
@@ -75,7 +75,7 @@ flowchart TD
 | `over`, `chest` | `combat/kit_stock.lua` `give_back_idle`, `hoard`, `stow` | `defense/c79-hoard` |
 | `left`, `fetch` | `combat/kit_stock.lua` `fetch_left`; `crew/left_pack.lua` `here` | `travel-flight` |
 | `wear` | `combat/defense_arm.lua` `arm`; `combat/kit_roles.lua` `fill_guns` | `defense/kit` |
-| `raw`, `restock` | `combat/kit_stock.lua` `restock_from_chests` | `audit/kit_restock` |
+| `raw`, `restock` | `combat/kit_stock.lua` `restock`; `production/supply.lua` `take_steps` | `audit/kit_restock` |
 | `make`, `craft` | `combat/kit_stock.lua` `deficits` | `defense/crafted`, `defense/kit-surplus` |
 | `rest` | `combat/kit_stock.lua` `signature`, `in_own_chests` | `defense/kit-idle` |
 

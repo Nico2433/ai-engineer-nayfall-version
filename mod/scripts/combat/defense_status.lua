@@ -9,6 +9,7 @@ local M = require("scripts.combat.defense_shared")
 local route = require("scripts.crew.vehicle_route")
 local places = require("scripts.knowledge.guard_places")
 local arms = require("scripts.knowledge.arms")
+local turret_posts = require("scripts.knowledge.turret_posts")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
@@ -32,6 +33,7 @@ function M.status(rec)
     if t.type == "ammo-turret" and n < AMMO_LOW then low = low + 1 end
   end
   local d = rec.defense or {}
+  local posts = turret_posts.words(turrets)
   local arty = artillery_of(e)
   local arty_auto = 0
   for _, a in ipairs(arty) do if a.artillery_auto_targeting then arty_auto = arty_auto + 1 end end
@@ -39,7 +41,8 @@ function M.status(rec)
   return {
     weapons = weapons_text(e), worn = M.equipment(rec),
     nests = M.nests and M.nests(rec) or nil,
-    turrets = {mine = #turrets, loaded = loaded, low = low, ammo_in_turrets = total},
+    turrets = {mine = #turrets, loaded = loaded, low = low, ammo_in_turrets = total,
+      guarding = posts.guarding, in_the_open = posts.in_the_open},
     artillery = #arty > 0 and {count = #arty, auto_targeting = arty_auto, shells = (function() local n = 0 for _, a in ipairs(arty) do n = n + ammo_count(a) end return n end)()} or nil,
     last_attack = d.last and {position = d.last.position, seconds_ago = math.floor((game.tick - d.last.tick) / 60), what = d.last.what} or nil,
     under_attack = M.attack_state(rec),
@@ -78,6 +81,7 @@ local function equip_all(rec, args)
   result.better = args.tell and M.better(rec, args) or nil
   return result
 end
+local LOOKING = "the base round here is still being looked through: call arm again in a moment for what it may hold"
 local RIDE_MIN = 60 -- tiles: farther than this to the chests and a vehicle by it, it rides
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
 -- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
@@ -135,6 +139,7 @@ function M.arm_up(rec, args)
       for _, p in ipairs(spots) do looked[#looked + 1] = "(" .. util.pos(p).x .. ", " .. util.pos(p).y .. "): no chest of yours within 8 tiles" end
     end
     if #looked > 0 then result.chests_looked_at = looked end
+    result.still_looking = wants.looking and LOOKING or nil
     return result
   end
   local main = rec.entity.get_main_inventory()
@@ -153,7 +158,7 @@ function M.arm_up(rec, args)
     jobs.owe(rec, "swapped", {items = items, from = from, tick = game.tick})
   end
   for _, w in ipairs(wants) do
-    steps[#steps + 1] = {action = "take", item = w.item, count = w.count, x = w.x, y = w.y, tag = "arm", expect_unit = w.unit}
+    steps[#steps + 1] = w.step or {action = "take", item = w.item, count = w.count, x = w.x, y = w.y, tag = "arm", expect_unit = w.unit}
     before[w.item] = main.get_item_count(w.item)
     listed[#listed + 1] = w.item .. " x" .. w.count
   end
@@ -174,6 +179,7 @@ function M.arm_up(rec, args)
   started.from_chests = #used > 0 and used or nil
   started.fetched_for_the_job = wants.sized
   started.note = "I'm taking these from your chests and equipping them myself; job_done says what's equipped. Don't move items by hand."
+  started.still_looking = wants.looking and LOOKING or nil
   local remembered = M.kit.remember_kit_chest(rec, wants)
   if remembered then started.kit_chest = remembered end
   started.put_away = #swap > 0 and #swap .. " kinds of building items into the build chest" or nil
@@ -217,7 +223,7 @@ jobs.kinds.equip = {
     -- back: to the chest it was fetched from, else the kit chest, else the first chest the owner pointed at.
     local back = {}
     local origin = {}
-    for _, w in ipairs(step.wants) do origin[w.unit] = true end
+    for _, w in ipairs(step.wants) do origin[w.unit] = not w.step or nil end -- (what came from elsewhere ends in a gear chest)
     local items = {}
     for _, s in ipairs(M.kit.surplus(rec)) do items[#items + 1] = {item = s.item, count = s.count} end
     -- (Where it came from, then the kit chests, then the rest: a full chest passes it on; with every one full it says so once.)

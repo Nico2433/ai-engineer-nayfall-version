@@ -105,14 +105,15 @@ local function supplied(rec, item, exclude)
   return false
 end
 
--- What stands about of `item`, or else of what it is made of, that the engineer may not take or that is too far off, for the reply of an
+-- What stands about of `need` of `item`, or else of what it is made of, that the engineer may not take or that is too far off, for the reply of an
 -- order that digs, makes or refuses all the same (M.far_note); or nil.
-local function not_taken(rec, item)
+local function not_taken(rec, item, need)
   if not (M.far_note and prototypes.item[item]) then return nil end
-  local said = {M.far_note(rec, item, true)}
+  local said = {M.far_note(rec, item, need, true)}
   if #said == 0 then
-    for _, name in ipairs(sorted.keys((raw_for(rec.entity, item, 1)))) do
-      if #said < 3 then said[#said + 1] = M.far_note(rec, name, true) end
+    local raw = raw_for(rec.entity, item, rec.entity.get_item_count(item) + need)
+    for _, name in ipairs(sorted.keys(raw)) do
+      if #said < 3 then said[#said + 1] = M.far_note(rec, name, raw[name], true) end
     end
   end
   return #said > 0 and table.concat(said, ". ") or nil
@@ -366,7 +367,7 @@ local function wait_for_drills(rec, why, ores, order)
   end
   -- (A coal loop only where the drills burn coal: autopilot's M.starter builds one only then.)
   local loop = big and M.starter_fuel(rec) == "coal"
-  local left = not_taken(rec, order.args.item)
+  local left = not_taken(rec, order.args.item, order.args.count or 1)
   -- (The drills are begun when the engineer is free: a job that never ends by itself goes, as it would for the order itself. Else the
   -- drills would be promised with nobody to build them, and every other order refused.)
   local ended = M.drop_where(rec, function(job) return kinds[job.kind].endless end)

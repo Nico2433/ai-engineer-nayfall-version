@@ -104,14 +104,14 @@ Its rules were compared one by one with the general ones (planning report). With
 
 ## Looked alike and stay apart
 
-- Stock here: planning (`outside.have`) leaves far chests out on purpose, a finite stock isn't a source (owner). The ask names what one holds (`supply.stocked` finds it, `outside.far_note` words it).
+- Stock here: planning (`outside.have`) leaves far chests out on purpose, a finite stock isn't a source (owner). The ask names what one holds (`supply.left` finds it, `outside.far_note` words it).
 - `storage.outside` isn't dropped when mods change: it is what pods really brought (a measured rate needs two deliveries in 30 minutes), asked for only by the names of items that exist. `storage.readings` is dropped (not proven by a case: it takes a mod change).
 - Walking and driving routes; the reach of an enemy, a safe distance and a danger radius.
 - Free ground to stand on and to build on (`find_non_colliding_position`).
 - Product to recipe for hand smelting, input to recipe for a furnace that stands.
 - The timers of goals (wait, retry, plan again, forget) and keep-busy's set-aside clocks.
 - `outpost_search`'s inserter rate: the owner's number times its own share.
-- `engineer.defend` and a combat job's aim: `jobs.tick` runs `defend` first, and a fighting stage writes `shooting_state` itself every tick, so the job's choice is the one applied. `defend` fires only while a stage writes none (driving, walking there). Read from the code; `hold_gun` is for the gun in hand too.
+- `engineer.defend` and a combat job's aim: since 0.3.0 the gun in hand and the trigger are written by `crew/engineer_reflex` alone, and jobs ask it (`check`: `shooting`, `gun-in-hand`). The reflex runs first in a tick and the job's ask stands; measured in a siege, that costs no shot (vanilla rocket launcher, 1200 ticks: 88 and 87 shots without biters in reach of the other gun, 87 and 87 with).
 - `defense_arm.armor_value`: with damage expected it is `threat.armor_saves`; its own sum is for when there is none to weigh against, which `threat` has no answer for.
 - A kit chest: supply on its own leaves it for arming, an order of the owner's (`allowed_chests`) may take from it.
 - A ping near a chest names it, another engineer's only by a ping on it (or its group): a spot on the ground or the bus says nothing of their chests. A mark for a direct pickup is on the chest, and names it.

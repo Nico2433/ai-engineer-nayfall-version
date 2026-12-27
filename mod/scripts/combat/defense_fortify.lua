@@ -5,7 +5,6 @@ local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
-local jobs_chests = require("scripts.job.jobs_chests")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
@@ -67,6 +66,8 @@ local function find_spot(e, name, ideal, dev, planned, slack, claimed)
   local proto = prototypes.entity[name]
   for _, o in ipairs(OFFSETS) do
     local p = snap(proto, {x = ideal.x + o[1], y = ideal.y + o[2]})
+    -- (Why a spot of this plan was refused by a mod's guard: said if nothing is left to build.)
+    planned.kept = planned.kept or util.kept_out(e.surface, e.force, name, p)
     if dev(p) <= slack and not overlaps(p, proto, planned) and not (claimed and claimed(proto, p))
       and util.can_build(e.surface, e.force, name, p, 0) and (not arms.needs_power(proto) or arms.powered(e, p, proto))
       and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then
@@ -236,6 +237,8 @@ local function wall_steps(c, size)
           if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = "no wall left to put there (" .. why_not(e, wall_item) .. ")"} end
         elseif overlaps(p, wall_proto, planned) then
           if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = "a turret of this plan stands there"} end
+        elseif util.kept_out(e.surface, e.force, wall_entity, p) then
+          if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = util.kept_out(e.surface, e.force, wall_entity, p)} end
         else
           steps[#steps + 1] = {action = "place", item = wall_item, x = p.x, y = p.y, tag = "wall", bundle = #steps + 1}
           wall_count = wall_count + 1
@@ -308,19 +311,20 @@ function M.fortify(rec, args)
   local radius = math.floor(math.min(math.max(args.radius or args.default_radius or 8, 3), RADIUS_MAX))
   local want = args.turrets and math.floor(math.min(math.max(args.turrets, 1), TURRET_CAP)) or nil -- (nil: sized by the wave, below)
   local main = e.get_main_inventory()
-  -- What is held, and what the kit chests (and the ones the owner pointed at) hold: the turrets and their ammo are taken from them first
-  -- when the pack lacks them, so none stands empty (`take` steps ahead of the places).
-  local chests = (M.kit and M.kit.chests_near) and M.kit.chests_near(rec) or {}
+  -- What is held, and what the gear chests hold and supply brings: the turrets and their ammo are taken from there first when the pack lacks
+  -- them, so none stands empty (`take` steps ahead of the places).
+  local hand = M.kit.at_hand(rec)
   local packed = function(n) return math.min(main.get_item_count(n), util.turret_spare(e, n)) end
-  local held = function(n) return packed(n) + arms.count_in(chests, n) end
+  local held = function(n) return packed(n) + hand.count(n) end
   local takes, taken = {}, {}
   -- Take steps for `need` of an item beyond what the pack holds, from the chests in turn; counts what is already asked.
   local function take_for(item, need)
     local want = math.max(need - packed(item) - (taken[item] or 0), 0)
-    for _, st in ipairs(jobs_chests.take_from(chests, item, want, "fortify-take")) do
-      st.bundle = "take-" .. item .. "-" .. #takes
-      takes[#takes + 1] = st
-      taken[item] = (taken[item] or 0) + st.count
+    local n = #takes
+    M.kit.take(rec, hand, item, want, takes, "fortify-take")
+    for i = n + 1, #takes do
+      takes[i].bundle = "take-" .. item .. "-" .. i - 1
+      taken[item] = (taken[item] or 0) + takes[i].count
     end
   end
 
@@ -429,7 +433,7 @@ function M.fortify(rec, args)
   for _, k in ipairs(kinds) do can = can + k.count end
   local notes = {}
 
-  local ctx = {e = e, args = args, center = center, theta = theta, shape_name = shape_name, held = held, can_have = can_have, chests = chests, joins = joins,
+  local ctx = {e = e, args = args, center = center, theta = theta, shape_name = shape_name, held = held, can_have = can_have, chests = hand.chests, joins = joins,
     enemies = enemies, expected = expected, existing = existing, can = can, notes = notes, want = want, radius = radius, turret = turret, turret_entity = turret_entity}
   local size = size_shape(ctx)
   local chosen, to_place = size.chosen, size.to_place
@@ -662,7 +666,7 @@ function M.fortify(rec, args)
     util.fail("Nothing to build at " .. serpent.line(util.pos(center)) .. ": " ..
       (#existing >= want and (#existing .. " turret(s) are already within " .. radius .. " tiles and loaded") or
         (#skipped_plan > 0 and ("no free spot on the " .. shape_name .. (unpowered and " where a pole with power reaches (" .. turret .. " needs power)" or "")) or "no turret can be afforded")) ..
-      (#notes > 0 and ("; " .. table.concat(notes, "; ")) or ""))
+      (planned.kept and ("; " .. planned.kept) or "") .. (#notes > 0 and ("; " .. table.concat(notes, "; ")) or ""))
   end
   local describe = "fortifying " .. serpent.line(util.pos(center)) .. " (" .. shape_name .. ") size " .. radius .. ": " .. #spots .. " " .. turret ..
     (wall_count > 0 and (", " .. wall_count .. " " .. wall_item) or "")

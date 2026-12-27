@@ -1,9 +1,10 @@
 -- Commands and the toggle key (split out of control.lua; each event is registered once, in one file: a later registration replaces the earlier).
+local guard = require("scripts.core.guard")
 local bridge = require("scripts.net.bridge")
 local director = require("scripts.ui.director")
 
 -- RCON only: the helper app's channel. Players (cmd.player_index set) are refused.
-commands.add_command("aie", {"command-help.aie"}, function(cmd)
+guard.command("aie", {"command-help.aie"}, function(cmd)
   if cmd.player_index then return end
   local ok, request = pcall(helpers.json_to_table, cmd.parameter or "")
   local response = bridge.handle(ok and request or nil)
@@ -20,7 +21,7 @@ commands.add_command("aie", {"command-help.aie"}, function(cmd)
   end
 end)
 
-commands.add_command("ai", {"command-help.ai"}, function(cmd)
+guard.command("ai", {"command-help.ai"}, function(cmd)
   local player = cmd.player_index and game.get_player(cmd.player_index)
   if not player then return end
   local text = cmd.parameter or ""
@@ -39,19 +40,19 @@ local function toggle_window(event)
   if not player then return end
   bridge.toggle_window(player)
 end
-script.on_event("ai-engineer-toggle", toggle_window)
-script.on_event(defines.events.on_lua_shortcut, function(event)
+guard.on("ai-engineer-toggle", toggle_window)
+guard.on(defines.events.on_lua_shortcut, function(event)
   if event.prototype_name == "ai-engineer-toggle" then toggle_window(event) end
 end)
 
-commands.add_command("ai-pair", {"command-help.ai-pair"}, function(cmd)
+guard.command("ai-pair", {"command-help.ai-pair"}, function(cmd)
   local player = cmd.player_index and game.get_player(cmd.player_index)
   if not player then return end
   local err = bridge.pair(player, (cmd.parameter or ""):match("^%s*(%d+)%s*$"))
   if err then player.print(err) end
 end)
 
-commands.add_command("ai-unpair", {"command-help.ai-unpair"}, function(cmd)
+guard.command("ai-unpair", {"command-help.ai-unpair"}, function(cmd)
   local player = cmd.player_index and game.get_player(cmd.player_index)
   if not player then return end
   local err = bridge.unpair(player, (cmd.parameter or ""):match("^%s*(.-)%s*$"))
@@ -60,7 +61,7 @@ end)
 
 -- Filming: a camera following the engineer, and timelapse screenshots.
 for name, handler in pairs({["ai-cam"] = director.cam_command, ["ai-timelapse"] = director.timelapse_command}) do
-  commands.add_command(name, {"command-help." .. name}, function(cmd)
+  guard.command(name, {"command-help." .. name}, function(cmd)
     local player = cmd.player_index and game.get_player(cmd.player_index)
     if not player then return end
     local err = handler(player, cmd.parameter)

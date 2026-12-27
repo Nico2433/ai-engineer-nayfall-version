@@ -82,7 +82,8 @@ tools.goal = function(rec, args)
     local ore_plan = rec.auto and rec.auto.ore_plan
     goals.say_by_hand(d, goal, ore_plan and bus.geometry(ore_plan))
     d.already_planned = existing or nil
-    d.not_from_the_bus = not_hung
+    if not_hung and not existing then goal.not_hung = not_hung end
+    d.not_from_the_bus = not_hung or d.not_from_the_bus
     -- (Asked with no place for what is fed by hand already: nothing new starts, so the bus is mentioned.)
     if existing and not goal.hung and not site_arg(args) and block_goal.bus_near(rec, goal) then
       d.from_the_bus = "There are belts near home: if your main bus carries what this takes, ping it (or give x, y) and ask again, and I hang it from there."

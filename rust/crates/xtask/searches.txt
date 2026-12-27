@@ -15,12 +15,13 @@
 1 G auto/autopilot_survey: what was built before adoption, the pole by its coal mine
 2 N auto/pollution: to route: are there nests (core/enemies); how wooded it is round home
 1 N auto/replace: to route: room for a replacement vehicle (production/claims)
+1 G knowledge/turret_posts: its own question: what of ours a turret stands by
 1 G production/stash: its storage chests, room for one more
 1 G combat/capsule: its own question: combat robots already out
 1 G combat/clear_estimate: a free spot to run to from a blast
 1 G combat/clear_siege: room at the fall-back spot
 2 G combat/clear_walk: free spots to stand and to put a turret
-3 G combat/guard: what of ours stands at a place it guards, and in an ordered ring round it
+3 G combat/guards: what of ours stands at a place it guards, and in an ordered ring round it
 5 G combat/defense_artillery: which guns the force has here, free spots for them
 3 G combat/defense_fortify: what its ring holds: walls, turrets
 3 G combat/defense_layout: water and cliffs under its layout, the base's reach
@@ -36,6 +37,7 @@
 2 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
 9 G core/walkable: what stands in the way of walking there, and where a body may stand
+1 G core/where: its own question: what stands that makes a base
 1 G crew/engineer_care: its own question: a fish within reach
 2 G crew/marks: what stands at a pinged point
 4 G crew/memory: whether what was at a saved place still is
@@ -52,7 +54,7 @@
 3 G job/jobs_walking: a free spot, what covers the walk target, a free spot beside it to ask a path from
 1 G job/kind_deconstruct: what is marked in the order's area
 1 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand
-1 G job/build_site: what stands on the ground the new building takes
+2 G job/build_site: what stands on the ground the new building takes, and the items lying there
 2 G job/kind_place: what stands where it places, and the inserter in the gap
 1 N job/kind_take: to route: which belt items it may take; the belt at the point
 2 G job/kind_travel: a landing pad, a free spot
@@ -95,3 +97,4 @@
 2 G tool/tools_observe: observe's own view of what stands around
 1 G tool/tools_recipes: a machine near, to rank recipes
 1 G ui/director: a free spot for the camera
+2 G knowledge/arms_line: a part of knowledge/arms (the engine of what is in a line of fire): what of ours and which trees and rocks stand in it

@@ -1,5 +1,5 @@
 -- Guards: the engine of who sees to an attack, and with how many turrets (docs/architecture.md). What was attacked or is threatened is a
--- place (guard_places keeps it), the raid to expect there and its turrets are guard_need's, and `M.decide` has the last word.
+-- place (guard_places keeps it), the raid to expect there and its turrets are guards_need's, and `M.decide` has the last word.
 --
 -- It works out, then does. The deciding part (`M.decide`, `M.before`, `M.picked`) takes facts and returns an answer, changing nothing: its
 -- cases hand it made-up facts. The doing part gathers the facts, tells what it has to and notes who is on it. Whoever wants a side guarded
@@ -23,7 +23,7 @@ local news = require("scripts.crew.news")
 local jobs = require("scripts.job.jobs")
 local sally = require("scripts.combat.sally")
 local places = require("scripts.knowledge.guard_places")
-local need = require("scripts.combat.guard_need")
+local need = require("scripts.combat.guards_need")
 local M = {}
 
 local WORK = 200                  -- places this far from home are its turrets' to see to (the cloud's spots: wherever)
@@ -38,6 +38,7 @@ local LOST_LATELY = 10 * 3600
 local PAID_FOR = 2 * 3600         -- a pair paid for and not up yet isn't paid again this long
 local WINDOW = 10 * 3600          -- the plates made are counted over this long, and a payment waits this long at the most
 local UNMEASURED = 5 * 3600       -- with no plates to measure, a pair this often
+local CORNERS = {{0, 0}, {-8, -8}, {8, -8}, {-8, 8}, {8, 8}} -- a place's middle and the corners of the turret spot search
 
 ---------------------------------------------------------------------------
 -- The deciding part: facts in, an answer out.
@@ -46,11 +47,15 @@ local UNMEASURED = 5 * 3600       -- with no plates to measure, a pair this ofte
 -- the raid asks, two at least), stood (what stood and was lost), asks and wave (the raid's turrets and size), ring (turrets of an ordered
 -- ring it stands in), off_till (no room, or given up, until then), held (turrets the asker holds), made (iron plates made in the last
 -- ten minutes; nil: there is no such thing), spent and last_paid (on pairs, in that time), paid (this place's pair is paid for), lost
--- (the tick something was lost there), claimed (another engineer on it), hunt (one is going there), who (the engineer to go), asker.
+-- (the tick something was lost there), claimed (another engineer on it), hunt (one is going there), who (the engineer to go), asker,
+-- kept (why no turret may stand anywhere at it).
 function M.decide(f)
   local want = math.max(f.want, f.stood or 0)
   local short = want - f.stand
   if short <= 0 then return {done = true} end
+  if f.kept then
+    return {no = "kept_out", why = "No turret can stand at " .. f.at .. ": " .. f.kept .. ".", needs = "Clearing the nest beside it would let one."}
+  end
   if f.off_till and f.now < f.off_till then return {wait = "no_room", what = "open ground for turrets", till = f.off_till} end
   if f.ring then
     return {no = "fortified", why = "The ring at " .. f.at .. " was built by order with " .. f.ring .. " turrets; raids there now ask for " .. f.asks .. ".",
@@ -230,9 +235,18 @@ local function free_for(p)
   return out
 end
 
--- The facts of `p` as `rec` asks about it, from what was last seen there: nothing is searched here.
--- (A mod that takes away what is built near a hostile: compat/loader.keep_out(), once it is here, is one more fact. A place wholly inside
--- is a "no" with that reason, and its turrets stand just outside.)
+-- The facts of `p` as `rec` asks about it, from what was last seen there: nothing of the place is searched here.
+-- Why nothing may be built anywhere at `p` (a mod takes away what stands near a hostile: util.kept_out): its middle and the far corners
+-- of where a turret's spot is looked for all refused. Partly inside, the spots outside are found as any taken ground is gone round.
+local function kept(e, p, proto)
+  local why
+  for _, o in ipairs(CORNERS) do
+    why = util.kept_out(e.surface, e.force, proto.name, {x = p.position.x + o[1], y = p.position.y + o[2]})
+    if not why then return nil end
+  end
+  return why
+end
+
 local function facts(rec, p, kit)
   local e = rec.entity
   local made = prototypes.item["iron-plate"] and e.force.get_item_production_statistics(e.surface).get_flow_count{name = "iron-plate",
@@ -242,7 +256,7 @@ local function facts(rec, p, kit)
   return {now = game.tick, at = at(p), stand = p.stand, want = p.want, stood = p.stood, asks = p.asks, wave = p.wave, ring = p.ring,
     off_till = p.off_till, held = e.get_item_count(kit.turret), made = made or nil, spent = spent, last_paid = last_paid,
     paid = p.paid_till ~= nil and game.tick < p.paid_till, lost = p.lost_at, claimed = claimed,
-    hunt = sally.holds(p.surface, p.force, p.position), who = M.picked(free_for(p), p.user), asker = rec.id}
+    hunt = sally.holds(p.surface, p.force, p.position), who = M.picked(free_for(p), p.user), asker = rec.id, kept = kept(e, p, kit.proto)}
 end
 
 local function answer_for(rec, p, kit) return M.decide(facts(rec, p, kit)) end

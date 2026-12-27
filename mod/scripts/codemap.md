@@ -36,6 +36,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes, the ore for what is smelted |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
 | `core/gone.lua` | Whether a saved name is still in the game, and where a saved table holds one that isn't |
+| `core/guard.lua` | Where every event, command and remote function is registered: an error in one is said in the log and, once, to the owners in the chat, and the game goes on |
 | `core/kept.lua` | Every key of `storage`: who writes it and what it is kept by; empties it when an engineer, a player, a surface or a team goes, and moves it when a surface is renamed |
 | `core/job_chain.lua` | The job an engineer does and the ones waiting on it, in one walk |
 | `core/steps.lua` | How many steps one `steps` job takes, and cutting a longer list |
@@ -48,7 +49,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
 | `core/built.lua` | The engineer's own buildings (`rec.built`, every planet's) and their groups by surface and type (`rec.built_index`): the one place that writes both. Readers get those of the surface the engineer stands on; `everywhere` gives all |
 | `core/sorted.lua` | Tables in a fixed order |
-| `core/where.lua` | Where an engineer is based, and who owns it |
+| `core/where.lua` | Where an engineer works from (`home`), where the base is as whoever asks means it (`base`, read off the force's buildings and kept in `storage.bases`), and who owns it |
 | `core/walkable.lua` | The ground one can walk on round a spot, flooded from its middle: whether a way leads out, where a new body may stand |
 | `core/catalog.lua` | Every tool's name, description and schema |
 
@@ -183,6 +184,7 @@ To add a job kind:
 | `knowledge/raids.lua` | What there is of a raid: an attacker's group, what the spawners keep out, the nests of a reading that reach a spot |
 | `knowledge/reach.lua` | What the force can really make where it stands |
 | `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
+| `knowledge/turret_posts.lua` | Which turrets guard a place of ours and which stand out in the open, and which places taking some leaves bare |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
 | `knowledge/imports.lua` | What a planet can never give, and who does |
 | `knowledge/ways.lua` | How a thing is had here by recipe or recycling: the one answer for goal refusals, find and plan |
@@ -199,8 +201,10 @@ To add a job kind:
 | `knowledge/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
 | `knowledge/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
 | `knowledge/danger.lua` | How dangerous a spot is |
+| `knowledge/calm.lua` | How near an enemy has to be to matter, by what is to be done there |
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |
 | `knowledge/arms.lua` | The one owner of which ammo, gun or turret |
+| `knowledge/arms_line.lua` | What stands in a line of fire: what of ours it would hit, and the trees and rocks that take a flying round that doesn't pierce |
 | `knowledge/milestones.lua` | What comes next on other planets; expiring skips and outstanding import requests |
 | `knowledge/churn.lua` | A build that puts the same part down again and again: counted at every part placed, the job ends as failed |
 
@@ -340,7 +344,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_fields.lua` | Their fields and smelting area |
 | `auto/autopilot_belts.lua` | Their belt routes |
 | `auto/autopilot_science.lua` | The lab and red science |
-| `auto/autopilot_defend.lua` | Puts up the turrets `combat/guard` sends it for, radar, scouting |
+| `auto/autopilot_defend.lua` | Puts up the turrets `combat/guards` sends it for, radar, scouting |
 | `auto/pollution.lua` | How near the cloud is to nests, the spots toward them (handed to `knowledge/guard_places`), and `hold`: why nothing that pollutes is built now, asked by both routes (`held`: for one job) |
 | `auto/replace.lua` | The order to replace a destroyed vehicle |
 
@@ -383,12 +387,13 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/clear_shared.lua` | Its table |
 | `combat/clear_scan.lua` | The groups to take on |
 | `combat/clear_estimate.lua` | Whether and how a group can be beaten |
+| `combat/clear_siege_spot.lua` | Where a siege is laid from: the side of the nest whose ground takes turrets and has the fewest trees and rocks in the long gun's way, and the rounds to break them |
 | `combat/clear_vehicle.lua` | Which vehicle and which of its guns can take a group |
 | `combat/clear_stages.lua` | The fight's stages |
 | `combat/clear_walk.lua` | Walking under threat; moving turrets |
 | `combat/turret_need.lua` | How many turrets and magazines a fight takes |
-| `combat/guard.lua` | The engine of who sees to an attack and with how many turrets: `decide` works out from facts (done, under way, wait, no), `next` follows it |
-| `combat/guard_need.lua` | The raid to expect at a place and the turrets that hold it |
+| `combat/guards.lua` | The engine of who sees to an attack and with how many turrets: `decide` works out from facts (done, under way, wait, no), `next` follows it |
+| `combat/guards_need.lua` | The raid to expect at a place and the turrets that hold it |
 | `combat/faster.lua` | Whether a unit outruns the engineer |
 | `combat/sally.lua` | Goes by itself when something of ours is bitten and it can win, then back to its job |
 | `combat/clear_edge.lua` | A vehicle's way round a group, from the outside in |
