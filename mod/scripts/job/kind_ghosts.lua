@@ -290,10 +290,10 @@ local kind_ghosts = {
       for i, g in ipairs(list) do ghosts[i] = g.ghost end
       local share, n, lack, short = M.robots_share(rec, ghosts)
       -- (What the base is making into their network they build as it comes: theirs too, before anything is said to be lacking.)
-      local made
+      local made, look = nil, {}
       lack = {}
       for i, g in ipairs(list) do
-        if short[i] and M.network_makes(short[i], g.item) then share[i], g.made, n = true, true, n + 1
+        if short[i] and M.network_makes(short[i], g.item, look) then share[i], g.made, n = true, true, n + 1
         elseif short[i] then lack[g.item] = true end
         made = made or g.made
       end

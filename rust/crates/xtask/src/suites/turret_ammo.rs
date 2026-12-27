@@ -169,7 +169,9 @@ async fn cases(server: &Server) -> R<()> {
 async fn own_gun(server: &Server) -> R<()> {
     // `kinds`: the group to come. What it does, and what is being crafted.
     let ask = async |pack: &str, foes: &str| {
-        modl(server, &format!("local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) e.clear_items_inside() rec.auto.gun_smelting_till, rec.auto.gun_crafting_till = nil, nil \
+        // (What the engineer began by itself between two commands goes first: only what this look asks for is counted.)
+        modl(server, &format!("local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) while e.crafting_queue_size > 0 do e.cancel_crafting{{index = 1, count = 1000}} end \
+            e.clear_items_inside() rec.auto.gun_smelting_till, rec.auto.gun_crafting_till = nil, nil \
             local P, X, T = mod('pollution'), mod('defense_expect'), mod('threat') local keep, wave = P.threatened, X.wave {pack} \
             local mult = T.shot_stats(e.force, mod('gun_proto').attack(e.get_inventory(defines.inventory.character_guns)[1].prototype), 't110-rifle-magazine').mult \
             P.threatened = function() return true, {{}} end X.wave = function() return {{entries = {{{foes}}}}} end rec.auto.ammo_waits = nil \
