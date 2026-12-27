@@ -114,6 +114,7 @@ function M.cluster_start(list, gap)
   return {list = list, pad = gap + MARGIN, at = 1, parent = {}, grid = {}, done = 0, out = {}, at_root = {}}
 end
 
+-- The one that stands for `i`'s group, where `parent[x]` is the next on x's way there (itself at the end).
 local function root(parent, i)
   while parent[i] ~= i do
     parent[i] = parent[parent[i]]
@@ -121,6 +122,7 @@ local function root(parent, i)
   end
   return i
 end
+M.root = root
 
 -- A member into the group it ended up in, with what a search says of a group kept as it goes: the box round it, the sums
 -- of `count` and `rate`, and how many are in each `state`.

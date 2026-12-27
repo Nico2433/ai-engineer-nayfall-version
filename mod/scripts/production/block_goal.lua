@@ -311,7 +311,9 @@ function M.column(rec, goal, why, at)
   if stood then
     goal.reason = "not hung from the bus: " .. why .. "; goal " .. new.id .. " makes it already"
     goals.touch(goal, rec.id)
-    news.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): goal " .. new.id .. " makes it already.")
+    local already = goal.item .. " isn't hung from the bus (" .. why .. "): goal " .. new.id .. " makes it already"
+    news.tell(rec, already .. ".")
+    goals.news(rec.id, goal, "NOT_HUNG: " .. already .. ".", false, "goal_note")
     return
   end
   for i = #list, 1, -1 do
@@ -323,10 +325,14 @@ function M.column(rec, goal, why, at)
   for k, v in pairs(new) do goal[k] = v end
   goal.id, goal.created, goal.status, goal.site = id, created, status, at
   goal.trace[#goal.trace + 1] = "not hung from the bus: " .. why
+  goal.not_hung = why -- (goals.describe says it for as long as the goal stands)
   goals.touch(goal, rec.id)
   -- (on_change reports to the app too, as goal_blocked for anything not COMPLETE: for one that goes on, only the line.)
   local said = goal.item .. " isn't hung from the bus (" .. why .. "): built the usual way"
-  if goal.status == "ACTIVE" then news.tell(rec, said:sub(1, 1):upper() .. said:sub(2) .. ".")
+  if goal.status == "ACTIVE" then
+    news.tell(rec, said:sub(1, 1):upper() .. said:sub(2) .. ".")
+    goals.news(rec.id, goal, "NOT_HUNG: no bus block for it (" .. why .. "). It is built the usual way instead, not from the bus, and goes on: goal status " ..
+      goal.id .. " says how it is fed.", false, "goal_note")
   elseif goals.on_change then goals.on_change(rec, goal, said) end
 end
 

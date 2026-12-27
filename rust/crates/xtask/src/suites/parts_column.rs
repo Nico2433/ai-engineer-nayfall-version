@@ -8,6 +8,7 @@ use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::suites::util::OwnSave;
+use crate::suites::util::wait_ticks;
 use crate::{R, check};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -34,6 +35,12 @@ const TAKE: &str = "local g = mod('goals').get(0, storage.t_goal) for _, p in pa
     storage.t_spot = {name = x.name, position = x.position, direction = x.direction} \
     mod('parts').taken(x.unit_number) x.destroy() rcon.print('taken') return end end \
     rcon.print('no output inserter among ' .. serpent.line(g.parts))";
+
+/// The owner's own hand takes one of the goal's parts out and remembers where it stood.
+const OWNER_TAKES: &str = "local g = mod('goals').get(0, storage.t_goal) local keys = {} for k, p in pairs(g.parts or {}) do if p.unit then keys[#keys + 1] = k end end table.sort(keys) \
+    local p = g.parts[keys[1]] local x = game.surfaces[1].find_entities_filtered{name = p.name, position = {p.x, p.y}, radius = 0.4}[1] \
+    storage.engineers[0].owner = 1 storage.t_owner = storage.t_owner or {} storage.t_owner[#storage.t_owner + 1] = {name = x.name, position = x.position, direction = x.direction} \
+    mod('parts').taken(x.unit_number, storage.engineers[0].owner, x) x.destroy() storage.engineers[0].owner = 0 rcon.print('taken')";
 
 /// The PART_REMOVED messages among the events after `after`, for `seconds`.
 async fn news(game: &Game, after: &mut i64, seconds: u64) -> R<Vec<String>> {
@@ -128,6 +135,24 @@ async fn build(server: &Server, save: &std::path::Path) -> R<()> {
         said.is_empty() && words(&back)[1] == "0" && words(&back)[0] != "PAUSED_BY_OWNER",
         "back without a word: {back} {said:?}"
     );
+
+    // The owner takes parts down one after another, some seconds between: one piece of news, naming them, and no invitation.
+    for _ in 0..3 {
+        let taken = lua(server, OWNER_TAKES).await?;
+        check!(C, taken == "taken", "{taken}");
+        wait_ticks(server, 300).await?;
+    }
+    let said = news(&game, &mut after, 6).await?;
+    check!(
+        C,
+        said.len() == 1
+            && said[0].contains("by your owner")
+            && said[0].contains("only if asked")
+            && !said[0].contains("To have it back"),
+        "one piece of news, who it was, and it is theirs to ask: {said:?}"
+    );
+    lua(server, "for _, t in ipairs(storage.t_owner) do local x = game.surfaces[1].create_entity{name = t.name, position = t.position, direction = t.direction, force = 'player'} mod('parts').built(x) end rcon.print(1)").await?;
+    news(&game, &mut after, 2).await?;
 
     // Out again, and saved at once.
     server.lua("game.speed=1").await?;

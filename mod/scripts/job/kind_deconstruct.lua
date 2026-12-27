@@ -5,6 +5,7 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local parts = require("scripts.knowledge.parts")
+local turret_posts = require("scripts.knowledge.turret_posts")
 local engineer = require("scripts.crew.engineer")
 local pickup = require("scripts.job.kind_pickup")
 local kind_pickup = pickup.kind_pickup
@@ -95,7 +96,7 @@ local function result(rec, job)
   for text, n in pairs(why) do skipped[#skipped + 1] = n .. " " .. text end
   table.sort(skipped)
   return {removed = counted(job.removed), total = job.total, got = kind_mine.gained(rec.entity, job), skipped = #skipped > 0 and skipped or nil,
-    left = left > 0 and left or nil,
+    left = left > 0 and left or nil, left_bare = job.total > 0 and job.left_bare or nil,
     note = job.full and "The inventory is full: unload it (give or insert into a chest), then clear again for the rest." or nil}
 end
 
@@ -104,7 +105,9 @@ local kind_unmark = {
   start = function(rec, args)
     local _, n, targets = M.marked_in(rec, args.area, args.filter)
     if n == 0 then util.fail("Nothing is marked for deconstruction there") end
-    return {targets = targets, removed = {}, total = 0, skipped = {}, skip = {}, describe = "taking down " .. n .. " things marked for deconstruction",
+    local going = {}
+    for _, t in ipairs(targets) do if t.entity.valid then going[#going + 1] = t.entity end end
+    return {targets = targets, left_bare = turret_posts.left_bare(going), removed = {}, total = 0, skipped = {}, skip = {}, describe = "taking down " .. n .. " things marked for deconstruction",
       start_held = kind_mine.held(rec.entity)}
   end,
   tick = function(rec, job)
@@ -125,7 +128,7 @@ local kind_unmark = {
         if not target.valid then
           job.skip[cur.key] = true
           if pickup.got(e, cur) then
-            parts.taken(cur.unit) -- (marked, and taken down on somebody's order: a goal's part is taken out)
+            parts.taken(cur.unit, nil, nil, true) -- (marked, and taken down on somebody's order: a goal's part is taken out)
             job.removed[cur.name] = (job.removed[cur.name] or 0) + 1
             job.total = job.total + 1
           else

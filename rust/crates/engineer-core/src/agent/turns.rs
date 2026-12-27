@@ -35,6 +35,9 @@ impl Agent {
             Some(paragraph) => format!("{paragraph}\n\n{input}"),
             None => input.to_string(),
         };
+        if let Some(calls) = self.unsaid_calls(turn_start) {
+            shown = format!("{calls}\n\n{shown}");
+        }
         // (The first input after a stop says it, whoever the model is.)
         let stopped = std::mem::take(&mut self.st.borrow_mut().stopped);
         if stopped {

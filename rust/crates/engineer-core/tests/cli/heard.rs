@@ -429,3 +429,41 @@ async fn a_cli_that_takes_over_another_clis_turn_hears_its_calls() {
     })
     .await;
 }
+
+// The other way round: a model the app talks to reads the conversation, which holds none of a CLI's calls.
+#[tokio::test(flavor = "current_thread")]
+async fn a_model_after_a_cli_is_told_what_its_calls_did_once() {
+    local(async {
+        let t = Table::new("after-cli");
+        t.hand_to("claude-code", &[("FAKE_MODE", "two-jobs")]);
+        t.asked("go and look").await;
+        let api = FakeApi::new(vec![
+            reply("end_turn", vec![text("Here.")]),
+            reply("end_turn", vec![text("Still here.")]),
+        ]);
+        let local_model = AgentConfig {
+            provider: Some("local".into()),
+            local: Some(engineer_core::config::LocalModel {
+                url: Some("http://127.0.0.1:9999".into()),
+                model: Some("qwen".into()),
+                context: Some(16_000),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        t.agent
+            .switch_backend(api.clone(), local_model, None)
+            .unwrap();
+        t.asked("where are you?").await;
+        t.asked("and now?").await;
+        let sent = |i: usize| api.request(i)["messages"].to_string();
+        assert!(sent(0).contains("walk_to at (1,2)"), "{}", sent(0));
+        assert_eq!(
+            sent(1).matches("walk_to at (1,2)").count(),
+            1,
+            "{}",
+            sent(1)
+        );
+    })
+    .await;
+}

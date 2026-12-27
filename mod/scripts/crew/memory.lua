@@ -534,8 +534,9 @@ local HOME_NAMES = {home = true, base = true, ["my base"] = true, ["main base"] 
 -- Where the force starts on a planet. ("inicio" is "start".)
 local SPAWN_NAMES = {spawn = true, ["spawn point"] = true, spawn_point = true, start = true, inicio = true}
 
--- A remembered place by name (any case, "the" aside), on the engineer's surface.
-function M.resolve_place(rec, name)
+-- A remembered place by name (any case, "the" aside), on the engineer's surface. {base = true}: the base, not yet read over
+-- (core/where.lua; `since`: the order's tick).
+function M.resolve_place(rec, name, since)
   -- (A place given as coordinates - "(-4.2, 4.4)", "-4.2,4.4", "[gps=x,y]" - is that point: what the owner's pings are written as.)
   local text = tostring(name)
   local inner = text:match("%[gps=([^%]]*)%]")
@@ -569,11 +570,9 @@ function M.resolve_place(rec, name)
       "\"" .. tostring(name) .. "\" is your force's start on " .. e.surface.name .. ", at " .. geometry.short_text(at) .. elsewhere
   end
   if not found and HOME_NAMES[key] then
-    local base = locate.base(rec, (util.asking(rec)))
-    if not base then
-      util.fail("There is no base on " .. e.surface.name .. " yet: nothing of your force's is built here. The start is at " ..
-        geometry.short_text(e.force.get_spawn_position(e.surface)))
-    end
+    local base, reading = locate.base(rec, (util.asking(rec)), since)
+    if reading then return {base = true}, "\"" .. tostring(name) .. "\" is your force's base: looking over where it is" .. elsewhere end
+    if not base then util.fail(locate.no_base(e)) end
     return {x = base.x, y = base.y},
       "\"" .. tostring(name) .. "\" is " .. base.which .. ", at " .. geometry.short_text(base) .. elsewhere
   end
