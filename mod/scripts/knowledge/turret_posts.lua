@@ -1,6 +1,7 @@
 -- Which turrets guard a place of ours and which stand out in the open (left from a fight), told from what stands today: a
 -- turret guards when something of ours that works or stores is near it. What the engineer says of turrets comes from here
 -- (defense status, find, pick_up, deconstruct), so it doesn't pack the base's guards as a fight's leftovers.
+local util = require("scripts.core.util")
 local arms = require("scripts.knowledge.arms")
 local poles = require("scripts.knowledge.poles")
 local copies = require("scripts.core.copy")
@@ -61,19 +62,15 @@ local function works_round(surface, force, turrets)
 end
 
 local function at_of(work)
-  if not work.x then
-    local at = work.entity.position
-    work.x, work.y = at.x, at.y
-  end
-  return work.x, work.y
+  work.at = work.at or work.entity.position
+  return work.at
 end
 
 -- Whether an edge of `work` is within COVER of `turret`.
 local function near(work, turret)
-  local x, y = at_of(work)
-  local d = (turret.x - x) ^ 2 + (turret.y - y) ^ 2
-  if d <= COVER * COVER then return true end
-  if d > REACH * REACH then return false end
+  local d = util.distance(turret, at_of(work))
+  if d <= COVER then return true end
+  if d > REACH then return false end
   local box = work.box
   if not box then box = work.entity.bounding_box; work.box = box end
   local dx = turret.x - math.max(box.left_top.x, math.min(turret.x, box.right_bottom.x))
@@ -93,19 +90,19 @@ end
 local function call(guards, works)
   local mx, my = 0, 0
   for _, t in ipairs(guards) do mx, my = mx + t.x, my + t.y end
-  mx, my = mx / #guards, my / #guards
+  local middle = {x = mx / #guards, y = my / #guards}
   local best, best_d
   for _, work in ipairs(works) do
     if best and work.rank > best.rank then break end
-    local x, y = at_of(work)
-    local d = (x - mx) ^ 2 + (y - my) ^ 2
-    if not best or d < best_d or d == best_d and (x < best.x or x == best.x and y < best.y) then
+    local at = at_of(work)
+    local d = util.distance(at, middle)
+    if not best or d < best_d or d == best_d and (at.x < best.at.x or at.x == best.at.x and at.y < best.at.y) then
       for _, t in ipairs(guards) do
         if near(work, t) then best, best_d = work, d; break end
       end
     end
   end
-  if best then return {x = best.x, y = best.y}, name_of(best.entity) end
+  if best then return best.at, name_of(best.entity) end
 end
 
 -- The turrets of one place, told apart: those that guard (and what they stand among), and those in the open.
