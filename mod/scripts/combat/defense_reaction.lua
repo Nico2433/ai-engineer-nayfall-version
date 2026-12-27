@@ -359,6 +359,17 @@ function M.withdraw(rec)
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
     describe = "they are too much at those turrets: getting away"})
 end
+-- Whether the straight steps have it wedged: under WEDGED_TILES made in a second of them. Once so, it stays so for this flight.
+local WEDGED_TILES = 3
+local function wedged(e, job, now)
+  local was = job.was_at
+  if not was or now - was.tick >= 90 then job.was_at = {x = e.position.x, y = e.position.y, tick = now}
+  elseif now - was.tick >= 60 then
+    job.wedged = job.wedged or util.distance(e.position, was) < WEDGED_TILES
+    job.was_at = {x = e.position.x, y = e.position.y, tick = now}
+  end
+  return job.wedged
+end
 -- To `at` by a found path: stepping straight at it, it wedged against the base's buildings and stood there being bitten. True
 -- while the path walks it; false while there is none (the straight step goes on meanwhile).
 local function follow(rec, job, at)
@@ -457,7 +468,7 @@ jobs.kinds.evade = {
             job.to = where
             if util.distance(e.position, at) > (where == "its loaded turrets" and 3.5 or 6) then
               job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
-              if util.distance(e.position, at) > 12 then job.way = {x = at.x, y = at.y} end
+              if util.distance(e.position, at) > 12 and wedged(e, job, now) then job.way = {x = at.x, y = at.y} end
             end
           end
           -- (Spit keeps coming where it stands: there too, it doesn't stand; out of its reach there is nothing to dodge. With no
