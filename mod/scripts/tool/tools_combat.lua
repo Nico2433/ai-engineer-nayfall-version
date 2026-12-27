@@ -68,12 +68,13 @@ tools.recover_corpse = function(rec, args)
     return {forgotten = had, corpses_left = n,
       note = n > 0 and ("it won't go back by itself, but " .. n .. " of its own corpse" .. (n > 1 and "s" or "") .. " still stand: recover_corpse takes them") or nil}
   end
-  -- (A way that isn't safe: it arms first, with what there is, and the trip waits for that.)
+  -- (A way that isn't safe: it arms first, and the trip waits for that.)
   local e = rec.entity
   local c = deaths.ranked(deaths.corpses(rec), e.surface, e.position)[1]
   if type(args.x) == "number" and type(args.y) == "number" then c = deaths.at(rec, {x = args.x, y = args.y}, 6, e.surface) end
   if c and c.entity.surface == e.surface and how_near.walk(e, c.entity.position, true) ~= "safe" then
-    defense.arm(rec, {quiet = true, x = c.position.x, y = c.position.y})
+    -- (From its chests too: after a death the pack is empty.)
+    defense.arm_up(rec, {quiet = true, x = c.position.x, y = c.position.y})
   end
   return jobs.start_after(rec, "recover", {force = args.force == true, x = args.x, y = args.y})
 end

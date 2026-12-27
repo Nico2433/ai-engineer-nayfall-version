@@ -992,6 +992,7 @@
     "corpse": "number",
     "foe": "function",
     "gear": "number",
+    "ghosts": "number",
     "give_back": "number",
     "mine": "number",
     "ordered": "function",
@@ -1293,6 +1294,7 @@
   },
   "crafts": {
     "PATIENCE": "number",
+    "abort": "function",
     "asked": "function",
     "available": "function",
     "awaits": "function",
@@ -2147,6 +2149,15 @@
     "unvec": "function",
     "vec": "function"
   },
+  "gear_swap": {
+    "ask": "function",
+    "bad_moment": "function",
+    "can": "function",
+    "exchange": "function",
+    "finish": "function",
+    "said": "function",
+    "take": "function"
+  },
   "geometry": {
     "DIRECTIONS": "table",
     "PASSABLE": "table",
@@ -2469,6 +2480,13 @@
     "is": "function",
     "named": "function"
   },
+  "grid": {
+    "item_of": "function",
+    "put_from": "function",
+    "quality_name": "function",
+    "refuel": "function",
+    "take_to": "function"
+  },
   "group": {
     "GAP": "number",
     "MACHINE_TYPES": "table",
@@ -2483,7 +2501,8 @@
     "machines": "function",
     "nearest": "function",
     "product": "function",
-    "recipe_of": "function"
+    "recipe_of": "function",
+    "root": "function"
   },
   "group_judge": {
     "WINDOW": "number",
@@ -2978,6 +2997,7 @@
   "jobs_walking": {
     "approach": "function",
     "check_safe": "function",
+    "check_spot": "function",
     "nest_on": "function",
     "wait_for_robots": "function",
     "walk_radius": "function"
@@ -3482,6 +3502,7 @@
     "of_goal": "function",
     "of_other_goal": "function",
     "on_spot": "function",
+    "ordered": "function",
     "placed": "function",
     "plan": "function",
     "post_died": "function",
@@ -4014,10 +4035,12 @@
     "entry": "function",
     "flight": "function",
     "flight_ticks": "function",
+    "grid_cells": "function",
     "heal": "function",
     "heal_items": "function",
     "healing": "function",
     "incoming": "function",
+    "outclasses": "function",
     "over_time": "function",
     "per_shot": "function",
     "priority": "function",
@@ -4289,16 +4312,16 @@
     "seeded": "function"
   },
   "where": {
-    "FRESH": "number",
-    "KEPT": "number",
     "aboard": "function",
     "base": "function",
     "builder": "function",
     "home": "function",
     "home_or_spawn": "function",
+    "no_base": "function",
     "owner_player": "function",
     "player_of": "function",
-    "seen_ground": "function"
+    "seen_ground": "function",
+    "tick": "function"
   },
   "working_stock": {
     "MIN_FREE": "number",

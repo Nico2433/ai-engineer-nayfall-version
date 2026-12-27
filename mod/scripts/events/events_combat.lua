@@ -71,7 +71,7 @@ guard.on(defines.events.on_entity_died, function(event)
       -- (On a trip: the schedule stop it asked for goes, and `rec.travel` with it: the sweep must not report a second death.)
       ship.died(rec)
       local cause = event.cause and event.cause.valid and event.cause.name or nil
-      corpse.died(rec, entity, cause)
+      corpse.died(rec, entity, cause, dropped)
       -- A death soon after another is one fight: told once, with a count, by deaths.tick (not a wake per death).
       local joined = deaths.record(rec, entity.position, cause, entity.surface.name)
       -- The job it was on ended with it, unfinished: said as a failure, so nobody takes it for done (a model told its owner "the nests

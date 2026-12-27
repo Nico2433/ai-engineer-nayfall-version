@@ -123,9 +123,12 @@ function M.ranked(list, surface, from)
 end
 
 -- The entry of entity `c`, or nil (a corpse that is not its own is never in the list).
+-- Nil for a corpse that never goes (the base game's): only a mod's may have a time, counted from the death.
 function M.seconds_left(entry)
-  local ok, ttl = pcall(function() return entry.entity.time_to_live end)
-  return ok and ttl and math.floor(ttl / 60) or nil
+  local c = entry.entity
+  local lasts = c.valid and c.prototype.time_to_live
+  if not lasts or lasts == 0 then return nil end
+  return math.max(0, math.floor((lasts - (game.tick - c.character_corpse_tick_of_death)) / 60))
 end
 function M.find(rec, c)
   for _, e in ipairs(rec.corpses or {}) do if e.entity == c then return e end end

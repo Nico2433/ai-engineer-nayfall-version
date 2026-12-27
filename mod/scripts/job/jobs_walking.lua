@@ -312,10 +312,10 @@ end
 -- Walk until within `radius` of `position`; true once there. Failures end the job.
 -- `strict` (walk_to): fail when the pathfinder finds no path, instead of walking straight at it.
 local function approach(rec, job, position, radius, strict)
-  -- (An ordered walk, `job.from` set: what comes into its way turns it back, and it ends where it got back to.)
-  if job.from then
+  -- (An ordered walk, `job.set_out` set: what comes into its way turns it back, and it ends where it got back to.)
+  if job.set_out then
     if not job.turned then
-      local spot, why = how_near.turns(rec.entity, job, position)
+      local spot, why = how_near.turns(rec.entity, job, position, job.kind == "recover")
       if why then job.turned, job.walk = {x = spot.x, y = spot.y, why = why}, nil end
     end
     if job.turned then position, radius, strict = job.turned, 3, false end
@@ -337,7 +337,16 @@ end
 -- Refuse to send the engineer next to an enemy nest or worm: it would only get killed.
 local CORPSE_NEAR = 8
 
--- An order to go to `position` (combat/calm.ordered): where it goes and the warning; raises when it is sure death.
+-- A place the mod's own job goes to, or an order builds at: refused where danger.lua calls it deadly.
+local function check_spot(rec, position)
+  local a = danger.assess(rec.entity.surface, position, rec.entity.force)
+  if a.level == "deadly" then
+    util.fail(serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")")
+  end
+end
+
+-- An order to go to `position` (knowledge/calm.ordered): where it goes and the warning; raises when it is sure death. What the
+-- player or the model asks for is one; what a job of the mod needs on the way isn't (check_spot).
 local function check_safe(rec, position, short)
   local spot, line = how_near.ordered(rec.entity, position, short)
   if spot then return spot, line end
@@ -367,7 +376,7 @@ function P.nest_on(e, position)
   if base and danger.assess(e.surface, position, e.force).base then return base end
 end
 P.wait_for_robots = wait_for_robots
-P.check_safe = check_safe
+P.check_safe, P.check_spot = check_safe, check_spot
 P.walk_radius = walk_radius
 
 return P

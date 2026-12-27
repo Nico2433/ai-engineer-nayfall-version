@@ -97,3 +97,4 @@
 1 G tool/tools_recipes: a machine near, to rank recipes
 1 G ui/director: a free spot for the camera
 2 G knowledge/arms_line: a part of knowledge/arms (the engine of what is in a line of fire): what of ours and which trees and rocks stand in it
+1 G knowledge/calm: where the body fits beside the last safe point of a walk

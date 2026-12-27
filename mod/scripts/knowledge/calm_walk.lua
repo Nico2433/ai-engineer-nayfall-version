@@ -1,4 +1,4 @@
--- What a walk on foot would cost, by what it has on now and what is seen now (a part of combat/calm, which says what it means).
+-- What a walk on foot would cost, by what it has on now and what is seen now (a part of knowledge/calm, which says what it means).
 -- Every assumption is the kindest one: the straight way, at its running speed, every round it carries well spent on what comes.
 -- What passes its health, shield and healing all the same is death.
 local enemies = require("scripts.core.enemies")
@@ -7,7 +7,6 @@ local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
 
 local SIGHT = 30 -- how far a unit comes from when its prototype doesn't say
-local STEP = 32  -- the enemies round the way are read this often along it
 local AT_NEST = 12 -- an end this near a nest wakes it, with units nobody can count yet
 
 -- Of the way from `a` to `b`: the tiles within `r` of `c`, how far along they begin, and the way's length; nil: none.
@@ -23,22 +22,6 @@ local function within(a, b, c, r)
   local lo, hi = math.max(0, along - half), math.min(len, along + half)
   if hi < lo then return nil end
   return hi - lo, lo, len
-end
-
--- The enemies about the way, each once.
-local function about(e, from, to, radius)
-  local out, seen = {}, {}
-  local steps = math.max(1, math.ceil(geometry.distance(from, to) / STEP))
-  for i = 0, steps do
-    local at = geometry.toward(from, to, geometry.distance(from, to) * i / steps)
-    for _, f in ipairs(enemies.near(e.surface, e.force, at, radius)) do
-      if not seen[f.unit_number] then
-        seen[f.unit_number] = true
-        out[#out + 1] = f
-      end
-    end
-  end
-  return out
 end
 
 -- The damage a second of its best loaded gun against `proto`'s resistances, and all the damage what it carries for its guns holds.
@@ -61,16 +44,18 @@ local function arms_of(e, proto)
   return best, all
 end
 
--- The walk of `e` from where it stands to `to`; `back`: and out again the way it came. `list`: the enemies about (nil: read
--- within `radius` of the way). Returns {damage, pool, units, guns, unknown, nearest = {name, away}}.
-return function(e, to, back, radius)
+-- The walk of `e` from where it stands to `to`; `back`: and out again the way it came. `list`: the enemies about (calm reads them).
+-- Returns {damage, pool, units, guns, nests, unknown, deadly, nearest = {name, away}}. Kind where the harm is known; one whose harm
+-- can't be read is deadly alone where the way comes within its sight. What is on it already and is walked away from is met
+-- (`units`, `guns`) and never refused.
+return function(e, to, back, list)
   local from = e.position
   local speed = math.max(e.character_running_speed * 60, 1)
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
-  local out = {units = 0, guns = 0, unknown = 0, nests = 0}
+  local out = {units = 0, guns = 0, unknown = 0, nests = 0, deadly = false}
   local guns_damage, coming, health, longest, sample = 0, {}, 0, 0, nil
-  for _, f in ipairs(about(e, from, to, radius)) do
+  for _, f in ipairs(list) do
     local proto, fixed = f.prototype, enemies.is_gun(f.type) and f.type ~= "character"
     local ok, ap = pcall(gunproto.attack, proto)
     local range = ok and ap and ap.range or 0
@@ -78,12 +63,19 @@ return function(e, to, back, radius)
     if f.type == "unit-spawner" then
       if geometry.distance(to, f.position) <= AT_NEST then out.nests = out.nests + 1 end
     elseif fixed and not enemies.can_fire(f) then
-    elseif not bite or bite.unread then out.unknown = out.unknown + 1
     else
       local okv, vision = pcall(function() return proto.vision_distance end)
       local notice = fixed and range + 1 or math.max(okv and vision or SIGHT, range + 1)
       local tiles, begins, len = within(from, to, f.position, notice)
-      if tiles then
+      local here = geometry.distance(from, f.position)
+      -- (It is on it already and the way leads no nearer: it is on it either way.)
+      local leaving = here <= notice and geometry.distance(to, f.position) > here
+      if not tiles then
+      elseif not bite or bite.unread then
+        out.unknown, out.deadly = out.unknown + 1, out.deadly or not leaving
+      elseif leaving then
+        if fixed then out.guns = out.guns + 1 else out.units = out.units + 1 end
+      else
         local ends_in = geometry.distance(to, f.position) <= notice
         local oks, moves = pcall(function() return proto.speed end)
         local theirs = oks and moves and moves * 60 or 0
@@ -93,14 +85,19 @@ return function(e, to, back, radius)
           local start = {x = from.x + (to.x - from.x) * (len > 0 and begins / len or 0), y = from.y + (to.y - from.y) * (len > 0 and begins / len or 0)}
           local caught = math.max(0, geometry.distance(f.position, start) - range) / (theirs - speed)
           seconds = math.max(0, (len - begins + (back and ends_in and notice or 0)) / speed - caught)
+          -- (It gives the chase up past its pursuit.)
+          local okp, pursue = pcall(function() return proto.max_pursue_distance end)
+          if okp and pursue then seconds = math.min(seconds, pursue / theirs) end
         else
           local near = fixed and tiles or (within(from, to, f.position, range + 1) or 0)
           seconds = near / speed * (back and ends_in and 2 or 1)
         end
-        if seconds > 0 then
+        -- (Met, however briefly: that is a risky way. Hurt: only while there is time to.)
+        do
           local damage = threat.unit_dps(proto, resist) * seconds
           local away = geometry.distance(to, f.position)
           if not out.nearest or away < out.nearest.away then out.nearest = {name = f.name, away = away} end
+          seconds = math.max(seconds, 0)
           longest = math.max(longest, seconds)
           if fixed then
             out.guns, guns_damage = out.guns + 1, guns_damage + damage

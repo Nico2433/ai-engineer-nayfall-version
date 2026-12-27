@@ -21,9 +21,10 @@ M.replace = 40 -- a mined-out or worn machine is replaced
 M.turn_back = 40 -- a trip it started by itself turns back
 M.chase = 40 -- enemies on it: a fetch or restock toward them is left off
 M.mine = 24 -- a mine job stops: biters that see it, two seconds off
-M.take = 48 -- it takes what it came for and goes on: nests and worms too, up to a behemoth worm's reach
+M.take = 48 -- it takes what it came for and goes on: nests too, and worms up to a behemoth's reach
 M.corpse = 50 -- (walking through) no trip to the corpse past this: a herd 40 off the way is no way in
 M.withdraw = 60 -- it leaves the fight: the widest a fight looks
+M.ghosts = 80 -- a chunk to build in is plainly clear: a behemoth worm's reach and half a chunk past it
 M.give_back = 80 -- the kit is given back to the chest: nothing is urgent about it, so only when all is quiet
 
 local STEP_BACK = 8 -- tiles between the spots tried short of a deadly one
@@ -36,16 +37,18 @@ local function range_of(proto)
   return ok and ap and ap.range or 0
 end
 
--- The farthest any of the game's units, worms and turrets reaches, AROUND with it: how wide a look has to be. From the prototypes,
--- so the same in every game of a set of mods.
+-- The farthest any worm or enemy gun, and any unit, of the game reaches, AROUND with it: how wide a look past a figure has to be,
+-- and only for those kinds. From the prototypes, so the same in every game of a set of mods.
 local farthest
 local function far()
   if not farthest then
-    farthest = 0
+    farthest = {guns = 0, units = 0}
     for _, t in ipairs(ARMS) do
-      for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = t}}) do farthest = math.max(farthest, range_of(p)) end
+      local class = t == "unit" and "units" or "guns"
+      for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = t}}) do
+        farthest[class] = math.max(farthest[class], range_of(p) + AROUND)
+      end
     end
-    farthest = farthest + AROUND
   end
   return farthest
 end
@@ -53,37 +56,62 @@ end
 -- The first hostile to `force` that counts at `at` for `purpose` (a name of M's), of `types` (default: all); nil: calm.
 function M.foe(surface, force, at, purpose, types)
   local figure, moving, fixed = M[purpose], {}, {}
+  assert(type(figure) == "number", "calm: no such purpose: " .. tostring(purpose))
   for _, t in ipairs(types or enemies.HOSTILE_TYPES) do
     local list = enemies.is_gun(t) and t ~= "character" and fixed or moving
     list[#list + 1] = t
   end
   if moving[1] and enemies.any_near(surface, force, at, figure, moving) then return enemies.near(surface, force, at, figure, moving)[1] end
-  local all = types or enemies.HOSTILE_TYPES
-  if not enemies.any_near(surface, force, at, far(), all) then return nil end
-  for _, f in ipairs(enemies.near(surface, force, at, far(), all)) do
-    local range = range_of(f.prototype)
-    if range > 0 and geometry.distance(f.position, at) <= range + AROUND and (not enemies.is_gun(f.type) or enemies.can_fire(f)) then
-      return f
+  -- (Worms and guns by their own reach alone, whatever the figure; units past it only when some kind reaches that far.)
+  for class, list in pairs({guns = fixed, units = moving}) do
+    local reach = far()[class]
+    if (class == "guns" or reach > figure) and list[1] then
+      for _, f in ipairs(enemies.near(surface, force, at, reach, list)) do
+        local range = range_of(f.prototype)
+        if range > 0 and geometry.distance(f.position, at) <= range + AROUND and (not enemies.is_gun(f.type) or enemies.can_fire(f)) then
+          return f
+        end
+      end
     end
   end
+end
+
+-- The enemies about the way from where `e` stands to `to`, each once, of the forces that would attack it: read once for every
+-- question about that way. Nil: nobody.
+local function about(e, to)
+  local attackers = {}
+  for _, name in ipairs(enemies.attackers(e.surface, e.force)) do attackers[name] = true end
+  if not next(attackers) then return nil end
+  local from = e.position
+  local radius = math.max(M.corpse, far().units, far().guns)
+  local d = geometry.distance(from, to)
+  local steps = math.max(1, math.ceil(d / radius))
+  local list, seen = {}, {}
+  for i = 0, steps do
+    local at = geometry.toward(from, to, d * i / steps)
+    if enemies.any_near(e.surface, e.force, at, radius) then
+      for _, f in ipairs(enemies.near(e.surface, e.force, at, radius)) do
+        if not seen[f.unit_number] and attackers[f.force.name] then
+          seen[f.unit_number], list[#list + 1] = true, f
+        end
+      end
+    end
+  end
+  return list[1] and list or nil
+end
+
+local function judged(e, to, back, list)
+  if not list then return "safe", {damage = 0, pool = e.health + threat.shield_of(e)} end
+  local v = estimate(e, to, back, list)
+  if v.deadly or v.damage > v.pool then return "death", v end
+  if v.units + v.guns + v.nests > 0 then return "risky", v end
+  return "safe", v
 end
 
 -- "safe", "risky" (something reaches it on the way) or "death" (it passes all it has, on the kindest assumptions) for a walk of the
 -- body `e` to `to` as it is now; `back`: and out again. With the figures (calm_walk) when it isn't safe.
 function M.walk(e, to, back)
-  local from, seen = e.position, false
-  local radius = math.max(M.corpse, far())
-  -- (Cheap first: nobody within reach of any look along the way, no estimate.)
-  local steps = math.max(1, math.ceil(geometry.distance(from, to) / radius))
-  for i = 0, steps do
-    local at = geometry.toward(from, to, geometry.distance(from, to) * i / steps)
-    if enemies.any_near(e.surface, e.force, at, radius) then seen = true break end
-  end
-  if not seen then return "safe", {damage = 0, pool = e.health + threat.shield_of(e)} end
-  local v = estimate(e, to, back, radius)
-  if v.damage > v.pool then return "death", v end
-  if v.damage > 0 or v.unknown > 0 or v.nests > 0 then return "risky", v end
-  return "safe", v
+  return judged(e, to, back, about(e, to))
 end
 
 -- Whether anything has changed since a trip with the figures `was` ended in death: what it would take or what it can.
@@ -103,11 +131,13 @@ M.WOULD_HELP = "armor, a vehicle, the nests cleared first (clear), or waiting fo
 
 -- The farthest spot on the straight way to `to` that isn't death, or nil.
 function M.short_of(e, to)
-  local from = e.position
+  local from, list = e.position, about(e, to)
   local d = geometry.distance(from, to)
   for back = STEP_BACK, d, STEP_BACK do
     local at = geometry.toward(from, to, d - back)
-    if M.walk(e, at) ~= "death" then return at end
+    if judged(e, at, false, list) ~= "death" then
+      return e.surface.find_non_colliding_position(e.name, at, 4, 0.5) or at
+    end
   end
 end
 
@@ -137,19 +167,14 @@ function M.refuge(e, from)
   return best or from
 end
 
--- On the way of an ordered walk (`job.from`: where it set out), looked at every LOOK ticks: asked again only when what is within
--- reach of it or of its end has changed. Nil: go on; else where to get back to, and why.
+-- On the way of an ordered walk (`job.set_out`: where it set out), asked at every look: what is about comes closer, and its health
+-- goes. Nil: go on; else where to get back to, and why.
 local LOOK = 30
 function M.turns(e, job, to, back)
   if game.tick % LOOK ~= 0 then return nil end
-  local radius = math.max(M.corpse, far())
-  local n = #enemies.near(e.surface, e.force, e.position, radius) + #enemies.near(e.surface, e.force, to, radius)
-  if n == (job.seen_n or 0) then return nil end
-  job.seen_n = n
-  if n == 0 then return nil end
   local level, v = M.walk(e, to, back)
   if level ~= "death" then return nil end
-  return M.refuge(e, job.from), "Turned back: going on is sure death (" .. M.seen(v) .. ")"
+  return M.refuge(e, job.set_out), "Turned back: going on is sure death (" .. M.seen(v) .. ")"
 end
 
 -- The same where `entity` stands, for its force: yes or no.

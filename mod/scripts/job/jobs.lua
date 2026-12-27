@@ -270,7 +270,7 @@ function M.start_after(rec, kind, args)
     gone = gone.then_job
   end
   arming.then_job = job
-  return {started = job.describe, after = arming.describe, replaced = old and old.describe, note = "Armed first (" .. arming.describe .. " is still running): " ..
+  return {started = job.describe, warning = job.warning, after = arming.describe, replaced = old and old.describe, note = "Armed first (" .. arming.describe .. " is still running): " ..
     job.describe .. " begins once it's done. Don't repeat the order."}
 end
 

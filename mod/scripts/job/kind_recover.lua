@@ -156,7 +156,7 @@ local kind_recover = {
       job.all, job.taken, job.recovered = true, 0, 0
     end
     job.corpse, job.target = c.entity, util.pos(c.entity.position)
-    if not args.quiet then job.from = util.pos(e.position) end
+    if not args.quiet then job.set_out = util.pos(e.position) end
     local more = job.all and (#deaths.corpses(rec) - 1) or 0
     job.describe = "recovering the engineer's corpse at " .. serpent.line(job.target) .. (c.items and (" (" .. c.items .. " items)") or "") ..
       (more > 0 and (", then " .. more .. " more of its own") or "")
@@ -164,6 +164,13 @@ local kind_recover = {
   end,
   tick = function(rec, job)
     local e = rec.entity
+    -- (One that waited for the arming wasn't judged when asked: it is now, as it sets out.)
+    local waited = not job.quiet and not job.odds and job.corpse and job.corpse.valid and deaths.find(rec, job.corpse)
+    if waited then
+      local no, odds, warning = refused(rec, waited, job.force)
+      if no then util.fail(no) end
+      job.odds, job.warning = odds, warning or job.warning
+    end
     local there = job.corpse and job.corpse.valid and job.corpse.surface
     if there ~= e.surface then
       -- Taken by the one grab, gone, or left behind on another surface: an explicit trip goes on to the next one here, or ends

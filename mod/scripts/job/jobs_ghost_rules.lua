@@ -16,7 +16,8 @@ local jobs_machines = require("scripts.job.jobs_machines")
 local making, takeable = jobs_machines.making, jobs_machines.takeable
 local containers = require("scripts.core.containers")
 local feeders = require("scripts.core.feeders")
-local check_safe = jobs_walking.check_safe
+local check_safe, check_spot = jobs_walking.check_safe, jobs_walking.check_spot
+local how_near = require("scripts.knowledge.calm")
 local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
 
@@ -80,7 +81,33 @@ function M.ghost_reserved(rec, ghost, own)
 end
 
 -- Why a ghost can't be built here whatever the engineer holds (owner's intent and the planet), else nil.
--- `job.safe`: check_safe per chunk: true, or why not.
+-- Why the engineer isn't to build at `ghost`, or nil. A chunk with nothing near it is judged once (`job.safe`); else each ghost
+-- at its own place, and a refusal holds for REASK: enemies come and go. An order is told once of a risky way (`job.warning`).
+local REASK = 60 * 60
+local function unsafe_spot(rec, job, ghost)
+  local e, p = rec.entity, ghost.position
+  local chunk = geometry.chunk_key(p)
+  local middle = {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16}
+  if job.safe[chunk] == nil then job.safe[chunk] = how_near.foe(e.surface, e.force, middle, "ghosts") == nil end
+  if job.safe[chunk] == true then return nil end
+  job.spots = job.spots or {}
+  local key = geometry.tile_key(p)
+  local seen = job.spots[key]
+  if seen and game.tick < seen.till then return seen.why end
+  local ok, warning = pcall(function()
+    check_spot(rec, p)
+    if job.set_out then return select(2, check_safe(rec, p)) end
+  end)
+  local why
+  if ok then job.warning = job.warning or warning
+  elseif type(warning) == "table" and warning.expected then why = "too dangerous there (enemies)"
+  else
+    util.unexpected("whether a ghost's place is safe", warning)
+    why = "I couldn't tell whether it is safe there"
+  end
+  job.spots[key] = {why = why, till = game.tick + REASK}
+  return why
+end
 local function ghost_refusal(rec, job, ghost)
   if not M.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
   local e, p = rec.entity, ghost.position
@@ -94,14 +121,7 @@ local function ghost_refusal(rec, job, ghost)
       return "it would freeze there: no heat source reaches it"
     end
   end
-  local chunk = geometry.chunk_key(p)
-  if job.safe[chunk] == nil then
-    local ok, err, warning = pcall(check_safe, rec, {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16})
-    if not ok then util.unexpected("whether a ghost's place is safe", err)
-    else job.warning = job.warning or warning end
-    job.safe[chunk] = ok or (type(err) == "table" and err.expected and "too dangerous there (enemies)" or "I couldn't tell whether it is safe there")
-  end
-  if job.safe[chunk] ~= true then return job.safe[chunk] or "too dangerous there (enemies)" end
+  return unsafe_spot(rec, job, ghost)
 end
 
 -- How many of each item an expansion left free for a smelt (jobs.can_gather): the pack's rest (`avail`), and the chests'

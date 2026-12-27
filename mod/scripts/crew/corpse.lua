@@ -11,7 +11,6 @@ local danger = require("scripts.knowledge.danger")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local lightning = require("scripts.core.lightning")
-local job_chain = require("scripts.core.job_chain")
 local how_near = require("scripts.knowledge.calm")
 local M = {}
 
@@ -26,10 +25,11 @@ local function tell(rec, text)
 end
 
 -- on_entity_died: where it died, for danger.lua and to find the corpse in on_post_entity_died.
-function M.died(rec, entity, cause)
+-- `dropped`: the order the death cut, when there was one.
+function M.died(rec, entity, cause, dropped)
   danger.record_death(entity.surface, entity.position, cause)
   -- (A forced trip it died on: what it was judged by is kept with that corpse.)
-  local trip = job_chain.find(rec, function(job) return job.kind == "recover" and job.force and job.corpse end)
+  local trip = dropped and dropped.kind == "recover" and dropped.force and dropped.corpse and dropped or nil
   local going = trip and trip.corpse.valid and deaths.find(rec, trip.corpse)
   if going then going.tried = trip.odds end
   rec.dying = entity.unit_number
