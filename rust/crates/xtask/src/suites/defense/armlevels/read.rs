@@ -42,7 +42,7 @@ async fn scene(server: &Server, feed: &mut Feed, (foe, name, count): (&str, &str
 async fn gun_ammo(server: &Server) -> R<Value> {
     modj(server, "local arms,proto=mod('arms'),mod('gun_proto') local out={} \
          for _,g in ipairs(arms.hand_guns()) do local cats=arms.categories(proto.attack(prototypes.item[g])) local list={} \
-         for _,a in ipairs(arms.ammo_list()) do if cats[a.category] and not prototypes.item[a.name].hidden then list[#list+1]=a.name end end \
+         for a,p in pairs(prototypes.get_item_filtered{{filter='type',type='ammo'}}) do if cats[p.ammo_category.name] and not p.hidden then list[#list+1]=a end end \
          table.sort(list,function(a,b) local x,y=arms.rank(a),arms.rank(b) if x~=y then return x<y end return a<b end) \
          local items={} for _,n in ipairs(list) do items[#items+1]={name=n,count=2*prototypes.item[n].stack_size} end \
          if items[1] then out[g]=items end end rcon.print(helpers.table_to_json(out))")
@@ -118,6 +118,8 @@ async fn main_gun(server: &Server, feed: &mut Feed) -> R<()> {
     };
     println!("read\tarmmain\tpairs\t{}\tof\t{total}", pairs.len());
     let (mut rows, mut differ) = (0, 0);
+    // (By what the answer calls the gun in slot 1.)
+    let mut calls = std::collections::BTreeMap::<String, u32>::new();
     for &foe in foes {
         for &(a, b) in &pairs {
             scene(server, feed, foe).await?;
@@ -144,7 +146,9 @@ async fn main_gun(server: &Server, feed: &mut Feed) -> R<()> {
             }
             let got = modj(server, "local r=storage.engineers[0] local g=r.entity.get_inventory(defines.inventory.character_guns)[1] \
                      local gen=mod('gear').roles(r.entity).general \
-                     rcon.print(helpers.table_to_json({slot=g.valid_for_read and g.name or 'none',planned=gen and gen.name or 'none'}))")
+                     local all,at=r.entity.get_inventory(defines.inventory.character_guns),'-' \
+                     if gen then at='pack' for i=#all,1,-1 do if all[i].valid_for_read and all[i].name==gen.name then at=tostring(i) end end end \
+                     rcon.print(helpers.table_to_json({slot=g.valid_for_read and g.name or 'none',planned=gen and gen.name or 'none',at=at}))")
                     .await?;
             let slot = got["slot"].as_str().unwrap_or("none");
             let planned = got["planned"].as_str().unwrap_or("none");
@@ -158,13 +162,18 @@ async fn main_gun(server: &Server, feed: &mut Feed) -> R<()> {
             let verdict = if slot == planned { "same" } else { "differ" };
             rows += 1;
             differ += u32::from(slot != planned);
+            *calls.entry(said.to_string()).or_default() += 1;
             println!(
-                "read\tarmmain\t{a}\t{b}\t{}\t{slot}\t{said}\t{planned}\t{verdict}",
-                foe.0
+                "read\tarmmain\t{a}\t{b}\t{}\t{slot}\t{said}\t{planned}\t{verdict}\tgeneral in {}",
+                foe.0,
+                got["at"].as_str().unwrap_or("-")
             );
         }
     }
     println!("read\tarmmain\trows\t{rows}\tdiffer\t{differ}");
+    for (role, n) in &calls {
+        println!("read\tarmmain\tslot 1 called\t{role}\t{n}");
+    }
     Ok(())
 }
 
@@ -266,7 +275,7 @@ async fn kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> 
 /// The kinds of bullets an arming holds for its turrets, and what of them it would give back when idle.
 async fn turret_kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     let bullets = modj(server, "local arms,proto=mod('arms'),mod('gun_proto') local cats=arms.categories(proto.attack(prototypes.item['gun-turret'].place_result)) local out={} \
-         for _,a in ipairs(arms.ammo_list()) do if cats[a.category] and not prototypes.item[a.name].hidden then out[#out+1]={name=a.name,count=2*prototypes.item[a.name].stack_size} end end \
+         for a,p in pairs(prototypes.get_item_filtered{{filter='type',type='ammo'}}) do if cats[p.ammo_category.name] and not p.hidden then out[#out+1]={name=a,count=2*p.stack_size} end end table.sort(out,function(a,b) return a.name<b.name end) \
          rcon.print(helpers.table_to_json(out))")
     .await?;
     let bullets: Vec<(String, u64)> = ammo_of(&json!({"t": bullets}), "t");
@@ -609,6 +618,17 @@ async fn read(server: &Server) -> R<()> {
         start_modded(server, &mut feed).await?;
     } else {
         start(server, &mut feed).await?;
+    }
+    let wide = modl(server, "local arms,proto,threat=mod('arms'),mod('gun_proto'),mod('threat') local out={} \
+         local ammos=prototypes.get_item_filtered{{filter='type',type='ammo'}} local names={} for a in pairs(ammos) do names[#names+1]=a end table.sort(names) \
+         for _,a in ipairs(names) do local r=threat.blast(a) if r>8 then local guns={} local c=ammos[a].ammo_category.name \
+         for _,g in ipairs(arms.hand_guns()) do if arms.categories(proto.attack(prototypes.item[g]))[c] then \
+         local other={} for _,b in ipairs(names) do local cats=arms.categories(proto.attack(prototypes.item[g])) if cats[ammos[b].ammo_category.name] and not ammos[b].hidden and threat.blast(b)<=8 then other[#other+1]=b end end \
+         guns[#guns+1]=g..' (else '..(other[1] and table.concat(other,' ') or 'NOTHING')..')' end end \
+         out[#out+1]=a..'\\t'..string.format('%.1f',r)..'\\t'..c..(ammos[a].hidden and ' hidden' or '')..(threat.too_big(a) and ' too_big' or '')..'\\t'..(guns[1] and table.concat(guns,'; ') or 'no hand gun') end end \
+         rcon.print(table.concat(out,'\\n'))").await?;
+    for line in wide.lines() {
+        println!("read\twide\t{line}");
     }
     let mut bad = Vec::new();
     if wanted("armmain") {

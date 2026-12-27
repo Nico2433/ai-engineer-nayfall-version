@@ -1,5 +1,6 @@
 -- GEAR's working-out, a case a row: facts, and what the roles or a feed come to. No scene, no ticks. (Run by suites/gear.rs.)
--- The guns, the ammo and their numbers are the game's; a row shapes them by the research bonuses of a force of its own.
+-- The guns, the ammo and their numbers are the game's, and the fixture's (gear_fixture.lua); a row shapes them by the research bonuses
+-- of a force of its own.
 local D, G = mod("gear_decide"), mod("gear")
 local threat = mod("threat")
 local out, n = {}, 0
@@ -106,6 +107,7 @@ row("ten items are enough rounds", {hold = {CS, ROCKET}, ammo = {[AP_ROCKET] = 1
 row("few of both: pellets count half, and few are no backup", {hold = {CS, ROCKET}, ammo = {[AP_ROCKET] = 29, [PLAIN_SHELL] = 2}},
   "general=rocket-launcher(rocket)")
 -- 11. What is loaded, when it is the atomic bomb: kept while there is some, dropped when there is none.
+-- (A fault, pinned: a bomb wider than the engineer should carry.)
 row("a loaded bomb stays", {worn = {{ROCKET, NUKE}}, ammo = {[NUKE] = 30, [AP_ROCKET] = 2}}, "area=rocket-launcher(atomic-bomb)")
 row("a loaded bomb with none left gives way", {worn = {{ROCKET, NUKE}}, ammo = {[AP_ROCKET] = 3}}, "general=rocket-launcher(rocket)")
 -- 12. Between two area guns.
@@ -152,6 +154,20 @@ row("the longer backup", {hold = {RAIL, ROCKET, SHOTGUN}, ammo = {[RAIL_AMMO] = 
 row("no spare in a full loadout", {slots = 1, hold = {CS, PISTOL}, bonus = {["shotgun-shell"] = {2.28, 3}}, ammo = {[RED] = 30, [PLAIN_SHELL] = 200}},
   "general=combat-shotgun(shotgun-shell)")
 is("a gun in a hidden slot is not weighed", note({worn = {{PISTOL, YELLOW, true}}, hold = {SMG}, ammo = {[YELLOW] = 200}}, PISTOL), "no note")
+-- 15. What the game's own guns can't show.
+local CARBINE, M106, MAG_BLAST = "fx-carbine", "fx-106-magazine", "fx-blast-magazine"
+local FXL, FXBOMB, FXHEAVY = "fx-launcher", "fx-bomb", "fx-heavy-rocket"
+row("the area score: the wider over the harder", {hold = {ROCKET}, ammo = {["fx-narrow-rocket"] = 100, ["fx-wide-rocket"] = 100}},
+  "area=rocket-launcher(fx-wide-rocket)")
+row("a twentieth farther is no backup", {hold = {SMG, CARBINE}, ammo = {[YELLOW] = 200}}, "general=submachine-gun(firearm)")
+local near = {[YELLOW] = 100, [M106] = 100}
+row("with nothing loaded the better of two near ones", {hold = {SMG}, ammo = near}, "general=submachine-gun(fx-106)")
+row("what is loaded stays unless another does 15% more", {worn = {{SMG, YELLOW}}, ammo = near}, "general=submachine-gun(firearm)")
+row("a gun in two slots: the last one's ammo is the loaded one", {worn = {{SMG, M106}, {SMG, YELLOW}}, ammo = near},
+  "general=submachine-gun(firearm)")
+row("bullets with a blast make it the area gun", {hold = {SMG}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}}, "area=submachine-gun(fx-blast)")
+row("a launcher's loaded bomb stays", {worn = {{FXL, FXBOMB}}, ammo = {[FXBOMB] = 30, [FXHEAVY] = 30}}, "area=fx-launcher(fx-bomb)")
+
 -- 9. Every gun weighed, the best first.
 do
   local _, r = said(plain)
