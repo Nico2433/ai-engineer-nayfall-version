@@ -65,22 +65,45 @@ fn a_level_is_sent_only_if_the_model_takes_it_and_else_nothing_with_a_line() {
             line: None
         }
     );
-    // Not listed: what every release took goes, a newer word doesn't.
+    // Nothing listed (the first turn before detection ends, or offline): what was saved goes, with no line.
     publish("codex", None);
+    let early = decide("codex", "a", Some("xhigh"));
+    assert_eq!((early.level.as_deref(), early.line), (Some("xhigh"), None));
+    // A CLI's own help is believed where the model isn't listed.
+    publish_accepted("claude-code", vec!["high".into()]);
+    assert_eq!(decide("claude-code", "x", Some("xhigh")).level, None);
     assert_eq!(
-        decide("codex", "a", Some("medium")).level.as_deref(),
-        Some("medium")
-    );
-    assert_eq!(decide("codex", "a", Some("xhigh")).level, None);
-    publish_accepted("claude-code", vec!["xhigh".into()]);
-    assert_eq!(
-        decide("claude-code", "opus", Some("xhigh"))
-            .level
-            .as_deref(),
-        Some("xhigh")
+        decide("claude-code", "x", Some("high")).level.as_deref(),
+        Some("high")
     );
     assert_eq!(
         decide("opencode", "x/y", Some("minimal")).level.as_deref(),
         Some("minimal")
     );
+}
+
+#[test]
+fn a_long_think_is_a_level_above_the_middle_of_the_models_own_list() {
+    let five = r#"{"models":[{"slug":"five","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"},{"effort":"max"}]},{"slug":"three","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"}]}]}"#;
+    publish("long", parse_codex(five));
+    let long = |m, l| runs_long("long", m, l);
+    assert!(!long("five", "high") && long("five", "xhigh") && long("five", "max"));
+    assert!(long("three", "high") && !long("three", "medium"));
+    assert!(long("unlisted", "xhigh") && !long("unlisted", "medium"));
+}
+
+#[test]
+fn a_backends_refusal_of_the_effort_is_told_from_other_errors() {
+    assert!(refuses("Variant unavailable for opencode/x: low"));
+    assert!(refuses(
+        "error: option '--effort <level>' argument 'z' is invalid."
+    ));
+    assert!(refuses(
+        "Unsupported value: 'reasoning.effort' does not support 'xhigh' with this model."
+    ));
+    assert!(refuses("This model does not support the effort parameter."));
+    assert!(!refuses(
+        "429: rate limited, try again with less effort later"
+    ));
+    assert!(!refuses("invalid x-api-key"));
 }

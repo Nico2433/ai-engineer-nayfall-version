@@ -66,6 +66,7 @@ pub(super) fn sanitized(
     if copy.cli_profiles.as_ref().is_some_and(Vec::is_empty) {
         copy.cli_profiles = None;
     }
+    copy.connections = crate::connections::written(config);
     let mut value = serde_json::to_value(&copy).map_err(|e| e.to_string())?;
     let obj = value.as_object_mut().unwrap();
     if !plain.contains_key(&Slot::Anthropic) {
@@ -85,6 +86,7 @@ pub(super) fn sanitized(
         ));
         typed.profile_cheats = Some(known_cheats(disk.raw.get("profileCheats")));
         typed.profile_effort = Some(known_effort(disk.raw.get("profileEffort")));
+        crate::connections::read(&mut typed, disk.raw.get("connections"));
         let known = serde_json::to_value(&typed).map_err(|e| e.to_string())?;
         // (The servers' blocks keep their own unknown fields.)
         for part in [
@@ -92,6 +94,7 @@ pub(super) fn sanitized(
             "cliProfiles",
             "profileCheats",
             "profileEffort",
+            "connections",
             "rcon",
         ] {
             if let (Some(raw), Some(out)) = (disk.raw.get(part), value.get_mut(part)) {

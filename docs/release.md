@@ -2,7 +2,7 @@
 
 Versions 0.2.76 to 0.2.78 were unsigned and refuse updates. Install a signed release by hand. The first was 0.2.79, published through `release`, `sign` and `portal`. A real self-update is still [to be tried](roadmap.md#app).
 
-**0.3.0 replaces 0.2.80 and 0.2.81.** Neither was published. Use 0.2.79 as the last release for the review. Once 0.3.0 is public, prove the signed update and restart from an installed 0.2.79 to 0.3.0. A simulated download doesn't prove that path.
+**0.2.80 is the next to publish; 0.3.0 is the restructuring** to the [architecture](architecture.md#moving-to-it) and nothing else (owner, 2026-12-27). The test builds of 0.2.80 up to 2026-12-26 called themselves 0.3.0: the owner and one friend have one, and theirs is replaced by a lower number. Use 0.2.79 as the last release for the review. Once 0.2.80 is public, prove the signed update and restart from an installed 0.2.79 to 0.2.80. A simulated download doesn't prove that path.
 
 Nothing is published without the owner's OK.
 

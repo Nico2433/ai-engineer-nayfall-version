@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 
 mod activity;
+mod effort;
 mod homes;
 mod watch;
 pub use activity::*;
@@ -208,8 +209,8 @@ pub struct CliDriver {
     pub options: CliOptions,
     /// Times a lost session was started over with a summary (a healthy resume never counts).
     pub restarts: Cell<usize>,
-    /// OpenCode said the model has no such variant (the profile's effort): runs go without one from then on.
-    pub no_variant: Cell<bool>,
+    /// The CLI refused the profile's effort: runs go without one from then on.
+    pub effort_refused: Cell<bool>,
     /// The last line said of the effort not being sent.
     effort_said: std::cell::RefCell<Option<String>>,
 }
@@ -220,7 +221,7 @@ impl CliDriver {
             kind,
             options,
             restarts: Cell::new(0),
-            no_variant: Cell::new(false),
+            effort_refused: Cell::new(false),
             effort_said: Default::default(),
         }
     }
@@ -266,22 +267,9 @@ impl CliDriver {
     /// Runs one turn. Resolves when the CLI is done (or was stopped); Err when it failed.
     pub async fn run(&self, run: CliRun<'_>) -> Result<CliOutcome, CliError> {
         let first = self.once(&run, run.session.clone()).await;
-        // OpenCode refuses a variant (`#low`) its model doesn't have: say so once, and go on without one.
+        // A CLI that refuses the effort: say so once, and go on without one.
         let first = match first {
-            Err(e)
-                if self.kind == CliKind::OpenCode
-                    && !self.no_variant.get()
-                    && e.message.contains("Variant unavailable")
-                    && self.options.effort.is_some()
-                    && !run.signal.aborted() =>
-            {
-                self.no_variant.set(true);
-                if self.options.root.is_none() {
-                    crate::applog::append(
-                        &crate::config::ConfigOptions::default(),
-                        "OpenCode: its model has no such effort level (variant); it runs without one from now on.",
-                    );
-                }
+            Err(e) if !run.signal.aborted() && self.drop_refused_effort(&e.message) => {
                 self.once(&run, run.session.clone()).await
             }
             other => other,
@@ -301,19 +289,6 @@ impl CliDriver {
             }
             other => other,
         }
-    }
-
-    /// The level this turn's run is given: decided each turn, as a CLI's list may have changed since.
-    fn effort(&self) -> Option<String> {
-        let model = self.options.model.as_deref().unwrap_or("");
-        let sent = crate::effort::decide(self.kind.as_str(), model, self.options.effort.as_deref());
-        if sent.line != self.effort_said.replace(sent.line.clone())
-            && let Some(line) = &sent.line
-            && self.options.root.is_none()
-        {
-            crate::applog::append(&crate::config::ConfigOptions::default(), line);
-        }
-        sent.level
     }
 
     async fn once(
@@ -397,11 +372,7 @@ impl CliDriver {
         let plan = launch(&RunSpec {
             kind: self.kind,
             model: self.options.model.clone(),
-            effort: if self.kind == CliKind::OpenCode && self.no_variant.get() {
-                None
-            } else {
-                self.effort()
-            },
+            effort: self.effort(),
             system: run.system.clone(),
             prompt: run.prompt.clone(),
             session: session.clone(),
@@ -535,14 +506,7 @@ impl CliDriver {
             activity: activity.clone(),
             retrying: None,
         };
-        let silence = self
-            .options
-            .silence
-            .unwrap_or(if self.options.local.is_some() {
-                SILENCE_LOCAL
-            } else {
-                SILENCE
-            });
+        let silence = self.silence_allowed();
         let notice = self.options.notice.unwrap_or(NOTICE);
         let mut ticker = tokio::time::interval(
             (silence.min(notice) / 4).clamp(Duration::from_millis(10), Duration::from_secs(1)),

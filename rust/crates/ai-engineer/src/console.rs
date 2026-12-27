@@ -187,7 +187,9 @@ pub async fn run(mut args: Vec<String>) {
         match rcon.connect().await {
             Ok(()) => log(&format!("RCON connected to {}:{}", r.host, r.port)),
             Err(e) => {
-                log(&format!("RCON: {e}"));
+                let said =
+                    engineer_core::connections::with_port_warning(format!("RCON: {e}"), r.port);
+                log(&said);
                 std::process::exit(1);
             }
         }

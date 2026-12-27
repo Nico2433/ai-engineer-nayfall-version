@@ -58,6 +58,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `effort.rs` | Reasoning effort: the levels each backend lists, and the one rule of what is sent |
 | `opencode_model.rs` | OpenCode's model names |
 | `config.rs` | `config.json` and its migrations |
+| `connections.rs` | The saved game connections; `rcon` is the one in use |
 | `config/check.rs` | What a saved profile must look like to be taken |
 | `config/load.rs` | Loading, and moving an older version's keys out of the file |
 | `config/models.rs` | The Claude models and their prices |
@@ -99,6 +100,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `cli/driver/activity.rs` | What a run is doing: the game's tools wrapped so silence can be told from work |
 | `cli/driver/homes.rs` | The private homes of the coding CLIs, their logins and Codex's model catalog |
 | `cli/driver/watch.rs` | Reading a CLI's output as it comes |
+| `cli/driver/effort.rs` | The effort a run is given, a refused one, and how long a run may be silent |
 | `cli/mcp.rs` | The game's tools, served to it |
 | `cli/proc.rs` | Its processes, ended with the app |
 | `cli/job_windows.rs` | The same on Windows |
@@ -118,6 +120,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `cmd.rs` | `status`, `model`, `key`, `rcon`, `config` |
 | `appcmd.rs` | `settings`, `autostart`, `update`, `logs`, `pair`, `stop` |
 | `commands.rs` | What the window asks for |
+| `games.rs` | The saved games, changed from the window or the console |
 | `commands_tests/mends.rs` | Tests of `commands.rs`: the environment's key and each model's own switches |
 | `commands_tests/servers_and_keys.rs` | Tests of `commands.rs`: keys, servers and the game connection saved one at a time |
 | `session.rs` | Connecting, pairing and polling |
@@ -146,6 +149,7 @@ Its design rules are in [docs/design.md](../docs/design.md).
 | `ui/logs.rs` | The Logs page |
 | `ui/model.rs` | The Model & keys page |
 | `ui/settings.rs` | The Settings page |
+| `ui/games.rs` | Settings: choosing, adding and removing saved games |
 | `ui/status.rs` | The Status page, and the model pickers it shares with Model & keys |
 | `wizard.rs` | The first run |
 | `openai.rs` | The form for an OpenAI-compatible API |

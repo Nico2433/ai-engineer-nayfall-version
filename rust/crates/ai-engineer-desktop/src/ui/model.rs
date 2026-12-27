@@ -66,7 +66,7 @@ pub(super) fn key_row(
 }
 
 pub(super) fn confirm_remove(ui: &mut Ui, st: &mut UiState, actions: &mut Vec<Action>) {
-    let Some(Confirm::RemoveKey(slot)) = st.confirm else {
+    let Some(&Confirm::RemoveKey(slot)) = st.confirm.as_ref() else {
         return;
     };
     banner(ui, WARN, |ui| {
@@ -179,7 +179,7 @@ pub(super) fn model_page(
         section_title(ui, "Claude API");
         let mut open = st.claude_key_open;
         let mut input = std::mem::take(&mut st.claude_key);
-        let mut confirm = st.confirm;
+        let mut confirm = st.confirm.clone();
         key_row(
             ui,
             "API key",

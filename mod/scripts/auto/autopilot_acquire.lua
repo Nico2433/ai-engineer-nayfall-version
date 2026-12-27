@@ -143,10 +143,13 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   for _, f in ipairs(w.orphans) do
     if f.valid and f.get_output_inventory().is_empty() and not smelter.holding(f) then
       local x, y = f.position.x, f.position.y
-      return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, args = {steps = {
+      local steps = {
         {action = "insert", item = fuel_item, count = 5, x = x, y = y},
         {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
-      }}}
+      }
+      local out = smelter.fuel_out(f, fuel_item)
+      if out then table.insert(steps, 1, out) end
+      return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, args = {steps = steps}}
     end
   end
   local p, why = find_spot(rec, w, goal)

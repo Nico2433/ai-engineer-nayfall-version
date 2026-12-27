@@ -128,6 +128,9 @@ impl Agent {
                     if signal.aborted() {
                         return Ok(End::Done);
                     }
+                    if self.drop_refused_effort(&request, &error) {
+                        continue;
+                    }
                     if error.kind() == FailureKind::Refused {
                         self.leave_out();
                     }

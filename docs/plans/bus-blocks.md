@@ -1,6 +1,6 @@
 # Blocks on a bus: design
 
-The owner's request (2026-12-22): "automate green science from this main bus [mark]". In 0.3.0 a player can request a block on a standing bus. Keep-busy choosing such blocks by itself is switched off. See [coverage](../coverage.md#goals-and-production) for the cases and [main-bus.md](../main-bus.md) for the owner's bus and measured red science block. The design below also covers work not yet built.
+The owner's request (2026-12-22): "automate green science from this main bus [mark]". In 0.2.80 a player can request a block on a standing bus. Keep-busy choosing such blocks by itself is switched off. See [coverage](../coverage.md#goals-and-production) for the cases and [main-bus.md](../main-bus.md) for the owner's bus and measured red science block. The design below also covers work not yet built.
 
 Two things are judged when their pass is done: the default rate (fill the bottleneck, at most 24 machines) builds far more than today's 0.25 a second, and the arrangement search of section 3 was only found by hand for two recipes.
 
@@ -236,16 +236,19 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 
 **What the line does now sizes the block; what it could be asked for is told.** (The first design budgeted every taker at full speed, which refuses green on the owner's bus while both lines stand full. The second counted every held maker at full speed: on the owner's bus that said 7.7/s of copper where 4/s is made, and with plain splitters their cable machines fell from 72 to 33 a minute.)
 
-- **Made** = what the force's assembling machines and furnaces really made of the item over a game minute, capped by the belt's capacity. One that waited with its output full, was never short of an ingredient, fuel or power, on a line that is backed up, counts at full speed: made is then "at least".
-- **Taken** = what the standing takers really took over that minute, plus `takes` of our blocks not measured yet.
+- **What feeds a line** (`bus_feed`): the belts that reach it walked upstream (undergrounds, splitters, sideloads, inserters from a belt), and the machines and drills that drop on any of them. Makers elsewhere in the base don't count: counting the whole force's made a block on a bus with no smelters of its own eat the line's stock and stop. A furnace's ore supply is not walked: whether it holds what it needs says enough.
+- **The taps go only into what was read:** a splitter past a line's end (beyond a chest, say) would take from a stretch the budget never looked at.
+- **A source out of sight** (a chest, a loader on one, a train, a pad): the walk can't tell. What stands backed up counts as fed in full, what moves as what passed, and the goal says it: "I can't see what feeds the iron-plate: if it falls short I'll tell you".
+- **Made** = what those machines and drills really made of the item over a game minute, capped by the belt's capacity. One that waited with its output full, was never short of an ingredient, fuel or power, on a line that is backed up, counts at full speed: made is then "at least". A drill counts no crafts: it counts at its own speed while it digs or waits with nowhere to put it.
+- **Taken** = what the takers hanging downstream of those belts really took over that minute, plus `takes` of our blocks not measured yet.
 - **Left** = made − taken, per item, shared over its lines that stood **backed up** at the mark (`bus_meter`). A line that isn't full has nothing to spare.
 - **Asked** = the takers at full speed. When asked plus the block exceeds made, the goal says it in one sentence and is built all the same.
-- A rate that doesn't fit is refused (nothing built), saying what to add:
+- A rate asked for that doesn't fit, with something to spare, is built for what does fit and says the figure. With nothing to spare it is refused (nothing built), saying what to add:
 > RATE_LIMIT: the lines leave 0.00/s at most: copper-plate. copper-plate gives 0.0/s to spare, the block needs 3.7/s; one more copper-plate smelter block fills it. …
 - **After the taps,** two game minutes are measured and the goal completes with the real rate. Short, it names the item whose branch into the block stands unfilled (not the ones the block stopped using), what reaches it, what it needs and what to add:
 > … copper-plate gives 2.6/s to spare, the block needs 3.7/s: it runs at 1.3/s; one more copper-plate smelter block fills it
 
-The maker count is the whole force's, not only what feeds this bus: it can overrate the surplus, never at anyone's cost.
+A done block is watched (`block_watch`): under half its measured rate for ten game minutes, it says which items the bus no longer brings.
 
 ## 7. Check before building
 

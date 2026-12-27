@@ -168,6 +168,17 @@ local function later(rec, machine, why)
   return why .. " and has made no progress for 5 minutes" .. (cause and (": it " .. cause) or " (check its power and fuel)")
 end
 
+-- A fuel slot that holds one fuel takes no other: the step that takes it out before `item`, a fuel `machine` burns, is put in; nil when
+-- `item` goes in as it is (or isn't a fuel there). For the engineer's own machines: `step.item` and `step.count` are what is in the way.
+function M.fuel_out(machine, item)
+  local burner = machine.prototype.burner_prototype
+  local inv = burner and machine.get_fuel_inventory()
+  if not inv or inv.is_empty() or inv.can_insert({name = item}) or inv.get_item_count(item) > 0
+      or not proto_of.burns(prototypes.item[item], burner.fuel_categories) then return nil end
+  local held = inv.get_contents()[1]
+  return {action = "take", item = held.name, count = held.count, x = machine.position.x, y = machine.position.y, optional = true}
+end
+
 -- A plain furnace or recycler before it is given `item`. In the engineer's own, what would never clear by itself is taken out:
 -- a full output, another product in a one-slot output, another ingredient with no fuel or too few for one craft. Returns nil
 -- when it can be given it (or waiting can't help: the insert says why), else why not yet, and true: it passes by itself.
@@ -230,7 +241,11 @@ function M.answer(rec, machine, item, recipe)
     end
   end
   local want = recipe or M.recipe_for(machine.force, machine.prototype, item)
-  if not want then return "nothing it can make now uses " .. item .. " alone" end
+  if not want then
+    local out = M.fuel_out(machine, item)
+    if out then return "its fuel slot holds " .. out.count .. " " .. out.item .. ": take that out first (take " .. out.item .. ")" end
+    return "nothing it can make now uses " .. item .. " alone"
+  end
   local e = rec.entity
   for _, left in ipairs(machine.set_recipe(want) or {}) do
     local took = e.insert(left)

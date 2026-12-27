@@ -28,6 +28,7 @@
 8 disk-remove engineer-core/modinstall: its own temporary and lock files, its holder when empty, and mods it replaces, never through a link
 1 disk-remove engineer-core/modinstall/aside: its own holder, only when empty
 1 disk-remove engineer-core/settings: the autostart entry, when turned off
+1 disk-remove ai-engineer/games: the app's own marker that a turn is under way, when it ends
 3 disk-write ai-engineer/supervisor/legacy: moves the old conversation to the engineer's key, all or none; fsx has no move
 1 disk-write engineer-core/applog: turns the log over in its own folder; fsx has no move
 8 disk-write engineer-core/modinstall: installs into the game's mods folder, not ours to make private; a file it replaces is put aside first and put back if the install fails
@@ -55,6 +56,7 @@
 1 scratch engineer-core/paths: the invented home of a test build
 1 secret-shown ai-engineer-desktop/worker: the RCON password found in Factorio, into the window's hidden password box
 1 secret-shown ai-engineer/commands: the saved key, only for the address it was saved for, to list models
+2 secret-shown ai-engineer/games: the saved password compared with Factorio's own, to see whether it changed; neither is shown
 3 secret-shown engineer-core/catalog/backend: the key into the backend that sends it
 2 secret-shown engineer-core/detect/real: the saved Anthropic key, only to Anthropic's own address, to list its models' effort levels
 1 secret-shown engineer-core/cli/backends: the local server's key into the CLI's environment

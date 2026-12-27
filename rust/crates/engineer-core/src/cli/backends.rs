@@ -138,6 +138,8 @@ pub fn launch(spec: &RunSpec) -> Launch {
                 "--output-format",
                 "stream-json",
                 "--verbose",
+                // (Said as it is written and thought: a long think isn't taken for a hung run.)
+                "--include-partial-messages",
                 "--system-prompt",
             ]);
             a.push(spec.system.clone());

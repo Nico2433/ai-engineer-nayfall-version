@@ -18,7 +18,7 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 5. **Host a multiplayer game** in Factorio. A private one is fine; a single-player game doesn't open RCON.
 6. Type `/ai-pair <code>` with the code the app shows. Your engineer appears next to you.
 
-**Friends who join** need the same mod, byte for byte: send them the mod zip of the release. They don't need the app to talk to your engineer. A friend who wants an engineer of their own, played by their own model, runs the app too and connects it to the host's RCON.
+**Friends who join** need the same mod, byte for byte: send them the mod zip of the release. They don't need the app to talk to your engineer. A friend who wants an engineer of their own, played by their own model, runs the app too and connects it to the host's RCON. The app keeps several games (Settings → Game connection → Add another game), each password in the credential store; pick the one to play on at the top of Settings.
 
 ## Talking to it
 

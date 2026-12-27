@@ -11,6 +11,8 @@ pub(super) fn status_page(
     card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
+                // (A long next step wraps short of the button.)
+                ui.set_max_width((ui.available_width() - 90.0).max(0.0));
                 ui.horizontal(|ui| {
                     dot(ui, state_color(view));
                     ui.label(RichText::new(view.state_word()).heading().strong());
@@ -50,7 +52,11 @@ pub(super) fn status_page(
             .show(ui, |ui| {
                 let game = match &view.game {
                     GameLink::Connected { host, port } => {
-                        ("Connected", format!("{host}:{port}"), OK)
+                        let games = &view.overview.games;
+                        let name = games.iter().find(|g| g.chosen && games.len() > 1);
+                        let at = format!("{host}:{port}");
+                        let shown = name.map_or(at.clone(), |g| format!("to {} ({at})", g.name));
+                        ("Connected", shown, OK)
                     }
                     GameLink::Waiting => ("Waiting", "for Factorio".into(), WARN),
                     GameLink::Disconnected => ("Not connected", String::new(), MUTED),

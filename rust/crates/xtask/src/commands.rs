@@ -113,6 +113,7 @@ pub const SUITES: &[Suite] = &[
     s("plan-all", "FACTORIO_MODS=<folder>, PLANET"),
     s("two-planets", "ONLY=a,b"),
     s("vehicle-seat", ""),
+    s("wear-ends", "CASE=a,b; Space Age"),
     s("spider-group", ""),
     s("spider-clear", ""),
     s(

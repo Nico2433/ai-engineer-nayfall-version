@@ -136,9 +136,10 @@ function M.fetch_plan(rec, more, named, from)
 
   local incoming = threat.incoming(seen)
   local worn = e.get_inventory(defines.inventory.character_armor)[1]
-  local armor = worn.valid_for_read and worn.name or nil
+  -- (While gear is off it for a craft, its armor and grid are left as they are: crew/gear_swap.lua puts them back.)
+  local armor = not rec.swap and worn.valid_for_read and worn.name or nil
   local best = armor and H.armor_value(armor, incoming) or -1
-  for _, a in ipairs(arms.items_of_type("armor")) do
+  for _, a in ipairs(rec.swap and {} or arms.items_of_type("armor")) do
     if has(a) and H.armor_value(a, incoming) > best then armor, best = a, H.armor_value(a, incoming) end
   end
   if armor and e.get_item_count(armor) == 0 then need(armor, 1) end

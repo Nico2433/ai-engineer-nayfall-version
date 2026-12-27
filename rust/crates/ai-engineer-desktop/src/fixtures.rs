@@ -10,7 +10,7 @@ use engineer_core::effort::Level;
 use engineer_core::settings::EffortChoice;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 29] = [
+pub const SCENARIOS: [&str; 31] = [
     "stopped",
     "running",
     "unpaired",
@@ -30,6 +30,8 @@ pub const SCENARIOS: [&str; 29] = [
     "wizard-openai",
     "claude-key",
     "settings",
+    "games",
+    "games-unreachable",
     "logs",
     "wizard1",
     "wizard2",
@@ -105,6 +107,11 @@ fn overview() -> Overview {
             (Slot::Rcon, KeyState::Saved),
         ],
         game: Some(("127.0.0.1".into(), 27015)),
+        games: vec![ai_engineer::commands::SavedGame {
+            name: "This PC".into(),
+            address: "127.0.0.1:27015".into(),
+            chosen: true,
+        }],
         manner: engineer_core::config::Manner::new("medium", Some(2)),
         cheats: Some(false),
         think: Some(true),
@@ -350,6 +357,35 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 port: 27015,
                 password: "fixture".into(),
             });
+        }
+        // Three saved games, the second in use: connected, or not to be reached.
+        "games" | "games-unreachable" => {
+            ui.page = Page::Settings;
+            let game = |name: &str, address: &str, chosen| ai_engineer::commands::SavedGame {
+                name: name.into(),
+                address: address.into(),
+                chosen,
+            };
+            v.overview.game = Some(("10.0.0.12".into(), 27015));
+            v.overview.games = vec![
+                game("This PC", "127.0.0.1:27015", false),
+                game("Ana's game", "10.0.0.12:27015", true),
+                game("Server", "factory.example.net:27015", false),
+            ];
+            // (Not connected: the Game connection section stands open.)
+            v.game = GameLink::Disconnected;
+            if name == "games-unreachable" {
+                ui.page = Page::Status;
+                v.run = RunState::Starting;
+                v.game = GameLink::Waiting;
+                v.paired = None;
+                v.doing = None;
+                v.waiting = Some((
+                    "\"Ana's game\" (10.0.0.12:27015)".into(),
+                    engineer_core::rcon::NOT_HOSTING.into(),
+                    None,
+                ));
+            }
         }
         "logs" => {
             ui.page = Page::Logs;

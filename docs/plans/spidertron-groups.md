@@ -1,6 +1,6 @@
 # Several spidertrons at once
 
-In 0.3.0 the engineer can send several spidertrons together with `drive` or `clear`. It looks for the entity type
+In 0.2.80 the engineer can send several spidertrons together with `drive` or `clear`. It looks for the entity type
 `spider-vehicle`, not a particular name. This doesn't cover cars or another mod's fleet interface.
 
 ## What the game gives a script

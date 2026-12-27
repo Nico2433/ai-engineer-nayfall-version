@@ -112,7 +112,7 @@ pub struct ViewState {
     pub run: RunState,
     pub game: GameLink,
     /// While the game can't be reached: the address tried, and what is known of why.
-    pub waiting: Option<(String, Option<String>)>,
+    pub waiting: Option<(String, String, Option<String>)>,
     pub paired: Option<String>,
     pub pairing_code: Option<String>,
     pub doing: Option<String>,
@@ -258,8 +258,8 @@ impl ViewState {
                     self.run = RunState::Starting;
                 }
             }
-            Event::Waiting { target, stale } => {
-                self.waiting = Some((target.clone(), stale.clone()));
+            Event::Waiting { target, why, stale } => {
+                self.waiting = Some((target.clone(), why.clone(), stale.clone()));
             }
             Event::Connected { host, port } => {
                 self.waiting = None;
@@ -350,8 +350,8 @@ impl ViewState {
             _ if self.overview.needs_setup => "Choose how your engineer thinks, then press Start.".into(),
             (RunState::Stopped, _, _) => "Press Start, then keep this window (or the tray icon) while you play.".into(),
             (_, GameLink::Waiting | GameLink::Disconnected, _) => match &self.waiting {
-                Some((target, stale)) => format!(
-                    "Waiting for Factorio at {target}: host a multiplayer game (it can be private) so the app can connect. {}",
+                Some((target, why, stale)) => format!(
+                    "Waiting for Factorio at {target}: {why}. Host a multiplayer game (it can be private) so the app can connect. {}",
                     stale.as_deref().unwrap_or(engineer_core::rcon::RESTART_HINT)
                 ),
                 None => "Waiting for Factorio: host a multiplayer game (it can be private) so the app can connect.".into(),
@@ -550,10 +550,49 @@ pub enum Action {
         integration: String,
     },
     DetectGame,
+    /// A change to the saved games.
+    Games(GameOp),
     /// The wizard's last step; `start`: also start the app.
     Wizard {
         input: WizardInput,
         start: bool,
     },
     Quit,
+}
+
+#[derive(Clone, PartialEq)]
+pub enum GameOp {
+    Add {
+        name: String,
+        host: String,
+        port: i64,
+        password: String,
+    },
+    Rename {
+        name: String,
+        new: String,
+    },
+    Choose(String),
+    Remove(String),
+    /// Factorio's own settings on this computer, saved and put in use.
+    UseFactorio {
+        host: String,
+        port: i64,
+        password: String,
+    },
+}
+
+impl std::fmt::Debug for GameOp {
+    // (No password in a log or a panic message.)
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GameOp::Add {
+                name, host, port, ..
+            } => write!(f, "Add({name}, {host}:{port})"),
+            GameOp::Rename { name, new } => write!(f, "Rename({name}, {new})"),
+            GameOp::Choose(n) => write!(f, "Choose({n})"),
+            GameOp::Remove(n) => write!(f, "Remove({n})"),
+            GameOp::UseFactorio { host, port, .. } => write!(f, "UseFactorio({host}:{port})"),
+        }
+    }
 }

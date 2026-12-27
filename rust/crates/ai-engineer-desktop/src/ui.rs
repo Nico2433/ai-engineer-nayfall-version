@@ -11,6 +11,7 @@ use engineer_core::config::{Backend, HUMOR_LABELS, HUMOR_NAMES, LocalApi};
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
+mod games;
 mod logs;
 mod model;
 mod settings;
@@ -32,14 +33,19 @@ pub struct ServerForm {
 
 #[derive(Default, Clone)]
 pub struct GameForm {
+    /// What it is called (shown from two saved games on).
+    pub name: String,
     pub host: String,
     pub port: String,
     pub password: String,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Confirm {
     RemoveKey(Slot),
+    /// Move to another saved game while a turn is under way.
+    SwitchGame(String),
+    RemoveGame(String),
 }
 
 pub struct UiState {
@@ -53,6 +59,8 @@ pub struct UiState {
     pub server: ServerForm,
     pub openai: OpenaiForm,
     pub game: GameForm,
+    /// The form that adds a saved game, while open.
+    pub add_game: Option<GameForm>,
     pub claude_key: String,
     pub claude_key_open: bool,
     pub confirm: Option<Confirm>,
@@ -83,6 +91,7 @@ impl UiState {
             server: ServerForm::default(),
             openai: OpenaiForm::default(),
             game: GameForm::default(),
+            add_game: None,
             claude_key: String::new(),
             claude_key_open: false,
             confirm: None,
@@ -135,10 +144,24 @@ impl UiState {
             }
             self.openai = f;
         }
+        let name = o
+            .games
+            .iter()
+            .find(|g| g.chosen)
+            .map(|g| g.name.clone())
+            .unwrap_or_default();
+        // (The form that adds one closes once it is saved: a refused one keeps what was typed.)
+        if let Some(f) = &self.add_game {
+            let address = format!("{}:{}", f.host.trim(), f.port.trim());
+            if o.games.iter().any(|g| g.address == address) {
+                self.add_game = None;
+            }
+        }
         if let Some((h, p)) = &o.game
-            && changed(&mut self.synced.game, (h.clone(), *p))
+            && changed(&mut self.synced.game, (h.clone(), *p, name.clone()))
         {
             self.game = GameForm {
+                name,
                 host: h.clone(),
                 port: p.to_string(),
                 password: String::new(),
@@ -157,7 +180,7 @@ impl UiState {
 struct Synced {
     server: Option<ServerView>,
     openai: Option<ServerView>,
-    game: Option<(String, i64)>,
+    game: Option<(String, i64, String)>,
     provider: Option<String>,
 }
 

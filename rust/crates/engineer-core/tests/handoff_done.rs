@@ -68,7 +68,9 @@ fn a_days_finished_jobs_reach_the_summaries_and_each_request_says_its_last_one()
     assert!(shown.matches("- job_done:").count() <= 12, "{shown}");
     // A small context keeps the latest of it.
     let small = shortened_summary(&messages, messages.len(), &kept, 8_000, 8_000);
-    assert!(small.len() <= 1500 && small.contains("7-3"), "{small}");
+    // (The limit is in characters; a clipped name's "…" is more than one byte.)
+    let long = small.encode_utf16().count();
+    assert!(long <= 1500 && small.contains("7-3"), "{long}: {small}");
 
     // The hand-off to another model: the jobs don't take the requests' places, none is left looking open, and a job done
     // twice is one line.
