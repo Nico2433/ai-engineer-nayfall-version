@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
+local crafts = require("scripts.crew.crafts")
 local jobs_policy = require("scripts.job.jobs_policy")
 local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.knowledge.arms")
@@ -53,18 +54,27 @@ local function covered(s)
   return false
 end
 
--- Whether `rec` may leave what it does for the place (`other`: what is bitten there is another player's).
+-- Whether `rec` may leave what it does for the place (`other`: what is bitten there is another player's). False with why, in the
+-- words the model is told.
 local function free(rec, s, other)
   local e = rec.entity
-  if not (e and e.valid and e.surface.index == s.surface and e.force.index == s.force) then return false end
+  if not (e and e.valid and e.surface.index == s.surface and e.force.index == s.force) then return false, "it isn't where I am" end
   -- (Hurt, or about to fall back: it doesn't ask.)
-  if e.health < e.max_health * 0.5 or rec.fall_back then return false end
+  if e.health < e.max_health * 0.5 or rec.fall_back then return false, "I'm hurt" end
   local job = rec.job
-  if not jobs.may_break(rec, "sally", other) then return false end
-  if util.distance(e.position, s.position) > NEAR then return false end
+  if not jobs.may_break(rec, "sally", other) then
+    if crafts.held(rec) then return false, "I was stopped, and until a new message or Autopilot turned on I only do what I'm asked" end
+    if rec.defense and rec.defense.kit_on == false then return false, "my own errands are switched off (defense kit)" end
+    if locate.aboard(rec) or e.vehicle then return false, "I'm aboard a vehicle" end
+    return false, (other and "it's another player's and " or "") .. "I'm busy" .. (job and job.describe and (": " .. tostring(job.describe)) or "")
+  end
+  local far = util.distance(e.position, s.position)
+  if far > NEAR then return false, "it's " .. math.floor(far) .. " tiles off and I go " .. NEAR .. " at most" end
   if job and job.kind == "follow" then
     local them = jobs_policy.person(rec, job.player)
-    if not (them and them.surface.index == s.surface and util.distance(them.position, s.position) <= NEAR) then return false end
+    if not (them and them.surface.index == s.surface and util.distance(them.position, s.position) <= NEAR) then
+      return false, "I'm following someone who isn't near it"
+    end
   end
   return true
 end
@@ -146,6 +156,17 @@ function M.coming(entity)
   local s = (storage.sally or {})[key_of(entity.surface.index, entity.force.index, entity.position)]
   if not s then return false end
   return running(s) or (not spent(s) and wanted(s) and can(s) == true)
+end
+
+-- Why `rec` doesn't go by itself to `entity`, for the note that says it could take them; nil: nothing of its own keeps it (the
+-- turrets there get their while first).
+function M.why_not(rec, entity)
+  local s = (storage.sally or {})[key_of(entity.surface.index, entity.force.index, entity.position)]
+  if not s then return nil end
+  local ok, why = free(rec, s, not (s.user == nil or rec.owner == s.user))
+  if not ok then return why end
+  if spent(s) then return "I went there a moment ago and killed nothing" end
+  return nil
 end
 
 -- The hunt there is over without being fought: what was set aside for it goes on.
