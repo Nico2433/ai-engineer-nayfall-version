@@ -540,7 +540,7 @@ function M.adopt(rec, job, t)
   job.adopted[t.unit_number] = true
   local e = rec.entity
   local known = {}
-  for _, m in ipairs(job.all) do known[m.unit_number] = true end
+  for _, m in ipairs(alive(job.all)) do known[m.unit_number] = true end -- (the job's own dead stay in it)
   local fresh = {}
   for _, m in ipairs((fired_at(e, connected(e, {t})))) do if not known[m.unit_number] then fresh[#fresh + 1] = m end end
   if #fresh == 0 then return false end

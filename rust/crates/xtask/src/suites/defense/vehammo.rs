@@ -386,6 +386,8 @@ async fn adopt(server: &Server, feed: &mut Feed) -> R<()> {
         ))
         .await?;
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    // (The job's own worm dies before its first walk meets a blocker: the dead one stays in what the job holds, which adopting reads.)
+    server.lua("game.tick_paused=true rcon.print(1)").await?;
     let started = feed
         .game
         .tool("clear", json!({"x": 150, "y": 0, "radius": 20}))
@@ -395,6 +397,7 @@ async fn adopt(server: &Server, feed: &mut Feed) -> R<()> {
         started.ok, started.error, started.result
     );
     if !started.ok {
+        server.lua("game.tick_paused=false rcon.print(1)").await?;
         check!(
             "defense/vehammo",
             false,
@@ -403,7 +406,9 @@ async fn adopt(server: &Server, feed: &mut Feed) -> R<()> {
         );
         return Ok(());
     }
-    server.lua("game.speed=5 rcon.print(1)").await?;
+    server
+        .lua("storage.nest[2].destroy() game.tick_paused=false game.speed=5 rcon.print(1)")
+        .await?;
     let _ = feed
         .until(server, "the adopting clear", 400.0, |f| {
             f.count("job_done") > done || f.count("job_failed") > failed
@@ -423,8 +428,8 @@ async fn adopt(server: &Server, feed: &mut Feed) -> R<()> {
     println!("adopt ended ({left} left): {out:?}");
     check!(
         "defense/vehammo",
-        left == 0.0,
-        "the blockers are taken first and everything falls ({left} left): {out:?}"
+        left == 0.0 && feed.count("job_failed") == failed,
+        "the blockers are taken first and everything falls, with a nest of the job already dead ({left} left): {out:?}"
     );
     Ok(())
 }
