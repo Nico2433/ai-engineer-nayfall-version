@@ -2176,6 +2176,15 @@
     "unvec": "function",
     "vec": "function"
   },
+  "gear": {
+    "ROLE_KEYS": "table",
+    "feed_gun": "function",
+    "feed_turrets": "function",
+    "hits_area": "function",
+    "note_priority": "function",
+    "priority_line": "function",
+    "roles": "function"
+  },
   "gear_swap": {
     "ask": "function",
     "bad_moment": "function",
