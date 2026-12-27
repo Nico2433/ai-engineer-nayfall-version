@@ -2,7 +2,7 @@
 
 A goal with a place on a bus, or with one bus near home, becomes a block: machines beside the bus, fed by splitters on its lines. `production/block_goal.lua` keeps the goal and `production/block_build.lua` takes one step a tick. The reasons behind it are in [the plan](../plans/bus-blocks.md).
 
-`side` (north, south, east, west) names the side of the bus to build on; without it the ping's side, else where there is more room. A bus has only the two sides across its flow: another is refused (`WRONG_SIDE`). No room on the named side blocks the goal (`NO_ROOM`), never building on the other. `production/block_site.lua` decides. The taps go in from one spot within reach (`bus_taps.spot`): a side where they would spread further is refused before anything is built (`TAPS_OUT_OF_REACH`).
+`side` (north, south, east, west) names the side of the bus to build on; without it the ping's side, else where there is more room. A bus has only the two sides across its flow: another is refused (`WRONG_SIDE`). No room on the named side blocks the goal (`NO_ROOM`), never building on the other. `production/block_site.lua` decides. The taps go in at once from one spot where one reaches them all, else in groups (`bus_taps.groups`) that each leave every line whole: dives first, then each branch from the block toward its line, the splitter last. Broken off between two groups (Stop, pause, death, a changed tile, cancel), what is in is taken out again, in groups; a save and load goes on where it was. A side where one step alone can't be reached is refused before anything is built (`TAPS_OUT_OF_REACH`).
 
 | Starts here | Box |
 |---|---|
@@ -61,7 +61,7 @@ flowchart TD
   build --> parts{Is a part nowhere to be had?}:::ask
   parts -->|yes| wait([Blocked: no material; goes on when it comes]):::bad
   parts -->|no| taps[Gets the parts for the taps and walks there]:::act
-  taps --> tap{Do all the taps go in, in one tick?}:::ask
+  taps --> tap{Do all the taps go in, a group within reach at a time?}:::ask
   tap -->|no| undo([All taken back, and blocked]):::bad
   tap -->|yes| measure[Two game minutes measured, after one to fill]:::act
   measure --> done([Complete with the measured rate; short, it says what to add]):::good

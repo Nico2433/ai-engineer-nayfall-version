@@ -176,9 +176,9 @@ local function taps(search, rec, at)
     bus_read.world(rec.entity.surface, rec.entity.force, bus))
   if not plan then return reason end
   -- (Before a machine stands: taps that can't all be laid make the whole block for nothing.)
-  local spot, spread = bus_taps.spot(plan.steps, rec.entity.build_distance)
-  if not spot then
-    return string.format(OUT_OF_REACH .. " %d tiles, and I lay them from one spot, reaching %d", spread, rec.entity.build_distance)
+  local groups, spread = bus_taps.groups(plan.steps, rec.entity.build_distance)
+  if not groups then
+    return string.format(OUT_OF_REACH .. " %d tiles at one line, more than one step there can be laid in with my reach of %d", spread, rec.entity.build_distance)
   end
   at.lines, at.at, at.taps = lines, splitters, plan
 end

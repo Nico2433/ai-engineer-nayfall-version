@@ -21,7 +21,7 @@ use reading::{
 };
 use room::sited;
 use side::side_named;
-use wide::too_wide;
+use wide::{far_side, over_a_load};
 
 use super::block_build::{ITEMS, goal, remember, wait};
 use super::util::modj;
@@ -406,12 +406,13 @@ async fn pair(server: &Server, near_start: bool) -> R<()> {
 }
 
 /// The cases after the buses of `CASES`, `taps.rs` and `state.rs`.
-const OTHERS: [&str; 17] = [
+const OTHERS: [&str; 18] = [
     "a bus being built",
     "a line that falls",
     "past one block",
     "a side named",
     "a wide bus",
+    "a wide bus over a load",
     "more than the lines give",
     "two buses",
     "walled",
@@ -454,6 +455,10 @@ pub async fn run() -> R<()> {
         for name in OTHERS {
             if only.take(name) {
                 println!("{name}");
+                if name == "a wide bus over a load" {
+                    over_a_load(s).await?;
+                    continue;
+                }
                 s.server(at(), async |server: &Server| match name {
                     "walled" => room::walled(server).await,
                     "plant room" => room::plant_room(server).await,
@@ -462,7 +467,7 @@ pub async fn run() -> R<()> {
                     "a line that falls" => a_line_falls(server).await,
                     "past one block" => past_one_block(server).await,
                     "a side named" => side_named(server).await,
-                    "a wide bus" => too_wide(server).await,
+                    "a wide bus" => far_side(server).await,
                     "more than the lines give" => too_much(server).await,
                     "shapes" => shapes(server).await,
                     "unnamed" => unnamed(server).await,

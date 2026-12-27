@@ -44,7 +44,7 @@ pub(super) async fn ask(server: &Server, args: Value) -> R<Result<Value, String>
 }
 
 /// Once the block has its site, or the goal is blocked.
-pub(super) async fn sited(server: &Server) -> R<Value> {
+async fn sited(server: &Server) -> R<Value> {
     server
         .until("a site or a refusal", 400.0, async || {
             let v = modj(server, SITED).await?;
@@ -54,7 +54,7 @@ pub(super) async fn sited(server: &Server) -> R<Value> {
 }
 
 /// Whether the block's middle lies on `side` of both lines: they run through the map's middle, two tiles wide.
-pub(super) fn stands(at: &Value, side: &str) -> bool {
+fn stands(at: &Value, side: &str) -> bool {
     let (Some(x), Some(y)) = (at["x"].as_f64(), at["y"].as_f64()) else {
         return false;
     };

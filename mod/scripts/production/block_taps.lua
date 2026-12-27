@@ -1,5 +1,6 @@
--- A block's connection to its bus (block_build.lua calls it): the taps laid by the engineer, all in one tick or none, left as
--- they are where somebody already laid them, and taken out again when the goal is cancelled.
+-- A block's connection to its bus (block_build.lua calls it): the taps laid by the engineer, all in one tick where one spot
+-- reaches them, else in groups that each leave every line whole; left as they are where somebody already laid them, and
+-- taken out again when the goal is cancelled or the laying breaks off.
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local bus_read = require("scripts.production.bus_read")
@@ -101,32 +102,34 @@ local function done(surface, s)
   return there ~= nil and there.direction == s.dir * 4
 end
 
--- Takes back what b.undo holds, the last first, keeping what couldn't be. How many stay.
-local function take_back(b, rec)
-  local surface, left = rec.entity.surface, {}
-  for i = #b.undo, 1, -1 do
-    local s = b.undo[i]
-    local now = s
-    -- (Half done before, what it was to replace already mined: only the placing is left.)
-    if s.op == "replace" and not surface.find_entity(s.old.name, s.old.position or s.position) then
-      now = {op = "place", name = s.name, position = s.position, dir = s.dir}
+-- Where the taps left in stand, by the line they cut: what is said when the engineer can't take them out.
+local function left_at(b, list)
+  local out = {}
+  for n = 1, math.min(#list, 3) do
+    local s, items = list[n], nil
+    local _, y = bus_read.tile_of(b.bus, s.position)
+    for _, l in ipairs(b.bus.lines) do
+      if l.y == y then items = l.lanes.left or l.lanes.right end
     end
-    if not block_parts.in_hole(b, s) and not done(surface, s) and not apply(rec, now) then table.insert(left, 1, s) end
+    out[n] = s.name .. (items and (" on the " .. items .. " line") or " of a branch") .. " at " .. geometry.short_text(s.position)
   end
-  b.undo = left[1] and left or nil
-  return #left
+  return table.concat(out, ", ") .. (#list > 3 and (" and " .. (#list - 3) .. " more") or "")
 end
 
-local function stuck(n) return n .. " of the taps' steps couldn't be taken back: look at the lines at the taps" end
+
+local function within(e, steps)
+  for _, s in ipairs(steps) do
+    if util.distance(e.position, s.position) > e.build_distance then return false end
+  end
+  return true
+end
 
 -- Nil when the engineer reaches all of `steps` from here. Else true with the walk there started, or false when no spot
 -- reaches them all or the walk was tried too often; and the middle of them.
 local function approach(b, rec, steps)
   local e = rec.entity
-  local far = 0
-  for _, s in ipairs(steps) do far = math.max(far, util.distance(e.position, s.position)) end
-  if far <= e.build_distance then return nil end
-  local middle = bus_taps.spot(steps, e.build_distance)
+  if within(e, steps) then return nil end
+  local middle = bus_taps.spot(steps, e.build_distance - bus_taps.SHORT) or bus_taps.spot(steps, e.build_distance)
   if not middle then return false, geometry.middle(steps) end
   b.tries = b.tries + 1
   if b.tries > TRIES then return false, middle end
@@ -134,46 +137,189 @@ local function approach(b, rec, steps)
   return true, middle
 end
 
--- All the taps, now. Nil, or why they aren't there (and the lines are as they were).
-local function tap(b, rec, plan)
-  b.undo = {}
-  local why
-  for _, s in ipairs(plan.steps) do
+-- The item the pack lacks for `steps`, or nil.
+local function short(rec, steps)
+  local need = {}
+  for _, s in ipairs(steps) do
+    if s.op ~= "remove" then
+      local item = item_of(s.name)
+      need[item] = (need[item] or 0) + 1
+      if rec.entity.get_item_count(item) < need[item] then return item end
+    end
+  end
+end
+
+-- One tick's steps taken back (a whole dive, say); what can't be goes to b.stays. Nothing of it is touched without the
+-- parts for all of it: a splitter mined with no belt to put there, or a dive's ends with none for between, cuts the line.
+local function unit_back(b, rec, unit)
+  local surface, todo = rec.entity.surface, {}
+  for _, s in ipairs(unit) do
+    if not block_parts.in_hole(b, s) and not done(surface, s) then todo[#todo + 1] = s end
+  end
+  if short(rec, todo) then
+    for i = #todo, 1, -1 do table.insert(b.stays, 1, todo[i]) end
+    return
+  end
+  for _, s in ipairs(todo) do
+    local now = s
+    -- (Half done before, what it was to replace already mined: only the placing is left.)
+    if s.op == "replace" and not surface.find_entity(s.old.name, s.old.position or s.position) then
+      now = {op = "place", name = s.name, position = s.position, dir = s.dir}
+    end
+    if not apply(rec, now) then table.insert(b.stays, 1, s) end
+  end
+end
+
+local function stuck(b, rec, list)
+  local lacks = short(rec, list)
+  return #list .. " of the taps' steps couldn't be taken back: " .. left_at(b, list) ..
+    (lacks and (". I have no " .. lacks .. " for it (nothing is cut meanwhile): bring some and resume") or "")
+end
+
+-- Takes back what b.undo holds, the last first, a group within reach at a time. Nil while there is more to do; then what
+-- stays in: {} when the lines are as they were.
+local function take_back(b, rec)
+  b.stays = b.stays or {}
+  if b.undo and b.undo[1] then
+    local group = bus_taps.back(b.undo, rec.entity.build_distance)
+    local walking = group and approach(b, rec, group)
+    if walking then return end
+    if walking == false or not group then
+      -- (Kept: resumed, or walked to by somebody, it goes on.)
+      return b.undo, true
+    end
+    local n = 1
+    while group[n] do
+      local unit = {}
+      while group[n] and (not unit[1] or group[n].step == unit[1].step) do unit[#unit + 1], n = group[n], n + 1 end
+      unit_back(b, rec, unit)
+      for _ = 1, #unit do table.remove(b.undo) end
+    end
+    b.tries = 0
+    if b.undo[1] then return end
+  end
+  local stays = b.stays
+  b.undo, b.stays = stays[1] and stays or nil, nil
+  return stays
+end
+
+-- Whether the ground takes the step `s` as it stands. `freed`: tiles an earlier step empties.
+local function fits(rec, s, freed)
+  local surface = rec.entity.surface
+  if s.op == "place" then
+    return freed[s.position.x .. "," .. s.position.y] or util.can_build(surface, rec.entity.force, s.name, s.position, s.dir)
+  end
+  local there = s.op == "remove" and surface.find_entity(s.name, s.position)
+    or s.op == "replace" and surface.find_entity(s.old.name, s.old.position or s.position)
+  return there and there.direction == (s.op == "remove" and s or s.old).dir * 4
+end
+
+-- The first of `steps` the ground no longer takes, or nil.
+local function unfit(rec, steps)
+  local freed = {}
+  for _, s in ipairs(steps) do
+    if s.op == "remove" then freed[s.position.x .. "," .. s.position.y] = true end
+  end
+  for _, s in ipairs(steps) do
+    if not fits(rec, s, freed) then return "something changed at " .. geometry.short_text(s.position) .. " (the " .. s.name .. " doesn't go in)" end
+  end
+end
+
+-- One group of steps, in this tick. Nil, or why not.
+local function lay(b, rec, group)
+  b.undo = b.undo or {}
+  for _, s in ipairs(group) do
     b.undo[#b.undo + 1] = bus_taps.inverse(s)
     if not apply(rec, s) then
-      why = "the " .. s.name .. " at " .. geometry.short_text(s.position) .. " couldn't be " .. s.op .. "d"
       table.remove(b.undo)
-      break
+      return "the " .. s.name .. " at " .. geometry.short_text(s.position) .. " couldn't be " .. s.op .. "d"
     end
   end
-  if not why then
-    local surface = rec.entity.surface
-    for _, s in ipairs(plan.steps) do
-      if s.type == "input" then
-        local under = surface.find_entity(s.name, s.position)
-        if not (under and under.underground_belt_neighbour) then why = "a dive at " .. geometry.short_text(s.position) .. " didn't join" end
-      end
+end
+
+-- Every dive of `steps` joined, or why not.
+local function joined(surface, steps)
+  for _, s in ipairs(steps) do
+    if s.type == "input" then
+      local under = surface.find_entity(s.name, s.position)
+      if not (under and under.underground_belt_neighbour) then return "a dive at " .. geometry.short_text(s.position) .. " didn't join" end
     end
   end
-  if why then
-    local n = take_back(b, rec)
-    if n > 0 then why = why .. "; " .. stuck(n) end
+end
+
+-- The next group of b.laying, walked to and laid. True once the whole plan is in; else nil (more to do, or it broke off
+-- and b.laying is gone: what is in gets taken back).
+local function go_on(b, rec)
+  local laying = b.laying
+  local group = laying.groups[laying.k]
+  -- (With some of it in, a walk that was stopped or failed doesn't get another: the lines go back first.)
+  local last = rec.last_end
+  if laying.k > 1 and laying.walked and last and last.block == b.id and last.tick >= laying.walked
+      and (last.cut or not last.ok) and not within(rec.entity, group) then
+    b.laying, b.tries = nil, 0
+    gui.note(rec.id, b.goal .. ": stopped on the way between the taps: taking out what is in first")
+    return
   end
-  return why
+  local walking, middle = approach(b, rec, group)
+  if walking ~= nil then
+    if walking == false then
+      b.laying = nil
+      local far = not bus_taps.spot(group, rec.entity.build_distance)
+      blocked(b, (far and "TAPS_OUT_OF_REACH: " or "") .. "the taps at " .. geometry.short_text(middle) .. " can't be reached" ..
+        (b.job_error and (": " .. b.job_error) or ""))
+    end
+    laying.walked = laying.walked or game.tick
+    return
+  end
+  -- (Before the first: every tile of all of them; before each following one, its own again.)
+  local lacks = short(rec, group)
+  local why = unfit(rec, laying.k == 1 and laying.plan.steps or group) or lacks and ("I have no " .. lacks .. " left for it") or lay(b, rec, group)
+  laying.k, laying.walked, b.tries = laying.k + 1, nil, 0
+  if not why and laying.groups[laying.k] then return end
+  why = why or joined(rec.entity.surface, laying.plan.steps)
+  b.laying = nil
+  if why then b.broken = why return end
+  return true
+end
+
+-- Takes back what is in, and says why the taps broke off if they did. True when the lines are as they were and the taps
+-- may be laid again.
+local function unlay(b, rec)
+  local stays, unreached = take_back(b, rec)
+  if not stays then return end
+  local broke = b.broken and ("the block stands, the taps don't go in: " .. b.broken) or nil
+  b.broken = nil
+  if unreached then return blocked(b, (broke and (broke .. "; ") or "") .. "the taps can't be reached to take them out: " .. left_at(b, stays)) end
+  if stays[1] then return blocked(b, (broke or "the block stands, the taps don't go in") .. "; " .. stuck(b, rec, stays)) end
+  if broke then return blocked(b, broke) end
+  return true
+end
+
+-- The taps are in (or were there already): what of them is the block's to keep, and on to the measure.
+local function laid(b, rec, plan, lines)
+  if plan then block_parts.bind_taps(b, rec, plan.steps) end
+  b.phase, b.waiting, b.finished = goal_of(b) and "measure" or "done", nil, game.tick
+  doing(b, "measuring what it gives" .. (lines == 0 and " (you connected it to the bus yourself)" or ""))
+end
+
+-- What is left of b.laying, from here. A tap that breaks off is taken back at once.
+local function lay_on(b, rec)
+  local plan = b.laying.plan
+  if go_on(b, rec) then return laid(b, rec, plan) end
+  if b.broken then unlay(b, rec) end
 end
 
 function T.taps(b, rec)
+  -- (Not run for a while, paused, dead or on another surface: what is in goes back first. A save and load leaves no gap.)
+  if b.laying then
+    if game.tick - b.laying.tick > 1 then b.laying, b.tries = nil, 0 else b.laying.tick = game.tick end
+  end
   if ordered(rec) then return end
   local e = rec.entity
   local site = b.site
+  if b.laying then return lay_on(b, rec) end
   -- (A tap that broke off left steps done: taken back before the lines are read.)
-  if b.undo then
-    local walking, middle = approach(b, rec, b.undo)
-    if walking then return end
-    if walking == false then return blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached: " .. stuck(#b.undo)) end
-    local n = take_back(b, rec)
-    if n > 0 then return blocked(b, "the block stands, the taps don't go in: " .. stuck(n)) end
-  end
+  if b.undo and not unlay(b, rec) then return end
   if block_parts.awaiting(b) then return end
   -- (A branch already fed is left as it stands.)
   local lines, at, hand = {}, {}, {}
@@ -202,37 +348,26 @@ function T.taps(b, rec)
     if not plan then return blocked(b, "the block stands, the taps don't go in: " .. why) end
   end
   if block_parts.taps_parts(b, rec, plan) then return end
-  if #lines > 0 then
-    -- (The items first: one waiting for them doesn't walk to and fro, using up its tries.)
-    local walking, middle = approach(b, rec, plan.steps)
-    if walking then return end
-    if walking == false then
-      -- (The ground moved them apart since the site was chosen: said as the site search says it.)
-      local far = not bus_taps.spot(plan.steps, e.build_distance)
-      return blocked(b, (far and "TAPS_OUT_OF_REACH: " or "") .. "the taps at " .. geometry.short_text(middle) .. " can't be reached" ..
-        (b.job_error and (": " .. b.job_error) or ""))
-    end
-    local why = tap(b, rec, plan)
-    if why then return blocked(b, "the block stands, the taps don't go in: " .. why) end
-    block_parts.bind_taps(b, rec, plan.steps)
-  end
-  b.phase, b.waiting, b.finished = goal_of(b) and "measure" or "done", nil, game.tick
-  doing(b, "measuring what it gives" .. (#lines == 0 and " (you connected it to the bus yourself)" or ""))
+  if #lines == 0 then return laid(b, rec, nil, 0) end
+  -- (The items first: one waiting for them doesn't walk to and fro, using up its tries.)
+  local groups = bus_taps.groups(plan.steps, e.build_distance)
+  if not groups then return blocked(b, "TAPS_OUT_OF_REACH: the taps can't be reached from where they would have to be laid") end
+  b.laying = {plan = plan, groups = groups, k = 1, tick = game.tick}
+  return lay_on(b, rec)
 end
 
 function T.cancel(b, rec)
-  local undo = b.undo
+  b.laying, b.broken = nil, nil
   -- (The building job, not the walk back to the taps.)
   jobs.drop_where(rec, function(job) return job.block == b.id and job.kind == "ghosts" end)
-  if not undo then b.phase = "cancelled" return end
+  if not b.undo then b.phase = "cancelled" return end
   if ordered(rec) then return end
-  local walking = approach(b, rec, undo)
-  if walking then return end
-  if walking == false then b.phase, b.why = "cancelled", "the taps couldn't be reached to take them out" return end
-  local n = take_back(b, rec)
-  b.undo, b.phase = nil, "cancelled"
-  if n > 0 then b.why = stuck(n) end
-  gui.note(rec.id, b.goal .. ": the taps are out" .. (b.why and (", but " .. b.why) or ", the lines are whole again"))
+  local stays, unreached = take_back(b, rec)
+  if not stays then return end
+  b.undo, b.stays, b.phase = nil, nil, "cancelled"
+  if unreached then b.why = "the taps couldn't be reached to take them out: " .. left_at(b, stays)
+  elseif stays[1] then b.why = stuck(b, rec, stays) end
+  gui.note(rec.id, b.goal .. (b.why and (": " .. b.why) or ": the taps are out, the lines are whole again"))
 end
 
 return T
