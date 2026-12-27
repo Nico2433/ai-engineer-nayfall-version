@@ -49,6 +49,24 @@ pub(super) async fn repair_list(server: &Server) -> R<()> {
         })
         .await?;
     println!("repair list: the wall is mended once a given chest has packs");
+    // Stopped by a player, with a pack makeable from what it holds: no job that could only wait, and it says it was stopped.
+    ask(&format!("storage.t_chest.destroy() {SETUP} e.force.recipes['repair-pack'].enabled = true e.insert{{name = 'iron-plate', count = 100}} e.insert{{name = 'iron-gear-wheel', count = 20}} \
+        e.insert{{name = 'electronic-circuit', count = 20}} storage.chat_log[rec.id] = {{}} d.no_packs_told = nil mod('crafts').stop(rec) rcon.print(1)")).await?;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let got = ask("local said = false for _, x in ipairs(storage.chat_log[rec.id] or {}) do if x.text:find('I was stopped', 1, true) then said = true end end \
+        rcon.print(helpers.table_to_json({said = said, job = rec.job and rec.job.kind, listed = listed()}))").await?;
+    check!(
+        case,
+        got["said"] == true && got["job"].is_null() && got["listed"] == true,
+        "stopped: no repair job, and it says why: {got}"
+    );
+    ask("mod('crafts').resume(rec) d.next_repair, d.no_packs_till = nil, nil storage.t_chest = s.create_entity{name = 'steel-chest', position = {-5.5, 0.5}, force = e.force} rcon.print(1)").await?;
+    server
+        .until_every(case, 120.0, Duration::from_millis(250), async || {
+            let got = ask("local w = storage.t_wall rcon.print(helpers.table_to_json({health = w.health, max = w.max_health}))").await?;
+            Ok((got["health"] == got["max"]).then_some(()))
+        })
+        .await?;
     // Called off, and the engineer's body gone: still listed.
     for (how, end) in [
         ("called off", "mod('jobs').cancel(rec)"),

@@ -36,26 +36,22 @@ impl Server {
             if let Some(ours) = &options.mod_dir {
                 copy_dir(ours, &mods.join("ai-engineer-nayfall"))?;
             } else {
-                std::fs::write(
-                    mods.join(engineer_core::modinstall::zip_name()),
-                    engineer_core::modinstall::MOD_ZIP,
-                )
-                .map_err(|e| io(&mods, e))?;
+                put_netted(&mods)?;
             }
         } else if options.mod_dir.is_some() || options.mod_version.is_some() {
             let from = options.mod_dir.clone().unwrap_or_else(tree_mod);
             copy_dir(&from, &mods.join("ai-engineer-nayfall"))?;
+            // (An older release's copy goes as it was.)
+            if options.mod_dir.is_none() {
+                net(&mods.join("ai-engineer-nayfall"))?;
+            }
             if let Some(v) = &options.mod_version {
                 let info = mods.join("ai-engineer-nayfall").join("info.json");
                 let text = std::fs::read_to_string(&info).map_err(|e| io(&info, e))?;
                 std::fs::write(&info, with_version(&text, v)?).map_err(|e| io(&info, e))?;
             }
         } else {
-            std::fs::write(
-                mods.join(engineer_core::modinstall::zip_name()),
-                engineer_core::modinstall::MOD_ZIP,
-            )
-            .map_err(|e| io(&mods, e))?;
+            put_netted(&mods)?;
         }
         // (`mods_dir` honours FACTORIO_MODS itself.)
         let mods_dir = engineer_core::modinstall::mods_dir()?;
@@ -311,7 +307,7 @@ impl Server {
             .unwrap_or(1.0);
         self.watch.lock().unwrap().on = true;
         println!(
-            "  (to watch this test: Multiplayer > Connect to address 127.0.0.1:{}; same mods as the test)",
+            "  (to watch this test: Multiplayer > Connect to address 127.0.0.1:{}; start the test with STORAGE_NET=0, then the same mods as it)",
             self.port - 1
         );
         let (rcon, watch, stopped) = (self.rcon.clone(), self.watch.clone(), self.stopped.clone());

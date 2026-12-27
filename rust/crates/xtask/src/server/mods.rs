@@ -84,6 +84,37 @@ pub(crate) fn copy_dir(from: &Path, to: &Path) -> R<()> {
     Ok(())
 }
 
+/// Every test server's copy of this tree's mod also walks `storage` every few ticks (net_storage.lua): a handler in the
+/// mod's own files, so every peer that loads the copy registers it alike; what ships never has it. `STORAGE_NET=0` leaves it
+/// out, to watch a test with the installed mod.
+pub(super) fn net(folder: &Path) -> R<()> {
+    if std::env::var_os("STORAGE_NET").is_some_and(|v| v == "0") {
+        return Ok(());
+    }
+    let control = folder.join("control.lua");
+    let mut text =
+        std::fs::read_to_string(&control).map_err(|e| format!("{}: {e}", control.display()))?;
+    text.push_str(include_str!("net_storage.lua"));
+    std::fs::write(&control, text).map_err(|e| format!("{}: {e}", control.display()))
+}
+
+/// The embedded zip (what a player installs), unpacked into `mods` with the walk added.
+pub(super) fn put_netted(mods: &Path) -> R<()> {
+    let mut zip = std::io::Cursor::new(engineer_core::modinstall::MOD_ZIP);
+    for e in zipread::entries(&mut zip)?
+        .iter()
+        .filter(|e| !e.name.ends_with('/'))
+    {
+        let to = mods.join(&e.name);
+        let bytes = zipread::read(&mut zip, e, zipread::MAX_MEMBER)?;
+        std::fs::create_dir_all(to.parent().expect("inside the mod's folder"))
+            .and_then(|()| std::fs::write(&to, bytes))
+            .map_err(|e| format!("{}: {e}", to.display()))?;
+    }
+    let name = engineer_core::modinstall::zip_name();
+    net(&mods.join(name.trim_end_matches(".zip")))
+}
+
 /// Furnaces turned into assembling machines, as Krastorio 2 does: the same machine, but it takes nothing until its recipe is set. With
 /// `RECIPE_FURNACES=1` every suite's server has it, so the whole base game's play can be run on them.
 pub(super) fn recipe_furnaces_mod() -> (String, Vec<(String, String)>) {

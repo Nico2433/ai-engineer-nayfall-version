@@ -272,7 +272,8 @@ end
 -- would throw away the running craft's progress when the answer is none.)
 function M.available(rec, recipe, by, want)
   local e = rec.entity
-  if not handcraft.can(e, recipe) then return 0 end
+  -- (What the queue would refuse isn't to be had: a job that was told otherwise would ask for it every tick and wait for ever.)
+  if AUTOMATIC[by] and M.held(rec) or not handcraft.can(e, recipe) then return 0 end
   recipe = handcraft.named(e, recipe).name
   local n = handcraft.count(e, recipe)
   want = want or 1

@@ -123,7 +123,7 @@ guard.on(defines.events.on_entity_damaged, function(event)
       -- A corpse of its own within reach is taken before anything else (the evade reaction replaces the job that was walking to it).
       for _, id in ipairs(util.engineer_order()) do
         local rec = storage.engineers[id]
-        if rec.entity == entity then jobs.grab_corpse(rec) end
+        if rec.entity == entity then jobs.grab_under_fire(rec) end
       end
       defense.engineer_hit(entity, event)
     elseif containers.is_vehicle(entity.type) then defense.ride_hit(entity, event) guards.damaged(entity)

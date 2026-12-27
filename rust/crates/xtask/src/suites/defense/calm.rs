@@ -58,6 +58,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("calmarm") {
         session.server(options(), armed).await?;
     }
+    if wanted("calmgrab") {
+        session.server(options(), grabbed).await?;
+    }
     if wanted("calmagain") {
         session.server(options(), again).await?;
     }
@@ -447,6 +450,34 @@ async fn armed(server: &Server) -> R<()> {
     .await?;
     let went = tool(&feed, "recover_corpse", json!({"force": true})).await?;
     check!(case, went["after"].is_string(), "it arms first: {went}");
+    Ok(())
+}
+
+/// A bite beside its corpse grabs it at once: the trip that was walking to it ends with what that got.
+async fn grabbed(server: &Server) -> R<()> {
+    let case = "defense/calmgrab";
+    let mut feed = stage(server, "small-worm-turret", 0, 70, 0).await?;
+    corpse(server, &mut feed, 48).await?;
+    tool(&feed, "recover_corpse", json!({"force": true})).await?;
+    // (In one command: the bite comes before the trip's own look.)
+    modl(server, &format!(
+        "local e={E} e.teleport({{47,0}}) local u=e.surface.create_entity{{name='small-biter',position={{47,3}},force='enemy'}} u.disabled_by_script=true e.damage(1,'enemy','physical',u,u) u.destroy() rcon.print(1)"
+    ))
+    .await?;
+    feed.until(server, case, 60.0, |f| {
+        f.count("job_done") + f.count("job_failed") > 0
+    })
+    .await?;
+    let done = feed
+        .of("job_done")
+        .last()
+        .map_or(String::new(), |e| e["data"].to_string());
+    check!(
+        case,
+        done.contains("recovered"),
+        "the trip ends with what it got: {done} {:?}",
+        feed.of("job_failed").last()
+    );
     Ok(())
 }
 

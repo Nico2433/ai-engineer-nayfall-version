@@ -11,7 +11,7 @@ Date: 26. 12. 2026
     - Asked for more than the bus seems to have to spare, or than one block can do, it builds for less and says why.
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
     - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
-    - It fights biters attacking your buildings when it thinks it can win.
+    - It fights biters attacking your buildings when it thinks it can win. After Stop it waits for you, and says so.
     - It puts up as many turrets as an attack or a nearby nest calls for, one engineer going, and says why if it can't.
     - Turrets it puts up leave it the magazines for its own guns; it makes more first.
     - It doesn't walk into an attack that two turrets can't hold: it says so and goes when the enemies leave.
