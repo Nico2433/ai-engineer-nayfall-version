@@ -376,7 +376,11 @@ fn revise_summaries(value: &mut Value) -> usize {
             } else {
                 ""
             };
-            *s = s.replace(
+            let header = s.replace(
+                "past: all closed, done, failed or replaced by a newer one;",
+                "past: all closed;",
+            );
+            *s = header.replace(
                 "get coal [replaced]",
                 "get coal [last job finished: mining wood]",
             ) + &format!("\nFinished:\n- job_done: mining wood{twice}");
