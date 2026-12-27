@@ -61,8 +61,9 @@ end
 -- What `arm` takes for its loadout: {item, count, x, y, unit, step (supply's own, past the gear chests)} per place, in walking order. The best armor, the
 -- equipment its grid plan wants, a gun and a couple of stacks of ammo per role, and the kit's stock (turrets, ammo, repairs...).
 -- `more`: {turrets, turret_ammo} a job wants beyond the standing stock (`clear`). `from`: these chests instead (crew/left_pack.lua), for the
--- standing loadout only.
-function M.fetch_plan(rec, more, named, from)
+-- standing loadout only. `away`: what is put away before anything is taken (swap_steps), its slots room too. `no_room` on the answer: what
+-- the chests hold of it that the pack has no room for, as a sentence.
+function M.fetch_plan(rec, more, named, from, away)
   local e = rec.entity
   local main = e.get_main_inventory()
   local hand = not from and M.at_hand(rec) or nil
@@ -83,14 +84,26 @@ function M.fetch_plan(rec, more, named, from)
   -- - armor, grid, guns - get the room, a long list of supplies for a job gets what is left.)
   local free = 0
   for i = 1, #main do if not main[i].valid_for_read then free = free + 1 end end
-  local slots_left, slots_of = math.max(free - 4, 0), {}
+  local function packed(name) return main.get_item_count({name = name, quality = "normal"}) end
+  local gone = {}
+  for _, st in ipairs(away or {}) do gone[st.item] = (gone[st.item] or 0) + st.count end
+  for name, n in pairs(gone) do
+    local stack = math.max(prototypes.item[name].stack_size or 1, 1)
+    free = free + math.ceil(packed(name) / stack) - math.ceil(math.max(packed(name) - n, 0) / stack)
+  end
+  local slots_left, slots_of, short, shorted = math.max(free - 4, 0), {}, {}, {}
   local function need(name, count)
     count = math.min(count, stock(name))
     local stack = math.max(prototypes.item[name].stack_size or 1, 1)
-    local slots = math.ceil(math.max(count, 0) / stack)
+    -- (What a stack begun in the pack still takes needs no slot.)
+    local open = -packed(name) % stack
+    local slots = math.ceil(math.max(count - open, 0) / stack)
     local extra = slots - (slots_of[name] or 0)
     if extra > slots_left then
-      count = ((slots_of[name] or 0) + slots_left) * stack
+      local fits = ((slots_of[name] or 0) + slots_left) * stack + open
+      if not short[name] then shorted[#shorted + 1] = name end
+      short[name] = math.max(short[name] or 0, count - math.max(fits, want[name] or 0))
+      count = fits
       slots = (slots_of[name] or 0) + slots_left
       extra = slots_left
     end
@@ -113,22 +126,31 @@ function M.fetch_plan(rec, more, named, from)
   local sized = {}   -- what was fetched for the job, and why (reported)
   -- (The guns' ammo first: it gets the room in the pack before the grid's equipment and the supplies do.)
   -- A gun of each role and its ammo.
-  local r = roles(e, has, function(n) return e.get_item_count(n) + stock(n) end)
+  local function have(n) return e.get_item_count(n) + stock(n) end
+  local r = roles(e, has, have)
+  local fed = {}   -- what the guns take of each ammo, what is held of it included
+  local function feed_gun(info, least)
+    local grew = {}
+    for _, k in ipairs(M.feed_gun(e, info, have, least)) do
+      local before = want[k.ammo] or 0
+      fed[k.ammo] = math.max(fed[k.ammo] or 0, k.count)
+      need(k.ammo, k.count - e.get_item_count(k.ammo))
+      if (want[k.ammo] or 0) > before then grew[#grew + 1] = k.ammo .. " x" .. want[k.ammo] end
+    end
+    return grew
+  end
   for _, key in ipairs(M.ROLE_KEYS) do
     local info = r[key]
     if info then
       if e.get_item_count(info.name) == 0 then need(info.name, 1) end
-      need(info.ammo, 2 * prototypes.item[info.ammo].stack_size - e.get_item_count(info.ammo))
+      feed_gun(info)
       -- A job's gun ammo covers the enemies' health (after what they resist) with a margin, not two stacks: said below.
       if sizer and not info.area and (info == r.general or info == r.priority) then
         local items, seconds = sizer.gun(info.name, info.ammo)
-        if items and items > e.get_item_count(info.ammo) then
-          local before = want[info.ammo] or 0
-          need(info.ammo, items - e.get_item_count(info.ammo))
-          if (want[info.ammo] or 0) > before then
-            sized[#sized + 1] = info.ammo .. " x" .. want[info.ammo] .. " for the " .. info.name .. ": " .. math.floor(sizer.health) ..
-              " health of nests, worms and what they send takes about " .. math.floor(seconds) .. " s of fire, " .. items .. " magazines with margin"
-          end
+        local grew = items and feed_gun(info, items) or {}
+        if grew[1] then
+          sized[#sized + 1] = table.concat(grew, " and ") .. " for the " .. info.name .. ": " .. math.floor(sizer.health) ..
+            " health of nests, worms and what they send takes about " .. math.floor(seconds) .. " s of fire, " .. items .. " magazines with margin"
         end
       end
     end
@@ -226,7 +248,7 @@ function M.fetch_plan(rec, more, named, from)
     -- The ammo of its guns, summed by kind (defense.vehicle_kinds): twenty of the direct kind a gun, and where it fires an area kind as well that
     -- one sized by the group when there is one. All of it goes into the trunk (defense.stock_trunk), where the guns are fed from.
     local vwant, vsized = {}, {}
-    local kinds = defense.vehicle_kinds(e, vehicle, function(n) return e.get_item_count(n) + stock(n) end, sizer and sizer.expect and sizer.expect.enemies or {})
+    local kinds = defense.vehicle_kinds(e, vehicle, have, sizer and sizer.expect and sizer.expect.enemies or {})
     for _, k in ipairs(kinds) do
       if k.direct then vwant[k.direct] = (vwant[k.direct] or 0) + 20 end
       if k.area then
@@ -239,10 +261,8 @@ function M.fetch_plan(rec, more, named, from)
       end
     end
     -- (On top of what the engineer's own guns take of the same kind; what the vehicle holds counts.)
-    local own = {}
-    for _, key in ipairs(M.ROLE_KEYS) do if r[key] then own[r[key].ammo] = true end end
     for _, name in ipairs(sorted.keys(vwant)) do
-      local spare = math.max(e.get_item_count(name) - (own[name] and 2 * prototypes.item[name].stack_size or 0), 0)
+      local spare = math.max(e.get_item_count(name) - (fed[name] or 0), 0)
       local short = vwant[name] - defense.aboard(vehicle, name) - spare
       if short > 0 then need(name, (want[name] or 0) + short) end
     end
@@ -265,13 +285,13 @@ function M.fetch_plan(rec, more, named, from)
   end
   -- The turrets first: a job's size is theirs (how many, the rounds each takes, the damage they will take: what repair packs are for).
   -- (Weighed against the enemies of the job when there is one - the nests' worms and units - not against what is near the engineer.)
-  local turret = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) + stock(n) end, e, sizer and at or nil, sizer and sizer.expect or nil)
+  local turret = arms.item_for(e.force, "ammo-turret", have, e, sizer and at or nil, sizer and sizer.expect or nil)
   local turret_ammo
   local size
   if turret and has(turret) then
     local tproto = prototypes.item[turret].place_result
     -- (Ammo for the turret by what it does against the enemies the job expects, else by its damage.)
-    turret_ammo = arms.pick{holder = {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats = arms.categories(gunproto.attack(tproto)),
+    turret_ammo = arms.pick{holder = {get_item_count = have}, cats = arms.categories(gunproto.attack(tproto)),
       force = e.force, ap = gunproto.attack(tproto), turret = tproto.name, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e, at = e.position}
     size = sizer and turret_ammo and sizer.turrets(prototypes.item[turret].place_result, turret_ammo) or nil
     if size then
@@ -280,7 +300,11 @@ function M.fetch_plan(rec, more, named, from)
         " units and " .. math.floor(sizer.health) .. " health in " .. sizer.groups .. " group(s), rounds with margin"
     end
     need(turret, t.turrets - e.get_item_count(turret))
-    if turret_ammo and (more or not want[turret_ammo]) then need(turret_ammo, t.turrets * t.turret_ammo - e.get_item_count(turret_ammo)) end
+    -- (A job's turrets take theirs on top of what the guns take; standing by, the guns' stacks of a kind do for both.)
+    local left = more and function(n) return have(n) - (fed[n] or 0) end or have
+    for _, k in ipairs(M.feed_turrets(e, tproto, turret_ammo, t.turrets * t.turret_ammo, left, sizer and sizer.expect and sizer.expect.enemies)) do
+      if more or not want[k.ammo] then need(k.ammo, (more and fed[k.ammo] or 0) + k.count - e.get_item_count(k.ammo)) end
+    end
   end
   local pack = top(arms.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end, t.packs)
   if sizer and pack then
@@ -334,6 +358,12 @@ function M.fetch_plan(rec, more, named, from)
   out.sized = #sized > 0 and sized or nil
   out.vehicle = vehicle_info
   out.guns_considered = r.considered
+  local left_over = {}
+  for _, name in ipairs(shorted) do if short[name] > 0 then left_over[#left_over + 1] = short[name] .. " " .. name end end
+  if left_over[1] then
+    out.no_room = "no room in my pack for " .. table.concat(left_over, ", ") .. ", so that stays in the chests" ..
+      (#memory.chests(rec, "build") == 0 and " (a chest for building items makes room: memory chest, role build)" or "")
+  end
   return out
 end
 -- The vehicles that are only ITEMS at hand - in the pack, or where arm may take it from (M.at_hand) - as lines saying where, and the way to

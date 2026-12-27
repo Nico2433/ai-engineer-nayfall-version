@@ -284,11 +284,211 @@ async fn off(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     Ok(())
 }
 
+/// What it holds and what the chest `storage.lv` holds, by item.
+async fn stock(server: &Server) -> R<Value> {
+    let out = server
+        .lua(&format!(
+        "local out={{mine={{}},chest={{}}}} for _,s in ipairs(storage.lv.get_inventory(defines.inventory.chest).get_contents()) do out.chest[s.name]=(out.chest[s.name] or 0)+s.count end \
+         local e={E} for _,i in ipairs({{defines.inventory.character_main,defines.inventory.character_guns,defines.inventory.character_ammo}}) do \
+         for _,s in ipairs(e.get_inventory(i).get_contents()) do out.mine[s.name]=(out.mine[s.name] or 0)+s.count end end rcon.print(helpers.table_to_json(out))"
+        ))
+        .await?;
+    serde_json::from_str(out.trim()).map_err(|e| format!("stock: {e}: {out}"))
+}
+
+fn n(state: &Value, of: &str, item: &str) -> f64 {
+    state[of][item].as_f64().unwrap_or(0.0)
+}
+
+/// Arms (with `args`), waits, and says what was answered, what the job said and what is held after.
+async fn arm(
+    server: &Server,
+    feed: &mut Feed,
+    args: Value,
+    case: &str,
+) -> R<(Value, String, Value)> {
+    feed.events.clear();
+    let started = tool(feed, "defense", args).await?;
+    idle(server, feed, case).await?;
+    let (said, after) = (ends(feed), stock(server).await?);
+    println!("{case}: {started} / {said} / {after}");
+    Ok((started, said, after))
+}
+
+/// A second arming right after fetches nothing and gives nothing back.
+async fn again(
+    server: &Server,
+    feed: &mut Feed,
+    bad: &mut Vec<String>,
+    args: Value,
+    first: &Value,
+    case: &str,
+) -> R<()> {
+    let (started, said, after) = arm(server, feed, args, &format!("{case} again")).await?;
+    if !started["fetching"].is_null() || said.contains("returned_unused") || after != *first {
+        bad.push(format!(
+            "{case}: a second arming moved things: {first} then {after} ({started} / {said})"
+        ));
+    }
+    Ok(())
+}
+
+/// A few of the best rounds don't stand in for plenty of good ones: the best as far as they go, then the good, and what it held stays.
+async fn rounds(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    give(
+        server,
+        "{{'submachine-gun',1},{'piercing-rounds-magazine',10}}",
+    )
+    .await?;
+    chest(
+        server,
+        "lv",
+        10.5,
+        0.5,
+        "{{'uranium-rounds-magazine',3},{'piercing-rounds-magazine',400}}",
+    )
+    .await?;
+    role(server, 10.5, 0.5, "kit").await?;
+    let args = json!({"action": "arm"});
+    let (_, _, after) = arm(server, feed, args.clone(), "armrounds").await?;
+    if n(&after, "mine", "uranium-rounds-magazine") != 3.0
+        || n(&after, "mine", "piercing-rounds-magazine") != 197.0
+    {
+        bad.push(format!(
+            "armrounds: wanted 3 uranium and 197 piercing held: {after}"
+        ));
+    }
+    again(server, feed, bad, args, &after, "armrounds").await
+}
+
+/// Sent to a nest with one uranium magazine for its turrets: each still gets its rounds, of the next best.
+async fn turrets(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    give(
+        server,
+        "{{'submachine-gun',1},{'piercing-rounds-magazine',10}}",
+    )
+    .await?;
+    chest(
+        server,
+        "lv",
+        10.5,
+        0.5,
+        "{{'gun-turret',12},{'uranium-rounds-magazine',1},{'piercing-rounds-magazine',600}}",
+    )
+    .await?;
+    role(server, 10.5, 0.5, "kit").await?;
+    server
+        .lua("local s=game.surfaces[1] for i=-3,3 do for j=0,1 do assert(s.create_entity{name='biter-spawner',position={i*8,90+j*8},force='enemy'}) end end \
+              for i=-3,3,2 do assert(s.create_entity{name='behemoth-worm-turret',position={i*8,106},force='enemy'}) end rcon.print(1)")
+        .await?;
+    // (Armed for that nest, as after a `clear` at it.)
+    modl(
+        server,
+        "storage.engineers[0].defense.clear_target={x=0,y=90,tick=game.tick} rcon.print(1)",
+    )
+    .await?;
+    let args = json!({"action": "arm"});
+    let (started, _, after) = arm(server, feed, args.clone(), "armturrets").await?;
+    // (How many and how much each, as the job sized them.)
+    let sized = started["fetched_for_the_job"].to_string();
+    let number = |from: &str| {
+        sized
+            .split(from)
+            .nth(1)
+            .and_then(|s| s.split(' ').next())
+            .and_then(|s| s.parse::<f64>().ok())
+    };
+    // (The gun's own, two stacks or what the job sized, and the turrets' on top; unsized they are the 12 with 10 each a nest asks for.)
+    let gun = sized
+        .split(" magazines with margin")
+        .next()
+        .and_then(|s| s.rsplit(' ').next())
+        .and_then(|s| s.parse::<f64>().ok())
+        .unwrap_or(0.0)
+        .max(200.0);
+    let turrets = number("gun-turret x").unwrap_or(12.0);
+    let each = number("uranium-rounds-magazine x").unwrap_or(10.0);
+    let magazines = n(&after, "mine", "uranium-rounds-magazine")
+        + n(&after, "mine", "piercing-rounds-magazine");
+    if n(&after, "mine", "gun-turret") < turrets || magazines < gun + turrets * each {
+        bad.push(format!("armturrets: wanted {gun} for the gun and {turrets} turrets of {each}: {magazines} magazines, {after}; {sized}"));
+    }
+    again(server, feed, bad, args, &after, "armturrets").await
+}
+
+/// A full pack: the building items' chest makes room for the gun; with no such chest, or a slot short, what stayed for want of room is said.
+async fn room(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    for (row, build, free) in [("chest", true, 0), ("none", false, 0), ("one", false, 5)] {
+        let case = format!("armroom {row}");
+        reset(server, feed).await?;
+        chest(
+            server,
+            "lv",
+            10.5,
+            0.5,
+            "{{'submachine-gun',1},{'piercing-rounds-magazine',400}}",
+        )
+        .await?;
+        role(server, 10.5, 0.5, "kit").await?;
+        if build {
+            chest(server, "lv_build", -10.5, 0.5, "{}").await?;
+            role(server, -10.5, 0.5, "build").await?;
+            give(server, "{{'transport-belt',1000}}").await?;
+        }
+        server
+            .lua(&format!(
+                "local m={E}.get_main_inventory() while m.count_empty_stacks()>{free} do m.insert{{name='stone',count=50}} end rcon.print(1)"
+            ))
+            .await?;
+        let args = json!({"action": "arm"});
+        let (started, said, after) = arm(server, feed, args.clone(), &case).await?;
+        let gun = n(&after, "mine", "submachine-gun");
+        let all = format!("{started} {said}");
+        if build {
+            if gun != 1.0 || n(&after, "mine", "piercing-rounds-magazine") != 200.0 {
+                bad.push(format!("{case}: wanted the gun and 200 magazines: {after}"));
+            }
+        } else {
+            // (What doesn't fit is named: with no free slot the gun too, with one the magazines.)
+            let left = if free == 0 {
+                "submachine-gun"
+            } else {
+                "piercing-rounds-magazine"
+            };
+            let room = all
+                .split("no room in my pack for ")
+                .nth(1)
+                .map(|s| s.split('"').next().unwrap_or(""));
+            if !room.is_some_and(|r| r.contains(left)) || all.contains("nothing the loadout needs")
+            {
+                bad.push(format!(
+                    "{case}: doesn't say {left} stayed for want of room: {all}"
+                ));
+            }
+        }
+        if free == 0 {
+            again(server, feed, bad, args, &after, &case).await?;
+        }
+    }
+    Ok(())
+}
+
 /// The server of arming's cases, when the run asks for one of them (Space Age for the railgun).
 pub(super) async fn cases(session: &Session) -> R<()> {
-    if ["armshort", "armslots", "armkeep", "armcut", "armoff"]
-        .iter()
-        .any(|c| wanted(c))
+    if [
+        "armshort",
+        "armslots",
+        "armkeep",
+        "armcut",
+        "armoff",
+        "armrounds",
+        "armturrets",
+        "armroom",
+    ]
+    .iter()
+    .any(|c| wanted(c))
     {
         let mut o = StartOptions::port(ports::DEFENSE_ARMCHESTS);
         o.space_age = true;
@@ -322,6 +522,15 @@ async fn levels(server: &Server) -> R<()> {
     }
     if wanted("armoff") {
         off(server, &mut feed, &mut bad).await?;
+    }
+    if wanted("armrounds") {
+        rounds(server, &mut feed, &mut bad).await?;
+    }
+    if wanted("armturrets") {
+        turrets(server, &mut feed, &mut bad).await?;
+    }
+    if wanted("armroom") {
+        room(server, &mut feed, &mut bad).await?;
     }
     check!("defense/armlevels", bad.is_empty(), "{}", bad.join("\n"));
     Ok(())

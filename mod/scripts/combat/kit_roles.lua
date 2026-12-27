@@ -153,6 +153,36 @@ local function gun_info(e, g, has, count)
     dps = best and arms.gun_value(e.force, g, nil, best) or 0}
 end
 
+-- What a gun or a turret is fed with and how much, {{ammo, count}}: `first` as far as `count(name)` has it, then the next best its
+-- categories take, until there are `want` in all. The one answer to what is fetched and what of it is kept: a few of the best never stand
+-- in for plenty of the good. `ctx`: what arms.pick weighs them by.
+local function feed(ctx, first, want, count)
+  local out, taken, name, of = {}, {}, first, {}
+  for k, v in pairs(ctx) do of[k] = v end
+  of.count, of.filter = count, function(a) return not taken[a] end
+  while name and want > 0 do
+    local n = math.min(count(name), want)
+    if n > 0 then out[#out + 1] = {ammo = name, count = n} end
+    taken[name], want = true, want - n
+    name = arms.pick(of)
+  end
+  return out
+end
+-- The gun of a role (`info`): two stacks of its ammo, never fewer than the rounds that count as enough (a stack of railgun ammo is 10);
+-- `least`: more than that, for a job. `count`: what there is to take it from (nil: what it holds).
+function M.feed_gun(e, info, count, least)
+  local item = prototypes.item[info.ammo]
+  local want = math.max(2 * item.stack_size, math.ceil(ENOUGH_ROUNDS / math.max(item.magazine_size or 1, 1)), least or 0)
+  return feed({cats = arms.categories(gunproto.attack(prototypes.item[info.name]))}, info.ammo, want,
+    count or function(n) return e.get_item_count(n) end)
+end
+-- Turrets (entity prototype `proto`) with `want` rounds between them: `first` is the ammo picked for them, against `against` (nil: nobody).
+function M.feed_turrets(e, proto, first, want, count, against)
+  local ap = gunproto.attack(proto)
+  return feed({cats = arms.categories(ap), force = e.force, ap = ap, turret = proto.name, enemies = against or {}, e = e, at = e.position},
+    first, want, count or function(n) return e.get_item_count(n) end)
+end
+
 ---------------------------------------------------------------------------
 -- The priority enemy of the place being armed for: the toughest thing there (the most health). The loadout must hold a gun that can
 -- kill it (a big unit with resistances that the guns for small ones barely scratch), read from the shot math.
