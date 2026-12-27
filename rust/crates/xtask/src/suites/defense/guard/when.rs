@@ -307,7 +307,7 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
     // stood there, or the hold. (No plates made, and no turret held: whatever goes up is unpaid.)
     const MOVED: &str = "local rec = eng(900, -20, 0, 0) put('stone-furnace', 16, 3).die('enemy', biter(20, 3)) \
          local function pair(y) for _, x in ipairs({14, 18}) do put('gun-turret', x, y).insert{name = 'firearm-magazine', count = 10} end end \
-         pair(2) put('stone-furnace', 16, 30).die('enemy', biter(20, 30)) gone() ";
+         put('stone-wall', 16.5, -3.5) pair(2) put('stone-furnace', 16, 30).die('enemy', biter(20, 30)) gone() ";
     const SQUARE: &str = "local G = mod('knowledge.guard_places') local p = G.at(s.index, f.index, {x = 16, y = 30}) ";
     let y = |t: &Value| t["y"].as_f64().unwrap_or_default();
     fresh(server).await?;
@@ -358,6 +358,96 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
         wrong,
         "an earlier middle nothing stands at any more is dropped",
         got == json!([1, 0]),
+        &got,
+    );
+
+    // Where the cloud's spot is measured from: what is wanted kept, never what defends it. The guard's own turret was the building
+    // nearest the nest, so each reading put the spot 10 tiles past the last one put up, all the way to the nest.
+    const CLOUD: &str = "local rec = eng(900, 0, 0) rec.built = {} \
+         local function mine(name, x, y) local t = put(name, x, y) rec.built[t.unit_number], rec.built_index = t, nil return t end \
+         local nest = s.create_entity{name = 'biter-spawner', position = {112, 16}, force = 'enemy'} nest.disabled_by_script = true \
+         for i = 0, 2 do s.set_pollution({16 + 32 * i, 16}, 10) end \
+         local function spot() rec.pollution = nil mod('auto.pollution').status(rec, {x = 0, y = 0}) \
+           local q = mod('knowledge.guard_places').spots(s.index, f.index)[1] return q and math.floor(q.x + 0.5) or -1 end \
+         mine('stone-furnace', 16, 16) ";
+    const CLEAR: &str = "nest.destroy() s.clear_pollution() ";
+    fresh(server).await?;
+    let got = ask(
+        server,
+        &format!(
+            "{CLOUD} local a = spot() mine('gun-turret', 26, 16) local b = spot() mine('stone-wall', 30.5, 16.5) mine('gate', 33.5, 16.5) \
+             local c = spot() {CLEAR} says({{a, b, c}})"
+        ),
+    )
+    .await?;
+    row(
+        wrong,
+        "the cloud's spot stays put when a turret, a wall or a gate goes up past it",
+        got[0] == got[1] && got[0] == got[2] && got[0].as_i64().is_some_and(|x| x > 16),
+        &got,
+    );
+
+    // A player's own turret line out toward the nest: nothing goes up beyond it, and it doesn't keep that side held.
+    fresh(server).await?;
+    ask(
+        server,
+        &format!(
+            "{CLOUD} for y = 10, 19, 3 do put('gun-turret', 56, y).insert{{name = 'firearm-magazine', count = 10}} end spot() says(1)"
+        ),
+    )
+    .await?;
+    let placed = looks(server, 900, 4).await?;
+    let got = ask(
+        server,
+        "local G = mod('knowledge.guard_places') local q = G.spots(s.index, f.index)[1] \
+         local held = q and mod('combat.guards').covered(storage.engineers[900], q.place) \
+         for _, n in ipairs(s.find_entities_filtered{type = 'unit-spawner'}) do n.destroy() end s.clear_pollution() says({held})",
+    )
+    .await?;
+    row(
+        wrong,
+        "a player's turret line out there: the guard goes this side of it, and its side is then safe",
+        placed.len() == 2
+            && placed.iter().all(|t| t["x"].as_f64() < Some(56.0))
+            && got == json!([true]),
+        format!("{placed:?} {got}"),
+    );
+
+    // A record an older build walked out: nothing but turrets stands round its far middles, so they aren't kept.
+    const FAR: &str = "local rec = eng(900, 0, 0, 0) rec.built = {} local G = mod('knowledge.guard_places') \
+         local function loaded(x) local t = put('gun-turret', x, 16) t.insert{name = 'firearm-magazine', count = 10} rec.built[t.unit_number] = t end ";
+    fresh(server).await?;
+    let got = ask(
+        server,
+        &format!(
+            "{FAR} G.cloud(s.index, f.index, 900, {{{{x = 62, y = 16, near = true}}}}, {{}}) loaded(62) loaded(59) \
+             local t = put('stone-furnace', 30, 16) rec.built[t.unit_number] = t \
+             G.cloud(s.index, f.index, 900, {{{{x = 40, y = 16, near = true}}}}, {{}}) \
+             local q = G.at(s.index, f.index, {{x = 40, y = 16}}) says({{q.position.x, #(q.also or {{}})}})"
+        ),
+    )
+    .await?;
+    row(
+        wrong,
+        "the cloud's place moves back from among turrets only: the far middle isn't kept",
+        got == json!([40, 0]),
+        &got,
+    );
+    fresh(server).await?;
+    let got = ask(
+        server,
+        &format!(
+            "{FAR} local t = put('stone-furnace', 16, 16) rec.built[t.unit_number] = t \
+             G.cloud(s.index, f.index, 900, {{{{x = 26, y = 16, near = true}}}}, {{}}) loaded(26) loaded(29) loaded(60) loaded(63) \
+             local p = G.at(s.index, f.index, {{x = 26, y = 16}}) p.also = {{{{x = 60, y = 16}}}} p.lost_at, p.named = game.tick, 'loss' p.due, p.looked = true, 0 look(900) \
+             says({{#(p.also or {{}}), p.fire, G.holder(s.index, f.index)({{x = 63, y = 16}}) ~= nil}})"
+        ),
+    )
+    .await?;
+    row(
+        wrong,
+        "an older build's far middle with its turrets is dropped: they hold nothing",
+        got == json!([0, 2, false]),
         &got,
     );
 

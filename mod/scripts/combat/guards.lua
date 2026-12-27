@@ -236,7 +236,8 @@ end
 
 -- The turrets of `p`, counted into its record: `fire`, those that can fire, and `empty`, those an engineer has yet to load, at the
 -- middle it has now and at those it had before (places.covers); `here_fire` and `here_empty`, the same of the present middle alone.
--- Inside an ordered ring all of the ring's are its present ones. `prune`: an earlier middle nothing stands at is forgotten.
+-- Inside an ordered ring all of the ring's are its present ones. `prune`: an earlier middle no turret stands at, or nothing but
+-- turrets round it (places.kept), is forgotten.
 local function count(surface, force, p, prune)
   local ring = places.ring_of(p)
   local fire, empty, seen = 0, 0, {}
@@ -255,7 +256,8 @@ local function count(surface, force, p, prune)
   p.here_fire, p.here_empty = fire, empty
   if not ring then
     for i = #(p.also or {}), 1, -1 do
-      if add(p.also[i], places.COVER) == 0 and prune then table.remove(p.also, i) end
+      local was = p.also[i]
+      if prune and not places.kept(p.surface, p.force, was) or add(was, places.COVER) == 0 and prune then table.remove(p.also, i) end
     end
   end
   p.fire, p.empty = fire, empty
