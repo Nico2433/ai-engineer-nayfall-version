@@ -28,6 +28,7 @@ local gui = require("scripts.ui.gui")
 local rates = require("scripts.production.block_rates")
 local block_parts = require("scripts.production.block_parts")
 local block_taps = require("scripts.production.block_taps")
+local block_words = require("scripts.production.block_words")
 local power = require("scripts.production.block_power")
 local jobs = require("scripts.job.jobs")
 
@@ -427,55 +428,7 @@ function M.no_shape(b, rec, why, missing)
   M.column(rec, goal, why, not b.near and b.mark or nil)
 end
 
--- "iron-plate: at least 2.1/s to spare on a line (7.5 made, 5.4 taken)", for what the block takes.
-local function lines_text(b)
-  local out = {}
-  for _, item in ipairs(sorted.keys(b.left)) do
-    local t = b.totals[item]
-    out[#out + 1] = string.format(t.full > 0 and "%s has at least %.2f/s left on a line (%.2f made, %.2f taken over the last minute)"
-      or "%s has %.2f/s left on a line, which isn't full (%.2f made, %.2f taken over the last minute)", item, b.left[item], t.made, t.taken)
-  end
-  return table.concat(out, ", ")
-end
-
-local function cure(b, item)
-  local t = b.totals[item]
-  -- (A block takes one belt of an item: with enough made on the others, more smelters don't help.)
-  if t and (t.lines or 1) > 1 and t.made - t.taken > (b.left[item] or 0) + 0.5 then
-    return "a block takes one of the " .. t.lines .. " " .. item .. " belts: ask for less, and again for a second block"
-  end
-  return t and t.smelted and ("one more " .. item .. " smelter block fills it") or ("more machines making " .. item .. " fill it")
-end
-
-M.cure = cure -- (test bus)
-
--- A line short of an item: what it gives, what the block needs, and what to add.
-local function short_text(b, item, gives, needs)
-  return string.format("%s gives %.1f/s to spare, the block needs %s", item, gives, needs and string.format("%.1f/s", needs) or "more")
-end
-
--- What would happen with everything at full speed, when that is more than is made: one sentence. Told, not obeyed.
-local function warning(b)
-  local short, cures = {}, {}
-  for _, item in ipairs(sorted.keys(b.takes)) do
-    local t = b.totals[item]
-    local asked = t and (t.asked + b.takes[item])
-    if asked and asked > t.made + 0.01 then
-      short[#short + 1] = string.format("%.1f/s of %s where %s%.1f/s is made", asked, item, t.full > 0 and "at least " or "", t.made)
-      cures[#cures + 1] = t.smelted and ("another " .. item .. " smelter block") or ("more machines making " .. item)
-    end
-  end
-  local unseen = {}
-  for _, item in ipairs(sorted.keys(b.takes)) do
-    if b.totals[item] and b.totals[item].unseen then unseen[#unseen + 1] = item end
-  end
-  local blind = unseen[1] and ("I can't see what feeds the " .. table.concat(unseen, " and the ") .. ": if it falls short I'll tell you")
-  if not short[1] then return blind end
-  -- (The block's size fits what the lines had to spare: what follows is only the worst case.)
-  return (blind and blind .. ". " or "") .. "The block is sized to what the lines had to spare over the last minute. Only in the worst case, every machine of yours " ..
-    "and this block at full speed at once, would they ask for " .. table.concat(short, " and ") .. " and run short; " ..
-    table.concat(cures, " and ") .. " covers that"
-end
+M.cure = block_words.cure -- (test bus)
 
 function phases.shape(b, rec)
   local search = b.shape
@@ -491,8 +444,8 @@ function phases.shape(b, rec)
         return
       end
       local dead = bus_feed.dead_text(rec.entity.surface, b.bus, b.totals, select(2, rates.counts(search.spec.plan, 1)))
-      return blocked(b, "RATE_LIMIT: " .. (dead or search.why .. ". " .. short_text(b, item, b.left[item] or 0, needs) .. "; " ..
-        cure(b, item) .. ". " .. lines_text(b)))
+      return blocked(b, "RATE_LIMIT: " .. (dead or search.why .. "; " .. block_words.too_little(item, b.left[item] or 0, needs) .. "; " ..
+        block_words.cure(b, item) .. "; " .. block_words.lines(b)))
     end
     -- (Refused as asked by the block's own size or check: planned again for what does fit, and said.)
     if b.rate then
@@ -514,8 +467,8 @@ function phases.shape(b, rec)
       less = string.format("one block beside this bus makes %.2f/s of the %.2f/s of %s asked at most (%s): built for that",
         b.block.rate, low.asked, b.goal, own)
     else
-      less = string.format("%s gives %.1f/s to spare, enough for %.2f of the %.2f/s of %s asked: built for that",
-        low.item, low.gives, b.block.rate, low.asked, b.goal)
+      less = string.format("%s has at most %.1f/s to spare on a line (%s), enough for %.2f of the %.2f/s of %s asked: built for that",
+        low.item, low.gives, block_words.CEILING, b.block.rate, low.asked, b.goal)
     end
   end
   local _, takes = rates.counts(search.spec.plan, b.block.rate)
@@ -528,7 +481,7 @@ function phases.shape(b, rec)
   b.takes = {} for _, branch in ipairs(b.block.branches) do b.takes[branch.item] = takes[branch.item] end
   b.shape = nil
   local said = {}
-  for _, text in ipairs({less or false, b.tier_note or false, warning(b) or false}) do if text then said[#said + 1] = text end end
+  for _, text in ipairs({less or false, b.tier_note or false, block_words.warning(b) or false}) do if text then said[#said + 1] = text end end
   b.warning = said[1] and table.concat(said, ". ") or nil
   local goal = goal_of(b)
   if goal and goal.hung then
@@ -688,13 +641,14 @@ function phases.measure(b, rec)
   local s = b.sample
   if not s then
     local made, used = block_watch.look(b, rec)
-    b.sample = {tick = game.tick, made = made, used = used, dry = {}, looks = 0, next = game.tick + LOOK, above = above(b)}
+    b.sample = {tick = game.tick, made = made, used = used, dry = {}, at = {}, looks = 0, next = game.tick + LOOK, above = above(b)}
     return
   end
   local over_window = game.tick - s.tick >= WINDOW
   if not over_window and game.tick < s.next then return end
   local made, used, dry = block_watch.look(b, rec)
-  for item in pairs(dry) do s.dry[item] = (s.dry[item] or 0) + 1 end
+  s.at = s.at or {} -- (a measure under way from an earlier build of this version)
+  for item, at in pairs(dry) do s.dry[item], s.at[item] = (s.dry[item] or 0) + 1, at end
   s.looks = s.looks + 1
   s.next = game.tick + LOOK
   if not over_window then return end
@@ -715,7 +669,8 @@ function phases.measure(b, rec)
     b.windows = (b.windows or 0) + 1
     if not worst and b.windows < WINDOWS then return end -- still filling: measured again
     if worst then
-      b.short = short_text(b, worst, gives, b.takes[worst]) .. string.format(": it runs at %.2f/s; ", per_s) .. cure(b, worst)
+      b.short = block_words.gave_less(rec.entity.surface, worst, s.at[worst], gives, b.takes[worst]) ..
+        string.format(": it runs at %.2f/s; ", per_s) .. block_words.cure(b, worst)
     else
       b.short = "none of its bus items ran short: look at its power and machines"
     end

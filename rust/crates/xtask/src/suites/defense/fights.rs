@@ -400,7 +400,8 @@ pub(super) async fn chased(server: &Server) -> R<()> {
     let (closest, _) = run_from(server, &biters).await?;
     check!(
         "defense/chased",
-        (17.0..1e8).contains(&closest),
+        // (Kiting takes it a tile or so nearer; one that heads for it comes within 15.)
+        (16.0..1e8).contains(&closest),
         "an empty turret off to the side isn't run to (18 away): closest {closest:.1}"
     );
     server.lua("game.speed=5 rcon.print(1)").await?;

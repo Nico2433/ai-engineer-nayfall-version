@@ -2,13 +2,13 @@
 Version: 0.2.80
 Date: 26. 12. 2026
   Features:
-    - Ping your main bus and ask it to make an item. It sizes the block of machines from what the belts had to spare.
+    - Ping your main bus and ask it to make an item. It sizes the block of machines by what the belts seem to have to spare.
     - A bus block can feed its machines up to four items: from the bus, or made beside them.
     - A bus block with one final machine puts its product straight into the chest.
     - Say which side of the bus a block goes on: north, south, east or west.
     - It reports shortages on the bus, naming the line. If you cancel, it leaves the machines and undoes what it can.
     - A bus block counts only what feeds that bus, mining drills included, and says when it can't see the source.
-    - Asked for more than the bus has to spare, or than one block can do, it builds for what fits and says why.
+    - Asked for more than the bus seems to have to spare, or than one block can do, it builds for less and says why.
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
     - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
     - It fights biters attacking your buildings when it thinks it can win.
@@ -105,6 +105,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - Saving while it was still planning an electric outpost no longer stops the game with an error.
     - A siege that may run short of rounds says so before it starts; one that does takes its turrets back and says what is left and how many more it needs.
     - An order to walk, take or build goes by a risky way and says so; only sure death is refused, with what would make it possible, and a walk out of danger never is.
     - It goes back for its corpse only armed from its chests when the way is risky, turns back if the way turns deadly, and doesn't repeat a trip it died on.
@@ -133,6 +134,7 @@ Date: 26. 12. 2026
     - A siege stopped or replaced while firing: it lets go of the trigger instead of shooting on until its rounds are gone.
     - Told to clear a nest, it no longer says nothing has the wood or plates it lacks when a chest farther off holds plenty.
     - When it can't make what a fight takes, it says where that lies and what keeps it from taking it.
+    - A chest taken away or destroyed just as an order looks for materials no longer fails the order with an internal error.
     - A drill and its chest placed in one list of steps: the chest now goes to the drill's output instead of beside it, empty.
     - A blueprint or ghosts over water: the buildings are built once their landfill lies, no longer left out.
     - In a fight its gun keeps the ammo it planned with, even with stronger rounds in its pack.

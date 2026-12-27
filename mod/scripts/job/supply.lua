@@ -102,11 +102,11 @@ function P.where(rec, ask)
       keeps = spare and containers.is_chest(m.type) and n - spare(m, item, true, true, quality) or 0,
       put_away = row.put_away == "left" and put_away.holds(rec, m, item)}
   end
-  -- (The force's, weighed and past their floors already. One of them whose own machine needs the item gives none of it. Of a snapshot: it may be gone.)
+  -- (The force's, weighed and past their floors already. One of them whose own machine needs the item gives none of it. Of a snapshot: one gone since gives nothing.)
   local function forces(places, far)
     for _, p in ipairs(places) do
-      p.whose, p.far, p.n = "force", far, p.avail
-      p.keeps = spare and p.entity.valid and containers.is_chest(p.entity.type) and spare(p.entity, item, true, true, quality) <= 0 and p.n or 0
+      p.whose, p.far, p.n = "force", far, p.entity.valid and p.avail or 0
+      p.keeps = spare and p.n > 0 and containers.is_chest(p.entity.type) and spare(p.entity, item, true, true, quality) <= 0 and p.n or 0
     end
     return places
   end
