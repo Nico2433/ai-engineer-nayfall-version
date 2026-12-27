@@ -75,20 +75,27 @@ async fn set_aside(server: &Server) -> R<()> {
     until(
         server,
         "it walks a round's take",
-        "j and j.obtain and j.obtain.current and j.obtain.watched_since",
+        "j and j.obtain and j.obtain.current",
     )
     .await?;
-    let planned = server
-        .lua("__ai-engineer-nayfall__ game.tick_paused=true local st=storage.engineers[0].job.obtain st.watched_since=game.tick-4*60*60 storage.resumed.planned=st.planned game.tick_paused=false rcon.print(st.planned)")
-        .await?;
-    wait_ticks(server, 20).await?;
-    let anew = server
-        .lua("__ai-engineer-nayfall__ local j=storage.engineers[0].job rcon.print(tostring(j and j.obtain and j.obtain.planned and j.obtain.planned>storage.resumed.planned)..(j and j.obtain and j.obtain.planned and j.obtain.planned>storage.resumed.planned and '' or ' '..serpent.line({tick=game.tick,speed=game.speed,at=storage.engineers[0].entity.position,doing=j and j.describe,planned=j and j.obtain and j.obtain.planned})))")
-        .await?;
+    // (More than once: on a tick it has come nearer, the clock starts over, as it should.)
+    let mut anew = String::new();
+    for _ in 0..5 {
+        server
+            .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] local st=rec.job.obtain rec.craft_mark=nil storage.resumed.planned=st.planned st.watched_since=game.tick-4*60*60 rcon.print(1)")
+            .await?;
+        wait_ticks(server, 5).await?;
+        anew = server
+            .lua("__ai-engineer-nayfall__ local j=storage.engineers[0].job local st=j and j.obtain rcon.print(tostring(st and st.planned and st.planned>storage.resumed.planned))")
+            .await?;
+        if anew.trim() == "true" {
+            break;
+        }
+    }
     check!(
         "far-stock/resumed",
         anew.trim() == "true",
-        "a take that gets nowhere is planned anew (planned at {planned}): {anew}"
+        "a take that gets nowhere is planned anew: {anew}"
     );
     until(server, "and the order still ends", "not j").await?;
 

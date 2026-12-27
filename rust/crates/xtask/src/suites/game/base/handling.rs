@@ -335,7 +335,8 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     let decide = |item: &str, n: i64| {
         format!(
             r#"{}J.make_steps(rec, "{item}", e.get_item_count("{item}") + {n}) p.stop() rcon.print({{"", p}})"#,
-            r###"local p = helpers.create_profiler() if not B.around(rec) then p.stop() rcon.print("scanning") return end mod("obtain").start(rec, {}, {item = "copper-plate", need = 20}) "###
+            // (The module is looked up before the clock starts: the lookup costs as much as the decision.)
+            r###"local O = mod("obtain") local p = helpers.create_profiler() if not B.around(rec) then p.stop() rcon.print("scanning") return end O.start(rec, {}, {item = "copper-plate", need = 20}) "###
         )
     };
 
