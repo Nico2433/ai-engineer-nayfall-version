@@ -213,6 +213,8 @@ Date: 26. 12. 2026
     - A spend limit no longer stops too early: input that Sonnet reuses was counted at twice its price.
     - Many smaller fixes in goals, autopilot, combat, vehicles and the app.
     - Hand smelting no longer gets stuck on a furnace that has a different fuel in it.
+    - When ore lines replace its drill and furnace pairs, it also takes down the poles that only served them.
+    - An ore line now moves the engineer's own small pole out of its way instead of stopping; it names a player's.
     - With more guns at hand than it has slots for, arming no longer fetches one gun too many and takes it back every time.
     - After a fight it puts away only the gear past its loadout, not its whole kit or what you told it to take.
     - An arming you stop no longer takes building items out of the chest later that it never put there.
