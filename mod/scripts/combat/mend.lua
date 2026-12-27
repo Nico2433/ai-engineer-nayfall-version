@@ -69,6 +69,14 @@ end
 jobs.kinds.repair = {
   -- (Stopped by a player: these aren't taken up again until they are hit again.)
   stopped = function(rec, job) places.forget_damage(rec, job.queue) end,
+  -- Repairs are quiet; what was done is in the status.
+  finished = function(rec, job, ok, result)
+    local d = rec.defense or {}
+    rec.defense = d
+    d.last_repair = {tick = game.tick, ok = ok, result = ok and result or nil, why = (not ok) and tostring(result) or nil}
+    if not ok then d.next_repair = game.tick + 1800 end
+    return true
+  end,
   start = function(rec)
     local d = rec.defense or {}
     rec.defense = d

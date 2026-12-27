@@ -182,6 +182,6 @@ flowchart TD
 | `robots`, `theirs` | `combat/mend.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
 | `held`, `said` | `combat/mend.lua` `packs_to_be_had`, `repairs` | `defense/nopacks`, `defense/repair-list` |
 | `mend`, `done` | `combat/mend.lua` `repair_pack` | `defense/hit` |
-| `pack`, `stop` | `combat/mend.lua` `repair_pack`; `combat/defense_fortify.lua` `on_defense_finished` | `audit/packs_out`, `defense/repair-list` |
+| `pack`, `stop` | `combat/mend.lua` `repair_pack`, `finished` | `audit/packs_out`, `defense/repair-list` |
 
 Only what an attack or its own vehicle damaged is remembered. Health is given by script at the repair pack's own speed, since the game does nothing for a character without a player.

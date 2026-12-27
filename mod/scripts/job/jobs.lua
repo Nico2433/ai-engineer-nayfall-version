@@ -481,7 +481,9 @@ local function end_job(rec, job, ok, result)
   -- (A hung block's: no word to the model, its goal speaks for it; the block reads `last_end` at its next step.)
   if job.block then return end
   -- defense.lua's jobs (upkeep: no word to the AI; fortify: its own record and the result it built): true when it said it all.
-  if job.defense and M.on_defense_finished and M.on_defense_finished(rec, job, ok, result) then
+  local own = kinds[job.kind] and kinds[job.kind].finished -- (the kind's own end; true, as below: it said it all)
+  if (own and own(rec, job, ok, result))
+    or (job.defense and M.on_defense_finished and M.on_defense_finished(rec, job, ok, result)) then
     -- (A queued one: its task goes on with what it started next (the turrets round a gun), else ends with it.)
     if job.task and rec.job and not rec.job.auto then M.give_task(rec, job.task)
     elseif job.task and M.on_task_finished then M.on_task_finished(rec, job, ok, result) end
