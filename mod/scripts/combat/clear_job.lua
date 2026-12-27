@@ -142,8 +142,7 @@ function stages.combat(rec, job)
       engineer.leave_vehicle(rec)
       cease(rec)
       local why = "the " .. route.name(v) .. " ran out of fuel and I got out"
-      rec.fall_back = {tick = game.tick, why = why}
-      return finish(rec, job, why)
+      return clear_walk.fall_back(rec, job, why)
     end
     if left < clear_vehicle.FUEL_RESERVE then return leave("the " .. route.name(v) .. " was running out of fuel") end
   end
@@ -442,10 +441,7 @@ jobs.kinds.clear = {
     -- (With spidertrons sent ahead the engineer is not on its way there.)
     if game.tick % 20 == 0 and not job.fleet and not job.over then
       local why = roamer_alarm(rec, job)
-      if why then
-        rec.fall_back = {tick = game.tick, why = why}
-        return finish(rec, job, "falling back: " .. why)
-      end
+      if why then return clear_walk.fall_back(rec, job, why) end
     end
     if job.turrets then clear_walk.tally(job) end
     -- (Over and fetching its turrets: the reflex's trigger, held as in an escape - a character doesn't keep it by itself.)

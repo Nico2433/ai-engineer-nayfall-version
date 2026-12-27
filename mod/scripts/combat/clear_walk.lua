@@ -137,11 +137,26 @@ local function report(job, stopped)
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
       "; fortify (urgent) if more reach the base.") or "Shelling draws the biters that are left to the guns: none reached me.") or nil}
 end
+-- A siege's turrets take any target again.
+local function unfilter(job)
+  if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
+end
+-- It can't meet what comes: the clear is over, and the engineer gets away on top of it (`defense.fall_back`); back, it goes for the
+-- turrets (stages.over). Said at once: the report comes only then.
+local function fall_back(rec, job, why)
+  settle(rec, job)
+  unfilter(job)
+  job.over, job.over_why, job.stage, job.current = true, "falling back: " .. why, "over", nil
+  local n = 0
+  for _, t in ipairs(job.turrets or {}) do if t.valid then n = n + 1 end end
+  util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear", result = "I'm falling back: " .. why .. ". The clear is over" ..
+    (n > 0 and ("; once I'm away and it's safe I go back for my " .. n .. " turrets, or say where they stay") or "")})
+  defense.fall_back(rec, why)
+end
 local function finish(rec, job, stopped)
   settle(rec, job)
-  -- (Its turrets first: every way of ending with some standing picks them up, once, and reports after (stages.over). One
-  -- falling back doesn't wait for them: they are said as left.)
-  if not job.over and not rec.fall_back then
+  -- (Its turrets first: every way of ending with some standing picks them up, once, and reports after (stages.over).)
+  if not job.over then
     for _, t in ipairs(job.turrets or {}) do
       if t.valid then
         job.over, job.over_why, job.stage, job.current = true, stopped, "over", nil
@@ -166,7 +181,7 @@ local function finish(rec, job, stopped)
     for _, t in ipairs(job.turrets or {}) do if t.valid then n = n + 1 end end
     stopped = job.siege.short .. ". " .. (n == 0 and "My turrets are taken back" or (n .. " of my turrets stay there: I couldn't get to them"))
   end
-  if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
+  unfilter(job)
   -- (A hunt has no nests to count: what it killed is what it got done.)
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
   return report(job, stopped)
@@ -435,4 +450,4 @@ local function fighting(rec, job)
 end
 local stages = {}
 
-return {announce = announce, fighting = fighting, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

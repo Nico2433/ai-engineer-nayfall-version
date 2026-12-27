@@ -129,12 +129,12 @@ async fn fall_back(server: &Server) -> R<()> {
     )
     .await?;
     wait_ticks(server, 10).await?;
-    let now = say(server, "local r=storage.engineers[0] local j=r.job rcon.print((j and j.kind or 'none')..' '..(j and j.aside and j.aside.kind or 'none')..' '..(r.fall_back and 'marked' or 'clear'))").await?;
+    let now = say(server, "local r=storage.engineers[0] local j=r.job local a=j and j.aside rcon.print((j and j.kind or 'none')..' '..(a and a.kind or 'none')..' '..(a and a.aside and a.aside.kind or 'none')..' '..(r.fall_back and 'marked' or 'clear'))").await?;
     check_eq!(
         case,
         now.as_str(),
-        "evade walk clear",
-        "it falls back first, the walk waiting, and no mark stays"
+        "evade clear walk clear",
+        "the retreat, over the hunt, over the walk; and no mark"
     );
     // A mark from long ago (a save, a death): dropped, not run from.
     let old = say(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.fall_back={tick=game.tick-3600,why='long gone'} rcon.print(1)").await?;

@@ -338,7 +338,7 @@ end
 -- fall back to ("standing"), a clear job (it has its own movement), a vehicle (it drives), a reaction just ended.
 function M.engaged(rec, target)
   local e = rec.entity
-  if rec.fall_back or not jobs.may_break(rec, "near") then return end
+  if not jobs.may_break(rec, "near") then return end
   local d = rec.defense or {}
   if game.tick < (d.calm_until or 0) then return end
   if not enemies.moves(target.type) then return end
@@ -358,6 +358,14 @@ function M.withdraw(rec)
   if not (jobs.may_break(rec, "near") and how_near.at(e, "withdraw")) then return end
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
     describe = "they are too much at those turrets: getting away"})
+end
+-- A clear that can't meet what comes: away, over whatever it is at, which goes on after. Whether it went.
+function M.fall_back(rec, why)
+  if not jobs.may_break(rec, "fall_back") then return false end
+  rec.defense = rec.defense or {}
+  jobs.over(rec, "fall-back", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = "retreating",
+    keep = "retreating", describe = "falling back: " .. tostring(why)})
+  return true
 end
 -- Whether the straight steps have it wedged: under WEDGED_TILES made in a second of them. Once so, it stays so for this flight.
 local WEDGED_TILES = 3

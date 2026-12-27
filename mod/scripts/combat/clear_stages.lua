@@ -386,9 +386,12 @@ function stages.over(rec, job)
   local e = rec.entity
   job.over_since = job.over_since or game.tick
   if game.tick - job.over_since > OVER_WAIT then return finish(rec, job, job.over_why) end
-  if not fit_to_fetch(e) then engineer.halt(rec) return end
   local turrets = standing(job)
   if #turrets == 0 then return finish(rec, job, job.over_why) end
+  if not fit_to_fetch(e) then engineer.halt(rec) return end
+  -- (The way there, judged once a second: one that is death is waited out like enemies near. Only that: a nest beside its turrets
+  -- makes every way there "risky".)
+  if game.tick % 60 ~= 0 or how_near.walk(e, turrets[1].position) == "death" then engineer.halt(rec) return end
   job.stand, job.after_recover, job.stalled = ground(e, turrets[1].position), "done", nil
   next_stage(job, "recover")
 end
