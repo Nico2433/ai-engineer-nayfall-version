@@ -2,6 +2,7 @@
 
 local ap_core = require("scripts.auto.autopilot_core")
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local parts = require("scripts.knowledge.parts")
@@ -82,6 +83,12 @@ local function place_all(rec, w, places, extra, label, works, opts)
       counts[item] = counts[item] + 1
       steps[#steps + 1] = {action = "place", item = item, x = at.position.x, y = at.position.y, direction = at.direction, recipe = at.recipe,
         belt_type = at.belt_type, farm_chest = at.farm_chest, seed = at.seed, guard = at.guard, exact = true}
+    else
+      local name = prototypes.item[item].place_result.name
+      local turned = parts.turned(e.surface, e.force, name, at.position, at.direction)
+      if turned then
+        log("turned part: " .. label .. " " .. name .. " at " .. geometry.short_text(at.position) .. " faces " .. turned.direction / 4 .. ", planned " .. at.direction)
+      end
     end
   end
   if theirs > 0 and #steps == 0 then return nil, label .. ": the base's robots are putting " .. theirs .. " back" end
