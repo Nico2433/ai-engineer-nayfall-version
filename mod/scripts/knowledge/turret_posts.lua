@@ -1,10 +1,12 @@
 -- Which turrets guard a place of ours and which stand out in the open (left from a fight), told from what stands today: a
--- turret guards when something of ours that works or stores is near it. What the engineer says of turrets comes from here
+-- turret guards when something of ours that works or stores is near it, or the places guarded (guard_places) say it holds one.
+-- What the engineer says of turrets comes from here
 -- (defense status, find, pick_up, deconstruct), so it doesn't pack the base's guards as a fight's leftovers.
 local util = require("scripts.core.util")
 local arms = require("scripts.knowledge.arms")
 local poles = require("scripts.knowledge.poles")
 local copies = require("scripts.core.copy")
+local places_guarded = require("scripts.knowledge.guard_places")
 
 local M = {}
 
@@ -106,7 +108,7 @@ local function call(guards, works)
 end
 
 -- The turrets of one place, told apart: those that guard (and what they stand among), and those in the open.
-local function look(cell, surface, force)
+local function look(cell, surface, force, held)
   cell.works = works_round(surface, force, cell.turrets)
   cell.guards, cell.open = {}, {}
   local last
@@ -114,7 +116,7 @@ local function look(cell, surface, force)
     -- (Turrets of a line stand by the same thing: the last one found is asked first.)
     local work = last and near(last, t) and last or beside(t, cell.works)
     last = work or last
-    local into = work and cell.guards or cell.open
+    local into = (work or held(t)) and cell.guards or cell.open
     into[#into + 1] = t
   end
   return cell
@@ -147,7 +149,10 @@ local function list(places)
   for i, p in ipairs(places) do
     if i <= FEW then
       local at, name = p.at, nil
-      if p.cell then at, name = call(p.cell.guards, p.cell.works) end
+      if p.cell then
+        at, name = call(p.cell.guards, p.cell.works)
+        at = at or spot(p.cell.guards) -- (nothing of ours by them: a place guarded whose building is gone, or not built)
+      end
       out[i] = p.n .. " " .. (name and ("by the " .. name .. " at ") or "at ") .. where(at or p.order)
     else
       more = more + p.n
@@ -178,8 +183,9 @@ function M.words(turrets, asker)
   end
   local guarded, open, others, n = {}, {}, {}, 0
   for _, s in ipairs(order) do
+    local held = places_guarded.holder(s.surface.index, s.force.index)
     for _, cell in ipairs(cells_of(turrets_of(s.surface, s.force))) do
-      look(cell, s.surface, s.force)
+      look(cell, s.surface, s.force, held)
       local g, o, x = 0, 0, 0
       for _, t in ipairs(cell.guards) do
         if mine[t.entity.unit_number] then g = g + 1 elseif s.here and arms.can_fire(t.entity) then x = x + 1 end
@@ -232,7 +238,20 @@ function M.left_bare(going)
     column[cy] = out
     return out
   end
-  local bare = {}
+  local bare, said = {}, {} -- (said: the guarded places already in it)
+  local held = places_guarded.holder(surface.index, force.index)
+  -- Whether a loaded turret that stays covers the guarded place `p`.
+  local function still_holds(p)
+    local cx, cy = cell_of(p.position)
+    for x = cx - 1, cx + 1 do
+      for y = cy - 1, cy + 1 do
+        for _, other in ipairs(staying(x, y)) do
+          if util.distance(p.position, other) <= places_guarded.COVER then return true end
+        end
+      end
+    end
+    return false
+  end
   for _, cell in ipairs(cells_of(turrets)) do
     -- (A place isn't bare while a loaded turret of it stands.)
     if #staying(cell.cx, cell.cy) == 0 then
@@ -248,6 +267,12 @@ function M.left_bare(going)
           end
         end
         if work and not covered then uncovered[#uncovered + 1] = t end
+        -- (Nothing of ours by it: a guarded place it holds, its building gone or not built yet, is left bare the same.)
+        local p = not work and held(t)
+        if p and not said[p] and not still_holds(p) then
+          said[p] = true
+          bare[#bare + 1] = {at = p.position}
+        end
       end
       if #uncovered > 0 then
         local at, name = call(uncovered, works)

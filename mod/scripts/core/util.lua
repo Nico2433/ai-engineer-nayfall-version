@@ -46,6 +46,7 @@ M.inventories = inventory.inventories
 M.move_from = inventory.move_from
 M.feed_turret = inventory.feed_turret
 M.turret_spare, M.for_turrets, M.turret_total, M.gun_short = inventory.turret_spare, inventory.for_turrets, inventory.turret_total, inventory.gun_short
+M.gun_holds = inventory.gun_holds
 
 M.emit = event_queue.emit
 M.first_engineer = event_queue.first_engineer

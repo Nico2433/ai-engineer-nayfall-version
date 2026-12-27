@@ -4,6 +4,7 @@ local M = shared.facade
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
+local places = require("scripts.knowledge.guard_places")
 local turret_posts = require("scripts.knowledge.turret_posts")
 local memory = require("scripts.crew.memory")
 local marks = require("scripts.crew.marks")
@@ -90,6 +91,7 @@ local kind_pickup = {
             or "to get things out of it use take (item, count); to mine the chest itself anyway: force true"))
       end
     end
+    if args.external then places.taken(target, true) end -- (a turret taken down on somebody's order stays down)
     return {target = target, name = target.name, unit = target.unit_number, where = geometry.short_text(target.position), ordered = args.external,
       -- (A place's last turret, asked for: done, and said.)
       left_bare = args.external and turret_posts.left_bare({target}) or nil,

@@ -51,6 +51,8 @@ local function row(name, fn)
   if v then v.destroy() end
   if rec.entity and rec.entity.valid then rec.entity.destroy() end
   storage.tasks[id], storage.goals[id], storage.engineers[id], storage.engineer_order, storage.sally = nil, nil, nil, nil, nil
+  storage.guard = nil
+  if storage.keep_busy then storage.keep_busy[id] = nil end
 end
 storage.tasks, storage.goals = storage.tasks or {}, storage.goals or {}
 local function walk(rec, whose) J.start(rec, "walk", {x = 50, y = 50}, whose) return rec.job end
@@ -245,28 +247,31 @@ end)
 row("'stop' during a repair isn't taken up again", function(rec)
   local wall = put(rec, "stone-wall", 20, 6)
   wall.health = 50
-  rec.defense = {kit_on = false, repairs = {[wall.unit_number] = wall}}
+  rec.defense = {kit_on = false}
+  mod("guard_places").damaged(wall)
   J.start(rec, "repair", {defense = "repair"})
   tools.run(rec.id, "stop", {})
-  return rec.job == nil and rec.defense.repairs == nil
+  return rec.job == nil and not mod("guard_places").damaged_unit(rec, wall.unit_number)
 end)
 row("'stop' in the chat while it evades over a repair", function(rec)
   local wall = put(rec, "stone-wall", 20, 6)
   wall.health = 50
-  rec.defense = {kit_on = false, repairs = {[wall.unit_number] = wall}}
+  rec.defense = {kit_on = false}
+  mod("guard_places").damaged(wall)
   J.start(rec, "repair", {defense = "repair"})
   under(rec)
   pcall(chat.player_says, player(), "stop", rec.id)
-  return rec.job == nil and rec.defense.repairs == nil
+  return rec.job == nil and not mod("guard_places").damaged_unit(rec, wall.unit_number)
 end)
 row("a cut repair is taken up later", function(rec)
   local wall = put(rec, "stone-wall", 20, 6)
   wall.health = 50
-  rec.defense = {kit_on = false, repairs = {[wall.unit_number] = wall}}
+  rec.defense = {kit_on = false}
+  mod("guard_places").damaged(wall)
   J.start(rec, "repair", {defense = "repair"})
   walk(rec)
-  local r = rec.defense.repairs
-  return r ~= nil and r[wall.unit_number] == wall, r and "remembered" or "forgotten: the wall stays damaged"
+  local r = mod("guard_places").damaged_unit(rec, wall.unit_number)
+  return r, r and "remembered" or "forgotten: the wall stays damaged"
 end)
 -- In a vehicle: what its own work may take it out for, and what not.
 local function seat(rec, e, how)

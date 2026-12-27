@@ -295,17 +295,16 @@ end
 local function in_the_way(e, group)
   local from, to = e.position, group[1].position
   for _, t in ipairs(group) do if util.distance(from, t.position) < util.distance(from, to) then to = t.position end end
-  local dx, dy = to.x - from.x, to.y - from.y
-  local len = math.sqrt(dx * dx + dy * dy)
+  local len = geometry.distance(from, to)
   local mine = {}
   for _, t in ipairs(group) do mine[t.unit_number] = true end
-  for _, t in ipairs(targets(e, {x = from.x + dx / 2, y = from.y + dy / 2}, len / 2 + 50)) do
+  for _, t in ipairs(targets(e, geometry.toward(from, to, len / 2), len / 2 + 50)) do
     if not mine[t.unit_number] then
       local p = t.position
-      local along = len > 0 and ((p.x - from.x) * dx + (p.y - from.y) * dy) / len or 0
+      local along, off = geometry.along(from, to, p)
       local ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
       -- (Short of the last stretch, where the group's own neighbours stand.)
-      if along > 0 and along < len - LINK and math.abs((p.x - from.x) * dy - (p.y - from.y) * dx) / len < math.max(ok and ap and ap.range or 0, 16) + 4 then
+      if along > 0 and along < len - LINK and off < math.max(ok and ap and ap.range or 0, 16) + 4 then
         return t
       end
     end

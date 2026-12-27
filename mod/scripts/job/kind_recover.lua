@@ -78,23 +78,50 @@ function M.grab_corpse(rec)
 end
 
 -- How near a hostile unit may be before a trip the mod started by itself turns back.
-local TURN_BACK = how_near.turn_back
 
--- The next corpse of an explicit trip: ranked, not `skipped`, its way not deadly unless `force`. Returns the entry, or nil and the
--- reason the first one was refused (nil when none is left at all).
+-- Why an ordered trip to the corpse `c` isn't begun, or nil; with the figures it was judged by. Sure death is refused to anybody, and
+-- what a forced trip died of isn't gone for again until something changed. An arming under way is waited for: the way is asked
+-- again as it sets out (calm.turns).
+local function refused(rec, c, force)
+  local e, at = rec.entity, c.entity.position
+  if M.arming(rec) then return nil end
+  local level, v = how_near.walk(e, at, true)
+  local left = deaths.seconds_left(c)
+  local lasts = left and (". The corpse lasts " .. math.ceil(left / 60) .. " more minutes") or ""
+  if level == "death" then
+    return "Not started: the trip to the corpse at " .. serpent.line(c.position) .. " is sure death (" .. how_near.seen(v) ..
+      "). What would make it possible: " .. how_near.would_help(v) .. lasts, v
+  end
+  if c.tried and level ~= "safe" and not how_near.changed(c.tried, v) then
+    return "Not started: I died on that very trip and nothing it goes by has changed (" .. how_near.seen(v) .. "). What would make it possible: " ..
+      how_near.would_help(v) .. lasts, v
+  end
+  if not force then
+    local a = danger.assess_route(e.surface, e.position, at, e.force)
+    if a.level == "deadly" then
+      return "Not started: the way to the corpse at " .. serpent.line(c.position) .. " is " .. danger.describe(a) ..
+        ". Your owner decides: ask them; recover_corpse with force true goes by a risky way, never into sure death" .. lasts, v
+    end
+  end
+  return nil, v, level == "risky" and ("A risky way: " .. how_near.seen(v)) or nil
+end
+
+-- The next corpse of an explicit trip: ranked, not `skipped`, and not `refused`. Returns the entry, or nil and the reason the first one
+-- was refused (nil when none is left at all).
 local function next_corpse(rec, job)
   local e = rec.entity
   local why
   for _, c in ipairs(deaths.ranked(deaths.corpses(rec), e.surface, e.position)) do
     local key = c.position.x .. "," .. c.position.y
     if not (job.skipped or {})[key] then
-      local a = not job.force and danger.assess_route(e.surface, e.position, c.entity.position, e.force) or {level = "safe"}
-      -- (Risky is allowed: it is a grab in and out, within reach. Only a deadly way, a current threat, is refused.)
-      if a.level ~= "deadly" then return c end
+      local no, odds, warning = refused(rec, c, job.force)
+      if not no then
+        job.odds, job.warning = odds, warning or job.warning
+        return c
+      end
       job.skipped = job.skipped or {}
       job.skipped[key] = true
-      why = why or ("Not started: the way to the corpse at " .. serpent.line(c.position) .. " is " .. danger.describe(a) ..
-        ". Your owner decides: ask them, or, if they said to try anyway, get armed first (turrets, ammo, armor) and call recover_corpse with force true")
+      why = why or no
     end
   end
   return nil, why
@@ -116,11 +143,9 @@ local kind_recover = {
       c = deaths.at(rec, {x = args.x, y = args.y}, 6, e.surface)
       if not c then util.fail("None of the engineer's own corpses is at " .. serpent.line({x = args.x, y = args.y}) .. " (the corpses of other players are never taken)") end
       if c.entity.surface ~= e.surface then util.fail("The corpse is on " .. c.entity.surface.name .. ", another surface") end
-      local a = not args.force and danger.assess_route(e.surface, e.position, c.entity.position, e.force)
-      if a and a.level == "deadly" then
-        util.fail("Not started: the way to the corpse at " .. serpent.line(c.position) .. " is " .. danger.describe(a) ..
-          ". Your owner decides: ask them, or, if they said to try anyway, get armed first (turrets, ammo, armor) and call recover_corpse with force true")
-      end
+      local no, odds, warning = refused(rec, c, args.force)
+      if no then util.fail(no) end
+      job.odds, job.warning = odds, warning
     else
       local all = deaths.corpses(rec)
       if #all == 0 then util.fail("There's no corpse of the engineer to recover") end
@@ -131,6 +156,7 @@ local kind_recover = {
       job.all, job.taken, job.recovered = true, 0, 0
     end
     job.corpse, job.target = c.entity, util.pos(c.entity.position)
+    if not args.quiet then job.set_out = util.pos(e.position) end
     local more = job.all and (#deaths.corpses(rec) - 1) or 0
     job.describe = "recovering the engineer's corpse at " .. serpent.line(job.target) .. (c.items and (" (" .. c.items .. " items)") or "") ..
       (more > 0 and (", then " .. more .. " more of its own") or "")
@@ -138,6 +164,13 @@ local kind_recover = {
   end,
   tick = function(rec, job)
     local e = rec.entity
+    -- (One that waited for the arming wasn't judged when asked: it is now, as it sets out.)
+    local waited = not job.quiet and not job.odds and job.corpse and job.corpse.valid and deaths.find(rec, job.corpse)
+    if waited then
+      local no, odds, warning = refused(rec, waited, job.force)
+      if no then util.fail(no) end
+      job.odds, job.warning = odds, warning or job.warning
+    end
     local there = job.corpse and job.corpse.valid and job.corpse.surface
     if there ~= e.surface then
       -- Taken by the one grab, gone, or left behind on another surface: an explicit trip goes on to the next one here, or ends
@@ -156,7 +189,7 @@ local kind_recover = {
       if a.level == "deadly" then util.fail("Turned back on the way to the corpse: " .. danger.describe(a)) end
     end
     -- The mod's own trip turns back when hostile units come near (a fight started or a herd walked in): the owner or the model decides then.
-    if job.quiet and game.tick % 30 == 0 and enemies.any_near(e.surface, e.force, e.position, TURN_BACK, enemies.ROAMING_TYPES) then
+    if job.quiet and game.tick % 30 == 0 and how_near.at(e, "turn_back", enemies.ROAMING_TYPES) then
       util.fail("Turned back on the way to the corpse: hostile units came near")
     end
     -- (Within reach is enough: grabbed and away, not walked up to and stood beside while the enemies come.)

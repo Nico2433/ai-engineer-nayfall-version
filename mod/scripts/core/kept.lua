@@ -70,6 +70,8 @@ M.KEYS = {
   goal_plans = {"production/goals_planning", "engineer", mods = true, research = true}, -- a goal's plan being looked for
   goals = {"knowledge/goals_ledger", "engineer"},
   grants = {"crew/roster", "engineer", "player"},
+  guard = {"knowledge/guard_places", "surface:force:*"}, -- the places guarded, and their rings and spending
+  guard_gathered = {"knowledge/guard_places", "surface"}, -- where the last groups of the enemy's gathered, and where to
   ground = {"production/index", "surface"},
   had_budget = {"knowledge/reach"},
   had_here = {"knowledge/reach", "force|surface|*", mods = true},
@@ -136,6 +138,7 @@ M.KEYS = {
   ship_claims = {"crew/ship"}, -- by platform index: {station, holders, ...}
   slot_roles = {"combat/kit_roles", mods = true}, -- (0.2.80's: nothing reads it any more)
   sources_counts = {"knowledge/sources", "surface_name|*"},
+  sources_open = {"knowledge/sources", mods = true}, -- (old answers to ask again; a surface gone by then is passed over)
   sources_refresh = {"knowledge/sources"},
   sources_seen = {"knowledge/sources", "surface_name|*"},
   sources_sets = {"knowledge/sources", mods = true}, -- (an older version's)

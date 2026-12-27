@@ -1,4 +1,5 @@
 -- Job part, ghost rules: which ghosts the build job may take, their items, footprint, refusals.
+local places = require("scripts.knowledge.guard_places")
 local geometry = require("scripts.core.geometry")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
@@ -16,7 +17,8 @@ local jobs_machines = require("scripts.job.jobs_machines")
 local making, takeable = jobs_machines.making, jobs_machines.takeable
 local containers = require("scripts.core.containers")
 local feeders = require("scripts.core.feeders")
-local check_safe = jobs_walking.check_safe
+local check_safe, check_spot = jobs_walking.check_safe, jobs_walking.check_spot
+local how_near = require("scripts.knowledge.calm")
 local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
 
@@ -80,7 +82,35 @@ function M.ghost_reserved(rec, ghost, own)
 end
 
 -- Why a ghost can't be built here whatever the engineer holds (owner's intent and the planet), else nil.
--- `job.safe`: check_safe per chunk: true, or why not.
+-- Why the engineer isn't to build at `ghost`, or nil. A chunk with nothing near it is judged once (`job.safe`); else each ghost
+-- at its own place, and a refusal holds for REASK: enemies come and go. An order is told once of a risky way (`job.warning`).
+local REASK = 60 * 60
+local function unsafe_spot(rec, job, ghost)
+  local e, p = rec.entity, ghost.position
+  local chunk = geometry.chunk_key(p)
+  local middle = {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16}
+  if job.safe[chunk] == nil then job.safe[chunk] = how_near.foe(e.surface, e.force, middle, "ghosts") == nil end
+  if job.safe[chunk] == true then return nil end
+  -- (Asked by cell, at its middle: under 6 tiles from any ghost of it, less than the margin a worm's reach is given.)
+  local cell = {x = math.floor(p.x / 8) * 8 + 4, y = math.floor(p.y / 8) * 8 + 4}
+  job.spots = job.spots or {}
+  local key = geometry.tile_key(cell)
+  local seen = job.spots[key]
+  if seen and game.tick < seen.till then return seen.why end
+  local ok, warning = pcall(function()
+    check_spot(rec, cell)
+    if job.set_out then return select(2, check_safe(rec, cell)) end
+  end)
+  local why
+  if ok then job.warning = job.warning or warning
+  elseif type(warning) == "table" and warning.expected then why = "too dangerous there (enemies)"
+  else
+    util.unexpected("whether a ghost's place is safe", warning)
+    why = "I couldn't tell whether it is safe there"
+  end
+  job.spots[key] = {why = why, till = game.tick + REASK}
+  return why
+end
 local function ghost_refusal(rec, job, ghost)
   if not M.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
   local e, p = rec.entity, ghost.position
@@ -94,13 +124,7 @@ local function ghost_refusal(rec, job, ghost)
       return "it would freeze there: no heat source reaches it"
     end
   end
-  local chunk = geometry.chunk_key(p)
-  if job.safe[chunk] == nil then
-    local ok, err = pcall(check_safe, rec, {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16})
-    if not ok then util.unexpected("whether a ghost's place is safe", err) end
-    job.safe[chunk] = ok or (type(err) == "table" and err.expected and "too dangerous there (enemies)" or "I couldn't tell whether it is safe there")
-  end
-  if job.safe[chunk] ~= true then return job.safe[chunk] or "too dangerous there (enemies)" end
+  return unsafe_spot(rec, job, ghost)
 end
 
 -- How many of each item an expansion left free for a smelt (jobs.can_gather): the pack's rest (`avail`), and the chests'
@@ -466,7 +490,7 @@ function M.robots_count(rec)
   local n = 0
   local holders = {rec.auto and rec.auto.works}
   for _, goal in ipairs(goals.here(rec)) do holders[#holders + 1] = goal end
-  for _, a in ipairs(rec.auto and rec.auto.attacks or {}) do holders[#holders + 1] = a.down end
+  for _, down in ipairs(places.downs(rec)) do holders[#holders + 1] = down end
   for _, holder in ipairs(holders) do
     for key in pairs(holder.robots and holder.robots.left or {}) do
       local part = holder.parts and holder.parts[key]
@@ -475,8 +499,7 @@ function M.robots_count(rec)
   end
   local d = rec.defense
   for unit in pairs(d and d.robots and d.robots.left or {}) do
-    local ent = d.repairs and d.repairs[unit]
-    if ent and ent.valid and ent.health < ent.max_health then n = n + 1 end
+    if places.damaged_unit(rec, unit) then n = n + 1 end
   end
   return n
 end

@@ -13,16 +13,21 @@
 --   2 queue        what a player said last comes before what the mod does by itself; block, a player's too, waits for the queue itself
 --   3 replace      a player's standing orders: a lost vehicle first (made once), then
 --     keep_fed     the machines kept fed (due again every five seconds: after the one-off errand)
+--     guard        turrets where something was lost in the last half minute (keep-busy's look sends for them): a loss that needs its
+--                  turrets back doesn't wait for the pack, better ammo, a repair or the kit. A turret running low is loaded all the same.
 --   4 its own      keep_busy (the goals and an order's drills too; it asks the keep-fed order's action itself), pack, refill (turrets low),
 --                  better_ammo, repairs, kit and kit_pass. Among these no order but the clocks: keep-busy and the turrets' upkeep take
 --                  turns (defense.upkeep_turn), upkeep, repairs and kit share a clock and go in that order (events_ticks, defense.tick)
 -- Without walk or job, so in no order: rod (a lightning rod beside it), armour, leave_seat (its own work may get it out of a vehicle).
 -- fall_back: getting away from what it can't meet, at once.
+-- A new claimant that holds others back counts as due only while its own look will take the engineer, or put it off: whatever its
+-- look passes over would hold those below it for good.
 local locate = require("scripts.core.where")
 local job_chain = require("scripts.core.job_chain")
 local engineer = require("scripts.crew.engineer")
 local deaths = require("scripts.crew.deaths")
 local memory = require("scripts.crew.memory")
+local places = require("scripts.knowledge.guard_places")
 local crafts = require("scripts.crew.crafts")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
@@ -78,6 +83,8 @@ local TAKES = {
   keep_fed = function(rec) return hands(rec) and not (rec.keep_held or locate.aboard(rec) or talking(rec)) and "free" or nil end,
   -- (An order waiting for its drills is keep-busy's to serve: no `idle` here.)
   keep_busy = function(rec) return not (rec.job or rec.crafting or talking(rec)) and "free" or nil end,
+  -- (Keep-busy's look sends for the turrets: free as that is.)
+  guard = function(rec) return not (rec.job or rec.crafting or talking(rec) or locate.aboard(rec)) and "free" or nil end,
   pack = function(rec) return hands(rec) and not (kit_off(rec) or crafts.held(rec) or locate.aboard(rec)) and "free" or nil end,
   -- (In a seat too: it loads what the seat reaches. Its crafting goes on while it walks: ammo goes first in the craft queue.)
   refill = function(rec) return idle(rec) and "free" or nil end,
@@ -93,10 +100,11 @@ local ORDER = {
   {"queue", function(rec) return M.queued(rec) end}, -- (job/tasks.lua's)
   {"replace", memory.replace_due},
   {"keep_fed", memory.keep_due},
+  {"guard", places.due},
 }
 -- How many of ORDER go before each.
-local BEHIND = {corpse = 0, queue = 1, block = 1, replace = 2, keep_fed = 3, keep_busy = 3,
-  pack = 4, refill = 4, better_ammo = 4, repairs = 4, kit = 4, kit_pass = 4}
+local BEHIND = {corpse = 0, queue = 1, block = 1, replace = 2, keep_fed = 3, keep_busy = 3, guard = 4, refill = 4,
+  pack = 5, better_ammo = 5, repairs = 5, kit = 5, kit_pass = 5}
 
 -- Whether `why` may have the engineer now, and what becomes of the job it is at: "free" (it is at nothing), "keep" (the job is set aside and
 -- goes on after), "drop" (it is decided again); nil: it may not. `other` (sally): the thing bitten is another player's, so only when idle.

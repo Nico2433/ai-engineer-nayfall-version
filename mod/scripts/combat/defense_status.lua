@@ -7,6 +7,7 @@ local marks = require("scripts.crew.marks")
 local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.defense_shared")
 local route = require("scripts.crew.vehicle_route")
+local places = require("scripts.knowledge.guard_places")
 local arms = require("scripts.knowledge.arms")
 local turret_posts = require("scripts.knowledge.turret_posts")
 local defense_equipment = require("scripts.combat.defense_equipment")
@@ -48,7 +49,7 @@ function M.status(rec)
     kit = M.kit and M.kit.summary(rec) or nil,
     on_planned_ground = d.on_planned,
     robots = robots > 0 and (robots .. " destroyed or damaged: the base's construction robots see to them") or nil,
-    repairs = (d.repairs and next(d.repairs)) and "buildings of yours are damaged and waiting for repair" or (d.last_repair and d.last_repair.ok and d.last_repair.result) or nil,
+    repairs = places.broken(rec, true)[1] and "buildings of yours are damaged and waiting for repair" or (d.last_repair and d.last_repair.ok and d.last_repair.result) or nil,
     ammo_shortage = d.short and {turrets_low = d.short.turrets_low, why = d.short.why} or nil,
     automation = "Turret ammo is carried by hand by me while idle; walls and turrets are hand-placed.",
   }
@@ -144,17 +145,10 @@ function M.arm_up(rec, args)
   local main = rec.entity.get_main_inventory()
   local steps, before, listed = {}, {}, {}
   if ride then steps[#steps + 1] = {action = "ride", x = wants[1].x, y = wants[1].y, vehicle = route.name(ride), tag = "arm"} end
-  -- (The building items go into their chest first, so the pack has room for the kit.)
-  if #swap > 0 then
-    rec.defense = rec.defense or {}
-    local items = {}
-    local from = {}
-    for _, st in ipairs(swap) do
-      steps[#steps + 1] = st
-      items[st.item] = (items[st.item] or 0) + st.count
-      from[#from + 1] = {item = st.item, count = st.count, x = st.x, y = st.y}
-    end
-    jobs.owe(rec, "swapped", {items = items, from = from, tick = game.tick})
+  -- (The building items go into their chest first, so the pack has room for the kit; what went in is owed back, kind_steps.)
+  for _, st in ipairs(swap) do
+    st.lends = "swapped"
+    steps[#steps + 1] = st
   end
   for _, w in ipairs(wants) do
     steps[#steps + 1] = w.step or {action = "take", item = w.item, count = w.count, x = w.x, y = w.y, tag = "arm", expect_unit = w.unit}
@@ -199,6 +193,24 @@ local function beside_vehicle(rec, sub)
   sub.beside = not ok or done ~= nil
   return sub.beside
 end
+-- What the chests didn't give of what the arming set out to fetch (gone or emptied by the time it got there, or fewer in them), a line
+-- an item, or nil.
+local function lacking(job, wants)
+  local planned, items, out = {}, {}, {}
+  for _, w in ipairs(wants) do
+    if not planned[w.item] then items[#items + 1] = w.item end
+    planned[w.item] = (planned[w.item] or 0) + w.count
+  end
+  for _, item in ipairs(items) do
+    local got, why = job.got[item] or 0, nil
+    if got < planned[item] then
+      for _, s in ipairs(job.skipped) do if s.item == item then why = s.why end end
+      out[#out + 1] = (planned[item] - got) .. " " .. item .. " short: " .. got .. " of the " .. planned[item] .. " planned came" ..
+        (why and (" (" .. tostring(why):sub(1, 160) .. ")") or "")
+    end
+  end
+  return out[1] and out or nil
+end
 jobs.kinds.equip = {
   start = function(_, step) return {step = step, describe = "equipping"} end,
   tick = function(rec, sub)
@@ -213,6 +225,8 @@ jobs.kinds.equip = {
     end
     local report = sub.report
     report.better = step.args.tell and M.better(rec, step.args) or nil
+    -- (On what is equipped: a clear that waited passes that on, and nothing else of this report.)
+    if report.equipped and job.got then report.equipped.short = lacking(job, step.wants) end
     job.arm_report = report
     local ride = step.wants.vehicle
     if ride and ride.entity and ride.entity.valid and util.distance(rec.entity.position, ride.entity.position) <= defense_equipment.REACH then
