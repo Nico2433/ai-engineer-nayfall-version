@@ -14,6 +14,11 @@ M.BELT_LAG = 10
 -- One of its own machines that an arm empties is delivering what it makes: what lies ready this much farther off is taken first.
 M.ARM_LAG = 30
 
+-- How far it goes without weighing the walk: `NEAR` for a round (the look at the force's production goes no farther), `WALK` to its own and what it was given.
+M.NEAR, M.WALK = 64, 100
+-- A walk is worth it up to this many tiles for each item brought back (twenty wood from trees is about a 100-tile walk's time).
+M.FAR_TILES = 5
+
 local function between(a, b)
   local dx, dy = a.x - b.x, a.y - b.y
   return math.sqrt(dx * dx + dy * dy)
@@ -33,7 +38,16 @@ local function route(stops, at)
   end
   return cost + lag
 end
-M.route = route
+M.between, M.route = between, route
+
+-- How many of an item a walk of `d` tiles to a place with `have` to give may bring, for something short of `need`: that or, of a raw material, a
+-- stack out of half, or all of it where that is less; nil when it isn't worth the walk. `stack`: its stack size; `raw`: a hand digs or smelts it.
+-- What no hand does counts as a stack: there is no other way to it.
+function M.worth(need, have, d, stack, raw)
+  local n = math.min(have, math.max(need, raw and math.min(stack, math.floor(have / 2)) or 0))
+  local counted = raw and n or math.max(n, stack)
+  return n > 0 and d <= M.FAR_TILES * counted and n or nil
+end
 
 -- Of `list` ({x, y, unit, avail, lag}) what to go to from `at` for `need`: the cheapest round of at most MOST stops that brings it all, in
 -- the order it is walked, true and its cost; or, when no such round is, the MOST that bring most, the fullest first, and false.

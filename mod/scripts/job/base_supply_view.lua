@@ -5,6 +5,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local working_stock = require("scripts.job.working_stock")
 local choice = require("scripts.knowledge.supply_choice")
+local decide = require("scripts.job.supply_decide")
 
 return function(M, H)
 local data, key_of, cell_key, item_key = H.data, H.key_of, H.cell_key, H.item_key
@@ -218,7 +219,6 @@ function M.ready(rec)
   return not M.on() or around(rec) ~= nil
 end
 
-local VERIFY = 4 -- choices read live at most
 
 -- What the force's production round the engineer holds of `item`, past each one's floor, for the choice (supply_choice.lua):
 -- {{entity, unit, kind, avail, x, y, lag, entry}, ...} from the view's snapshots (view.keys, made with the view) and the landing pads,
@@ -269,27 +269,15 @@ function M.holders(rec, item, quality, need, skip, at)
   return out, loose == true
 end
 
--- The choice among `list` for `need` (choice.pick), its places read again: a snapshot is of when the view was made. One that has less by now
--- counts for what it has, and the choice is made again.
+-- What the force's place `entry` gives of the item by now, past what is held back: a view is of when it was made.
+function M.now(entry, item, quality)
+  local have = entry.entity.valid and stock(entry, item, quality) or 0
+  return have > 0 and have - keep(entry, item_key(item, quality), have) or 0
+end
+
+-- The choice among `list` for `need` (decide.choose), the force's places of it read again.
 function M.choose(list, need, at, item, quality)
-  local stops, covers, cost
-  for _ = 1, VERIFY do
-    stops, covers, cost = choice.pick(list, need, at)
-    local less = false
-    for _, c in ipairs(stops) do
-      local entry = c.entry
-      if entry then
-        local have = entry.entity.valid and stock(entry, item, quality) or 0
-        local avail = have > 0 and have - keep(entry, item_key(item, quality), have) or 0
-        less, c.avail = less or avail < math.min(c.avail, need), avail
-      end
-    end
-    if not less then break end
-  end
-  for i = #stops, 1, -1 do
-    if stops[i].avail <= 0 then table.remove(stops, i) end
-  end
-  return stops, covers, cost
+  return decide.choose(list, need, at, function(p) return p.entry and M.now(p.entry, item, quality) end)
 end
 
 -- The source of the force's production to take `item` from (an errand's next stop): the first of the round that brings `need`, else the
@@ -384,22 +372,18 @@ end
 M.FAR_TICKS = 600 -- an engineer looks for an item this often at most
 M.FAR_TRIES = 40 -- chests holding enough that are looked at, nearest first
 -- A walk is worth it up to this many tiles for each item brought back (twenty wood from trees is about a 100-tile walk's time).
-M.FAR_TILES = 5
+M.FAR_TILES = choice.FAR_TILES
 M.FAR_TOLD = 36000 -- a refused item is said again after this long (ten minutes)
 
--- How many of `item` a walk of `d` tiles to a place with `have` to give may bring, for something short of `need`: that or, of a raw material, a
--- stack out of half, or all of it where that is less; nil when it isn't worth the walk. What no hand digs or smelts counts as a stack: there is no
--- other way to it. (Not by working_stock.load: a fight on, a hit just taken or a full pack say how many it takes there, not whether that place is one.)
+-- How many of `item` a walk of `d` tiles to a place with `have` to give may bring, for something short of `need` (choice.worth), or nil when it
+-- isn't worth the walk.
 function M.worth(item, need, have, d)
-  local stack, raw = prototypes.item[item].stack_size, working_stock.raw(item)
-  local n = math.min(have, math.max(need, raw and math.min(stack, math.floor(have / 2)) or 0))
-  local counted = raw and n or math.max(n, stack)
-  return n > 0 and d <= M.FAR_TILES * counted and n or nil
+  return choice.worth(need, have, d, prototypes.item[item].stack_size, working_stock.raw(item))
 end
 
 -- What engineer `rec` would get out of `m`, which has `have` of `item` to give, going there for `need` of it (M.worth past WALK tiles), or nil when it isn't
 -- worth the walk: its own and the chests it was given, wherever they stand.
-M.WALK = 100
+M.WALK = choice.WALK
 function M.going(rec, m, item, need, have)
   local d = util.distance(m.position, rec.entity.position)
   if d <= M.WALK then return have end

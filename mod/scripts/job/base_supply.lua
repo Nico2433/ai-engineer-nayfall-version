@@ -32,12 +32,13 @@ local util = require("scripts.core.util")
 local working_stock = require("scripts.job.working_stock")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
+local choice = require("scripts.knowledge.supply_choice")
 
 local M = {}
 
 M.SETTING = "ai-engineer-use-force-production"
 M.OFF_SAID = "using the force's production is off in the map settings"
-M.RADIUS = 64
+M.RADIUS = choice.NEAR
 M.TTL = 60
 M.CELL = 8
 M.CELLS_PER_TICK = 8
