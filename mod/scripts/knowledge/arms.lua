@@ -28,6 +28,7 @@
 --   enemies    the list threat.enemies gives, or a function returning it (read only when two ammos are to be compared)
 --   force, ap, turret   the weapon, so the value counts the force's research and the shots a second (else per hit)
 --   e, at, ignore       the engineer, where the ammo is fired from, an entity to leave out of the blast guard
+--   list       the part of `ammo_list` to look through (a caller that has sorted it already)
 --   hand       it goes into a hand gun: no bomb (threat.bomb), loaded or not
 --   loaded     the ammo in the slot now (kept unless another does KEEP more); keep_held: it must also be held (`least`) to be kept
 --   loaded_n, fill      how many are in the slot now, and the most that would go in: another kind counts only when what goes in is worth
@@ -400,7 +401,7 @@ function M.pick(ctx)
   local count, least = counter(ctx), ctx.least or 1
   local cands, off = {}, nil
   local room = ctx.room or (ctx.turret and M.turret_room(ctx.turret)) or nil
-  for _, a in ipairs(M.ammo_list()) do
+  for _, a in ipairs(ctx.list or M.ammo_list()) do
     if ctx.cats[a.category] and not (ctx.hand and threat.bomb(a.name)) and (not ctx.filter or ctx.filter(a.name)) then
       local n = count(a.name)
       if n >= least then

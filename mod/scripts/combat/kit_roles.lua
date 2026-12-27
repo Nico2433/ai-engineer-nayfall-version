@@ -122,7 +122,7 @@ end
 -- The same with the role of each, as the plan over what it holds names it (`foes`: as combat/gear is handed them).
 local function slot_roles(e, foes)
   local list = slots(e)
-  local plan = gear.roles(e, function(n) return e.get_item_count(n) end, foes)
+  local plan = gear.held(e, foes)
   local function is(key, s) return plan[key] ~= nil and plan[key].name == s.gun end
   for _, s in ipairs(list) do
     -- (An empty slot of the area gun: its ammo stays in the pack beside our buildings.)

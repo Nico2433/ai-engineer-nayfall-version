@@ -57,8 +57,17 @@ function D.gun(facts, g)
     local w = facts.worn[i]
     if w and w.gun == g and w.ammo then loaded = w.ammo end
   end
+  -- (The ammo of the game is looked through once a gun: what is plain and what is area.)
+  local kinds = {[false] = {}, [true] = {}}
+  for _, a in ipairs(arms.ammo_list()) do
+    if cats[a.category] then
+      local list = kinds[threat.hits_area(a.name)]
+      list[#list + 1] = a
+    end
+  end
   local function standing(area, score)
-    local best = arms.pick{cats = cats, hand = true, count = avail, tier = tier, loaded = loaded, keep_held = true, score = score,
+    if #kinds[area] == 0 then return nil end
+    local best = arms.pick{list = kinds[area], cats = cats, hand = true, count = avail, tier = tier, loaded = loaded, keep_held = true, score = score,
       enemies = facts.enemies, filter = function(name) return threat.hits_area(name) == area end}
     if not best then return nil end
     return {name = g, range = arms.range_with(ap, best), area = area, ammo = best, line = threat.ammo(best).line or false,

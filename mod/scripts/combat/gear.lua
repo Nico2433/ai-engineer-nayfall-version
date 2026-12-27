@@ -2,6 +2,7 @@
 -- This file reads the game and hands the facts to combat/gear_decide.lua, which works them out. Whoever wants the roles, or what
 -- a gun or a turret is fed with, asks here.
 local handcraft = require("scripts.core.handcraft")
+local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.knowledge.arms")
@@ -55,7 +56,13 @@ local function facts_of(e, has, count, foes)
       return e.get_main_inventory().get_item_count(g) > 0 or handcraft.count(e, g) > 0
     end,
     can = can,
-    n = function(name) return count and count(name) or math.max(e.get_item_count(name), handcraft.count(e, name)) end,
+    n = function(name)
+      if count then return count(name) end
+      local held = e.get_item_count(name)
+      -- (Past enough rounds nobody asks how many more could be made, and asking costs: some 0.07 ms a recipe in a big pack.)
+      if held * (prototypes.item[name].magazine_size or 1) >= D.ENOUGH then return held end
+      return math.max(held, handcraft.count(e, name))
+    end,
     sure = function(name)
       if not can(name) then return 0 end
       return count and count(name) or e.get_item_count(name)
@@ -79,6 +86,49 @@ end
 function M.roles(e, count, foes)
   return M.roles_by(e, count and function(n) return count(n) > 0 end, count, foes)
 end
+-- Everything `held`'s answer hangs on. A count matters up to ENOUGH only (a magazine holds a round or more), so firing changes nothing.
+local hand_items, hand_categories
+local function hangs_on(e, enemies)
+  if not hand_items then
+    local items, cats = {}, {}
+    for _, g in ipairs(arms.hand_guns()) do
+      items[g] = true
+      for c in pairs(arms.categories(gunproto.attack(prototypes.item[g]))) do cats[c] = true end
+    end
+    for _, a in ipairs(arms.ammo_list()) do if cats[a.category] then items[a.name] = true end end
+    hand_items, hand_categories = sorted.keys(items), sorted.keys(cats)
+  end
+  local out = {e.force.index, e.surface.index}
+  local function add(x) out[#out + 1] = x end
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  for i = 1, #guns do
+    add(guns[i].valid_for_read and guns[i].name or "-")
+    add(ammo[i].valid_for_read and ammo[i].name or "-")
+  end
+  for _, name in ipairs(hand_items) do
+    local n = e.get_item_count(name)
+    if n > 0 then add(name); add(math.min(n, D.ENOUGH)) end
+  end
+  for _, c in ipairs(hand_categories) do add(e.force.get_ammo_damage_modifier(c)); add(e.force.get_gun_speed_modifier(c)) end
+  local top = priority_of(e)
+  add(top and top.name or "-")
+  for _, en in ipairs(enemies or {}) do add(en.name); add(en.weight); add(en.health) end
+  return table.concat(out, " ")
+end
+-- The roles over what it holds, as last worked out while nothing they hang on has changed: for whoever only names them. Not in
+-- `storage`: what is kept here is asked for by all of the above, so a player who joins without it gets the same answer, only later.
+-- (The enemies are read every time, kept answer or not: reading them may write `storage`, the same in every game.)
+local last = {}
+function M.held(e, foes)
+  local enemies = type(foes) == "function" and foes() or foes
+  local key, kept = hangs_on(e, enemies), last[e.unit_number]
+  if not (kept and kept.key == key) then
+    kept = {key = key, roles = M.roles(e, function(n) return e.get_item_count(n) end, enemies)}
+    last[e.unit_number] = kept
+  end
+  return kept.roles
+end
+
 -- The gun of a role (`info`): two stacks of its ammo, never fewer than the rounds that count as enough (a stack of railgun ammo is 10);
 -- `least`: more than that, for a job. `count`: what there is to take it from (nil: what it holds). `foes`: as `roles` was handed them.
 function M.feed_gun(e, info, count, least, foes)
