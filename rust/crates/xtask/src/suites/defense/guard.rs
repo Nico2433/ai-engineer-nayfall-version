@@ -44,15 +44,19 @@ local function group(n, here, x, y, near_x, near_y, kind)
   return first
 end
 local function plates(n) f.get_item_production_statistics(s).on_flow("iron-plate", n) end
--- One look of autopilot's for turrets by engineer `id`: what it set out to place, put there at once. The places it placed at.
-local function look(id)
-  local rec = storage.engineers[id]
+-- `rec` with nothing to do: free to be sent.
+local function quiet(rec)
   -- (No hunt: the turrets wait while one goes, and that is sally's own.)
   rec.job, storage.sally = nil, nil
   -- (Nor anything crafting: the upkeep's own rounds from the plates it holds would have it busy.)
   local e = rec.entity
   while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = 100000} end
   rec.crafting, rec.crafts = nil, nil
+end
+-- One look of autopilot's for turrets by engineer `id`: what it set out to place, put there at once. The places it placed at.
+local function look(id)
+  local rec = storage.engineers[id]
+  quiet(rec)
   local D, A = mod("auto.autopilot_defend"), mod("auto.autopilot")
   local job = D.defend(rec, A.survey(rec))
   local at = {}
@@ -65,6 +69,9 @@ local function look(id)
         at[#at + 1] = {x = t.position.x, y = t.position.y}
         t.insert{name = "firearm-magazine", count = 10}
         rec.entity.remove_item{name = step.item, count = 1}
+        rec.job = {auto = {guard = job.guard}}
+        mod("job.jobs").on_placed(rec, t)
+        rec.job = nil
       end
     end
   end
@@ -109,7 +116,8 @@ async fn fresh(server: &Server) -> R<()> {
         "for id, r in pairs(storage.engineers) do if id >= 900 then if r.entity and r.entity.valid then r.entity.destroy() end \
            storage.engineers[id] = nil if storage.keep_busy then storage.keep_busy[id] = nil end end end \
          storage.engineer_order, storage.guard, storage.guard_gathered, storage.sally, storage.attack_counts = nil, nil, nil, nil, nil \
-         game.forces.player.get_item_production_statistics(game.surfaces[1]).clear() rcon.print(1)",
+         game.forces.player.get_item_production_statistics(game.surfaces[1]).clear() \
+         for _, t in ipairs(game.surfaces[1].find_entities_filtered{type = 'ammo-turret'}) do t.destroy() end rcon.print(1)",
     )
     .await?;
     modl(server, &flat(128, true)).await?;
@@ -416,7 +424,8 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
     // Where no turret is to stand: within 29 tiles of a nest under a mod that takes it (compat's keep_out, stood in for), or within
     // a worm's reach (knowledge/danger: a small worm's 25 and 8, a behemoth's 48 and 8). A place all so gets no turret and says why,
     // once; partly so, its turrets go on the other spots.
-    const KEPT: &str = "local U = mod('core.util') storage.t_keep = U.keep_out U.keep_out = function() return 29, {'unit-spawner'} end ";
+    // (The mod's own is put by in a global: test servers stop on a function in storage.)
+    const KEPT: &str = "local U = mod('core.util') t_keep = U.keep_out U.keep_out = function() return 29, {'unit-spawner'} end ";
     for (name, stub, enemy, x, barred, inside) in [
         (
             "kept out altogether: no, with the reason",
@@ -463,7 +472,7 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
         let placed = looks(server, 900, 3).await?;
         let said = ask(
             server,
-            "if storage.t_keep then mod('core.util').keep_out = storage.t_keep storage.t_keep = nil end local n = 0 \
+            "if rawget(_G, 't_keep') then mod('core.util').keep_out = t_keep t_keep = nil end local n = 0 \
              for _, x in ipairs(storage.engineers[900].auto.log or {}) do if x.text:find('No turret can stand at', 1, true) then n = n + 1 end end says(n)",
         )
         .await?;
@@ -520,6 +529,41 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
         ),
     );
 
+    // Put back means a turret went up, not that someone set out: one enemy taking two that stood while the engineer was still on its
+    // way was told as lost again, and no turret went there while it lived.
+    fresh(server).await?;
+    ask(
+        server,
+        "eng(900, -20, 0) plates(20000) storage.t_x = biter(40, 1) put('gun-turret', 24, 1) put('gun-turret', 21, 1).die('enemy', storage.t_x) says(1)",
+    )
+    .await?;
+    wait_ticks(server, 3).await?;
+    let set_out = ask(
+        server,
+        "local rec = storage.engineers[900] quiet(rec) local job, why = mod('auto.autopilot_defend').defend(rec, mod('auto.autopilot').survey(rec)) \
+         local q = mod('knowledge.guard_places').at(s.index, f.index, {x = 21, y = 1}) \
+         says({job and job.guard ~= nil or false, job and job.kind or why or 'none', q and q.answer or '', q and q.by or 0})",
+    )
+    .await?;
+    wait_ticks(server, 3).await?;
+    ask(
+        server,
+        "for _, t in ipairs(s.find_entities_filtered{type = 'ammo-turret', force = f}) do t.die('enemy', storage.t_x) end says(1)",
+    )
+    .await?;
+    let back = looks(server, 900, 2).await?;
+    let told = ask(
+        server,
+        "local n = lines(900, 'lost again to the same enemy') storage.t_x.destroy() says(n)",
+    )
+    .await?;
+    row(
+        &mut wrong,
+        "one enemy takes two that stood while the engineer is on its way: they go back, nothing is said of put back",
+        set_out[0] == json!(true) && !back.is_empty() && told == json!(0),
+        format!("set out {set_out}, back {}, said {told}", back.len()),
+    );
+
     // What the engineer says of turrets (turret_posts): with the furnace they stood by gone, they still guard that place.
     fresh(server).await?;
     let got = ask(
@@ -574,7 +618,7 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
     )
     .await?;
     modl(server, "game.speed=20 rcon.print(1)").await?;
-    let mut got = Value::Null;
+    let (mut got, mut early, mut went) = (Value::Null, false, false);
     for _ in 0..12 {
         got = ask(
             server,
@@ -582,9 +626,13 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
              for _, t in ipairs(s.find_entities_filtered{type = 'ammo-turret', force = f}) do out.mags[#out.mags + 1] = t.get_inventory(defines.inventory.turret_ammo).get_item_count() end \
              out.kept = (mod('core.util').gun_holds(e, 'firearm-magazine')) >= mod('combat.defense').kit.targets(rec).ammo \
              if not rec.job and #out.mags < 2 then local D, A = mod('auto.autopilot_defend'), mod('auto.autopilot') local job = D.defend(rec, A.survey(rec)) \
-             if job then mod('job.jobs').start(rec, job.kind, job.args) end end out.busy = out.busy or e.crafting_queue_size > 0 says(out)",
+             if job then mod('job.jobs').start(rec, job.kind, job.args, {guard = job.guard, what = job.describe}) end end out.busy = out.busy or e.crafting_queue_size > 0 \
+             out.went = out.went or rec.job ~= nil and rec.job.auto ~= nil and rec.job.auto.guard ~= nil \
+             for _, p in pairs(storage.guard or {}) do if p.position and p.put then out.put = true end end says(out)",
         )
         .await?;
+        went |= got["went"] == json!(true);
+        early |= got["put"] == json!(true) && got["mags"].as_array().is_none_or(|m| m.is_empty());
         if got["busy"] == json!(false) && got["mags"].as_array().is_some_and(|m| m.len() >= 2) {
             break;
         }
@@ -595,10 +643,16 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
     row(
         &mut wrong,
         "only the kit's magazines held: more are made, the pair loaded, the kit's kept",
-        mags.len() >= 2
+        went && mags.len() >= 2
             && each(mags.iter(), |m| m.as_i64() >= Some(2))
             && got["kept"] == json!(true),
         &got,
+    );
+    row(
+        &mut wrong,
+        "a real trip's turrets count as put back once they are up, not while it is still gathering",
+        !early && got["put"] == json!(true),
+        format!("early {early}, {got}"),
     );
 
     when::cases(server, &mut wrong).await?;

@@ -495,7 +495,7 @@ function M.next(rec, ask)
       end
       if goes(rec, answer) then
         local cost = answer.under_way.cost
-        p.by, p.claimed, p.put, p.answer, p.urgent_until = rec.id, game.tick, game.tick, nil, nil
+        p.by, p.claimed, p.answer, p.urgent_until = rec.id, game.tick, nil, nil
         if cost > 0 and not (p.paid_till and game.tick < p.paid_till) then
           p.paying = {plates = cost, n = answer.under_way.n, from = p.stand, tick = game.tick}
           p.paid_till = game.tick + PAID_FOR
@@ -510,6 +510,14 @@ function M.next(rec, ask)
     end
   end
   return last
+end
+
+-- A turret went up on `rec`'s trip for a place (jobs' on_placed): from now on an enemy that takes one there has taken what was put
+-- back (places.lost). Setting out isn't putting back: the trip may still be gathering.
+function M.placed(rec, entity)
+  local key = rec.job and rec.job.auto and rec.job.auto.guard
+  local p = key and entity.type == "ammo-turret" and (storage.guard or {})[key]
+  if p then p.put = game.tick end
 end
 
 -- No spot for turrets at `p` (`why`, `needs`: they were barred, M.barring): said, and left a while.
