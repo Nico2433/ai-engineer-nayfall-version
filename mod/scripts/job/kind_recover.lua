@@ -11,6 +11,14 @@ local jobs_walking = require("scripts.job.jobs_walking")
 local how_near = require("scripts.knowledge.calm")
 local approach = jobs_walking.approach
 
+-- The trip is over but for the way back (jobs_walking.turn_back). One with nowhere to go back to (begun before a load of an older
+-- version, with no turret near) ends on the spot.
+local function back(rec, job, why)
+  local spot = how_near.refuge(rec.entity, job.set_out or job.from)
+  if not spot then util.fail(why) end
+  jobs_walking.turn_back(job, spot, why)
+end
+
 local P = {}
 
 -- What is put on straight from a corpse, into the worn slot when that is free.
@@ -177,7 +185,8 @@ local kind_recover = {
       job.all, job.taken, job.recovered = true, 0, 0
     end
     job.corpse, job.target = c.entity, util.pos(c.entity.position)
-    if not args.quiet then job.set_out = util.pos(e.position) end
+    -- (Where it goes back to with no turret near. `set_out`: an ordered walk, judged on the way too by calm.turns.)
+    job[args.quiet and "from" or "set_out"] = util.pos(e.position)
     local more = job.all and (#deaths.corpses(rec) - 1) or 0
     job.describe = "recovering the engineer's corpse at " .. serpent.line(job.target) .. (c.items and (" (" .. c.items .. " items)") or "") ..
       (more > 0 and (", then " .. more .. " more of its own") or "")
@@ -193,7 +202,8 @@ local kind_recover = {
       job.odds, job.warning = odds, warning or job.warning
     end
     local there = job.corpse and job.corpse.valid and job.corpse.surface
-    if there ~= e.surface then
+    -- (Turned back, it is on its way back whatever becomes of the corpse: approach ends the job there. It still takes what it passes.)
+    if there ~= e.surface and not job.turned then
       -- Taken by the one grab, gone, or left behind on another surface: an explicit trip goes on to the next one here, or ends
       -- with what it got.
       local c = job.all and next_corpse(rec, job)
@@ -205,13 +215,13 @@ local kind_recover = {
       end
       job.corpse, job.target, job.walk = c.entity, util.pos(c.entity.position), nil
     end
-    if not job.force and game.tick % 60 == 0 then
+    if not (job.force or job.turned) and game.tick % 60 == 0 then
       local a = danger.assess(e.surface, e.position, e.force)
-      if a.level == "deadly" then util.fail("Turned back on the way to the corpse: " .. danger.describe(a)) end
+      if a.level == "deadly" then return back(rec, job, "Turned back on the way to the corpse: " .. danger.describe(a)) end
     end
     -- The mod's own trip turns back when hostile units come near (a fight started or a herd walked in): the owner or the model decides then.
-    if job.quiet and game.tick % 30 == 0 and how_near.at(e, "turn_back", enemies.ROAMING_TYPES, true) then
-      util.fail("Turned back on the way to the corpse: hostile units came near")
+    if job.quiet and not job.turned and game.tick % 30 == 0 and how_near.at(e, "turn_back", enemies.ROAMING_TYPES, true) then
+      return back(rec, job, "Turned back on the way to the corpse: hostile units came near")
     end
     -- (Within reach is enough: grabbed and away, not walked up to and stood beside while the enemies come.)
     local got, which = M.grab_corpse(rec)

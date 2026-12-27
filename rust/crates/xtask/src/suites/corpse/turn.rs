@@ -1,4 +1,5 @@
-//! A trip to a corpse and the enemies it meets: only those that would attack stop the trip it starts by itself.
+//! A trip to a corpse that meets enemies: whoever judges it, it goes back to its refuge and ends there with the reason; and only
+//! those that would attack stop the trip it starts by itself.
 use super::*;
 
 /// Flat ground, nothing hostile or lying, both sides at war, no corpse and no fight remembered; the body at the spawn.
@@ -46,6 +47,22 @@ async fn x_of(server: &Server) -> R<f64> {
     ))
 }
 
+/// Half way there the biters are seen; where the body is once the trip has ended.
+async fn met(server: &Server, at: i32, n: i32) -> R<f64> {
+    server
+        .until("the trip 25 tiles out", 60.0, async || {
+            Ok((x_of(server).await? >= 25.0).then_some(()))
+        })
+        .await?;
+    mod_ctx(server, &biters(at, n)).await?;
+    server
+        .until("the trip's end", 90.0, async || {
+            Ok((mod_ctx(server, GOING).await?.trim() != "recover").then_some(()))
+        })
+        .await?;
+    x_of(server).await
+}
+
 pub(super) async fn turned(server: &Server, feed: &mut Feed) -> R<()> {
     let mut wrong = Vec::new();
     let mut row = |name: &str, ok: bool, got: String| {
@@ -83,6 +100,37 @@ pub(super) async fn turned(server: &Server, feed: &mut Feed) -> R<()> {
         format!("taken {taken}, at x {}", x_of(server).await?),
     );
 
+    // By itself, one unit comes near on the way: back where it set out, then over.
+    die_east(server, feed, true).await?;
+    let x = met(server, 75, 1).await?;
+    row(
+        "by itself, a unit comes near: it goes back, then ends",
+        x.abs() < 6.0,
+        format!("ended at x {x}"),
+    );
+
+    // Asked, without force, a herd comes: the same, and it says why.
+    die_east(server, feed, false).await?;
+    feed.poll().await?;
+    let failed = feed.count("job_failed");
+    let asked = feed.game.tool("recover_corpse", json!({})).await?;
+    check!("corpse/turned", asked.ok, "it sets out: {}", asked.error);
+    // (Within danger's own 30 still a second after calm has turned it.)
+    let x = met(server, 45, 12).await?;
+    feed.until(server, "the trip's reason", 30.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e["data"]["reason"].to_string())
+        .unwrap_or_default();
+    row(
+        "asked, a herd comes: it goes back, then ends with the reason",
+        x.abs() < 6.0 && why.contains("Turned back"),
+        format!("ended at x {x}, {why}"),
+    );
     mod_ctx(server, CLEAN).await?;
     check!("corpse/turned", wrong.is_empty(), "{}", wrong.join("; "));
     Ok(())
