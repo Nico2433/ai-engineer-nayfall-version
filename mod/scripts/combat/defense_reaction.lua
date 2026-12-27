@@ -41,9 +41,11 @@ local function loaded_turret(rec, within)
   local best, d = geometry.nearest(arms.defenders(e.surface, e.force, e.position, within), e.position)
   if best and d < within then return best, d end
 end
--- Where it falls back to: the nearest such turret within 60 tiles, else home.
+-- Where it falls back to: the nearest such turret within 60 tiles, else one farther off (biters faster than it don't give up at
+-- home, only turrets end the chase), else home.
+local REFUGE_FAR = 250
 local function refuge(rec)
-  local turret = loaded_turret(rec, 60)
+  local turret = loaded_turret(rec, 60) or loaded_turret(rec, REFUGE_FAR)
   if turret then return turret.position, "its loaded turrets" end
   return locate.home_or_spawn(rec), "home"
 end
@@ -427,21 +429,27 @@ jobs.kinds.evade = {
             local nearest = nearest_of(e, list)
             job.dropped, job.put = drop_turrets(rec, nearest and nearest.position)
           elseif turret or job.stance == "retreating" then
-            local at, where = refuge(rec)
+            -- (Looked for once a second: the farther search is wide.)
+            if not job.refuge or now - job.refuge.tick >= 60 then
+              local p, w = refuge(rec)
+              job.refuge = {tick = now, at = p, where = w}
+            end
+            local at, where = job.refuge.at, job.refuge.where
             -- (Home near the threat would lead it there; home or a turret nearer the threat than it stands is no way out: away, then.)
             local near = nearest_of(e, list)
-            if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or (not turret and util.distance(at, near.position) < 30)) then
+            if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or (where == "home" and util.distance(at, near.position) < 30)) then
               at, where = geometry.toward(e.position, near.position, -40), "away from them (home is on their side)"
             end
             job.to = where
-            if util.distance(e.position, at) > (turret and 3.5 or 6) then
+            if util.distance(e.position, at) > (where == "its loaded turrets" and 3.5 or 6) then
               job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
             end
           end
-          -- (Spit keeps coming where it stands: there too, it doesn't stand; but out of its reach there is nothing to dodge.)
+          -- (Spit keeps coming where it stands: there too, it doesn't stand; out of its reach there is nothing to dodge. With no
+          -- turret to stand by, it doesn't stand for teeth either.)
           if not job.move then
             for _, en in ipairs(list) do
-              if ranged(en) and reaches_me(e, en) then job.move = M.kite(rec, hostile) break end
+              if (ranged(en) or not loaded_turret(rec, 30)) and reaches_me(e, en) then job.move = M.kite(rec, hostile) break end
             end
           end
         end
