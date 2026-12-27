@@ -518,21 +518,7 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, mends).await?;
         }
-        if wanted("gunsiege") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            session.server(o, siege_guns::siege_guns).await?;
-        }
-        if wanted("siegerounds") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            session.server(o, siege_guns::siege_rounds).await?;
-        }
-        if wanted("siegeout") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            session.server(o, siege_guns::siege_ran_out).await?;
-        }
+        siege_guns::cases(session).await?;
         if wanted("gunsupplies") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;

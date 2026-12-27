@@ -1,5 +1,24 @@
 use super::*;
 
+/// The cases of this file that were asked for.
+pub(super) async fn cases(session: &Session) -> R<()> {
+    let options = || {
+        let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+        o.space_age = true;
+        o
+    };
+    if wanted("gunsiege") {
+        session.server(options(), siege_guns).await?;
+    }
+    if wanted("siegerounds") {
+        session.server(options(), siege_rounds).await?;
+    }
+    if wanted("siegeout") {
+        session.server(options(), siege_ran_out).await?;
+    }
+    Ok(())
+}
+
 /// The vanilla stand-ins: a submachine gun for the bulk and a rocket launcher as the long, heavy gun.
 pub(super) async fn gear(server: &Server, rockets: i32, smg_rounds: i32) -> R<()> {
     modl(server, &format!(
