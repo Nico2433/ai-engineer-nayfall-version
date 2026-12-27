@@ -21,7 +21,7 @@ The game        touched by the engine alone
 | **Engine** | Decides, keeps the queue, and is the only one that touches the game for its resource | Ask who called to make an exception; be decided for by someone else; anything outside its one matter |
 | **Action** | Asks one engine for one thing: place this, craft that, take from there | Choose between two ways; read what an engine decides by; write to the game |
 | **Procedure** | Puts actions in order: a siege, an ore line, rearming. Says which step is next | Decide what an engine decides; touch the game; keep something held when it stops |
-| **Knowledge** | Says what is there, what reaches, what a mod allows | Decide, or change anything |
+| **Knowledge** | Says what is there, what reaches, what a mod allows | Change, start or tell anything. A choice worked out from facts alone, the same for whoever asks, may live here |
 
 Requests go down only. An answer comes back up; a lower layer never calls a higher one.
 
@@ -43,10 +43,12 @@ Requests go down only. An answer comes back up; a lower layer never calls a high
 6. **Knowledge is shared.** A fact has one place, and every engine sees the same one. What only one mod does is read in its [compat pack](decisions.md#what-the-engineer-is) and comes out as a plain fact ("nothing of ours stands within 50 tiles of a nest"), without the mod's name.
 7. **Engines don't talk to each other** (owner). Actions talk to engines, and procedures are made of actions. When one engine's answer calls for another's work ("four are to be crafted", "they're in the chest at 12,40"), it only says so, and the procedure's next action asks the other engine. What an engine needs to know of another's matter it reads in Knowledge.
 8. **A procedure may use another.** What several need is written once: getting items is one procedure, used to arm, build, repair and fight.
-9. **An engine does its own matter and nothing more** (owner, 2026-12-27: single responsibility). Its matter fits in one sentence without an "and", at the top of its file, and it has one reason to change.
-   - What it lacks to answer it says in its answer. It doesn't fetch it, walk there, craft it, put the job off or tell the player: those are other engines' and the procedure's.
+9. **An engine does its own matter and nothing more** (owner, 2026-12-27: single responsibility). It has one reason to change, and its matter stands in one sentence at the top of its file. An "and" in that sentence is a hint to look, not the test.
+   - What it lacks to answer it says in its answer. It doesn't fetch it, walk there, craft it, put the job off or tell the player: those are other engines' and the procedure's. When danger or a clock started it and nobody asked, it hands what happened to the one place that tells.
+   - It may ask another for a fact (is he an enemy, can this be built). It may not ask another engine to act, nor read its private marks.
+   - An engine's clock runs its own matter alone.
    - It keeps in `storage` only what its own matter needs, and writes nobody else's.
-   - Deciding and doing for one resource are one matter (rule 1). Two questions that change for different reasons are two engines, even when the same procedure asks both.
+   - Deciding and doing for one resource are one matter (rule 1). Two questions that change for different reasons are two engines, even when the same procedure asks both. What does several things in order (getting out of a box, sitting out a storm, a sally) is a procedure and says so in its header.
    - The other way round too: one matter isn't cut in pieces that only call each other. An engine in several files is still one, with one place that has the last word.
 
 ## An example: arming
