@@ -2897,6 +2897,7 @@
     "given_machines": "function",
     "go_on": "function",
     "grab_corpse": "function",
+    "grab_under_fire": "function",
     "group_job": "function",
     "group_tick": "function",
     "hold_order": "function",
@@ -3879,7 +3880,8 @@
     "coming": "function",
     "holds": "function",
     "on_bite": "function",
-    "tick": "function"
+    "tick": "function",
+    "why_not": "function"
   },
   "salvage": {
     "BATCH": "number",
