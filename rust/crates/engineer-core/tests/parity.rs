@@ -49,6 +49,8 @@ fn agent_config(v: &Value) -> AgentConfig {
         local: v.get("local").filter(|l| l.is_object()).map(local_model),
         openai: v.get("openai").filter(|l| l.is_object()).map(local_model),
         cheats: v["cheats"].as_bool(),
+        // (As 0.2.79 sent it: the level in every Claude request.)
+        effort: Some(v["effort"].as_str().unwrap_or("medium").into()),
     }
 }
 
@@ -339,6 +341,76 @@ fn revise_expected(expected: &mut Value) {
     }
 }
 
+/// Records of finished jobs the frozen traces don't have: a job's name is words with spaces, which `completion` refused
+/// until 0.3.0, so none was kept: (trace, the message the event came with, the record).
+const DONE_SINCE: [(&str, u64, &str); 4] = [
+    ("restart_state", 2, "job_done: mining iron-ore"),
+    ("claude_events", 2, "job_done: mining coal"),
+    ("local_flow", 5, "job_done: mining wood"),
+    ("local_flow", 12, "job_done: mining wood"),
+];
+
+fn revise_done(name: &str, conversation: &mut Value) {
+    let since: Vec<_> = DONE_SINCE.iter().filter(|d| d.0 == name).collect();
+    if since.is_empty() {
+        return;
+    }
+    let mut file = wire::parse(conversation.as_str().unwrap()).unwrap();
+    for (_, at, text) in since {
+        let kept = file.as_object_mut().unwrap();
+        let done = kept.entry("done").or_insert_with(|| Value::Array(vec![]));
+        let done = done.as_array_mut().unwrap();
+        let before = done.partition_point(|d| d["at"].as_u64() <= Some(*at));
+        done.insert(before, json!({"at": at, "text": text}));
+    }
+    *conversation = Value::String(wire::stringify(&file));
+}
+
+/// The same in what was sent: the summaries of the trace's shortened chat now name the last job that finished for "get coal", and list the jobs
+/// that finished (one by the first summary, two once "hello" is in it too). Returns how many summaries were revised.
+fn revise_summaries(value: &mut Value) -> usize {
+    match value {
+        Value::String(s) if s.starts_with("[Prior conversation]") && s.contains("get coal [") => {
+            let twice = if s.contains("Your owner: hello") {
+                " (x2)"
+            } else {
+                ""
+            };
+            *s = s.replace(
+                "get coal [replaced]",
+                "get coal [last job finished: mining wood]",
+            ) + &format!("\nFinished:\n- job_done: mining wood{twice}");
+            1
+        }
+        Value::Array(a) => a.iter_mut().map(revise_summaries).sum(),
+        Value::Object(o) => o.values_mut().map(revise_summaries).sum(),
+        _ => 0,
+    }
+}
+
+/// The same in the hand-off of the trace's model switch: the older request names its finished job, and the section of the
+/// newer ones has a shorter title. Returns how many summaries were revised.
+fn revise_handoffs(value: &mut Value) -> usize {
+    match value {
+        Value::String(s) if s.starts_with("[Prior conversation]") => {
+            let before = s.clone();
+            *s = s
+                .replace(
+                    "- Your owner: mine coal\n",
+                    "- Your owner: mine coal [last job finished: mine]\n",
+                )
+                .replace(
+                    "Asked after the last finished job (may still be open):",
+                    "May still be open:",
+                );
+            usize::from(*s != before)
+        }
+        Value::Array(a) => a.iter_mut().map(revise_handoffs).sum(),
+        Value::Object(o) => o.values_mut().map(revise_handoffs).sum(),
+        _ => 0,
+    }
+}
+
 async fn check(name: &str) {
     let text = std::fs::read_to_string(format!(
         "{}/tests/fixtures/traces/{name}.json",
@@ -348,6 +420,15 @@ async fn check(name: &str) {
     let mut fixture = wire::parse(&text).unwrap();
     revise_expected(&mut fixture["expected"]);
     revisions::revise_said(&mut fixture["expected"]["said"]);
+    revise_done(name, &mut fixture["expected"]["conversation"]);
+    if name == "local_flow" {
+        let revised = revise_summaries(&mut fixture["expected"]["requests"]);
+        assert!(revised > 0, "the revision no longer applies");
+    }
+    if name == "switch_handoff" {
+        let revised = revise_handoffs(&mut fixture["expected"]["requests"]);
+        assert!(revised > 0, "the revision no longer applies");
+    }
     let got = run(&fixture["scenario"]).await;
     let expected = &fixture["expected"];
     // Each part separately, as bytes (key order included), so a failure names what differs.

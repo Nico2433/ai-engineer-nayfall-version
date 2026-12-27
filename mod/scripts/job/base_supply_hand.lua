@@ -12,6 +12,7 @@ local by_type = require("scripts.core.built")
 
 local ANOTHERS, KIT, RESERVED = "it is another engineer's", "the kit chest is kept for arming", "a goal reserves it"
 local NOT_FED = "nothing of the base's fills it, or something takes from it"
+local TOLD_NO = "you were told not to take from it"
 local NOT_GIVEN, FUEL = "it is neither the engineer's own nor given to it", "it holds a belt line's fuel"
 
 return function(M, H)
@@ -107,6 +108,7 @@ return function(M, H)
 
   -- Whether an entry of the scan isn't for this engineer to find, and why: another's, or its own kit chest; so is the belt tile that waits for one.
   function H.not_for(rec, entry)
+    if entry.entity.valid and memory.told_no(rec, entry.entity) then return true, TOLD_NO end
     if entry.kind == "pad" then return false end
     local chest = entry.kind == "chest"
     if anothers(rec, entry.unit, chest) then return true, ANOTHERS end

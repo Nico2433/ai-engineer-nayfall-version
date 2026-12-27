@@ -4,6 +4,7 @@ use crate::cmd::{Out, fail, need_config, ok};
 use crate::updating;
 use async_trait::async_trait;
 use engineer_core::applog;
+use engineer_core::catalog::{Profile, list_profiles};
 use engineer_core::config::*;
 use engineer_core::game::{RconGame, new_pairing_code, protocol_mismatch};
 use engineer_core::instance;
@@ -81,8 +82,9 @@ pub const USAGE: &str = "  ai-engineer run                      (the default: co
   ai-engineer pair [--wait <seconds>]  (the pairing code to type in Factorio: /ai-pair <code>)
   ai-engineer unpair                   (lets this app go, so it shows a new code: for when someone else paired it)
   ai-engineer settings [show]
-  ai-engineer settings humor <0-3> | effort <low|medium|high>
-  ai-engineer settings cheats <model> <on|off> | think <model> <on|off> | model-effort <model> <low|medium|high>
+  ai-engineer settings humor <0-3> | effort <level|default>   (effort: the model in use's)
+  ai-engineer settings cheats <model> <on|off> | think <model> <on|off>
+  ai-engineer settings model-effort <model> [<level>|default]   (without a level: what that model takes)
   ai-engineer settings name           (the engineer's name is set in game: /ai name <name>)
   ai-engineer autostart [status|on|off]   (start with the OS)
   ai-engineer opencode [status|login|logout]   (OpenCode's own sign-in for this app, apart from yours)
@@ -151,7 +153,7 @@ pub fn settings(args: &[&str], opts: &ConfigOptions) -> Out {
             Ok(n) => set_humor(&mut config, n).map(|_| format!("humor: {n}")),
             Err(_) => Err("Humor is a number from 0 (all business) to 3 (constant banter).".into()),
         },
-        ["effort", v] => set_effort(&mut config, v).map(|_| format!("effort: {v}")),
+        ["effort", v] => set_effort(&mut config, &env, v),
         ["cheats", model, v] => match onoff(v) {
             Some(on) => set_profile_flag(&mut config, &env, model, Flag::Cheats(on)),
             None => Err("Say on or off.".into()),
@@ -160,6 +162,16 @@ pub fn settings(args: &[&str], opts: &ConfigOptions) -> Out {
             Some(on) => set_profile_flag(&mut config, &env, model, Flag::Think(on)),
             None => Err("Say on or off.".into()),
         },
+        ["model-effort", model] => {
+            // (The levels are the ones its program says: asked now, as no window has.)
+            let found = list_profiles(&config, &env)
+                .into_iter()
+                .find(|p| p.name() == *model);
+            return match found {
+                Some(p) => ok(effort_text(&p)),
+                None => fail(format!("There's no model called \"{model}\".")),
+            };
+        }
         ["model-effort", model, v] => {
             set_profile_flag(&mut config, &env, model, Flag::Effort((*v).into()))
         }
@@ -172,6 +184,28 @@ pub fn settings(args: &[&str], opts: &ConfigOptions) -> Out {
         },
         Err(e) => fail(e),
     }
+}
+
+/// `model-effort <model>`: what it takes and what is in use.
+fn effort_text(profile: &Profile) -> String {
+    let choice = effort_choice(profile);
+    let mut lines = vec![format!(
+        "{}: effort {}",
+        profile.name(),
+        choice.own.as_deref().unwrap_or("default")
+    )];
+    if !choice.levels.is_empty() {
+        lines.push(match &choice.default {
+            Some(d) => format!("  default ({d})"),
+            None => "  default (the model's own)".into(),
+        });
+        lines.extend(choice.levels.iter().map(|l| match &l.hint {
+            Some(h) => format!("  {}: {h}", l.id),
+            None => format!("  {}", l.id),
+        }));
+    }
+    lines.extend(choice.line);
+    lines.join("\n")
 }
 
 pub fn autostart(args: &[&str], opts: &ConfigOptions) -> Out {

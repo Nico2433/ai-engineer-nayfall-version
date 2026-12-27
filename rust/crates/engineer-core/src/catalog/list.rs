@@ -10,6 +10,8 @@ pub enum Profile {
         label: String,
         model: String,
         cheats: Option<bool>,
+        /// Its own effort level (`Config::profile_effort`).
+        effort: Option<String>,
     },
     Stored {
         profile: StoredProfile,
@@ -97,6 +99,11 @@ pub fn list_profiles(config: &Config, env: &Env) -> Vec<Profile> {
             let name = claude_name(m.key);
             let label = m.label.split(" (").next().unwrap_or(m.label).to_string();
             Profile::Claude {
+                effort: config
+                    .profile_effort
+                    .as_ref()
+                    .and_then(|e| e.get(&name))
+                    .cloned(),
                 cheats: config
                     .profile_cheats
                     .as_ref()
@@ -435,6 +442,15 @@ pub fn choices_with_legacy(
                 continue;
             };
             taken.insert(profile.name.clone());
+            // (One detected and never saved: its level is kept by name until it is saved.)
+            let mut profile = profile;
+            if let Some(e) = config
+                .profile_effort
+                .as_ref()
+                .and_then(|e| e.get(&profile.name))
+            {
+                profile.set_level(Some(e));
+            }
             out.push(Choice {
                 provider: kind.as_str().into(),
                 provider_label: kind.label().into(),

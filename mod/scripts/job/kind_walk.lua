@@ -7,16 +7,38 @@ local approach, check_safe, walk_radius = jobs_walking.approach, jobs_walking.ch
 local jobs_policy = require("scripts.job.jobs_policy")
 local person, person_arg, engineer_key = jobs_policy.person, jobs_policy.person_arg, jobs_policy.engineer_key
 
+local locate = require("scripts.core.where")
+
 local P = {}
+
+local function head_for(rec, job, at)
+  local target = {x = at.x, y = at.y}
+  local spot, warning = check_safe(rec, target, true)
+  job.target, job.radius = spot, walk_radius(rec.entity.surface, spot)
+  job.warning, job.from = warning, util.pos(rec.entity.position)
+  job.describe = "walking to " .. geometry.short_text(spot)
+end
 
 local kind_walk = {
   start = function(rec, args)
-    local target = {x = args.x, y = args.y}
-    local spot, warning = check_safe(rec, target, true)
-    return {target = spot, radius = walk_radius(rec.entity.surface, spot), warning = warning, from = util.pos(rec.entity.position),
-      describe = "walking to " .. geometry.short_text({x = spot.x, y = spot.y})}
+    -- (To a base not yet read over: the engineer stands those ticks. `since`: a base found before it was asked for.)
+    if args.base then
+      local asker = util.asking(rec)
+      local by = asker and asker.index
+      return {asker = by, since = game.tick, describe = "walking to the base"}
+    end
+    local job = {}
+    head_for(rec, job, args)
+    return job
   end,
   tick = function(rec, job)
+    if not job.target then
+      job.since = job.since or game.tick -- (a job set aside loses it: waited for anew)
+      local base, reading = locate.base(rec, job.asker and game.get_player(job.asker), job.since)
+      if reading then return end
+      if not base then util.fail(locate.no_base(rec.entity)) end
+      head_for(rec, job, base)
+    end
     -- (`loose`, for a walk inside another job: no definite "no path" ends it, it heads straight and the stuck handling decides.)
     if approach(rec, job, job.target, job.radius or 1.5, not job.loose) then
       return {position = util.pos(rec.entity.position)}

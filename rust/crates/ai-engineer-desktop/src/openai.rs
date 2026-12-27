@@ -279,15 +279,18 @@ impl OpenaiForm {
             crate::widgets::context_note(ui, &self.context, false);
             let url = self.url.trim();
             if engineer_core::openai::runs_without_reasoning(url, self.model.trim()) {
-                label_small(ui, "Reasoning effort (not used: tools run without it here)");
+                label_small(
+                    ui,
+                    "No reasoning effort to choose: tools run without it here.",
+                );
             } else {
                 label_small(ui, "Reasoning effort (none sends nothing)");
+                segmented(
+                    ui,
+                    &mut self.effort,
+                    &CHOICES.map(capitalized).each_ref().map(String::as_str),
+                );
             }
-            segmented(
-                ui,
-                &mut self.effort,
-                &CHOICES.map(capitalized).each_ref().map(String::as_str),
-            );
         }
     }
 }

@@ -732,4 +732,27 @@ function M.priority(list, at, resist, held, range)
   return best, best
 end
 
+function M.grid_cells(name)
+  local grid = prototypes.item[name].equipment_grid
+  return grid and grid.width * grid.height or 0
+end
+-- Whether armor `a` is at least as good as `b` in every resistance and in grid cells, and better somewhere. (No damage mix in it,
+-- so it never takes off what `arm` chose against the enemies at hand.)
+function M.outclasses(a, b)
+  local ra, rb = M.resistances(prototypes.item[a]), M.resistances(prototypes.item[b])
+  local better = M.grid_cells(a) > M.grid_cells(b)
+  if M.grid_cells(a) < M.grid_cells(b) then return false end
+  local kinds = {}
+  for k in pairs(ra) do kinds[k] = true end
+  for k in pairs(rb) do kinds[k] = true end
+  for k in pairs(kinds) do
+    for _, field in ipairs({"decrease", "percent"}) do
+      local x, y = ra[k] and ra[k][field] or 0, rb[k] and rb[k][field] or 0
+      if x < y then return false end
+      better = better or x > y
+    end
+  end
+  return better
+end
+
 return M

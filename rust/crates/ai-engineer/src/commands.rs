@@ -7,6 +7,7 @@ use engineer_core::credentials::{Env, Slot};
 use engineer_core::detect::{Detection, DetectionSource};
 use engineer_core::profiles::{active_name, attach, detach, materialize};
 use engineer_core::settings::*;
+use engineer_core::settings::{EffortChoice, effort_choice};
 use engineer_core::setup::settings_from;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -28,6 +29,8 @@ pub struct ModelView {
     pub model: String,
     pub label: String,
     pub saved: bool,
+    /// What can be chosen for its reasoning effort.
+    pub effort: EffortChoice,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -125,6 +128,7 @@ fn group(list: &[Choice]) -> Vec<ProviderView> {
             model: c.model.clone(),
             label: c.model_label.clone(),
             saved: c.saved,
+            effort: effort_choice(&c.profile),
         };
         match out.iter_mut().find(|p| p.id == c.provider) {
             Some(p) => p.models.push(model),
@@ -632,6 +636,8 @@ pub struct WizardInput {
     pub port: i64,
     pub password: String,
     pub humor: i64,
+    /// The level chosen for the model ("default": nothing is sent); None: not asked, so what it has stays.
+    pub effort: Option<String>,
 }
 
 /// The wizard's last step: the settings `--setup` would have made from the same answers, written the same way.
@@ -667,6 +673,15 @@ pub fn wizard_finish(
             changes.insert(Slot::Anthropic, Change::Value(key.trim().into()));
             let cheats = config.profile_cheats.get_or_insert_with(Default::default);
             cheats.entry(format!("claude-{model}")).or_insert(false);
+            if let Some(e) = &input.effort {
+                let name = format!("claude-{model}");
+                let by_name = config.profile_effort.get_or_insert_with(Default::default);
+                if e == "default" {
+                    by_name.shift_remove(&name);
+                } else {
+                    by_name.insert(name, e.clone());
+                }
+            }
         }
         Brain::Server(s) => apply_server(opts, &mut config, s, &mut changes)?,
         Brain::Cli { kind, model } => {
@@ -708,13 +723,24 @@ pub fn wizard_finish(
                         name = format!("{}-{i}", profile.name);
                         i += 1;
                     }
-                    list.push(CliProfile {
+                    let mut new = CliProfile {
                         name: name.clone(),
                         ..profile
-                    });
+                    };
+                    // (What was kept by name while it was only detected.)
+                    let kept = config.profile_effort.as_mut();
+                    if let Some(e) = kept.and_then(|k| k.shift_remove(&name)) {
+                        new.set_level(Some(&e));
+                    }
+                    list.push(new);
                     name
                 }
             };
+            if let Some(e) = &input.effort
+                && let Some(p) = list.iter_mut().find(|p| p.name == name)
+            {
+                p.set_level(Some(e.as_str()).filter(|e| *e != "default"));
+            }
             cli_active = Some(name);
         }
     }

@@ -33,7 +33,7 @@ fn parse(raw: Value) -> Result<Parsed, String> {
     let Some(mut map) = raw.as_object().cloned() else {
         return Err("isn't a settings file".into());
     };
-    for list in ["profiles", "cliProfiles", "profileCheats"] {
+    for list in ["profiles", "cliProfiles", "profileCheats", "profileEffort"] {
         map.remove(list);
     }
     let config: Config = serde_json::from_value(Value::Object(map))
@@ -73,6 +73,58 @@ pub(super) fn known_cheats(raw: Option<&Value>) -> IndexMap<String, bool> {
         .collect()
 }
 
+/// The effort levels saved by profile name.
+pub(super) fn known_effort(raw: Option<&Value>) -> IndexMap<String, String> {
+    raw.and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+        .filter(|(_, v)| crate::effort::is_level(v))
+        .collect()
+}
+
+/// Once, for a file from before the effort was each model's (0.3.0): the general one goes to the models it applied to until
+/// now and that have none of their own, so nobody's engineer plays differently: Claude's, Claude Code's and Codex's, the
+/// saved ones and those an engineer's own choice names without their ever having been saved.
+fn carry_effort(config: &mut Config, options: &ConfigOptions) {
+    let general = config.manner.effort.clone();
+    let mut by_name = config.profile_effort.take().unwrap_or_default();
+    for model in MODEL_KEYS {
+        by_name
+            .entry(format!("claude-{model}"))
+            .or_insert_with(|| general.clone());
+    }
+    let of_cli = [CliKind::ClaudeCode, CliKind::Codex];
+    for p in config.cli_profiles.iter_mut().flatten() {
+        if of_cli.contains(&p.backend) && p.level().is_none() {
+            p.set_level(Some(&general));
+        }
+    }
+    let conversations = options.dir(false).ok().map(|d| d.join("conversations"));
+    let chosen = conversations.and_then(|d| std::fs::read_dir(d).ok());
+    for file in chosen.into_iter().flatten().flatten() {
+        let path = file.path();
+        if path.extension().is_none_or(|e| e != "model") {
+            continue;
+        }
+        let Ok(name) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let name = name.trim();
+        let saved = config.cli_profiles.iter().flatten().any(|p| p.name == name);
+        let takes = of_cli.iter().any(|k| {
+            name.strip_prefix(k.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+        });
+        if takes && !saved {
+            by_name
+                .entry(name.to_string())
+                .or_insert_with(|| general.clone());
+        }
+    }
+    config.profile_effort = Some(by_name);
+}
+
 pub(super) fn normalize(p: &mut Parsed, options: &ConfigOptions) {
     let config = &mut p.config;
     if let Some(l) = config.local.take() {
@@ -110,6 +162,12 @@ pub(super) fn normalize(p: &mut Parsed, options: &ConfigOptions) {
     let mut cli_names: HashSet<String> = names.into_iter().collect();
     let clis = valid_cli_profiles(p.raw.get("cliProfiles"), &mut cli_names);
     config.cli_profiles = (!clis.is_empty()).then_some(clis);
+    let efforts = known_effort(p.raw.get("profileEffort"));
+    config.profile_effort = (!efforts.is_empty()).then_some(efforts);
+    if config.effort_per_model != Some(true) {
+        carry_effort(config, options);
+        config.effort_per_model = Some(true);
+    }
 }
 
 /// A credential's lookup result: its value, or why the settings expect one that couldn't be read.

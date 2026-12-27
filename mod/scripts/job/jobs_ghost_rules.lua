@@ -12,6 +12,10 @@ local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local crafts = require("scripts.crew.crafts")
 local by_build_order = require("scripts.job.jobs_policy").by_build_order
+local jobs_machines = require("scripts.job.jobs_machines")
+local making, takeable = jobs_machines.making, jobs_machines.takeable
+local containers = require("scripts.core.containers")
+local feeders = require("scripts.core.feeders")
 local check_safe = jobs_walking.check_safe
 local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
@@ -180,7 +184,7 @@ P.ghost_unobtainable = ghost_unobtainable
 -- personal roboport: its owner's inventory) must hold the item, counted over all the ghosts left to it, by item and quality. A damaged building
 -- (not marked) needs a repair tool in the network. A thing may also be a place with no ghost yet: {type = "spot", valid = true,
 -- position, item, per, quality}. Returns {[index] = the network that does it (true when only the robot on its way says so)} for
--- those, how many, and the items lacking (sorted) of the ghosts in range that aren't held. `all`: it stops at the first they can't do.
+-- those, how many, the items lacking (sorted) of the ghosts in range that aren't held, and {[index] = the network that lacks it}. `all`: it stops at the first they can't do.
 -- A personal roboport (a mobile cell) works only while it holds a usable part of its energy: what its owner's roboport equipment
 -- holds plus what the grid's batteries can feed it, at least this fraction of the equipment's capacity. Below it the engineer builds by hand.
 local PERSONAL_USABLE = 0.5
@@ -209,7 +213,7 @@ function M.robots_share(rec, things, all)
   local mine = e.valid and e.type == "character" and e.logistic_network or nil
   -- (Per call: a network's cells if it is a personal one, whether a cell is charged, and what is left of each item.)
   local mobile, usable, stock = {}, {}, {}
-  local share, n, lacking = {}, 0, {}
+  local share, n, lacking, lacks = {}, 0, {}, {}
   local function source(net, position)
     if net.all_construction_robots == 0 then return nil end
     local id = net.network_id
@@ -259,7 +263,7 @@ function M.robots_share(rec, things, all)
           if owner then left = owner.get_item_count(wanted) else left = net.get_item_count(wanted) end
         end
         if left < per then
-          stock[key], short = left, true
+          stock[key], short = left, net
           return false
         end
         stock[key] = left - per
@@ -275,10 +279,29 @@ function M.robots_share(rec, things, all)
         done = take(source(net, g.position))
       end
       if not done and mine then done = take(source(mine, g.position)) end
-      if done then share[i], n = by or true, n + 1 elseif short then lacking[item] = true end
+      if done then share[i], n = by or true, n + 1 elseif short then lacking[item], lacks[i] = true, short end
     end
   end
-  return share, n, sorted.keys(lacking)
+  return share, n, sorted.keys(lacking), lacks
+end
+
+-- Whether a machine of the base is making `item` (or has some ready) that an arm puts into a chest network `net` takes from: a mall. MOST chests are
+-- looked at.
+local MOST = 200
+function M.network_makes(net, item)
+  local looked = 0
+  for _, list in ipairs({net.providers, net.storages}) do
+    for _, chest in ipairs(list) do
+      looked = looked + 1
+      if looked > MOST then return false end
+      for _, arm in ipairs(chest.unit_number and (feeders.giving(chest, chest.force)) or {}) do
+        local from, held = arm.pickup_target, arm.held_stack
+        if held.valid_for_read and held.name == item then return true end
+        if from and (making(from, item) or not containers.is_chest(from.type) and takeable(from, item) > 0) then return true end
+      end
+    end
+  end
+  return false
 end
 
 -- What was destroyed or damaged and is left to the base's robots. Patience, not trust: with no sign of it (no robot sent, no robot of

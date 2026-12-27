@@ -9,6 +9,9 @@ fn main() {
     let deps = RealDeps {
         options: ConfigOptions::default(),
         opencode_env: None,
+        opencode_api: None,
+        opencode_asked: Default::default(),
+        claude_asked: Default::default(),
     };
     let found = rt.block_on(detect(&Config::default(), &deps));
     println!("{found:#?}");

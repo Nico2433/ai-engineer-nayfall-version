@@ -251,20 +251,20 @@ end
 
 -- Collecting `count` of `item`, inside a steps job (give's or insert's making, for more than is hand-mined): from the engineer's own
 -- buildings and the chests given to it (waiting there for what is still being made only with `wait`), then by an errand to the force's
--- production; `exclude` is never taken from.
+-- production, staying for up to `comes` ticks for what its machines are making; `exclude` is never taken from.
 local kind_collect = {
   start = function(rec, args)
     local held = rec.entity.get_item_count(args.item)
     -- (`from`: a source supply.lua chose, that one and no other: what it doesn't bring, kind_steps asks for again.)
     local list = args.from and {} or machines_with(rec, args.item, args.exclude, args.count)
     return {item = args.item, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
-      collect = #list > 0 and list or nil, no_wait = not args.wait,
+      collect = #list > 0 and list or nil, no_wait = not args.wait, comes = args.comes, own_limit = args.comes and true or nil,
       supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true}) or nil,
       describe = "collecting " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)
     if job.collect and not collected(rec, job) then return nil end
-    job.supply = job.supply or supply_errand(rec, job.item, job.count, {exclude = job.exclude})
+    job.supply = job.supply or supply_errand(rec, job.item, job.count, {exclude = job.exclude, wait = job.comes})
     if not supply_done(rec, job, job.supply) then return nil end
     local out = supply_report(job.supply)
     -- (A job begun before the two ways of collecting became one didn't keep what was held.)

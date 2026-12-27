@@ -9,12 +9,12 @@ pub use crate::compaction::{local_history, recent_turns};
 pub use crate::config::AgentConfig;
 use crate::config::*;
 use crate::failure::FailureKind;
+use crate::handoff::{
+    CALLS_HEADER, HANDOFF_ENTRIES, STOP_KIND, STOP_NOTE, TOOL_DID, TOOL_FAILED, Why, after_stop,
+    calls_made, record_entry, summary_text, thin,
+};
 pub use crate::handoff::{
     Detail, HandoffEntry, Spoken, completion, handoff_entries, handoff_entries_with, handoff_text,
-};
-use crate::handoff::{
-    HANDOFF_ENTRIES, STOP_KIND, STOP_NOTE, TOOL_DID, TOOL_FAILED, Why, after_stop, calls_made,
-    record_entry, summary_text,
 };
 use crate::inference::small_model;
 use crate::prompt::*;
@@ -331,6 +331,8 @@ pub struct Agent {
     pub working: Cell<bool>,
     /// Set for the one request sent after a local model's reasoning was cut off twice on an open owner request: thinking off.
     no_think: Cell<bool>,
+    /// Why the model's saved effort isn't sent: the line last noted, and whether it is still to be logged.
+    effort_line: RefCell<(Option<String>, bool)>,
     map_cheats: Cell<bool>,
     /// The log line of the last time the conversation was shortened, until the turn loop takes it.
     shortened: RefCell<Option<String>>,
@@ -427,6 +429,7 @@ impl Agent {
             job_running: Cell::new(false),
             working: Cell::new(false),
             no_think: Cell::new(false),
+            effort_line: Default::default(),
             map_cheats: Cell::new(false),
             shortened: RefCell::new(None),
             dense: Cell::new(1.0),
