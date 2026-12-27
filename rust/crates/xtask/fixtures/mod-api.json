@@ -625,6 +625,7 @@
     "left_alone": "function",
     "may_take": "function",
     "may_tap": "function",
+    "now": "function",
     "on": "function",
     "owned": "function",
     "pad_count": "function",
@@ -2956,6 +2957,7 @@
     "robots_owed": "function",
     "robots_rebuild": "function",
     "robots_share": "function",
+    "row_of": "function",
     "saving_plates": "function",
     "start": "function",
     "start_after": "function",
@@ -4083,15 +4085,27 @@
     "plan": "function",
     "stock": "function",
     "take_steps": "function",
-    "upto": "function"
+    "upto": "function",
+    "where": "function"
   },
   "supply_choice": {
     "ARM_LAG": "number",
     "BELT_LAG": "number",
+    "FAR_TILES": "number",
     "LAG": "table",
     "MOST": "number",
+    "NEAR": "number",
+    "WALK": "number",
+    "between": "function",
     "pick": "function",
-    "route": "function"
+    "route": "function",
+    "worth": "function"
+  },
+  "supply_decide": {
+    "ROWS": "table",
+    "choose": "function",
+    "decide": "function",
+    "row": "function"
   },
   "supply_given": {
     "holdings": "function",
