@@ -231,7 +231,7 @@ function M.holders(rec, item, quality, need, skip, at)
   local out = {}
   for _, pad in ipairs(M.pad_holders(rec, item, quality, skip)) do
     local d = util.distance(pad, rec.entity.position)
-    if d <= M.RADIUS or M.worth(item, need, working_stock.load(rec, item, need, math.huge), pad.avail, d) then out[#out + 1] = pad end
+    if d <= M.RADIUS or M.worth(item, need, pad.avail, d) then out[#out + 1] = pad end
   end
   local view, loose = around(rec, true)
   if not view then return out, true end
@@ -387,12 +387,13 @@ M.FAR_TRIES = 40 -- chests holding enough that are looked at, nearest first
 M.FAR_TILES = 5
 M.FAR_TOLD = 36000 -- a refused item is said again after this long (ten minutes)
 
--- How many of `item` a walk of `d` tiles to a place with `have` to give brings, for something short of `need`: that or the working stock
--- (`full`: working_stock.load with no end to what lies there), out of half, or all of it where that is less; nil when it isn't worth the walk.
--- What no hand digs or smelts counts as a stack: there is no other way to it.
-function M.worth(item, need, full, have, d)
-  local n = math.min(have, math.max(need, math.min(full, math.floor(have / 2))))
-  local counted = working_stock.raw(item) and n or math.max(n, prototypes.item[item].stack_size)
+-- How many of `item` a walk of `d` tiles to a place with `have` to give may bring, for something short of `need`: that or, of a raw material, a
+-- stack out of half, or all of it where that is less; nil when it isn't worth the walk. What no hand digs or smelts counts as a stack: there is no
+-- other way to it. (Not by working_stock.load: a fight on, a hit just taken or a full pack say how many it takes there, not whether that place is one.)
+function M.worth(item, need, have, d)
+  local stack, raw = prototypes.item[item].stack_size, working_stock.raw(item)
+  local n = math.min(have, math.max(need, raw and math.min(stack, math.floor(have / 2)) or 0))
+  local counted = raw and n or math.max(n, stack)
   return n > 0 and d <= M.FAR_TILES * counted and n or nil
 end
 
@@ -402,7 +403,7 @@ M.WALK = 100
 function M.going(rec, m, item, need, have)
   local d = util.distance(m.position, rec.entity.position)
   if d <= M.WALK then return have end
-  return M.worth(item, need, working_stock.load(rec, item, need, math.huge), have, d)
+  return M.worth(item, need, have, d)
 end
 
 -- Whether engineer `rec` is due to be told about a refusal of `item` (and if so, that it now is).
@@ -429,7 +430,7 @@ function M.far(rec, item, need, skip, among)
   local looks = d_.far_look[rec.id] or {}
   d_.far_look[rec.id] = looks
   local key = e.surface.index .. "|" .. item
-  local here, full = e.position, working_stock.load(rec, item, need, math.huge)
+  local here = e.position
   -- (`entry`: what it is, once that is read: what it keeps goes by that.)
   local function source(m, entry)
     local kind = m.type == "mining-drill" and "ring" or "chest"
@@ -438,7 +439,7 @@ function M.far(rec, item, need, skip, among)
     if have <= 0 then return nil end
     local p = m.position
     local d = util.distance(p, here)
-    local n = M.worth(item, need, full, have, d)
+    local n = M.worth(item, need, have, d)
     return n and {entity = m, unit = m.unit_number, kind = kind, avail = n, x = p.x, y = p.y, d = d, lag = choice.LAG[4]} or nil
   end
   local last = looks[key]
