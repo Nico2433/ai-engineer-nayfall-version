@@ -94,6 +94,7 @@ flowchart TD
   may -->|"no: a goal's, a stranger's, enemies near, frozen ground, a tower's field"| skip[Leaves it and notes why]:::act
   may -->|yes| held{Holds the item?}:::ask
   held -->|yes| put["Walks there, clears the spot, builds it"]:::act
+  put -->|"something in the way, a second time"| skip
   held -->|no| get{Can it be had here?}:::ask
   get -->|no| skip
   get -->|"yes: fetches or makes enough for the rest too"| held
@@ -112,7 +113,9 @@ flowchart TD
 | `over` | `job/kind_ghosts.lua` `hand_over`; `job/jobs_ghost_rules.lua` `robots_share` | `tasks/ghosts-robots` |
 | `may`, `skip` | `job/jobs_ghost_rules.lua` `ghost_refusal`, `ghost_reserved`, `ghost_allowed` | `game/reserved-ghosts`, `players/whose-build-ghosts` |
 | `held`, `get` | `job/jobs_ghost_rules.lua` `ghost_unobtainable`; `auto/autopilot_acquire.lua` `get_items` | `game/blueprint-materials`, `far-stock/quality` |
-| `put` | `job/kind_ghosts.lua` `start`, `tick` | `game/ghosts` |
+| `put` | `job/kind_ghosts.lua` `start`, `tick` | `game/ghosts`, `game/ghosts-over-water`, `game/ghosts-under-a-car` |
+
+A ghost the game won't let it build yet is tried once more after the rest: the landfill under it may come later in the list, or somebody stands there for a moment. Landfill left to the robots is laid too late for that.
 
 What it can't get is looked for only so many times, and then every ghost of that item is left with the one reason. A part that needs a higher quality is fetched, never made. Modules and fuel a blueprint asks for are named at the end, not put in.
 

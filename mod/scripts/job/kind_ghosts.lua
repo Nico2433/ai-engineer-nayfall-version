@@ -388,10 +388,13 @@ local kind_ghosts = {
     end
     if job.retry_at and game.tick < job.retry_at then return nil end
     job.retry_at = nil
-    local function skip(g, why)
-      job.skipped[#job.skipped + 1] = {name = g.name, why = why}
+    local function go_on()
       job.index, job.walk, job.since, job.waiting_since, job.stepped, job.step_aside, job.cleared = job.index + 1, nil, nil, nil, nil, nil, nil
       job.mining = nil
+    end
+    local function skip(g, why)
+      job.skipped[#job.skipped + 1] = {name = g.name, why = why}
+      go_on()
     end
     -- The next ghost to work on, checking (and skipping) a few a tick.
     local g
@@ -661,15 +664,22 @@ local kind_ghosts = {
     if refusal then return skip(g, refusal) end
     local name = g.name
     local collided, entity, proxy = ghost.revive{raise_revive = true, overflow = e.get_main_inventory()}
-    if collided == nil then return skip(g, "something is in the way") end
+    if collided == nil then
+      if g.again then return skip(g, "something is in the way") end
+      -- (The landfill under it may come later in the list, or a player or a car stands there for a moment: tried once more after the
+      -- rest, but before what is left to the robots, which are handed theirs once nothing else is left.)
+      g.again = true
+      local at = #job.todo + 1
+      while not g.robots and job.todo[at - 1].robots do at = at - 1 end
+      table.insert(job.todo, at, g)
+      return go_on()
+    end
     e.remove_item({name = g.item, count = per, quality = g.quality})
     job.built[name] = (job.built[name] or 0) + 1
     job.tries[key] = 0
     if proxy and proxy.valid then job.requests[name] = (job.requests[name] or 0) + 1 end
     if entity and entity.valid then build_site.registered(rec, entity) end
-    job.index, job.walk, job.since, job.stepped, job.step_aside, job.cleared = job.index + 1, nil, nil, nil, nil, nil
-    job.mining = nil
-    return nil
+    return go_on()
   end,
 }
 

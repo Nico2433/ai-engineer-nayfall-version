@@ -110,6 +110,7 @@ Date: 26. 12. 2026
     - With AAI Programmable Vehicles' turret-creep protection, a siege stands past its range instead of losing turrets.
     - With that protection it no longer builds anything where it would be removed, and says why when asked to.
     - Items lying where it builds go into its inventory.
+    - A blueprint or ghosts over water: the buildings are built once their landfill lies, no longer left out.
     - In a fight its gun keeps the ammo it planned with, even with stronger rounds in its pack.
     - It no longer overfills a fight's turrets from the rounds it needs for its own gun.
     - After stepping out of its own poison cloud it stops instead of walking on.
