@@ -172,7 +172,7 @@ pub fn list() {
         }
     }
     println!(
-        "\nother: check, check-version, list, test <suite>, diag <base|lines|red|spot> <save> …, smoke-app, eval planets, mod package"
+        "\nother: check, check-version, list, test <suite>, diag <base|lines|red|spot|joblog|supply> <save> …, smoke-app, eval planets, mod package"
     );
 }
 
