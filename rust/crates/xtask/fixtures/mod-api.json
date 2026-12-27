@@ -1846,7 +1846,7 @@
     "turret_ctx": "function"
   },
   "defense_vehicle": {
-    "repairs": "function"
+    "<module>": "boolean"
   },
   "defense_volley": {
     "BLAST_MIN": "number",
@@ -3501,6 +3501,9 @@
     "vehicle": "function",
     "vehicle_at": "function",
     "vehicle_by_id": "function"
+  },
+  "mend": {
+    "repairs": "function"
   },
   "milestones": {
     "CHECK_TICKS": "number",
