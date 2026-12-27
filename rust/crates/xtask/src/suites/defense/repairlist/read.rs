@@ -137,7 +137,7 @@ async fn ask(server: &Server, code: &str) -> R<Value> {
 async fn fresh(server: &Server, code: &str) -> R<()> {
     modl(server, &format!(
         "{CLEAR} {AT} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
-         rec.memory,rec.built=nil,nil rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
+         rec.memory,rec.built=nil,nil mod('crafts').resume(rec) rec.keep_held,rec.corpse_held,rec.still=nil,nil,nil rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
     ))
     .await?;
     Ok(())
@@ -168,13 +168,18 @@ pub(super) async fn own_pack(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// A rocket silo, a logistic chest and (to show the bite is heard) a wall of its own, each bitten by a biter.
+/// A rocket silo, a logistic chest, a tank and (to show the bite is heard) a wall of its own, each bitten by a biter, packs held.
 pub(super) async fn bitten_silo(server: &Server) -> R<()> {
     let case = "bittensilo";
     let _feed = kitnext::world(server).await?;
-    for (name, x) in [("stone-wall", 8), ("rocket-silo", 14), ("storage-chest", 8)] {
+    for (name, x) in [
+        ("stone-wall", 8),
+        ("rocket-silo", 14),
+        ("storage-chest", 8),
+        ("storage-tank", 8),
+    ] {
         fresh(server, &format!(
-            "local t=put('{name}',{x}.5,0.5) storage.t_wall=t local b=s.create_entity{{name='small-biter',position=s.find_non_colliding_position('small-biter',{{{x},12}},10,0.5),force='enemy'}} \
+            "e.insert{{name='repair-pack',count=5}} local t=put('{name}',{x}.5,0.5) storage.t_wall=t local b=s.create_entity{{name='small-biter',position=s.find_non_colliding_position('small-biter',{{{x},12}},10,0.5),force='enemy'}} \
              b.commandable.set_command{{type=defines.command.attack,target=t,distraction=defines.distraction.none}} storage.t_biter=b"
         ))
         .await?;
@@ -184,8 +189,14 @@ pub(super) async fn bitten_silo(server: &Server) -> R<()> {
                 Ok((hurt.trim() == "1").then_some(()))
             })
             .await?;
-        let got = ask(server, "local t=storage.t_wall rcon.print(helpers.table_to_json({health=t.health,max=t.max_health,listed=P.damaged_unit(rec,t.unit_number)}))").await?;
-        read(case, name, &got);
+        let now = "local t=storage.t_wall rcon.print(helpers.table_to_json({health=t.health,max=t.max_health,listed=P.damaged_unit(rec,t.unit_number)}))";
+        read(case, name, &ask(server, now).await?);
+        wait_ticks(server, 900).await?;
+        read(
+            case,
+            &format!("{name}, 15 s later"),
+            &ask(server, now).await?,
+        );
     }
     Ok(())
 }
@@ -194,43 +205,71 @@ pub(super) async fn bitten_silo(server: &Server) -> R<()> {
 const WALLS: &str = "e.insert{name='repair-pack',count=10} storage.walls={} for i,p in ipairs({{10.5,0.5},{-10.5,0.5},{0.5,12.5}}) do \
     local w=put('stone-wall',p[1],p[2]) w.health=10 storage.walls[i]=w P.damaged(w) end";
 const STAND: &str = "local h,n={},0 for i,w in ipairs(storage.walls) do h[i]=math.floor(w.health) if P.damaged_unit(rec,w.unit_number) then n=n+1 end end \
-    rcon.print(helpers.table_to_json({health=h,listed=n,job=rec.job and rec.job.kind,held=rec.keep_held}))";
+    rcon.print(helpers.table_to_json({health=h,listed=n,job=rec.job and rec.job.kind,crafts=mod('crafts').held(rec)~=nil}))";
 
-/// A Stop by chat in the middle of the second wall, then a new message; and a Stop a moment before the job starts.
+/// (name, what stops it). The autopilot is on only for the call that reads it.
+const STOPS: [(&str, &str); 4] = [
+    ("chat stop", "say('stop')"),
+    (
+        "tool stop, autopilot off",
+        "mod('tools').run(rec.id,'stop',{})",
+    ),
+    (
+        "tool stop, autopilot on",
+        "storage.keep_busy={[rec.id]=true} mod('tools').run(rec.id,'stop',{}) storage.keep_busy={}",
+    ),
+    ("stop crafting", "mod('crafts').stop(rec)"),
+];
+
+/// Each of `STOPS` in the middle of the second wall, then a new message; and a moment before the job starts.
 pub(super) async fn stop_mend(server: &Server) -> R<()> {
     let case = "stopmend";
     let _feed = kitnext::world(server).await?;
-    fresh(server, WALLS).await?;
-    modl(server, "game.speed=1 rcon.print(1)").await?;
-    server
-        .until_every("defense/stopmend", 120.0, Duration::from_millis(50), async || {
-            let got = modl(server, &format!(
-                "{AT} {SAY} local j=rec.job if j and j.kind=='repair' and j.fixed==1 and j.queue[1] and j.queue[1].health>40 then say('stop') rcon.print(1) end"
-            ))
+    for (how, stop) in STOPS {
+        fresh(server, WALLS).await?;
+        modl(server, "game.speed=1 rcon.print(1)").await?;
+        server
+            .until_every("defense/stopmend", 120.0, Duration::from_millis(50), async || {
+                let got = modl(server, &format!(
+                    "{AT} {SAY} local j=rec.job if j and j.kind=='repair' and j.fixed==1 and j.queue[1] and j.queue[1].health>40 then {stop} rcon.print(1) end"
+                ))
+                .await?;
+                Ok((got.trim() == "1").then_some(()))
+            })
             .await?;
-            Ok((got.trim() == "1").then_some(()))
-        })
-        .await?;
-    modl(server, "game.speed=5 rcon.print(1)").await?;
-    read(case, "at the stop", &ask(server, STAND).await?);
-    wait_ticks(server, 1800).await?;
-    read(case, "30 s after the stop", &ask(server, STAND).await?);
-    ask(server, "say('carry on') rcon.print(1)").await?;
-    wait_ticks(server, 1800).await?;
-    read(case, "30 s after a new message", &ask(server, STAND).await?);
-    // Before it starts: nothing to take off the list.
-    modl(server, "game.tick_paused=true rcon.print(1)").await?;
-    fresh(server, &format!("{WALLS} {SAY} say('stop')")).await?;
-    read(case, "stopped before the job", &ask(server, STAND).await?);
-    for pass in 1..=2 {
-        slot(server).await?;
+        modl(server, "game.speed=5 rcon.print(1)").await?;
+        read(case, &format!("{how}: at it"), &ask(server, STAND).await?);
+        wait_ticks(server, 1800).await?;
         read(
             case,
-            &format!("pass {pass} after it"),
+            &format!("{how}: 30 s later"),
             &ask(server, STAND).await?,
         );
+        ask(server, "say('carry on') rcon.print(1)").await?;
+        wait_ticks(server, 1800).await?;
+        read(
+            case,
+            &format!("{how}: 30 s after a new message"),
+            &ask(server, STAND).await?,
+        );
+        // Before it starts: no job to end.
+        modl(server, "game.tick_paused=true rcon.print(1)").await?;
+        fresh(server, &format!("{WALLS} {SAY} {stop}")).await?;
+        read(
+            case,
+            &format!("{how}: before the job"),
+            &ask(server, STAND).await?,
+        );
+        for pass in 1..=2 {
+            slot(server).await?;
+            read(
+                case,
+                &format!("{how}: pass {pass} after it"),
+                &ask(server, STAND).await?,
+            );
+        }
+        modl(server, "game.tick_paused=false rcon.print(1)").await?;
     }
-    modl(server, "game.tick_paused=false rcon.print(1)").await?;
     Ok(())
 }
 
