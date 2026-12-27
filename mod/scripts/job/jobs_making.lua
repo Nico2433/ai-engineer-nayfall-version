@@ -207,7 +207,7 @@ local function furnace_steps(rec, smelts, steps, exclude)
       for _, stack in ipairs(fuel and fuel.get_contents() or {}) do
         stored = stored + stack.count * prototypes.item[stack.name].fuel_value
       end
-      furnaces[#furnaces + 1] = {at = util.pos(f.position), proto = f.prototype, stored = stored}
+      furnaces[#furnaces + 1] = {at = util.pos(f.position), proto = f.prototype, stored = stored, entity = f}
     end
   end
   local planned = {}
@@ -251,6 +251,12 @@ local function furnace_steps(rec, smelts, steps, exclude)
       for _, s in ipairs(smelts) do energy = energy + s.runs * s.recipe.energy / #furnaces end
       local needed = energy / f.proto.get_crafting_speed() * rates.burner_watts(f.proto)
       local n = math.ceil((needed - f.stored) / prototypes.item[fuel].fuel_value)
+      local out = n > 0 and f.entity and smelter.fuel_out(f.entity, fuel)
+      if out then
+        -- (Another fuel in its slot, too little of it: taken back, or ours doesn't go in.)
+        steps[#steps + 1] = out
+        n = math.ceil((needed - f.stored + out.count * prototypes.item[out.item].fuel_value) / prototypes.item[fuel].fuel_value)
+      end
       if n > 0 then steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = fuel, count = n} end
     end
   end
