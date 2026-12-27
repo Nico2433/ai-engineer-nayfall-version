@@ -173,10 +173,12 @@ flowchart TD
 | `pick`, `none` | `combat/clear_stages.lua` `pick`; `combat/clear_estimate.lua` `choose` | `defense/clear`, `defense/c79-refusal` |
 | `guns`, `shells` | `combat/clear_estimate.lua` `loaded_artillery`; `combat/clear_stages.lua` `artillery`, `guard` | `defense/clear` |
 | `turrets`, `creep` | `combat/clear_estimate.lua` `turret_plan`; `combat/clear_stages.lua` `prepare`, `approach`, `wait`, `reload`, `recover` | `defense/clear`, `defense/clear-spent` |
-| `siege`, `snipe` | `combat/clear_estimate.lua` `siege_plan`; `combat/clear_siege.lua` `siege_prepare`, `siege_fire` | `defense/siege`, `defense/siege-short`, `defense/gunground`, `defense/gundry`, `defense/guntrees`, `defense/guncreep`, `defense/gunfollow` |
+| `siege`, `snipe` | `combat/clear_estimate.lua` `siege_plan`; `combat/clear_siege.lua` `siege_prepare`, `siege_fire` | `defense/siege`, `defense/siegerounds`, `defense/gunbehind`, `defense/siege-short`, `defense/gunground`, `defense/gundry`, `defense/guntrees`, `defense/guncreep`, `defense/gunfollow` |
 | `ride`, `drive` | `combat/clear_vehicle.lua` `vehicle_plan`; `combat/clear_job.lua` `drive`, `combat`, `leave` | `defense/clear`, `defense/spider-left` |
 | `foot`, `walk` | `combat/clear_estimate.lua` `foot_plan`; `combat/clear_stages.lua` `advance`, `fight` | `defense/clear` |
 | `rocket`, `boom` | `combat/clear_estimate.lua` `atomic_plan`; `combat/clear_siege.lua` `atomic_go`, `atomic_fire`, `atomic_flee` | `defense/atomic` |
+
+A fight is sized from the health standing there (a nest's grows with evolution; `core/enemies.max_health` for one not there yet). A siege counts whole shots, target by target, and 1.4 times that for the units that cross the line; a nest or worm standing in front of the chosen one is shot first.
 
 While a fight runs, the gun it planned with keeps its ammo (`defense/holdammo`) and its turrets are filled to the number it planned, not the upkeep's (`defense/holdturret`). Once the planned rounds are gone, a fight set aside under an evade gets the usual pick (`defense/holdrunout`). Area ammo is held while something of ours is within its blast of the target or of any nest or worm in reach; a foot fight held so for 5 s ends and says why (`defense/holdblast`). On a map where a mod removes what is built near an enemy, nothing is built there: a site search starts outside, a spot asked for inside is refused with the reason, and no turret is counted as a way out (`defense/keepout`, `defense/keepcopy`, `defense/keepitem`).
 
