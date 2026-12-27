@@ -134,21 +134,27 @@ function M.would_help(v)
   return "armor, a vehicle, the nests cleared first (clear), or waiting for the units to go"
 end
 
--- A spot on the straight way to `to`, as far along as can be found, where the walk isn't death and no worm or gun has it in reach
--- that is nearer to it than here. Or nil. Found by halving, as each try costs a walk: it may not be the farthest that would do.
+-- A spot on the straight way to `to`, as far along as can be found, where the walk isn't death and nothing has it in reach that is
+-- nearer to it than here: a worm's or gun's reach, or a unit's and a second's run for one not on it yet. Or nil. Found by halving, as each try costs a walk: it may not be the farthest that would do.
 -- Never one past a sure death: the reach rule keeps it from stopping inside a worm's circle (where `judged`, which counts only the
 -- walking, may pass it), and a spot past the whole circle has all of it in its `judged` walk.
 function M.short_of(e, to)
   local from, list = e.position, about(e, to)
   local d = geometry.distance(from, to)
-  local still = {}
+  local reaching = {}
   for _, f in ipairs(list or {}) do
-    if f.type ~= "character" and enemies.is_gun(f.type) and enemies.can_fire(f) then
-      still[#still + 1] = {at = f.position, reach = range_of(f.prototype), here = geometry.distance(from, f.position)}
+    local here, reach = geometry.distance(from, f.position), range_of(f.prototype)
+    local gun = f.type ~= "character" and enemies.is_gun(f.type)
+    if not gun and enemies.moves(f.type) then
+      local ok, speed = pcall(function() return f.prototype.speed end)
+      reach = reach + (ok and speed and speed * 60 or 0)
+      if here > reach then reaching[#reaching + 1] = {at = f.position, reach = reach, here = here} end
+    elseif gun and enemies.can_fire(f) then
+      reaching[#reaching + 1] = {at = f.position, reach = reach, here = here}
     end
   end
   local function holds(spot)
-    for _, f in ipairs(still) do
+    for _, f in ipairs(reaching) do
       local away = geometry.distance(spot, f.at)
       if away <= f.reach and away < f.here then return false end
     end

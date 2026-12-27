@@ -37,6 +37,15 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("calmback") {
         session.server(options(), leads_away).await?;
     }
+    if wanted("calmahead") {
+        session.server(options(), ahead).await?;
+    }
+    if wanted("calmround") {
+        session.server(options(), round).await?;
+    }
+    if wanted("calmfew") {
+        session.server(options(), few).await?;
+    }
     if wanted("calmunread") {
         session.server(options(), unread).await?;
     }
@@ -265,6 +274,67 @@ async fn leads_away(server: &Server) -> R<()> {
         let _ = feed.game.tool("stop", json!({})).await?;
         foes(server, "small-demolisher", 1, -20, 0).await?;
     }
+    Ok(())
+}
+
+/// Biters ahead run at it as it runs at them: a herd between it and its spot isn't outrun, seen from afar or already on it.
+async fn ahead(server: &Server) -> R<()> {
+    let case = "defense/calmahead";
+    let feed = stage(server, "big-biter", 20, 40, -2).await?;
+    check!(
+        case,
+        !goes(&feed, 60).await?,
+        "it doesn't run into a herd it sees from afar"
+    );
+    modl(server, "for i,u in ipairs(storage.foes) do u.teleport({16+i%5,-2+math.floor(i/5)}) end rcon.print(1)").await?;
+    check!(
+        case,
+        !goes(&feed, 42).await?,
+        "nor into one already on it, though the spot is farther than they are"
+    );
+    Ok(())
+}
+
+/// Big biters on it from every side: running is never refused. The same herd only in front, 20 tiles off, is run into.
+async fn round(server: &Server) -> R<()> {
+    let case = "defense/calmround";
+    let feed = stage(server, "big-biter", 12, 40, 0).await?;
+    modl(server, "for i,u in ipairs(storage.foes) do local a,d=(i-1)*math.pi/6,3+(i-1)%4 u.teleport({d*math.cos(a),d*math.sin(a)}) end rcon.print(1)").await?;
+    let went = feed.game.tool("walk_to", json!({"x": 60, "y": 0})).await?;
+    let said = format!("{:?} {}", went.result, went.error);
+    check!(
+        case,
+        went.ok && !said.contains("sure death") && said.contains("risky way"),
+        "surrounded, it runs, warned: {said}"
+    );
+    let _ = feed.game.tool("stop", json!({})).await?;
+    modl(server, "storage.engineers[0].entity.teleport({0,0}) for i,u in ipairs(storage.foes) do u.teleport({20+i%4,-2+math.floor(i/4)}) end rcon.print(1)").await?;
+    let went = feed.game.tool("walk_to", json!({"x": 60, "y": 0})).await?;
+    check!(
+        case,
+        !went.ok && went.error.contains("sure death"),
+        "not into them when they are in front, nor up to them: {:?} {}",
+        went.result,
+        went.error
+    );
+    Ok(())
+}
+
+/// A few small ones ahead, with a loaded gun: it goes, warned.
+async fn few(server: &Server) -> R<()> {
+    let case = "defense/calmfew";
+    let feed = stage(server, "small-biter", 3, 30, 0).await?;
+    modl(server, &format!(
+        "local e={E} e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count=50}} rcon.print(1)"
+    ))
+    .await?;
+    let went = feed.game.tool("walk_to", json!({"x": 60, "y": 0})).await?;
+    let said = format!("{:?} {}", went.result, went.error);
+    check!(
+        case,
+        went.ok && !said.contains("sure death") && said.contains("risky way"),
+        "it goes, warned: {said}"
+    );
     Ok(())
 }
 

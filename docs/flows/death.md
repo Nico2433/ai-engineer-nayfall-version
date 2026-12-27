@@ -80,6 +80,6 @@ flowchart TD
 | `meet`, `back` | `job/kind_recover.lua` `tick`; `knowledge/calm.lua` `turns` | `defense/calmcloser` |
 | `grab`, `done` | `job/kind_recover.lua` `grab_corpse`, `take_corpse` | `corpse/safe`, `full/recover`, `full/gear-first` |
 
-An order is what the player or the model asks for; a job's own walk or take isn't judged so (`defense/calmown`). A walk away from what is already on it is never refused (`defense/calmaway`). The body's time left is said at the death and near its end, when a mod gives bodies one; the base game keeps them (`defense/calmlast`).
+An order is what the player or the model asks for; a job's own walk or take isn't judged so (`defense/calmown`). A walk away from what is already on it is never refused, surrounded too (`defense/calmaway`, `defense/calmround`); enemies ahead that are not on it yet run at it as it runs at them, and it doesn't stop short within a second's run of them (`defense/calmahead`). The body's time left is said at the death and near its end, when a mod gives bodies one; the base game keeps them (`defense/calmlast`).
 
 An order minds only what is deadly on its way, and with force nothing. A trip of its own also turns back for any enemy that comes near. A body within reach is taken before it flees from a hit. One it had to leave things in waits until the pack has a free slot (`full/waits`). With `forget`, it stops going by itself until it dies again.
