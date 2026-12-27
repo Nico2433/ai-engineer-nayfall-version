@@ -60,9 +60,12 @@ function P.designate_at(rec, position, role, opts)
 end
 
 -- The chests inside a saved place (its radius; places saved before it had one use the default), nearest first.
-function P.place_chests(rec, p)
+-- (`machines`: the furnaces and assembling machines there too.)
+local WITH_MACHINES = {"furnace", "assembling-machine"}
+for _, kind in ipairs(CHEST_TYPES) do WITH_MACHINES[#WITH_MACHINES + 1] = kind end
+function P.place_chests(rec, p, machines)
   local s = game.surfaces[p.surface]
-  local out = s and s.find_entities_filtered{position = {x = p.x, y = p.y}, radius = p.radius or marks.CHEST_RADIUS, force = rec.entity.force, type = CHEST_TYPES} or {}
+  local out = s and s.find_entities_filtered{position = {x = p.x, y = p.y}, radius = p.radius or marks.CHEST_RADIUS, force = rec.entity.force, type = machines and WITH_MACHINES or CHEST_TYPES} or {}
   for i = #out, 1, -1 do if containers.hands_off(out[i]) then table.remove(out, i) end end
   return out
 end

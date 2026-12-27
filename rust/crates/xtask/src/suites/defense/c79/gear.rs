@@ -114,6 +114,8 @@ pub(super) async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
         ))
         .await?;
 
+    // (What ended before is read first: the job_done of the case before was taken for this arm's, and the slots read half-way through it.)
+    feed.poll().await?;
     let done = feed.count("job_done");
     let started = tool(feed, "defense", json!({"action": "arm"})).await?;
     println!("c79 guns, arm: {}", started["guns_considered"]);

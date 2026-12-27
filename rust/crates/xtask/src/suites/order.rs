@@ -67,7 +67,7 @@ async fn body(server: &Server) -> R<()> {
         !waiting.ok
             && waiting
                 .error
-                .contains("3 drills, each with a furnace, for iron-ore"),
+                .contains("3 drills, each with a furnace, for iron-plate"),
         "{}",
         waiting.error
     );

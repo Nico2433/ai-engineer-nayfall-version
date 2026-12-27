@@ -75,7 +75,7 @@ local function report(job, stopped)
     methods = job.methods, estimate = job.estimate, atomic = job.atomic,
     spidertrons = job.fleet and fleets.report(job) or nil, left_out = job.left_out,
     siege = job.siege and {gun = job.plan and job.plan.gun_name, targets_in_order = job.siege.order, walls = job.siege.walls,
-      support_turrets = job.siege.support and #job.siege.support, position_moves = job.siege.moves, reloads = job.siege.reloads,
+      support_turrets = job.siege.support and #job.siege.support, position_moves = job.siege.moves,
       units_that_came_near = job.siege.near},
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,
     by_script = (job.placed > 0 or job.recovered > 0) and "turrets put down and picked up at once by script (no build or mining time)" or nil,

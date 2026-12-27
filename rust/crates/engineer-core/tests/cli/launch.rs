@@ -676,6 +676,9 @@ async fn a_version_is_asked_in_a_private_home_that_goes_afterwards() {
     let deps = RealDeps {
         options: Default::default(),
         opencode_env: None,
+        opencode_api: None,
+        opencode_asked: Default::default(),
+        claude_asked: Default::default(),
     };
     let program = program.to_str().unwrap();
     deps.run(program, &["--version"], CliKind::ClaudeCode)

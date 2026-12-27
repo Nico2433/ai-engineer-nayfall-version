@@ -181,6 +181,16 @@ pub(super) async fn starved(server: &Server, named: bool) -> R<()> {
                 && !seen["seen"].as_str().unwrap_or("").contains("goal_blocked"),
             "built the usual way, not said to be blocked: {v} {seen}"
         );
+        // The model hears it too, as news of a goal that goes on, and goal status says it for as long as it stands.
+        let how = goal(server, json!({"action": "status", "id": id})).await?;
+        check!(
+            T,
+            seen["seen"].as_str().unwrap_or("").contains("goal_note")
+                && how["not_from_the_bus"]
+                    .as_str()
+                    .is_some_and(|w| w.contains("copper-plate")),
+            "the refusal is the model's to know: {how} {seen}"
+        );
         check!(
             T,
             v["trace"]
@@ -200,6 +210,31 @@ pub(super) async fn starved(server: &Server, named: bool) -> R<()> {
         return Ok(());
     }
     let (x, y) = mark(case);
+    // A goal makes it already: a block asked for it that no shape can make is told so, and by which.
+    let out = modj(
+        server,
+        &format!(
+            "local r = storage.engineers[storage.who] local G, B = mod('goals'), mod('block_goal') \
+             local made = G.add(r, '{item}', nil, 'PLAYER') local hung = B.try(r, '{item}', {{x = {x}, y = {y}}}) \
+             B.column(r, hung, 'no shape of block for it') \
+             rcon.print(helpers.table_to_json({{made = made.id, hung = hung.id, seen = storage.seen, \
+             said = G.describe(hung, false, r).not_from_the_bus, reason = hung.reason, status = hung.status}}))",
+            item = case.goal
+        ),
+    )
+    .await?;
+    println!("  made already: {out}");
+    let told = out.to_string();
+    check!(
+        T,
+        told.contains("makes it already")
+            && out["seen"].to_string().contains(&format!(
+                "goal_note {}",
+                out["hung"].as_str().unwrap_or("?")
+            )),
+        "told that another goal makes it: {out}"
+    );
+    modj(server, &format!("local r = storage.engineers[storage.who] mod('goals').cancel(r.id, mod('goals').get(r.id, {})) storage.seen = {{}} rcon.print('{{}}')", out["made"])).await?;
     let ask = json!({"item": case.goal, "x": x, "y": y});
     for again in [ask, json!({"item": case.goal})] {
         let added = goal(server, again).await?;

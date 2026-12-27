@@ -47,6 +47,8 @@ impl Fx {
             data_dir: Some(dir.clone()),
             // Start-with-the-OS files go under here, never the real home.
             os_home: Some(dir.join("home")),
+            // (No coding CLI is looked for on the real PATH.)
+            cli_path: Some(dir.join("no-programs").to_string_lossy().into_owned()),
             ..Default::default()
         };
         Fx { dir, opts }
@@ -76,19 +78,28 @@ const CONFIG: &str = r#"{"provider":"local","local":{"url":"http://127.0.0.1:999
 
 #[test]
 fn settings_show_and_change_behaviour_and_it_stays_saved() {
-    let fx = Fx::new("settings", Some(CONFIG));
+    let with_codex = CONFIG.replace(
+        "\"appId\"",
+        "\"cliProfiles\":[{\"name\":\"codex\",\"backend\":\"codex\"}],\"appId\"",
+    );
+    let fx = Fx::new("settings", Some(&with_codex));
     let shown = fx.go(&["settings"]);
     assert_eq!(shown.code, 0, "{}", shown.text);
     assert!(
         shown.text.contains("humor: 2")
-            && shown.text.contains("effort: medium")
+            && shown.text.contains("codex: cheats off, effort medium")
             && shown.text.contains("local-qwen3-4b: cheats off, think on"),
         "{}",
         shown.text
     );
     assert!(!shown.text.contains("127.0.0.1"));
     assert_eq!(fx.go(&["settings", "humor", "0"]).code, 0);
-    assert_eq!(fx.go(&["settings", "effort", "high"]).code, 0);
+    assert_eq!(
+        fx.go(&["settings", "model-effort", "codex", "high"]).code,
+        0
+    );
+    // (`effort` is the model in use's: a local server's only toggles reasoning.)
+    assert_eq!(fx.go(&["settings", "effort", "high"]).code, 1);
     assert_eq!(
         fx.go(&["settings", "cheats", "local-qwen3-4b", "on"]).code,
         0
@@ -100,7 +111,7 @@ fn settings_show_and_change_behaviour_and_it_stays_saved() {
     let after = fx.go(&["settings", "show"]).text;
     assert!(
         after.contains("humor: 0")
-            && after.contains("effort: high")
+            && after.contains("codex: cheats off, effort high")
             && after.contains("local-qwen3-4b: cheats on, think off"),
         "{after}"
     );

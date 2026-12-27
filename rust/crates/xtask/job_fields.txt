@@ -45,6 +45,7 @@ freed text job/jobs job/shut_in
 # Asked as `rec.job.<name>`.
 arg text job/kind_mine
 hint text job/jobs_group
+left_bare text job/kind_deconstruct job/kind_pickup
 warnings table job/kind_travel job/travel_ride
 teleported number job/jobs_walking
 direct table job/jobs_chests

@@ -31,6 +31,8 @@ pub struct SaveOptions<'a> {
 /// `ConfigError::Save`: the old settings and credentials are untouched.
 pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(), ConfigError> {
     let o = &options.config;
+    // (What is saved now is each model's own effort: nothing is left to carry from the general one.)
+    config.effort_per_model = Some(true);
     let creds = o.credentials().map_err(ConfigError::Save)?;
     let file = o.config_file(true).map_err(ConfigError::Save)?;
     let previous = options.previous.as_ref();

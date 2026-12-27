@@ -10,7 +10,7 @@ require("scripts.core.containers")
 require("scripts.knowledge.danger")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
-require("scripts.job.jobs")
+local jobs = require("scripts.job.jobs")
 require("scripts.crew.triggers")
 require("scripts.auto.autopilot")
 require("scripts.knowledge.power")
@@ -96,9 +96,15 @@ local function dispatch(id, name, args)
         "(travel to go down): " .. works))
   end
   local st = rec.starter
+  -- (A player's word against the drills of the order they are built for: they are dropped, and the call is that order.)
+  if st and type(args) == "table" and args.no_drills == true and st.order.kind == (name == "build_ghosts" and "ghosts" or name) then
+    jobs.drop_starter(rec)
+    st = nil
+  end
   if st and trait(name).busy then
     util.fail("You're still building the drills for your " .. st.order.kind .. " of " .. tostring(st.order.args.count) ..
       " " .. tostring(st.order.args.item) .. ", and then you do it; you'll get its job_done. Don't help by hand: wait. " ..
+      "If they want no drills for it, the same call with no_drills true. " ..
       "Only if your owner asks for something else now, call stop first (that drops the order)")
   end
   if rec.held_order and trait(name).busy then
@@ -128,7 +134,7 @@ local function dispatch(id, name, args)
   args = natural(args, name)
   if trait(name).placed then
     local said
-    args, said = common.at_place(rec, args)
+    args, said = common.at_place(rec, args, name == "walk_to")
     read[#read + 1] = said
   end
   if trait(name).attack and args.force ~= true and not (name == "drive" and vehicle.goes_alone(rec, args)) then
@@ -142,7 +148,7 @@ local function dispatch(id, name, args)
       -- (A walk of the list takes a place's name as `walk_to` itself does, and is told of the same way.)
       if type(read_step) == "table" and read_step.action == "walk_to" then
         local said
-        read_step, said = common.at_place(rec, read_step)
+        read_step, said = common.at_place(rec, read_step, true)
         read[#read + 1] = said
       end
       if read_step ~= step then

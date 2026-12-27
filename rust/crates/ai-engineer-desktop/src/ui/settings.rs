@@ -72,12 +72,11 @@ pub(super) fn settings_page(
     .hand();
     ui.add_space(6.0);
     let summary = format!(
-        "Humor: {} · Effort: {}",
+        "Humor: {}",
         HUMOR_LABELS[o.manner.level()]
             .split(':')
             .next()
-            .unwrap_or(""),
-        o.manner.effort
+            .unwrap_or("")
     );
     egui::CollapsingHeader::new(RichText::new(format!("Engineer   {summary}")).strong()).default_open(false).show(ui, |ui| {
         label_small(ui, "Its name is set in game with /ai name <name>; it answers to it from its next turn.");
@@ -85,11 +84,6 @@ pub(super) fn settings_page(
         let mut h = o.manner.level();
         if segmented(ui, &mut h, &HUMOR_NAMES) {
             actions.push(Action::SetHumor(h as i64));
-        }
-        label_small(ui, "Effort (Claude, Claude Code and Codex)");
-        let mut e = EFFORTS.iter().position(|x| *x == o.manner.effort).unwrap_or(1);
-        if segmented(ui, &mut e, &effort_names().each_ref().map(String::as_str)) {
-            actions.push(Action::SetEffort(EFFORTS[e].into()));
         }
         if let Some(c) = o.cheats {
             cheats_toggle(ui, c, "Offer cheats to the active model", actions);

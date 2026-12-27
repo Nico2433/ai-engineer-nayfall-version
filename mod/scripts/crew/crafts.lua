@@ -10,9 +10,12 @@
 -- or HOLD ticks pass without more of it (so a build that never completes starves no machine). One build holds at a time.
 -- Feeding, smelting and automatic crafts take only what `free` says is spare; upkeep and care craft as before.
 -- Survival crafts (care: armor, storm: lightning rod) stay allowed while held: the owner will decide whether `stop` covers them.
+-- What it wears and a craft takes comes off as the order goes into the game's queue and is settled as it leaves it
+-- (crew/gear_swap.lua); keep-busy's own crafts never take it.
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local spoken = require("scripts.crew.crafts_spoken")
+local gear = require("scripts.crew.gear_swap")
 local triggers = require("scripts.crew.triggers")
 local gone = require("scripts.core.gone")
 local sorted = require("scripts.core.sorted")
@@ -88,26 +91,27 @@ local function sync(rec)
   rec.crafting = any
 end
 
--- The ingredients `count` crafts of `recipe` take that sit in the gun or ammo slots go back to the pack, as far as the pack is
--- short: the game puts what was just made there (a gun into an empty slot), and crafts only from the pack. For a craft asked for.
+-- The ingredients `count` crafts of `recipe` take that sit in the ammo slots go back to the pack, as far as the pack is
+-- short: the game puts what was just made into an empty slot, and crafts only from the pack. For a craft asked for. (A gun in
+-- its slot is something it wears: crew/gear_swap.lua says whether it comes off.)
 function M.unslot(e, recipe, count)
   local r = handcraft.named(e, recipe)
   local main = e.get_main_inventory()
-  for _, i in ipairs(r and main and r.ingredients or {}) do
+  local slots = e.get_inventory(defines.inventory.character_ammo)
+  for _, i in ipairs(r and main and slots and r.ingredients or {}) do
     local short = i.type == "item" and i.amount * count - main.get_item_count(i.name) or 0
-    for _, id in ipairs({defines.inventory.character_guns, defines.inventory.character_ammo}) do
-      local slots = e.get_inventory(id)
-      if short > 0 and slots then short = short - util.move_items(slots, main, i.name, nil, short) end
-    end
+    if short > 0 then util.move_items(slots, main, i.name, nil, short) end
   end
 end
 
 -- Hands `order` to the game. Returns how many crafts it took (fewer when ingredients are short, 0 when refused).
 local function start(rec, order)
   if refused(rec, order.recipe, order.count, order.by, order.build, order.mine) then return 0 end
+  if order.by ~= "autopilot" then gear.take(rec, order) end
   credit(rec)
   local started = rec.entity.begin_crafting{recipe = order.recipe, count = order.count, silent = true}
   credit(rec)
+  if started == 0 then gear.finish(rec) end
   -- (The whole reservation: the raw materials behind the recipe were set aside too.)
   if order.by == "request" and started > 0 and live(rec) then M.release(rec, "request") end
   return started
@@ -124,14 +128,15 @@ end
 
 -- `left` crafts of a request's order will never be made: kept for whoever ordered it (M.shortfall, or the next `crafting_done`),
 -- so that no order that is gone is taken for one that is made. (An automatic order is just dropped: it is decided anew.)
-local function fell_short(rec, order, recipe, left)
+local function fell_short(rec, order, recipe, left, why)
   if order.by ~= "request" or left <= 0 then return end
   rec.crafts = rec.crafts or {}
   rec.crafts.short = rec.crafts.short or {}
-  rec.crafts.short[order.id] = {recipe = recipe, count = left, quiet = order.quiet, short_of = missing(rec, recipe, left), tick = game.tick}
+  rec.crafts.short[order.id] = {recipe = recipe, count = left, quiet = order.quiet, why = why or "short of " .. missing(rec, recipe, left),
+    tick = game.tick}
 end
 
--- What order `id` didn't make, {recipe, count, short_of}, taken once; nil when it made all.
+-- What order `id` didn't make, {recipe, count, why}, taken once; nil when it made all.
 function M.shortfall(rec, id)
   local c = rec.crafts
   local s = c and c.short and c.short[id]
@@ -150,7 +155,7 @@ local function told_short(rec)
   for _, id in ipairs(ids) do
     local s = c.short[id]
     if not s.quiet then
-      out[#out + 1] = s.count .. " " .. s.recipe .. " (short of " .. s.short_of .. ")"
+      out[#out + 1] = s.count .. " " .. s.recipe .. " (" .. s.why .. ")"
       c.short[id] = nil
     end
   end
@@ -186,6 +191,7 @@ end
 
 -- Starts the next order when the game's queue is empty. One that can't make anything any more ends here.
 local function advance(rec)
+  if rec.entity.crafting_queue_size == 0 then gear.finish(rec) end
   settle(rec)
   come_back(rec)
   local c = rec.crafts
@@ -201,7 +207,8 @@ local function advance(rec)
     -- (Releasing a reservation may have dropped the empty table.)
     if started > 0 then
       rec.crafts = rec.crafts or {}
-      rec.crafts.now = {id = order.id, item = order.item, by = order.by, quiet = order.quiet, count = started, build = order.build, mine = order.mine}
+      rec.crafts.now = {id = order.id, item = order.item, by = order.by, quiet = order.quiet, count = started, build = order.build, mine = order.mine,
+        worn = order.worn}
     end
     c = rec.crafts
   end
@@ -269,6 +276,10 @@ function M.available(rec, recipe, by, want)
   recipe = handcraft.named(e, recipe).name
   local n = handcraft.count(e, recipe)
   want = want or 1
+  if n < want and by ~= "autopilot" then
+    local worn = gear.ask(rec, recipe, want)
+    if worn then n = math.max(n, worn.n) end
+  end
   if n >= want or not preempts(rec, by) then return n end
   local back = owed(e)
   local low, high = n, want
@@ -284,7 +295,7 @@ local function cancel_entries(rec, index)
   local e = rec.entity
   local cancelled = 0
   -- (No body: its queue went with it, and nothing of it counts as crafted.)
-  if not (e and e.valid) then rec.queued = nil return 0 end
+  if not (e and e.valid) then rec.queued, rec.swap = nil, nil return 0 end
   credit(rec) -- (crafts finished so far count; the cancelled ones must not)
   if index then
     if e.crafting_queue_size > 0 and e.crafting_queue[index] then
@@ -301,6 +312,7 @@ local function cancel_entries(rec, index)
     end
   end
   triggers.reset(rec, counts(e))
+  if e.crafting_queue_size == 0 then gear.finish(rec) end
   return cancelled
 end
 
@@ -323,7 +335,7 @@ local function interrupt(rec)
   cancel_entries(rec)
   c.list = c.list or {}
   for i, o in ipairs(left) do
-    table.insert(c.list, i, {id = i == 1 and now.id or new_id(), item = i == 1 and now.item or ordered(o.recipe, o.recipe), recipe = o.recipe, count = o.count, by = now.by, quiet = now.quiet, build = now.build, mine = now.mine, waited = true})
+    table.insert(c.list, i, {id = i == 1 and now.id or new_id(), item = i == 1 and now.item or ordered(o.recipe, o.recipe), recipe = o.recipe, count = o.count, by = now.by, quiet = now.quiet, build = now.build, mine = now.mine, worn = now.worn, waited = true})
   end
   c.now = nil
 end
@@ -380,8 +392,9 @@ function M.order(rec, args)
     order.count = order.count + count
     order.quiet = order.quiet and args.quiet or nil
     order.build = order.build or within.building or nil
+    order.worn = args.worn
   else
-    order = {id = new_id(), recipe = recipe, item = ordered(recipe, args.recipe), count = count, by = by, quiet = args.quiet or nil, build = within.building or nil, mine = mine}
+    order = {id = new_id(), recipe = recipe, item = ordered(recipe, args.recipe), count = count, by = by, quiet = args.quiet or nil, build = within.building or nil, mine = mine, worn = args.worn}
     c.list[#c.list + 1] = order
   end
   local id, quiet = order.id, order.quiet
@@ -483,7 +496,12 @@ end
 -- Once a tick (jobs.tick): credits finished crafts, starts the next order, says when the told ones are done.
 function M.tick(rec)
   local e = rec.entity
-  if not (rec.queued or rec.crafting or rec.crafts or e.crafting_queue_size > 0) then return end
+  if not (rec.queued or rec.crafting or rec.crafts or rec.swap or e.crafting_queue_size > 0) then return end
+  -- (Without what it wears: a bad moment ends the craft and the old one goes back on.)
+  if rec.swap and game.tick % 30 == 0 then
+    local why = gear.bad_moment(rec)
+    if why then M.abort(rec, why) end
+  end
   if rec.queued or e.crafting_queue_size > 0 then credit(rec) end
   advance(rec)
   watch(rec)
@@ -584,6 +602,23 @@ function M.cancel(rec, index)
   return cancelled
 end
 
+-- The craft that runs ends for `why`: what it used comes back, and whoever asked is told. The waiting orders stay.
+function M.abort(rec, why)
+  local now = rec.crafts and rec.crafts.now
+  if now and rec.entity.crafting_queue_size > 0 then
+    for _, q in ipairs(rec.entity.crafting_queue) do
+      if not q.prerequisite then
+        gui.note(rec.id, "Stopped crafting " .. q.recipe .. ": " .. why .. ".")
+        fell_short(rec, now, q.recipe, q.count, why)
+      end
+    end
+  end
+  cancel_entries(rec)
+  if rec.crafts then rec.crafts.now = nil end
+  sync(rec)
+  tidy(rec)
+end
+
 -- After a change of mods: the orders for a recipe that is gone are dropped (the game emptied its own queue of them), the owner told once,
 -- and what was set aside of things that are gone.
 function M.forget_missing()
@@ -637,7 +672,7 @@ function M.reset(rec)
     rec.crafts.list, rec.crafts.now, rec.crafts.tell, rec.crafts.build, rec.crafts.short, rec.crafts.yielded = nil, nil, nil, nil, nil, nil
     tidy(rec)
   end
-  rec.crafting, rec.queued = false, nil
+  rec.crafting, rec.queued, rec.swap = false, nil, nil -- (what it had taken off went with the character)
 end
 
 return M

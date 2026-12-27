@@ -2,6 +2,9 @@
 -- hand what is marked, a job: job/kind_deconstruct.lua, unless robots cover it all). Mark and cancel are instant: they only mark;
 -- the robots do the work. The engineer's force's own buildings, and trees and rocks only when asked for. A chest `pick_up` would refuse is not
 -- marked either (kind_pickup.kept_chests), unless it is named or `force` says so.
+local arms = require("scripts.knowledge.arms")
+local turret_posts = require("scripts.knowledge.turret_posts")
+local parts = require("scripts.knowledge.parts")
 local containers = require("scripts.core.containers")
 local common = require("scripts.tool.tools_common")
 local util = require("scripts.core.util")
@@ -75,7 +78,7 @@ tools.deconstruct = function(rec, args)
     return started
   end
   local force, surface = e.force, e.surface
-  local counts, total, already = {}, 0, 0
+  local counts, total, already, turrets = {}, 0, 0, {}
   local kept = action == "mark" and not args.force and not want_name and kept_chests(rec)
   local left, left_total = {}, 0
   -- (Neutral things - every ore tile and tree of the area - are looked at only when something of theirs is asked for.)
@@ -100,6 +103,8 @@ tools.deconstruct = function(rec, args)
           left_total = left_total + 1
           if #left < LEFT_LISTED then left[#left + 1] = {name = t.name, position = util.pos(t.position), why = why} end
         elseif t.order_deconstruction(force, player) then
+          parts.ordered(t)
+          if arms.DEFENDER_SET[kind] then turrets[#turrets + 1] = t end
           counts[t.name] = (counts[t.name] or 0) + 1
           total = total + 1
         end
@@ -116,7 +121,7 @@ tools.deconstruct = function(rec, args)
     memory.told(rec, guest, "had me mark " .. count(total, "thing") .. " for deconstruction round " .. middle ..
       (left_total > 0 and (" (" .. count(left_total, "chest") .. " left standing)") or ""))
   end
-  return {action = action, total = total, by_name = list, already_marked = already > 0 and already or nil, at = used,
+  return {action = action, total = total, by_name = list, left_bare = turret_posts.left_bare(turrets), already_marked = already > 0 and already or nil, at = used,
     left_standing = left_total > 0 and left_total or nil, left_out = left_total > 0 and left or nil,
     note = left_total > 0 and "the chests left out aren't yours to take down unasked: force true (or name them) marks them too"
       or action == "mark" and total > 0 and "marked for the construction robots: they do the work, not me" or nil,

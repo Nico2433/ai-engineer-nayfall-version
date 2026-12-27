@@ -305,14 +305,36 @@ pub struct CliProfile {
     pub allow_managed_policy: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cheats: Option<bool>,
+    /// The model's effort is two keys in the file, for 0.2.79's sake (it refuses a profile whose `effort` it doesn't know):
+    /// read them with `level` and write them with `set_level`, never directly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    #[serde(
+        default,
+        rename = "modelEffort",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub model_effort: Option<String>,
     #[serde(
         default,
         rename = "opencodeLocal",
         skip_serializing_if = "Option::is_none"
     )]
     pub opencode_local: Option<OpencodeLocal>,
+}
+
+impl CliProfile {
+    /// The profile's own effort. `effort` wins when both keys are there: this app writes only one, so 0.2.79 added it since.
+    pub fn level(&self) -> Option<&str> {
+        self.effort.as_deref().or(self.model_effort.as_deref())
+    }
+
+    /// The words 0.2.79 knows go where it reads them; any other where it doesn't look.
+    pub fn set_level(&mut self, level: Option<&str>) {
+        let old = level.is_some_and(is_effort);
+        self.effort = level.filter(|_| old).map(String::from);
+        self.model_effort = level.filter(|_| !old).map(String::from);
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -377,6 +399,8 @@ pub struct AgentConfig {
     pub openai: Option<LocalModel>,
     /// The profile's own cheats setting (any backend); a local or OpenAI-compatible one's block says the same.
     pub cheats: Option<bool>,
+    /// A Claude model's own effort level (another kind's is in its block or its CLI's options).
+    pub effort: Option<String>,
 }
 
 /// config.json in memory. Credentials (`api_key`, `local.api_key`, `openai.api_key`, `rcon.password`) are only in
@@ -417,6 +441,21 @@ pub struct Config {
     pub model: String,
     #[serde(flatten)]
     pub manner: Manner,
+    /// The effort level of a model that has no profile of its own to hold it: a Claude model, or a coding CLI's model
+    /// that was detected and never saved (by profile name).
+    #[serde(
+        default,
+        rename = "profileEffort",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub profile_effort: Option<IndexMap<String, String>>,
+    /// The general `effort` above (0.2.79's; kept for it) has been carried to the models it applied to.
+    #[serde(
+        default,
+        rename = "effortPerModel",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub effort_per_model: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rcon: Option<RconSettings>,
     #[serde(default, rename = "appId")]

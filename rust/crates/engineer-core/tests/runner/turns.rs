@@ -622,7 +622,7 @@ async fn a_stop_is_said_to_the_model_that_takes_over() {
                 sent.contains("chop the whole forest [stopped by your owner]"),
                 "{sent}"
             );
-            assert!(!sent.contains("may still be open"), "{sent}");
+            assert!(!sent.contains("May still be open"), "{sent}");
             assert_eq!(
                 sent.matches("[Stopped] Your owner stopped you").count(),
                 1,

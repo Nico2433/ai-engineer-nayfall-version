@@ -401,7 +401,7 @@ fn the_current_turn_is_never_cut_and_older_requests_are_never_live() {
         text.contains("- Your owner: task number 0")
             && text.contains("- Your owner: task number 1")
     );
-    assert!(!text.contains("may still be open"));
+    assert!(!text.contains("May still be open"));
     // The two live requests are turns of their own.
     let live_requests = w
         .iter()
@@ -474,10 +474,13 @@ fn a_summary_says_what_was_asked_what_finished_what_failed_and_why_and_counts_re
         "{t}"
     );
     assert!(text.starts_with("[Prior conversation] The app shortened this conversation"));
-    // A model switch keeps its summary as it was: no failures section, no counts.
+    // A model switch keeps its summary as it was, without a failures section; only a finished job said again is one line.
     let brief = handoff_entries(&s.messages, Some(&s.spoken), Some(0), &s.done);
     let brief_text = handoff_text(&brief, 6000);
-    assert!(!brief_text.contains("(x3)") && !brief_text.contains("Failed, and why"));
+    assert!(
+        brief_text.contains("- job_done: clear (x3)") && !brief_text.contains("Failed, and why"),
+        "{brief_text}"
+    );
 }
 
 #[test]

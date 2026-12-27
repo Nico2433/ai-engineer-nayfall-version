@@ -11,11 +11,12 @@ local danger = require("scripts.knowledge.danger")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local lightning = require("scripts.core.lightning")
+local how_near = require("scripts.knowledge.calm")
 local M = {}
 
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
 local DAWN_RECHECK = 10 * 60 -- ticks between looks while a trip waits for the lightning to stop
-local ENEMY_NEAR = 50   -- tiles: a hostile unit this close to the corpse or to the way there stops the trip (they chase from further than 30)
+local ENEMY_NEAR = how_near.corpse
 
 local function tell(rec, text)
   local player = locate.owner_player(rec)

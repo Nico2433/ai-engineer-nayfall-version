@@ -114,6 +114,9 @@ impl Agent {
             if let Some(line) = self.take_shortened() {
                 hooks.log(&line);
             }
+            if let Some(line) = self.take_effort_line() {
+                hooks.log(&line);
+            }
             let api = self.st.borrow().api.clone();
             let reply = tokio::select! {
                 r = api.create(&request, signal) => r,

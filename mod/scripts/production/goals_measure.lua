@@ -237,10 +237,11 @@ function P.init(M, shared)
 
   M.verified_text = verified_text
 
-  -- A goal's news: the one place that wakes the AI about one. The owner's goals only; `done`: goal_done, else goal_blocked.
-  function M.news(id, goal, result, done)
+  -- A goal's news: the one place that wakes the AI about one. The owner's goals only; `done`: goal_done, else goal_blocked,
+  -- or `kind` (goal_note: something to know of a goal that goes on).
+  function M.news(id, goal, result, done, kind)
     if goal.origin ~= "PLAYER" then return end
-    util.emit(id, done and "goal_done" or "goal_blocked", {goal = goal.id, item = goal.item, result = result,
+    util.emit(id, kind or done and "goal_done" or "goal_blocked", {goal = goal.id, item = goal.item, result = result,
       ask_owner = not done and goal.ask_owner or nil})
   end
 

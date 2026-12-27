@@ -35,6 +35,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/names.lua` | Natural item names, how a name is compared, and guesses for wrong ones |
 | `core/handcraft.lua` | The pure rules of hand-crafting: can it, how many now, what a craft makes, which recipe, what a recipe tree takes, the ore for what is smelted |
 | `core/proto.lua` | Recipe categories, machine status names, drill targets, fuel categories, item lists by prototype, which recipes make or take an item, which technologies unlock a recipe |
+| `core/grid.lua` | A piece out of an equipment grid into an inventory and back, and its burners fuelled |
 | `core/gone.lua` | Whether a saved name is still in the game, and where a saved table holds one that isn't |
 | `core/guard.lua` | Where every event, command and remote function is registered: an error in one is said in the log and, once, to the owners in the chat, and the game goes on |
 | `core/kept.lua` | Every key of `storage`: who writes it and what it is kept by; empties it when an engineer, a player, a surface or a team goes, and moves it when a surface is renamed |
@@ -79,6 +80,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/ship.lua` | Space travel: platforms, silo, a change of surface, a ship lost with it aboard |
 | `crew/vehicle_route.lua` | Steering a car or tank along a path; who sits in a vehicle, a mod's hidden driver put aside and back, entity swaps |
 | `crew/news.lua` | What keep-busy keeps of an engineer (`rec.auto`) and says: its log, and a line in the owner's chat |
+| `crew/gear_swap.lua` | What it wears and a craft takes (armor, a gun, a grid piece): off for the crafting, the new one or the old one back; whether it may |
 | `crew/crafts.lua` | The one hand-crafting queue: priorities, interruption, an automatic craft giving way to an order short of what it holds, `crafting_done` |
 | `crew/crafts_spoken.lua` | Craft reservations, build holds and what is on the way. `trip` keeps what an order took or a step gathers from routine kit and armor crafts, not from machines |
 | `crew/triggers.lua` | Counts its crafting for research triggers, which the game does only for players |
@@ -182,6 +184,7 @@ To add a job kind:
 | `knowledge/poles.lua` | Which electric pole for a use (powering machines, a long way), from prototype facts and what's at hand |
 | `knowledge/reach.lua` | What the force can really make where it stands |
 | `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
+| `knowledge/turret_posts.lua` | Which turrets guard a place of ours and which stand out in the open, and which places taking some leaves bare |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
 | `knowledge/imports.lua` | What a planet can never give, and who does |
 | `knowledge/ways.lua` | How a thing is had here by recipe or recycling: the one answer for goal refusals, find and plan |
@@ -198,6 +201,7 @@ To add a job kind:
 | `knowledge/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
 | `knowledge/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
 | `knowledge/danger.lua` | How dangerous a spot is |
+| `knowledge/calm.lua` | How near an enemy has to be to matter, by what is to be done there |
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |
 | `knowledge/arms.lua` | The one owner of which ammo, gun or turret |
 | `knowledge/arms_line.lua` | What stands in a line of fire: what of ours it would hit, and the trees and rocks that take a flying round that doesn't pierce |

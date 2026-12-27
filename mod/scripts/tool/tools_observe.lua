@@ -6,6 +6,9 @@ local route = require("scripts.crew.vehicle_route")
 local smelter = require("scripts.core.smelter")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
+local built = require("scripts.core.built")
+local arms = require("scripts.knowledge.arms")
+local turret_posts = require("scripts.knowledge.turret_posts")
 local hostility = require("scripts.core.enemies")
 require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
@@ -233,7 +236,7 @@ local AWAY = 50
 local function base_far(rec)
   local e = rec.entity
   if e.surface.platform then return nil end
-  local base = locate.base(rec, (util.asking(rec)), locate.KEPT)
+  local base = locate.base(rec, (util.asking(rec)))
   if not base then return nil end
   local p = e.position
   if p.x > base.left - AWAY and p.x < base.right + AWAY and p.y > base.top - AWAY and p.y < base.bottom + AWAY then return nil end
@@ -525,6 +528,20 @@ local function in_starter(rec, name)
   end
 end
 
+-- Asked about a turret: which of all its own guard what, and which were left out in the open. (Any kind of turret asked
+-- about: a mod pack has several, and the question is rarely about one.)
+local function turrets_said(rec, name)
+  local placed = prototypes.item[name] and prototypes.item[name].place_result or prototypes.entity[name]
+  if not (placed and arms.DEFENDER_SET[placed.type]) then return nil end
+  local mine = {}
+  for _, kind in ipairs(arms.DEFENDER_TYPES) do
+    for _, t in pairs(built.of(rec, kind)) do if t.valid then mine[#mine + 1] = t end end
+  end
+  table.sort(mine, function(a, b) return a.unit_number < b.unit_number end)
+  local words = turret_posts.words(mine)
+  return next(words) and words or nil
+end
+
 tools.find = function(rec, args)
   local e = rec.entity
   -- Water, or another fluid that some tile holds (lava): only tiles holding that fluid. Anything else
@@ -546,6 +563,7 @@ tools.find = function(rec, args)
   end
   -- What it has itself, then the base's own makers, stores and ghosts; an item the ground never gives may still be answered by them.
   local held, base = index_view.held(rec, args.name), index_view.report(rec, args.name)
+  local turrets = turrets_said(rec, args.name)
   local ok, result = pcall(natural, rec, args)
   if not ok then
     if not (base and type(result) == "table" and result.expected) then
@@ -555,15 +573,16 @@ tools.find = function(rec, args)
       if failed and not how and not launch then how = not off_world(rec, args.name) and how_made(rec, args.name) end
       local text = launch and (args.name .. ": " .. launch)
         or how and ("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how)
-      if held and failed then return {held = held, note = text or result.message} end
+      if (held or turrets) and failed then return {held = held, note = text or result.message, turrets = turrets} end
       if text then util.fail(text) end
       error(result, 0)
     end
-    base.held = held
+    base.held, base.turrets = held, turrets
     return base
   end
   for k, v in pairs(base or {}) do result[k] = v end
   result.held = held
+  result.turrets = turrets
   return result
 end
 
@@ -641,9 +660,12 @@ tools.memory = function(rec, args)
   end
   if action == "place" then
     if type(args.name) ~= "string" then util.fail("place needs name") end
-    local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name, by, tonumber(args.radius))
-    memory.told(rec, by, "named a place \"" .. p.name .. "\" at " .. geometry.short_text(p))
-    return {remembered = p.name, id = p.id, position = util.pos(p), surface = p.surface}
+    local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name, by, tonumber(args.radius), args.take == false)
+    memory.told(rec, by, (p.no and "told me not to take from \"" or "named a place \"") .. p.name .. "\" at " .. geometry.short_text(p))
+    local n = #memory.place_chests(rec, p)
+    return {remembered = p.name, id = p.id, position = util.pos(p), surface = p.surface,
+      chests = p.no and "not to take from, nor to ask about again: until you forget this place, or give it without take false"
+        or n > 0 and n .. " of your force's stand there: you take from them from now on without asking" or nil}
   end
   if action == "order" or action == "note" then
     -- (An order and a note keep who asked: a guest's words stay theirs in later turns.)

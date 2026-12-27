@@ -14,6 +14,7 @@ local jobs = require("scripts.job.jobs")
 local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
+local how_near = require("scripts.knowledge.calm")
 local M = {}
 
 local LOOK = 64          -- attractors looked for around a spot (no attractor reaches farther)
@@ -203,7 +204,7 @@ end
 -- Hurt, it takes cover; healthy and working in the open while lightning strikes, it puts up a rod beside itself and goes on.
 function M.tick(rec, e)
   if not M.strikes(e.surface) then return end
-  if hurt(e) and game.tick >= (rec.storm and rec.storm.no_way or 0) and not enemies.any_near(e.surface, e.force, e.position, 40, enemies.ROAMING_TYPES) then
+  if hurt(e) and game.tick >= (rec.storm and rec.storm.no_way or 0) and not enemies.any_near(e.surface, e.force, e.position, how_near.shelter, enemies.ROAMING_TYPES) then
     shelter(rec)
     return
   end

@@ -27,6 +27,8 @@ Date: 26. 12. 2026
     - Ask it to keep labs supplied or machines fueled around home or a ping, even with autopilot off.
     - When nearby nests call for better turret ammo, it makes it after seeing to power, fuel and repairs.
     - /ai color red or /ai color 0 128 255 changes your engineer's color in the world, on the map and in chat.
+    - It can upgrade what it wears: the old armor, gun or grid piece comes off for the craft and the new one goes on.
+    - Choose each model's reasoning effort where you choose the model, from the levels that model says it takes.
   Optimizations:
     - Faster goal planning in large mod packs. Rechecking research for each recipe once froze the game for 16 seconds.
     - Autopilot spreads planning over time, reducing pauses after loading and late in the game.
@@ -36,6 +38,7 @@ Date: 26. 12. 2026
     - Outposts and lines are planned far sooner: a small outpost takes a few seconds instead of a minute and a half.
   Changes:
     - A bug in the mod no longer stops the game: the chat and the log say what broke, and play goes on.
+    - Asked about turrets, it says which guard your base and which were left out after a fight, and says so when taking one leaves a place with none.
     - After a raid takes the power, it collects the plates left in its ore lines' furnaces and rebuilds much sooner.
     - Goals: short of plates, it first builds drills and furnaces with their own coal drills, and says so.
     - With "Take from the force's production" on, goals use the base's labs and power, without their own steam engine.
@@ -43,6 +46,11 @@ Date: 26. 12. 2026
     - With that setting off, it takes only its own stock, what you gave or pinged and from where you send it, and says so.
     - It leaves what you asked it to store in a chest alone unless a drill, inserter or loader fills that chest.
     - Before mining or a long walk it checks what is stored and goes for the quicker way.
+    - Before building drills for an order it uses what the base has or makes. If that isn't its to take, it asks you.
+    - Tell it "no drills, take it from the base" and it keeps to that for the order, saying what is missing and where.
+    - When something is missing it names the item, how many and who has it, not the ore.
+    - Your yes or no about a chest is kept in its memory, so it doesn't ask again.
+    - It leaves ghosts to construction robots when a mall makes the item for them.
     - It can pick up extra raw materials to save a trip. If only your ping gave it access, it takes just what you asked for.
     - Goals pick the recipe that takes less of what is at hand. You can also name the recipe of any part.
     - A row of assemblers or furnaces must average at least 80% of its target over five game minutes, longer for slow recipes.
@@ -87,6 +95,8 @@ Date: 26. 12. 2026
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
     - Back to Claude Code, Codex or OpenCode after another model played, it now knows what happened and was said meanwhile.
+    - A shortened chat, or one handed to another model, now says what finished for each request, without calling the request done.
+    - A model that takes over from Claude Code, Codex or OpenCode is told what their actions changed.
     - "Come to base" and "go to spawn" work with no saved place, and it knows how far your base is when it's away.
     - Its long, heavy gun is no longer spent on small enemies the other gun kills; it waits for them to come into reach.
     - A siege whose turrets won't fit (water, cliffs) is set up from another side of the nest.
@@ -96,6 +106,7 @@ Date: 26. 12. 2026
     - In a fight its gun keeps the ammo it planned with, even with stronger rounds in its pack.
     - It no longer overfills a fight's turrets from the rounds it needs for its own gun.
     - After stepping out of its own poison cloud it stops instead of walking on.
+    - Explosive rounds aimed past your things no longer land on them by hitting a nest beside them.
     - It no longer spends long-gun rounds on trees and rocks in the way when another side or gun has a clear shot.
     - Pole lines laid before the main bus no longer take its labs' place, which left science without its belt.
     - If only one of two furnaces has an inserter, it can carry the other furnace's output by hand.
