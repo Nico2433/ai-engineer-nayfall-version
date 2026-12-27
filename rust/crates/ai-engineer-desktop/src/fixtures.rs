@@ -497,6 +497,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 }],
                 enabled: Some(true),
                 app,
+                pinned: None,
                 other_build: name == "mod-open",
                 running: name == "mod-open",
                 leftover: (name == "mod-open")

@@ -347,7 +347,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local old = {id = 'g1', kind = 'automate', item = 'iron-gear-wheel', status = 'ACTIVE', surface = s.name, trace = {}, tasks = {},
           block = {placed = true, cells = {}, machines = {}, recipes = {}, outputs = {}}}
         storage.goals = {[rec.id] = {next = 2, list = {old}}}
-        G.migrate('0.2.81')
+        G.migrate('0.2.80')
         storage.goals = {}
         assert(old.kit and old.block.kit and old.kit.chest == 'wooden-chest', serpent.line(old.kit))
         assert(not rawequal(old.kit, K.VANILLA) and not rawequal(old.block.kit, K.VANILLA), "the module's table is saved")"#,

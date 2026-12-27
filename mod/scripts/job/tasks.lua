@@ -208,7 +208,7 @@ function M.stopped_while_dead(id)
   end
 end
 
--- A task said to be running that nothing the engineer is at carries (a save from before 0.3.0 can have them) waits at the front again.
+-- A task said to be running that nothing the engineer is at carries (a save from before 0.2.80 can have them) waits at the front again.
 function M.settle(id)
   local q, rec = queue_of(id), storage.engineers[id]
   for i, t in ipairs(q.list) do
@@ -221,7 +221,7 @@ end
 
 function M.migrate()
   for _, id in ipairs(util.engineer_order()) do
-    -- (Until 0.2.81 the arming before a clear carried the clear's task.)
+    -- (Until 0.2.80 the arming before a clear carried the clear's task.)
     local rec = storage.engineers[id]
     local first = rec.job and rec.job.aside or rec.job
     if first and first.task and first.then_job and first.then_job.kind == "clear" then

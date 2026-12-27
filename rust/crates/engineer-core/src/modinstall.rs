@@ -1,6 +1,7 @@
 //! Installing the Factorio mod this app version ships with . The zip is built
 //! by build.rs and embedded; installing removes older copies of the mod only, writes the zip atomically and enables it in
-//! mod-list.json. Other mods are never touched.
+//! mod-list.json, without a version pinned there. A copy with a higher number than this app's goes too, and is said (the game
+//! would load it instead). Other mods are never touched.
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -8,6 +9,7 @@ mod aside;
 mod status;
 use aside::{ASIDE, new_holder, replaceable, sweep};
 pub use status::{Status, install_text, installed_words, status, status_text};
+use status::{version_key, version_of};
 
 /// The mod's name (Factorio's, in info.json): this fork's, so it never clashes with the original AI Engineer on the mod portal or in a mods
 /// folder. The app's own binary and config folder keep the name `ai-engineer`.
@@ -83,6 +85,8 @@ pub struct Installed {
     pub disabled_original: bool,
     /// Everything was already as it should be: nothing was written.
     pub already: bool,
+    /// Versions of the removed copies that are higher than this app's: a test build, or a newer release.
+    pub replaced_newer: Vec<String>,
 }
 
 /// Why an installation failed: `text` as the system says it, and the file Windows or the file system wouldn't let us change.
@@ -401,7 +405,13 @@ fn install_with(
     let list_new = !list_path.exists();
     let mods = list["mods"].as_array_mut().expect("checked above");
     match mods.iter_mut().find(|m| m["name"] == MOD_NAME) {
-        Some(m) => m["enabled"] = json!(true),
+        Some(m) => {
+            m["enabled"] = json!(true);
+            // (A pinned version would keep the game on a copy that is gone.)
+            if m["version"].as_str().is_some_and(|v| v != crate::VERSION) {
+                m.as_object_mut().expect("has a name").remove("version");
+            }
+        }
         None => mods.push(json!({"name": MOD_NAME, "enabled": true})),
     }
     // The original AI Engineer (another mod, "! ai-engineer" in our info.json) can't be enabled with this one: disabled, never deleted.
@@ -433,7 +443,16 @@ fn install_with(
     // A plain file that already holds these bytes isn't written again (and a game holding it open is no bother).
     let same = is_file && std::fs::read(&target).is_ok_and(|b| b == zip);
     let others = old.iter().any(|(_, p)| *p != target);
+    // (Read now: afterwards a folder's info.json is gone.)
+    let mut replaced_newer: Vec<String> = old
+        .iter()
+        .map(|(name, path)| version_of(name, path))
+        .filter(|v| version_key(v) > version_key(crate::VERSION))
+        .collect();
+    replaced_newer.sort();
+    replaced_newer.dedup();
     let done = |removed: Vec<PathBuf>, already| Installed {
+        replaced_newer: replaced_newer.clone(),
         target: target.clone(),
         removed,
         disabled_original,
