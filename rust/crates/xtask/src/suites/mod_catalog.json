@@ -860,6 +860,9 @@
               "all": {
                 "type": "boolean"
               },
+              "no_drills": {
+                "type": "boolean"
+              },
               "group": {
                 "type": "boolean"
               },
