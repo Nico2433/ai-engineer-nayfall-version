@@ -31,6 +31,7 @@ mod combatfix;
 mod fights;
 mod fortify;
 mod ground;
+mod guard;
 mod holds;
 mod hunt;
 mod keepout;
@@ -41,6 +42,7 @@ mod kitnext;
 mod layout;
 mod mends;
 mod natives;
+mod older;
 mod overrun;
 mod perf;
 mod powered;
@@ -109,16 +111,8 @@ pub async fn run() -> R<()> {
     let _ = ASKED.set(select("CASE", CASES)?);
     with_session("defense", async |session: &Session| {
         if crate::case::selector("CASE").is_none_or(|v| !matches!(v.trim(), "perf" | "perfchart")) {
-            let mut o = StartOptions::port(ports::DEFENSE_BODY);
             // (A measurement against another release of the mod: `KITE_REF=v0.2.76 CASE=kitetrace`.)
-            if let Some(reference) = crate::case::selector("KITE_REF") {
-                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
-                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
-                    &crate::server::root(),
-                    &cache,
-                    &reference,
-                )?);
-            }
+            let o = older::options(ports::DEFENSE_BODY)?;
             session.server(o, body).await?;
         }
         // (Remote driving: the engine's facts, the tool with a fixture mod, the owner's modded vehicles.)
@@ -284,16 +278,8 @@ pub async fn run() -> R<()> {
         }
         // A gun that shells nests is held, and a whole group is fired at. `VA`: volley or gun alone, or the measurements scene, cost and probe.
         if wanted("artyhold") {
-            let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
             // (`KITE_REF=<commit>` runs the scene against another commit's mod, for the before-and-after table.)
-            if let Some(reference) = crate::case::selector("KITE_REF") {
-                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
-                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
-                    &crate::server::root(),
-                    &cache,
-                    &reference,
-                )?);
-            }
+            let o = older::options(ports::DEFENSE_CLEAR)?;
             // (An unknown `VA` is refused unless it is one of vehammo's, asked for in the same run.)
             if !ASKED.get().is_some_and(|a| a.names("vehammo")) {
                 filter("VA", &VA)?;
@@ -315,16 +301,8 @@ pub async fn run() -> R<()> {
         }
         // (Opt-in: the vehicle's several ammos, `CASE=vehammo`.)
         if opt_in("vehammo") {
-            let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
             // (`KITE_REF=<commit>` runs the same case against the mod of another commit, for before-and-after numbers.)
-            if let Some(reference) = crate::case::selector("KITE_REF") {
-                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
-                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
-                    &crate::server::root(),
-                    &cache,
-                    &reference,
-                )?);
-            }
+            let o = older::options(ports::DEFENSE_CLEAR)?;
             session.server(o, vehammo).await?;
         }
         if wanted("clear") {
@@ -346,6 +324,12 @@ pub async fn run() -> R<()> {
             session
                 .server(StartOptions::port(ports::DEFENSE_DAMAGESCOPE), damage_scope)
                 .await?;
+        }
+        // (Who sees to an attack and with how many turrets: no fight is played.)
+        if wanted("guard") {
+            // (`KITE_REF=<commit>` asks the same of another commit's mod: what the cases find wrong there.)
+            let o = older::options(ports::DEFENSE_GUARD)?;
+            session.server(o, guard::guard_cases).await?;
         }
         // (events_ticks' slots: cheap, a few hundred ticks of game time.)
         if wanted("slots") {
@@ -645,7 +629,7 @@ pub(super) const VA: [&str; 5] = ["scene", "volley", "gun", "cost", "probe"];
 #[rustfmt::skip]
 pub(super) const CASES: &[&str] = &[
     "remote-engine", "remote", "remote-mods", "audit", "loadout", "threat", "bites", "combat", "capsules", "artyhold",
-    "vehammo", "clear", "perf", "damagescope", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
+    "vehammo", "clear", "perf", "damagescope", "guard", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
     "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",

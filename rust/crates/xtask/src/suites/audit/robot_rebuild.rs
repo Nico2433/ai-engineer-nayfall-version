@@ -98,10 +98,10 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "robots_repair",
         r#"local wall = made("stone-wall", 0.5, 0.5) wall.health = 100
         local jobs = mod('jobs')
-        rec.defense = {repairs = {[wall.unit_number] = wall}}
+        rec.defense = {} storage.guard = nil mod('guard_places').damaged(wall)
         local ok, why = pcall(jobs.start, rec, "repair", {defense = "repair"})
         assert(ok, "no packs there, so it is mine: " .. serpent.line(why))
-        rec.job = nil rec.defense = {repairs = {[wall.unit_number] = wall}}
+        rec.job = nil storage.guard = nil mod('guard_places').damaged(wall)
         store.insert{name = "repair-pack", count = 1}
         ok, why = pcall(jobs.start, rec, "repair", {defense = "repair"})
         rec.job = nil
@@ -113,11 +113,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         let code = [
             NET,
             r#"local D, A = mod('autopilot_defend'), mod('autopilot_core').state(rec)
-            A.attacks, A.fails = nil, {}
+            storage.guard, A.fails = nil, {}
+            storage.keep_busy = storage.keep_busy or {} storage.keep_busy[rec.id] = true
             e.insert{name = "gun-turret", count = 2} e.insert{name = "firearm-magazine", count = 20} store.insert{name = "gun-turret", count = 1}
             local t = made("gun-turret", 1, 1)
             A.home = {x = 0, y = 0}
-            D.attacked(t)
+            mod('guards').lost(t)
             local at = t.position t.destroy()
             local a = D.defend(rec, {turrets = {}})
             assert(not a, "a second turret beside the robots': " .. serpent.line(a))
@@ -136,7 +137,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             assert(turret and rec.built[turret.unit_number], "the robots' turret isn't the engineer's")
             local a = mod('autopilot_defend').defend(rec, {turrets = {turret}})
             assert(not (a and a.fix == "turrets"), "another turret while this one waits for ammo: " .. serpent.line(a))
-            rec.auto.attacks = nil"#,
+            storage.guard, storage.keep_busy[rec.id] = nil, nil"#,
         )
         .await?;
     }
@@ -150,13 +151,15 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(not ghost(at) and works.parts[key].removed, "not taken out: " .. serpent.line(works.parts[key]))
         assert(again() == nil and not ghost(at), "put back against the player")
         local A = mod('autopilot_core').state(rec)
-        A.attacks, A.home = nil, {x = 0, y = 0}
-        local t = made("gun-turret", 1, -5) mod('autopilot_defend').attacked(t)
+        storage.guard, A.home = nil, {x = 0, y = 0}
+        local t = made("gun-turret", 1, -5) mod('guards').lost(t)
         local pos = t.position t.destroy()
         local turret = s.create_entity{name = "entity-ghost", inner_name = "gun-turret", position = pos, force = f}
         -- (A right click on the ghost is a player's mining of it: the same call as that event makes.)
-        mod('autopilot_defend').ghost_taken(turret)
-        assert(#A.attacks == 0, "the turret is still wanted: " .. serpent.line(A.attacks))"#,
+        mod("guards").ghost_taken(turret)
+        local place = mod('guard_places').at(s.index, f.index, pos)
+        assert(place and not place.down and not place.stood, "the turret is still wanted: " .. serpent.line(place and place.down))
+        storage.guard = nil"#,
     )
     .await?;
     // Given up and built by hand while a robot is on its way: one building, no ghost, the robot's item back in the network.

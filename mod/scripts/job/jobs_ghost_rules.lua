@@ -1,4 +1,5 @@
 -- Job part, ghost rules: which ghosts the build job may take, their items, footprint, refusals.
+local places = require("scripts.knowledge.guard_places")
 local geometry = require("scripts.core.geometry")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
@@ -466,7 +467,7 @@ function M.robots_count(rec)
   local n = 0
   local holders = {rec.auto and rec.auto.works}
   for _, goal in ipairs(goals.here(rec)) do holders[#holders + 1] = goal end
-  for _, a in ipairs(rec.auto and rec.auto.attacks or {}) do holders[#holders + 1] = a.down end
+  for _, down in ipairs(places.downs(rec)) do holders[#holders + 1] = down end
   for _, holder in ipairs(holders) do
     for key in pairs(holder.robots and holder.robots.left or {}) do
       local part = holder.parts and holder.parts[key]
@@ -475,8 +476,7 @@ function M.robots_count(rec)
   end
   local d = rec.defense
   for unit in pairs(d and d.robots and d.robots.left or {}) do
-    local ent = d.repairs and d.repairs[unit]
-    if ent and ent.valid and ent.health < ent.max_health then n = n + 1 end
+    if places.damaged_unit(rec, unit) then n = n + 1 end
   end
   return n
 end

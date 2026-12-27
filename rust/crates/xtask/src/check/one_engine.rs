@@ -42,6 +42,7 @@ const LAST: &[(&str, &str)] = &[
     ("admin", "core/access.may_use"),
     ("enemy", "core/enemies.hostile"),
     ("events", "core/guard.on"),
+    ("guard", "combat/guards.decide"),
     ("mods", "folder"),
     ("stop-walking", "job/jobs_walking.step_walk"),
     ("gun-in-hand", "crew/engineer_reflex.aim"),

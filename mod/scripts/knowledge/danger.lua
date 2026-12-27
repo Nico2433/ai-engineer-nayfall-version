@@ -29,6 +29,7 @@ local function reach(entity)
   if entity.type == "unit-spawner" then return util.NEST_CLEARANCE end
   return enemies.reach(entity, WORM_MARGIN)
 end
+M.reach = reach
 
 -- Remembered where the engineer died (`cause` is what killed it, if known).
 function M.record_death(surface, position, cause)

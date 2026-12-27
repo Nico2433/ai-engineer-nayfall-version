@@ -73,7 +73,7 @@ flowchart TD
 | `keep` | `auto/autopilot_keep.lua` `action` | `keep-fed` |
 | `dig` | `auto/autopilot_sources.lua` `line_fuel_drill`; `auto/autopilot_build_order.lua` `coal_first` | `multi/coal-first` |
 | `fuel` | `auto/autopilot_upkeep.lua` `maintenance` | `order/refuels`, `multi/coal-first` |
-| `guard` | `auto/autopilot_defend.lua` `turret_ammo`, `defend`, `gun_ammo`, `scout`; `auto/autopilot_build_order.lua` `pairs_back`; `auto/autopilot_decide.lua` `put_back`; `auto/autopilot_rebuild.lua` `rebuild`; `auto/autopilot_build.lua` `repair` | `pollution/turrets`, `lines-race/pairs-back`, `lines-race/coal-cut` |
+| `guard` | `combat/guards.lua` `next`, `decide`; `auto/autopilot_defend.lua` `turret_ammo`, `defend`, `gun_ammo`, `scout`; `auto/autopilot_build_order.lua` `pairs_back`; `auto/autopilot_decide.lua` `put_back`; `auto/autopilot_rebuild.lua` `rebuild`; `auto/autopilot_build.lua` `repair` | `pollution/turrets`, `lines-race/pairs-back`, `lines-race/coal-cut` |
 | `store` | `production/stash.lua` `decide` | `stash` |
 | `move` | `production/cells_upkeep.lua` `move_to_bus` | `audit/goal_moves` |
 | `goals` | `auto/autopilot_decide.lua` `goal_work` | `ids/ledgers` |

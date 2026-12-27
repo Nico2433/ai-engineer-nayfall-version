@@ -14,6 +14,7 @@ M.mine = 24 -- a mine job stops: biters that see it, two seconds off
 M.take = 48 -- it takes what it came for and goes on: nests and worms too, up to a behemoth worm's reach
 M.corpse = 50 -- (walking through) no trip to the corpse past this: a herd 40 off the way is no way in
 M.withdraw = 60 -- it leaves the fight: the widest a fight looks
+M.stand = 75 -- a turret is to stand: a behemoth worm's reach and what danger keeps beyond it, and the spot search round the place
 M.give_back = 80 -- the kit is given back to the chest: nothing is urgent about it, so only when all is quiet
 
 return M

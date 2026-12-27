@@ -251,7 +251,8 @@ async fn landed(c: &Cases<'_>) -> R<()> {
         local p = rec.pollution
         assert(not p.off and (p.level == "reduce" or p.level == "reached"), "the cloud is near: " .. serpent.line(p))
         assert(not drill.disabled_by_script, "a drill of the other planet was switched off")
-        assert(p.guards[1] and p.guards[1].x < 40, "turrets by the other planet's furnace: " .. serpent.line(p.guards))
+        local spots = mod('guard_places').spots(nauvis.index, rec.entity.force.index)
+        assert(spots[1] and spots[1].x < 40, "turrets by the other planet's furnace: " .. (spots[1] and serpent.line{spots[1].x, spots[1].y} or "none"))
         nest.destroy() nauvis.peaceful_mode = true"#,
     )
     .await?;
@@ -324,7 +325,7 @@ async fn landed(c: &Cases<'_>) -> R<()> {
     // What it tried, read and was hit by on one planet says nothing of the next.
     c.run(
         "remembered",
-        r#"forget() local mine, war = {"farm_tried", "farm_why", "seed_tried", "supply_tried", "no_fuel_mine", "fuel_loops", "pollution", "pollution_control"}, {"last", "worst", "shelled", "repairs", "low", "short", "refuge"}
+        r#"forget() local mine, war = {"farm_tried", "farm_why", "seed_tried", "supply_tried", "no_fuel_mine", "fuel_loops", "pollution", "pollution_control"}, {"last", "worst", "shelled", "low", "short", "refuge"}
         rec.defense = {kit_on = false} for _, k in ipairs(mine) do rec[k] = {k, paused = {}} end for _, k in ipairs(war) do rec.defense[k] = {k} end
         go(nauvis) local left = {} for _, k in ipairs(mine) do if rec[k] ~= nil then left[#left + 1] = k end end
         for _, k in ipairs(war) do if rec.defense[k] ~= nil then left[#left + 1] = "defense." .. k end end

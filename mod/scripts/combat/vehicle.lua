@@ -5,6 +5,7 @@
 -- a car or tank is steered by script through `riding_state` (acceleration and direction, set every tick here from a path the
 -- pathfinder gave for the vehicle's own collision box); a spidertron walks by itself with `autopilot_destination` and needs no path.
 -- Trains are not covered. Fuel and ammo are put in by hand from what the engineer carries.
+local places = require("scripts.knowledge.guard_places")
 local util = require("scripts.core.util")
 local base_supply = require("scripts.job.base_supply")
 local geometry = require("scripts.core.geometry")
@@ -535,7 +536,7 @@ jobs.kinds.drive = {
         if job.leave then leave(rec, v) end
         return {arrived = true, position = util.pos(v.position), vehicle = route.name(v), left_vehicle = job.leave or nil,
           supplied = job.supplied and #job.supplied > 0 and job.supplied or nil,
-          damaged = (rec.defense and rec.defense.repairs and next(rec.defense.repairs)) and "it hit buildings of yours on the way: they are remembered and I repair them when idle, from repair packs" or nil,
+          damaged = places.broken(rec, true)[1] and "it hit buildings of yours on the way: they are remembered and I repair them when idle, from repair packs" or nil,
           goal_moved = job.goal_moved,
           clearance = job.margin_dropped and "no route kept a margin from buildings: drove the tightest one" or nil,
           note = (not job.leave) and "Still in the vehicle: call drive with leave true to get out." or nil}

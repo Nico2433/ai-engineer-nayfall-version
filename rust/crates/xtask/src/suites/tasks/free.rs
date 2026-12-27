@@ -23,7 +23,14 @@ local function wall_due(rec, e)
   local wall = put(rec, "stone-wall", 20, 6)
   wall.health = 50
   e.insert{name = "repair-pack", count = 5}
-  rec.defense = {kit_on = false, repairs = {[wall.unit_number] = wall}}
+  rec.defense = {kit_on = false}
+  mod("guard_places").damaged(wall)
+end
+-- A building of ours lost a moment ago, keep-busy on: its turrets are to be put up.
+local function loss_due(rec, e)
+  storage.keep_busy = storage.keep_busy or {}
+  storage.keep_busy[rec.id] = true
+  mod("guard_places").lost({valid = true, type = "furnace", force = f, surface = s, position = {x = 30, y = 6}})
 end
 local function kit_due(rec, e)
   put(rec, "wooden-chest", 9, 6).insert{name = "pipe", count = 20}
@@ -137,13 +144,14 @@ row("a queued order waiting on a corpse trip", function(rec, e)
   return rec.job ~= nil and rec.job.kind == "recover" and storage.tasks[rec.id].list[1].status == "queued"
 end)
 -- The order itself, asked by name: what each is told while something above it is due (f: the engineer is its, -: not now).
-local WHO = {"queue", "block", "replace", "keep_fed", "keep_busy", "pack", "refill", "better_ammo", "repairs", "kit", "kit_pass"}
+local WHO = {"queue", "block", "replace", "keep_fed", "guard", "keep_busy", "pack", "refill", "better_ammo", "repairs", "kit", "kit_pass"}
 for _, x in ipairs({
-  {"nothing", function() end, "fffffffffff"},
-  {"its corpse", corpse_due, "-----------"},
-  {"a queued order", function(rec) order_queued(rec) end, "f----------"},
-  {"a vehicle owed", tank_owed, "fff--------"},
-  {"a keep-fed order due", fed_order, "fffff------"},
+  {"nothing", function() end, "ffffffffffff"},
+  {"its corpse", corpse_due, "------------"},
+  {"a queued order", function(rec) order_queued(rec) end, "f-----------"},
+  {"a vehicle owed", tank_owed, "fff---------"},
+  {"a keep-fed order due", fed_order, "ffff-f------"},
+  {"turrets after a loss", loss_due, "ffffff-f----"},
 }) do
   row("who waits for " .. x[1], function(rec, e)
     x[2](rec, e)
