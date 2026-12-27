@@ -148,7 +148,9 @@ end
 -- The places left without a turret once those of `going` are taken (and what is marked for deconstruction); nil when none.
 function M.left_bare(going)
   local gone, bare, seen = {}, {}, {}
-  for _, t in ipairs(going) do gone[t.unit_number] = true end
+  for _, t in ipairs(going) do
+    if t.unit_number then gone[t.unit_number] = true end -- (a tree, a rock and what lies on the ground have none)
+  end
   local function stays(other) return not (gone[other.unit_number] or other.to_be_deconstructed()) end
   local known = {}
   for _, t in ipairs(going) do
