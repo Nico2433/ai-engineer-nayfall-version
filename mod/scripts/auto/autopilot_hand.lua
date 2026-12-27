@@ -515,6 +515,9 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   local spot = furnace and furnace.position or M.hand_spot(rec, machine)
   if not spot then return nil, "there's no " .. (by_recipe and "warm " or "") .. "room near home for a " .. machine .. " to smelt " .. plate end
   local add_fuel = math.max(0, (by_recipe and 2 or 5) - (furnace and fuel(furnace) or 0))
+  -- (Too little of another fuel in its slot: taken back, or ours doesn't go in.)
+  local fuel_out = furnace and add_fuel > 0 and smelter.fuel_out(furnace, fuel_item)
+  if fuel_out then add_fuel = by_recipe and 2 or 5 end
   local list = {{ore, count}}
   if add_fuel > 0 then list[#list + 1] = {fuel_item, add_fuel} end
   if not furnace then list[#list + 1] = {item, 1} end
@@ -553,6 +556,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
     s.hand_furnace = {x = spot.x, y = spot.y}
   end
   if not furnace then steps[#steps + 1] = {action = "place", item = item, x = spot.x, y = spot.y, recipe = by_recipe and recipe.name or nil} end
+  if fuel_out then steps[#steps + 1] = fuel_out end
   if add_fuel > 0 then steps[#steps + 1] = {action = "insert", item = fuel_item, count = add_fuel, x = spot.x, y = spot.y} end
   steps[#steps + 1] = {action = "insert", item = ore, count = count, x = spot.x, y = spot.y,
     recipe = (switch or smelter.by_recipe(proto)) and recipe.name or nil}
