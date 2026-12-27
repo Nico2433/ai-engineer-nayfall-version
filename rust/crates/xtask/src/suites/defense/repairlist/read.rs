@@ -207,27 +207,48 @@ pub(super) async fn bitten_silo(server: &Server) -> R<()> {
 const WALLS: &str = "e.insert{name='repair-pack',count=10} storage.walls={} for i,p in ipairs({{10.5,0.5},{-10.5,0.5},{0.5,12.5}}) do \
     local w=put('stone-wall',p[1],p[2]) w.health=10 storage.walls[i]=w P.damaged(w) end";
 const STAND: &str = "local h,n={},0 for i,w in ipairs(storage.walls) do h[i]=math.floor(w.health) if P.damaged_unit(rec,w.unit_number) then n=n+1 end end \
-    rcon.print(helpers.table_to_json({health=h,listed=n,job=rec.job and rec.job.kind,crafts=mod('crafts').held(rec)~=nil}))";
+    rcon.print(helpers.table_to_json({health=h,listed=n,job=rec.job and rec.job.kind,crafts=mod('crafts').held(rec)~=nil,still=rec.still==true}))";
 
-/// (name, what stops it). The autopilot is on only for the call that reads it.
-const STOPS: [(&str, &str); 4] = [
-    ("chat stop", "say('stop')"),
+/// (name, what stops it, what lets go of it, whether it holds mending). The autopilot is on only for the call that reads it.
+const SAID: &str = "say('carry on')";
+const STOPS: [(&str, &str, &str, bool); 5] = [
+    ("chat stop", "say('stop')", SAID, true),
+    (
+        "chat stop, let go by Autopilot",
+        "say('stop')",
+        "mod('bridge_chat').switch_busy(rec.id,true) mod('bridge_chat').switch_busy(rec.id,false)",
+        true,
+    ),
     (
         "tool stop, autopilot off",
         "mod('tools').run(rec.id,'stop',{})",
+        SAID,
+        true,
     ),
     (
         "tool stop, autopilot on",
         "storage.keep_busy={[rec.id]=true} mod('tools').run(rec.id,'stop',{}) storage.keep_busy={}",
+        SAID,
+        false,
     ),
-    ("stop crafting", "mod('crafts').stop(rec)"),
+    ("stop crafting", "mod('crafts').stop(rec)", SAID, false),
 ];
 
-/// Each of `STOPS` in the middle of the second wall, then a new message; and a moment before the job starts.
+/// Whether the walls left are all still listed and damaged (the first was whole before the Stop).
+fn kept(got: &Value) -> bool {
+    got["listed"] == 2 && got["job"].is_null() && got["health"][2] == 10
+}
+
+fn whole(got: &Value) -> bool {
+    got["listed"] == 0 && got["health"] == serde_json::json!([350, 350, 350])
+}
+
+/// Each of `STOPS` in the middle of the second wall, then what lets go; and a moment before the job starts. A Stop that holds keeps
+/// the walls left on the list, damaged, until it is let go; no other forgets them either.
 pub(super) async fn stop_mend(server: &Server) -> R<()> {
     let case = "stopmend";
     let _feed = kitnext::world(server).await?;
-    for (how, stop) in STOPS {
+    for (how, stop, go, holds) in STOPS {
         fresh(server, WALLS).await?;
         modl(server, "game.speed=1 rcon.print(1)").await?;
         server
@@ -242,17 +263,21 @@ pub(super) async fn stop_mend(server: &Server) -> R<()> {
         modl(server, "game.speed=5 rcon.print(1)").await?;
         read(case, &format!("{how}: at it"), &ask(server, STAND).await?);
         wait_ticks(server, 1800).await?;
-        read(
-            case,
-            &format!("{how}: 30 s later"),
-            &ask(server, STAND).await?,
+        let later = ask(server, STAND).await?;
+        read(case, &format!("{how}: 30 s later"), &later);
+        check!(
+            "defense/stopmend",
+            if holds { kept(&later) } else { whole(&later) },
+            "{how}: 30 s after it: {later}"
         );
-        ask(server, "say('carry on') rcon.print(1)").await?;
+        ask(server, &format!("{go} rcon.print(1)")).await?;
         wait_ticks(server, 1800).await?;
-        read(
-            case,
-            &format!("{how}: 30 s after a new message"),
-            &ask(server, STAND).await?,
+        let after = ask(server, STAND).await?;
+        read(case, &format!("{how}: 30 s after it was let go"), &after);
+        check!(
+            "defense/stopmend",
+            whole(&after),
+            "{how}: let go, all three are mended: {after}"
         );
         // Before it starts: no job to end.
         modl(server, "game.tick_paused=true rcon.print(1)").await?;
@@ -264,10 +289,12 @@ pub(super) async fn stop_mend(server: &Server) -> R<()> {
         );
         for pass in 1..=2 {
             slot(server).await?;
-            read(
-                case,
-                &format!("{how}: pass {pass} after it"),
-                &ask(server, STAND).await?,
+            let got = ask(server, STAND).await?;
+            read(case, &format!("{how}: pass {pass} after it"), &got);
+            check!(
+                "defense/stopmend",
+                got["listed"].as_i64() >= Some(2) && (got["job"] == "repair") != holds,
+                "{how}: a Stop before the job, pass {pass}: {got}"
             );
         }
         modl(server, "game.tick_paused=false rcon.print(1)").await?;

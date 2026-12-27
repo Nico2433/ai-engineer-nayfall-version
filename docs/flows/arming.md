@@ -159,7 +159,7 @@ A shot is called off when something of its own comes into the blast after the or
 ```mermaid
 flowchart TD
   hurt([Something of the base is damaged by an attack, or by its own vehicle]):::start --> note[Remembered at its place, for whoever is free first]:::act
-  note --> idle{Idle, and the turrets loaded?}:::ask
+  note --> idle{Idle, not stopped, and the turrets loaded?}:::ask
   idle -->|no| wait([Stays remembered]):::good
   idle -->|yes| robots{Can robots mend it?}:::ask
   robots -->|yes| theirs([Left to them]):::good
@@ -179,7 +179,7 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `hurt`, `note` | `events/events_combat.lua` (the types watched); `knowledge/guard_places.lua` `damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/bittensilo`, `defense/hit`, `defense/damagescope` |
-| `idle`, `wait` | `combat/mend.lua` `repairs` | `defense/hit` |
+| `idle`, `wait` | `combat/mend.lua` `repairs`; `job/jobs.lua` `still` (a Stop holds mending) | `defense/hit`, `defense/stopmend` |
 | `robots`, `theirs` | `combat/mend.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
 | `held`, `said` | `combat/mend.lua` `packs_to_be_had`, `repairs` | `defense/nopacks`, `defense/repair-list` |
 | `mend`, `done` | `combat/mend.lua` `repair_pack` | `defense/hit` |

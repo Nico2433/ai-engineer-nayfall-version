@@ -317,6 +317,9 @@ function M.cancel(rec)
   return had and had.describe
 end
 
+-- Whether a Stop holds it: until a new message, or Autopilot turned on.
+function M.still(rec) return rec.still == true end
+
 -- Stop, new chat, removal: that, and an order still waiting for its drills. Whoever stops is not overruled: a kind's `stopped`
 -- takes what its job had still to do off the list that would start it again (a cut by anything else leaves the list alone).
 -- `hold`: whether it goes back for no corpse by itself from now on, later deaths' too, until a message, the autopilot or recover_corpse lets
@@ -324,7 +327,7 @@ end
 -- the body it is without.
 function M.stop(rec, hold)
   if hold == nil then hold = deaths.any(rec) or not (rec.entity and rec.entity.valid) end
-  if hold then rec.corpse_held = true end
+  if hold then rec.corpse_held, rec.still = true, true end
   for _, job in ipairs(chain.jobs(rec)) do
     if kinds[job.kind].stopped then kinds[job.kind].stopped(rec, job) end
   end
