@@ -102,3 +102,59 @@ pub(super) async fn repair_list(server: &Server) -> R<()> {
         storage.guard, d.next_repair, d.last_repair = nil, nil, nil rec.memory = nil e.clear_items_inside() e.force.recipes['repair-pack'].enabled = true rcon.print(1)").await?;
     Ok(())
 }
+
+/// A gun it can't load holds no mending: an own artillery piece with no shells to be had, and an empty turret among worms it won't
+/// walk to with magazines in the pack.
+pub(super) async fn mend_held(server: &Server) -> R<()> {
+    let case = "defense/mendheld";
+    let _feed = kitnext::world(server).await?;
+    let ask = async |code: &str| modj(server, &format!("{PRELUDE} {code}")).await;
+    let mut seen = Vec::new();
+    for (what, gun) in [
+        (
+            "artillery with no shells",
+            "local a = s.create_entity{name = 'artillery-turret', position = {-12, 12}, force = e.force} mod('core.built').add(rec, a)",
+        ),
+        (
+            "a turret among worms",
+            "e.insert{name = 'firearm-magazine', count = 50} local t = s.create_entity{name = 'gun-turret', position = {90, 0}, force = e.force} mod('core.built').add(rec, t) \
+             for _, p in pairs({{117, 0}, {90, 27}}) do s.create_entity{name = 'small-worm-turret', position = p, force = 'enemy'} end",
+        ),
+    ] {
+        ask(&format!(
+            "{SETUP} e.insert{{name = 'repair-pack', count = 5}} d.short, d.reload_waits, d.held, d.next_upkeep = nil {gun} rcon.print(1)"
+        ))
+        .await?;
+        server.lua("game.speed=5 rcon.print(1)").await?;
+        // (10 s of game at speed 5 is 2 s: many looks of the upkeep and of the mending.)
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        let got = ask("local w = storage.t_wall rcon.print(helpers.table_to_json({health = w.health, max = w.max_health, \
+            low = d.low, short = d.short and d.short.why, waits = d.reload_waits, job = rec.job and rec.job.describe}))").await?;
+        println!("mendheld, {what}: {got}");
+        seen.push((what, got));
+    }
+    // Nor does it keep the plates from the first armor: artillery with no shells and none to be made, plates for one in the pack.
+    ask(&format!(
+        "{SETUP} e.get_inventory(defines.inventory.character_armor).clear() e.insert{{name = 'iron-plate', count = 40}} rec.armor_again = nil \
+         d.short, d.reload_waits, d.held, d.next_upkeep = nil local a = s.create_entity{{name = 'artillery-turret', position = {{-12, 12}}, force = e.force}} \
+         mod('core.built').add(rec, a) rcon.print(1)"
+    ))
+    .await?;
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    let armor = ask("local worn = e.get_inventory(defines.inventory.character_armor)[1] rcon.print(helpers.table_to_json({worn = worn.valid_for_read and worn.name, \
+        held = e.get_item_count('light-armor'), plates = e.get_item_count('iron-plate'), low = d.low, short = d.short and d.short.make}))").await?;
+    println!("mendheld, armor beside artillery with no shells: {armor}");
+    check!(
+        case,
+        armor["low"] == true && armor["held"] == 1,
+        "the armor is made while the piece stays without shells: {armor}"
+    );
+    for (what, got) in seen {
+        check!(
+            case,
+            got["low"] == true && got["health"] == got["max"],
+            "{what}: the gun stays low and the wall is mended: {got}"
+        );
+    }
+    Ok(())
+}

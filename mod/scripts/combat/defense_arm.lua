@@ -133,7 +133,7 @@ function M.wear_best(rec)
 end
 engineer.wear_best = M.wear_best
 -- (engineer_care reads these through the facade: it can't require defense at runtime.)
-engineer.armor_help = {items_of_type = items_of_type, armor_value = armor_value}
+engineer.armor_help = {items_of_type = items_of_type, armor_value = armor_value, plates_for_rounds = function(rec) return M.plates_for_rounds(rec) end}
 -- Why a gun has no ammo loaded, said truthfully: ammo of its kind held in the pack (kept out of the gun next to own buildings when its blast
 -- would reach them, loaded once away), or none at all.
 local function unloaded_text(e, gun)

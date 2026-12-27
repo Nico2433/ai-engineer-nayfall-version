@@ -8,7 +8,7 @@ local M = {}
 -- Of the planet.
 local REC_STAYS = [[base_look bus_offered clear_ended farm_tried farm_why fuel_cycle fuel_loops fuel_wait goal_turn guns_left guns_refused no_drills no_fuel_mine own_view pack_left placed pollution
   pollution_control refused seed_tried starved supply_tried]]
-local DEFENSE_STAYS = [[better_at choice clear_refused evo_mark clear_target fortify guns_told hoard_looked hoard_next hoard_told kit_foes kit_idle last last_craft last_repair low
+local DEFENSE_STAYS = [[better_at choice clear_refused evo_mark clear_target fortify guns_told held hoard_looked hoard_next hoard_told kit_foes kit_idle last last_craft last_repair low
   next_better next_repair reload_waits no_packs_told no_packs_till next_upkeep on_planned refuge robots shelled short short_told skips slot_probe smelting_till swapped told worst]]
 -- The engineer's own (or with its surface written in it, and looked at before use).
 local REC_ALONG = [[adopted aim aimed ammo_swap app_cheats armor_again asked ate_at blueprint_view built built_index built_info capsule_clouds close_by

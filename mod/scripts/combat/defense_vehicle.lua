@@ -342,7 +342,7 @@ local function repairs(rec)
   if not jobs.may_break(rec, "repairs") then return end
   d = d or {}
   rec.defense = d
-  if d.low or game.tick < (d.next_repair or 0) then return end
+  if M.plates_for_rounds(rec) or game.tick < (d.next_repair or 0) then return end
   local own = by_hand(rec, damaged)
   if not own[1] then return end
   -- (Nothing to repair with and none to be had: the buildings stay on the list and no job starts. Said once, until packs are had again.
