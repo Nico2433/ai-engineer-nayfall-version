@@ -79,6 +79,19 @@ fn scenes() -> Vec<Scene> {
             ],
         ),
         scene(
+            "what no hand makes here, in a player's chest: asked too (steel, with no iron ore near)",
+            false,
+            "f.recipes['medium-electric-pole'].enabled=true for i=0,2 do s.create_entity{name='entity-ghost',inner_name='medium-electric-pole',position={6*i+0.5,-40.5},force=f} end T.say=function(x) return (T.first or SAID):find(x,1,true)~=nil end chest(97.5,40.5,'steel-plate',2000)",
+            order!(),
+            "",
+            &[
+                "T.drills==false",
+                "T.say('more steel-plate')",
+                "T.say('2000 steel-plate in the chest at (97.5,40.5)')",
+                "at(97.5,40.5,'steel-plate')==2000",
+            ],
+        ),
+        scene(
             "a handful in a player's chest is no reason to ask",
             false,
             ghosts!("chest(97.5,40.5,'iron-plate',20)"),

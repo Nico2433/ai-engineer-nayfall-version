@@ -245,7 +245,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     check!(
         "game/base",
         rewired
-            == json!({"x":249.5,"taken":0,"why":"the wooden-chest at {x = 249.5, y = -7.5} isn't production output any more","left":55}),
+            == json!({"x":249.5,"taken":0,"why":"55 iron-plate left there: the rest stays for what draws on it","left":55}),
         "{}",
         rewired.to_string()
     );

@@ -45,6 +45,7 @@ Date: 26. 12. 2026
     - Goals: short of plates, it first builds drills and furnaces with their own coal drills, and says so.
     - With "Take from the force's production" on, goals use the base's labs and power, without their own steam engine.
     - With that setting on, it takes from the base's chests, farm harvests and belts before chopping or digging by hand.
+    - With that setting on, it also uses chests your belts or machines draw from, without asking, and leaves them half.
     - With that setting off, it takes only its own stock, what you gave or pinged and from where you send it, and says so.
     - It leaves what you asked it to store in a chest alone unless a drill, inserter or loader fills that chest.
     - Before mining or a long walk it checks what is stored and goes for the quicker way.
