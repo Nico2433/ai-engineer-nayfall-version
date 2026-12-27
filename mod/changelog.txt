@@ -210,6 +210,7 @@ Date: 26. 12. 2026
     - The model list appears sooner, most of all on Windows.
     - A spend limit no longer stops too early: input that Sonnet reuses was counted at twice its price.
     - Many smaller fixes in goals, autopilot, combat, vehicles and the app.
+    - Hand smelting no longer gets stuck on a furnace that has a different fuel in it.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.
