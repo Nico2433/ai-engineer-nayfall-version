@@ -507,10 +507,13 @@ pub(super) async fn clear(server: &Server) -> R<()> {
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
+    let doing = server
+        .mod_lua("local r=storage.engineers[0] local j=r.job rcon.print((j and (j.kind..' '..tostring(j.stage)) or 'no job')..' at '..serpent.line(r.entity.position)..' health '..r.entity.health..' log '..table.concat(storage.job_log or {}, ' ; '))")
+        .await?;
     check!(
         "defense/clear",
         feed.count("job_done") > walked,
-        "the walk's own job_done came"
+        "the walk's own job_done came ({doing})"
     );
     // (Where the walk ended is in its own job_done; and the job log must show it set aside for the reload, put back, and ended on its own:
     // a job that vanished with no end event would have no 'done walk'.)
