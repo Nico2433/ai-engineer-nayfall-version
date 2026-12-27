@@ -28,6 +28,7 @@ local M = {}
 -- production/goals.lua, set by events_wiring.lua (goals' own files call this one).
 M.goals = nil
 
+local ENGINEER = 0 -- on a mark, in place of a player's index (none is 0): the engineer's own
 local QUIET = 600 -- ticks after the last part taken before it is said: somebody taking things down walks between them
 local WAIT = 2 * 3600 -- ticks a goal with a part out may give nothing before it is paused
 
@@ -508,7 +509,7 @@ local function take(ref, part, player_index, marked, ordered)
   news.tick = game.tick
   news.counts[part.name] = (news.counts[part.name] or 0) + 1
   -- Who: `by` for the chat line, which the owner reads, names only another player; `who` for the goal's event names anyone.
-  local who = ordered and "you, as ordered" or nil
+  local who = ordered and "you, as ordered" or player_index == ENGINEER and "robots, as you ordered" or nil
   if not who and player_index then
     local own = (storage.engineers[ref.owner] or {}).owner == player_index
     local player = not own and game.get_player(player_index)
@@ -516,7 +517,14 @@ local function take(ref, part, player_index, marked, ordered)
     who = own and "your owner" or player and player.name
     if who and marked then who = "robots, on " .. who .. "'s mark" end
   end
-  if who then news.who, goal.parts_theirs = who, true end
+  if who then
+    goal.parts_theirs = true
+    -- (Each of them once: two players' planners over one goal are two names.)
+    news.who = news.who or {}
+    local named = false
+    for _, w in ipairs(news.who) do named = named or w == who end
+    if not named then news.who[#news.who + 1] = who end
+  end
   -- (A block on the bus counts nothing as made: its own watch says when it gives too little.)
   if not (goal.works or goal.hung) then goal.parts_out = {tick = game.tick, at = progress(goal)} end
   if M.goals.running(goal) and vital(goal, part) then pause(ref.owner, goal, "the " .. part.name .. " at (" .. part.x .. "," .. part.y .. ") was taken out") end
@@ -723,7 +731,7 @@ function M.tick()
       if news and game.tick - news.tick >= QUIET then
         goal.parts_news = nil
         M.goals.news(owner, goal, "PART_REMOVED: " .. counts_text(news.counts) .. " of the " .. goal.item .. " goal taken out" ..
-          (news.who and (" by " .. news.who) or " by hand") .. "; not put back" ..
+          (news.who and (" by " .. table.concat(news.who, ", and ")) or " by hand") .. "; not put back" ..
           (goal.status == "PAUSED_BY_OWNER" and ", and the goal is paused: nothing comes of it without" or
             goal.status == "BLOCKED" and "" or ", the rest goes on") ..
           (goal.status == "BLOCKED" and (". The goal is blocked, and resuming doesn't mend that: " .. (goal.reason or "?") ..
@@ -756,6 +764,9 @@ function M.tick()
     end)
   end
 end
+
+-- The engineer marked `entity` for the robots, on an order: said as that, not as the mark of whoever it asked for.
+function M.ordered(entity) M.marked(entity, ENGINEER) end
 
 -- A player marked `entity` for their robots: who it was, for the message.
 function M.marked(entity, player_index)

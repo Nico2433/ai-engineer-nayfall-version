@@ -175,52 +175,10 @@ pub(super) async fn two_players(
         got(feed, "message", "text", "only mine").is_empty(),
         "not at ann's app"
     );
-    taken_by_another(server, bob, feed, &mut other, id).await?;
+    super::taken::taken(server, ann, bob, feed, &mut other, id).await?;
     step(server, bob, "whose things are whose")?;
     let theirs: i64 = theirs.parse().map_err(|_| "bob's engineer")?;
     super::whose::whose(server, bob, feed, &mut other, id, theirs).await?;
     server.in_step(ann)?;
     server.in_step(bob)
-}
-
-/// Bob takes a part of a goal of ann's engineer by hand: ann's app is told who.
-async fn taken_by_another(
-    server: &Server,
-    bob: &mut Client,
-    feed: &mut Feed,
-    other: &mut Feed,
-    id: i64,
-) -> R<()> {
-    step(server, bob, "another player takes a part")?;
-    place(server, bob, -6.0, 20.0).await?;
-    // (Two of a kind, so that the goal isn't stopped by the one; a hung block's, which nothing waits on to give something.)
-    modl(
-        server,
-        &format!(
-            "local s = game.surfaces[1] storage.two_goal = {{id = 'aie-two', item = 'wooden-chest', origin = 'PLAYER', surface = 'nauvis', \
-             status = 'ACTIVE', parts = {{}}, hung = {{boxes = {{}}}}}} for _, y in ipairs({{20.5, 22.5}}) do \
-             mod('parts').bind({id}, storage.two_goal, s.create_entity{{name = 'wooden-chest', position = {{-3.5, y}}, force = 'player'}}) end rcon.print(1)"
-        ),
-    )
-    .await?;
-    toggle_window(server, bob, false).await?;
-    let (x, y) = pixel(2.5, 0.5);
-    bob.click(x, y, 3, 3.0).await?;
-    feed.until(server, "ann's app to hear who took it", 30.0, |f| {
-        !got(f, "goal_blocked", "result", "taken out by bob").is_empty()
-    })
-    .await?;
-    other.poll().await?;
-    check!(
-        "players/two-part",
-        got(other, "goal_blocked", "result", "wooden-chest").is_empty(),
-        "bob's app isn't told: the goal is ann's"
-    );
-    modl(
-        server,
-        "mod('parts').forget(storage.two_goal) storage.two_goal = nil \
-         for _, c in ipairs(game.surfaces[1].find_entities_filtered{name = 'wooden-chest', area = {{-5, 19}, {-2, 24}}}) do c.destroy() end rcon.print(1)",
-    )
-    .await?;
-    toggle_window(server, bob, true).await
 }
