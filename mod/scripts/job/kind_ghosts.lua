@@ -32,11 +32,11 @@ local P = {}
 -- The raw materials `need` ({item = count}) takes from ore patches the starter's drills could mine
 -- (jobs.from_patch), as ore: {ore = {count, plate = the item smelted from it or nil, need = how many of that, or of the ore}}.
 -- `stock`: jobs' `stocked`: what's stocked of the items and their intermediates is used first; the ore in it (and in the
--- pack) isn't counted as to be mined.
+-- pack) isn't counted as to be mined. Second, {[item] = n} of what is neither mined nor smelted by hand here.
 local function patch_raw(rec, need, stock)
   local e = rec.entity
   local out = {}
-  local left = {} -- what of each ore is in store and no item has used yet
+  local left, other = {}, {} -- (`left`: what of each ore is in store and no item has used yet)
   for _, item in ipairs(sorted.keys(need)) do
     local raw, _, used = raw_for(e, item, need[item], stock)
     for name, n in pairs(used) do stock(name, n) end
@@ -53,10 +53,12 @@ local function patch_raw(rec, need, stock)
         end
         o.count, o.need = o.count + dig, o.need + raw[name]
         out[ore] = o
+      elseif not (from.recipe or from.minable) and prototypes.item[name] then
+        other[name] = (other[name] or 0) + raw[name]
       end
     end
   end
-  return out
+  return out, other
 end
 
 -- Whether what ghost entry `g` planned stands there now (built by someone else; jobs from older saves have no `tile`).
@@ -185,18 +187,25 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
   local what = table.concat(kinds_short, ", ", 1, math.min(#kinds_short, 4)) .. (#kinds_short > 4 and ", ..." or "")
   -- (What the engineer's own buildings, the chests given to it and the force's production hold of the ghosts'
   -- items and their intermediates is counted first: no drills for what's stocked.)
-  local patch = patch_raw(rec, need, stocked(rec))
+  local patch, other = patch_raw(rec, need, stocked(rec))
+  -- (What the base has or makes comes before drills: supply says. Returns what it said when it is none of these.)
+  local function base_first(made, n)
+    local how, more = base_supply.before_drills(rec, made, n, first, nil, what)
+    if how == "ask" then
+      asks[#asks + 1] = more
+    elseif how == "wait" then
+      first[#first + 1] = {action = "collect", item = made, count = n, wait = true, comes = more}
+    end
+    return how
+  end
+  for _, name in ipairs(not by_itself(rec) and sorted.keys(other) or {}) do
+    if not supplied(rec, name) then base_first(name, other[name]) end
+  end
   for _, ore in ipairs(sorted.keys(patch)) do
     local o = patch[ore]
     local made = o.plate or ore
     if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made) and drill_fed(rec, made, true) == 0 then
-      -- (What the base has or makes comes before drills: supply says.)
-      local how, more = base_supply.before_drills(rec, made, o.need, first, nil, what)
-      if how == "ask" then
-        asks[#asks + 1] = more
-      elseif how == "wait" then
-        first[#first + 1] = {action = "collect", item = made, count = o.need, wait = true, comes = more}
-      elseif not how then
+      if not base_first(made, o.need) then
         starter[#starter + 1] = {ore = ore, kind = o.plate and "pair" or "chest", target = 1, count = o.count, item = made, need = o.need}
       end
     end

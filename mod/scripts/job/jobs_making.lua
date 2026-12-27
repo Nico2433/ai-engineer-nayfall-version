@@ -324,6 +324,16 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
   local raw, times, used, crafts = raw_for(e, item, count, stock, back)
   local steps, smelts, missing, starter, asks = {}, {}, {}, {}, {}
   local names = sorted.keys(used)
+  -- (What the base has or makes comes before drills, and before the few of a big order: supply says. Returns what it said.)
+  local function base_first(name, n)
+    local how, more = base_supply.before_drills(rec, name, n, steps, exclude, name ~= item and (count .. " " .. item) or nil)
+    if how == "wait" then
+      steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, wait = true, comes = more}
+    elseif how == "ask" then
+      asks[#asks + 1] = more
+    end
+    return how
+  end
   for _, name in ipairs(names) do
     steps[#steps + 1] = {action = "collect", item = name, count = used[name], exclude = exclude}
   end
@@ -338,13 +348,7 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
     if supplied(rec, name, exclude) and not short_of_drills then
       steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, wait = true}
     elseif (recipe or minable) and (short_of_drills or too_much_by_hand(rec, ore, from.dig)) then
-      -- (What the base has or makes comes before drills, and before the few of a big order: supply says.)
-      local how, more = base_supply.before_drills(rec, name, n, steps, exclude, name ~= item and (count .. " " .. item) or nil)
-      if how == "wait" then
-        steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, wait = true, comes = more}
-      elseif how == "ask" then
-        asks[#asks + 1] = more
-      elseif not how then
+      if not base_first(name, n) then
         -- Plates come from a drill feeding a furnace, raw ore (or coal, stone) from a drill filling a chest.
         starter[#starter + 1] = {ore = ore, kind = recipe and "pair" or "chest", target = drills, count = from.dig > 0 and from.dig or from.ore_n, item = name, need = n}
       end
@@ -353,7 +357,10 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
     elseif minable then
       steps[#steps + 1] = {action = "mine", name = name, count = n}
     else
-      missing[#missing + 1] = name
+      -- (Nothing here makes it by hand: somebody of the force may have it.)
+      if by_itself(rec) or not prototypes.item[name] or not base_first(name, n) then
+        missing[#missing + 1] = name
+      end
     end
   end
   if #missing > 0 then

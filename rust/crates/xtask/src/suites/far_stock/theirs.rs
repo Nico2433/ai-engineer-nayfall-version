@@ -77,7 +77,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     let none = ask(server, "", "insert", insert("iron-plate", 20)).await?;
     untouched("nothing of its own", &none)?;
     for want in [
-        "you lack 20 more iron-plate (you hold 0): 200 iron-plate in the chest at (10.5,0.5), 320 with the others: not mine to take: ping it",
+        "you lack 20 more iron-plate (you hold 0): 200 iron-plate in the chest at (10.5,0.5), 320 with the others: not yours to take from yet",
         "No drills are built for it",
     ] {
         check!(
