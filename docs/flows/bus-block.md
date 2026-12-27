@@ -2,7 +2,7 @@
 
 A goal with a place on a bus, or with one bus near home, becomes a block: machines beside the bus, fed by splitters on its lines. `production/block_goal.lua` keeps the goal and `production/block_build.lua` takes one step a tick. The reasons behind it are in [the plan](../plans/bus-blocks.md).
 
-`side` (north, south, east, west) names the side of the bus to build on; without it the ping's side, else where there is more room. A bus has only the two sides across its flow: another is refused (`WRONG_SIDE`). No room on the named side blocks the goal (`NO_ROOM`), never building on the other. `production/block_site.lua` decides.
+`side` (north, south, east, west) names the side of the bus to build on; without it the ping's side, else where there is more room. A bus has only the two sides across its flow: another is refused (`WRONG_SIDE`). No room on the named side blocks the goal (`NO_ROOM`), never building on the other. `production/block_site.lua` decides. The taps go in from one spot within reach (`bus_taps.spot`): a side where they would spread further is refused before anything is built (`TAPS_OUT_OF_REACH`).
 
 | Starts here | Box |
 |---|---|

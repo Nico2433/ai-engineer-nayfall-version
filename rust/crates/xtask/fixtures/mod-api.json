@@ -985,7 +985,8 @@
   },
   "bus_taps": {
     "inverse": "function",
-    "plan": "function"
+    "plan": "function",
+    "spot": "function"
   },
   "by_planet": {
     "everywhere": "function",

@@ -119,14 +119,15 @@ end
 
 local function stuck(n) return n .. " of the taps' steps couldn't be taken back: look at the lines at the taps" end
 
--- Nil when the engineer reaches all of `steps` from here. Else true with the walk there started, or false when that was tried
--- too often; and the middle of them.
+-- Nil when the engineer reaches all of `steps` from here. Else true with the walk there started, or false when no spot
+-- reaches them all or the walk was tried too often; and the middle of them.
 local function approach(b, rec, steps)
   local e = rec.entity
   local far = 0
   for _, s in ipairs(steps) do far = math.max(far, util.distance(e.position, s.position)) end
   if far <= e.build_distance then return nil end
-  local middle = geometry.middle(steps)
+  local middle = bus_taps.spot(steps, e.build_distance)
+  if not middle then return false, geometry.middle(steps) end
   b.tries = b.tries + 1
   if b.tries > TRIES then return false, middle end
   start_job(b, rec, "walk", {x = middle.x, y = middle.y})
@@ -205,7 +206,12 @@ function T.taps(b, rec)
     -- (The items first: one waiting for them doesn't walk to and fro, using up its tries.)
     local walking, middle = approach(b, rec, plan.steps)
     if walking then return end
-    if walking == false then return blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached" .. (b.job_error and (": " .. b.job_error) or "")) end
+    if walking == false then
+      -- (The ground moved them apart since the site was chosen: said as the site search says it.)
+      local far = not bus_taps.spot(plan.steps, e.build_distance)
+      return blocked(b, (far and "TAPS_OUT_OF_REACH: " or "") .. "the taps at " .. geometry.short_text(middle) .. " can't be reached" ..
+        (b.job_error and (": " .. b.job_error) or ""))
+    end
     local why = tap(b, rec, plan)
     if why then return blocked(b, "the block stands, the taps don't go in: " .. why) end
     block_parts.bind_taps(b, rec, plan.steps)

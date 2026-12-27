@@ -9,6 +9,8 @@
 --
 -- Worked out in the bus's frame, u across toward the side taken (u = j on the right, -j on the left), x along the flow.
 local frame = require("scripts.core.frame")
+local geometry = require("scripts.core.geometry")
+local util = require("scripts.core.util")
 local bus_read = require("scripts.production.bus_read")
 
 local M = {}
@@ -211,6 +213,22 @@ function M.plan(bus, opts, tile)
 end
 
 -- The step that takes `s` back.
+-- The spot to stand at so that every one of `steps` is within `reach`, or nil and how many tiles they spread over: the taps
+-- go in from one spot, so this decides whether they can at all (the site search asks, and the walk to them).
+function M.spot(steps, reach)
+  local lo, hi = {x = math.huge, y = math.huge}, {x = -math.huge, y = -math.huge}
+  for _, s in ipairs(steps) do
+    for _, k in ipairs({"x", "y"}) do lo[k], hi[k] = math.min(lo[k], s.position[k]), math.max(hi[k], s.position[k]) end
+  end
+  -- (The average first, where the walk has always gone; else the middle of what they spread over.)
+  for _, spot in ipairs({geometry.middle(steps), {x = (lo.x + hi.x) / 2, y = (lo.y + hi.y) / 2}}) do
+    local all = true
+    for _, s in ipairs(steps) do all = all and util.distance(spot, s.position) <= reach - 0.5 end
+    if all then return spot end
+  end
+  return nil, math.ceil(math.max(hi.x - lo.x, hi.y - lo.y)) + 1
+end
+
 function M.inverse(s)
   if s.op == "place" then return {op = "remove", name = s.name, position = s.position, dir = s.dir} end
   if s.op == "remove" then return {op = "place", name = s.name, position = s.position, dir = s.dir} end

@@ -12,6 +12,7 @@ mod short;
 mod side;
 mod state;
 mod taps;
+mod wide;
 
 use keep_busy::keep_busy;
 use reading::{
@@ -20,6 +21,7 @@ use reading::{
 };
 use room::sited;
 use side::side_named;
+use wide::too_wide;
 
 use super::block_build::{ITEMS, goal, remember, wait};
 use super::util::modj;
@@ -404,11 +406,12 @@ async fn pair(server: &Server, near_start: bool) -> R<()> {
 }
 
 /// The cases after the buses of `CASES`, `taps.rs` and `state.rs`.
-const OTHERS: [&str; 16] = [
+const OTHERS: [&str; 17] = [
     "a bus being built",
     "a line that falls",
     "past one block",
     "a side named",
+    "a wide bus",
     "more than the lines give",
     "two buses",
     "walled",
@@ -459,6 +462,7 @@ pub async fn run() -> R<()> {
                     "a line that falls" => a_line_falls(server).await,
                     "past one block" => past_one_block(server).await,
                     "a side named" => side_named(server).await,
+                    "a wide bus" => too_wide(server).await,
                     "more than the lines give" => too_much(server).await,
                     "shapes" => shapes(server).await,
                     "unnamed" => unnamed(server).await,
