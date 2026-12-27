@@ -217,14 +217,14 @@ Date: 26. 12. 2026
     - After a fight it puts away only the gear past its loadout, not its whole kit or what you told it to take.
     - An arming you stop no longer takes building items out of the chest later that it never put there.
     - With no room in its pack for the equipment, it keeps the armor it wears instead of putting it away with the shields inside.
+    - With only a few of its best rounds to be had, arming adds the next best, for its guns and turrets, and keeps what it held.
+    - With a full pack, arming fetches into the room its building items leave, and says what stayed in the chests for want of room.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.
     - On an older save, lost autopilot parts come back only where remains or ghosts lie. Turn autopilot off and on for the rest.
     - Opus 5.6 needs 30-day data retention on your Anthropic account, unless it is cleared for zero data retention.
     - Claude Code and Codex don't start on a disk without file permissions (exFAT, some shares); the app's log says how.
-    - With only a few of its best rounds to be had, arming adds the next best, for its guns and turrets, and keeps what it held.
-    - With a full pack, arming fetches into the room its building items leave, and says what stayed in the chests for want of room.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.79
 Date: 19. 12. 2026
