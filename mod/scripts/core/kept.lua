@@ -21,7 +21,7 @@ M.KEYS = {
   ai_turn = {"net/bridge_app", "engineer", always = true}, -- the tick the AI was last seen in a turn
   app_pairing = {"net/bridge_app", always = true}, -- by app: its pairing's generation, new on every pairing
   apps = {"net/bridge_app", always = true}, -- by app: its owner's player index
-  arm_priority = {"combat/kit_roles", "body"},
+  arm_priority = {"combat/gear", "body"},
   arm_far = {"combat/defense_arm", "surface force"},
   attack_counts = {"combat/defense_attack"},
   ["attack_counts.at"] = {"combat/defense_attack", "surface:force:*"},
@@ -38,6 +38,7 @@ M.KEYS = {
   bus_refused = {"production/block_goal", "force_name|surface_name|*"},
   built_revs = {"core/util", "force|surface"}, -- moves with every building put up or gone
   cams = {"ui/director", "player", always = true}, -- {body, ...} while /ai-cam follows an engineer
+  clear_turrets = {"knowledge/guard_places", "*"}, -- by unit: turrets a clear put down; gone ones leave as the next comes
   chat_follow = {"ui/gui_state", "player"},
   chat_guest = {"crew/roster", "player", "=engineer"}, -- the shared engineer a guest's window shows
   chat_guest_log = {"ui/gui_window"}, -- (0.2.1's)

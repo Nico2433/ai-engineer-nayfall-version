@@ -1,5 +1,6 @@
 -- Defense helpers: the ammo/turret numbers and timings, owned buildings, hand-crafting (the choices themselves are arms.lua's).
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local defense = require("scripts.combat.defense_shared")
 local techs = require("scripts.knowledge.tech")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
@@ -93,8 +94,7 @@ end
 -- Whether making `name` now takes only what is spare: nothing is saved up for a goal, the turrets aren't short of ammo (ammo first),
 -- and what is held and nobody else's (crafts.spare) covers two of it (so the last set of materials stays for whatever needs it).
 local function surplus_ok(rec, name)
-  local d = rec.defense or {}
-  if d.low or d.short then return false end
+  if defense.plates_for_rounds(rec) then return false end
   if jobs.saving_plates and jobs.saving_plates(rec) then return false end
   return crafts.spare(rec, name, 2) == 2
 end

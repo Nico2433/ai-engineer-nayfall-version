@@ -66,8 +66,8 @@ function M.care(rec, engaged)
         local player = locate.owner_player(rec)
         if player and player.connected then gui.note(rec.id, "Put on " .. pick .. ".") end
       end
-    elseif pick and not engaged and not crafts.pending(rec, pick) and not (rec.defense and rec.defense.low) then
-      -- (Not while its turrets are short of ammo: defense.lua's upkeep needs the same plates for magazines, ammo first.)
+    elseif pick and not engaged and not crafts.pending(rec, pick) and not defense.plates_for_rounds(rec) then
+      -- (Not while the upkeep is about to load a gun: it needs the same plates for magazines, ammo first.)
       -- Queued quietly: its end doesn't wake the AI.
       crafts.order(rec, {recipe = pick, count = 1, by = "care", quiet = true}) -- (survival: allowed while automatic crafting is stopped)
     end

@@ -121,7 +121,8 @@ pub const BELTS: u16 = 34553;
 pub const PLAN_ALL: u16 = 34555;
 pub const WHERE_IS_IT: u16 = 34557;
 pub const OBTAIN: u16 = 34559;
-pub const BUILDING: u16 = 34561;
+pub const GEAR: u16 = 34561;
+pub const BUILDING: u16 = 34569;
 
 #[cfg(test)]
 mod tests {

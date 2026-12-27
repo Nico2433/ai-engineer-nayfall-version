@@ -10,6 +10,7 @@ use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 
 mod engine;
+mod round;
 
 const T: &str = "keep-fed";
 /// Long enough for several looks (300 ticks apart) and the walk; a fill takes less than half of it.
@@ -331,6 +332,7 @@ async fn body(server: &Server) -> R<()> {
     let v = modj(server, LOOK).await?;
     check!(T, starved(&v), "the revoked order feeds nothing: {v}");
     engine::cases(server).await?;
+    round::cases(server).await?;
     println!("KEEP FED TEST PASSED");
     Ok(())
 }

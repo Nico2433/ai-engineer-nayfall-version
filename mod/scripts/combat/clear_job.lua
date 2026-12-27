@@ -394,10 +394,12 @@ local function roamer_alarm(rec, job)
   local covered = (job.stage == "artillery" or job.stage == "guard" or job.stage == "hunt") and e.health > e.max_health * HURT
     and defense.loaded_turrets_near(e, e.position) >= defense.turrets_to_hold(#near)
   if covered and job.stage ~= "hunt" then return nil end
-  local why = outmatched(rec, near)
+  -- (With no nest of its own, a hunt or a sally, it is judged as it set out: crowd by crowd.)
+  local why, crowd
+  if #(job.all or {}) == 0 then why, crowd = outmatched_crowd(rec, near) else why, crowd = outmatched(rec, near), near end
   -- (Hunting from among the turrets: they aren't walked away from toward more than it can meet on foot.)
   if covered then job.holding = why and true or nil return nil end
-  if why then return describe_units(near) .. " coming at " .. serpent.line(util.pos(near[1].position)) .. ", which I can't meet on foot (" .. why .. ")" end
+  if why then return describe_units(crowd) .. " coming at " .. serpent.line(util.pos(crowd[1].position)) .. ", which I can't meet on foot (" .. why .. ")" end
 end
 -- A job in which nothing has fallen for this long is over, whatever it is doing (a fight that makes no progress, a walk that never
 -- arrives, a wait nobody ends): it says where it stood, and a vehicle is left first.
@@ -424,6 +426,13 @@ jobs.kinds.clear = {
     if job.volley then volley.release(job.volley) end
   end,
   ended = function(job) if job.fleet then fleet.release(job) end end,
+  put_down = function(job)
+    local all = {}
+    for _, list in ipairs({job.turrets or {}, job.guard_turrets or {}}) do
+      for _, t in ipairs(list) do all[#all + 1] = t end
+    end
+    return all
+  end,
   waiting = function(rec, job) if job.fleet then fleet.waiting(rec, job) end end,
   tick = function(rec, job)
     local done, result

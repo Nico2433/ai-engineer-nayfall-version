@@ -1,5 +1,7 @@
 use super::*;
 
+mod read;
+
 /// Every chest and enemy gone, the engineer at the middle with nothing, no job, no memory, the kit off.
 async fn reset(server: &Server, feed: &mut Feed) -> R<()> {
     feed.game.tool("stop", json!({})).await?;
@@ -543,6 +545,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         "armrounds",
         "armturrets",
         "armroom",
+        "armwaits",
+        "armurgent",
+        "armmade",
+        "armtwo",
+        "armalone",
     ]
     .iter()
     .any(|c| wanted(c))
@@ -551,6 +558,17 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         o.space_age = true;
         session.server(o, levels).await?;
     }
+    read::tables(session).await
+}
+
+/// The world of arming's cases: flat, all researched, peaceful, one engineer at the middle.
+async fn start(server: &Server, feed: &mut Feed) -> R<()> {
+    server.lua(&flat(200, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() game.surfaces[1].peaceful_mode=true rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
     Ok(())
 }
 
@@ -558,12 +576,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
 async fn levels(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-levels"));
     server.lua("rcon.print(1)").await?;
-    server.lua(&flat(200, true)).await?;
-    server
-        .lua("game.forces.player.research_all_technologies() game.surfaces[1].peaceful_mode=true rcon.print(1)")
-        .await?;
-    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
-    feed.poll().await?;
+    start(server, &mut feed).await?;
     let mut bad = Vec::new();
     if wanted("armshort") {
         short(server, &mut feed, &mut bad).await?;
@@ -589,6 +602,7 @@ async fn levels(server: &Server) -> R<()> {
     if wanted("armroom") {
         room(server, &mut feed, &mut bad).await?;
     }
+    read::scenes(server, &mut feed, &mut bad).await?;
     check!("defense/armlevels", bad.is_empty(), "{}", bad.join("\n"));
     Ok(())
 }

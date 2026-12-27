@@ -2,6 +2,7 @@
 
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local core_proto = require("scripts.core.proto")
 local crafts = require("scripts.crew.crafts")
 local put_away = require("scripts.core.put_away")
@@ -126,12 +127,14 @@ end
 
 -- Whether a visit to `entity` may be made: not where the walk is sure death (knowledge/calm). Asked once for the buildings of one
 -- 32-tile square, of the walk to their middle, and only where a visit is wanted. What is left is asked again the next pass; said once
--- while it lasts (again only after LEFT_SAID with nothing left).
+-- while it lasts (again only after LEFT_SAID with nothing left). Nor to one that kept refusing, or that a gun keeps it from.
 local LEFT_SAID = 5 * 60 * 60
 local function visits_to(rec, w)
   local function square(p) return math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
   local middles, asked = nil, {}
   return function(entity)
+    local at = entity.position
+    if ap_core.stop_rests(rec, at.x, at.y) or enemies.left_out(rec, at.x, at.y) then return false end
     if not middles then
       middles = {}
       for _, list in ipairs({w.burners, w.furnaces, w.plate_chests}) do
@@ -160,6 +163,13 @@ local function visits_to(rec, w)
     end
     return asked[key]
   end
+end
+
+-- A stop of the fuel round. `rank`: how urgent, for route's cut (boilers first, then what is about to go out).
+local function fuelling(entity, item, count, rank)
+  local visit = insert(entity, item, count)
+  visit.rank, visit.step.tag = rank, ap_core.FUEL_STOP
+  return visit
 end
 
 -- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
@@ -194,16 +204,15 @@ local function maintenance(rec, w, refuel_only, own_only)
     local spare = {[fuel_item] = math.max(0, coal - (M.coal_first(rec, w) and 1 or 0))}
     local quality = {} -- (of a fuel held only in a higher one)
     -- The best of what it carries, not spoken for, that `burner` takes beside the world's fuel: that before a trip for more.
-    local function carried(burner, drill)
+    local function carried(burner, b)
       local names = {}
       for _, s in ipairs(e.get_main_inventory().get_contents()) do
         local name = s.name
         if name ~= fuel_item and not spare[name] then
           spare[name] = math.min(crafts.free(rec, name, "kit"), e.get_item_count({name = name, quality = "normal"}))
         end
-        -- (Only what a hand gets from the ground: rocket fuel held for the silo isn't burnt. A drill takes no other fuel than
-        -- coal and the world's own: job/kind_insert.)
-        if name ~= fuel_item and spare[name] > 0 and #sources.hand(name) > 0 and (not drill or name == "coal") then names[#names + 1] = name end
+        -- (Only what a hand gets from the ground: rocket fuel held for the silo isn't burnt.)
+        if name ~= fuel_item and spare[name] > 0 and #sources.hand(name) > 0 and not goals.drill_refuses(b, name) then names[#names + 1] = name end
       end
       return core_proto.best_fuel(names, burner.fuel_categories)
     end
@@ -217,7 +226,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       end
       if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then
         -- (None of it left to give, but coal held: that before more is gathered: goals.work_fuel.)
-        local other = spare[fuel_item] <= 0 and burner and carried(burner, b.type == "mining-drill")
+        local other = spare[fuel_item] <= 0 and burner and carried(burner, b)
         if not other then return fuel_item end
         -- (A slot still holding another fuel burns out first: more isn't gathered with something to burn in the pack.)
         if not b.get_fuel_inventory().can_insert{name = other, count = 1} then return nil end
@@ -235,7 +244,7 @@ local function maintenance(rec, w, refuel_only, own_only)
     for _, drill in ipairs(dead) do
       local f = may_visit(drill) and fuel_of(drill) or nil
       if f == fuel_item then world_dead = true end
-      if f and spare[f] > 0 then todo[#todo + 1] = insert(drill, f, 1); spare[f] = spare[f] - 1 end
+      if f and spare[f] > 0 then todo[#todo + 1] = fuelling(drill, f, 1, 2); spare[f] = spare[f] - 1 end
     end
     local low = {}
     for _, b in ipairs(w.burners) do
@@ -261,7 +270,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       for _, name in ipairs(f == fuel_item and extra or {}) do
         local slot = l.entity.get_fuel_inventory()
         spare[name] = spare[name] or e.get_item_count(name)
-        if spare[name] > 0 and slot.can_insert({name = name, count = 1}) then f = name; break end
+        if spare[name] > 0 and slot.can_insert({name = name, count = 1}) and not goals.drill_refuses(l.entity, name) then f = name; break end
       end
       -- (A fuel slot holding another fuel can't take it: a burner inserter fuels itself from what it carries,
       -- a farm's from the fruit, and the insert failed again every minute, stopping everything else.)
@@ -277,7 +286,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       end
       local n = f and math.min(fill - l.fuel, available) or 0
       if n > 0 then
-        local visit = insert(l.entity, f, n)
+        local visit = fuelling(l.entity, f, n, l.entity.type == "boiler" and 1 or l.fuel < low_at(l.entity) and 2 or nil)
         visit.step.quality = quality[f]
         todo[#todo + 1] = visit
         spare[f] = spare[f] - n
@@ -335,6 +344,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       end
     end
   end
+  local fuels = #todo > 0
   -- Plates the engineer already holds plenty of stay in the furnaces (taken when something needs them):
   -- a full inventory can't take coal, and then nothing gets refueled.
   if not refuel_only and e.get_main_inventory().count_empty_stacks() >= 3 then
@@ -355,7 +365,10 @@ local function maintenance(rec, w, refuel_only, own_only)
     end
   end
   if #todo == 0 then return nil end
-  return route(rec, todo, urgent and "refueling machines" or "collecting plates")
+  local action = route(rec, todo, fuels and "refueling machines" or "collecting plates")
+  -- (A stop that refuses is passed over and the rest are fuelled: autopilot_core.tally_stops counts each by itself.)
+  action.args.tolerant = fuels or nil
+  return action
 end
 
 -- Whether power or fuel is down: a boiler or burner drill of its own with nothing to burn, or a machine of its own short of power.
@@ -374,15 +387,21 @@ end
 -- Why making better turret ammo waits (nil: nothing does): read by combat/ammo_upgrade from rec.auto.ammo_waits.
 function P.ammo_waits(rec)
   local s = rec.auto
-  if power_down(rec) then return "power or fuel is down" end
+  -- (Only for what will be seen to: keep-busy off, the works and the guard turrets are left, and a paused goal always is.)
+  local keep_busy = (storage.keep_busy or {})[rec.id] == true
+  local goals_run, hurt = goals.runnable(rec, keep_busy), goals.hurt(rec, keep_busy)
+  if (keep_busy or goals_run[1] or hurt[1]) and power_down(rec) then return "power or fuel is down" end
   local e = rec.entity
-  if s and s.works and s.works.surface == e.surface.name and jobs.robots_owed(rec, s.works, parts.lost(s.works)) > 0 then
+  if keep_busy and ap_core.on_nauvis(rec) and s and s.works and s.works.surface == e.surface.name
+      and jobs.robots_owed(rec, s.works, parts.lost(s.works)) > 0 then
     return "something destroyed is to be put back"
   end
-  for _, goal in ipairs(goals.here(rec)) do
-    if goal.lost and jobs.robots_owed(rec, goal, parts.lost(goal)) > 0 then return "something destroyed is to be put back" end
+  for _, list in ipairs({goals_run, hurt}) do
+    for _, goal in ipairs(list) do
+      if goal.lost and jobs.robots_owed(rec, goal, parts.lost(goal)) > 0 then return "something destroyed is to be put back" end
+    end
   end
-  if s and s.opened and s.home and ap_core.on_nauvis(rec) then
+  if keep_busy and s and s.opened and s.home and ap_core.on_nauvis(rec) then
     pollution.status(rec, s.home)
     for _, guard in ipairs(places.spots(e.surface_index, e.force.index)) do
       if guard.near and not guards.covered(rec, guard.place) then return "a guard turret is missing" end
