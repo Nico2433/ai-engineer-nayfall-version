@@ -236,7 +236,7 @@ async fn cut(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
 }
 
 /// A nearly full pack and a better armor held: with one stack free the three shields fit it (one kind, one stack), so the armor is changed
-/// and they move over; three kinds don't, so what is worn stays on and that is said. No piece is ever left inside an armor in the pack.
+/// and they move over (with panels held: the grid's plan fits no shield without a generator); three kinds don't, so what is worn stays on and that is said. No piece is ever left inside an armor in the pack.
 async fn off(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     let shields = "'energy-shield-equipment','energy-shield-equipment','energy-shield-equipment'";
     let kinds = "'energy-shield-equipment','battery-equipment','solar-panel-equipment'";
@@ -249,7 +249,7 @@ async fn off(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
             .lua(&format!(
                 "local e={E} e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
                  local g=e.get_inventory(defines.inventory.character_armor)[1].grid for _,p in ipairs({{{pieces}}}) do assert(g.put{{name=p}}) end \
-                 local main=e.get_main_inventory() main.insert{{name='power-armor'}} \
+                 local main=e.get_main_inventory() main.insert{{name='power-armor'}} main.insert{{name='solar-panel-equipment',count=10}} \
                  while main.count_empty_stacks()>1 do main.insert{{name='stone',count=50}} end rcon.print(1)"
             ))
             .await?;
@@ -269,17 +269,13 @@ async fn off(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
         let state = modj(server, &format!(
             "local e={E} local worn=e.get_inventory(defines.inventory.character_armor)[1] local packed=0 local main=e.get_main_inventory() \
              for i=1,#main do local st=main[i] if st.valid_for_read and st.is_armor and st.grid then packed=packed+#st.grid.equipment end end \
-             rcon.print(helpers.table_to_json({{worn=worn.name,in_worn=#worn.grid.equipment,packed=packed}}))"
+             local shields=0 for _,q in ipairs(worn.grid.equipment) do if q.name=='energy-shield-equipment' then shields=shields+1 end end rcon.print(helpers.table_to_json({{worn=worn.name,shields=shields,in_worn=#worn.grid.equipment,packed=packed}}))"
         ))
         .await?;
         println!("armoff {row}: {state} / {done}");
-        if state["worn"] != json!(worn)
-            || state["in_worn"] != json!(3)
-            || state["packed"] != json!(0)
-        {
-            bad.push(format!(
-                "armoff {row}: wanted {worn} with its 3 pieces: {state}"
-            ));
+        let key = if changes { "shields" } else { "in_worn" };
+        if state["worn"] != json!(worn) || state[key] != json!(3) || state["packed"] != json!(0) {
+            bad.push(format!("armoff {row}: wanted {worn} with 3 {key}: {state}"));
         }
         if !changes && !done["missing"].to_string().contains("stays in my pack") {
             bad.push(format!("armoff {row}: doesn't say why: {done}"));
