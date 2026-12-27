@@ -981,8 +981,12 @@
     "world": "function"
   },
   "bus_taps": {
+    "SHORT": "number",
+    "back": "function",
+    "groups": "function",
     "inverse": "function",
-    "plan": "function"
+    "plan": "function",
+    "spot": "function"
   },
   "by_planet": {
     "everywhere": "function",
