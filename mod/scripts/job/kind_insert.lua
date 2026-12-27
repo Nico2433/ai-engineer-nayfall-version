@@ -140,17 +140,8 @@ local kind_insert = {
     if args.expect_unit and target.unit_number ~= args.expect_unit then
       util.fail("The " .. target.name .. " at " .. serpent.line({args.x, args.y}) .. " isn't the one the goal built, so nothing is put into it")
     end
-    -- A coal drill fueled with anything else can't take the coal its partner mines (the loop jams), and wood
-    -- is for poles: drills burn coal or the world's own fuel (goals.fuel_item; Lignumis: peat). Only a drill
-    -- that fuel doesn't burn in (a modded burner) takes another: what reach.fuel_for finds for it, or any
-    -- fuel its burner takes but wood.
-    local world_fuel = target.type == "mining-drill" and goals.fuel_item(target.surface, target.force)
-    local burner = world_fuel and reach.burner(target.prototype)
-    local other = burner and burner.fuel_categories and not reach.burns(burner, world_fuel)
-    local own = other and reach.fuel_for(target.prototype, target.surface, target.force) or nil
-    local fits = other and (args.item == own or (args.item ~= "wood" and reach.burns(burner, args.item)))
-    local accepted = own or world_fuel
-    if world_fuel and args.item ~= "coal" and args.item ~= world_fuel and not fits and prototypes.item[args.item].fuel_value > 0 then
+    local accepted = goals.drill_refuses(target, args.item)
+    if accepted then
       util.fail("Fuel this drill with " .. accepted .. " only, not " .. args.item ..
         " (a drill holding it can't store what it mines, and wood is for power poles). Mine a few " .. accepted ..
         " by hand if you have none")
