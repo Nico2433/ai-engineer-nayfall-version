@@ -505,14 +505,14 @@ pub(super) async fn no_packs(server: &Server) -> R<()> {
         server,
         &format!(
             "local r=storage.engineers[0] local e={E} e.clear_items_inside() for _,x in pairs(e.force.recipes) do if x.name=='repair-pack' then x.enabled=false end end \
-             local w=e.surface.create_entity{{name='stone-wall',position={{6,0}},force='player'}} w.health=10 r.defense=r.defense or {{}} r.defense.repairs={{[w.unit_number]=w}} rcon.print(1)"
+             local w=e.surface.create_entity{{name='stone-wall',position={{6,0}},force='player'}} w.health=10 r.defense=r.defense or {{}} mod('guard_places').damaged(w) rcon.print(1)"
         ),
     )
     .await?;
     tokio::time::sleep(std::time::Duration::from_secs(4)).await;
     feed.poll().await?;
     let failed = format!("{:?}", feed.of("job_failed"));
-    let log = modl(server, "local r=storage.engineers[0] rcon.print(tostring(r.job and r.job.kind)..' '..tostring(r.defense.next_repair)..' '..tostring(r.defense.repairs~=nil))").await?;
+    let log = modl(server, "local r=storage.engineers[0] rcon.print(tostring(r.job and r.job.kind)..' '..tostring(r.defense.next_repair)..' '..tostring(mod('guard_places').broken(r, true)[1]~=nil))").await?;
     check!(
         case,
         !failed.contains("repair") && log.trim() == "nil nil true",

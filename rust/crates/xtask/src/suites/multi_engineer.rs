@@ -427,11 +427,12 @@ async fn guard_first(server: &Server) -> R<()> {
     let next = mj(server, "local a = storage.engineers[11] local s, tech = mod('autopilot_core').state(a), a.entity.force.technologies['gun-turret'] local was, known, opened = a.pollution, tech.researched, s.opened tech.researched = false \
         local w = {count = {['pair:iron-ore'] = 4, ['pair:copper-ore'] = 2, ['loop:coal'] = 4, ['ring:coal'] = 1, ['chest:stone'] = 1}, turrets = {}} \
         local function ask() local g = mod('autopilot_build_order').next_goal(a, w) return g and g.ore or 'power' end \
-        local function cloud(level) a.pollution = {surface = a.entity.surface_index, next = game.tick + 9999, level = level, gap = level ~= 'clear' and 3 or nil, guards = {{x = 100, y = -100}}, threats = {}} end \
+        local function cloud(level) a.pollution = {surface = a.entity.surface_index, next = game.tick + 9999, level = level, gap = level ~= 'clear' and 3 or nil, threats = {}} \
+          mod('guard_places').cloud(a.entity.surface_index, a.entity.force.index, a.id, {{x = 100, y = -100}}, {}) end \
         local out = {} cloud('clear') out.no_nest = ask() cloud('prepare') out.nest = ask() w.count['pair:iron-ore'] = 3 out.too_few = ask() w.count['pair:iron-ore'] = 4 \
         s.skipped.steam = true out.no_water = ask() s.skipped.steam = nil s.guard_retry = game.tick + 600 out.no_spot = ask() s.guard_retry = nil \
         tech.researched = true out.researched = ask() w.turrets = {1} out.turret_up = ask() \
-        tech.researched, a.pollution, s.opened = known, was, opened rcon.print(helpers.table_to_json(out))").await?;
+        tech.researched, a.pollution, s.opened, storage.guard = known, was, opened, nil rcon.print(helpers.table_to_json(out))").await?;
     check_eq!(
         "multi/guard-first",
         next,

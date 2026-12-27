@@ -206,7 +206,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "turret_room",
         r#"local D, pol, P = mod('autopilot_defend'), mod('pollution'), mod('guard_places')
         storage.guard = nil storage.keep_busy = storage.keep_busy or {} local busy = storage.keep_busy[rec.id] storage.keep_busy[rec.id] = true
-        local function toward(x) P.cloud(s.index, f.index, rec.id, {{x = x, y = 0, near = true}}, function() return false end) end
+        local function toward(x) P.cloud(s.index, f.index, rec.id, {{x = x, y = 0, near = true}}, {}) end
         local function place() return P.spots(s.index, f.index)[1].place end
         toward(0)
         local tech = f.technologies["gun-turret"] local had = tech.researched tech.researched = true

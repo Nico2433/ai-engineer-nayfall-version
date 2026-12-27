@@ -43,6 +43,8 @@ pub(super) const ROWS: &[Row] = &[
     ("job-chain", r"\bjob=job\.(?:aside|aside_upkeep|then_job)\b|\brec\.job\.(?:aside|aside_upkeep|then_job)\b", "job=job.aside", "job/jobs* core/job_chain", "what waits under an engineer's job is walked by core/job_chain and written by job/jobs"),
     ("tasks", r"\bstorage\.tasks\b", "for _,q in pairs(storage.tasks)do", "job/tasks", "the task list is job/tasks'"),
     ("free", r"\b(?:starter|held_order) or (?:not )?rec\.(?:starter|held_order)\b|\brec\.job or rec\.(?:starter|held_order)\b|\bnot rec\.job(?:[^\w.]|$)|\bif rec\.job then return\b|\bfree_hands\b", "if rec.job or rec.starter then return end", "job/jobs* crew/crafts", "who gets a free engineer is jobs.may_break's to say (job/jobs_break.lua): ask it by name"),
+    // Attacks and what is put up for them: one record a place, one engine (the hunt's own list is combat/sally's until it joins it).
+    ("guard", r"\.attacks\b|\b(?:d|defense)\.repairs\b|\bstorage\.sally\b|\bp\.guards\b", "s.attacks={}", "combat/guard*", "what was attacked and who sees to it is combat/guard's: ask it (its record is knowledge/guard_places)"),
     // The body.
     ("walking", r"\.walking_state=[^=]*walking=true", "e.walking_state={walking=true}", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction combat/capsule", "walking is job/jobs_walking's; only a fight or a box it can't path out of steps by itself"),
     ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex combat/clear_* combat/defense_reaction", "shooting is crew/engineer_reflex's and the fights'"),

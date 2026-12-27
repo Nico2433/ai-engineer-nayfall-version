@@ -7,6 +7,7 @@ Date: 26. 12. 2026
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
     - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
     - It fights biters attacking your buildings when it thinks it can win.
+    - It puts up as many turrets as an attack or a nearby nest calls for, one engineer going, and says why if it can't.
     - With autopilot on, belts, drills, poles and power machines lost to biters at its Nauvis base are put back, power first.
     - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
     - Ask "Where is this made?" to search the current planet. A new goal can also point out existing production.

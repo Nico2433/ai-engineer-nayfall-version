@@ -30,6 +30,7 @@ mod combatfix;
 mod fights;
 mod fortify;
 mod ground;
+mod guard;
 mod hunt;
 mod kit;
 mod kitammo;
@@ -337,6 +338,20 @@ pub async fn run() -> R<()> {
                 .server(StartOptions::port(ports::DEFENSE_DAMAGESCOPE), damage_scope)
                 .await?;
         }
+        // (Who sees to an attack and with how many turrets: no fight is played.)
+        if wanted("guard") {
+            let mut o = StartOptions::port(ports::DEFENSE_GUARD);
+            // (`KITE_REF=<commit>` asks the same of another commit's mod: what the cases find wrong there.)
+            if let Some(reference) = crate::case::selector("KITE_REF") {
+                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
+                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
+                    &crate::server::root(),
+                    &cache,
+                    &reference,
+                )?);
+            }
+            session.server(o, guard::guard_cases).await?;
+        }
         // (events_ticks' slots: cheap, a few hundred ticks of game time.)
         if wanted("slots") {
             session
@@ -578,7 +593,7 @@ pub(super) const VA: [&str; 5] = ["scene", "volley", "gun", "cost", "probe"];
 #[rustfmt::skip]
 pub(super) const CASES: &[&str] = &[
     "remote-engine", "remote", "remote-mods", "audit", "loadout", "threat", "bites", "combat", "capsules", "artyhold",
-    "vehammo", "clear", "perf", "damagescope", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
+    "vehammo", "clear", "perf", "damagescope", "guard", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
     "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",

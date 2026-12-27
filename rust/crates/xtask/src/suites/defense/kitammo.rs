@@ -66,7 +66,8 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
     modl(
         server,
         "local r=storage.engineers[0] storage.goal.status='CANCELLED' storage.goal.lost=nil r.auto.works=nil \
-         r.auto.opened=true r.auto.home={x=0,y=0} r.pollution={surface=r.entity.surface_index,next=game.tick+1000000,guards={{x=60,y=0,near=true}},threats={}} rcon.print(1)",
+         r.auto.opened=true r.auto.home={x=0,y=0} r.pollution={surface=r.entity.surface_index,next=game.tick+1000000,threats={}} \
+         mod('guard_places').cloud(r.entity.surface_index,r.entity.force.index,r.id,{{x=60,y=0,near=true}},{}) rcon.print(1)",
     )
     .await?;
     let bare = look().await?;

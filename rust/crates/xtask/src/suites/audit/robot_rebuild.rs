@@ -98,10 +98,10 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "robots_repair",
         r#"local wall = made("stone-wall", 0.5, 0.5) wall.health = 100
         local jobs = mod('jobs')
-        rec.defense = {repairs = {[wall.unit_number] = wall}}
+        rec.defense = {} storage.guard = nil mod('guard_places').damaged(wall)
         local ok, why = pcall(jobs.start, rec, "repair", {defense = "repair"})
         assert(ok, "no packs there, so it is mine: " .. serpent.line(why))
-        rec.job = nil rec.defense = {repairs = {[wall.unit_number] = wall}}
+        rec.job = nil storage.guard = nil mod('guard_places').damaged(wall)
         store.insert{name = "repair-pack", count = 1}
         ok, why = pcall(jobs.start, rec, "repair", {defense = "repair"})
         rec.job = nil
@@ -118,7 +118,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             e.insert{name = "gun-turret", count = 2} e.insert{name = "firearm-magazine", count = 20} store.insert{name = "gun-turret", count = 1}
             local t = made("gun-turret", 1, 1)
             A.home = {x = 0, y = 0}
-            D.attacked(t)
+            mod('guard').lost(t)
             local at = t.position t.destroy()
             local a = D.defend(rec, {turrets = {}})
             assert(not a, "a second turret beside the robots': " .. serpent.line(a))
@@ -152,7 +152,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(again() == nil and not ghost(at), "put back against the player")
         local A = mod('autopilot_core').state(rec)
         storage.guard, A.home = nil, {x = 0, y = 0}
-        local t = made("gun-turret", 1, -5) mod('autopilot_defend').attacked(t)
+        local t = made("gun-turret", 1, -5) mod('guard').lost(t)
         local pos = t.position t.destroy()
         local turret = s.create_entity{name = "entity-ghost", inner_name = "gun-turret", position = pos, force = f}
         -- (A right click on the ghost is a player's mining of it: the same call as that event makes.)

@@ -93,13 +93,13 @@ async fn cases(server: &Server) -> R<()> {
 
     // 2. Biters destroyed something: the two turrets put up there get the same.
     modl(server, "local rec = storage.engineers[0] rec.entity.insert{name = 'gun-turret', count = 2} rec.entity.insert{name = 't110-rifle-magazine', count = 50} \
-        mod('autopilot_core').state(rec).attacks = {{position = {x = 50, y = 20}, tick = game.tick}} rcon.print(1)").await?;
+        mod('guard_places').lost({valid = true, type = 'furnace', force = rec.entity.force, surface = rec.entity.surface, position = {x = 50, y = 20}}) rcon.print(1)").await?;
     wait_for(server, "turrets where attacked", "local n = 0 for _, t in pairs(game.surfaces.nauvis.find_entities_filtered{name = 'gun-turret', position = {50, 20}, radius = 15}) do \
         if t.get_item_count('t110-rifle-magazine') > 0 then n = n + 1 end end rcon.print(tostring(n == 2))").await?;
     println!("turrets put up where attacked, loaded");
 
     // 2b. One of the two dies and the other still stands there: it is put back.
-    modl(server, "local rec = storage.engineers[0] mod('autopilot_core').state(rec).attacks = nil rec.entity.insert{name = 'gun-turret', count = 1} rec.entity.insert{name = 't110-rifle-magazine', count = 30} \
+    modl(server, "local rec = storage.engineers[0] rec.entity.insert{name = 'gun-turret', count = 1} rec.entity.insert{name = 't110-rifle-magazine', count = 30} \
         local s = game.surfaces.nauvis local biter = s.create_entity{name = 'small-biter', position = {58, 24}, force = 'enemy'} \
         s.find_entities_filtered{name = 'gun-turret', position = {50, 20}, radius = 15}[1].die('enemy', biter) if biter.valid then biter.destroy() end rcon.print(1)").await?;
     wait_for(server, "the lost turret put back", "local n = 0 for _, t in pairs(game.surfaces.nauvis.find_entities_filtered{name = 'gun-turret', position = {50, 20}, radius = 15}) do \
@@ -110,7 +110,7 @@ async fn cases(server: &Server) -> R<()> {
     modl(server, "local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) mod('crafts').cancel(rec) e.get_main_inventory().clear() \
         e.force.recipes['gun-turret'].enabled = true e.insert{name = 'iron-plate', count = 1500} e.insert{name = 'copper-plate', count = 200} e.insert{name = 't110-rifle-magazine', count = 30} \
         mod('crafts').order(rec, {recipe = 'transport-belt', count = 400, by = 'autopilot', quiet = true}) \
-        mod('autopilot_core').state(rec).attacks = {{position = {x = -50, y = 20}, tick = game.tick}} rcon.print(1)").await?;
+        storage.guard = nil mod('guard_places').lost({valid = true, type = 'furnace', force = e.force, surface = e.surface, position = {x = -50, y = 20}}) rcon.print(1)").await?;
     wait_for(server, "turrets while a long craft runs", "local n = 0 for _, t in pairs(game.surfaces.nauvis.find_entities_filtered{name = 'gun-turret', position = {-50, 20}, radius = 15}) do \
         if t.get_item_count('t110-rifle-magazine') > 0 then n = n + 1 end end rcon.print(tostring(n == 2))").await?;
     let belts = modl(
@@ -123,25 +123,24 @@ async fn cases(server: &Server) -> R<()> {
         belts.trim().parse::<f64>().unwrap_or(0.0) > 0.0,
         "up before the growth craft was done, which goes on: {belts} belts still to come"
     );
-    modl(server, "local rec = storage.engineers[0] mod('jobs').cancel(rec) local e = rec.entity while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = 100000} end rec.crafts = nil mod('autopilot_core').state(rec).attacks = nil rcon.print(1)").await?;
+    modl(server, "local rec = storage.engineers[0] mod('jobs').cancel(rec) local e = rec.entity while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = 100000} end rec.crafts = nil storage.guard = nil rcon.print(1)").await?;
     println!("turrets didn't wait behind a growth craft");
 
-    // 2d. Two spots bitten and turrets for one: the one that has waited longer gets them, and a full list doesn't forget it.
+    // 2d. Six spots bitten and turrets for one: the one that has waited longest gets them.
     // (Magazines for the turrets standing too: the upkeep may load those first, and there is no iron to make more from.)
-    let first = modl(server, "local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) e.get_main_inventory().clear() \
-        e.insert{name = 'gun-turret', count = 2} e.insert{name = 't110-rifle-magazine', count = 400} mod('autopilot_core').state(rec).attacks = nil \
-        local function bite(x) mod('autopilot').attacked({valid = true, type = 'furnace', force = e.force, surface = e.surface, position = {x = x, y = 60}}) end \
-        for i = 0, 10 do bite(-60 + 20 * i) end rcon.print(mod('autopilot_core').state(rec).attacks[1].position.x)").await?;
-    check_eq!(
-        "turret-ammo",
-        first.trim(),
-        "-60",
-        "the spot that waits longest is still noted when more come than the list holds"
-    );
+    const BITE: &str = "local rec = storage.engineers[0] local e = rec.entity \
+        local function bite(x) mod('guard_places').lost({valid = true, type = 'furnace', force = e.force, surface = e.surface, position = {x = x, y = 60}}) end ";
+    modl(server, &format!("{BITE} mod('jobs').cancel(rec) e.get_main_inventory().clear() storage.guard = nil \
+        e.insert{{name = 'gun-turret', count = 2}} e.insert{{name = 't110-rifle-magazine', count = 400}} bite(-60) rcon.print(1)")).await?;
+    modl(
+        server,
+        &format!("{BITE} for i = 1, 5 do bite(-60 + 40 * i) end rcon.print(1)"),
+    )
+    .await?;
     wait_for(server, "turrets at the older spot first", "local function n(x) local k = 0 for _, t in pairs(game.surfaces.nauvis.find_entities_filtered{name = 'gun-turret', position = {x, 60}, radius = 9}) do k = k + 1 end return k end \
-        local newer = 0 for i = 1, 10 do newer = newer + n(-60 + 20 * i) end if newer > 0 then error('a newer spot got turrets first') end rcon.print(tostring(n(-60) == 2))").await?;
+        local newer = 0 for i = 1, 5 do newer = newer + n(-60 + 40 * i) end if newer > 0 then error('a newer spot got turrets first') end rcon.print(tostring(n(-60) == 2))").await?;
     println!("the spot that waited longer got its turrets first");
-    modl(server, "local rec = storage.engineers[0] mod('jobs').cancel(rec) mod('autopilot_core').state(rec).attacks = nil rcon.print(1)").await?;
+    modl(server, "local rec = storage.engineers[0] mod('jobs').cancel(rec) storage.guard = nil rcon.print(1)").await?;
 
     // 3. Any action failing the same way three times (numbers aside) isn't chosen again: each round longer, an essential one
     // never longer than 5 minutes, and forgotten once it works.
@@ -173,7 +172,7 @@ async fn own_gun(server: &Server) -> R<()> {
         modl(server, &format!("local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) e.clear_items_inside() rec.auto.gun_smelting_till, rec.auto.gun_crafting_till = nil, nil \
             local P, X, T = mod('pollution'), mod('defense_expect'), mod('threat') local keep, wave = P.threatened, X.wave {pack} \
             local mult = T.shot_stats(e.force, mod('gun_proto').attack(e.get_inventory(defines.inventory.character_guns)[1].prototype), 't110-rifle-magazine').mult \
-            P.threatened = function() return true, {{guards = {{}}}} end X.wave = function() return {{entries = {{{foes}}}}} end rec.auto.ammo_waits = nil \
+            P.threatened = function() return true, {{}} end X.wave = function() return {{entries = {{{foes}}}}} end rec.auto.ammo_waits = nil \
             local D, out = mod('autopilot_defend'), {{}} for i = 1, 2 do local a = D.gun_ammo(rec, mod('autopilot').survey(rec)) out[i] = tostring(a and a.describe) end \
             P.threatened, X.wave = keep, wave local q = {{}} for _, c in ipairs(e.crafting_queue or {{}}) do if prototypes.item[c.recipe] and prototypes.item[c.recipe].type == 'ammo' then q[#q + 1] = c.recipe .. ' ' .. c.count end end \
             while e.crafting_queue_size > 0 do e.cancel_crafting{{index = 1, count = 1000}} end rcon.print(table.concat(out, ' | ') .. ' | ' .. table.concat(q, ', '))"))
@@ -202,7 +201,7 @@ async fn own_gun(server: &Server) -> R<()> {
         "local rec = storage.engineers[0] local e = rec.entity mod('jobs').cancel(rec) e.clear_items_inside() e.insert{name = 'submachine-gun', count = 1} e.insert{name = 'iron-plate', count = 100} \
         rec.crafts = {build = {best = 100, items = {['iron-plate'] = 100}, key = 'transport-belt', label = 'x', list = {{'transport-belt', 90}}, till = game.tick + 3600}} rec.auto.gun_crafting_till = nil \
         local P, X = mod('pollution'), mod('defense_expect') local keep, wave = P.threatened, X.wave \
-        P.threatened = function() return true, {guards = {}} end X.wave = function() return {entries = {{name = 'small-biter', health = 15, weight = 8, resist = {}}}} end rec.auto.ammo_waits = 'something destroyed is to be put back' \
+        P.threatened = function() return true, {} end X.wave = function() return {entries = {{name = 'small-biter', health = 15, weight = 8, resist = {}}}} end rec.auto.ammo_waits = 'something destroyed is to be put back' \
         local ok, err = pcall(mod('autopilot_decide').decide, rec, mod('autopilot').survey(rec), true) P.threatened, X.wave, rec.auto.ammo_waits = keep, wave, nil \
         local n = 0 for _, c in ipairs(e.crafting_queue or {}) do if prototypes.item[c.recipe] and prototypes.item[c.recipe].type == 'ammo' then n = n + c.count end end \
         while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = 1000} end rec.crafts = nil rcon.print(ok and tostring(n) or err)",

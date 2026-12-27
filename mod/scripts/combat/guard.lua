@@ -60,15 +60,15 @@ function M.decide(f)
   -- (What stood there, and the first pair, go up whatever the share says.)
   local free = (f.stood and f.stand < f.stood) or f.stand < 2
   local cost = 0
-  if not free then
+  if not free then cost = math.max(n - f.held, 0) * PLATES end -- (turrets it holds are paid for)
+  if cost > 0 then
     -- (The most half an hour of the share makes, and what it holds.)
     local most = f.made and math.floor(SHARE * f.made * 3 / PLATES) + f.held or math.huge
     if f.stand >= most and most > 2 then
       return {no = "too_big", why = "Raids at " .. f.at .. " reach about " .. f.wave .. "; that takes " .. f.asks .. " turrets and I pay for " .. most .. ".",
         needs = "Better ammo or a fortify there would hold more."}
     end
-    cost = math.max(n - f.held, 0) * PLATES
-    local pays = cost <= 0 or f.paid
+    local pays = f.paid
     if not pays then
       if not f.made then pays = not f.last_paid or f.now - f.last_paid >= UNMEASURED
       else
@@ -95,7 +95,7 @@ local function rank(p)
 end
 
 -- Which of two places comes first: what stood and was lost; then the first pair of a place with none, where something was lost or the
--- cloud is at; then the one with the smallest share of what it wants, the nearest nest's first.
+-- cloud is at; then the one with the smallest share of what it wants, the nearest nest's first; of two alike, the longer waiting.
 function M.before(a, b)
   local at_a, sub_a, share_a = rank(a)
   local at_b, sub_b, share_b = rank(b)
@@ -104,6 +104,8 @@ function M.before(a, b)
   if share_a ~= share_b then return share_a < share_b end
   local d_a, d_b = a.nest_d or math.huge, b.nest_d or math.huge
   if d_a ~= d_b then return d_a < d_b end
+  local at_a_lost, at_b_lost = a.lost_at or math.huge, b.lost_at or math.huge
+  if at_a_lost ~= at_b_lost then return at_a_lost < at_b_lost end
   return a.key < b.key
 end
 
@@ -199,7 +201,8 @@ local function look(rec, p, kit, threats)
     p.wave, unit = need.wave(p.raid, nests, unit, game.map_settings.unit_group.max_unit_group_size)
     p.asks, p.each = need.turrets(e, p.wave, unit, kit.proto, kit.ammo)
     p.nest = p.nest or (nest and {x = nest.x, y = nest.y})
-    p.want = math.max(2, p.asks)
+    -- (With no raid counted and no nest to send one, what stood there is all that goes back.)
+    p.want = p.wave == 0 and p.stood or math.max(2, p.asks)
   end
   -- (A player took a turret out: none goes back, and it is said once.)
   if p.taken_till and game.tick < p.taken_till then
@@ -228,6 +231,8 @@ local function free_for(p)
 end
 
 -- The facts of `p` as `rec` asks about it, from what was last seen there: nothing is searched here.
+-- (A mod that takes away what is built near a hostile: compat/loader.keep_out(), once it is here, is one more fact. A place wholly inside
+-- is a "no" with that reason, and its turrets stand just outside.)
 local function facts(rec, p, kit)
   local e = rec.entity
   local made = prototypes.item["iron-plate"] and e.force.get_item_production_statistics(e.surface).get_flow_count{name = "iron-plate",
