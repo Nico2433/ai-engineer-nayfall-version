@@ -773,4 +773,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {may_end_short = may_end_short, siege_short = siege_short, in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {siege_shots = siege_shots, may_end_short = may_end_short, siege_short = siege_short, in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}

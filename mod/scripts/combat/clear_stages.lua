@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local threat = require("scripts.knowledge.threat")
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
 local built = require("scripts.core.built")
 local arms = require("scripts.knowledge.arms")
@@ -223,10 +224,28 @@ function stages.muster(rec, job)
   if there then next_stage(job, "approach") end
 end
 -- Badly hurt on the way in: back out, then say so.
+-- What a retreat says: what is left, what it still had, what would do it.
+local function retreat_why(rec, job)
+  local e, plan = rec.entity, job.plan
+  local left = job.group and alive(job.group) or {}
+  local said = "I was getting badly hurt"
+  if left[1] then
+    local nests, worms = 0, 0
+    for _, t in ipairs(left) do if t.type == "unit-spawner" then nests = nests + 1 else worms = worms + 1 end end
+    said = said .. ": " .. nests .. " nests and " .. worms .. " worms left at " .. geometry.short_text(util.pos(left[1].position))
+  end
+  if plan and plan.ammo then
+    local size = math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
+    local shots = plan.method == "siege" and left[1] and clear_estimate.siege_shots(left, plan.ammo, plan.rate, plan.mult)
+    said = said .. "; I had " .. e.get_item_count(plan.ammo) * size .. " rounds of " .. plan.ammo ..
+      (shots and (" for about " .. shots .. " shots") or "")
+  end
+  return said .. ". It takes better armor or shields, artillery or a tank"
+end
 local function hurt(rec, job)
   local e = rec.entity
   if e.health >= e.max_health * 0.35 then return false end
-  job.flee_why = "I was getting badly hurt going in: better armor, artillery or a tank"
+  job.flee_why = retreat_why(rec, job)
   -- (A hunt of loose units has no safe spot of a nest group's: one is found away from the hostiles near.)
   job.safe = job.safe or safe_spot(rec)
   next_stage(job, "flee")
