@@ -337,7 +337,7 @@ async fn fresh(w: &World<'_>, plates: u32, held: &str) -> R<()> {
         "still in the air after a minute: {air}"
     );
     w.lua(&format!(
-        "{PRE}for _,x in pairs(storage.engineers) do mod('jobs').cancel(x) x.auto=nil end for id,b in pairs(storage.goals) do b.list={{}} b.watch_cursor=nil b.watch_at=nil b.watch_own=nil b.watch_given=nil end \
+        "{PRE}for _,x in pairs(storage.engineers) do mod('jobs').cancel(x) x.auto=nil x.defense={{kit_on=false}} end for id,b in pairs(storage.goals) do b.list={{}} b.watch_cursor=nil b.watch_at=nil b.watch_own=nil b.watch_given=nil end \
          {PADS}local i=pad.get_inventory(defines.inventory.cargo_landing_pad_main) i.clear() if {plates}>0 then i.insert{{name='iron-plate',count={plates}}} end \
          for _,c in pairs(s.find_entities_filtered{{type={{'container','assembling-machine','inserter'}},force=f}}) do c.destroy() end \
          for _,x in pairs(storage.engineers) do x.entity.get_main_inventory().clear() end \
