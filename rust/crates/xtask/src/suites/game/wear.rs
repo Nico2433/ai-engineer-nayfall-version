@@ -199,7 +199,7 @@ pub(super) async fn a_craft_takes_what_it_wears(c: &Ctx<'_>) -> R<()> {
         g.set_stack{name = 'rocket-launcher'} end rcon.print('{}')";
     modj(c.server, held).await?;
     let slot = "local g = storage.engineers[0].entity.get_inventory(defines.inventory.character_guns)[1] \
-        rcon.print(helpers.table_to_json({gun = g.valid_for_read and g.name or ''}))";
+        rcon.print(helpers.table_to_json({gun = g.valid_for_read and (g.name .. ' ' .. g.count) or ''}))";
     let no = c
         .game
         .tool("craft", json!({"recipe": "rocket-turret"}))
@@ -213,7 +213,7 @@ pub(super) async fn a_craft_takes_what_it_wears(c: &Ctx<'_>) -> R<()> {
     let got = modj(c.server, slot).await?;
     check!(
         "game/wear-gun-in",
-        got["gun"] == json!("rocket-launcher"),
+        got["gun"] == json!("rocket-launcher 1"),
         "{got}"
     );
     c.tool("craft", json!({"recipe": "rocket-turret", "worn": true}))
@@ -224,7 +224,7 @@ pub(super) async fn a_craft_takes_what_it_wears(c: &Ctx<'_>) -> R<()> {
     let got = modj(c.server, slot).await?;
     check!(
         "game/wear-gun-back",
-        got["gun"] == json!("rocket-launcher"),
+        got["gun"] == json!("rocket-launcher 1"),
         "{got}"
     );
     modj(

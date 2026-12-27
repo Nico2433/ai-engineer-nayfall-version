@@ -96,7 +96,7 @@ function M.wear_best(rec)
   local name = best.name
   local carried = {robots = equipped and fleet(worn.grid, main) or 0}
   carried.pieces = strip_grid(worn, main)
-  if worn.valid_for_read then worn.swap_stack(best) else worn.transfer_stack(best) end
+  gear.exchange(main, worn, best)
   if equipped and worn.grid then grid_fill(worn.grid, main, nil, carried) end
   local player = locate.owner_player(rec)
   if player and player.connected then gui.note(rec.id, "Put on " .. name .. ".") end
@@ -375,7 +375,7 @@ function M.arm(rec, args)
       -- (The equipment of the armor coming off goes into the new one's plan, its roboport with the robots it had.)
       carried = {robots = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0}
       carried.pieces = strip_grid(worn, main)
-      if worn.valid_for_read then worn.swap_stack(stack) else worn.transfer_stack(stack) end
+      gear.exchange(main, worn, stack)
     end
   end
   local better_armor
