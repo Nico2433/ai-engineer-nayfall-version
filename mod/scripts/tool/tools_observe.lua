@@ -236,7 +236,7 @@ local AWAY = 50
 local function base_far(rec)
   local e = rec.entity
   if e.surface.platform then return nil end
-  local base = locate.base(rec, (util.asking(rec)), locate.KEPT)
+  local base = locate.base(rec, (util.asking(rec)))
   if not base then return nil end
   local p = e.position
   if p.x > base.left - AWAY and p.x < base.right + AWAY and p.y > base.top - AWAY and p.y < base.bottom + AWAY then return nil end

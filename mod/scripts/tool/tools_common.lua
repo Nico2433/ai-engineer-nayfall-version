@@ -49,12 +49,14 @@ local function off_world(rec, item, chk, count)
   return text and text .. goals.outside.far_note(rec, item), chk
 end
 
--- A remembered place's name (memory.lua) where x, y are taken: read as them, unless given too.
-local function at_place(rec, args)
+-- A remembered place's name (memory.lua) where x, y are taken: read as them, unless given too. A walk (`walks`) to a base not
+-- yet read over takes `base` for them and its job waits; the other tools say to ask again.
+local function at_place(rec, args, walks)
   if type(args.place) ~= "string" or args.x ~= nil or args.y ~= nil then return args end
   local c = copies.shallow(args)
-  local p, said = memory.resolve_place(rec, args.place)
-  c.x, c.y, c.place = p.x, p.y, nil
+  local p, said = memory.resolve_place(rec, args.place, walks and game.tick or nil)
+  if p.base and not walks then util.fail("I'm still looking over where your base is: ask again in a few seconds") end
+  c.x, c.y, c.base, c.place = p.x, p.y, p.base, nil
   return c, said
 end
 
