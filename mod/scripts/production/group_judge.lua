@@ -11,7 +11,7 @@ local read = require("scripts.production.group_read")
 local check = require("scripts.production.block_check")
 local rates = require("scripts.production.block_rates")
 local F = require("scripts.production.block_facts")
-local index = require("scripts.production.index")
+local index = require("scripts.knowledge.index")
 
 local M = {}
 

@@ -12,7 +12,7 @@ local outside = require("scripts.production.outside")
 guard.on(defines.events.on_cargo_pod_finished_descending, outside.landed)
 local gui = require("scripts.ui.gui")
 local memory = require("scripts.crew.memory")
-local index = require("scripts.production.index")
+local index = require("scripts.knowledge.index")
 
 -- Using the base switched off: its cache and scans go at once.
 guard.on(defines.events.on_runtime_mod_setting_changed, function(event)
@@ -57,7 +57,7 @@ guard.on({defines.events.on_pre_surface_deleted, defines.events.on_surface_clear
 end)
 guard.on(defines.events.on_surface_renamed, function(event) kept.rename_surface(event.old_name, event.new_name) end)
 
--- The regions `find` looks through (production/index.lua).
+-- The regions `find` looks through (knowledge/index.lua).
 guard.on(defines.events.on_surface_created, function(event)
   index.list_surface(game.get_surface(event.surface_index))
 end)

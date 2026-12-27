@@ -12,7 +12,7 @@ local goals = require("scripts.production.goals")
 local memory = require("scripts.crew.memory")
 local world = require("scripts.knowledge.world")
 local milestones = require("scripts.knowledge.milestones")
-local index = require("scripts.production.index")
+local index = require("scripts.knowledge.index")
 local tasks = require("scripts.job.tasks")
 local block_build = require("scripts.production.block_build")
 

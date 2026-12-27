@@ -6,8 +6,8 @@ local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
-local supply_given = require("scripts.production.supply_given")
-local supply = require("scripts.production.supply")
+local supply_given = require("scripts.job.supply_given")
+local supply = require("scripts.job.supply")
 local threat = require("scripts.knowledge.threat")
 local compat = require("scripts.compat.loader")
 local defense = require("scripts.combat.defense")
@@ -482,7 +482,7 @@ local function long_gun(rec, need, enemies_expected)
   end
   if best and best.range >= need then return best end
   local stock = {get_item_count = function(name)
-    local source = supply.find(rec, name, "normal", 1)
+    local source = supply.find(rec, name, "normal", 1, {row = "any"})
     return e.get_item_count(name) + (source and source.avail or 0)
   end}
   for _, w in ipairs(without) do

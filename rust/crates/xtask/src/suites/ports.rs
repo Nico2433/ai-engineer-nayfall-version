@@ -120,6 +120,7 @@ pub const KEEP_FED: u16 = 34551;
 pub const BELTS: u16 = 34553;
 pub const PLAN_ALL: u16 = 34555;
 pub const WHERE_IS_IT: u16 = 34557;
+pub const OBTAIN: u16 = 34559;
 
 #[cfg(test)]
 mod tests {

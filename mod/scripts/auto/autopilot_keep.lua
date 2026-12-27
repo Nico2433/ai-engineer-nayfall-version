@@ -1,12 +1,12 @@
 -- A standing "keep it fed" order (memory.lua's order with `keep`): the labs and burning machines of the force round a point (its x, y, within
 -- r tiles) are kept supplied with the packs of the current research and with fuel, whoever built them, autopilot on or off. It reuses
 -- autopilot's own steps: the refuelling is `autopilot_upkeep.maintenance` (given the machines found instead of the engineer's own),
--- the packs are taken where production/supply.lua finds them (own, given, then the force's production) and put into every lab that is low.
+-- the packs are taken where job/supply.lua finds them (own, given, then the force's production) and put into every lab that is low.
 local util = require("scripts.core.util")
 local core_labs = require("scripts.core.labs")
 local jobs = require("scripts.job.jobs")
 local memory = require("scripts.crew.memory")
-local supply = require("scripts.production.supply")
+local supply = require("scripts.job.supply")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -80,7 +80,7 @@ local function feed_labs(rec, labs)
   local steps, avail, short = {}, {}, nil
   for _, item in ipairs(sorted.keys(total)) do
     local held = e.get_item_count(item)
-    local left, n, looking = supply.take_steps(rec, item, total[item] - held, steps)
+    local left, n, looking = supply.take_steps(rec, item, total[item] - held, steps, {row = "any"})
     avail[item] = held + n
     if looking then short = short or ("looking through the base for " .. item) end
     if left > 0 then short = short or ("no " .. item .. " left to take for the labs") end

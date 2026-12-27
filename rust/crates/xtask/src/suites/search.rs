@@ -37,7 +37,7 @@ fn bench(count: u32) -> String {
 
 /// The first call of a question and each tick's share of the reading and the grouping, timed one by one until `find`
 /// has its whole answer; then the answering call alone. At most 100 ticks a command (a log line holds no more).
-const COST: &str = "local _, rec = next(storage.engineers) local I, V = mod('production.index'), mod('production.index_view') \
+const COST: &str = "local _, rec = next(storage.engineers) local I, V = mod('knowledge.index'), mod('production.index_view') \
     local function timed(f) local p = helpers.create_profiler() f() p.stop() return p end local out, n = {''}, 0 \
     local function put(tag, p) if n % 9 == 0 then out[#out + 1] = {''} end local g = out[#out] g[#g + 1] = tag g[#g + 1] = p n = n + 1 end \
     local function ask() local r = V.report(rec, WHAT) return r and r.scanning end \
@@ -194,7 +194,7 @@ async fn body(server: &Server) -> R<()> {
 }
 
 /// One more assembler on a chunk generated now, then the whole reading (stepped here): how many make gears.
-const LATE: &str = "local _, rec = next(storage.engineers) local e = rec.entity local s = e.surface local I = mod('production.index') \
+const LATE: &str = "local _, rec = next(storage.engineers) local e = rec.entity local s = e.surface local I = mod('knowledge.index') \
     s.request_to_generate_chunks({3000, 3000}, 0) s.force_generate_chunk_requests() \
     s.create_entity{name = 'assembling-machine-1', position = {3010.5, 3010.5}, force = e.force}.set_recipe('iron-gear-wheel') \
     storage.find_index = nil local data = I.get(s, e.force) \

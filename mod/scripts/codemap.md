@@ -21,7 +21,6 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/feeders.lua` | Which inserters and loaders take from, or put into, a building or a patch of tiles |
 | `core/frame.lua` | Turns and mirrors a layout, so it can face any way |
 | `core/group.lua` | Groups found by chain: a line of machines, a row of touching chests |
-| `production/index.lua` | What a force has on a surface, by product and item: the on-demand reading behind searches |
 | `production/index_view.lua` | What `find` says of the base: makers, stores and ghosts by group |
 | `production/group_read.lua` | A standing group (by inserters and belts) as the block check reads one |
 | `production/group_judge.lua` | What limits a standing group and what would lift it: check, watch, say |
@@ -124,6 +123,10 @@ To add a job kind:
 | `job/kind_craft.lua` | Hand-crafting |
 | `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request; a craft the owner asked for also takes from the chests given for gear (the kit chest) |
+| `job/supply.lua` | THE one look for an item: its own, given chests, the force's production, landing pads and far chests gathered (`plan`, `find`, `take_steps`) |
+| `job/supply_decide.lua` | The working out of supply's choice, by one table of who asks (`ROWS`): handed facts, gives the places; reads nothing of the game |
+| `job/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
+| `job/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |
 | `job/kind_place.lua` | Placing a building |
 | `job/kind_pickup.lua` | Picking one up |
 | `job/kind_insert.lua` | Putting items into a machine or chest |
@@ -202,6 +205,7 @@ To add a job kind:
 | `knowledge/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers for itself: its next job, its measure, its words, its ground, and where it isn't as a plain goal. Each engine adds its own; requires nothing |
 | `knowledge/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
 | `knowledge/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
+| `knowledge/index.lua` | What a force has on a surface, by product and item: the on-demand reading behind searches |
 | `knowledge/danger.lua` | How dangerous a spot is |
 | `knowledge/calm.lua` | How near an enemy has to be to matter, by what is to be done there |
 | `knowledge/calm_walk.lua` | What a walk on foot would cost, by what it has on and what is seen (a part of calm) |
@@ -310,9 +314,6 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/outpost_run.lua` | Keeping it running |
 | `production/salvage.lua` | Hand-fed recycling and sorting cells fed by hand or drill on Fulgora-like planets |
 | `production/salvage_sort.lua` | The sorting cell: scrap in, gears, structures and copper plates out, built and run for a recycle goal |
-| `production/supply.lua` | THE one look for an item: its own, given chests, the force's production, landing pads and far chests gathered (`plan`, `find`, `take_steps`) |
-| `production/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
-| `production/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |
 | `production/unlock.lua` | Research done by doing something; a wait for a locked part works on what comes first |
 | `production/stash.lua` | Puts away what it doesn't use |
 

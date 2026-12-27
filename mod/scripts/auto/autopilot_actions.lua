@@ -8,7 +8,7 @@ local ap_survey = require("scripts.auto.autopilot_survey")
 local state = ap_core.state
 local tell = ap_core.tell
 local base_supply = require("scripts.job.base_supply")
-local supply = require("scripts.production.supply")
+local supply = require("scripts.job.supply")
 local sources = require("scripts.knowledge.sources")
 local jobs = require("scripts.job.jobs")
 local fuel = ap_survey.fuel
@@ -62,7 +62,7 @@ end
 -- left when digging it is less effort for each one brought back (sources.effort, the way back counted for both).
 local function from_stock(rec, name, count, dig)
   if not (rec and prototypes.item[name]) then return nil end
-  local src, told = supply.find(rec, name, "normal", count, {min_tier = 3, own_work = true})
+  local src, told = supply.find(rec, name, "normal", count, {row = "far"})
   if src == "scanning" then return nil, "looking through the base for " .. name end
   if told and base_supply.tell_due(rec, name) then tell(rec, told) end
   if not src or dig and src.tier == 4 and sooner_dug(rec, src, name, count, dig.home) then return nil end

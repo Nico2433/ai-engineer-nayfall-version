@@ -31,7 +31,7 @@ local PASSES = {MAKERS, EARLY}
 -- A base doesn't move: it is read again this long after (sooner where nothing was found), and who asks takes the last reading.
 local OLD, BARE, LOOK = 5 * 3600, 600, 60
 -- The work of a reading in one tick: a building read is a unit, a search of the surface SEARCH and a part of what it found.
--- A region is REGION chunks square (production/index's).
+-- A region is REGION chunks square (knowledge/index's).
 local UNITS, SEARCH, REGION = 40, 10, 4
 
 -- Who placed it, as a player index, or nil (the engineer's own buildings too). (A function of its own: a headless game has no player.)
@@ -146,7 +146,7 @@ local function step(read, surface, force, regions)
 end
 
 -- control.lua's on_tick: begins a reading where an engineer's surface has none or an old one, and goes on with the first.
--- `ids()`: the engineers in their order; `regions_of(surface)`: production/index's list of them. (Both handed in: this file is
+-- `ids()`: the engineers in their order; `regions_of(surface)`: knowledge/index's list of them. (Both handed in: this file is
 -- required too deep in the load to require either.)
 function M.tick(ids, regions_of)
   if game.tick % LOOK == 0 then

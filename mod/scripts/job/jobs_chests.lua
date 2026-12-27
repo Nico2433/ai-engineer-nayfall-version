@@ -383,7 +383,7 @@ end
 local function fetch_all(rec, st, n)
   if n <= 0 then return false end
   local steps = {}
-  local left, _, looking = M.fetch_steps(rec, st.item, n, steps, {exclude = st.exclude, max_tier = 3})
+  local left, _, looking = M.fetch_steps(rec, st.item, n, steps, {exclude = st.exclude, row = "order"})
   if looking and not base_ready(rec, st.since) then return nil end
   if left > 0 then return false end
   st.fetch = shared.kinds.steps.start(rec, {steps = steps})

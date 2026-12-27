@@ -3,7 +3,7 @@
 local geometry = require("scripts.core.geometry")
 local group = require("scripts.core.group")
 local sorted = require("scripts.core.sorted")
-local index = require("scripts.production.index")
+local index = require("scripts.knowledge.index")
 local crafts = require("scripts.crew.crafts")
 local base_supply = require("scripts.job.base_supply")
 

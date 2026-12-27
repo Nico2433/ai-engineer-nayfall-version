@@ -168,7 +168,7 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `keep`, `busy`, `later` | `auto/autopilot_keep.lua` `tick`, `action`; `crew/memory_chests.lua` `keeping` | `memory/keep-fed` |
-| `labs`, `packs`, `feed` | `auto/autopilot_keep.lua` `feed_labs`; `production/supply.lua` `take_steps` | `memory/keep-fed` |
+| `labs`, `packs`, `feed` | `auto/autopilot_keep.lua` `feed_labs`; `job/supply.lua` `take_steps` | `memory/keep-fed` |
 | `fuel`, `refuel`, `rest` | `auto/autopilot_keep.lua` `action`; `auto/autopilot_upkeep.lua` `maintenance` | `keep-fed` |
 
 It works with autopilot on or off. One that keeps failing the same way is left for a while, and the next order gets its turn (`memory/keep-fails`). An order can be for the labs only or for the fuel only; then the other half isn't looked at.

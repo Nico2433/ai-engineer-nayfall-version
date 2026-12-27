@@ -17,7 +17,7 @@ local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local jobs_chests = require("scripts.job.jobs_chests")
 local base_supply = require("scripts.job.base_supply")
-local supply = require("scripts.production.supply")
+local supply = require("scripts.job.supply")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local marks = require("scripts.crew.marks")
 local left_pack = require("scripts.crew.left_pack")
@@ -437,7 +437,7 @@ local function restock(rec, k)
   local function add(x)
     if x.have >= x.want then return end
     local n = #steps
-    supply.take_steps(rec, x.item, x.want - x.have, steps, {spare = true, own_work = true})
+    supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear"})
     for i = n + 1, #steps do steps[i].tag, steps[i].bundle = "kit", i end
   end
   for _, x in ipairs(deficits(k)) do if RESTOCKED[x.key] then add(x) end end

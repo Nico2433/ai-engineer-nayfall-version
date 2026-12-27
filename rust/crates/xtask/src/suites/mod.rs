@@ -45,6 +45,7 @@ pub mod migration;
 pub mod migration_recent;
 pub mod models;
 pub mod multi_engineer;
+pub mod obtain;
 pub mod opening;
 pub mod order;
 pub mod outposts;
@@ -145,6 +146,7 @@ registry! {
     "base-labs" => base_labs,
     "far-stock" => far_stock,
     "where-is-it" => where_is_it,
+    "obtain" => obtain,
     "imports" => imports,
     "migration" => migration,
     "models" => models,

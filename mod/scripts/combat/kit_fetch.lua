@@ -1,4 +1,4 @@
--- Kit fetch: what arm may take, the gear chests first and then wherever production/supply.lua goes for a thing (`at_hand`), and the plan of what
+-- Kit fetch: what arm may take, the gear chests first and then wherever job/supply.lua goes for a thing (`at_hand`), and the plan of what
 -- it takes (`fetch_plan`).
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local route = require("scripts.crew.vehicle_route")
@@ -6,8 +6,8 @@ local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
 local jobs_chests = require("scripts.job.jobs_chests")
-local supply = require("scripts.production.supply")
-local supply_given = require("scripts.production.supply_given")
+local supply = require("scripts.job.supply")
+local supply_given = require("scripts.job.supply_given")
 local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
 local arms = require("scripts.knowledge.arms")
@@ -44,7 +44,7 @@ M.chests_near = chests_near
 -- what an order had it put away). `count(name)`: how many in all; `stock` and `names`: supply's (P.stock); `looking`: the base is still being
 -- looked through.
 function M.at_hand(rec)
-  local chests, opts = chests_near(rec), {spare = true, own_work = true, exclude = {}}
+  local chests, opts = chests_near(rec), {row = "gear", exclude = {}}
   for _, c in ipairs(chests) do opts.exclude[c.unit_number] = true end
   local stock, names, looking = supply.stock(rec, opts)
   return {chests = chests, opts = opts, stock = stock, names = names, looking = looking,

@@ -3,7 +3,7 @@
 -- of those. A chest, a loader on one, a train or anything else that only holds items can't be seen past: the item is `unknown`.
 -- Stepped; holds plain values and entities only, so it can live in the save.
 local sorted = require("scripts.core.sorted")
-local index = require("scripts.production.index")
+local index = require("scripts.knowledge.index")
 local bus_read = require("scripts.production.bus_read")
 local group = require("scripts.core.group")
 local belts = require("scripts.knowledge.belts")

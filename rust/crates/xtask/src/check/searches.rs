@@ -44,7 +44,7 @@ const ENGINES: &[(&str, &str)] = &[
         "job/base_supply_scan",
         "what is built in a chunk, for base supply",
     ),
-    ("production/index", "who holds which item on a surface"),
+    ("knowledge/index", "who holds which item on a surface"),
     (
         "production/bus_find",
         "where the force's belts could be a bus",

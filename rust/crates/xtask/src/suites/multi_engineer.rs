@@ -201,7 +201,7 @@ const BOTH: &str = "local V = mod('production.index_view') local o = {} for _, i
 async fn two_owners(server: &Server) -> R<()> {
     check_eq!("multi/two", ml(server, TWO).await?.trim(), "ok", "set up");
     // Both ask in one tick of a base read over several: one reading serves both, nothing counted twice.
-    ml(server, "local I = mod('production.index') storage.find_index = nil storage.kept = {I.NOW, I.PER_TICK} I.NOW, I.PER_TICK = 0, 5 rcon.print('ok')").await?;
+    ml(server, "local I = mod('knowledge.index') storage.find_index = nil storage.kept = {I.NOW, I.PER_TICK} I.NOW, I.PER_TICK = 0, 5 rcon.print('ok')").await?;
     let first = mj(server, BOTH).await?;
     check!(
         "multi/two-scanning",
@@ -223,7 +223,7 @@ async fn two_owners(server: &Server) -> R<()> {
         ]),
         "the same line, counted once"
     );
-    ml(server, "local I = mod('production.index') I.NOW, I.PER_TICK = storage.kept[1], storage.kept[2] storage.kept = nil rcon.print('ok')").await?;
+    ml(server, "local I = mod('knowledge.index') I.NOW, I.PER_TICK = storage.kept[1], storage.kept[2] storage.kept = nil rcon.print('ok')").await?;
 
     // Both take from the line at once, stepped ten ticks at a time: never on their way to the same furnace. (Each take's own end is
     // asked for: the first done goes back to its goals, so the two may never be seen idle at once.)

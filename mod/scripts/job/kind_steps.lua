@@ -140,6 +140,12 @@ local function came_short(rec, job, why)
   return true
 end
 
+-- (The row a short take is asked again by. A step of an older save has the flags it was asked with.)
+local function row_of(more)
+  return more.row or more.max_tier == 3 and "order" or more.spare and (more.own_work and "gear" or "craft_made") or "any"
+end
+M.row_of = row_of -- (for the `obtain` suite)
+
 -- What is still short is asked of supply.lua again from where the engineer stands now, with the takes of that item still to come, which make way for
 -- the new ones. "wait" while the base is being looked through, true when the list goes on with them, false when they can't bring it all.
 local function ask_again(rec, job)
@@ -150,8 +156,7 @@ local function ask_again(rec, job)
   local opts = again.opts or again -- (a job of an older save kept its max_tier alone)
   local long = game.tick - again.since > jobs_supply.SUPPLY_SCAN_TICKS
   if (job.asks or 0) < ASKS then
-    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, max_tier = opts.max_tier, spare = opts.spare,
-      own_work = opts.own_work, anyway = long})
+    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), anyway = long})
   end
   if looking and not long then return "wait" end
   job.again = nil

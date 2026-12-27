@@ -75,7 +75,7 @@ flowchart TD
 | `over`, `chest` | `combat/kit_stock.lua` `give_back_idle`, `hoard`, `stow` | `defense/c79-hoard` |
 | `left`, `fetch` | `combat/kit_stock.lua` `fetch_left`; `crew/left_pack.lua` `here` | `travel-flight` |
 | `wear` | `combat/defense_arm.lua` `arm`; `combat/kit_roles.lua` `fill_guns` | `defense/kit` |
-| `raw`, `restock` | `combat/kit_stock.lua` `restock`; `production/supply.lua` `take_steps` | `audit/kit_restock` |
+| `raw`, `restock` | `combat/kit_stock.lua` `restock`; `job/supply.lua` `take_steps` | `audit/kit_restock` |
 | `make`, `craft` | `combat/kit_stock.lua` `deficits` | `defense/crafted`, `defense/kit-surplus` |
 | `rest` | `combat/kit_stock.lua` `signature`, `in_own_chests` | `defense/kit-idle` |
 

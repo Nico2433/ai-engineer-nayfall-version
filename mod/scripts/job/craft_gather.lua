@@ -1,12 +1,12 @@
 -- What a craft fetches before it is made, for `craft` and for what `clear` makes: each ingredient the pack lacks is asked of
--- production/supply.lua (own, given, then the force's production; a craft the owner asked for also from the chests given for gear, the
+-- job/supply.lua (own, given, then the force's production; a craft the owner asked for also from the chests given for gear, the
 -- kit chest among them) before it is taken apart into raw materials, and those are asked of it too. One steps job: a take per
 -- source, then the craft. What is fetched is reserved for the request (crew/crafts.lua), so the automatic crafts can't spend it before
 -- the craft runs. What none of them has but can be smelted from ore they do have is smelted first, as `give` does (jobs_making); `craft`
 -- doesn't mine.
 local sorted = require("scripts.core.sorted")
 local crafts = require("scripts.crew.crafts")
-local supply = require("scripts.production.supply")
+local supply = require("scripts.job.supply")
 local handcraft = require("scripts.core.handcraft")
 local making = require("scripts.job.jobs_making")
 local jobs = require("scripts.job.jobs")
@@ -27,7 +27,7 @@ local function bring(rec, list, steps, anyway, ordered)
   local ore_used, said, wants, asked = {}, {}, {}, {}
   -- (The takes of `n` of an item, onto `to`: what is left, how many come, whether the base is still being looked through, why one was refused.)
   local function ask(item, n, to, told, spare)
-    local left, got, looking, why, stops = supply.take_steps(rec, item, n, to, {anyway = anyway, spare = spare})
+    local left, got, looking, why, stops = supply.take_steps(rec, item, n, to, {anyway = anyway, row = spare and "craft_made" or "any"})
     if stops then told[#told + 1] = item .. " from " .. stops .. " far chests." end
     if ordered and left > 0 and not looking then
       local more = P.from_gear_chests(rec, item, left, to, told)

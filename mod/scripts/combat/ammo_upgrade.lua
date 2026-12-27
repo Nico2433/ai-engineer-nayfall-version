@@ -13,7 +13,7 @@ local gui = require("scripts.ui.gui")
 local gunproto = require("scripts.core.gun_proto")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_expect = require("scripts.combat.defense_expect")
-local supply = require("scripts.production.supply")
+local supply = require("scripts.job.supply")
 local reload_safety = require("scripts.combat.reload_safety")
 local shared = require("scripts.combat.defense_shared")
 local how_near = require("scripts.knowledge.calm")
@@ -187,7 +187,7 @@ local function from_base(rec, ctx, than, count)
   local found
   local name = best(ctx, than, function(n)
     local steps = {}
-    local _, got = supply.take_steps(rec, n, count, steps)
+    local _, got = supply.take_steps(rec, n, count, steps, {row = "any"})
     if got > 0 then found = found or {}; found[n] = steps end
     return got
   end)

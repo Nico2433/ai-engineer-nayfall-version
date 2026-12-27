@@ -22,7 +22,7 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `new`, `make` | `core/kept.lua` `init`; `production/index.lua` `list_ground` | no case |
+| `new`, `make` | `core/kept.lua` `init`; `knowledge/index.lua` `list_ground` | no case |
 | `load`, `facts` | `knowledge/warm.lua` `load`, `tick` | `join/ticks` |
 | `mods` | `core/kept.lua` `changed` | `migration/again` |
 | `old` | `crew/engineer_migrate.lua` `migrate`; `production/goals_index.lua` `migrate`; `job/tasks.lua` `migrate` | `migration/load`, `migration/goals-chat` |
