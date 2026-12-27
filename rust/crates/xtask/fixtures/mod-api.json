@@ -791,6 +791,7 @@
     "kept": "function",
     "lines_for": "function",
     "place_of": "function",
+    "side_of": "function",
     "start": "function",
     "step": "function",
     "tapped": "function"
@@ -975,6 +976,7 @@
     "center": "function",
     "describe": "function",
     "further_text": "function",
+    "heading": "function",
     "read": "function",
     "side_name": "function",
     "tier": "function",

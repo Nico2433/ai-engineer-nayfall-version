@@ -354,6 +354,8 @@ function M.side_name(bus, side)
   return COMPASS[(bus.dir + (side == 1 and 1 or 3)) % 4 + 1]
 end
 
+function M.heading(bus) return COMPASS[bus.dir + 1] end
+
 -- What was read, for a player: the lines from one side to the other, and the belts left out with why.
 function M.describe(bus)
   local parts = {}

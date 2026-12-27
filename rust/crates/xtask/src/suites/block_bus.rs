@@ -9,6 +9,7 @@ mod power;
 mod reading;
 mod room;
 mod short;
+mod side;
 mod state;
 mod taps;
 
@@ -18,6 +19,7 @@ use reading::{
     unnamed,
 };
 use room::sited;
+use side::side_named;
 
 use super::block_build::{ITEMS, goal, remember, wait};
 use super::util::modj;
@@ -135,7 +137,12 @@ fn mark(case: &Case) -> (f64, f64) {
 
 /// `frame_lua`'s `W`, here.
 fn spot(case: &Case, i: f64, j: f64) -> (f64, f64) {
-    if case.dir == 1 { (i, j) } else { (j, -i) }
+    match case.dir {
+        0 => (j, -i),
+        1 => (i, j),
+        2 => (-j, i),
+        _ => (-i, -j),
+    }
 }
 
 pub(super) fn world(case: &Case) -> String {
@@ -397,10 +404,11 @@ async fn pair(server: &Server, near_start: bool) -> R<()> {
 }
 
 /// The cases after the buses of `CASES`, `taps.rs` and `state.rs`.
-const OTHERS: [&str; 15] = [
+const OTHERS: [&str; 16] = [
     "a bus being built",
     "a line that falls",
     "past one block",
+    "a side named",
     "more than the lines give",
     "two buses",
     "walled",
@@ -450,6 +458,7 @@ pub async fn run() -> R<()> {
                     "two buses" => two_buses(server).await,
                     "a line that falls" => a_line_falls(server).await,
                     "past one block" => past_one_block(server).await,
+                    "a side named" => side_named(server).await,
                     "more than the lines give" => too_much(server).await,
                     "shapes" => shapes(server).await,
                     "unnamed" => unnamed(server).await,

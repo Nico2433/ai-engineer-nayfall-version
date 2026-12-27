@@ -66,14 +66,24 @@ local function lines_for(bus, block, side, x0)
   return out
 end
 
--- The search for a site by `mark` (a map position). `before`: the splitter of ours furthest up these lines, if any. A tap
+-- Which side of the bus the compass side `want` is (1 or -1), or nil and why: a branch leaves a bus across it only.
+function M.side_of(bus, want)
+  for _, side in ipairs({1, -1}) do
+    if bus_read.side_name(bus, side) == want then return side end
+  end
+  return nil, "the bus heads " .. bus_read.heading(bus) .. ", so a block stands " .. bus_read.side_name(bus, -1) .. " or " ..
+    bus_read.side_name(bus, 1) .. " of it, not " .. want .. ". Ask again with one of those sides"
+end
+
+-- The search for a site by `mark` (a map position), on the side `want` names when one was asked for. `before`: the splitter of ours furthest up these lines, if any. A tap
 -- gets what passes the taps further down, so a block above ours takes nothing from them: it is looked for there first.
-function M.start(bus, block, names, mark, before)
+function M.start(bus, block, names, mark, before, want)
   local i, j = bus_read.tile_of(bus, mark)
   local first, last = bus.lines[1].y, bus.lines[#bus.lines].y
   -- A mark clearly beside the bus asks for that side; one on it (or a tile off) leaves the side to the room there is.
   local side, asked
-  if j > last + 1 then side, asked = 1, true
+  if want then side, asked = assert(M.side_of(bus, want)), true
+  elseif j > last + 1 then side, asked = 1, true
   elseif j < first - 1 then side, asked = -1, true
   else
     local function room(list)
@@ -92,7 +102,7 @@ function M.start(bus, block, names, mark, before)
     for k = 0, ALONG do places[#places + 1] = from - k end
   end
   for k = 0, ALONG do places[#places + 1] = i + k end
-  return {bus = bus, block = block, names = names, places = places, sides = {side, -side}, asked = asked, s = 1, k = 1}
+  return {bus = bus, block = block, names = names, places = places, sides = {side, -side}, asked = asked, named = want, s = 1, k = 1}
 end
 
 local function frame_of(bus, side, x0)
@@ -173,6 +183,10 @@ local function no_room(search)
   return "NO_ROOM: the block needs " .. search.block.w .. " by " .. search.block.h .. " tiles beside the bus, with a free tile on both sides and past its end, and its taps on the lines. "
 end
 
+local function asked_side(search)
+  return side_text(search, 1) .. (search.named and " (the side you asked for): " or " (the side you marked): ")
+end
+
 local function next_place(search, why)
   search.trying = nil
   search.why = search.why or {}
@@ -182,8 +196,8 @@ local function next_place(search, why)
   search.k, search.s = 1, search.s + 1
   if search.s <= #search.sides then return false end
   search.done = true
-  local first = side_text(search, 1) .. (search.asked and " (the side you marked): " or ": ") .. tostring(search.why[1])
-  search.refusal = no_room(search) .. first .. "; " .. side_text(search, 2) .. ": " .. tostring(search.why[2])
+  local first = search.asked and asked_side(search) or side_text(search, 1) .. ": "
+  search.refusal = no_room(search) .. first .. tostring(search.why[1]) .. "; " .. side_text(search, 2) .. ": " .. tostring(search.why[2])
   return true
 end
 
@@ -212,8 +226,8 @@ function M.step(search, rec, clock)
     search.trying, search.done = nil, true
     -- (The side that was asked for has no room: the other one is told, not taken.)
     if search.asked and search.s > 1 then
-      search.refusal = no_room(search) .. side_text(search, 1) .. " (the side you marked): " .. tostring(search.why[1]) ..
-        ". There is room " .. side_text(search, 2) .. ": mark there, or on the bus itself, and ask again"
+      search.refusal = no_room(search) .. asked_side(search) .. tostring(search.why[1]) .. ". There is room " .. side_text(search, 2) ..
+        (search.named and ": ask again with side " .. bus_read.side_name(search.bus, search.sides[2]) or ": mark there, or on the bus itself, and ask again")
       return true
     end
     search.site = at

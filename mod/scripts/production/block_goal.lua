@@ -13,6 +13,7 @@ local goal_kinds = require("scripts.knowledge.goal_kinds")
 local bus_read = require("scripts.production.bus_read")
 local bus_find = require("scripts.production.bus_find")
 local block_build = require("scripts.production.block_build")
+local block_site = require("scripts.production.block_site")
 local block_parts = require("scripts.production.block_parts")
 local base_supply = require("scripts.job.base_supply")
 local milestones = require("scripts.knowledge.milestones")
@@ -49,6 +50,8 @@ goal_kinds.add("hung", {
     d.fed = "from the bus's lines, by a block of machines hung beside it"
     d.now = goal.status == "ACTIVE" and goal.hung.doing or nil
     d.warning, d.problem = goal.hung.warning, goal.hung.short
+    d.side = goal.hung.stands and ("the block stands " .. goal.hung.stands .. " of the bus") or
+      goal.hung.side and ("asked for " .. goal.hung.side .. " of the bus")
   end,
   task = function(t)
     if t.kind == "BUILD" then return "hang a block making " .. t.item .. " from the bus" .. (t.rate > 0 and (" (" .. util.rate_text(t.rate) .. ")") or "") end
@@ -86,16 +89,16 @@ local function same_goal(rec, item)
   end
 end
 
-local function create(rec, item, at, rate, origin, recipe)
+local function create(rec, item, at, rate, origin, recipe, side)
   local e = rec.entity
   local goal = goals.add_custom(rec, {kind = "automate", item = item, rate = rate or 0, origin = origin,
     surface = e.surface.name, force = e.force.name, key = "hung:" .. item .. ":" .. e.surface.name, status = "ACTIVE",
     trace = {at and "hung from the bus at (" .. math.floor(at.x) .. "," .. math.floor(at.y) .. ")" or "no place named"},
-    created = game.tick, hung = {boxes = {}, doing = at and "reading the bus" or "looking for a main bus near home", looking = not at or nil, recipe = recipe},
+    created = game.tick, hung = {boxes = {}, doing = at and "reading the bus" or "looking for a main bus near home", looking = not at or nil, recipe = recipe, side = side},
     tasks = {{kind = "BUILD", target = item, item = item, executor = "hung", rate = rate or 0},
       {kind = "VERIFY", target = item, rate = rate or 0}}})
   goal.hung.block = block_build.start(rec, {item = item, x = at and at.x, y = at and at.y, rate = rate and rate / 60,
-    goal_id = goal.id, auto = origin == "AUTONOMOUS" or nil, recipe = recipe})
+    goal_id = goal.id, auto = origin == "AUTONOMOUS" or nil, recipe = recipe, side = side})
   return goal
 end
 
@@ -237,13 +240,29 @@ local function same_place(at, before)
 end
 
 -- A goal for `item` hung from the bus at `at` (a position, or nil: the asker's last ping, else the bus near home, looked
--- for over some ticks), at `rate` a minute (or nil), by `recipe` (or nil: the planner's choice).
+-- for over some ticks), at `rate` a minute (or nil), by `recipe` (or nil: the planner's choice), on the bus's `side` (compass,
+-- or nil: the ping's, else where there is room).
 -- Returns the goal and whether it was there already; nil for the usual column, with why when a place was named.
-function M.try(rec, item, at, rate, recipe)
+function M.try(rec, item, at, rate, recipe, side)
   local e = rec.entity
   -- (One that doesn't exist: the usual way says which do.)
   if recipe and not (prototypes.recipe[recipe] and not prototypes.recipe[recipe].hidden) then return nil end
   local there = same_goal(rec, item)
+  local function ping()
+    for _, p in ipairs(marks.recalled(rec)) do
+      if p.surface == e.surface.name then return {x = p.x, y = p.y} end
+    end
+  end
+  -- (A side the bus at hand doesn't have is refused at once, before anything standing is touched; a bus found later is
+  -- checked when it is read.)
+  if side then
+    local p = at or ping() or there and block_build.pointed(there)
+    local bus = p and bus_read.read(e.surface, e.force, p)
+    if bus and by(bus, p) then
+      local ok, wrong = block_site.side_of(bus, side)
+      if not ok then util.fail("WRONG_SIDE: " .. wrong) end
+    end
+  end
   local before
   if there then
     if there.status == "PAUSED" then goals.take_up(rec.id, there) end -- (a blocked one paused comes back blocked, below)
@@ -251,10 +270,14 @@ function M.try(rec, item, at, rate, recipe)
     -- (What was asked before, or any step's of the block once it is planned.)
     local other = recipe and recipe ~= there.hung.recipe and not (b and b.step_recipes and b.step_recipes[recipe])
         and recipe ~= (b and b.product_recipe or not there.hung.recipe and item)
+    local elsewhere = side and side ~= (there.hung.side or there.hung.stands)
     -- (A blocked one with something of it standing goes on with it, unless another place or recipe is named.)
-    if there.status ~= "BLOCKED" or not other and (not at or same_place(at, block_build.pointed(there))) and goals.go_on(rec, there) then
+    if there.status ~= "BLOCKED" or not (other or elsewhere) and (not at or same_place(at, block_build.pointed(there))) and goals.go_on(rec, there) then
       if other then
         util.fail("Goal " .. there.id .. " already hangs a block for " .. item .. ": cancel it, then add again with this recipe")
+      end
+      if elsewhere then
+        util.fail("Goal " .. there.id .. " already hangs a block for " .. item .. ": cancel it, then add again with side " .. side)
       end
       -- (Keep-busy's own, asked for: the owner's from here.)
       there.origin = "PLAYER"
@@ -262,16 +285,12 @@ function M.try(rec, item, at, rate, recipe)
       return there, true
     end
     before = block_build.pointed(there)
-    recipe = recipe or there.hung.recipe
+    recipe, side = recipe or there.hung.recipe, side or there.hung.side
     block_build.cancel(there) -- (first: it reads which parts a player took, which cancel forgets)
     goals.cancel(rec.id, there)
     there.owner_cancelled = nil
   end
-  if not at then
-    for _, p in ipairs(marks.recalled(rec)) do
-      if p.surface == e.surface.name then at = {x = p.x, y = p.y} break end
-    end
-  end
+  at = at or ping()
   -- (Asked again with no place and no ping left: where it was pointed before.)
   at = at or before
   if not prototypes.item[item] then return nil end
@@ -291,13 +310,14 @@ function M.try(rec, item, at, rate, recipe)
       return nil, nil, "no main bus within " .. bus_find.RADIUS .. " tiles of home"
     end
   end
-  return create(rec, item, at, rate, "PLAYER", recipe), false
+  return create(rec, item, at, rate, "PLAYER", recipe, side), false
 end
 
 -- No block's shape makes it after all: the same goal, id and all, becomes the usual column, told why.
 function M.column(rec, goal, why, at)
   local list = goals.list(rec.id)
   local id, created, recipe = goal.id, goal.created, goal.hung and goal.hung.recipe
+  if goal.hung and goal.hung.side then why = why .. "; side " .. goal.hung.side .. " only means something for a block on a bus" end
   goals.cancel(rec.id, goal)
   goal.hung = nil
   local ok, new, stood = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER", recipe)

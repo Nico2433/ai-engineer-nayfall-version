@@ -5,6 +5,7 @@ Date: 26. 12. 2026
     - Ping your main bus and ask it to make an item. It sizes the block of machines from what the belts had to spare.
     - A bus block can feed its machines up to four items: from the bus, or made beside them.
     - A bus block with one final machine puts its product straight into the chest.
+    - Say which side of the bus a block goes on: north, south, east or west.
     - It reports shortages on the bus, naming the line. If you cancel, it leaves the machines and undoes what it can.
     - A bus block counts only what feeds that bus, mining drills included, and says when it can't see the source.
     - Asked for more than the bus has to spare, or than one block can do, it builds for what fits and says why.

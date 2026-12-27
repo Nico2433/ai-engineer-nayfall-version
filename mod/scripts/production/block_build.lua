@@ -93,7 +93,7 @@ function M.start(rec, args)
   local all = store()
   local id = all.next
   all.next = id + 1
-  all.list[id] = {id = id, engineer = rec.id, goal = args.item, recipe = args.recipe, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
+  all.list[id] = {id = id, engineer = rec.id, goal = args.item, recipe = args.recipe, side = args.side, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
     names = {pole = args.pole or kit.pole, chest = args.chest or kit.chest, belt = args.belt},
     auto = args.auto, asked_belt = args.belt, force = rec.entity.force.name,
     phase = args.x and "read" or "find", started = game.tick, tries = 0}
@@ -179,7 +179,7 @@ function M.forget_missing()
       if goes_on then
         local belt = b.asked_belt and prototypes.entity[b.asked_belt] and b.asked_belt or nil
         local kit = kit_of(rec, game.forces[b.force])
-        list[id] = {id = id, engineer = b.engineer, goal = b.goal, goal_id = b.goal_id, mark = b.mark, rate = b.rate, force = b.force,
+        list[id] = {id = id, engineer = b.engineer, goal = b.goal, side = b.side, goal_id = b.goal_id, mark = b.mark, rate = b.rate, force = b.force,
           names = {pole = kit.pole, chest = kit.chest, belt = belt}, asked_belt = belt,
           phase = "blocked", started = game.tick, tries = 0}
         if goal.status ~= "BLOCKED" then
@@ -279,7 +279,7 @@ end
 
 local function site_search(b)
   local first = our_taps(b)[1]
-  return block_site.start(b.bus, b.block, b.names, b.mark, first and first.x)
+  return block_site.start(b.bus, b.block, b.names, b.mark, first and first.x, b.side)
 end
 
 local phases = {}
@@ -335,6 +335,11 @@ function phases.read(b, rec)
   if not bus then return blocked(b, "NO_BUS: " .. tostring(why)) end
   b.bus = bus
   bus.surface = e.surface.index
+  -- (Before the game minute the budget takes: a side this bus doesn't have is refused at once.)
+  if b.side then
+    local ok, wrong = block_site.side_of(bus, b.side)
+    if not ok then return blocked(b, "WRONG_SIDE: " .. wrong) end
+  end
   if not b.names.belt then
     -- (The slowest of the lines' belts: what the owner builds with.)
     local slowest
@@ -546,6 +551,8 @@ function phases.site(b, rec)
     end
     if not b.siting.site then return blocked(b, b.siting.refusal) end
     b.site, b.siting, b.run = b.siting.site, nil, nil
+    local sited = goal_of(b)
+    if sited and sited.hung then sited.hung.stands = bus_read.side_name(b.bus, b.site.side) end
   end
   local run, why, looking = power(b, rec)
   if looking then return end
@@ -717,6 +724,7 @@ function phases.measure(b, rec)
     text = text .. ". " .. b.warning
   end
   text = text .. starved_above(b, s.above, secs)
+  if b.side then text = text .. ". It stands " .. b.side .. " of the bus" end
   if goal.hung then goal.hung.short = b.short end
   for _, t in ipairs(goal.tasks) do t.status = "COMPLETE" end
   b.phase = "done"
