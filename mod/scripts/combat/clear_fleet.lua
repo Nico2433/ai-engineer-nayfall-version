@@ -434,7 +434,10 @@ function M.start(rec, args, job)
   job.methods = {spidertrons = true}
   job.left_out = #left > 0 and left or nil
   job.describe = job.describe .. " with " .. #plan.members .. " spidertron(s), nobody aboard"
+  plan.method = "spidertrons"
+  local set_off = clear_walk.announce(rec, job, plan, job.group)
   local started = jobs.start(rec, "clear", job)
+  started.set_off = set_off
   local who = {}
   for _, m in ipairs(plan.members) do who[#who + 1] = m.name end
   started.spidertrons, started.left_out = who, job.left_out

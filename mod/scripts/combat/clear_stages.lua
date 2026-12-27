@@ -2,7 +2,9 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local threat = require("scripts.knowledge.threat")
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
+local how_near = require("scripts.knowledge.calm")
 local built = require("scripts.core.built")
 local arms = require("scripts.knowledge.arms")
 local sorted = require("scripts.core.sorted")
@@ -16,9 +18,9 @@ local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
-local locate = require("scripts.core.where")
-local gui = require("scripts.ui.gui")
 local gunproto = require("scripts.core.gun_proto")
+local clear_shared = require("scripts.combat.clear_shared")
+local handcraft = require("scripts.core.handcraft")
 local choose = clear_estimate.choose
 local board_load = clear_estimate.board_load
 local CALM = clear_scan.CALM
@@ -76,6 +78,22 @@ local function gather(rec, job, lacks)
   return making
 end
 
+-- A siege carries what the kit's plan has the gun carry (`clear_job`'s sizer: rounds with margin) when the hand makes the difference
+-- in little time; the warning is then of what it sets off with.
+local QUICK = 60 -- seconds of crafting
+local function load_up(rec, group, plan)
+  local e = rec.entity
+  local want = clear_shared.sizer(rec, group).gun(plan.gun_name, plan.ammo)
+  local recipe = want and handcraft.enabled_for(e.force, plan.ammo)
+  if not recipe then return end
+  local held = e.get_item_count(plan.ammo)
+  want = math.min(want, held + clear_scan.craftable(e, plan.ammo))
+  local made = handcraft.sure(recipe, plan.ammo)
+  if want <= math.max(held, plan.mags) or made <= 0 or handcraft.seconds(e, recipe, math.ceil((want - held) / made)) > QUICK then return end
+  plan.mags = want
+  plan.may_end_short = clear_estimate.may_end_short(plan, want)
+end
+
 function stages.pick(rec, job)
   if job.look_at and game.tick < job.look_at then return end
   settle(rec, job)
@@ -110,16 +128,16 @@ function stages.pick(rec, job)
     end
     return finish(job, why)
   end
+  if plan.method == "siege" then load_up(rec, group, plan) end
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
   local seat = rec.entity.vehicle
-  local owner = plan.may_end_short and locate.owner_player(rec) -- (said to them before it starts)
-  if owner and owner.connected then gui.log(rec.id, rec.name or "Engineer", plan.may_end_short, true) end
   if seat and seat.valid and plan.vehicle ~= seat then engineer.leave_vehicle(rec) end
   job.group, job.plan, job.since, job.loaded = group, plan, game.tick, nil
   job.site = job.site or {x = group[1].position.x, y = group[1].position.y}
   job.safe, job.stand = nil, nil
   if plan.method == "on foot" or plan.method == "vehicle" then job.rounds = stock(rec, job) end
   job.methods[plan.method] = true
+  clear_walk.announce(rec, job, plan, group)
   job.estimate = plan.estimate or job.estimate
   local d = util.pos(group[1].position)
   job.describe = "clearing the nests at " .. serpent.line(d) .. " with " .. plan.method
@@ -209,10 +227,28 @@ function stages.muster(rec, job)
   if there then next_stage(job, "approach") end
 end
 -- Badly hurt on the way in: back out, then say so.
+-- What a retreat says: what is left, what it still had, what would do it.
+local function retreat_why(rec, job)
+  local e, plan = rec.entity, job.plan
+  local left = job.group and alive(job.group) or {}
+  local said = "I was getting badly hurt"
+  if left[1] then
+    local nests, worms = 0, 0
+    for _, t in ipairs(left) do if t.type == "unit-spawner" then nests = nests + 1 else worms = worms + 1 end end
+    said = said .. ": " .. nests .. " nests and " .. worms .. " worms left at " .. geometry.short_text(util.pos(left[1].position))
+  end
+  if plan and plan.ammo then
+    local size = math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
+    local shots = plan.method == "siege" and left[1] and clear_estimate.siege_shots(left, plan.ammo, plan.rate, plan.mult)
+    said = said .. "; I had " .. e.get_item_count(plan.ammo) * size .. " rounds of " .. plan.ammo ..
+      (shots and (" for about " .. shots .. " shots") or "")
+  end
+  return said .. ". It takes better armor or shields, artillery or a tank"
+end
 local function hurt(rec, job)
   local e = rec.entity
   if e.health >= e.max_health * 0.35 then return false end
-  job.flee_why = "I was getting badly hurt going in: better armor, artillery or a tank"
+  job.flee_why = retreat_why(rec, job)
   -- (A hunt of loose units has no safe spot of a nest group's: one is found away from the hostiles near.)
   job.safe = job.safe or safe_spot(rec)
   next_stage(job, "flee")
@@ -331,6 +367,29 @@ function stages.recover(rec, job)
   end
   next_stage(job, "pick")
 end
+local function cease(rec)
+  local e = rec.entity
+  engineer.aim(rec, {hold = true})
+  e.walking_state = {walking = false}
+end
+-- The job is ending with turrets of its own standing: once it is fit to go back and nothing is on it, they are picked up
+-- (`recover`); after OVER_WAIT, or when the way is no way, the report says how many stay and where.
+local OVER_WAIT, FIT = 90 * 60, 0.7
+function stages.over(rec, job)
+  local e = rec.entity
+  job.over_since = job.over_since or game.tick
+  if game.tick - job.over_since > OVER_WAIT then return finish(job, job.over_why, rec) end
+  -- (Units only: a nest or worm left standing by its turrets would hold them for good.)
+  if e.health < e.max_health * FIT or how_near.at(e, "turret", enemies.ROAMING_TYPES) then
+    cease(rec)
+    return
+  end
+  local turrets = standing(job)
+  if #turrets == 0 then return finish(job, job.over_why, rec) end
+  job.stand, job.after_recover, job.stalled = ground(e, turrets[1].position), "done", nil
+  next_stage(job, "recover")
+end
+function stages.done(rec, job) return finish(job, job.over_why, rec) end
 function stages.board(rec, job)
   local e, v = rec.entity, job.plan.vehicle
   if not v.valid then return finish(job, "the spidertron is gone", rec) end
@@ -388,11 +447,6 @@ local function shoot(rec, target, from, range, guard)
   else
     engineer.aim(rec, {hold = true})
   end
-end
-local function cease(rec)
-  local e = rec.entity
-  engineer.aim(rec, {hold = true})
-  e.walking_state = {walking = false}
 end
 -- On foot: to just inside the gun's range (the path checked against other nests).
 function stages.advance(rec, job)
@@ -468,4 +522,4 @@ end
 ---------------------------------------------------------------------------
 -- Siege stages
 
-return {aim = aim, cease = cease, gather = gather, hurt = hurt, shoot = shoot}
+return {load_up = load_up, aim = aim, cease = cease, gather = gather, hurt = hurt, shoot = shoot}

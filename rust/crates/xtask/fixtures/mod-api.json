@@ -1002,6 +1002,7 @@
     "give_back": "number",
     "mine": "number",
     "ordered": "function",
+    "outrun": "function",
     "refuge": "function",
     "replace": "number",
     "seen": "function",
@@ -1152,6 +1153,7 @@
     "fired_at": "function",
     "fleet_guns": "function",
     "in_blast": "function",
+    "may_end_short": "function",
     "outmatched": "function",
     "outmatched_crowd": "function",
     "retarget": "function",
@@ -1159,6 +1161,7 @@
     "run_speed": "function",
     "siege_positions": "function",
     "siege_short": "function",
+    "siege_shots": "function",
     "standoff": "function",
     "tune": "table",
     "wreck_limit": "table"
@@ -1231,6 +1234,7 @@
     "cease": "function",
     "gather": "function",
     "hurt": "function",
+    "load_up": "function",
     "shoot": "function"
   },
   "clear_vehicle": {
@@ -1250,6 +1254,7 @@
     "HUNT_RADIUS": "number",
     "HUNT_TICKS": "number",
     "TAKEN": "string",
+    "announce": "function",
     "away": "function",
     "count_dead": "function",
     "finish": "function",
@@ -2551,6 +2556,7 @@
     "damaged_unit": "function",
     "downs": "function",
     "drop": "function",
+    "dry": "function",
     "due": "function",
     "fill": "function",
     "forget_damage": "function",

@@ -41,9 +41,11 @@ local function loaded_turret(rec, within)
   local best, d = geometry.nearest(arms.defenders(e.surface, e.force, e.position, within), e.position)
   if best and d < within then return best, d end
 end
--- Where it falls back to: the nearest such turret within 60 tiles, else home.
+-- Where it falls back to: the nearest such turret within 60 tiles, else one farther off (biters faster than it don't give up at
+-- home, only turrets end the chase), else home.
+local REFUGE_FAR = 250
 local function refuge(rec)
-  local turret = loaded_turret(rec, 60)
+  local turret = loaded_turret(rec, 60) or loaded_turret(rec, REFUGE_FAR)
   if turret then return turret.position, "its loaded turrets" end
   return locate.home_or_spawn(rec), "home"
 end
@@ -270,6 +272,7 @@ end
 -- `taken_back`: whoever drops them picks them up again when the fight is over.
 local function drop_turrets(rec, toward, taken_back)
   local e = rec.entity
+  local put = {}
   -- (Whose ground: one that stays keeps off claimed ground while there is room elsewhere. One taken back may stand on it: seconds matter.)
   local claimed = not taken_back and claims.claimed_in(rec, geometry.box_around(e.position, 8))
   local placed = 0
@@ -302,8 +305,32 @@ local function drop_turrets(rec, toward, taken_back)
     -- (From the pack first, else out of its own gun's slot, where a character keeps inserted magazines: less the gun's part.)
     if ammo_inventory(turret) and ammo then M.load_turret(rec, nil, turret, ammo, (ammo_for(e, ammo, turret.name, e.position, 2))) end
     placed = placed + 1
+    put[#put + 1] = turret
   end
-  return placed
+  return placed, put
+end
+-- A reaction of a clear's fight - one that broke into it, or began within CLEARS of its end - takes its turrets for the clear: to the
+-- job waiting under it (its end picks them up), else picked up here. Returns what it couldn't pick up.
+local CLEARS = 60 * 60
+local function take_back(rec, job)
+  local e, under = rec.entity, job.aside
+  while under and under.kind ~= "clear" do under = under.aside end
+  if not (under or game.tick - (rec.clear_ended or -CLEARS) < CLEARS) then return nil end
+  local left
+  for _, t in ipairs(job.put or {}) do
+    if t.valid then
+      if under then
+        under.turrets = under.turrets or {}
+        under.turrets[#under.turrets + 1] = t
+        under.placed = under.placed + 1
+      elseif not e.mine_entity(t) then
+        left = left or {}
+        left[#left + 1] = util.pos(t.position)
+      end
+    end
+  end
+  job.put = nil
+  return left
 end
 -- Before the first hit: the engineer's own defence (engineer.defend, every 15 ticks) found `target` within its gun's reach. What a
 -- player does is not stand and trade shots but keep the distance while shooting, so the same reaction as under a hit begins now
@@ -332,6 +359,31 @@ function M.withdraw(rec)
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
     describe = "they are too much at those turrets: getting away"})
 end
+-- Whether the straight steps have it wedged: under WEDGED_TILES made in a second of them. Once so, it stays so for this flight.
+local WEDGED_TILES = 3
+local function wedged(e, job, now)
+  local was = job.was_at
+  if not was or now - was.tick >= 90 then job.was_at = {x = e.position.x, y = e.position.y, tick = now}
+  elseif now - was.tick >= 60 then
+    job.wedged = job.wedged or util.distance(e.position, was) < WEDGED_TILES
+    job.was_at = {x = e.position.x, y = e.position.y, tick = now}
+  end
+  return job.wedged
+end
+-- To `at` by a found path: stepping straight at it, it wedged against the base's buildings and stood there being bitten. True
+-- while the path walks it; false while there is none (the straight step goes on meanwhile).
+local function follow(rec, job, at)
+  local sub = job.current
+  if not sub or util.distance(sub.target, at) > 2 then
+    sub = {target = {x = at.x, y = at.y}, radius = 3, urgent = true}
+    job.current = sub
+  end
+  local ok, done = pcall(jobs.kinds.walk.tick, rec, sub)
+  if not ok and type(done) == "table" and done.pending then error(done, 0) end
+  if not ok or done then job.current, job.way = nil, nil return false end
+  return sub.walk ~= nil and sub.walk.path ~= nil
+end
+
 jobs.kinds.evade = {
   start = function(_, args) return args end,
   tick = function(rec, job)
@@ -368,7 +420,7 @@ jobs.kinds.evade = {
       if #list > 0 then job.last_seen = now end
       if now - (job.last_seen or job.started) > REACT_QUIET or now - job.started > REACT_LIMIT then
         (rec.defense or {}).calm_until = now + CALM
-        return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped}
+        return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped, turrets_left = take_back(rec, job)}
       end
       local fires = hazards(e)
       local inside = burning(fires, e.position, 1.6) > 0
@@ -395,28 +447,36 @@ jobs.kinds.evade = {
           job.move, job.alt, job.frac, job.heading = nil, nil, nil, nil
         end
       elseif full then
-        job.move, job.alt, job.frac, job.heading, job.to = nil, nil, nil, nil, nil
+        job.move, job.alt, job.frac, job.heading, job.to, job.way = nil, nil, nil, nil, nil, nil
         if job.stance == "to turrets" or job.stance == "retreating" then
           local turret = loaded_turret(rec, 60)
           if not turret and job.stance == "to turrets" and not job.dropped then
             local nearest = nearest_of(e, list)
-            job.dropped = drop_turrets(rec, nearest and nearest.position)
+            job.dropped, job.put = drop_turrets(rec, nearest and nearest.position)
           elseif turret or job.stance == "retreating" then
-            local at, where = refuge(rec)
+            -- (Looked for once a second: the farther search is wide.)
+            if not job.refuge or now - job.refuge.tick >= 60 then
+              local p, w = refuge(rec)
+              job.refuge = {tick = now, at = p, where = w}
+            end
+            local at, where = job.refuge.at, job.refuge.where
             -- (Home near the threat would lead it there; home or a turret nearer the threat than it stands is no way out: away, then.)
             local near = nearest_of(e, list)
-            if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or (not turret and util.distance(at, near.position) < 30)) then
+            if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or (where == "home" and util.distance(at, near.position) < 30)) then
               at, where = geometry.toward(e.position, near.position, -40), "away from them (home is on their side)"
             end
             job.to = where
-            if util.distance(e.position, at) > (turret and 3.5 or 6) then
+            if util.distance(e.position, at) > (where == "its loaded turrets" and 3.5 or 6) then
               job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
+              if util.distance(e.position, at) > 12 and wedged(e, job, now) then job.way = {x = at.x, y = at.y} end
             end
           end
-          -- (Spit keeps coming where it stands: there too, it doesn't stand; but out of its reach there is nothing to dodge.)
+          -- (Spit keeps coming where it stands: there too, it doesn't stand; out of its reach there is nothing to dodge. With no
+          -- turret to stand by, it doesn't stand for teeth either.)
           if not job.move then
+            local covered = loaded_turret(rec, 30)
             for _, en in ipairs(list) do
-              if ranged(en) and reaches_me(e, en) then job.move = M.kite(rec, hostile) break end
+              if (ranged(en) or not covered) and reaches_me(e, en) then job.move = M.kite(rec, hostile) break end
             end
           end
         end
@@ -426,7 +486,9 @@ jobs.kinds.evade = {
       -- Firing slows the walk (the gun's own movement slow-down): in a puddle, or with acid stuck on it, getting out comes first.
       job.escaping = (e.stickers ~= nil and #e.stickers > 0) or inside
     end
-    if job.move then
+    if job.way and not job.escaping and follow(rec, job, job.way) then
+      -- (The walk has set its own heading.)
+    elseif job.move then
       local direction = job.move
       if job.alt then
         job.acc = (job.acc or 0) + job.frac

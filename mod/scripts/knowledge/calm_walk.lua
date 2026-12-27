@@ -45,7 +45,7 @@ local function arms_of(e, proto)
 end
 
 -- The walk of `e` from where it stands to `to`; `back`: and out again the way it came. `list`: the enemies about (calm reads them).
--- Returns {damage, pool, units, guns, nests, unknown, deadly, nearest = {name, away}}. Kind where the harm is known; one whose harm
+-- Returns {damage, pool, units, guns, nests, unknown, deadly, nearest = {name, away}, nest = {name, sends}}. Kind where the harm is known; one whose harm
 -- can't be read is deadly alone where the way comes within its sight. What is on it already and is walked away from is met
 -- (`units`, `guns`) and never refused.
 return function(e, to, back, list)
@@ -61,7 +61,11 @@ return function(e, to, back, list)
     local range = ok and ap and ap.range or 0
     local bite = f.type ~= "character" and threat.bite(proto) or nil
     if f.type == "unit-spawner" then
-      if geometry.distance(to, f.position) <= AT_NEST then out.nests = out.nests + 1 end
+      if geometry.distance(to, f.position) <= AT_NEST then
+        out.nests = out.nests + 1
+        local sent = enemies.spawned(proto, f.force.get_evolution_factor(f.surface))
+        out.nest = out.nest or {name = f.name, sends = sent and sent.name}
+      end
     elseif fixed and not enemies.can_fire(f) then
     else
       local okv, vision = pcall(function() return proto.vision_distance end)
