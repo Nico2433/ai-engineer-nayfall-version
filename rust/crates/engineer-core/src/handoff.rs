@@ -53,6 +53,8 @@ const DONE_SHOWN: usize = 12;
 const FAILED_SHOWN: usize = 8;
 const DID_SHOWN: usize = 12;
 const CALL_CHARS: usize = 100;
+/// The job's or goal's name in a request's label.
+const NOTE_CHARS: usize = 48;
 pub(crate) const CURRENT: &str = "[Current request: act on this]\n";
 
 /// How much of a history becomes lines.
@@ -494,6 +496,18 @@ fn header(why: Why) -> &'static str {
     }
 }
 
+/// What a `done` line says of the request before it: that job or goal, not the request. Nothing in the records tells that a
+/// request is done (a model can answer half-way, and a goal or queued crafting runs on unseen).
+fn finished_note(done: &str) -> String {
+    match done.strip_prefix("goal_done: ") {
+        Some(goal) => format!("goal reached: {}", clip_to(goal, NOTE_CHARS)),
+        None => {
+            let job = done.strip_prefix("job_done: ").unwrap_or(done);
+            format!("last job finished: {}", clip_to(job, NOTE_CHARS))
+        }
+    }
+}
+
 fn render(list: &[HandoffEntry], why: Why, live: Option<&str>, cut: bool) -> String {
     // A stop closes what was asked before it, as a finished job does.
     let closes = |e: &HandoffEntry| e.kind == "done" || e.kind == STOP_KIND;
@@ -520,12 +534,36 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>, cut: bool) -> Str
     // A shortened conversation's older requests are all past: the live ones are still in the conversation itself, and
     // a request listed as open would be done again by a small model.
     let past = why == Why::Shortened;
-    let open: Vec<&HandoffEntry> = list
-        .iter()
-        .enumerate()
-        .filter(|(i, e)| e.kind == "request" && *i as isize > last_done && !past)
-        .map(|(_, e)| e)
-        .collect();
+    // The last word on a request (a step that was done and a later one that failed is a request that failed).
+    let outcome = |i: usize| {
+        let mine = list[i + 1..].iter().take_while(|e| e.kind != "request");
+        mine.filter(|e| e.kind == "done" || e.kind == "failed")
+            .last()
+    };
+    // The newest request stays maybe open whatever finished for it, unless a Stop came since.
+    let newest = list.iter().rposition(|e| e.kind == "request");
+    let maybe_open = |i: usize| {
+        i as isize > last_done
+            || Some(i) == newest && !list[i..].iter().any(|e| e.kind == STOP_KIND)
+    };
+    let labelled = |i: usize, e: &HandoffEntry| {
+        let note = if stopped(i) {
+            "stopped by your owner".to_string()
+        } else {
+            match outcome(i) {
+                Some(done) if done.kind == "done" => finished_note(&done.text),
+                _ => return e.clone(),
+            }
+        };
+        HandoffEntry::new("request", format!("{} [{note}]", e.text))
+    };
+    let requests = |open: bool| -> Vec<HandoffEntry> {
+        let all = list.iter().enumerate();
+        all.filter(|(i, e)| e.kind == "request" && maybe_open(*i) == open && !past)
+            .map(|(i, e)| labelled(i, e))
+            .collect()
+    };
+    let (open, marked) = (requests(true), requests(false));
     let mut lines = vec![header(why).to_string()];
     // A resumed session remembers what was asked before: a stop since is said, whether or not the request is in these lines.
     if why == Why::Missed {
@@ -539,21 +577,11 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>, cut: bool) -> Str
     // In a shortened conversation every request here is closed: done, failed or replaced by a newer one, and only the owner's
     // newest request (in the conversation itself) is current. A closed request says how it ended, and its failures are left
     // out unless the same request is asked again now (the model would try the same call).
-    let ending = |i: usize| -> &'static str {
-        let rest = &list[i + 1..];
-        let mine = &rest[..rest
-            .iter()
-            .position(|e| e.kind == "request")
-            .unwrap_or(rest.len())];
-        // (The last word on it: a step that was done and a later one that failed is a request that failed.)
-        let outcome = (mine.iter().rev()).find(|e| e.kind == "done" || e.kind == "failed");
-        if let Some(e) = outcome {
-            if e.kind == "done" { "done" } else { "failed" }
-        } else if stopped(i) {
-            "stopped"
-        } else {
-            "replaced"
-        }
+    let ending = |i: usize| match outcome(i) {
+        Some(e) if e.kind == "done" => finished_note(&e.text),
+        Some(_) => "failed".into(),
+        None if stopped(i) => "stopped".into(),
+        None => "replaced".into(),
     };
     let mut asked: Vec<HandoffEntry> = vec![];
     let mut again = false;
@@ -575,15 +603,6 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>, cut: bool) -> Str
             _ => {}
         }
     }
-    let marked: Vec<HandoffEntry> = list
-        .iter()
-        .enumerate()
-        .filter(|(i, e)| e.kind == "request" && *i as isize <= last_done)
-        .map(|(i, e)| match stopped(i) {
-            true => HandoffEntry::new("request", format!("{} [stopped by your owner]", e.text)),
-            false => e.clone(),
-        })
-        .collect();
     lines.extend(section(
         if past {
             "Earlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now)"
@@ -632,10 +651,7 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>, cut: bool) -> Str
         },
         failed[failed.len().saturating_sub(FAILED_SHOWN)..].to_vec(),
     ));
-    lines.extend(section(
-        "Asked after the last finished job (may still be open)",
-        open,
-    ));
+    lines.extend(section("May still be open", open.iter().collect()));
     lines.join("\n")
 }
 

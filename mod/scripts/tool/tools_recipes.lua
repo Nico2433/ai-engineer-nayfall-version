@@ -5,6 +5,7 @@ local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
 local crafts = require("scripts.crew.crafts")
+local gear = require("scripts.crew.gear_swap")
 local gather = require("scripts.job.craft_gather")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local jobs = require("scripts.job.jobs")
@@ -276,6 +277,11 @@ local function craft(rec, args)
   local wanted = args.count or 1
   crafts.unslot(e, args.recipe, wanted)
   local can = handcraft.count(e, args.recipe)
+  -- What it wears counts when it may come off for this (crew/gear_swap.lua); when it may not and that is all there is, said.
+  local worn = can < wanted and gear.ask(rec, args.recipe, wanted, args.worn) or nil
+  if worn and worn.why and can == 0 then util.fail("Can't craft " .. args.recipe .. ": " .. gear.said(worn) .. ".") end
+  local of_worn = worn and worn.n or 0
+  can = math.max(can, of_worn)
   -- Short of materials: fetch them first (own, given, then the force's production), as one job that then crafts.
   local short, scanning, told
   local ordered = select(2, util.asking(rec)) == "owner"
@@ -285,12 +291,15 @@ local function craft(rec, args)
     local steps
     local coming = gather.coming(rec, recipe, wanted)
     if not coming then steps, short, scanning, told = gather.plan(rec, recipe, wanted, busy, ordered) end
+    for _, step in ipairs(steps or {}) do
+      if step.action == "craft" and step.recipe == recipe.name then step.worn = args.worn end
+    end
     local looking = coming or scanning and next(scanning) ~= nil
     if (steps or looking) and busy then
       util.fail("A job is running (" .. (busy.describe or busy.kind or "job") .. "): call craft again after its job_done, it then fetches what " .. args.recipe .. " needs")
     elseif steps or looking then
       local started = steps and jobs.start(rec, "steps", {steps = steps, describe = "fetching what " .. args.recipe .. " needs, then crafting " .. wanted})
-        or jobs.start(rec, "fetch_craft", {recipe = args.recipe, count = wanted, ordered = ordered})
+        or jobs.start(rec, "fetch_craft", {recipe = args.recipe, count = wanted, ordered = ordered, worn = args.worn})
       started.recipe, started.asked = args.recipe, wanted
       local seconds = handcraft.seconds(e, recipe, wanted)
       started.craft_time = seconds > 60 and handcraft.about(seconds) or nil
@@ -301,7 +310,7 @@ local function craft(rec, args)
     end
   end
   -- (What the kit or keep-busy is crafting may hold what it lacks: that gives way.)
-  if can < wanted and crafts.give_way_for(rec, args.recipe, wanted) then can = handcraft.count(e, args.recipe) end
+  if can < wanted and crafts.give_way_for(rec, args.recipe, wanted) then can = math.max(handcraft.count(e, args.recipe), of_worn) end
   if can == 0 then
     local import = away()
     if import then util.fail(import) end
@@ -330,9 +339,13 @@ local function craft(rec, args)
   end
   -- (Not quiet: the AI's crafting always reports back.)
   local seconds = handcraft.seconds(e, recipe, math.min(wanted, can)) -- (before the order takes the ingredients)
-  local _, started = crafts.order(rec, {recipe = args.recipe, count = math.min(wanted, can), by = "request"})
+  local _, started = crafts.order(rec, {recipe = args.recipe, count = math.min(wanted, can), by = "request", worn = args.worn})
+  local note = started < wanted and "Only had ingredients for " .. started .. (told and (". " .. told) or "") or nil
+  if of_worn > 0 and not worn.why then
+    note = (note and (note .. ". ") or "") .. "It takes what you wear: that comes off for it and goes back, or the new one goes on, when it ends."
+  end
   return {crafting = started, recipe = args.recipe, asked = wanted, craft_time = seconds > 60 and handcraft.about(seconds) or nil,
-    note = started < wanted and "Only had ingredients for " .. started .. (told and (". " .. told) or "") or nil}
+    note = note}
 end
 tools.craft = function(rec, args)
   local better = weaker_ammo(rec, args) -- (before the craft spends anything)

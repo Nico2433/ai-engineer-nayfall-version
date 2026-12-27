@@ -25,6 +25,7 @@ Date: 26. 12. 2026
     - Ask it to keep labs supplied or machines fueled around home or a ping, even with autopilot off.
     - When nearby nests call for better turret ammo, it makes it after seeing to power, fuel and repairs.
     - /ai color red or /ai color 0 128 255 changes your engineer's color in the world, on the map and in chat.
+    - It can upgrade what it wears: the old armor, gun or grid piece comes off for the craft and the new one goes on.
     - Choose each model's reasoning effort where you choose the model, from the levels that model says it takes.
   Optimizations:
     - Faster goal planning in large mod packs. Rechecking research for each recipe once froze the game for 16 seconds.
@@ -92,7 +93,7 @@ Date: 26. 12. 2026
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
     - Back to Claude Code, Codex or OpenCode after another model played, it now knows what happened and was said meanwhile.
-    - A shortened chat, or one handed to another model, now says which requests were done, so they aren't done again.
+    - A shortened chat, or one handed to another model, now says what finished for each request, without calling the request done.
     - A model that takes over from Claude Code, Codex or OpenCode is told what their actions changed.
     - "Come to base" and "go to spawn" work with no saved place, and it knows how far your base is when it's away.
     - Its long, heavy gun is no longer spent on small enemies the other gun kills; it waits for them to come into reach.

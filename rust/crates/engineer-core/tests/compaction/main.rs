@@ -401,7 +401,7 @@ fn the_current_turn_is_never_cut_and_older_requests_are_never_live() {
         text.contains("- Your owner: task number 0")
             && text.contains("- Your owner: task number 1")
     );
-    assert!(!text.contains("may still be open"));
+    assert!(!text.contains("May still be open"));
     // The two live requests are turns of their own.
     let live_requests = w
         .iter()

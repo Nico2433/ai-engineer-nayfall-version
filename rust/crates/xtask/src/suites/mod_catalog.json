@@ -224,7 +224,7 @@
   },
   {
     "name": "craft",
-    "description": "Queue hand-crafting from the engineer's inventory (crafts intermediates automatically, like a player). Returns at once; a crafting_done event comes when the queue empties. It can walk and mine while crafting. Short of materials, it first fetches them from the engineer's own buildings, given chests or the base as one job (wait for its job_done); what can't be had it names.",
+    "description": "Queue hand-crafting from the engineer's inventory (crafts intermediates automatically, like a player). Returns at once; a crafting_done event comes when the queue empties. It can walk and mine while crafting. Short of materials, it first fetches them from the engineer's own buildings, given chests or the base as one job (wait for its job_done); what can't be had it names. A better one made out of what you wear (armor, gun, grid piece): that comes off for it and the new one goes on by itself.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -237,6 +237,10 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 200
+        },
+        "worn": {
+          "type": "boolean",
+          "description": "what you wear that it takes: true uses it even for something no better, false never"
         }
       },
       "required": [
