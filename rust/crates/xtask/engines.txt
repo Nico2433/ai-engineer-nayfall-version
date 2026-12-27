@@ -1,6 +1,12 @@
 # What has an engine, done or asked outside it, counted by check/engines.rs, whose rows say which and what to ask:
 # <times> <what> <file under mod/scripts>: <why>. It may only shrink: `cargo xtask engines --write` lowers the numbers; raising
 # one, or a line for a new row, is done by hand.
+#
+# Left of an order's old fetch (obtain, step 2), and the step that takes each:
+#   kind collect and jobs_own_stock.collected: run by making (step 4), take_steps (step 3) and ghosts (step 7)
+#   supply.machines_with (the long way's view) and jobs_own_stock.own_ready: read by making, step 4
+#   jobs_own_stock.kept_view: the engine's own gathering reads it, goes into job/supply with the facts (step 3)
+#   jobs_supply.supply_errand: also run by obtain and kind collect, goes when the errand moves to obtain
 2 admin net/bridge_app: who pairs without a code and who unpairs another's is the pairing's own rule
 1 admin net/bridge_ops: tells the host alone that an app waits: the pairing's rule
 4 admin net/bridge_test_ops: a test case's fake player
