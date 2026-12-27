@@ -523,9 +523,12 @@ defense.hunt_note = function(rec, entity)
   if e.vehicle or enemies.any_near(e.surface, e.force, at, HUNT_CALL_RADIUS, enemies.BASE_TYPES) then return nil end
   local units = fired_at(e, roamers(e, at, HUNT_CALL_RADIUS))
   if #units == 0 or outmatched_crowd(rec, units) then return nil end
-  return string.format("I can take the %d there with my own gun: call clear (x %d, y %d, radius %d) to hunt them now (it replaces the job I'm on, " ..
+  -- (One answer with the sally's: it goes, or this says why it doesn't.)
+  local why = defense.sally and defense.sally.why_not(rec, entity)
+  local own = why and ("I don't go by myself: " .. why) or "I go by myself only if it goes on (my turrets there get a while first)"
+  return string.format("I can take the %d there with my own gun. %s. Call clear (x %d, y %d, radius %d) to hunt them now (it replaces the job I'm on, " ..
     "a queued task goes back to the queue; hand-crafting goes on). Fortify (urgent true, x, y) only if more keep coming.",
-    #units, math.floor(at.x), math.floor(at.y), HUNT_CALL_RADIUS)
+    #units, own, math.floor(at.x), math.floor(at.y), HUNT_CALL_RADIUS)
 end
 -- Everything of one cluster round `list`: nests and worms within LINK of a member are the cluster's, inside the asked radius or not (a job
 -- narrowed to a radius would else leave a neighbour out, and its own walk would be refused for passing it).

@@ -222,6 +222,20 @@ pub(super) async fn sally(server: &Server, feed: &mut Feed) -> R<()> {
             now.trim() != "sally",
             "{why}: it stays ({now})"
         );
+        // (One answer: the note offers no hunt it won't make without saying why.)
+        if why == "stopped" {
+            feed.poll().await?;
+            let note = feed
+                .of("base_attacked")
+                .last()
+                .map(|e| e["data"]["note"].to_string())
+                .unwrap_or_default();
+            check!(
+                "defense/sally",
+                note.contains("I don't go by myself: I was stopped"),
+                "stopped: the note says why it won't go ({note})"
+            );
+        }
         server
             .mod_lua(
                 "local r=storage.engineers[0] if r.crafts then r.crafts.held=nil end rcon.print(1)",
