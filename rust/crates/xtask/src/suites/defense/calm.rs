@@ -28,6 +28,15 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("calmaway") {
         session.server(options(), away).await?;
     }
+    if wanted("calmacross") {
+        session.server(options(), across).await?;
+    }
+    if wanted("calmpast") {
+        session.server(options(), past).await?;
+    }
+    if wanted("calmback") {
+        session.server(options(), leads_away).await?;
+    }
     if wanted("calmunread") {
         session.server(options(), unread).await?;
     }
@@ -185,6 +194,77 @@ async fn away(server: &Server) -> R<()> {
     let case = "defense/calmaway";
     let feed = stage(server, "behemoth-biter", 20, 18, 0).await?;
     check!(case, goes(&feed, -100).await?, "it leaves");
+    Ok(())
+}
+
+/// A walk that ends farther from a worm than it starts, but goes over it, isn't a walk away from it.
+async fn across(server: &Server) -> R<()> {
+    let case = "defense/calmacross";
+    let feed = stage(server, "behemoth-worm-turret", 1, 40, 0).await?;
+    let went = feed.game.tool("walk_to", json!({"x": 85, "y": 0})).await?;
+    check!(
+        case,
+        !went.ok && went.error.contains("sure death"),
+        "it doesn't walk over the worm: {:?} {}",
+        went.result,
+        went.error
+    );
+    modl(server, "storage.foes[1].teleport({100,0}) rcon.print(1)").await?;
+    let went = feed.game.tool("walk_to", json!({"x": 145, "y": 0})).await?;
+    let said = format!("{:?}", went.result);
+    let stop = said
+        .split("I stop at ")
+        .nth(1)
+        .and_then(|t| t.split(',').next())
+        .and_then(|x| x.trim().parse::<f64>().ok());
+    check!(
+        case,
+        stop.is_some_and(|x| x < 52.0),
+        "it stops before the worm reaches it: {said} {}",
+        went.error
+    );
+    Ok(())
+}
+
+/// The same past one whose harm can't be read, with advice that would change something.
+async fn past(server: &Server) -> R<()> {
+    let case = "defense/calmpast";
+    let feed = stage(server, "small-demolisher", 1, 25, 0).await?;
+    let went = feed.game.tool("walk_to", json!({"x": 55, "y": 0})).await?;
+    let said = format!("{:?} {}", went.result, went.error);
+    check!(
+        case,
+        said.contains("sure death"),
+        "it doesn't walk past it: {said}"
+    );
+    check!(
+        case,
+        said.contains("another way round") && !said.contains("armor"),
+        "the advice fits: {said}"
+    );
+    Ok(())
+}
+
+/// A walk that goes no nearer is taken, and says that something is there.
+async fn leads_away(server: &Server) -> R<()> {
+    let case = "defense/calmback";
+    let feed = stage(server, "behemoth-worm-turret", 1, -20, 0).await?;
+    for kind in ["behemoth-worm-turret", "small-demolisher"] {
+        let went = feed.game.tool("walk_to", json!({"x": 60, "y": 0})).await?;
+        let said = format!("{:?} {}", went.result, went.error);
+        check!(
+            case,
+            went.ok && !said.contains("sure death") && said.contains("risky way"),
+            "it leaves a {kind}, warned: {said}"
+        );
+        modl(
+            server,
+            "for _,u in pairs(storage.foes) do u.destroy() end storage.foes={} storage.engineers[0].entity.teleport({0,0}) rcon.print(1)",
+        )
+        .await?;
+        let _ = feed.game.tool("stop", json!({})).await?;
+        foes(server, "small-demolisher", 1, -20, 0).await?;
+    }
     Ok(())
 }
 

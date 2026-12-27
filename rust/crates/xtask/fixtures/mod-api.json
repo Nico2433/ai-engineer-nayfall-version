@@ -685,6 +685,7 @@
     "building": "function",
     "cancel": "function",
     "column": "function",
+    "cure": "function",
     "forget_engineer": "function",
     "forget_missing": "function",
     "forget_surface": "function",
@@ -788,6 +789,7 @@
   "block_site": {
     "entity_name": "function",
     "kept": "function",
+    "lines_for": "function",
     "place_of": "function",
     "start": "function",
     "step": "function",
@@ -951,6 +953,11 @@
     "start": "function",
     "step": "function"
   },
+  "bus_feed": {
+    "dead_text": "function",
+    "start": "function",
+    "step": "function"
+  },
   "bus_find": {
     "RADIUS": "number",
     "belt_count": "function",
@@ -967,6 +974,7 @@
     "capacity": "function",
     "center": "function",
     "describe": "function",
+    "further_text": "function",
     "read": "function",
     "side_name": "function",
     "tier": "function",
@@ -985,7 +993,6 @@
     "unlisted": "function"
   },
   "calm": {
-    "WOULD_HELP": "string",
     "at": "function",
     "changed": "function",
     "chase": "number",
@@ -1007,7 +1014,8 @@
     "turns": "function",
     "turret": "number",
     "walk": "function",
-    "withdraw": "number"
+    "withdraw": "number",
+    "would_help": "function"
   },
   "calm_walk": {
     "<module>": "function"
@@ -1355,7 +1363,6 @@
     "assess": "function",
     "assess_route": "function",
     "describe": "function",
-    "enemies_about": "function",
     "record_death": "function",
     "way_round": "function"
   },
@@ -2156,6 +2163,7 @@
     "can": "function",
     "exchange": "function",
     "finish": "function",
+    "lifted": "function",
     "said": "function",
     "take": "function"
   },
@@ -3864,6 +3872,7 @@
     "by_recipe": "function",
     "cause": "function",
     "fed_with": "function",
+    "fuel_out": "function",
     "holding": "function",
     "is": "function",
     "is_kind": "function",

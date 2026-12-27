@@ -68,8 +68,11 @@ return function(e, to, back, list)
       local notice = fixed and range + 1 or math.max(okv and vision or SIGHT, range + 1)
       local tiles, begins, len = within(from, to, f.position, notice)
       local here = geometry.distance(from, f.position)
-      -- (It is on it already and the way leads no nearer: it is on it either way.)
-      local leaving = here <= notice and geometry.distance(to, f.position) > here
+      -- (It is on it already and the way leads no nearer: it is on it either way. What stands still, or can't be read, is left only
+      -- by a way no tile of which is nearer than here; a unit that follows, by a way that ends farther.)
+      local still = fixed or not bite or bite.unread
+      local leaving = here <= notice and (still and geometry.along(from, to, f.position) <= 0
+        or not still and geometry.distance(to, f.position) > here)
       if not tiles then
       elseif fixed and (not bite or bite.unread) then
         out.guns = out.guns + 1 -- (its harm is its ammunition's: enemy guns have their own rule, core/enemies)

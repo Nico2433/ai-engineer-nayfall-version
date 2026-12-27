@@ -90,11 +90,11 @@ local function refused(rec, c, force)
   local lasts = left and (". The corpse lasts " .. math.ceil(left / 60) .. " more minutes") or ""
   if level == "death" then
     return "Not started: the trip to the corpse at " .. serpent.line(c.position) .. " is sure death (" .. how_near.seen(v) ..
-      "). What would make it possible: " .. how_near.WOULD_HELP .. lasts, v
+      "). What would make it possible: " .. how_near.would_help(v) .. lasts, v
   end
   if c.tried and level ~= "safe" and not how_near.changed(c.tried, v) then
     return "Not started: I died on that very trip and nothing it goes by has changed (" .. how_near.seen(v) .. "). What would make it possible: " ..
-      how_near.WOULD_HELP .. lasts, v
+      how_near.would_help(v) .. lasts, v
   end
   if not force then
     local a = danger.assess_route(e.surface, e.position, at, e.force)

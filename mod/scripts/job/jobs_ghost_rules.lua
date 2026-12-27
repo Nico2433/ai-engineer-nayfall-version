@@ -90,13 +90,15 @@ local function unsafe_spot(rec, job, ghost)
   local middle = {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16}
   if job.safe[chunk] == nil then job.safe[chunk] = how_near.foe(e.surface, e.force, middle, "ghosts") == nil end
   if job.safe[chunk] == true then return nil end
+  -- (Asked by cell, at its middle: under 6 tiles from any ghost of it, less than the margin a worm's reach is given.)
+  local cell = {x = math.floor(p.x / 8) * 8 + 4, y = math.floor(p.y / 8) * 8 + 4}
   job.spots = job.spots or {}
-  local key = geometry.tile_key(p)
+  local key = geometry.tile_key(cell)
   local seen = job.spots[key]
   if seen and game.tick < seen.till then return seen.why end
   local ok, warning = pcall(function()
-    check_spot(rec, p)
-    if job.set_out then return select(2, check_safe(rec, p)) end
+    check_spot(rec, cell)
+    if job.set_out then return select(2, check_safe(rec, cell)) end
   end)
   local why
   if ok then job.warning = job.warning or warning

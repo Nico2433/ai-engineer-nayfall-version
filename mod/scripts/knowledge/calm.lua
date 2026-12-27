@@ -104,7 +104,7 @@ local function judged(e, to, back, list)
   if not list then return "safe", {damage = 0, pool = e.health + threat.shield_of(e)} end
   local v = estimate(e, to, back, list)
   if v.deadly or v.damage > v.pool then return "death", v end
-  if v.units + v.guns + v.nests > 0 then return "risky", v end
+  if v.units + v.guns + v.nests + v.unknown > 0 then return "risky", v end
   return "safe", v
 end
 
@@ -127,18 +127,40 @@ function M.seen(v)
   local near = v.nearest and (", the nearest (" .. v.nearest.name .. ") " .. math.floor(v.nearest.away) .. " tiles from there") or ""
   return table.concat(parts, " and ") .. near .. "; about " .. math.ceil(v.damage) .. " damage against its " .. math.floor(v.pool) .. " (seen now)"
 end
-M.WOULD_HELP = "armor, a vehicle, the nests cleared first (clear), or waiting for the units to go"
+-- What would make a way with the figures `v` possible. (One whose harm can't be read is deadly whatever it wears.)
+function M.would_help(v)
+  if v.deadly then return "a vehicle, or another way round" end
+  return "armor, a vehicle, the nests cleared first (clear), or waiting for the units to go"
+end
 
--- The farthest spot on the straight way to `to` that isn't death, or nil.
+-- A spot on the straight way to `to`, as far along as can be found, where the walk isn't death and no worm or gun has it in reach
+-- that is nearer to it than here. Or nil. Found by halving, as each try costs a walk: it may not be the farthest that would do.
+-- Never one past a sure death: the reach rule keeps it from stopping inside a worm's circle (where `judged`, which counts only the
+-- walking, may pass it), and a spot past the whole circle has all of it in its `judged` walk.
 function M.short_of(e, to)
   local from, list = e.position, about(e, to)
   local d = geometry.distance(from, to)
-  for back = STEP_BACK, d, STEP_BACK do
-    local at = geometry.toward(from, to, d - back)
-    if judged(e, at, false, list) ~= "death" then
-      return e.surface.find_non_colliding_position(e.name, at, 4, 0.5) or at
+  local still = {}
+  for _, f in ipairs(list or {}) do
+    if f.type ~= "character" and enemies.is_gun(f.type) and enemies.can_fire(f) then
+      still[#still + 1] = {at = f.position, reach = range_of(f.prototype), here = geometry.distance(from, f.position)}
     end
   end
+  local function holds(spot)
+    for _, f in ipairs(still) do
+      local away = geometry.distance(spot, f.at)
+      if away <= f.reach and away < f.here then return false end
+    end
+    return judged(e, spot, false, list) ~= "death"
+  end
+  local low, high, found = 1, math.floor(d / STEP_BACK), nil
+  while low <= high do
+    local mid = math.floor((low + high) / 2)
+    local spot = geometry.toward(from, to, d - mid * STEP_BACK)
+    spot = e.surface.find_non_colliding_position(e.name, spot, 4, 0.5) or spot -- (asked of where it would stand)
+    if holds(spot) then found, high = spot, mid - 1 else low = mid + 1 end
+  end
+  return found
 end
 
 local function at(p) return math.floor(p.x) .. ", " .. math.floor(p.y) end
@@ -153,7 +175,7 @@ function M.ordered(e, to, short)
   if spot and geometry.distance(spot, e.position) >= STEP_BACK then
     return spot, "I stop at " .. at(spot) .. ", short of " .. at(to) .. ": past it is sure death (" .. M.seen(v) .. ")"
   end
-  return nil, at(to) .. " is sure death: " .. M.seen(v) .. ". What would make it possible: " .. M.WOULD_HELP
+  return nil, at(to) .. " is sure death: " .. M.seen(v) .. ". What would make it possible: " .. M.would_help(v)
 end
 
 -- Where a trip that turns back goes: the nearest loaded turret of its own that it can walk to, else `from`, the way it came.
