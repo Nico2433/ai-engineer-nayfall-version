@@ -222,6 +222,16 @@ local function packs_to_be_had(rec)
   end
   return pack_in_chest(rec) ~= nil
 end
+-- Why there is no repair pack and none is being made, in the words the model and the player are told.
+local function no_pack(rec)
+  local names = items_of_type("repair-tool")
+  if crafts.held(rec) then
+    for _, name in ipairs(names) do
+      if handcraft.count(rec.entity, name) > 0 then return "I was stopped, so I craft none until a new message or Autopilot turned on" end
+    end
+  end
+  return why_not(rec.entity, names[1] or "repair-pack")
+end
 -- Of `list` (damaged buildings), those that are the engineer's to mend: not those the base's robots see to.
 local function by_hand(rec, list)
   if not list[1] then return list end
@@ -294,7 +304,7 @@ jobs.kinds.repair = {
         job.fetching, job.current = nil, nil
         return nil
       end
-      util.fail("No repair pack to repair with and none can be crafted (" .. why_not(e, items_of_type("repair-tool")[1] or "repair-pack") .. ")")
+      util.fail("No repair pack to repair with and none can be crafted (" .. no_pack(rec) .. ")")
     end
     job.crafting = nil
     if job.fetching then job.fetching, job.current = nil, nil end
@@ -344,7 +354,7 @@ local function repairs(rec)
       if not d.no_packs_told then
         d.no_packs_told = true
         gui.log(rec.id, rec.name or "Engineer", (#own == 1 and "1 building is" or (#own .. " buildings are")) ..
-          " damaged and I have no repair packs: " .. why_not(rec.entity, items_of_type("repair-tool")[1] or "repair-pack"), true)
+          " damaged and I have no repair packs: " .. no_pack(rec), true)
       end
       return
     end
