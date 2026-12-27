@@ -2,7 +2,7 @@
 //! what gets built, measured and said. ASK_KEEP=1 instead adds a hand-fed goal of keep-busy's for ASK_ITEM and turns
 //! keep-busy on. ASK_ITEM=a,b asks for b once a has ended. ASK_AT="x,y" is the ping (default 10,70); "none" pings nothing. ASK_MINUTES (30) game minutes at most.
 //! ASK_LUA=<file> prepares the copy first (run in the mod; what it writes to `ask_lua.txt` is printed), ASK_WARM game minutes
-//! run before the ask, ASK_RATE is the rate asked for, a minute; ASK_SETTLE=<n> runs n game minutes on once it has ended, ASK_AFTER=<file>
+//! run before the ask, ASK_RATE is the rate asked for, a minute, ASK_SIDE=a,b the side for each item; ASK_SETTLE=<n> runs n game minutes on once it has ended, ASK_AFTER=<file>
 //! runs at the end (`ask_after.txt` is printed).
 use super::slow_ticks;
 use super::util::{modj, modl};
@@ -83,7 +83,7 @@ async fn ask(server: &Server) -> R<()> {
     // Several items (comma between them) are asked for one after the other, each once the one before has ended.
     let mut jobs: std::collections::BTreeMap<String, usize> = Default::default();
     let mut began = 0;
-    for item in item.split(',') {
+    for (n, item) in item.split(',').enumerate() {
         if at != "none" {
             modj(server, &format!("local rec = storage.engineers[storage.who] local p = rec.owner > 0 and game.get_player(rec.owner) \
             mod('marks').record(p or {{index = rec.owner, name = 'owner', force = rec.entity.force, surface = rec.entity.surface}}, '[gps={at},nauvis]', storage.who) rcon.print('{{}}')")).await?;
@@ -94,7 +94,10 @@ async fn ask(server: &Server) -> R<()> {
         if !keep && crate::case::selector("ASK_NOASK").is_none() {
             let rate = crate::case::selector("ASK_RATE")
                 .map_or_else(String::new, |r| format!(", per_minute = {r}"));
-            let said = modj(server, &format!("rcon.print(helpers.table_to_json(mod('tools').run(storage.who, 'goal', {{action = 'add', item = '{item}'{rate}}})))")).await?;
+            let side = crate::case::selector("ASK_SIDE")
+                .and_then(|v| v.split(',').nth(n).map(|s| format!(", side = '{s}'")))
+                .unwrap_or_default();
+            let said = modj(server, &format!("rcon.print(helpers.table_to_json(mod('tools').run(storage.who, 'goal', {{action = 'add', item = '{item}'{rate}{side}}})))")).await?;
             println!("goal add answered: {said}");
         }
         modj(
