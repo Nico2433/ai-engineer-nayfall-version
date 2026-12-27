@@ -6,7 +6,7 @@ Planned, not built (owner, 2026-12-24). Who is asking is worked out on two sides
 - a save loaded while the app still holds a guest's message may not have that guest bound (`runner/tick.rs` `guest_waits`);
 - in a mixed batch the app gives the owner's words priority while the mod binds the guest ([protocol 8](../protocol-8.md#who-is-asking)).
 
-In 0.3.0 the app checks `guest_wrote` and `guest_unanswered` in `runner/turn.rs`. Once a guest has written in a conversation, cheats require the owner's own words in the turn and no unanswered guest message. This guard covers cheats, not the other rights that follow the mod's binding.
+In 0.2.80 the app checks `guest_wrote` and `guest_unanswered` in `runner/turn.rs`. Once a guest has written in a conversation, cheats require the owner's own words in the turn and no unanswered guest message. This guard covers cheats, not the other rights that follow the mod's binding.
 
 ## Design
 
