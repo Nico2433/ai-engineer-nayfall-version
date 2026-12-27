@@ -1,6 +1,8 @@
 -- Mending a damaged building of ours by hand.
 -- The job `repair` and the look that starts it; which buildings are damaged is knowledge/guard_places'.
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
+local ship = require("scripts.crew.ship")
 local base_supply = require("scripts.job.base_supply")
 local route = require("scripts.crew.vehicle_route")
 local crafts = require("scripts.crew.crafts")
@@ -193,4 +195,11 @@ local function repairs(rec)
   if not ok then d.next_repair = game.tick + 1800 end
 end
 
-return {repairs = repairs}
+-- Its own entry on the turrets' clock (events_ticks has the order).
+local function tick()
+  util.each_engineer("the mending", function(rec)
+    local e = rec.entity
+    if e and e.valid and not (locate.aboard(rec) or ship.traveling(rec)) then repairs(rec) end
+  end)
+end
+return {tick = tick}

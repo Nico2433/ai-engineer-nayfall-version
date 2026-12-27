@@ -16,7 +16,6 @@ local places = require("scripts.knowledge.guard_places")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
-local mend = require("scripts.combat.mend")
 local how_near = require("scripts.knowledge.calm")
 local AMMO_FILL = defense_ammo.AMMO_FILL
 local AMMO_LOW = defense_ammo.AMMO_LOW
@@ -30,7 +29,6 @@ local ammo_count = defense_ammo.ammo_count
 local craft = defense_ammo.craft
 local owned = defense_ammo.owned
 local why_not = defense_ammo.why_not
-local repairs = mend.repairs
 
 -- The context for choosing a turret's ammo: by what it does against the enemies near it (threat.value_vs, their resistances per family),
 -- from what `holder` carries (`need`: how many it must have), the kind already in the turret kept unless another does 15% more
@@ -360,16 +358,22 @@ function M.upkeep_turn(rec)
   d.had_turn = (rec.job or rec.crafting) and true or nil
   return d.had_turn == true
 end
+-- The turrets' clock is three entries, run in the order events_ticks has them: the turrets (here), mending (combat/mend), its own guns
+-- and the kit.
 function M.tick()
-  util.each_engineer("the guard and the kit", function(rec)
+  util.each_engineer("the guard", function(rec)
     local e = rec.entity
     -- (Done with a spidertron - no clear or drive under way and out of its seat -: its own aim again as its owner had it.)
     local aim = rec.defense and rec.defense.aim
     if aim and not (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) and not (e and e.valid and e.vehicle == aim.vehicle) then M.restore_aim(rec) end
     -- (No ground to work aboard, and a trip empties the pack and the ammo slots on purpose: nothing is placed, loaded, restocked or crafted until it lands.)
+    if e and e.valid and not (locate.aboard(rec) or ship.traveling(rec)) then upkeep(rec, e) end
+  end)
+end
+function M.guns_and_kit()
+  util.each_engineer("the kit", function(rec)
+    local e = rec.entity
     if e and (locate.aboard(rec) or ship.traveling(rec)) then e = nil end
-    if e and e.valid then upkeep(rec, e) end
-    if e and e.valid then repairs(rec) end
     -- (Its own guns are topped up from the pack between shots while enemies are near, whatever it is doing: nothing is crafted or swapped.)
     -- (Also a gun with nothing loaded while the pack holds ammo for it - area ammo kept out beside the base is loaded once it is clear of it.)
     -- (Not while a job holds the gun in hand with its rocket loaded - clear's atomic fire: unloading it would read as "fired".)

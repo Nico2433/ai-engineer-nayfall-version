@@ -53,6 +53,32 @@ async fn passes(server: &Server, ids: &[u32]) -> R<Vec<String>> {
     Ok(lines)
 }
 
+/// What the passes left when the three shared one function: the turrets first, mending next, the kit when both are done.
+const ONE: [&str; 8] = [
+    "steps/upkeep",
+    "repair/repair",
+    "repair/repair",
+    "none",
+    "steps/kit",
+    "none",
+    "none",
+    "none",
+];
+const TWO: [&str; 8] = [
+    "steps/upkeep\tsteps/upkeep",
+    "repair/repair\tnone",
+    "repair/repair\tsteps/kit",
+    "repair/repair\tnone",
+    "repair/repair\tnone",
+    "repair/repair\tnone",
+    "none\tnone",
+    "steps/kit\tnone",
+];
+
+fn numbered(want: [&str; 8]) -> Vec<String> {
+    (1..).zip(want).map(|(n, w)| format!("{n}\t{w}")).collect()
+}
+
 /// The order of the turrets' upkeep, mending and the kit in one pass of their clock, with one engineer and with two.
 pub(super) async fn mend_order(server: &Server) -> R<()> {
     let _feed = kitnext::world(server).await?;
@@ -83,6 +109,8 @@ pub(super) async fn mend_order(server: &Server) -> R<()> {
     for l in &two {
         println!("read\tmendorder\ttwo\t{l}");
     }
+    check_eq!("defense/mendorder", one, numbered(ONE), "one engineer");
+    check_eq!("defense/mendorder", two, numbered(TWO), "two engineers");
     modl(server, "game.tick_paused=false rcon.print(1)").await?;
     Ok(())
 }
