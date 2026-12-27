@@ -76,13 +76,13 @@ end
 -- The magazines there are for the turret of `l`, as a holder for arms.pick: the guard's turrets get only what is over what the kit
 -- keeps for the engineer's own gun (kit.spare), the others what is over the gun's part.
 local function pack_for(rec, e, l)
-  if not (l.guard and M.kit) then return util.for_turrets(e) end
+  if not (rec and l.guard and M.kit) then return util.for_turrets(e) end
   return {get_item_count = function(name) return M.kit.spare(rec, name) end}
 end
 -- In a fight the turrets round the engineer are loaded by none of its jobs (evade and clear load their own): the ones within reach that are
 -- low get what they need from the pack at once, no walking - at most three a pass, the emptiest first. Returns how many were loaded.
--- (`calm`: the same from a vehicle's seat, whoever is about.)
-local function topup(rec, e, low, calm)
+-- (`calm`: the same from a vehicle's seat, whoever is about. `rec`: whose turn it is, so that the guard's turrets leave the kit its own.)
+local function topup(e, low, calm, rec)
   local emptiest = {}
   for _, l in ipairs(low) do emptiest[#emptiest + 1] = l end
   table.sort(emptiest, function(a, b) if a.n ~= b.n then return a.n < b.n end return a.t.unit_number < b.t.unit_number end)
@@ -188,7 +188,7 @@ local function upkeep(rec, e)
     if not e.vehicle then ammo_upgrade.upgrade(rec, e, turrets) end
     return
   end
-  if rec.job then topup(rec, e, low) end
+  if rec.job then topup(e, low, nil, rec) end
   -- (On foot; from a seat it gets out only as before.)
   if not e.vehicle then
     low = reachable(rec, e, low, turrets)
@@ -221,7 +221,7 @@ local function upkeep(rec, e)
   -- In a vehicle it stays there: it loads what the seat reaches, and gets out only for a turret with nothing left (engineer.may_get_out).
   local stays = false
   if e.vehicle then
-    if topup(rec, e, low, true) > 0 then return end
+    if topup(e, low, true, rec) > 0 then return end
     -- (An empty one it could hand nothing from the seat - its last rounds are its gun's - is a shortage all the same: rounds are
     -- made or it says so, also when it may not get out.)
     stays = not engineer.may_get_out(rec)
