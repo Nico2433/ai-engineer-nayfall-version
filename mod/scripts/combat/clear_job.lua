@@ -438,6 +438,8 @@ jobs.kinds.clear = {
       end
     end
     if job.turrets then clear_walk.tally(job) end
+    -- (Over and fetching its turrets: the reflex's trigger, held as in an escape - a character doesn't keep it by itself.)
+    if job.over and rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
     local result = stages[job.stage](rec, job)
     -- (A reaction that puts turrets down right after it takes them back: defense_reaction.)
     if result then rec.clear_ended = game.tick end

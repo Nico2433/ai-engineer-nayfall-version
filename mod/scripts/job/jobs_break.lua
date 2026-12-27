@@ -129,7 +129,7 @@ function M.may_break(rec, why, other)
   if why == "armour" then return not job and "free" or nil end
   if why == "fall_back" then return not (job or vehicle) and "free" or nil end
   if why == "leave_seat" then return (not vehicle or rec.starter or engineer.may_get_out(rec)) and "free" or nil end
-  if why == "hit" and job and job.kind == "clear" and not job.fleet then return nil, "fighting" end
+  if why == "hit" and job and job.kind == "clear" and not (job.fleet or job.over) then return nil, "fighting" end
   if why == "sally" and (locate.aboard(rec) or kit_off(rec) or crafts.held(rec) or (other and not idle(rec))) then return nil end
   -- (In a vehicle's seat nothing is done on foot: only a hit on the vehicle itself has it drive off.)
   if vehicle and why ~= "vehicle_hit" then return nil end
@@ -137,7 +137,8 @@ function M.may_break(rec, why, other)
   -- (Spidertrons sent to fight are not its own fight: bitten where it stayed, it gets away, and the clear goes on after.)
   if job.fleet and (why == "hit" or why == "near") then return "keep" end
   local spared = SPARED[KINDS[job.kind] or TAGS[job.defense]]
-  if spared and spared[why] then return nil end
+  -- (A clear that is over and only waits to fetch its turrets fights nothing of its own: bitten, or crowded, it reacts.)
+  if spared and spared[why] and not (job.over and (why == "hit" or why == "near")) then return nil end
   return "keep"
 end
 

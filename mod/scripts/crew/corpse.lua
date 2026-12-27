@@ -71,11 +71,21 @@ end
 
 -- Every 30 ticks, before the build order picks a job: start the trip back when the engineer is idle and it's safe: the most valuable
 -- corpse that is due, one a pass (one route assessment at most); the others wait for the next time.
+-- Whether one is due its last call, by its age alone: reading what every corpse holds, every 30 ticks, is for a trip's look.
+local function ending(rec)
+  if rec.corpse then return true end -- (an older save's single record: `deaths.corpses` takes it in)
+  for _, c in ipairs(rec.corpses or {}) do
+    local left = not c.last_call and c.entity and deaths.seconds_left(c)
+    if left and left <= LAST_CALL then return true end
+  end
+  return false
+end
+
 function M.tick()
   util.each_engineer("the corpse look", function(rec)
     local e = rec.entity
     -- (Once more, when about three minutes are left and nobody has fetched it.)
-    for _, c in ipairs(deaths.corpses(rec)) do
+    for _, c in ipairs(ending(rec) and deaths.corpses(rec) or {}) do
       local left = not c.last_call and deaths.seconds_left(c)
       if left and left <= LAST_CALL then
         c.last_call = true

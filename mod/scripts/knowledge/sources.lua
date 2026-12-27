@@ -254,6 +254,11 @@ local function kept(surface, k, q, center)
   -- (Who can wait, a caller with a budget, takes no answer older than STALE_TICKS: it searches, a few a call.)
   if hit and not (budget and game.tick >= hit.till + STALE_TICKS) and not refresh_turn() then
     storage.sources_open = storage.sources_open or {}
+    -- (Asked again in the order they were put here: a list beside the set.)
+    if not storage.sources_open[k] then
+      storage.sources_order = storage.sources_order or {}
+      table.insert(storage.sources_order, k)
+    end
     -- (Its own list: the index's lives as long as the process, and storage holds none of those.)
     storage.sources_open[k] = {surface = surface.index, x = center.x, y = center.y, names = copies.shallow(q.names), tiles = q.tiles}
     return hit.found
@@ -267,9 +272,13 @@ end
 
 -- One question that was answered from an old answer is asked of the map again: one a tick (on_tick).
 function M.refresh_one()
-  local open = storage.sources_open
-  local k, q = next(open or {})
-  if not k then return end
+  local open, order = storage.sources_open, storage.sources_order
+  local k, q
+  while order and order[1] and not q do
+    k = table.remove(order, 1)
+    q = open and open[k]
+  end
+  if not q then return end
   open[k] = nil
   local surface, hit = game.surfaces[q.surface], (storage.sources_seen or {})[k]
   -- (Forgotten or asked afresh meanwhile: nothing to do.)
@@ -511,7 +520,7 @@ function M.tiles_present(surface, key, names, center)
 end
 
 -- Forgets every answer kept, with what waits to be asked again.
-function M.forget_all() storage.sources_seen, storage.sources_counts, storage.sources_open = nil, nil, nil end
+function M.forget_all() storage.sources_seen, storage.sources_counts, storage.sources_open, storage.sources_order = nil, nil, nil, nil end
 
 -- Forgets what was seen of `item`'s hand sources on `surface` (every center), as a group and each on its own: a mine job
 -- found none left, so the next decision looks again instead of trusting a "present" for up to PRESENT_TICKS.

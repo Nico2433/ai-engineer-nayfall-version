@@ -139,8 +139,9 @@ local function report(job, stopped)
 end
 local function finish(job, stopped, rec)
   if rec then settle(rec, job) end
-  -- (Its turrets first: every way of ending with some standing picks them up, once, and reports after (stages.over).)
-  if not job.over then
+  -- (Its turrets first: every way of ending with some standing picks them up, once, and reports after (stages.over). One
+  -- falling back doesn't wait for them: they are said as left.)
+  if not job.over and not (rec and rec.fall_back) then
     for _, t in ipairs(job.turrets or {}) do
       if t.valid then
         job.over, job.over_why, job.stage, job.current = true, stopped, "over", nil
