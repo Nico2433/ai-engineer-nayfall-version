@@ -18,6 +18,7 @@ local jobs = require("scripts.job.jobs")
 local defense_expect = require("scripts.combat.defense_expect")
 local route = require("scripts.crew.vehicle_route")
 local defense_equipment = require("scripts.combat.defense_equipment")
+local item_of = require("scripts.core.grid").item_of
 local gunproto = require("scripts.core.gun_proto")
 local proto = require("scripts.core.proto")
 local how_near = require("scripts.knowledge.calm")
@@ -58,10 +59,38 @@ local function armor_value(name, incoming)
   end
   return threat.armor_saves(name, incoming) + (prototypes.item[name].equipment_grid and 0.001 or 0)
 end
--- The equipment of the armor coming off, into `main` (all of it, or nothing when there may not be room). Returns what came out
+-- Whether `main` takes all that comes out of `grid`, pieces and what their burners hold: by item and quality, a stack for every stack
+-- size of them past what its part-filled stacks still take. Asked before worn armor is changed or stripped: a piece lifted with no room
+-- is lost, and an armor changed with pieces in it carries them off to a chest.
+-- (No stack is spare for the armor coming off: it goes into the very stack the new one leaves, gear.exchange swaps them. A roboport
+-- holds no robots to make room for: `take` brings out the piece alone.)
+local function room_for_pieces(grid, main)
+  local out = {}
+  local function add(name, quality, n)
+    local key = name .. "|" .. quality
+    out[key] = out[key] or {name = name, quality = quality, count = 0}
+    out[key].count = out[key].count + n
+  end
+  for _, q in ipairs(grid.equipment) do
+    add(item_of(q), defense_equipment.quality_name(q.quality), 1)
+    local ok, burner = pcall(function() return q.burner end)
+    for _, held in ipairs(ok and burner and {burner.inventory, burner.burnt_result_inventory} or {}) do
+      for _, st in ipairs(held.get_contents()) do add(st.name, defense_equipment.quality_name(st.quality), st.count) end
+    end
+  end
+  local empty = main.count_empty_stacks()
+  local free = empty
+  for _, piece in pairs(out) do
+    local size = prototypes.item[piece.name].stack_size
+    local partly = math.max(main.get_insertable_count({name = piece.name, quality = piece.quality}) - empty * size, 0)
+    free = free - math.ceil(math.max(piece.count - partly, 0) / size)
+  end
+  return free >= 0
+end
+-- The equipment of the armor coming off, into `main` (all of it, or nothing when there isn't room). Returns what came out
 -- ({item, quality}), for grid_fill to know it was worn.
 local function strip_grid(worn, main)
-  if not (worn.valid_for_read and worn.grid and main.count_empty_stacks() > #worn.grid.equipment) then return end
+  if not (worn.valid_for_read and worn.grid and room_for_pieces(worn.grid, main)) then return end
   local pieces = {}
   for _, q in ipairs(worn.grid.equipment) do
     local got = defense_equipment.take_to(worn.grid, q, main)
@@ -92,7 +121,7 @@ function M.wear_best(rec)
   end
   if not best then return nil end
   local equipped = worn.valid_for_read and worn.grid and #worn.grid.equipment > 0
-  if equipped and (grid_cells(best.name) == 0 or main.count_empty_stacks() <= #worn.grid.equipment) then return nil end
+  if equipped and (grid_cells(best.name) == 0 or not room_for_pieces(worn.grid, main)) then return nil end
   local name = best.name
   local carried = {robots = equipped and fleet(worn.grid, main) or 0}
   carried.pieces = strip_grid(worn, main)
@@ -371,7 +400,9 @@ function M.arm(rec, args)
   end
   if best_armor then
     local stack = main.find_item_stack(best_armor)
-    if stack then
+    if stack and worn.valid_for_read and worn.grid and not room_for_pieces(worn.grid, main) then
+      missing[#missing + 1] = "armor: " .. best_armor .. " stays in my pack: there is no room in it for what is in the " .. worn.name .. "'s grid"
+    elseif stack then
       -- (The equipment of the armor coming off goes into the new one's plan, its roboport with the robots it had.)
       carried = {robots = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0}
       carried.pieces = strip_grid(worn, main)

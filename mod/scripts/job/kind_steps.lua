@@ -50,10 +50,15 @@ local function step_failure(job, result, describe)
       (job.low and (", but " .. table.concat(job.low, "; ")) or "") .. ".") or ""))
 end
 
+-- How many of its item a finished take or collect brought, else nil.
+local function brought(job, result)
+  return job.current.kind == "collect" and result.collected or job.current.kind == "take" and result.taken and result.taken[1] and result.taken[1].count or nil
+end
+
 -- A fetch that is over but brought less than it was for: said in its result, and by the step that then fails for want of it.
 local function brought_little(job, result)
   local step, item = job.steps[job.index], job.current.item
-  local got = job.current.kind == "collect" and result.collected or job.current.kind == "take" and result.taken and result.taken[1] and result.taken[1].count
+  local got = brought(job, result)
   if not (got and item and type(step.count) == "number" and got < step.count) then return end
   local why = result.changed
   job.low = job.low or {}
@@ -155,7 +160,9 @@ local function ask_again(rec, job)
   if job.low and not job.low[1] then job.low = nil end
   job.asks = (job.asks or 0) + 1
   for i = last, job.index + 1, -1 do table.remove(job.steps, i) end
-  for i, s in ipairs(fresh) do table.insert(job.steps, job.index + i, s) end
+  -- (Still the list's own takes: without the tag, arm's gear counted as taken on purpose and was never given back.)
+  local tag = job.steps[job.index].tag
+  for i, s in ipairs(fresh) do s.tag = tag table.insert(job.steps, job.index + i, s) end
   return true
 end
 
@@ -163,7 +170,7 @@ local kind_steps = {
   start = function(_, args)
     return {steps = args.steps, index = 0, results = {}, describe = args.describe or (#args.steps .. " steps"),
       tolerant = args.tolerant or nil, defense = args.defense, skipped = args.tolerant and {} or nil,
-      dead = args.tolerant and {} or nil, done_steps = args.tolerant and {} or nil}
+      dead = args.tolerant and {} or nil, done_steps = args.tolerant and {} or nil, got = args.tolerant and {} or nil}
   end,
   tick = function(rec, job)
     local e = rec.entity
@@ -196,7 +203,11 @@ local kind_steps = {
       local again = job.again
       local how = ask_again(rec, job)
       if how == "wait" then return nil end
-      if again.why and not how then step_failure(job, again.why, again.describe) end
+      if again.why and not how then
+        if not job.tolerant then step_failure(job, again.why, again.describe) end
+        skip_step(job, job.steps[job.index], again.why)
+        return nil
+      end
       job.results[#job.results + 1] = again.why and {gone_elsewhere = again.why} or nil
     end
     if not job.current then
@@ -269,6 +280,15 @@ local kind_steps = {
     if result then
       if job.tolerant then
         job.done_steps[#job.done_steps + 1] = {step = job.index, result = result}
+        local step, got = job.steps[job.index], brought(job, result)
+        if got and job.got then job.got[step.item or ""] = (job.got[step.item or ""] or 0) + got end
+        -- (7.4: what the list is to bring back is written down as each step puts it there. Written ahead, a list cut short took
+        -- building items it had never put in.)
+        if step.lends and (result.inserted or 0) > 0 then
+          M.owe(rec, step.lends, {items = {[step.item] = result.inserted},
+            from = {{item = step.item, count = result.inserted, x = step.x, y = step.y}}, tick = game.tick})
+        end
+        came_short(rec, job)
       elseif result.nothing then
         job.empty = job.empty or {}
         job.empty[#job.empty + 1] = {item = job.current.item, where = result.nothing}

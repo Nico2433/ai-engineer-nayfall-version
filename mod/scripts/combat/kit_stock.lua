@@ -282,8 +282,8 @@ function M.swap_steps(rec)
   end
   return steps
 end
--- After combat, once it is quiet and the engineer idle: the kit carried and not worn goes back into the `kit` chest and the building
--- items it put away come out again.
+-- After combat, once it is quiet and the engineer idle: the gear past the loadout (M.hoard: not the stock it keeps, nor what an order
+-- names or it was told to take) goes into the `kit` chest and the building items it put away come out again.
 local function swap_back(rec, e)
   local d = rec.defense
   local swapped = d.swapped
@@ -294,12 +294,7 @@ local function swap_back(rec, e)
   local steps = {}
   local kit = memory.chests(rec, "kit")
   if #kit > 0 then
-    local items = {}
-    for _, s in ipairs(e.get_main_inventory().get_contents()) do
-      if is_kit(s.name) and H.quality_name(s.quality) == "normal" then items[#items + 1] = {item = s.name, count = s.count} end
-    end
-    table.sort(items, function(a, b) return a.item < b.item end)
-    for _, p in ipairs(memory.store_plan(rec, {kit}, items)) do
+    for _, p in ipairs(memory.store_plan(rec, {kit}, M.hoard(rec))) do
       steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = "swap"}
     end
   end
