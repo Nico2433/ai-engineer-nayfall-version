@@ -164,11 +164,13 @@ row("with nothing loaded the better of two near ones", {hold = {SMG}, ammo = nea
 row("what is loaded stays unless another does 15% more", {worn = {{SMG, YELLOW}}, ammo = near}, "general=submachine-gun(firearm)")
 row("a gun in two slots: the last one's ammo is the loaded one", {worn = {{SMG, M106}, {SMG, YELLOW}}, ammo = near},
   "general=submachine-gun(firearm)")
-row("a gun with plain and blast ammo is a plain gun", {hold = {SMG}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}}, "general=submachine-gun(firearm)")
-row("a pistol with blast bullets at hand is still a plain gun", {hold = {PISTOL}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}}, "general=pistol(firearm)")
+row("a gun with plain and blast ammo is a plain gun", {hold = {SMG}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}},
+  "general=submachine-gun(firearm) area=submachine-gun(fx-blast)")
+row("a pistol with blast bullets at hand is still a plain gun", {hold = {PISTOL}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}},
+  "general=pistol(firearm) area=pistol(fx-blast)")
 row("with nothing but blast ammo it is the area gun", {hold = {SMG}, ammo = {[MAG_BLAST] = 100}}, "area=submachine-gun(fx-blast)")
-row("a lone launcher is the gun for the bulk, without a blast", {hold = {ROCKET}, ammo = {[AP_ROCKET] = 100, [BOOM] = 100}},
-  "general=rocket-launcher(rocket)")
+row("a launcher alone with both rockets is the gun for the bulk and the area gun", {hold = {ROCKET},
+  ammo = {[AP_ROCKET] = 100, [BOOM] = 100}}, "general=rocket-launcher(rocket) area=rocket-launcher(explosive-rocket)")
 row("a launcher's loaded bomb gives way", {worn = {{FXL, FXBOMB}}, ammo = {[FXBOMB] = 30, [FXHEAVY] = 30}}, "area=fx-launcher(fx-heavy-rocket)")
 row("a rocket of 13 tiles is no bomb", {hold = {FXL}, ammo = {[FXBOMB] = 30, ["fx-13-rocket"] = 30}}, "area=fx-launcher(fx-13-rocket)")
 row("a launcher with nothing but a bomb is given nothing", {hold = {FXL}, ammo = {[FXBOMB] = 30}}, "")

@@ -104,7 +104,7 @@ function D.roles(facts)
   -- The loadout is the best SET of up to three guns for the threat, not three fixed ranges:
   --   general  - the gun for the bulk of what comes: sustained damage, weighed by its reach (short to mid range; a gun that covers short
   --              range better than another makes the other redundant), never with a blast;
-  --   area     - a gun (another than the general one) whose shot hits an area (explosive rockets, flame, chain lightning) for a dense group;
+  --   area     - the gun whose shot hits an area (explosive rockets, flame, chain lightning) for a dense group;
   --   priority - the gun that kills the big enemy of the place armed for (damage a shot after its resistances, against its health): the
   --              gun with the longest reach and the heaviest shot when no such enemy is known (a sniper rifle, a railgun).
   --   backup   - a gun that out-reaches the general one, else one clearly stronger up close;
@@ -120,8 +120,8 @@ function D.roles(facts)
     if plain then add_to(plains, plain) end
     if blast then add_to(areas, blast) end
   end
-  -- The area gun: the best of those that can hit an area. It is not the gun for the bulk too (a gun fills one slot): that is chosen of
-  -- the other plain ones. Only with no other is it the general gun, and the area gun the next best.
+  -- The area gun comes first: the best of those that can hit an area. The gun for the bulk is the best plain one of the others; with no
+  -- other plain gun, the area gun holds both roles, unless another can hit an area too and takes that one.
   local function best_area(skip)
     local best
     for _, a in ipairs(areas) do
@@ -134,7 +134,7 @@ function D.roles(facts)
     local others = {}
     for _, p in ipairs(plains) do if p.name ~= area.name then others[#others + 1] = p end end
     if #others > 0 then plains = others
-    elseif #plains > 0 then area = best_area(area.name) end
+    elseif #plains > 0 then area = best_area(area.name) or area end
   end
   -- A heavy gun - a shot several times heavier than any other's, fired slower - is no gun for the bulk: it is the priority gun's.
   local heavy
