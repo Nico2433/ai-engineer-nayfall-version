@@ -86,6 +86,7 @@ pub(super) async fn other_fuel(server: &Server) -> R<()> {
         local was, built = rec.auto, rec.built
         rec.auto, rec.built, storage.goals = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}, {}
         for x = 6, 9 do for y = -2, 1 do s.create_entity{name = "iron-ore", position = {x + 0.5, y + 0.5}, amount = 500} end end
+        storage.sources_seen = nil -- (an earlier case's "no iron patch here" is kept, and ore a script makes doesn't change it)
         local m = put("stone-furnace", -4, 0) rec.built[m.unit_number] = m m.get_fuel_inventory().insert{name = "wood", count = 1}
         e.insert{name = "coal", count = 20} e.insert{name = "iron-ore", count = 20} e.insert{name = "stone-furnace"}
         local AP = mod('autopilot')

@@ -425,29 +425,42 @@ local function feeds(entry, name)
   return drawn ~= nil and (drawn.turret and proto.type == "ammo" or drawn.burns and core_proto.burns(proto, drawn.burns)) or false
 end
 
--- How many of the `have` of `key` (item_key) in a source stay there: its floor; of a chest something takes from the half, and a stack at
--- least. Half of what it held before the engineers began to take from it: takes within ORDER ticks of each other are one order's.
-local ORDER = 5 * 3600
-local function halved(unit, key)
-  local by = (data().halves or {})[unit]
-  local h = by and by[key]
-  return h and game.tick - h.tick < ORDER and h.had or 0
+-- What is kept of the takes of `key` (item_key) from a chest something takes from, written at a take only (drew): {out = what the engineers
+-- took and hadn't come back, left = what lay there after the last take, entity = the chest}, or nil.
+local function taken_of(entry, key)
+  local by = (data().taken or {})[entry.unit]
+  return by and by[key]
 end
+
+-- How much of that is still out with `have` there now: what is there past `left` came back.
+local function out_of(h, have) return h and math.max(0, h.out - math.max(0, have - h.left)) or 0 end
+
+-- Whether nothing is out of what `h` was kept for: its chest is gone, or it all came back (or a mod took the item away), or the works have used
+-- up what was left there (no more than the stack that always stays): they would have used what was taken by now, and what is brought is new.
+local function settled(h, key)
+  local name, quality = key:match("^[^/]+"), key:match("/(.+)$") or "normal"
+  if not (h.entity.valid and prototypes.item[name] and prototypes.quality[quality]) then return true end
+  local have = h.entity.get_item_count{name = name, quality = quality}
+  return have <= prototypes.item[name].stack_size or out_of(h, have) == 0
+end
+
+-- How many of the `have` of `key` in a source stay there: its floor; of a chest something takes from the half, and a stack at least: half of
+-- what would lie there had no engineer taken any.
 local function keep(entry, key, have)
   if not entry.drawn then return M.FLOOR[entry.kind] end
   local name = key:match("^[^/]+")
   if feeds(entry, name) then return have end
-  return math.max(prototypes.item[name].stack_size, math.ceil(math.max(have, halved(entry.unit, key)) / 2))
+  return math.max(prototypes.item[name].stack_size, math.ceil((have + out_of(taken_of(entry, key), have)) / 2))
 end
 
--- Some of the `have` of `key` in a chest something takes from is taken now.
-local function drew(entry, key, have)
-  if not entry.drawn then return end
+-- `n` of the `have` of `key` were taken from a source just now.
+local function drew(entry, key, have, n)
+  if not entry.drawn or n <= 0 then return end
   local d = data()
-  d.halves = d.halves or {}
-  local by = d.halves[entry.unit] or {}
-  d.halves[entry.unit] = by
-  by[key] = {had = math.max(have, halved(entry.unit, key)), tick = game.tick}
+  d.taken = d.taken or {}
+  local by = d.taken[entry.unit] or {}
+  d.taken[entry.unit] = by
+  by[key] = {out = out_of(by[key], have) + n, left = have - n, entity = entry.entity}
 end
 
 -- Changes a snapshot's count.
@@ -521,8 +534,8 @@ function M.withdraw(rec, src, item, quality, need)
     return nil, entry.drawn and have .. " " .. item .. " left there: " .. shared.KEPT or "only " .. have .. " " .. item .. " left there"
   end
   -- (The source's own stacks, each item's state kept; what doesn't fit stays.)
-  drew(entry, item_key(item, quality), have)
   local kept = shared.draw(rec, entry, item, quality, want)
+  drew(entry, item_key(item, quality), have, kept)
   local left = stock(entry, item, quality)
   if cached then M.set_snapshot(cached, item_key(item, quality), left) end
   local p = util.pos(ent.position)
@@ -534,7 +547,7 @@ end
 -- The scan (base_supply_scan.lua) and the views and queries (base_supply_view.lua) add their functions to M,
 -- given the local helpers they share.
 shared = {lanes = lanes, inventory_of = inventory_of, data = data, key_of = key_of, cell_key = cell_key, cell_of = cell_of, classify = classify,
-  item_key = item_key, entry_reserved = entry_reserved, stock = stock, feeds = feeds, keep = keep, drew = drew, ORDER = ORDER}
+  item_key = item_key, entry_reserved = entry_reserved, stock = stock, feeds = feeds, keep = keep, drew = drew, settled = settled}
 require("scripts.job.base_supply_scan")(M, shared)
 require("scripts.job.base_supply_view")(M, shared)
 require("scripts.job.base_supply_pads")(M, shared)
