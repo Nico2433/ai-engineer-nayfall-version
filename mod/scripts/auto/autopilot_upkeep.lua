@@ -6,6 +6,7 @@ local core_proto = require("scripts.core.proto")
 local crafts = require("scripts.crew.crafts")
 local put_away = require("scripts.core.put_away")
 local goals = require("scripts.production.goals")
+local how_near = require("scripts.knowledge.calm")
 local sources = require("scripts.knowledge.sources")
 local ap_core = require("scripts.auto.autopilot_core")
 local stocked = require("scripts.job.jobs_own_stock").stocked
@@ -123,6 +124,44 @@ function P.report_stuck_drills(rec)
   end
 end
 
+-- Whether a visit to `entity` may be made: not where the walk is sure death (knowledge/calm). Asked once for the buildings of one
+-- 32-tile square, of the walk to their middle, and only where a visit is wanted. What is left is asked again the next pass; said once
+-- while it lasts (again only after LEFT_SAID with nothing left).
+local LEFT_SAID = 5 * 60 * 60
+local function visits_to(rec, w)
+  local function square(p) return math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
+  local middles, asked = nil, {}
+  return function(entity)
+    if not middles then
+      middles = {}
+      for _, list in ipairs({w.burners, w.furnaces, w.plate_chests}) do
+        for _, x in ipairs(list) do
+          local p = x.position
+          local m = middles[square(p)] or {x = 0, y = 0, n = 0}
+          m.x, m.y, m.n = m.x + p.x, m.y + p.y, m.n + 1
+          middles[square(p)] = m
+        end
+      end
+    end
+    local key = square(entity.position)
+    if asked[key] == nil then
+      local m = middles[key]
+      local spot = m and {x = m.x / m.n, y = m.y / m.n} or entity.position
+      local level, v = how_near.walk(rec.entity, spot)
+      asked[key] = level ~= "death"
+      if not asked[key] then
+        local s = state(rec)
+        if game.tick - (s.left_for_death or -LEFT_SAID) >= LEFT_SAID then
+          tell(rec, "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: walking there is sure death (" ..
+            (v.units + v.guns + v.unknown) .. " enemies). I go back once it's safe.")
+        end
+        s.left_for_death = game.tick
+      end
+    end
+    return asked[key]
+  end
+end
+
 -- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
 local function maintenance(rec, w, refuel_only, own_only)
   local e = rec.entity
@@ -132,7 +171,7 @@ local function maintenance(rec, w, refuel_only, own_only)
   local world = goals.fuel_item(e.surface, e.force)
   local fuel_item = own_only and world or goals.work_fuel(e, 1, function() return stocked(rec)("coal") end)
   local coal = e.get_item_count(fuel_item)
-  local todo = {}
+  local todo, may_visit = {}, visits_to(rec, w)
   local urgent = false
   for _, b in ipairs(w.burners) do
     if fuel(b) < low_at(b) then urgent = true; break end
@@ -194,7 +233,7 @@ local function maintenance(rec, w, refuel_only, own_only)
     end
     local world_dead = false
     for _, drill in ipairs(dead) do
-      local f = fuel_of(drill)
+      local f = may_visit(drill) and fuel_of(drill) or nil
       if f == fuel_item then world_dead = true end
       if f and spare[f] > 0 then todo[#todo + 1] = insert(drill, f, 1); spare[f] = spare[f] - 1 end
     end
@@ -218,7 +257,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       if other and other.fuel_value > 0 then extra[#extra + 1] = p.name end
     end
     for _, l in ipairs(low) do
-      local f = fuel_of(l.entity)
+      local f = may_visit(l.entity) and fuel_of(l.entity) or nil
       for _, name in ipairs(f == fuel_item and extra or {}) do
         local slot = l.entity.get_fuel_inventory()
         spare[name] = spare[name] or e.get_item_count(name)
@@ -302,12 +341,16 @@ local function maintenance(rec, w, refuel_only, own_only)
     for _, furnace in ipairs(w.furnaces) do
       local output = furnace.get_output_inventory()
       local item = output and not output.is_empty() and output[1].valid_for_read and output[1].name
-      if item and output.get_item_count() >= COLLECT_AT and e.get_item_count(item) < CARRY_MAX then todo[#todo + 1] = take(furnace) end
+      if item and output.get_item_count() >= COLLECT_AT and e.get_item_count(item) < CARRY_MAX and may_visit(furnace) then
+        todo[#todo + 1] = take(furnace)
+      end
     end
     for _, chest in ipairs(w.plate_chests) do
       for _, plate in ipairs({"iron-plate", "copper-plate"}) do
         local n = chest.get_item_count(plate)
-        if n >= COLLECT_AT and e.get_item_count(plate) < CARRY_MAX then todo[#todo + 1] = take(chest, plate, math.min(n, CARRY_MAX)) end
+        if n >= COLLECT_AT and e.get_item_count(plate) < CARRY_MAX and may_visit(chest) then
+          todo[#todo + 1] = take(chest, plate, math.min(n, CARRY_MAX))
+        end
       end
     end
   end

@@ -231,6 +231,7 @@ local function upkeep(rec, e)
     low = empty
   end
   -- Held ammo, then ammo out of the gear chests and wherever supply finds it (kit.at_hand), then crafting.
+  places.dry(rec, low, false) -- (till nothing below finds rounds for them)
   local steps, need_craft, for_guard = {}, {}, {} -- (for_guard: the magazines wanted for the guard's turrets, over what the kit keeps)
   local hand, bring, fed = nil, {}, {} -- (`hand`: looked at once, for the first turret the pack has nothing for)
   local reserved = {}
@@ -319,6 +320,7 @@ local function upkeep(rec, e)
     end
   end
   -- Nothing to load and nothing to make.
+  places.dry(rec, low, true)
   d.short = {turrets_low = #low, make = to_make, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
   if game.tick - (d.short_told or -SHORT_TOLD) >= SHORT_TOLD then
     d.short_told = game.tick

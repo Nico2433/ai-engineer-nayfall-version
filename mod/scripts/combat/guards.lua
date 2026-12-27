@@ -13,7 +13,9 @@
 -- Turrets go up two at once: those a place had and lost, and the first pair of a place with none. More than that are paid from a share of
 -- the iron plates made (a quarter, half where something was just lost), so the building of the base isn't starved. One engineer goes.
 -- While a side something is held for (the cloud at its nest) has no first pair, no paid pair goes anywhere; while that pair waits for
--- materials, nothing is held for it (M.covered): the hold is there to put turrets first, not to stop what they are made of.
+-- materials, or its turrets stand empty with no magazines to be had or made, nothing is held for it (M.covered): the hold is there to
+-- put turrets first, not to stop what they are made of. Turrets nobody has loaded for ten minutes, whatever the reason, hold nothing
+-- and no other side's pairs wait on them. A side is waited for only by one who has it on their list.
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
@@ -239,6 +241,9 @@ local function against(e, kit, unit, wave)
   return (arms.supply(ctx))
 end
 
+-- Whether the first pair of `p` (one, where no more is wanted) stands at the middle it has now and can fire, as last counted.
+local function first_pair(p) return p.here_fire >= math.min(2, math.max(p.want or 2, 1)) end
+
 -- The turrets of `p`, counted into its record: `fire`, those that can fire, and `empty`, those an engineer has yet to load, at the
 -- middle it has now and at those it had before (places.covers); `here_fire` and `here_empty`, the same of the present middle alone.
 -- Inside an ordered ring all of the ring's are its present ones. `prune`: an earlier middle no turret stands at, or nothing but
@@ -259,6 +264,8 @@ local function count(surface, force, p, prune)
   end
   if ring then add(ring, ring.reach) else add(p.position, places.COVER) end
   p.here_fire, p.here_empty = fire, empty
+  -- (Since when turrets have stood empty there with no pair that fires.)
+  p.empty_since = empty > 0 and not first_pair(p) and (p.empty_since or game.tick) or nil
   if not ring then
     for i = #(p.also or {}), 1, -1 do
       local was = p.also[i]
@@ -268,14 +275,14 @@ local function count(surface, force, p, prune)
   p.fire, p.empty = fire, empty
 end
 
--- Whether the first pair of `p` (one, where no more is wanted) stands at the middle it has now and can fire, as last counted.
-local function first_pair(p) return p.here_fire >= math.min(2, math.max(p.want or 2, 1)) end
+-- Nobody has loaded its turrets for ten minutes: their engineer is on another planet, has no safe way there, or has nothing to load.
+local function abandoned(p) return p.empty_since ~= nil and game.tick - p.empty_since >= NO_GO end
 
 -- Whether `p` is a side something is held for that still lacks its first pair, and one can still go there.
 local function awaits_first(rec, p)
   if not (p.cloud and p.cloud.near) or NOES[p.answer] or p.taken or (p.off_till and game.tick < p.off_till) then return false end
   count(rec.entity.surface, rec.entity.force, p)
-  return not first_pair(p)
+  return not first_pair(p) and not abandoned(p)
 end
 
 -- What stands at `p` now and what it would take.
@@ -456,18 +463,22 @@ function M.next(rec, ask)
   end
   if due then look(rec, due, kit, threats) end
   local clouds = ask.threatened and game.tick >= ((rec.auto or {}).guard_retry or 0)
+  -- Those this asker has something to do with.
+  local function wanted(p)
+    return near(rec, p) and not (p.off_till and game.tick < p.off_till) and (p.lost_at or p.raid or (p.cloud and clouds))
+  end
   local list = {}
   for _, p in ipairs(places.list(surface, force)) do
     local lacking = p.want == nil or p.stand == nil or p.stand - (p.empty or 0) < math.max(p.want, p.stood or 0)
       or (p.here or p.stand) - (p.here_empty or 0) < math.max(math.min(2, p.want), p.stood or 0)
-    if near(rec, p) and not (p.off_till and game.tick < p.off_till) and lacking and (p.lost_at or p.raid or (p.cloud and clouds)) then
+    if lacking and wanted(p) then
       list[#list + 1] = p
     end
   end
   table.sort(list, M.before)
   local first_waits
   for _, p in ipairs(places.list(surface, force)) do
-    if awaits_first(rec, p) then first_waits = at(p) break end
+    if wanted(p) and awaits_first(rec, p) then first_waits = at(p) break end
   end
   local looks, last = 0, {done = true}
   for _, p in ipairs(list) do
@@ -516,7 +527,7 @@ function M.short(rec, p, what)
   p.short_told = true
   news.tell(rec, "The turrets for " .. at(p) .. " wait for materials (" .. what:gsub("^turrets: ", "") .. "): I don't hold building back for them till they are to hand.")
 end
-function M.supplied(p) p.short, p.short_told = nil, nil end
+function M.supplied(p) p.short, p.short_told, p.dry, p.dry_told = nil, nil, nil, nil end
 
 -- Whether no room, or giving up, leaves `p` alone now.
 function M.left_alone(p) return p.off_till ~= nil and game.tick < p.off_till end
@@ -529,7 +540,8 @@ function M.give_up(rec)
 end
 
 -- Whether nothing is to be waited for at `p`, a place: its first pair stands (first_pair), or no turret goes there (the answer is a
--- no, or they were taken out), or it can't be made now (M.short; no longer than a place given up is left, should nobody ask again).
+-- no, or they were taken out), or it can't be made now (M.short), or its empty turrets can't be loaded (places.dry; either no longer
+-- than a place given up is left, should nobody look again), or nobody has loaded them for as long.
 -- The first pair only: the ones after are paid from the plates made, so holding the drills and furnaces back for them would starve
 -- them.
 function M.covered(rec, p)
@@ -539,7 +551,15 @@ function M.covered(rec, p)
     M.supplied(p)
     return true
   end
-  return p.short ~= nil and game.tick - p.short < NO_GO
+  if p.dry and game.tick - p.dry < NO_GO then
+    if not p.dry_told then
+      p.dry_told = true
+      news.tell(storage.engineers[p.dry_by] or rec,
+        "The turrets at " .. at(p) .. " are empty and I can't make magazines: I don't hold building back for them till there are rounds.")
+    end
+    return true
+  end
+  return (p.short ~= nil and game.tick - p.short < NO_GO) or abandoned(p)
 end
 
 -- The place the cloud's nearest nest is toward, or nil.
