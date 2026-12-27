@@ -354,6 +354,7 @@ pub async fn run_with(
         ["key", rest @ ..] => key(rest, opts, read_secret),
         ["rcon", "check"] => rcon_check(opts).await,
         ["cli", "status"] => cli_status(None),
+        ["settings", "game", rest @ ..] => crate::games::console(rest, opts, read_secret),
         ["settings", rest @ ..] => {
             // (A model's levels are what its program says: asked first, as no running app has.)
             if matches!(rest.first(), Some(&"effort" | &"model-effort"))
@@ -443,6 +444,47 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[test]
+    fn saved_games_are_listed_chosen_added_and_removed_and_no_password_is_shown() {
+        let fx = Fx::new("games", Some(CLAUDE));
+        let run = |args: &[&str], secret| {
+            let mut all = vec!["settings", "game"];
+            all.extend_from_slice(args);
+            fx.run(&all, secret)
+        };
+        // (The password goes to the store first, as the app's start moves it.)
+        assert_eq!(fx.run(&["key", "set", "rcon"], Some("TEST-rcon")).code, 0);
+        assert_eq!(run(&["list"], None).text, "* This PC  127.0.0.1:27015");
+        let add = ["add", "Ana", "10.0.0.12", "27015"];
+        assert_eq!(run(&add, None).code, 1);
+        let added = run(&add, Some("TEST-friend"));
+        assert_eq!(added.code, 0, "{}", added.text);
+        assert_eq!(run(&["use", "Ana"], None).code, 0);
+        let list = run(&[], None).text;
+        assert_eq!(list, "  This PC  127.0.0.1:27015\n* Ana  10.0.0.12:27015");
+        assert_eq!(run(&["remove", "Ana"], None).code, 1);
+        assert_eq!(run(&["rename", "Ana", "Friend"], None).code, 0);
+        assert_eq!(run(&["use", "This PC"], None).code, 0);
+        assert_eq!(run(&["remove", "Friend"], None).code, 0);
+        let kept = fx.store.0.lock().unwrap().clone();
+        assert!(!kept.values().any(|v| v == "TEST-friend"), "{}", kept.len());
+        assert!(kept.values().any(|v| v == "TEST-rcon"));
+        // Factorio's own settings, once taken, are followed when they change.
+        let mut found = engineer_core::config::RconSettings {
+            host: "127.0.0.1".into(),
+            port: 27015,
+            password: "TEST-ini".into(),
+        };
+        crate::games::use_factorio(&fx.opts, &found, false).unwrap();
+        assert!(!crate::games::follow_factorio(&fx.opts, &found).unwrap());
+        (found.port, found.password) = (30000, "TEST-ini-new".into());
+        assert!(crate::games::follow_factorio(&fx.opts, &found).unwrap());
+        assert_eq!(run(&[], None).text, "* This PC  127.0.0.1:30000");
+        let kept = fx.store.0.lock().unwrap().clone();
+        assert!(kept.values().any(|v| v == "TEST-ini-new"));
+        assert!(!kept.values().any(|v| v == "TEST-ini"), "{}", kept.len());
     }
 
     const CLAUDE: &str = r#"{"provider":"anthropic","model":"sonnet","effort":"high","humor":2,"rcon":{"host":"127.0.0.1","port":27015,"password":"TEST-rcon"},"appId":"app"}"#;

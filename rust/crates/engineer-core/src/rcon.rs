@@ -26,6 +26,11 @@ impl std::fmt::Display for RconError {
 
 impl std::error::Error for RconError {}
 
+/// Why a game couldn't be reached: nothing came back at all, or the computer is there and nothing listens.
+pub const NOBODY: &str = "nobody answers at that address";
+pub const NOT_HOSTING: &str =
+    "nothing is listening there: no multiplayer game is being hosted (or Factorio is closed)";
+
 /// The largest packet body-plus-header read from the server (Factorio answers far below this).
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 
@@ -150,8 +155,13 @@ impl Rcon {
         let address = (self.options.host.as_str(), self.options.port);
         let stream = tokio::time::timeout(self.options.timeout, TcpStream::connect(address))
             .await
-            .map_err(|_| RconError::Other("no answer".into()))?
-            .map_err(|e| RconError::Other(e.to_string()))?;
+            .map_err(|_| RconError::Other(NOBODY.into()))?
+            .map_err(|e| {
+                RconError::Other(match e.kind() {
+                    std::io::ErrorKind::ConnectionRefused => NOT_HOSTING.into(),
+                    _ => format!("{NOBODY} ({e})"),
+                })
+            })?;
         self.stream = Some(stream);
         self.buffer.clear();
         self.auth_id = self.next_id;

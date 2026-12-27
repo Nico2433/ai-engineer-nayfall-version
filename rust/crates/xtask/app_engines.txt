@@ -55,6 +55,7 @@
 1 scratch engineer-core/paths: the invented home of a test build
 1 secret-shown ai-engineer-desktop/worker: the RCON password found in Factorio, into the window's hidden password box
 1 secret-shown ai-engineer/commands: the saved key, only for the address it was saved for, to list models
+2 secret-shown ai-engineer/games: the saved password compared with Factorio's own, to see whether it changed; neither is shown
 3 secret-shown engineer-core/catalog/backend: the key into the backend that sends it
 2 secret-shown engineer-core/detect/real: the saved Anthropic key, only to Anthropic's own address, to list its models' effort levels
 1 secret-shown engineer-core/cli/backends: the local server's key into the CLI's environment

@@ -8,6 +8,7 @@ pub mod catalog;
 pub mod cli;
 pub mod compaction;
 pub mod config;
+pub mod connections;
 pub mod credentials;
 pub mod detect;
 pub mod effort;

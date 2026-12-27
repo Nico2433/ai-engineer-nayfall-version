@@ -322,3 +322,61 @@ fn the_sessions_model_list_includes_what_the_detection_found() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Two saved games: choosing the other leaves the one played on alone, and nothing said in one is told in the other.
+#[test]
+fn choosing_another_saved_game_moves_there_and_each_keeps_its_own_conversation() {
+    run(async {
+        let rig = rig(FakeGame::start(), PASSWORD);
+        let other = FakeGame::start();
+        other.with(|g| g.session = "save2".into());
+        let mut saved = rig.shell.profiles.config.borrow().clone();
+        engineer_core::config::save_config(
+            &mut saved,
+            &engineer_core::config::SaveOptions {
+                config: rig.options.clone(),
+                changes: [(
+                    engineer_core::credentials::Slot::Rcon,
+                    engineer_core::config::Change::Value(PASSWORD.into()),
+                )]
+                .into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let port = i64::from(other.port);
+        crate::games::add(
+            &rig.options,
+            "Other",
+            "127.0.0.1",
+            port,
+            Some(PASSWORD),
+            false,
+        )
+        .unwrap();
+        let _run = rig.start();
+        rig.polled().await;
+        let say = async |game: &FakeGame, text: &str| {
+            game.push(11, "message", json!({"text": text}));
+            game.until("answered", |g| !g.asked("say").is_empty()).await;
+            rig.model.seen(text)
+        };
+        say(&rig.game, "words for the first").await;
+
+        crate::games::choose(&rig.options, "Other", None, false).unwrap();
+        other
+            .until("played in", |g| !g.asked("poll").is_empty())
+            .await;
+        let polls = rig.game.with(|g| g.asked("poll").len());
+        let asked = say(&other, "words for the other").await;
+        assert!(!asked[0].to_string().contains("words for the first"));
+        assert_eq!(rig.game.with(|g| g.asked("poll").len()), polls);
+
+        // Back: its own conversation is there, without the other's.
+        rig.game.with(|g| g.requests.clear());
+        crate::games::choose(&rig.options, "This PC", None, false).unwrap();
+        let asked = say(&rig.game, "back again").await;
+        let told = asked[0].to_string();
+        assert!(told.contains("words for the first") && !told.contains("words for the other"));
+    });
+}
