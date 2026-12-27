@@ -6,11 +6,11 @@
 4 admin net/bridge_test_ops: a test case's fake player
 1 can-place core/walkable: asks whether a character fits, not a building
 1 can-place crew/engineer_body: where a character can stand
+1 can-place job/ground: the game's own yes, asked before what stands there is named
 2 can-place job/jobs_place_spot: where a character can stand, and the drill spot search (a manual-build check)
 4 can-place job/kind_place: the player's own build check, for the spot it then clears and builds
 1 can-place job/shut_in: putting back its own part: the player's build check
 1 can-place production/bus_read: reads whether a belt could stand there (the ground)
-1 can-place production/cells_places: only the gate before naming what stands in a planned place
 1 can-place production/fluid_line_search: a pump spot, then warmth checked
 1 can-place production/fluid_line_sites: a pump spot, then warmth checked
 1 can-place production/pipe_net: a pipe spot, then its neighbours

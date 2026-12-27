@@ -7,6 +7,8 @@ local PASSES = {character = true, unit = true, ["spider-unit"] = true, ["segment
   ["spider-vehicle"] = true, ["combat-robot"] = true, ["construction-robot"] = true, ["logistic-robot"] = true}
 -- A row is what the building is for; a cell of it is where the askers differ.
 D.ROWS = {
+  -- a goal's own part: what the building collides with, asked of the game alone; one of its kind on the very spot is an upgrade
+  goal = {find = "collides", gate = "engine", upgrade = true},
   -- keep-busy, putting back: anything in its box, asked of util.can_build
   works = {find = "box", gate = "build", mine = true, passes = true, numbered = true},
   blueprint = {find = "collides", water = true}, -- words for a spot the game refused

@@ -44,7 +44,9 @@ local function things(rec, part, proto, r)
   local found = r.find == "box" and surface.find_entities_filtered{area = M.box(part.name, part.position, dir), type = geometry.PASSABLE, invert = true}
     or geometry.in_the_way(surface, proto, part.position, dir)
   for _, x in ipairs(found) do
-    if not PASSABLE[x.type] then out[#out + 1] = fact(rec, x, r) end
+    local upgraded = r.upgrade and x.type == proto.type and math.abs(x.position.x - part.position.x) < 0.1
+      and math.abs(x.position.y - part.position.y) < 0.1
+    if not (PASSABLE[x.type] or upgraded) then out[#out + 1] = fact(rec, x, r) end
   end
   return out
 end
@@ -54,6 +56,11 @@ local function allowed(e, part, r)
   if r.gate == "build" then
     return ledger.stands_at(e.surface, e.force, part.name, part.position, part.direction) ~= nil
       or util.can_build(e.surface, e.force, part.name, part.position, part.direction or 0)
+  end
+  if r.gate == "engine" then
+    return util.standing(e.surface, e.force, part.name, part.position) ~= nil or e.surface.can_place_entity{name = part.name,
+      position = part.position, direction = util.direction_arg(part.direction or 0), force = e.force,
+      build_check_type = defines.build_check_type.manual}
   end
   return false
 end
