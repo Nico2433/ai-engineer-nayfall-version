@@ -149,13 +149,25 @@ async fn build(server: &Server, save: &std::path::Path) -> R<Parts> {
         })
         .await?;
     // Let the goal's search get going, then stop the clock so what is compared is what is saved.
-    server
-        .until("a few seconds of work", 60.0, async || {
-            let t = server.lua("rcon.print(game.tick)").await?;
-            Ok((crate::case::number(&t) > 900.0).then_some(()))
+    // (Saved with the first walk done and the last not: the queue has moved and still has somewhere to go. The clock is stopped by the
+    // same command that sees it, and it runs slowly meanwhile, so that it isn't seen late.)
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    let walks = server
+        .until("the first walk done", 180.0, async || {
+            let r = server
+                .mod_lua(
+                    "local done = {} for _, t in ipairs(storage.tasks[0].list) do done[t.title] = t.status == 'done' end \
+                     if done.east then game.tick_paused = true end rcon.print(tostring(done.east) .. ' ' .. tostring(done.home))",
+                )
+                .await?;
+            Ok(r.trim().starts_with("true").then_some(r))
         })
         .await?;
-    server.lua("game.tick_paused = true rcon.print(1)").await?;
+    check!(
+        "reload/build",
+        walks.trim() == "true false",
+        "no walk was left when the first was seen done: the save would have nothing to move on"
+    );
     let (tick, parts) = snap(server).await?;
     println!("reload: saved at tick {tick}");
     for (k, v) in &parts {
