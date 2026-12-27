@@ -729,6 +729,7 @@ pub fn all() -> R<()> {
     engines::check()?;
     changes::check()?;
     one_engine::check()?;
+    one_matter::check()?;
     beside::check()?;
     app_engines::check()?;
     crate::defined::check()?;
@@ -789,6 +790,7 @@ mod hints;
 pub mod job_fields;
 mod kinds;
 pub mod one_engine;
+pub mod one_matter;
 mod poles;
 pub mod searches;
 #[cfg(test)]

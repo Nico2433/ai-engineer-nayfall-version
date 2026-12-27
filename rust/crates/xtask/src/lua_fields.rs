@@ -4,7 +4,7 @@
 //! module whose fields are made by a computed key.
 
 mod planets;
-pub use planets::unlisted;
+pub use planets::{defense_writes, unlisted};
 
 use std::collections::{BTreeMap, BTreeSet};
 
