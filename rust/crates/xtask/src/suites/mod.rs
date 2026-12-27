@@ -28,6 +28,7 @@ pub mod far_stock;
 pub mod fluid_lines;
 pub mod game;
 pub mod game_agent;
+pub mod gear;
 pub mod ghost_order;
 pub mod goals;
 pub mod goals_rates;
@@ -147,6 +148,7 @@ registry! {
     "far-stock" => far_stock,
     "where-is-it" => where_is_it,
     "obtain" => obtain,
+    "gear" => gear,
     "imports" => imports,
     "migration" => migration,
     "models" => models,
