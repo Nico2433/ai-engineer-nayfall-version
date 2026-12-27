@@ -178,7 +178,7 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `hurt`, `note` | `knowledge/guard_places.lua` `damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/hit`, `defense/damagescope` |
+| `hurt`, `note` | `events/events_combat.lua` (the types watched); `knowledge/guard_places.lua` `damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/bittensilo`, `defense/hit`, `defense/damagescope` |
 | `idle`, `wait` | `combat/mend.lua` `repairs` | `defense/hit` |
 | `robots`, `theirs` | `combat/mend.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
 | `held`, `said` | `combat/mend.lua` `packs_to_be_had`, `repairs` | `defense/nopacks`, `defense/repair-list` |

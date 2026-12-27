@@ -192,10 +192,12 @@ pub(super) async fn bitten_silo(server: &Server) -> R<()> {
         let now = "local t=storage.t_wall rcon.print(helpers.table_to_json({health=t.health,max=t.max_health,listed=P.damaged_unit(rec,t.unit_number)}))";
         read(case, name, &ask(server, now).await?);
         wait_ticks(server, 900).await?;
-        read(
-            case,
-            &format!("{name}, 15 s later"),
-            &ask(server, now).await?,
+        let later = ask(server, now).await?;
+        read(case, &format!("{name}, 15 s later"), &later);
+        check!(
+            "defense/bittensilo",
+            later["health"] == later["max"] && later["listed"] == false,
+            "{name}: a bite on it is mended: {later}"
         );
     }
     Ok(())

@@ -18,17 +18,19 @@ local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
 local base_supply = require("scripts.job.base_supply")
 
--- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
+-- What is watched: a bite on one is an attack and it is mended, one destroyed gets turrets (keep-busy puts them there); and the
+-- engineer dying. (Walls are watched for bites only, in the damage filters below.)
 local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",
   "offshore-pump", "lab", "inserter", "container", "transport-belt", "underground-belt", "splitter",
   "pipe", "pipe-to-ground", "ammo-turret", "electric-turret", "fluid-turret", "gate",
-  "radar", "roboport", "solar-panel", "accumulator"}
+  "radar", "roboport", "solar-panel", "accumulator", "logistic-container", "cargo-landing-pad", "storage-tank", "pump", "beacon",
+  "reactor", "heat-pipe", "rocket-silo", "artillery-turret", "agricultural-tower"}
 -- A part of anything may be of any type (parts.died), so every death is told but those of the commonest of nature and the
 -- enemy, left out by type below (others of theirs, Gleba's walkers, asteroids and wild plants, are told too: one lookup
 -- each). What else is done for a death is done for the types above, as before.
 local told = {}
 for _, t in ipairs(ATTACKED_TYPES) do told[t] = true end
-for _, t in ipairs({"logistic-container", "car", "spider-vehicle", "cargo-landing-pad"}) do told[t] = true end
+for _, t in ipairs({"car", "spider-vehicle"}) do told[t] = true end
 local died_filters = {}
 for i, t in ipairs({"unit", "unit-spawner", "turret", "tree", "fish", "simple-entity"}) do
   died_filters[i] = {filter = "type", type = t, invert = true, mode = "and"}
