@@ -299,7 +299,7 @@ fn the_buttons_of_the_settings_page() {
     w.view.factorio = None;
     let detect = w.click("Detect Factorio's settings");
     assert_eq!(detect, [Action::DetectGame]);
-    let header = format!("Engineer   Humor: {} · Effort: medium", {
+    let header = format!("Engineer   Humor: {}", {
         let label = engineer_core::config::HUMOR_LABELS[2];
         label.split(':').next().unwrap()
     });
@@ -309,7 +309,6 @@ fn the_buttons_of_the_settings_page() {
     }
     let humor = w.click(engineer_core::config::HUMOR_NAMES[3]);
     assert_eq!(humor, [Action::SetHumor(3)]);
-    assert_eq!(w.click("High"), [Action::SetEffort("high".into())]);
     let cheats = w.switch("Offer cheats to the active model");
     assert_eq!(cheats, [Action::SetCheats(true)]);
     let think = w.switch("Let the active model think");

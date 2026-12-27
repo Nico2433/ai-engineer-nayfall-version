@@ -99,6 +99,7 @@ What is still outside an engine is counted, not guessed: the lists of [`check`](
 
 ## Moving to it
 
+- **One designs, another builds, the first evaluates** (owner). Each engine or procedure starts as a written design: what it decides or orders, its steps, the four answers, what it gives back when it stops, the cases that prove it. Whoever builds it says where they left the design and why. The designer then reads the code against it, and only then is it joined. A small mend with its failing case needs none of this.
 - **0.3.0:** written down. What is built new follows it, the turrets sized to the attack first (`combat/guard`).
 - **After it, one engine at a time**, each with its cases before and after, and no change a player didn't ask for. The order is in the [roadmap](roadmap.md#next), starting with where an item is had. Not all at once: that would break what works.
 - An engine has moved when its row in `check`'s lists is empty, its answers are the four above, and its decisions have cases that need no game played out.

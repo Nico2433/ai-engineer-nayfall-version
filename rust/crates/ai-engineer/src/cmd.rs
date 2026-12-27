@@ -125,7 +125,11 @@ fn status(opts: &ConfigOptions, json_out: bool, port: u16) -> Out {
             "provider": config.provider,
             "model": config.model,
             "activeProfile": active,
-            "effort": config.manner.effort,
+            // (The model in use's own; null: its default.)
+            "effort": engineer_core::catalog::list_profiles(&config, &opts.env())
+                .iter()
+                .find(|p| p.name() == active)
+                .and_then(|p| engineer_core::settings::effort_choice(p).own),
             "humor": config.manner.level(),
             "rcon": rcon,
             "keys": k,
@@ -350,7 +354,16 @@ pub async fn run_with(
         ["key", rest @ ..] => key(rest, opts, read_secret),
         ["rcon", "check"] => rcon_check(opts).await,
         ["cli", "status"] => cli_status(None),
-        ["settings", rest @ ..] => app::settings(rest, opts),
+        ["settings", rest @ ..] => {
+            // (A model's levels are what its program says: asked first, as no running app has.)
+            if matches!(rest.first(), Some(&"effort" | &"model-effort"))
+                && let Ok(config) = need_config(opts)
+            {
+                let deps = crate::opencode::real_deps(opts.clone());
+                let _ = engineer_core::detect::detect(&config, &deps).await;
+            }
+            app::settings(rest, opts)
+        }
         ["autostart", rest @ ..] => app::autostart(rest, opts),
         ["opencode", rest @ ..] => app::opencode(rest, opts),
         ["integrate", rest @ ..] => app::integrate(rest, opts),

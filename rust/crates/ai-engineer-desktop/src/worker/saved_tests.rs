@@ -114,6 +114,7 @@ async fn save_and_start_while_it_waits_for_a_game_plays_with_what_was_saved() {
             port: rig.game.port.into(),
             password: PASSWORD.into(),
             humor: 3,
+            effort: None,
         },
         start: true,
     });
@@ -187,6 +188,7 @@ async fn a_mistake_in_config_json_is_shown_and_neither_start_nor_the_wizard_goes
             port: 1,
             password: "p".into(),
             humor: 2,
+            effort: None,
         },
         start: false,
     });

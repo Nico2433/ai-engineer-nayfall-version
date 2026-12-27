@@ -5,9 +5,9 @@ use crate::openai::OpenaiForm;
 use crate::theme::*;
 use crate::widgets::*;
 use crate::wizard::{self, Wizard};
-use ai_engineer::commands::{KeyState, ProviderView, ServerInput, ServerView};
+use ai_engineer::commands::{KeyState, ModelView, Overview, ProviderView, ServerInput, ServerView};
 use eframe::egui::{self, Color32, CornerRadius, Key, Margin, RichText, Stroke, Ui, Vec2};
-use engineer_core::config::{Backend, EFFORTS, HUMOR_LABELS, HUMOR_NAMES, LocalApi};
+use engineer_core::config::{Backend, HUMOR_LABELS, HUMOR_NAMES, LocalApi};
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
@@ -48,6 +48,8 @@ pub struct UiState {
     pub wizard: Option<Wizard>,
     /// The provider picked in the dropdowns (its models are the other dropdown's).
     pub provider: String,
+    /// The model just picked on the status page: its effort is offered there.
+    pub just_picked: Option<String>,
     pub server: ServerForm,
     pub openai: OpenaiForm,
     pub game: GameForm,
@@ -77,6 +79,7 @@ impl UiState {
             activity_open: false,
             wizard: None,
             provider: String::new(),
+            just_picked: None,
             server: ServerForm::default(),
             openai: OpenaiForm::default(),
             game: GameForm::default(),

@@ -110,8 +110,8 @@ impl Worker {
                 self.edit(move |c, _| set_humor(c, h).map(|_| "Humor saved.".to_string()))
                     .await
             }
-            Action::SetEffort(e) => {
-                self.edit(move |c, _| set_effort(c, &e).map(|_| "Effort saved.".to_string()))
+            Action::SetModelEffort { name, value } => {
+                self.edit(move |c, env| set_profile_flag(c, env, &name, Flag::Effort(value)))
                     .await
             }
             Action::SetCheats(on) => self.set_flag(Flag::Cheats(on)).await,

@@ -166,6 +166,11 @@ pub fn check_cli_profile(value: &Value) -> Result<CliProfile, String> {
         allow_managed_policy: None,
         cheats: None,
         effort: None,
+        model_effort: p
+            .get("modelEffort")
+            .and_then(Value::as_str)
+            .filter(|e| crate::effort::is_level(e))
+            .map(String::from),
         opencode_local: None,
     };
     if let Some(local) = p.get("opencodeLocal") {

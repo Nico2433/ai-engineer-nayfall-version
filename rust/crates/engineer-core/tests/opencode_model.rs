@@ -64,7 +64,6 @@ fn run_of<'a>(game: &'a Quiet, signal: &'a Signal) -> CliRun<'a> {
         fresh_prompt: None,
         conversation: "c".into(),
         session: None,
-        effort: None,
         signal,
         game,
     }

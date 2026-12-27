@@ -37,6 +37,13 @@ pub(super) fn local_prefix(
 }
 
 impl Agent {
+    pub(super) fn take_effort_line(&self) -> Option<String> {
+        let mut held = self.effort_line.borrow_mut();
+        std::mem::take(&mut held.1)
+            .then(|| held.0.clone())
+            .flatten()
+    }
+
     /// The request the next response is asked for (what the provider receives).
     pub fn request(&self) -> Value {
         if let Some(local) = self.plain_model() {
@@ -80,10 +87,19 @@ impl Agent {
             Value::Array(self.with_handoff(self.seen().0)),
         );
         request.insert("thinking".into(), Value::Object(thinking));
-        request.insert(
-            "output_config".into(),
-            json!({"effort": config.manner.effort}),
+        // (Nothing: the model's own default.)
+        let sent = crate::effort::decide(
+            crate::effort::CLAUDE_API,
+            model.id,
+            config.effort.as_deref(),
         );
+        if sent.line != self.effort_line.borrow().0 {
+            let fresh = sent.line.is_some();
+            *self.effort_line.borrow_mut() = (sent.line.clone(), fresh);
+        }
+        if let Some(effort) = sent.level {
+            request.insert("output_config".into(), json!({"effort": effort}));
+        }
         // The growing conversation uses the default 5-minute cache (it must come after the 1-hour one).
         request.insert("cache_control".into(), json!({"type": "ephemeral"}));
         // Every request resends the whole conversation, so summarize it well before the 150K default.
