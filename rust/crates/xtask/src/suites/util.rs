@@ -4,6 +4,7 @@ use crate::server::{Server, private_dir, root};
 use crate::{R, check};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// A save kept from one server to the next, `.local/<name>-<process id>.zip`: each run's own, since two variants of a suite may run
 /// from one tree at the same time. Removed when dropped, after a failure too (`keep` leaves it).
@@ -193,10 +194,15 @@ pub async fn tick(server: &Server) -> R<i64> {
 /// Waits until the game has run `n` more ticks. A wait a test means in game time is this, never a sleep: a busy PC runs the game
 /// slower than its speed asks. The wall clock only guards against a hung game (a quarter of normal speed, and a minute).
 pub async fn wait_ticks(server: &Server, n: i64) -> R<()> {
+    wait_ticks_every(server, n, Duration::from_millis(300)).await
+}
+
+/// `wait_ticks` that asks the server every `every`: for a suite of many short waits.
+pub async fn wait_ticks_every(server: &Server, n: i64, every: Duration) -> R<()> {
     let until = tick(server).await? + n;
     let wall = 60.0 + n as f64 / 15.0;
     server
-        .until(&format!("{n} game ticks"), wall, async || {
+        .until_every(&format!("{n} game ticks"), wall, every, async || {
             Ok((tick(server).await? >= until).then_some(()))
         })
         .await
