@@ -172,6 +172,11 @@ local function later(rec, machine, why)
   return why .. " and has made no progress for 5 minutes" .. (cause and (": it " .. cause) or " (check its power and fuel)")
 end
 
+-- What to say of the fuel `name` x `count` in a slot that keeps another out.
+function M.holds_words(name, count)
+  return "its fuel slot holds " .. count .. " " .. name .. ": take that out first (take " .. name .. ")"
+end
+
 -- A fuel slot that holds one fuel takes no other: the step that takes it out before `item`, a fuel `machine` burns, is put in; nil when
 -- `item` goes in as it is (or isn't a fuel there). For the engineer's own machines: `step.item` and `step.count` are what is in the way.
 function M.fuel_out(machine, item)
@@ -247,7 +252,7 @@ function M.answer(rec, machine, item, recipe)
   local want = recipe or M.recipe_for(machine.force, machine.prototype, item)
   if not want then
     local out = M.fuel_out(machine, item)
-    if out then return "its fuel slot holds " .. out.count .. " " .. out.item .. ": take that out first (take " .. out.item .. ")" end
+    if out then return M.holds_words(out.item, out.count) end
     return "nothing it can make now uses " .. item .. " alone"
   end
   local e = rec.entity

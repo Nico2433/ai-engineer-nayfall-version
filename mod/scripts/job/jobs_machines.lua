@@ -4,6 +4,10 @@ local drills = require("scripts.core.drills")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local jobs_find = require("scripts.job.jobs_find")
+local feeders = require("scripts.core.feeders")
+local geometry = require("scripts.core.geometry")
+local util = require("scripts.core.util")
+local base_supply = require("scripts.job.base_supply")
 local smelts_into = jobs_find.smelts_into
 
 local P = {}
@@ -89,13 +93,18 @@ local function takeable(m, item)
   return output and output.get_item_count(item) or 0
 end
 
--- Whether drill `d`, which feeds `machine` (a furnace or a chest), makes it a source of `item`: a chest of what the drill digs, a furnace
--- of what that smelts into and nothing else (the ore in it is never taken out). Counts before the first ore has arrived.
-local function drill_gives(machine, d, item)
+-- What drill `d` digs, as the item it gives; nil: none.
+local function dug(d)
   local ore = d.mining_target
   if not (ore and ore.valid) then ore = drills.ore_under(d) end
   local drop = ore and ore.prototype.mineable_properties.products
-  local product = drop and drop[1] and drop[1].name
+  return drop and drop[1] and drop[1].name
+end
+
+-- Whether drill `d`, which feeds `machine` (a furnace or a chest), makes it a source of `item`: a chest of what the drill digs, a furnace
+-- of what that smelts into and nothing else (the ore in it is never taken out). Counts before the first ore has arrived.
+local function drill_gives(machine, d, item)
+  local product = dug(d)
   if product and smelter.is(machine) then product = smelts_into(machine.force, product) end
   return product ~= nil and product == item
 end
@@ -106,6 +115,46 @@ local function fed_by_drill(machine, item)
     if drill_gives(machine, d, item) then return true end
   end
   return false
+end
+
+local BELTS = {"transport-belt", "underground-belt", "splitter"}
+local SOURCES = {"container", "logistic-container", "linked-container", "infinity-container", table.unpack(BELTS)}
+
+-- What is on its way into `machine`: what its drills dig, and what its inserters hold or pick up from.
+local function coming(machine)
+  local out = {}
+  for _, d in ipairs(drills.feeders(machine)) do out[#out + 1] = dug(d) end
+  for _, arm in ipairs((feeders.giving(machine, machine.force))) do
+    if arm.type == "inserter" then
+      if arm.held_stack.valid_for_read then out[#out + 1] = arm.held_stack.name end
+      -- (By where it picks up: `pickup_target` isn't set for an arm that never had anywhere to drop into.)
+      local from = util.standing_type(machine.surface, nil, SOURCES, arm.pickup_position, 0.1)
+      if from and containers.is_chest(from.type) then
+        for _, st in ipairs(from.get_inventory(defines.inventory.chest).get_contents()) do out[#out + 1] = st.name end
+      elseif from then
+        for i = 1, from.get_max_transport_line_index() do
+          for _, st in ipairs(from.get_transport_line(i).get_contents()) do out[#out + 1] = st.name end
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- A furnace set by recipe with none set takes nothing, so what is on its way to it never gets in and nothing comes of waiting. One
+-- `rec` may touch (its own, or pinged) is set to what makes `item` of that; nil then, and for any other machine. Else what to say.
+local function unset(rec, machine, item)
+  if not (machine.valid and smelter.by_recipe(machine) and not machine.get_recipe()) then return nil end
+  for _, ore in ipairs(coming(machine)) do
+    local name = smelter.recipe_for(machine.force, machine.prototype, ore)
+    if name and makes(machine.force.recipes[name], item) then
+      if base_supply.its_own(rec, machine) then
+        machine.set_recipe(name)
+        return nil
+      end
+      return "the " .. machine.name .. " at " .. geometry.short_text(machine.position) .. " has no recipe set: set it, or ping it"
+    end
+  end
 end
 
 -- A player waits at a furnace for the last plates instead of walking off with half. True while
@@ -137,9 +186,12 @@ end
 
 -- `inside` (take): wait only for what the machine can make of what was in it when the engineer got there. One an inserter
 -- keeps fed never stops, and is somebody's production: what is ready is taken and the job goes on (`job.still_made`).
-local function keep_waiting(job, machine, item, wanted, inside)
+local function keep_waiting(rec, job, machine, item, wanted, inside)
+  job.no_recipe = nil
   local ready = takeable(machine, item)
   if ready >= wanted then return false end
+  job.no_recipe = unset(rec, machine, item)
+  if job.no_recipe then return false end
   -- (products_finished exists on crafting machines only: a tower or a chest has none and reading it raises.)
   local crafts = machine.type == "furnace" or machine.type == "assembling-machine"
   local mark = ready + (crafts and machine.products_finished or 0)
@@ -176,6 +228,7 @@ end
 P.WAIT_TICKS = WAIT_TICKS
 P.drill_gives = drill_gives
 P.fed_by_drill = fed_by_drill
+P.unset = unset
 P.keep_waiting = keep_waiting
 P.making = making
 P.output_blocked = output_blocked

@@ -228,7 +228,7 @@ local function collected(rec, job, target)
     end
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
-      if not job.no_wait and keep_waiting(job, m, job.item, share) then return false end
+      if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then return false end
       local got = base_supply.take_out(rec, m, job.item, math.min(need, takeable(m, job.item)))
       job.collected = (job.collected or 0) + got
       if got > 0 then job.gave_at = game.tick end
@@ -236,8 +236,9 @@ local function collected(rec, job, target)
       -- (What a furnace is short of says more than its status, as in kind_take.)
       local lacks = short and short_input(m, job.item)
       local cause = short and not lacks and smelter.cause(m)
-      if lacks or cause then job.stopped = "the " .. m.name .. " at " .. geometry.short_text(m.position) .. (lacks and (": " .. lacks) or (" " .. cause)) end
-      if not job.no_wait and target > e.get_item_count(job.item) and (making(m, job.item) or fed_by_drill(m, job.item)) then
+      if job.no_recipe then job.stopped = job.no_recipe
+      elseif lacks or cause then job.stopped = "the " .. m.name .. " at " .. geometry.short_text(m.position) .. (lacks and (": " .. lacks) or (" " .. cause)) end
+      if not job.no_wait and not job.no_recipe and target > e.get_item_count(job.item) and (making(m, job.item) or fed_by_drill(m, job.item)) then
         job.again = job.again or {}
         job.again[#job.again + 1] = m
       end
