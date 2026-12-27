@@ -7,7 +7,7 @@ Date: 26. 12. 2026
     - A bus block with one final machine puts its product straight into the chest.
     - It reports shortages on the bus, naming the line. If you cancel, it leaves the machines and undoes what it can.
     - A bus block counts only what feeds that bus, mining drills included, and says when it can't see the source.
-    - Asked for more than the bus has to spare, it builds for what fits and says how much.
+    - Asked for more than the bus has to spare, or than one block can do, it builds for what fits and says why.
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
     - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
     - It fights biters attacking your buildings when it thinks it can win.

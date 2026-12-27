@@ -74,13 +74,6 @@ async fn ask(server: &Server) -> R<()> {
         "the bus at the start:\n{}",
         modl(server, &lines).await?.trim()
     );
-    if at != "none" {
-        modj(server, &format!("local rec = storage.engineers[storage.who] local p = rec.owner > 0 and game.get_player(rec.owner) \
-            mod('marks').record(p or {{index = rec.owner, name = 'owner', force = rec.entity.force, surface = rec.entity.surface}}, '[gps={at},nauvis]', storage.who) rcon.print('{{}}')")).await?;
-        println!("pinged ({at})");
-        println!("{}", modl(server, "local rec = storage.engineers[storage.who] local who, state = mod('util').asking(rec) local k = (storage.pings or {})[storage.who] or {} \
-            rcon.print('asking: ' .. state .. ', speaker ' .. serpent.line(rec.speaker) .. ', kept ' .. serpent.line(k) .. ', recalled ' .. #mod('marks').recalled(rec) .. ', tick ' .. game.tick)").await?.trim());
-    }
     if keep {
         println!("{}", modl(server, &format!("local rec = storage.engineers[storage.who] \
             for _, g in ipairs(mod('goals').list(storage.who)) do if g.item == '{item}' and g.status ~= 'CANCELLED' then g.status = 'CANCELLED' rcon.print('cancelled in the copy: ' .. g.id .. ' of ' .. g.origin) end end \
@@ -91,6 +84,13 @@ async fn ask(server: &Server) -> R<()> {
     let mut jobs: std::collections::BTreeMap<String, usize> = Default::default();
     let mut began = 0;
     for item in item.split(',') {
+        if at != "none" {
+            modj(server, &format!("local rec = storage.engineers[storage.who] local p = rec.owner > 0 and game.get_player(rec.owner) \
+            mod('marks').record(p or {{index = rec.owner, name = 'owner', force = rec.entity.force, surface = rec.entity.surface}}, '[gps={at},nauvis]', storage.who) rcon.print('{{}}')")).await?;
+            println!("pinged ({at})");
+            println!("{}", modl(server, "local rec = storage.engineers[storage.who] local who, state = mod('util').asking(rec) local k = (storage.pings or {})[storage.who] or {} \
+            rcon.print('asking: ' .. state .. ', speaker ' .. serpent.line(rec.speaker) .. ', kept ' .. serpent.line(k) .. ', recalled ' .. #mod('marks').recalled(rec) .. ', tick ' .. game.tick)").await?.trim());
+        }
         if !keep && crate::case::selector("ASK_NOASK").is_none() {
             let rate = crate::case::selector("ASK_RATE")
                 .map_or_else(String::new, |r| format!(", per_minute = {r}"));

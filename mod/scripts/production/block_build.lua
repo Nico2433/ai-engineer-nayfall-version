@@ -399,7 +399,7 @@ function phases.plan(b, rec)
   local found
   found, b.tier_note = block_plan.had(b.found, e.force, e.surface, tier)
   local spec, why = block_plan.spec{item = b.goal, bus = b.left, force = e.force, surface = e.surface, center = b.mark,
-    belt = b.names.belt, rate = b.rate, found = found, can = function(name) return tier(name) == 0 end,
+    belt = b.names.belt, rate = b.rate, upto = b.lowered and b.lowered.asked, found = found, can = function(name) return tier(name) == 0 end,
     pole = poles.facts(pole, "normal")}
   if not spec then return M.no_shape(b, rec, why) end
   b.shape = block_shape.start(spec)
@@ -491,11 +491,28 @@ function phases.shape(b, rec)
       return blocked(b, "RATE_LIMIT: " .. (dead or search.why .. ". " .. short_text(b, item, b.left[item] or 0, needs) .. "; " ..
         cure(b, item) .. ". " .. lines_text(b)))
     end
+    -- (Refused as asked by the block's own size or check: planned again for what does fit, and said.)
+    if b.rate then
+      local many = search.short and search.short.limit == "machines"
+      b.lowered = {asked = b.rate, why = many and "more machines than one block takes" or search.why}
+      b.rate, b.shape, b.phase = nil, nil, "plan"
+      return
+    end
     return M.no_shape(b, rec, search.why)
   end
   b.block = search.block
-  local less = b.lowered and string.format("%s gives %.1f/s to spare, enough for %.2f of the %.2f/s of %s asked: built for that",
-    b.lowered.item, b.lowered.gives, b.block.rate, b.lowered.asked, b.goal)
+  local low, less = b.lowered, nil
+  if low and b.block.rate < low.asked - 1e-6 then
+    -- (What a smaller count was taken for comes first: the lines may have allowed more than the block itself holds.)
+    local own = b.block.instead_of and b.block.instead_of.why or low.why
+    if own then
+      less = string.format("one block beside this bus makes %.2f/s of the %.2f/s of %s asked at most (%s): built for that",
+        b.block.rate, low.asked, b.goal, own)
+    else
+      less = string.format("%s gives %.1f/s to spare, enough for %.2f of the %.2f/s of %s asked: built for that",
+        low.item, low.gives, b.block.rate, low.asked, b.goal)
+    end
+  end
   local _, takes = rates.counts(search.spec.plan, b.block.rate)
   b.product_recipe = search.spec.plan.steps[b.goal].recipe
   b.step_recipes = {} for _, step in pairs(search.spec.plan.steps) do b.step_recipes[step.recipe] = true end -- (a set)

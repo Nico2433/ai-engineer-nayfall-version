@@ -727,3 +727,47 @@ pub(super) async fn a_line_falls(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Asked for more than the lines give and more than one block's own belts carry: built for what a block can, both said plainly.
+pub(super) async fn past_one_block(server: &Server) -> R<()> {
+    let case = &CASES[4];
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(case)).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+    )
+    .await?;
+    modj(server, ITEMS).await?;
+    modj(server, "game.speed = 30 rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    let (x, y) = mark(case);
+    let added = goal(
+        server,
+        json!({"item": case.goal, "x": x, "y": y, "per_minute": 1200}),
+    )
+    .await?;
+    remember(server, &added["id"]).await?;
+    let at = wait(server, "the block planned", |s| {
+        !["recipes", "budget", "plan", "shape"]
+            .iter()
+            .any(|p| s["phase"] == json!(p))
+    })
+    .await?;
+    let got = modj(server, "local b = storage.blocks.list[storage.block] rcon.print(helpers.table_to_json({rate = b and b.block and b.block.rate, said = b and b.warning, why = b and b.why}))").await?;
+    println!("  {got} {at}");
+    let said = got["said"].as_str().unwrap_or("");
+    check!(
+        T,
+        got["rate"].as_f64().is_some_and(|r| r > 2.0 && r < 20.0)
+            && said.contains("built for that")
+            && said.contains("one block beside this bus makes")
+            && !said.contains(" at ("),
+        "built for what one block carries, and said: {got}"
+    );
+    Ok(())
+}

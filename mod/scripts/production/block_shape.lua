@@ -418,7 +418,7 @@ end
 
 function M.start(spec)
   local search = {spec = spec, index = 1, extra = 0}
-  local rate, short = rates.rate(spec.plan, spec.left, spec.rate)
+  local rate, short = rates.rate(spec.plan, spec.left, spec.rate, spec.upto)
   if not rate then
     search.done, search.short = true, short
     search.why = short.limit == "machines" and string.format("one block makes %.2f/s at most: more machines than it takes", short.most)
@@ -495,7 +495,9 @@ local function judge(search, work, got)
   local block = work.block
   if got.errors then return next_one(search, got.errors[1], work.all, work.shared) end
   if got.rate + 1e-6 < count * per then
-    local why = got.limit.what .. " at (" .. got.limit.x .. "," .. got.limit.y .. ") gives " .. string.format("%.2f", got.rate) .. "/s"
+    -- (Said to the player: no tile of the block, which means nothing to them.)
+    local what = got.limit.what == "a belt lane" and "a belt lane inside it" or got.limit.what
+    local why = string.format("%s holds it to %.2f/s", what, got.rate)
     -- (Down to one final machine and an inserter still short: said as what would make it possible.)
     if count == 1 and got.limit.what == "the inserter" then
       why = "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
