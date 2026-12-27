@@ -80,7 +80,7 @@ pub(super) async fn reading(server: &Server) -> R<()> {
 /// A turret clear broken off: what stays is told, without a promise no clear keeps.
 async fn left_behind(server: &Server) -> R<()> {
     let out = modl(server, &format!("{} local W=mod('clear_walk') local t=s.create_entity{{name='gun-turret',position={{5,5}},force=e.force}} \
-        local left=W.finish({{groups={{}},all={{}},total=0,spawners=0,placed=1,recovered=0,lost=0,ammo_used=0,flares=0,methods={{}},turrets={{t}}}},'x') \
+        local left=W.finish({{groups={{}},all={{}},total=0,spawners=0,placed=1,recovered=0,lost=0,ammo_used=0,flares=0,methods={{}},turrets={{t}},over=true}},'x') \
         rcon.print(left.left_behind)", stage(""))).await?;
     check!(
         "defense/reading-left",
