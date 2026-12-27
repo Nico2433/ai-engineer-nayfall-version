@@ -451,8 +451,8 @@ async fn loaded_without(server: &Server) -> R<()> {
     let got = modj(server, STATE).await?;
     let held = modj(server, LOOK).await?;
     println!("loaded, the armor's mod gone: {got} {held}");
-    // (The game drops what it had queued for a recipe that is gone, the old armor with it, as it does for a player. What the
-    // grid had is in the pack, and nothing raises or waits.)
+    // (The game drops what it had queued for a recipe that is gone, the old armor with it. What the grid had is in the pack,
+    // and nothing raises or waits.)
     check!(
         T,
         got["swap"] == json!(false)
