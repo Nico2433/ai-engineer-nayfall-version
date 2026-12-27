@@ -16,6 +16,7 @@ local claims = require("scripts.production.claims")
 
 local M = {}
 
+local OUT_OF_REACH = "the taps would spread over"
 local ALONG = 64 -- tiles past the mark tried on each side
 local CHECKS = 7 -- entities checked against the ground a step
 
@@ -174,12 +175,19 @@ local function taps(search, rec, at)
   local plan, reason = bus_taps.plan(bus, {lines = lines, at = splitters, side = at.side == 1 and "right" or "left", depth = 1},
     bus_read.world(rec.entity.surface, rec.entity.force, bus))
   if not plan then return reason end
+  -- (Before a machine stands: taps that can't all be laid make the whole block for nothing.)
+  local groups, spread = bus_taps.groups(plan.steps, rec.entity.build_distance)
+  if not groups then
+    return string.format(OUT_OF_REACH .. " %d tiles at one line, more than one step there can be laid in with my reach of %d", spread, rec.entity.build_distance)
+  end
   at.lines, at.at, at.taps = lines, splitters, plan
 end
 
 local function side_text(search, n) return bus_read.side_name(search.bus, search.sides[n]) .. " of the bus" end
 
 local function no_room(search)
+  -- (Where the reason is the taps, room has nothing to do with it.)
+  if tostring(search.why[1]):find(OUT_OF_REACH, 1, true) then return "TAPS_OUT_OF_REACH: " end
   return "NO_ROOM: the block needs " .. search.block.w .. " by " .. search.block.h .. " tiles beside the bus, with a free tile on both sides and past its end, and its taps on the lines. "
 end
 
@@ -226,7 +234,7 @@ function M.step(search, rec, clock)
     search.trying, search.done = nil, true
     -- (The side that was asked for has no room: the other one is told, not taken.)
     if search.asked and search.s > 1 then
-      search.refusal = no_room(search) .. asked_side(search) .. tostring(search.why[1]) .. ". There is room " .. side_text(search, 2) ..
+      search.refusal = no_room(search) .. asked_side(search) .. tostring(search.why[1]) .. (tostring(search.why[1]):find(OUT_OF_REACH, 1, true) and ". It can be done " or ". There is room ") .. side_text(search, 2) ..
         (search.named and ": ask again with side " .. bus_read.side_name(search.bus, search.sides[2]) or ": mark there, or on the bus itself, and ask again")
       return true
     end

@@ -130,6 +130,7 @@ Date: 26. 12. 2026
     - With AAI Programmable Vehicles' turret-creep protection, a siege stands past its range instead of losing turrets.
     - With that protection it no longer builds anything where it would be removed, and says why when asked to.
     - Items lying where it builds go into its inventory.
+    - A siege stopped or replaced while firing: it lets go of the trigger instead of shooting on until its rounds are gone.
     - Told to clear a nest, it no longer says nothing has the wood or plates it lacks when a chest farther off holds plenty.
     - When it can't make what a fight takes, it says where that lies and what keeps it from taking it.
     - A drill and its chest placed in one list of steps: the chest now goes to the drill's output instead of beside it, empty.

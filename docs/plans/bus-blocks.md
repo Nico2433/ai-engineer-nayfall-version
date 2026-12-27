@@ -206,7 +206,7 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 - A splitter fast-replaces a belt, so the line is never cut.
 - Its output priority is the line that goes on (section 6). For a group of four, each belt's own splitter.
 - A dive is one step: entrance, exit, then the two belts between come out, then the splitter half and the branch.
-- All taps of a block go in **in one tick** (built that way): every line is tapped or none, so a death or a load can't leave one half done. The undo steps are written first and run back when a step fails.
+- All taps of a block go in **in one tick** where one spot reaches them. Wider, they go in groups that each leave every line whole (a dive is never split; a branch is laid from the block toward its line, the splitter last). The undo steps are written first and run back when a step fails or the laying breaks off, only where the pack has what to put back; after death it may have to wait for parts. A save and load between two groups goes on laying: a mod can't tell that it happened.
 - Taps are never ghosts: robots would cut the line in any order.
 
 **Product.**
@@ -271,7 +271,7 @@ World checks (`can_build`, keep-out) come after, in the site module. Measuring i
 - **Which bus:** x, y or the asker's recent ping within 8 tiles of a standing bus. For a new request with neither, the engineer can look near home: it uses a single bus and asks which if there are several. With no bus there, or no suitable block shape, it tries the usual plan. If a bus the player pointed at lacks an ingredient, the goal is blocked (`NOT_ON_BUS`) and nothing is built. Resume or ask again to read the bus again.
 - **Force production off:** tapping takes the base's production, so it is refused saying so, unless the asker pinged that bus.
 - **The goal:** `block_goal` makes it, `block_build` drives it. The ground and the taps' tiles are the goal's areas from the moment the site is chosen. Pause and Stop hold it. Cancel removes the ghosts and leaves the machines standing. `block_taps.cancel` tries to remove the engineer's own connections; it can fail if it can't reach them.
-- **Built by hand** (the job `ghosts`), giving way to the owner's orders and queued tasks; taps last, in one tick.
+- **Built by hand** (the job `ghosts`), giving way to the owner's orders and queued tasks; taps last.
 
 ## 9. Files and passes
 

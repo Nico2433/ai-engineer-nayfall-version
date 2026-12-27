@@ -93,8 +93,14 @@ function M.aim(rec, want)
   if at and want.guard and guarded(rec, want.guard, at) then hold = true end
   local shooter = want.vehicle or e
   if slot and shooter.selected_gun_index ~= slot then shooter.selected_gun_index = slot end
-  if hold then e.shooting_state = {state = defines.shooting.not_shooting}
-  elseif at then e.shooting_state = {state = defines.shooting.shooting_enemies, position = at} end
+  -- (`rec.shooting`: the trigger is pulled, whoever asked. A job cut short doesn't let go of it: `defend` does, with nothing to shoot at.)
+  if hold then
+    e.shooting_state = {state = defines.shooting.not_shooting}
+    rec.shooting = nil
+  elseif at then
+    e.shooting_state = {state = defines.shooting.shooting_enemies, position = at}
+    rec.shooting = true
+  end
 end
 
 function M.defend(rec)
@@ -115,10 +121,8 @@ function M.defend(rec)
     end
     if target then
       M.aim(rec, {at = target.position, defence = true})
-      rec.shooting = true
     elseif rec.shooting then
       M.aim(rec, {hold = true, defence = true})
-      rec.shooting = nil
     end
     return
   end
@@ -153,12 +157,12 @@ function M.defend(rec)
   end
   if target then
     M.aim(rec, {at = target.position, defence = true})
-    rec.shooting, rec.aim = true, {x = target.position.x, y = target.position.y}
+    rec.aim = {x = target.position.x, y = target.position.y}
     -- (defense_reaction.lua: it keeps its distance from the first shot on, not only after the first hit.)
     if F.engaged then F.engaged(rec, target) end
   elseif rec.shooting then
     M.aim(rec, {hold = true, defence = true})
-    rec.shooting, rec.aim = nil, nil
+    rec.aim = nil
   end
 end
 
