@@ -31,11 +31,12 @@ local function cells_of(turrets)
   for _, t in ipairs(turrets) do
     local at = t.position
     local cx, cy = cell_of(at)
-    local key = cx * 100000 + cy
-    local cell = by_key[key]
+    local column = by_key[cx] or {}
+    by_key[cx] = column
+    local cell = column[cy]
     if not cell then
       cell = {cx = cx, cy = cy, turrets = {}}
-      by_key[key] = cell
+      column[cy] = cell
       cells[#cells + 1] = cell
     end
     cell.turrets[#cell.turrets + 1] = {entity = t, x = at.x, y = at.y}
@@ -219,8 +220,9 @@ function M.left_bare(going)
   -- The loaded turrets of a square that stay, read once however many places near it are asked about.
   local read = {}
   local function staying(cx, cy)
-    local key = cx * 100000 + cy
-    local out = read[key]
+    local column = read[cx] or {}
+    read[cx] = column
+    local out = column[cy]
     if out then return out end
     out = {}
     for _, t in ipairs(turrets_of(surface, force, {{cx * PLACE, cy * PLACE}, {(cx + 1) * PLACE, (cy + 1) * PLACE}})) do
@@ -230,7 +232,7 @@ function M.left_bare(going)
         if x == cx and y == cy and not t.to_be_deconstructed() and arms.can_fire(t) then out[#out + 1] = {x = at.x, y = at.y} end
       end
     end
-    read[key] = out
+    column[cy] = out
     return out
   end
   local bare = {}
