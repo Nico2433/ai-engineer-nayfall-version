@@ -15,32 +15,46 @@ pub(super) async fn car_in_way(server: &Server) -> R<String> {
     let v = json(
         server,
         &format!(
-            "local out = {{}} for _, who in ipairs({{'car', 'small-biter'}}) do clean_scene() e.teleport({{-30, 20}}) {chosen} \
+            "local out = {{}} for _, who in ipairs({{'none', 'car', 'small-biter'}}) do clean_scene() e.teleport({{-30, 20}}) {chosen} \
              local last local n = 0 for _, st in ipairs(a.args.steps) do if st.action == 'place' and st.item:find('assembling') then last = st n = n + 1 end end \
-             assert(last, 'no machine among the steps') \
+             assert(last, 'no machine among the steps') local can \
+             if who ~= 'none' then \
              local x = s.create_entity{{name = who, position = {{last.x, last.y}}, force = who == 'car' and f or 'enemy'}} assert(x, 'no ' .. who) \
              if who ~= 'car' then x.disabled_by_script = true end \
-             local can = s.can_place_entity{{name = prototypes.item[last.item].place_result.name, position = {{last.x, last.y}}, force = f, build_check_type = defines.build_check_type.manual}} \
-             local block, traced = goal.block, #goal.trace local _, why = decide(goal) \
-             out[who] = {{machines = n, can_place = can, moved = goal.block ~= block or goal.moving == true, why = tostring(why), trace = tostring(goal.trace[traced + 1])}} end \
+             can = s.can_place_entity{{name = prototypes.item[last.item].place_result.name, position = {{last.x, last.y}}, force = f, build_check_type = defines.build_check_type.manual}} end \
+             local block, traced = goal.block, #goal.trace local b, why = decide(goal) \
+             out[who] = {{machines = n, can_place = can, moved = goal.block ~= block or goal.moving == true, goes_on = goal.block == block and b ~= nil and b.args ~= nil and b.args.steps ~= nil, \
+             why = tostring(why or (b and b.describe)), trace = tostring(goal.trace[traced + 1])}} end \
              storage.goals = {{}} rcon.print(helpers.table_to_json(out))"
         ),
     )
     .await?;
-    for who in ["car", "small-biter"] {
+    if v["none"]["goes_on"] != true {
+        return Err(format!(
+            "with nothing put there it doesn't go on: {}",
+            v["none"]
+        ));
+    }
+    let word = |who: &str| {
         println!(
             "  can_place_entity (manual) with a {who} there: {}",
             v[who]["can_place"]
         );
         println!("  carinway, {who}: {}", v[who]);
-    }
-    let moved = |who: &str| v[who]["moved"] == true;
-    Ok(if moved("car") || moved("small-biter") {
-        "moves away"
+        if v[who]["goes_on"] == true {
+            "goes on".to_string()
+        } else if v[who]["moved"] == true {
+            "moves away".to_string()
+        } else {
+            format!("stays: {}", v[who]["why"])
+        }
+    };
+    let (car, biter) = (word("car"), word("small-biter"));
+    Ok(if car == biter {
+        car
     } else {
-        "goes on"
-    }
-    .to_string())
+        format!("car {car}, biter {biter}")
+    })
 }
 
 pub(super) async fn goal_spot(server: &Server) -> R<String> {
@@ -148,7 +162,7 @@ pub(super) async fn cold_paste(server: &Server) -> R<String> {
     Ok(match (up.as_str(), cold) {
         ("1 1", true) => "built, says cold".to_string(),
         ("1 1", false) => "built, says nothing".to_string(),
-        (u, true) if u.ends_with('0') => "skipped".to_string(),
+        ("1 0", true) => "skipped".to_string(),
         (u, _) => format!("towers and machines {u}: {ended}"),
     })
 }

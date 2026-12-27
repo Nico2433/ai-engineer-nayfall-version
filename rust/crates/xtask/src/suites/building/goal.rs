@@ -86,7 +86,7 @@ pub(super) async fn taken_line(server: &Server) -> R<(String, String)> {
         .as_str()
         .and_then(|r| r.split(':').next())
         .unwrap_or("");
-    let first = if trips == 1 && code == "NO_PLACEMENT" {
+    let first = if trips <= 1 && code == "NO_PLACEMENT" {
         "NO_PLACEMENT at once".to_string()
     } else {
         format!("{code} after {trips}")
@@ -129,17 +129,24 @@ async fn put_back(server: &Server, read: &str) -> R<String> {
 }
 
 pub(super) async fn quality(server: &Server) -> R<String> {
-    lua(
+    let v = json(
         server,
         &format!(
             "{COLUMN} local at, dir = arm.position, arm.direction arm.destroy() \
              local m = s.create_entity{{name = storage.t_arm.name, position = at, direction = dir, force = f, quality = 'uncommon'}} \
              rec.built[m.unit_number] = m mod('parts').bind(rec.id, goal, m) mod('parts').died(m) m.destroy() \
              e.clear_items_inside() e.insert{{name = item, count = 1, quality = 'uncommon'}} e.insert{{name = item, count = 5}} e.insert{{name = 'coal', count = 20}} \
-             goal.parts_checked = nil rcon.print(1)"
+             goal.parts_checked = nil local lost = mod('parts').lost(goal) \
+             rcon.print(helpers.table_to_json({{lost = #lost, quality = lost[1] and lost[1][2].quality}}))"
         ),
     )
     .await?;
+    println!("  quality, the ledger after the loss: {v}");
+    if int(&v["lost"]) != 1 || v["quality"] != "uncommon" {
+        return Err(format!(
+            "the ledger doesn't have one uncommon part lost: {v}"
+        ));
+    }
     put_back(server, "rcon.print(new.quality.name)").await
 }
 
@@ -196,6 +203,7 @@ pub(super) async fn turned(server: &Server) -> R<String> {
         &format!("local g = G.get(0, '{id}') rcon.print(g.status == 'COMPLETE' and 'ok' or '')"),
     )
     .await?;
+    let before = plates_in_a_minute(server).await?;
     let v = lua(
         server,
         &format!(
@@ -203,25 +211,46 @@ pub(super) async fn turned(server: &Server) -> R<String> {
              local p = g.parts[keys[math.ceil(#keys / 2)]] local b = s.find_entities_filtered{{name = p.name, position = {{p.x, p.y}}}}[1] \
              local was = b.direction b.direction = (was + 4) % 16 g.parts_checked = nil \
              mod('news').state(rec).said = {{}} mod('news').state(rec).news = nil storage.events = {{}} storage.t_traced = #g.trace \
-             rcon.print(#keys .. ' belts; one at ' .. p.x .. ',' .. p.y .. ' turned from ' .. was .. ' to ' .. b.direction)"
+             storage.t_belt = mod('geometry').short_text(b.position) \
+             rcon.print(#keys .. ' belts; one at ' .. storage.t_belt .. ' turned from ' .. was .. ' to ' .. b.direction)"
         ),
     )
     .await?;
     println!("  turned: {v}");
-    wait_ticks(server, 1800).await?;
+    let after = plates_in_a_minute(server).await?;
+    println!(
+        "  turned: iron plates made in the 3600 ticks before the turn {before}, after it {after}"
+    );
     let v = json(
         server,
         &format!(
             "local g = G.get(0, '{id}') local n = mod('news').state(rec) local trace = {{}} for i = storage.t_traced + 1, #g.trace do trace[#trace + 1] = g.trace[i] end \
-             local text = table.concat({{serpent.line(n.said or {{}}), tostring(n.news), ends(), serpent.line(storage.events), tostring(g.reason), serpent.line(trace)}}, ' | ') \
-             local at = text:find('%f[%a]turn') \
-             rcon.print(helpers.table_to_json({{looked = g.parts_checked ~= nil, status = g.status, at = at and text:sub(math.max(1, at - 80), at + 80) or '', text = text:sub(1, 600)}}))"
+             local texts = {{tostring(n.news), ends(), tostring(g.reason)}} for _, list in ipairs({{n.said or {{}}, storage.events, trace}}) do \
+             local keys = {{}} for k in pairs(list) do keys[#keys + 1] = k end table.sort(keys, function(a, b) return tostring(a) < tostring(b) end) \
+             for _, k in ipairs(keys) do texts[#texts + 1] = type(list[k]) == 'string' and list[k] or serpent.line(list[k]) end end \
+             local said = '' for _, text in ipairs(texts) do if text:find('%f[%a]turn') and text:find(storage.t_belt, 1, true) then said = text break end end \
+             rcon.print(helpers.table_to_json({{looked = g.parts_checked ~= nil, status = g.status, said = said, all = table.concat(texts, ' | '):sub(1, 600)}}))"
         ),
     )
     .await?;
-    println!("  turned, 1800 ticks on: {v}");
+    println!("  turned, 3600 ticks on: {v}");
     if v["looked"] != true {
         return Err(format!("its parts weren't looked at again: {v}"));
     }
-    Ok(if v["at"] == "" { "silent" } else { "said" }.to_string())
+    Ok(if v["said"] == "" { "silent" } else { "said" }.to_string())
+}
+
+/// The iron plates the force makes in the next 3600 ticks.
+async fn plates_in_a_minute(server: &Server) -> R<i64> {
+    const READ: &str =
+        "rcon.print(f.get_item_production_statistics(s).get_input_count('iron-plate'))";
+    let read = async || {
+        lua(server, READ)
+            .await?
+            .parse::<i64>()
+            .map_err(|e| e.to_string())
+    };
+    let from = read().await?;
+    wait_ticks(server, 3600).await?;
+    Ok(read().await? - from)
 }
