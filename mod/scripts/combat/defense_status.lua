@@ -32,7 +32,7 @@ function M.status(rec)
     if t.type == "ammo-turret" and n < AMMO_LOW then low = low + 1 end
   end
   local d = rec.defense or {}
-  local posts = turret_posts.words(turrets)
+  local posts = turret_posts.words(turrets, e)
   local arty = artillery_of(e)
   local arty_auto = 0
   for _, a in ipairs(arty) do if a.artillery_auto_targeting then arty_auto = arty_auto + 1 end end
@@ -41,7 +41,7 @@ function M.status(rec)
     weapons = weapons_text(e), worn = M.equipment(rec),
     nests = M.nests and M.nests(rec) or nil,
     turrets = {mine = #turrets, loaded = loaded, low = low, ammo_in_turrets = total,
-      guarding = posts.guarding, in_the_open = posts.in_the_open},
+      guarding = posts.guarding, in_the_open = posts.in_the_open, others = posts.others},
     artillery = #arty > 0 and {count = #arty, auto_targeting = arty_auto, shells = (function() local n = 0 for _, a in ipairs(arty) do n = n + ammo_count(a) end return n end)()} or nil,
     last_attack = d.last and {position = d.last.position, seconds_ago = math.floor((game.tick - d.last.tick) / 60), what = d.last.what} or nil,
     under_attack = M.attack_state(rec),
