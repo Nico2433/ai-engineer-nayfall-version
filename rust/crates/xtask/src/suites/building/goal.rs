@@ -237,7 +237,77 @@ pub(super) async fn turned(server: &Server) -> R<String> {
     if v["looked"] != true {
         return Err(format!("its parts weren't looked at again: {v}"));
     }
-    Ok(if v["said"] == "" { "silent" } else { "said" }.to_string())
+    if v["said"] == "" {
+        return Ok("silent".to_string());
+    }
+    let again = said_again(server, &id).await?;
+    if !again.is_empty() {
+        return Ok(format!("said again: {again}"));
+    }
+    arm_turned(server).await
+}
+
+/// Two more looks at the same turned belt: what is said of it then ("" for nothing).
+async fn said_again(server: &Server, id: &str) -> R<String> {
+    for _ in 0..2 {
+        lua(
+            server,
+            &format!("local g = G.get(0, '{id}') local n = mod('news').state(rec) n.log, n.news = {{}}, nil g.parts_checked = nil rcon.print(1)"),
+        )
+        .await?;
+        wait_ticks(server, 900).await?;
+        let v = lua(
+            server,
+            &format!(
+                "local g = G.get(0, '{id}') assert(g.parts_checked, 'not looked at again') \
+                 for _, x in ipairs(mod('news').state(rec).log) do if x.text:find('turned round', 1, true) then rcon.print(x.text) return end end"
+            ),
+        )
+        .await?;
+        if !v.is_empty() {
+            return Ok(v);
+        }
+    }
+    println!("  turned: nothing more said in two more looks");
+    Ok(String::new())
+}
+
+/// An arm of a column turned by a player: said, left as set, and the column is still built up (a lost chest goes back).
+async fn arm_turned(server: &Server) -> R<String> {
+    lua(
+        server,
+        &format!(
+            "{COLUMN} arm.direction = (arm.direction + 8) % 16 storage.t_arm.turned = arm.direction \
+             local at for _, k in ipairs((function() local out = {{}} for k, p in pairs(goal.parts) do if p.type == 'container' and p.unit then out[#out + 1] = k end end table.sort(out) return out end)()) do at = goal.parts[k] break end \
+             local chest = s.find_entities_filtered{{name = at.name, position = {{at.x, at.y}}}}[1] mod('parts').died(chest) chest.destroy() \
+             storage.t_chest_at = {{name = at.name, x = at.x, y = at.y}} mod('news').state(rec).log = {{}} goal.parts_checked = nil rcon.print(1)"
+        ),
+    )
+    .await?;
+    server.lua("game.speed=10").await?;
+    until(
+        server,
+        "the lost chest put back beside the turned arm",
+        18000,
+        "local c = storage.t_chest_at rcon.print(s.find_entities_filtered{name = c.name, position = {c.x, c.y}}[1] and 'back' or '')",
+    )
+    .await?;
+    let v = json(
+        server,
+        &format!(
+            "{NEW} local g = G.get(0, t.goal) local said = '' for _, x in ipairs(mod('news').state(rec).log) do if x.text:find('turned round', 1, true) then said = x.text end end \
+             rcon.print(helpers.table_to_json({{left = new.direction == t.turned, status = g.status, said = said}}))"
+        ),
+    )
+    .await?;
+    println!("  turned, an arm of a column: {v}");
+    Ok(
+        if v["left"] == true && v["status"] != "BLOCKED" && v["said"] != "" {
+            "said".to_string()
+        } else {
+            format!("the turned arm: {v}")
+        },
+    )
 }
 
 /// The iron plates the force makes in the next 3600 ticks.
