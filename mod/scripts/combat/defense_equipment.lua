@@ -1,7 +1,6 @@
 -- Defense equipment grids (armor and vehicles): the power model, the layout planner, grid fill and refuel, `equipment`.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local route = require("scripts.crew.vehicle_route")
-local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
