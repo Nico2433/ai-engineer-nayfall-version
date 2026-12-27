@@ -7,11 +7,17 @@
 //! everything rightly, half a minute. The row of another quality is played with TEST_SPACE_AGE=1, and that run plays nothing else.
 //! Every cell is a line of the log, tab separated: `cell`, asker, item, place, may, word, had, left, held, ticks, x, pack, said, ends,
 //! did, job, status, queued, res.
+mod alone;
+mod askers;
+mod places;
+
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::suites::util::{space_age, wait_ticks};
 use crate::{R, case, check};
+use askers::{ALSO_RIGHT, ASKERS};
+use places::{PLACES, QUALITY};
 use serde_json::Value;
 
 const BASE: &str = concat!(
@@ -48,8 +54,6 @@ const PRE: &str = concat!(
     "local ok2,err=pcall(J.start,rec,a.kind,a.args) if not ok2 then T.over,SAID=true,'start failed: '..tostring(type(err)=='table' and err.message or err) end end ",
 );
 
-const QUALITY: &str = "own chest, other quality";
-
 const CLEAN: &str = concat!(
     "for _,r in ipairs({rec,Z,Mate}) do pcall(J.cancel,r) end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-60,-60},{340,60}}}) do if x.type~='character' then x.destroy() end end ",
@@ -59,286 +63,6 @@ const CLEAN: &str = concat!(
     "SAID='' RES='' NA=nil LATE=nil T={} SRC=function() return 0 end DONE=function() return false end ",
     "for _,r in ipairs({rec,Z,Mate}) do r.defense={kit_on=false} end e.teleport({0,0}) Z.entity.teleport({3,20}) Mate.entity.teleport({2,3}) ",
 );
-
-/// A place: its name, whether the engineer may take from it ("yes", "no", "wait": it comes by itself), "Take from the force's production",
-/// and the Lua that puts `N` of `IT` there and sets `SRC` (what is left there).
-const PLACES: &[(&str, &str, bool, &str)] = &[
-    ("nowhere", "none", false, ""),
-    ("pack", "yes", false, "e.insert{name=IT,count=N}"),
-    (
-        "hand queue",
-        "wait",
-        false,
-        "local r=recipe() if not r or not mod('handcraft').can(e,IT) then NA=true else LATE=function() local k=math.ceil(N/r.products[1].amount) for _,i in ipairs(r.ingredients) do e.insert{name=i.name,count=i.amount*k} end tool('craft',{recipe=IT,count=k}) T.queued=SAID..RES SAID='' RES='' end end",
-    ),
-    (
-        "ground",
-        "yes",
-        false,
-        "s.spill_item_stack{position={12,0},stack={name=IT,count=N},force=f} SRC=function() local n=0 for _,x in pairs(s.find_entities_filtered{type='item-entity',position={12,0},radius=8}) do if x.stack.name==IT then n=n+x.stack.count end end return n end",
-    ),
-    (
-        "own belt",
-        "yes",
-        false,
-        "local bs={} for x=10,15 do bs[#bs+1]=own(rec,put('transport-belt',x+0.5,0.5,defines.direction.east)) end local n=0 for _,b in ipairs(bs) do for l=1,2 do local line=b.get_transport_line(l) for _=1,4 do if n<N and line.insert_at_back({name=IT,count=1}) then n=n+1 end end end end SRC=function() local c=0 for _,b in ipairs(bs) do if b.valid then c=c+b.get_item_count(IT) end end return c end",
-    ),
-    (
-        "own chest near",
-        "yes",
-        false,
-        "SRC=has(own(rec,chest(12.5,0.5,IT,N)))",
-    ),
-    (
-        "own chest 80 off",
-        "yes",
-        false,
-        "SRC=has(own(rec,chest(80.5,0.5,IT,N)))",
-    ),
-    (
-        "own chest 300 off",
-        "yes",
-        false,
-        "SRC=has(own(rec,chest(300.5,0.5,IT,N)))",
-    ),
-    // (The order: what is held before a chest, a near chest before a far one. SRC: what the one that must stay untouched lost.)
-    (
-        "pack, and own chest near",
-        "pack",
-        false,
-        "e.insert{name=IT,count=N} SRC=has(own(rec,chest(12.5,0.5,IT,N)))",
-    ),
-    (
-        "own chest near, and one 300 off",
-        "near",
-        false,
-        "own(rec,chest(12.5,0.5,IT,N)) SRC=has(own(rec,chest(300.5,0.5,IT,N)))",
-    ),
-    ("own machine, output ready", "yes", false, "machine(true,N)"),
-    ("own machine, making it", "wait", false, "making(true)"),
-    (
-        "own machine, stopped with 2",
-        "yes",
-        false,
-        "machine(true,2)",
-    ),
-    (
-        "chest given to build from",
-        "yes",
-        false,
-        "local c=chest(12.5,0.5,IT,N) M.designate(rec,c,'build') SRC=has(c)",
-    ),
-    (
-        "chest pinged",
-        "yes",
-        false,
-        "local c=chest(12.5,0.5,IT,N) ping(12.5,0.5) SRC=has(c)",
-    ),
-    (
-        "chest in a remembered place",
-        "yes",
-        false,
-        "local c=chest(12.5,0.5,IT,N) M.set_place(rec,'depot',{x=12.5,y=0.5},s.name,rec.owner,6) SRC=has(c)",
-    ),
-    (
-        "player's chest, nothing said",
-        "no",
-        false,
-        "SRC=has(chest(12.5,0.5,IT,N))",
-    ),
-    (
-        "player's chest, production on",
-        "no",
-        true,
-        "SRC=has(chest(12.5,0.5,IT,N))",
-    ),
-    (
-        "fed chest, production off",
-        "no",
-        false,
-        "fed(12.5,0.5) SRC=has(chest(12.5,0.5,IT,N))",
-    ),
-    (
-        "fed chest, production on",
-        "yes",
-        true,
-        "fed(12.5,0.5) SRC=has(chest(12.5,0.5,IT,N))",
-    ),
-    (
-        "player's machine, production off",
-        "no",
-        false,
-        "machine(false,N)",
-    ),
-    (
-        "player's machine, production on",
-        "yes",
-        true,
-        "machine(false,N)",
-    ),
-    (
-        "landing pad, production off",
-        "no",
-        false,
-        "local p=put('cargo-landing-pad',20,0) p.insert{name=IT,count=N} SRC=has(p)",
-    ),
-    (
-        "landing pad, production on",
-        "yes",
-        true,
-        "local p=put('cargo-landing-pad',20,0) p.insert{name=IT,count=N} SRC=has(p)",
-    ),
-    (
-        "another engineer's chest",
-        "no",
-        false,
-        "SRC=has(own(Z,chest(12.5,0.5,IT,N)))",
-    ),
-    (
-        "own car",
-        "yes",
-        false,
-        "local c=own(rec,put('car',12,0)) c.get_inventory(defines.inventory.car_trunk).insert{name=IT,count=N} SRC=has(c)",
-    ),
-    (
-        "cargo wagon",
-        "no",
-        false,
-        "for x=7,19,2 do put('straight-rail',x,1,defines.direction.east) end local w=put('cargo-wagon',13,1,defines.direction.east) w.insert{name=IT,count=N} SRC=has(w)",
-    ),
-    (
-        "own chest, other quality",
-        "no",
-        false,
-        "if prototypes.quality.uncommon then SRC=has(own(rec,chest(12.5,0.5,IT,N,'uncommon'))) else NA=true end",
-    ),
-    (
-        "own chest marked to be removed",
-        "yes",
-        false,
-        "local c=own(rec,chest(12.5,0.5,IT,N)) c.order_deconstruction(f) SRC=has(c)",
-    ),
-];
-
-/// An asker: its name, the item, what it is given first, the order, what goes on every 30 ticks, and when it has what it asked for.
-const ASKERS: &[(&str, &str, &str, &str, &str, &str)] = &[
-    (
-        "craft",
-        "transport-belt",
-        "e.insert{name='iron-plate',count=10}",
-        "tool('craft',{recipe='underground-belt',count=1})",
-        "",
-        "e.get_item_count('underground-belt')>=2",
-    ),
-    (
-        "craft raw",
-        "iron-plate",
-        "",
-        "tool('craft',{recipe='iron-gear-wheel',count=5})",
-        "",
-        "e.get_item_count('iron-gear-wheel')>=5",
-    ),
-    (
-        "insert",
-        "transport-belt",
-        "TGT=own(rec,put('wooden-chest',4.5,6.5))",
-        "tool('insert',{item=IT,count=5,x=4.5,y=6.5})",
-        "",
-        "TGT.valid and TGT.get_item_count(IT)>=5",
-    ),
-    (
-        "give",
-        "transport-belt",
-        "",
-        "tool('give',{item=IT,count=5,engineer='Mate'})",
-        "",
-        "Mate.entity.get_item_count(IT)>=5",
-    ),
-    (
-        "place",
-        "transport-belt",
-        "",
-        "tool('place',{item=IT,x=6.5,y=-5.5})",
-        "",
-        "s.find_entity(IT,{6.5,-5.5})~=nil",
-    ),
-    (
-        "ghosts",
-        "transport-belt",
-        "for x=4,8 do s.create_entity{name='entity-ghost',inner_name=IT,position={x+0.5,-8.5},force=f} end",
-        "tool('build_ghosts',{x=6,y=-8,radius=5})",
-        "",
-        "s.count_entities_filtered{name=IT,area={{3,-10},{10,-7}}}>=5",
-    ),
-    (
-        "parts",
-        "transport-belt",
-        "",
-        "parts()",
-        "if not T.over and rec.job==nil and e.crafting_queue_size==0 then if e.get_item_count(IT)>=5 then T.over=true else parts() end end",
-        "e.get_item_count(IT)>=5",
-    ),
-    (
-        "fuel",
-        "coal",
-        "",
-        "parts()",
-        "if not T.over and rec.job==nil and e.crafting_queue_size==0 then if e.get_item_count(IT)>=5 then T.over=true else parts() end end",
-        "e.get_item_count(IT)>=5",
-    ),
-    (
-        "kit",
-        "firearm-magazine",
-        "e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
-        "tool('defense',{action='arm'})",
-        "",
-        "e.get_item_count(IT)>=5",
-    ),
-    (
-        "find",
-        "transport-belt",
-        "",
-        "tool('find',{name=IT}) T.over=true",
-        "",
-        "RES:find(IT,1,true)~=nil",
-    ),
-    (
-        "observe",
-        "transport-belt",
-        "",
-        "tool('observe',{radius=40}) T.over=true",
-        "",
-        "RES:find(IT,1,true)~=nil",
-    ),
-];
-
-/// The cells that are right by more than the rule, and why.
-const ALSO_RIGHT: &[(&str, &str, &str, &str)] = &[
-    (
-        "craft",
-        "own machine, stopped with 2",
-        "told",
-        "two belts don't make one underground belt: it says where they are and takes none",
-    ),
-    (
-        "kit",
-        "pack, and own chest near",
-        "took",
-        "arming carries two stacks of ammo, and the pack has twenty rounds",
-    ),
-    (
-        "craft raw",
-        "own chest 300 off",
-        "told",
-        "the chooser was asked, and ten plates aren't worth 300 tiles by its rule",
-    ),
-    (
-        "fuel",
-        "own chest 300 off",
-        "dug",
-        "digging beside it costs less than the walk",
-    ),
-];
 
 /// What `name` asks for of `all`, by semicolon (a place's name has commas); everything when it isn't set.
 fn picked(name: &str, all: &[&str]) -> R<Option<Vec<String>>> {
