@@ -4,6 +4,7 @@ use crate::harness::with_server;
 use crate::planets::{World, options, start_planet};
 use crate::server::Server;
 use crate::suites::ports;
+use crate::suites::util::wait_ticks;
 use crate::{R, check};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -629,7 +630,8 @@ async fn busy_pad(w: &World<'_>) -> R<()> {
         "{PRE}{PADS}local box=pad.bounding_box local at={{math.floor(box.left_top.x)-0.5,math.floor(pad.position.y)+0.5}} local arm=s.create_entity{{name='inserter',position=at,direction=defines.direction.east,force=f}} assert(arm,'arm') local p=arm.pickup_position assert(p.x>=box.left_top.x and p.x<=box.right_bottom.x,'the arm picks off the pad: '..p.x) rcon.print(1)"
     ))
     .await?;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    // (What unloads a pad is kept for 300 ticks, base_supply_pads: counted in ticks, a busy PC had not run them in two seconds.)
+    wait_ticks(w.server, 330).await?;
     let busy = w.lua(&look).await?;
     check!(
         "imports/busy",

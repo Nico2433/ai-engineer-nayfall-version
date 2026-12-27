@@ -24,7 +24,9 @@ local SUPPLY_TRIPS, SUPPLY_SCAN_TICKS = 10, 600
 -- covers what's still short, else the fullest), looking again after each, never waiting at a machine.
 -- `opts`: trips (at most that many; keep-busy: one, then it decides again), exclude (a unit number never
 -- taken from: an insert's destination), ghost (the errand ends once it's gone or not allowed), plates
--- (items not taken while a goal saves plates up: build_ghosts').
+-- (items not taken while a goal saves plates up: build_ghosts'), wait (ticks: machines are making it, so with nothing ready it stays and
+-- looks round them again every LOOK_AGAIN, for that long at most).
+local LOOK_AGAIN = 900
 local function supply_errand(rec, item, target, opts)
   opts = opts or {}
   local skip = {}
@@ -33,7 +35,7 @@ local function supply_errand(rec, item, target, opts)
   local trip = opts.from and base_supply.source_at(rec, opts.from)
   return {item = item, quality = opts.quality or "normal", target = target, trips = 0, max = opts.one and 1 or opts.trips or SUPPLY_TRIPS, one = opts.one, skip = skip,
     receipts = {}, taken = 0, ghost = opts.ghost, plates = opts.plates,
-    changed = opts.from and not trip and "the source is gone" or nil, trip = trip}
+    changed = opts.from and not trip and "the source is gone" or nil, trip = trip, wait = opts.wait, exclude = opts.exclude}
 end
 
 -- Advances the errand `ph` of `job` (which walks); true once it's over: enough held, no room for more, nothing more to be
@@ -41,7 +43,8 @@ end
 local function supply_done(rec, job, ph)
   local e = rec.entity
   local need = ph.target - e.get_item_count(ph.quality == "normal" and ph.item or {name = ph.item, quality = ph.quality})
-  if need <= 0 or ph.trips >= ph.max then return true end
+  if need <= 0 or ph.trips >= ph.max and not ph.wait then return true end
+  if ph.look_at and game.tick < ph.look_at then return false end
   local main = e.get_main_inventory()
   if main and main.get_insertable_count({name = ph.item, quality = ph.quality}) == 0 then
     ph.changed = "no room in the inventory for " .. ph.item
@@ -60,7 +63,12 @@ local function supply_done(rec, job, ph)
       return false
     end
     ph.scan_from = nil
-    if not src then return true end
+    if not src then
+      ph.wait_from = ph.wait_from or game.tick
+      if game.tick - ph.wait_from >= (ph.wait or 0) then return true end
+      ph.look_at, ph.skip = game.tick + LOOK_AGAIN, {[ph.exclude or 0] = true}
+      return false
+    end
     ph.trip, job.walk = src, nil
   end
   local src = ph.trip
