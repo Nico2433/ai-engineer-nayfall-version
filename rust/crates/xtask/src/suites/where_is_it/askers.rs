@@ -257,8 +257,10 @@ pub(super) const COUNTS: &[&str] = &[
 ];
 
 /// Who may take from the places that are for some only (docs/decisions.md), by the place's `may`: what an order had put there, a
-/// chest that feeds a machine that uses the item, the gear chest.
+/// chest that feeds a machine that uses the item, the gear chest, another quality than asked for.
 pub(super) const ONLY: &[(&str, &[&str])] = &[
+    // (A vehicle burns fuel of any quality, the normal one first.)
+    ("quality", &["vehicle"]),
     (
         "filled",
         &[
