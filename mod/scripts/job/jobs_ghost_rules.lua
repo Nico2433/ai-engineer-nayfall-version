@@ -309,22 +309,32 @@ function M.robots_share(rec, things, all)
 end
 
 -- Whether a machine of the base is making `item` (or has some ready) that an arm puts into a chest network `net` takes from: a mall. MOST chests are
--- looked at.
+-- looked at. `look`: a table of the caller's for one round of questions, ghost by ghost: the arms are looked for once a network, an item asked once.
 local MOST = 200
-function M.network_makes(net, item)
-  local looked = 0
+local function arms_into(net)
+  local arms, looked = {}, 0
   for _, list in ipairs({net.providers, net.storages}) do
     for _, chest in ipairs(list) do
       looked = looked + 1
-      if looked > MOST then return false end
-      for _, arm in ipairs(chest.unit_number and (feeders.giving(chest, chest.force)) or {}) do
-        local from, held = arm.pickup_target, arm.held_stack
-        if held.valid_for_read and held.name == item then return true end
-        if from and (making(from, item) or not containers.is_chest(from.type) and takeable(from, item) > 0) then return true end
-      end
+      if looked > MOST then return arms end
+      for _, arm in ipairs(chest.unit_number and (feeders.giving(chest, chest.force)) or {}) do arms[#arms + 1] = arm end
     end
   end
+  return arms
+end
+local function gives(arms, item)
+  for _, arm in ipairs(arms) do
+    local from, held = arm.pickup_target, arm.held_stack
+    if held.valid_for_read and held.name == item then return true end
+    if from and (making(from, item) or not containers.is_chest(from.type) and takeable(from, item) > 0) then return true end
+  end
   return false
+end
+function M.network_makes(net, item, look)
+  local of = look[net.network_id] or {arms = arms_into(net), items = {}}
+  look[net.network_id] = of
+  if of.items[item] == nil then of.items[item] = gives(of.arms, item) end
+  return of.items[item]
 end
 
 -- What was destroyed or damaged and is left to the base's robots. Patience, not trust: with no sign of it (no robot sent, no robot of

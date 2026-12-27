@@ -92,6 +92,19 @@ fn scenes() -> Vec<Scene> {
             ],
         ),
         scene(
+            "in the trunk of its own car: said, and the call it names brings it",
+            false,
+            ghosts!("own(rec,put('car',20,5)).insert{name='iron-plate',count=400}"),
+            order!(),
+            "if not rec.job and not T.taken then T.taken=true tool('take',{x=20,y=5,item='iron-plate',count=93}) elseif not rec.job and not T.again then T.again=true tool('build_ghosts',{x=6,y=-40,radius=20}) end",
+            &[
+                "T.drills==false",
+                "T.say('400 iron-plate in the car at (20,5): take it from there first')",
+                "T.say('call take {\"x\":20,\"y\":5,\"item\":\"iron-plate\",\"count\":93}')",
+                ENGINES,
+            ],
+        ),
+        scene(
             "a handful in a player's chest is no reason to ask",
             false,
             ghosts!("chest(97.5,40.5,'iron-plate',20)"),
