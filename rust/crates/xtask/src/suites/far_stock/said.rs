@@ -234,6 +234,70 @@ fn scenes() -> Vec<Scene> {
             "local d=J.describe(rec) T.said=T.said or d and d.doing:find('iron-gear-wheel being crafted',1,true)~=nil",
             &["at(4.5,4.5,'iron-gear-wheel')==10", "T.said==true"],
         ),
+        // (A drill's chest comes as the drill does: held, fetched, crafted.)
+        scene(
+            "a drill's chest is fetched",
+            false,
+            "for dx=0,1 do for dy=0,1 do s.create_entity{name='stone',position={4.5+dx,4.5+dy},amount=500} end end own(rec,chest(30.5,0.5,'iron-chest',3)) e.insert{name='burner-mining-drill',count=1}",
+            "tool('place',{item='burner-mining-drill',x=5,y=5,output='chest'})",
+            "",
+            &[
+                "s.count_entities_filtered{name='burner-mining-drill'}==1",
+                "s.count_entities_filtered{name='iron-chest'}==1",
+                "at(30.5,0.5,'iron-chest')==2",
+            ],
+        ),
+        // (A lab takes ten gears, and its four belts two more.)
+        scene(
+            "a craft takes its made ingredients where they are, one count for all of it",
+            false,
+            "f.recipes['lab'].enabled=true own(rec,chest(12.5,0.5,'iron-gear-wheel',30)) e.insert{name='iron-plate',count=2} e.insert{name='electronic-circuit',count=10}",
+            "tool('craft',{recipe='lab',count=1})",
+            "",
+            &[
+                "e.get_item_count('lab')==1",
+                "at(12.5,0.5,'iron-gear-wheel')==18",
+                "e.get_item_count('iron-plate')==0",
+            ],
+        ),
+        scene(
+            "what a chest keeps for its machine is no ingredient",
+            false,
+            "own(rec,chest(12.5,0.5,'iron-gear-wheel',30)) put('inserter',13.5,0.5,defines.direction.west) local m=put('assembling-machine-1',15.5,0.5) m.set_recipe('burner-inserter') own(rec,chest(12.5,8.5,'iron-plate',50))",
+            "tool('craft',{recipe='burner-inserter',count=2})",
+            "",
+            &[
+                "e.get_item_count('burner-inserter')==2",
+                "at(12.5,0.5,'iron-gear-wheel')==30",
+                "at(12.5,8.5,'iron-plate')<=44",
+            ],
+        ),
+        // (Arming: the gear chests, then wherever an order would look; what is over goes to a gear chest, and no other becomes one.)
+        scene(
+            "arming out of a chest of its own, the spare into the gear chest",
+            false,
+            "own(rec,chest(12.5,0.5,'firearm-magazine',20)) M.designate(rec,chest(16.5,0.5,nil,nil,'iron-chest'),'kit') e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'} e.insert{name='shotgun-shell',count=10}",
+            "tool('defense',{action='arm'})",
+            "",
+            &[
+                "e.get_item_count('firearm-magazine')==20",
+                "at(12.5,0.5,'firearm-magazine')==0",
+                "at(16.5,0.5,'shotgun-shell')==10",
+                "M.role_of(rec,thing(12.5,0.5))==nil",
+            ],
+        ),
+        scene(
+            "arming leaves what feeds a turret, and what it was told to put away",
+            false,
+            "own(rec,chest(12.5,0.5,'firearm-magazine',20)) put('inserter',13.5,0.5,defines.direction.west) put('gun-turret',15,1) local c=own(rec,chest(12.5,8.5,'firearm-magazine',30)) mod('put_away').mark(rec,c,'firearm-magazine') e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
+            "tool('defense',{action='arm'})",
+            "",
+            &[
+                "at(12.5,0.5,'firearm-magazine')==20",
+                "at(12.5,8.5,'firearm-magazine')==30",
+                "e.get_item_count('firearm-magazine')==0",
+            ],
+        ),
         scene(
             "what goals reserve is read once for a look",
             true,

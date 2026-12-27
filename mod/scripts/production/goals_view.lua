@@ -61,6 +61,7 @@ function P.init(M, shared)
       (goal.fluid and ("by its own pump (" .. (goal.fluid.pump_entity:find("^[aeiou]") and "an " or "a ") .. goal.fluid.pump_entity .. " on " .. goal.fluid.fluid .. ", piped to the " .. goal.fluid.machine .. ((goal.fluid.count or 1) > 1 and (", " .. goal.fluid.count .. " of them in a row on one header") or "") .. M.nets_text(goal.fluid) .. ")")) or
       (b and b.bus and "by the main bus") or ((b or goal.no_line) and BY_HAND) or nil
     d.why_by_hand = not goal.line and goal.no_line or nil
+    d.not_from_the_bus = goal.not_hung
     local kind = goal_kinds.of(goal)
     if kind.view then kind.view(goal, d) end
     -- Its raw input from a farm goal's chest: the farm is automated, the carrying to the machines is the engineer's (by hand).

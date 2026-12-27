@@ -182,6 +182,7 @@ To add a job kind:
 | `knowledge/poles.lua` | Which electric pole for a use (powering machines, a long way), from prototype facts and what's at hand |
 | `knowledge/reach.lua` | What the force can really make where it stands |
 | `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
+| `knowledge/turret_posts.lua` | Which turrets guard a place of ours and which stand out in the open, and which places taking some leaves bare |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
 | `knowledge/imports.lua` | What a planet can never give, and who does |
 | `knowledge/ways.lua` | How a thing is had here by recipe or recycling: the one answer for goal refusals, find and plan |
@@ -198,6 +199,7 @@ To add a job kind:
 | `knowledge/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
 | `knowledge/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
 | `knowledge/danger.lua` | How dangerous a spot is |
+| `knowledge/calm.lua` | How near an enemy has to be to matter, by what is to be done there |
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |
 | `knowledge/arms.lua` | The one owner of which ammo, gun or turret |
 | `knowledge/arms_line.lua` | What stands in a line of fire: what of ours it would hit, and the trees and rocks that take a flying round that doesn't pierce |

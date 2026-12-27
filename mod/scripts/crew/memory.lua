@@ -503,10 +503,13 @@ function M.set_place(rec, name, position, surface, by, radius)
   return p
 end
 
-local HOME_NAMES = {home = true, base = true, ["my base"] = true, ["main base"] = true, casa = true, inicio = true, base_principal = true}
+local HOME_NAMES = {home = true, base = true, ["my base"] = true, ["main base"] = true, casa = true, base_principal = true}
+-- Where the force starts on a planet. ("inicio" is "start".)
+local SPAWN_NAMES = {spawn = true, ["spawn point"] = true, spawn_point = true, start = true, inicio = true}
 
--- A remembered place by name (any case, "the" aside), on the engineer's surface.
-function M.resolve_place(rec, name)
+-- A remembered place by name (any case, "the" aside), on the engineer's surface. {base = true}: the base, not yet read over
+-- (core/where.lua; `since`: the order's tick).
+function M.resolve_place(rec, name, since)
   -- (A place given as coordinates - "(-4.2, 4.4)", "-4.2,4.4", "[gps=x,y]" - is that point: what the owner's pings are written as.)
   local text = tostring(name)
   local inner = text:match("%[gps=([^%]]*)%]")
@@ -528,15 +531,23 @@ function M.resolve_place(rec, name)
     local n = key_of(p.name)
     if n == key then found = p end
   end
-  -- The base is a place without being remembered: "home", "base" and the owner's language for them. Also returns which it took.
+  -- The base and the start are places without being remembered: "home", "base", "spawn" and the owner's language for them.
+  -- Also returns which it took. (One of those names given to a place on another planet means this planet's here.)
+  local e, elsewhere = rec.entity, ""
+  if found and found.surface ~= e.surface.name and (HOME_NAMES[key] or SPAWN_NAMES[key]) then
+    elsewhere, found = " (the place you named so is on " .. found.surface .. ")", nil
+  end
+  if not found and SPAWN_NAMES[key] then
+    local at = e.force.get_spawn_position(e.surface)
+    return {x = at.x, y = at.y},
+      "\"" .. tostring(name) .. "\" is your force's start on " .. e.surface.name .. ", at " .. geometry.short_text(at) .. elsewhere
+  end
   if not found and HOME_NAMES[key] then
-    local e = rec.entity
-    local base = locate.base(rec, (util.asking(rec)))
-    if not base then
-      util.fail("There is no base on " .. e.surface.name .. " yet: nothing of your force's is built here. The start is at " ..
-        geometry.short_text(e.force.get_spawn_position(e.surface)))
-    end
-    return {x = base.x, y = base.y}, "\"" .. tostring(name) .. "\" is " .. base.which .. ", at " .. geometry.short_text(base)
+    local base, reading = locate.base(rec, (util.asking(rec)), since)
+    if reading then return {base = true}, "\"" .. tostring(name) .. "\" is your force's base: looking over where it is" .. elsewhere end
+    if not base then util.fail(locate.no_base(e)) end
+    return {x = base.x, y = base.y},
+      "\"" .. tostring(name) .. "\" is " .. base.which .. ", at " .. geometry.short_text(base) .. elsewhere
   end
   if not found then
     local names = {}

@@ -130,12 +130,33 @@ pub async fn built(server: &Server) -> R<f64> {
 
 /// Plans, draws, checks and builds the block for `goal`; returns (planned, measured) items a second.
 pub async fn shaped(server: &Server, goal: &str, bus: &[&str], can: &str) -> R<(f64, f64)> {
+    shaped_at(server, goal, bus, can, None)
+        .await
+        .map(|x| (x.0, x.1))
+}
+
+/// Lua that asks the spec of `spec_lua` for `rate` items a second.
+pub fn asked(rate: Option<f64>) -> String {
+    rate.map_or_else(String::new, |r| {
+        format!("if spec then spec.rate = {r} end ")
+    })
+}
+
+/// `shaped` at an asked rate; also returns the block.
+pub async fn shaped_at(
+    server: &Server,
+    goal: &str,
+    bus: &[&str],
+    can: &str,
+    rate: Option<f64>,
+) -> R<(f64, f64, Value)> {
     let block = modj(
         server,
         &format!(
-            "{} local block, why, draft if spec then local prof = helpers.create_profiler() block, why, draft = Sh.plan(spec) prof.stop() storage.prof = prof else why = unfit end \
+            "{} {}local block, why, draft if spec then local prof = helpers.create_profiler() block, why, draft = Sh.plan(spec) prof.stop() storage.prof = prof else why = unfit end \
              storage.block = block rcon.print(helpers.table_to_json(block or {{why = why, draft = draft}}))",
-            spec_lua(goal, bus, can)
+            spec_lua(goal, bus, can),
+            asked(rate)
         ),
     )
     .await?;
@@ -182,5 +203,5 @@ pub async fn shaped(server: &Server, goal: &str, bus: &[&str], can: &str) -> R<(
     print!("{}", drawing(&block));
     let measured = built(server).await?;
     println!("built and fed: {measured:.3}/s");
-    Ok((planned, measured))
+    Ok((planned, measured, block))
 }

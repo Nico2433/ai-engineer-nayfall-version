@@ -40,8 +40,10 @@ end
 -- Jobs (finish later with a job_done / job_failed event)
 
 tools.walk_to = function(rec, args)
-  if args.x == nil and args.y == nil then util.fail("walk_to needs x and y, or place (a remembered name)") end
-  number_arg(args, "x"); number_arg(args, "y")
+  if not args.base then
+    if args.x == nil and args.y == nil then util.fail("walk_to needs x and y, or place (a remembered name)") end
+    number_arg(args, "x"); number_arg(args, "y")
+  end
   return jobs.start(rec, "walk", args)
 end
 -- Up a rocket to a platform, down to a planet (job kind travel): `to` a planet or a ship, `fly` only for the ship named as its own.
@@ -201,7 +203,11 @@ local function external_step(rec, step, i)
   return check and check(rec, step, "Step " .. i .. ": ") or step
 end
 
-tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", external_pick_up(rec, args)) end
+tools.pick_up = function(rec, args)
+  local result = jobs.start(rec, "pickup", external_pick_up(rec, args))
+  if rec.job and rec.job.left_bare and type(result) == "table" then result.left_bare = rec.job.left_bare end
+  return result
+end
 tools.insert = function(rec, args)
   local result = jobs.start(rec, "insert", external_insert(rec, args))
   local advisory = lab_advisory(rec, args)
@@ -272,7 +278,7 @@ tools.steps = function(rec, args)
       util.fail("Step " .. i .. ": action must be one of " .. table.concat(catalog.STEP_ACTIONS, ", "))
     end
     -- (The others that go somewhere require x and y.)
-    if step.action == "walk_to" then number_arg(step, "x"); number_arg(step, "y") end
+    if step.action == "walk_to" and not step.base then number_arg(step, "x"); number_arg(step, "y") end
     checked[i] = external_step(rec, step, i)
     -- (Somebody named this building for this spot: job/build_site.lua.)
     if step.action == "place" then

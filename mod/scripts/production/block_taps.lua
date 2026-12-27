@@ -18,10 +18,11 @@ function T.init(hooks) blocked, doing, goal_of = hooks.blocked, hooks.doing, hoo
 local TRIES, item_of, ordered, start_job = block_parts.TRIES, block_parts.item_of, block_parts.ordered, block_parts.start_job
 local BELTS = {"transport-belt", "underground-belt", "splitter"}
 local UPSTREAM = 200 -- belts walked back from where a branch joins
-local E, S = 1, 2 -- directions of the drawing
+local S = 2 -- directions of the drawing, and the tile ahead in each
+local AHEAD = {[0] = {0, -1}, {1, 0}, {0, 1}, {-1, 0}}
 
 -- Where the branch that comes down column `x` of the drawing joins the block's own belt (block_shape.lua: down from row 1,
--- along a turn, then down again): the map point of that tile.
+-- along turns, then down again): the map point of that tile.
 local function joins(b, x)
   local belts = {}
   for _, e in ipairs(b.block.entities) do
@@ -30,12 +31,9 @@ local function joins(b, x)
   local i, j, turned = x, 1, false
   while belts[i .. "," .. j] do
     local e = belts[i .. "," .. j]
-    if e.dir == S then
-      if turned then return (block_site.place_of(b.site, e)) end
-      j = j + 1
-    else
-      turned, i = true, i + (e.dir == E and 1 or -1)
-    end
+    if e.dir ~= S then turned = true
+    elseif turned then return (block_site.place_of(b.site, e)) end
+    i, j = i + AHEAD[e.dir][1], j + AHEAD[e.dir][2]
   end
 end
 

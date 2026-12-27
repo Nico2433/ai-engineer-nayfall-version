@@ -81,12 +81,11 @@ pub(super) async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
     println!("c79 better: {better}");
     check!(
         "defense/c79-guns",
-        better.contains("heavy-armor: take ")
+        better.contains("heavy-armor: it takes ")
             && better.contains("then craft recipe=heavy-armor")
             && better.contains(
-                "submachine-gun x1 in the steel-chest at (20.5, 0.5): take it from there, then defense arm"
-            )
-            && better.contains("filled by hand"),
+                "submachine-gun x1 in the steel-chest at (20.5, 0.5): not mine to take: ping it, then defense arm"
+            ),
         "better armor from the chest's plates and the gun kept by hand are named: {report}"
     );
     server
@@ -127,7 +126,10 @@ pub(super) async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
         &format!("local e={E} local g=e.get_inventory(defines.inventory.character_guns) local o={{}} for i=1,#g do o[#o+1]=g[i].valid_for_read and g[i].name or '-' end rcon.print(helpers.table_to_json({{slots=o,launcher=e.get_item_count('rocket-launcher'),smg=e.get_item_count('submachine-gun')}}))"),
     )
     .await?;
-    println!("c79 guns, after: {after}");
+    println!(
+        "c79 guns, after: {after}, started {started}, ended {:?}",
+        feed.of("job_done").last().map(|e| e.to_string())
+    );
     let slots = after["slots"].to_string();
     check!(
         "defense/c79-guns",

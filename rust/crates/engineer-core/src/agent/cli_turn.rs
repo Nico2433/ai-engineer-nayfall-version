@@ -39,6 +39,13 @@ pub(super) struct CliTurn<'a> {
 }
 
 impl CliTurn<'_> {
+    /// What a call did, kept with the turn: a CLI's calls aren't in the conversation.
+    fn record(&self, records: impl IntoIterator<Item = String>) {
+        let at = self.turn_start;
+        let records = records.into_iter().map(|text| Spoken { at, text });
+        self.agent.st.borrow_mut().done.extend(records);
+    }
+
     pub(super) async fn checked(
         &self,
         name: &str,
@@ -84,6 +91,11 @@ impl CliTurn<'_> {
         let mut text = match self.hooks.tool(name, args).await {
             Ok(ToolResult::Ok(result)) => {
                 started = started_job(&result);
+                self.record(
+                    calls_made(name, args, &self.agent.catalog.reads)
+                        .into_iter()
+                        .map(|c| format!("{TOOL_DID}{c}")),
+                );
                 let text = wire::stringify(&if result.is_null() { json!({}) } else { result });
                 if name == "goal" {
                     self.agent.note_goal(args, &text);
@@ -91,10 +103,7 @@ impl CliTurn<'_> {
                 text
             }
             Ok(ToolResult::Err(e)) => {
-                self.agent.st.borrow_mut().done.push(Spoken {
-                    at: self.turn_start,
-                    text: format!("{TOOL_FAILED}{name}: {e}"),
-                });
+                self.record([format!("{TOOL_FAILED}{name}: {e}")]);
                 let mut st = self.state.borrow_mut();
                 let more = st.repeated.failed(name, args, &e).unwrap_or_default();
                 return error(format!("{e}{more}"));
@@ -194,7 +203,7 @@ impl Agent {
                 Some(&shift(&spoken)),
                 Some(s.spoken_from.saturating_sub(from)),
                 &shift(&done),
-                Detail::Full,
+                Detail::CatchUp(&self.catalog.reads),
             )
         };
         let mut entries = if heard == 0 {
@@ -206,6 +215,15 @@ impl Agent {
         // (The stop this turn's input says.)
         if !entries.is_empty() && messages.get(turn_start).is_some_and(after_stop) {
             entries.push(HandoffEntry::new(STOP_KIND, String::new()));
+        }
+        // (A turn asked again: what a CLI's calls did in it is recorded at its input, which is in neither part.)
+        if heard <= turn_start {
+            let calls = done.iter().filter(|d| {
+                d.at == turn_start
+                    && (d.text.starts_with(TOOL_DID) || d.text.starts_with(TOOL_FAILED))
+            });
+            let detail = Detail::CatchUp(&self.catalog.reads);
+            entries.extend(calls.filter_map(|d| record_entry(&d.text, detail)));
         }
         entries.extend(between(heard.max(turn_start + 1), messages.len()));
         summary_text(&entries, HANDOFF_CHARS, why)

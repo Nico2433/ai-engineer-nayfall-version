@@ -62,6 +62,23 @@ Keep-busy's searches for a spot go through `look` (`auto/autopilot_layout.lua`):
 | `lines.place`, its first call | 16.5 ms: finding and sorting the tiles | Reading them a call before. |
 | The block's walk to the network (`block_build`), the coal line's poles (`autopilot_coal.coal_line_poles`) | Read only, not measured: some 225 questions a pole, up to about 20 and 70 poles | `poles.way`, or a budget of their own. |
 
+## Reading where the base is (2026-12-26)
+
+`core/where.lua` searched the whole surface for machines and grouped them in one call: what "go to base" and the look around ask. A base doesn't move, so it is now read in pieces, a few chunks a tick, and the last whole reading answers (in 0.01-0.02 ms). It is read again after 5 minutes (10 s where nothing was found). Only a walk asked for before the first reading waits for it.
+
+Quiet core, the mod's own call timed. Before: one call. After: the worst tick's share, each tick the best of 4 runs, and the ticks a whole reading takes.
+
+| Where | Before | After, worst tick | Ticks a reading |
+|---|---|---|---|
+| Owner's save and mods, nauvis (470 machines, 373 regions) | 11.7-12.5 ms | 0.43 ms | 124 (2 s) |
+| The same, lignumis (112 machines, 318 regions, forest) | 10.5-11.6 ms | 0.53 ms | 98 |
+| 1,000 furnaces | 6-29 ms | 0.31 ms | 45 |
+| 5,000 | 34-61 ms | 0.30 ms | 148 |
+| 20,000 | 133-148 ms | 0.45 ms | 574 (10 s) |
+| 50,000 | 330-510 ms | 0.53 ms | 1,417 (24 s) |
+
+In single runs on the made bases of 20,000 and more, lone ticks of up to 31 ms showed up, at another tick each run; the cause wasn't looked into. A search's cost grows with everything in its area, trees included, which is why a search weighs 10 buildings in the budget.
+
 ## Timing checks in the harness
 
 LuaProfiler measures wall time, so a preempted call reads slow. For a timing check over its limit, `rust/crates/xtask/src/timing.rs` takes up to three runs and checks each call's minimum against the same limit. Repeatable measurements run again in place. A planner changes its search state, so its case runs again on a fresh server with cold caches. Timing retries don't cover functional failures. Use `timing::best` and `timing::check` for new assertions; don't raise limits to hide noise.

@@ -1,8 +1,8 @@
 //! production/block_rates.lua and block_check.lua on the owner's modpack (Krastorio 2): red science planned from its recipes,
 //! and the owner's own red block checked, as drawn and with its limiting inserter changed. Needs the owner's mods folder and
 //! blueprint; skipped without the blueprint.
-use super::block_world::{FIRST_MACHINE, shaped, spec_lua};
-use super::util::modj;
+use super::block_world::{FIRST_MACHINE, shaped, shaped_at, spec_lua};
+use super::util::{list, modj};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, root};
 use crate::suites::ports;
@@ -142,6 +142,19 @@ pub async fn run() -> R<()> {
             let green = modj(server, &format!("{} rcon.print(helpers.table_to_json({{why = unfit}}))", spec_lua("logistic-science-pack", &bus, can))).await?;
             println!("green on Krastorio 2 alone: {green}");
             check!(T, green["why"].as_str().is_some_and(|x| x.contains("takes wood")), "green needs wood here: {green}");
+
+            // One final machine: its own inserter fills the chest, no belt for the product.
+            let (planned, measured, block) = shaped_at(server, "automation-science-pack", &bus, can, Some(0.1)).await?;
+            let of = |kind: &str| list(&block["entities"]).into_iter().filter(|e| e["kind"] == json!(kind)).collect::<Vec<_>>();
+            let chests = of("chest");
+            check!(T, chests.len() == 1 && chests[0]["x"] == json!(0), "one chest, beside the machine: {chests:?}");
+            check!(T, of("belt").iter().all(|e| e["x"] != json!(0)), "no belt for the product");
+            check!(T, measured >= planned * 0.9, "one machine built gives {measured:.3}/s of {planned:.3} planned");
+
+            // The owner's sniper magazine: three items straight off the bus.
+            let three = ["coal", "iron-plate", "copper-plate"];
+            let (planned, measured) = shaped(server, "kr-anti-materiel-rifle-magazine", &three, can).await?;
+            check!(T, measured >= planned * 0.95, "sniper magazines built give {measured:.3}/s of {planned:.3} planned");
 
             println!("Block check test passed.");
             Ok(())

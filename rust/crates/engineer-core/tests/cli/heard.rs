@@ -322,3 +322,148 @@ async fn more_than_the_cap_holds_is_cut_from_the_oldest_and_said_to_be() {
     })
     .await;
 }
+
+// What was built is in no message a CLI's next player reads: one line a call that changed something, and none for a look.
+#[tokio::test(flavor = "current_thread")]
+async fn what_one_clis_calls_changed_is_said_to_the_next_and_its_looks_are_not() {
+    local(async {
+        let t = Table::new("did");
+        t.hand_to("claude-code", &[("FAKE_MODE", "two-jobs")]);
+        t.asked("go and look").await;
+        t.hand_to("codex", &[]);
+        t.asked("where are you?").await;
+        let heard = t.prompt("codex");
+        assert!(heard.contains("- walk_to at (1,2)"), "{heard}");
+        // (The second was refused, one job a turn: it changed nothing.)
+        assert!(!heard.contains("(3,4)"), "{heard}");
+        // (Codex only looked.)
+        t.hand_to("claude-code", &[]);
+        t.asked("and now?").await;
+        let heard = t.prompt("claude-code");
+        assert!(heard.contains("may have played you"), "{heard}");
+        assert!(!heard.contains("observe"), "{heard}");
+        assert!(!heard.contains("Changed with tools"), "{heard}");
+    })
+    .await;
+}
+
+// The same of a model the app talks to itself; calls that differ only in where are one line, counted.
+#[tokio::test(flavor = "current_thread")]
+async fn what_another_models_calls_changed_is_said_to_a_cli() {
+    local(async {
+        let t = Table::new("did-api");
+        t.hand_to("codex", &[]);
+        t.asked("hello").await;
+        let furnace = |x: i32| json!({"item": "stone-furnace", "x": x, "y": 0});
+        let api = FakeApi::new(vec![
+            reply(
+                "tool_use",
+                vec![
+                    call("t1", "observe", json!({})),
+                    call(
+                        "t2",
+                        "craft",
+                        json!({"recipe": "iron-gear-wheel", "count": 10}),
+                    ),
+                    call(
+                        "t3",
+                        "steps",
+                        json!({"steps": [
+                            {"action": "place", "item": "stone-furnace", "x": 1, "y": 0},
+                            {"action": "place", "item": "stone-furnace", "x": 4, "y": 0},
+                            {"action": "insert", "item": "coal", "count": 5, "x": 1, "y": 0},
+                        ]}),
+                    ),
+                ],
+            ),
+            reply("tool_use", vec![call("t4", "place", furnace(7))]),
+            reply("end_turn", vec![text("Built.")]),
+        ]);
+        let claude = AgentConfig {
+            model: "opus".into(),
+            manner: engineer_core::config::Manner::new("medium", None),
+            ..Default::default()
+        };
+        t.agent.switch_backend(api, claude, None).unwrap();
+        t.asked("smelt").await;
+        t.hand_to("codex", &[]);
+        t.asked("well?").await;
+        let heard = t.prompt("codex");
+        for part in [
+            "Changed with tools",
+            "- craft iron-gear-wheel 10",
+            "- place stone-furnace (x2)",
+            "- insert coal 5",
+        ] {
+            assert!(heard.contains(part), "{part}: {heard}");
+        }
+        assert!(!heard.contains("observe"), "{heard}");
+    })
+    .await;
+}
+
+// A CLI's refused call is in no message either: the one that takes over its turn hears it.
+#[tokio::test(flavor = "current_thread")]
+async fn a_cli_that_takes_over_another_clis_turn_hears_its_calls() {
+    local(async {
+        let t = Table {
+            hooks: refused(),
+            ..Table::new("cut-cli")
+        };
+        t.hand_to("claude-code", &[("FAKE_MODE", "gives-up")]);
+        let said = "[Your owner says] go to the lake".to_string();
+        let record = TurnRecord {
+            spoken: vec![said.clone()],
+            ..Default::default()
+        };
+        let failed = t.agent.run(&said, &t.hooks, &no_signal(), record).await;
+        assert!(failed.is_err());
+        t.hand_to("codex", &[]);
+        let start = t.agent.begin_resume().unwrap();
+        t.agent
+            .run_turn(start, &t.hooks, &no_signal())
+            .await
+            .unwrap();
+        let heard = t.prompt("codex");
+        assert!(heard.contains("observe: there is no path there"), "{heard}");
+    })
+    .await;
+}
+
+// The other way round: a model the app talks to reads the conversation, which holds none of a CLI's calls.
+#[tokio::test(flavor = "current_thread")]
+async fn a_model_after_a_cli_is_told_what_its_calls_did_once() {
+    local(async {
+        let t = Table::new("after-cli");
+        t.hand_to("claude-code", &[("FAKE_MODE", "two-jobs")]);
+        t.asked("go and look").await;
+        let api = FakeApi::new(vec![
+            reply("end_turn", vec![text("Here.")]),
+            reply("end_turn", vec![text("Still here.")]),
+        ]);
+        let local_model = AgentConfig {
+            provider: Some("local".into()),
+            local: Some(engineer_core::config::LocalModel {
+                url: Some("http://127.0.0.1:9999".into()),
+                model: Some("qwen".into()),
+                context: Some(16_000),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        t.agent
+            .switch_backend(api.clone(), local_model, None)
+            .unwrap();
+        t.asked("where are you?").await;
+        t.asked("and now?").await;
+        let sent = |i: usize| api.request(i)["messages"].to_string();
+        assert!(sent(0).contains("walk_to at (1,2)"), "{}", sent(0));
+        assert_eq!(
+            sent(1).matches("walk_to at (1,2)").count(),
+            1,
+            "{}",
+            sent(1)
+        );
+    })
+    .await;
+}

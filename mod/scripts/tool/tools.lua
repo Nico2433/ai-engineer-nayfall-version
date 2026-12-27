@@ -128,7 +128,7 @@ local function dispatch(id, name, args)
   args = natural(args, name)
   if trait(name).placed then
     local said
-    args, said = common.at_place(rec, args)
+    args, said = common.at_place(rec, args, name == "walk_to")
     read[#read + 1] = said
   end
   if trait(name).attack and args.force ~= true and not (name == "drive" and vehicle.goes_alone(rec, args)) then
@@ -142,7 +142,7 @@ local function dispatch(id, name, args)
       -- (A walk of the list takes a place's name as `walk_to` itself does, and is told of the same way.)
       if type(read_step) == "table" and read_step.action == "walk_to" then
         local said
-        read_step, said = common.at_place(rec, read_step)
+        read_step, said = common.at_place(rec, read_step, true)
         read[#read + 1] = said
       end
       if read_step ~= step then

@@ -7,6 +7,7 @@ local crafts = require("scripts.crew.crafts")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
 local reload_safety = require("scripts.combat.reload_safety")
 local sorted = require("scripts.core.sorted")
+local copies = require("scripts.core.copy")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local jobs = require("scripts.job.jobs")
@@ -16,6 +17,7 @@ local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_vehicle = require("scripts.combat.defense_vehicle")
+local how_near = require("scripts.knowledge.calm")
 local AMMO_FILL = defense_ammo.AMMO_FILL
 local AMMO_LOW = defense_ammo.AMMO_LOW
 local ARTILLERY_TYPES = defense_ammo.ARTILLERY_TYPES
@@ -80,7 +82,7 @@ local function topup(e, low, calm)
   local given = 0
   for _, l in ipairs(emptiest) do
     if given >= 3 then break end
-    if util.distance(e.position, l.t.position) <= e.reach_distance and (calm or any_hostile(l.t, 35)) then
+    if util.distance(e.position, l.t.position) <= e.reach_distance and (calm or any_hostile(l.t, how_near.turret)) then
       local name, have
       if l.ammo_told then name, have = l.ammo_told, util.for_turrets(e).get_item_count(l.ammo_told)
       else name, have = reload_ammo(util.for_turrets(e), l.t, 1, l.fill) end
@@ -189,7 +191,7 @@ local function upkeep(rec, e)
   local job = rec.job
   if job and jobs.may_break(rec, "reload") then
     for _, l in ipairs(low) do
-      if l.n < AMMO_LOW / 2 and any_hostile(l.t, 35) and game.tick >= (d.next_upkeep or 0) then
+      if l.n < AMMO_LOW / 2 and any_hostile(l.t, how_near.turret) and game.tick >= (d.next_upkeep or 0) then
         local name, have = reload_ammo(util.for_turrets(e), l.t, 1, l.fill)
         if name and have > 0 then
           local swap = holds_other(l.t, name)
@@ -222,13 +224,9 @@ local function upkeep(rec, e)
     if #empty == 0 then return end
     low = empty
   end
-  -- Held ammo, then ammo in the engineer's own chests, then crafting.
+  -- Held ammo, then ammo out of the gear chests and wherever supply finds it (kit.at_hand), then crafting.
   local steps, need_craft = {}, {}
-  local chests = {}
-  for _, c in ipairs(owned(rec, {container = true})) do chests[#chests + 1] = c end
-  -- (The kit chest too: ammo for the turrets is kept there.)
-  for _, c in ipairs(M.kit and M.kit.kit_chests and M.kit.kit_chests(rec) or {}) do chests[#chests + 1] = c end
-  if stays then chests = {} end -- (it goes to none of them from a seat it stays in)
+  local hand, bring, fed = nil, {}, {} -- (`hand`: looked at once, for the first turret the pack has nothing for)
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
   local missing_kind, to_make, lacking, lacks
@@ -243,13 +241,20 @@ local function upkeep(rec, e)
       reserve(name, give)
       serve(steps, l, {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo"})
     else
-      -- A chest of ours with some (the same choice: by what it does against the enemies near the turret, what is loaded kept).
-      local found, chest, n = arms.in_chests(chests, ctx)
+      -- Fetched (the same choice: by what it does against the enemies near the turret, what is loaded kept): one trip for all the turrets. (To
+      -- none from a seat it stays in.)
+      hand = hand or not stays and M.kit.at_hand(rec) or nil
+      local found, n
+      if hand then
+        local from = copies.shallow(ctx)
+        from.holder, from.count = false, function(item) return hand.count(item) - (bring[item] or 0) end
+        found, _, n = arms.pick(from)
+      end
       if found then
         local other = holds_other(l.t, found)
         local take = math.min(l.fill - (other and 0 or l.n), n)
-        steps[#steps + 1] = {action = "take", item = found, count = take, x = chest.position.x, y = chest.position.y, tag = "ammo", bundle = #steps + 1}
-        serve(steps, l, {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo"}, #steps)
+        bring[found] = (bring[found] or 0) + take
+        fed[#fed + 1] = {l = l, insert = {action = "insert", item = found, count = take, x = l.t.position.x, y = l.t.position.y, swap = other or nil, tag = "ammo"}}
       else
         local make = arms.craftable(e, ctx, function(n) return crafts.available(rec, n, "upkeep") end)
         if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
@@ -262,6 +267,8 @@ local function upkeep(rec, e)
       end
     end
   end
+  for _, item in ipairs(sorted.keys(bring)) do M.kit.take(rec, hand, item, bring[item], steps, "ammo") end
+  for _, f in ipairs(fed) do serve(steps, f.l, f.insert) end
   if #steps > 0 then
     if stays then return end -- (it holds rounds for them and stays where it is)
     -- (Past 20 steps the rest waits for the next round.)
@@ -342,7 +349,7 @@ function M.tick()
     -- (Its own guns are topped up from the pack between shots while enemies are near, whatever it is doing: nothing is crafted or swapped.)
     -- (Also a gun with nothing loaded while the pack holds ammo for it - area ammo kept out beside the base is loaded once it is clear of it.)
     -- (Not while a job holds the gun in hand with its rocket loaded - clear's atomic fire: unloading it would read as "fired".)
-    if e and e.valid and M.kit and not engineer.locked(rec.job) and (any_hostile(e, 45) or M.slots_to_fill(rec, e)) then
+    if e and e.valid and M.kit and not engineer.locked(rec.job) and (any_hostile(e, how_near.gear) or M.slots_to_fill(rec, e)) then
       M.kit.fill_ammo(rec, e, M.kit.targets(rec))
     end
     if e and e.valid and M.kit then M.kit.tick(rec, e) end

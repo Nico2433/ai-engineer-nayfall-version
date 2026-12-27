@@ -13,6 +13,7 @@ M.FIELDS = {
   base_attacked = {"position", "what", "attackers", "turrets", "turrets_loaded", "armed"},
   defense_ammo_short = {"turrets_low", "reason"}, kit_gear_kept = {"note", "items"},
   goal_done = {"goal", "item", "result"}, goal_blocked = {"goal", "item", "result"},
+  goal_note = {"goal", "item", "result"},
   keep_busy_done = {"surface", "reason"}, keep_busy_needs_owner = {"surface", "reason"},
   corpse_unsafe = {"position", "danger"}, corpse_recovered = {"recovered"}, corpse_failed = {"reason"},
   travel_waiting = {"job", "note"}, follow_waiting = {"job", "note"},

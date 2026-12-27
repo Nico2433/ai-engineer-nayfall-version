@@ -221,7 +221,7 @@ end
 
 -- What an ask for `item` adds when a place it leaves alone holds some (supply.left: which, and why): the owner decides about a stock.
 -- `per_minute`: what is needed, when it is a rate. "" when there is none; `plain`: without the brackets, nil when none; `order`: said of
--- something to fetch now, not of a supply.
+-- so many to fetch now, not of a supply.
 function M.far_note(rec, item, per_minute, plain, order)
   local left = prototypes.item[item] and supply.left(rec, item, order)
   if not left then return not plain and "" or nil end

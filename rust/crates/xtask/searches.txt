@@ -15,6 +15,7 @@
 1 G auto/autopilot_survey: what was built before adoption, the pole by its coal mine
 2 N auto/pollution: to route: are there nests (core/enemies); how wooded it is round home
 1 N auto/replace: to route: room for a replacement vehicle (production/claims)
+1 G knowledge/turret_posts: its own question: what of ours a turret stands by
 1 G production/stash: its storage chests, room for one more
 1 G combat/capsule: its own question: combat robots already out
 1 G combat/clear_estimate: a free spot to run to from a blast
@@ -35,7 +36,7 @@
 2 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
 9 G core/walkable: what stands in the way of walking there, and where a body may stand
-1 G core/where: its own question: what stands that makes a base
+2 G core/where: its own question: what stands that makes a base, a region counted, then its chunks read
 1 G crew/engineer_care: its own question: a fish within reach
 2 G crew/marks: what stands at a pinged point
 4 G crew/memory: whether what was at a saved place still is
