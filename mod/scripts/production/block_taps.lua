@@ -186,7 +186,12 @@ local function take_back(b, rec)
     if walking then return end
     if walking == false or not group then
       -- (Kept: resumed, or walked to by somebody, it goes on.)
-      return b.undo, true
+      -- (All of them: what couldn't go back earlier is still in too.)
+      local all = {}
+      for _, list in ipairs({b.stays, b.undo}) do
+        for _, s in ipairs(list) do all[#all + 1] = s end
+      end
+      return all, true
     end
     local n = 1
     while group[n] do
@@ -257,6 +262,16 @@ local function go_on(b, rec)
   if laying.k > 1 and laying.walked and last and last.block == b.id and last.tick >= laying.walked
       and (last.cut or not last.ok) and not within(rec.entity, group) then
     b.laying, b.tries = nil, 0
+    -- (A way that is closed would have them laid and taken out for ever: counted, and then said. A Stop or a death isn't.)
+    if not last.cut then
+      b.rounds = (b.rounds or 0) + 1
+      if b.rounds >= TRIES then
+        local spot = bus_taps.spot(group, rec.entity.build_distance) or geometry.middle(group)
+        b.broken = "I couldn't get to " .. geometry.short_text(spot) .. " to lay the rest of them, " .. b.rounds .. " times over" ..
+          (last.why and (": " .. last.why) or "")
+        return
+      end
+    end
     gui.note(rec.id, b.goal .. ": stopped on the way between the taps: taking out what is in first")
     return
   end
@@ -298,6 +313,7 @@ end
 -- The taps are in (or were there already): what of them is the block's to keep, and on to the measure.
 local function laid(b, rec, plan, lines)
   if plan then block_parts.bind_taps(b, rec, plan.steps) end
+  b.rounds = nil
   b.phase, b.waiting, b.finished = goal_of(b) and "measure" or "done", nil, game.tick
   doing(b, "measuring what it gives" .. (lines == 0 and " (you connected it to the bus yourself)" or ""))
 end
