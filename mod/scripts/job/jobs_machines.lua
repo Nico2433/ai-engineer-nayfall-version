@@ -6,6 +6,7 @@ local containers = require("scripts.core.containers")
 local jobs_find = require("scripts.job.jobs_find")
 local feeders = require("scripts.core.feeders")
 local geometry = require("scripts.core.geometry")
+local util = require("scripts.core.util")
 local base_supply = require("scripts.job.base_supply")
 local smelts_into = jobs_find.smelts_into
 
@@ -116,6 +117,9 @@ local function fed_by_drill(machine, item)
   return false
 end
 
+local BELTS = {"transport-belt", "underground-belt", "splitter"}
+local SOURCES = {"container", "logistic-container", "linked-container", "infinity-container", table.unpack(BELTS)}
+
 -- What is on its way into `machine`: what its drills dig, and what its inserters hold or pick up from.
 local function coming(machine)
   local out = {}
@@ -124,13 +128,12 @@ local function coming(machine)
     if arm.type == "inserter" then
       if arm.held_stack.valid_for_read then out[#out + 1] = arm.held_stack.name end
       -- (By where it picks up: `pickup_target` isn't set for an arm that never had anywhere to drop into.)
-      for _, from in ipairs(machine.surface.find_entities_filtered{position = arm.pickup_position}) do
-        if containers.is_chest(from.type) then
-          for _, st in ipairs(from.get_inventory(defines.inventory.chest).get_contents()) do out[#out + 1] = st.name end
-        elseif from.type == "transport-belt" or from.type == "underground-belt" or from.type == "splitter" then
-          for i = 1, from.get_max_transport_line_index() do
-            for _, st in ipairs(from.get_transport_line(i).get_contents()) do out[#out + 1] = st.name end
-          end
+      local from = util.standing_type(machine.surface, nil, SOURCES, arm.pickup_position, 0.1)
+      if from and containers.is_chest(from.type) then
+        for _, st in ipairs(from.get_inventory(defines.inventory.chest).get_contents()) do out[#out + 1] = st.name end
+      elseif from then
+        for i = 1, from.get_max_transport_line_index() do
+          for _, st in ipairs(from.get_transport_line(i).get_contents()) do out[#out + 1] = st.name end
         end
       end
     end
