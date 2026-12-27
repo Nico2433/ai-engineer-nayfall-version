@@ -158,7 +158,7 @@ function M.left_bare(going)
       if not known[key] then known[key] = select(2, places_of(t.surface, t.force)) end
       local place = known[key][t.unit_number]
       local covered = false
-      for _, other in ipairs(arms.defenders(thing.surface, t.force, thing.position, COVER)) do
+      for _, other in ipairs(arms.defenders(t.surface, t.force, thing.position, COVER)) do
         covered = covered or stays(other)
       end
       -- (Nor is a place left bare while a loaded turret of it stands.)
