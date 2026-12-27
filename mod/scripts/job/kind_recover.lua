@@ -2,6 +2,7 @@
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local job_chain = require("scripts.core.job_chain")
 local geometry = require("scripts.core.geometry")
 local danger = require("scripts.knowledge.danger")
 local enemies = require("scripts.core.enemies")
@@ -75,6 +76,17 @@ function M.grab_corpse(rec)
   local got = M.take_corpse(rec, best.entity)
   got.grabbed_at_once = true
   return got, best
+end
+
+-- A grab made under their teeth (events_combat) is the trip's: without this it found the corpse gone and said it had failed.
+function M.grab_under_fire(rec)
+  local got, which = M.grab_corpse(rec)
+  if not got then return end
+  job_chain.find(rec, function(job)
+    if job.kind == "recover" and job.target and util.distance(job.target, which.position) < 1 then
+      job.taken, job.recovered = (job.taken or 0) + 1, (job.recovered or 0) + got.recovered
+    end
+  end)
 end
 
 -- How near a hostile unit may be before a trip the mod started by itself turns back.

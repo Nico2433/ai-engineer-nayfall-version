@@ -106,6 +106,7 @@ Date: 26. 12. 2026
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
     - Saving while it was still planning an electric outpost no longer stops the game with an error.
+    - A corpse it grabs while being bitten no longer reports the trip for it as failed.
     - After Stop it no longer starts a repair it may not craft a pack for and then stands there; it says it was stopped.
     - A siege that may run short of rounds says so before it starts; one that does takes its turrets back and says what is left and how many more it needs.
     - An order to walk, take or build goes by a risky way and says so; only sure death is refused, with what would make it possible, and a walk out of danger never is.
