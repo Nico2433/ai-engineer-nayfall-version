@@ -19,6 +19,8 @@ local volley = require("scripts.combat.defense_volley")
 local locate = require("scripts.core.where")
 local gui = require("scripts.ui.gui")
 local gunproto = require("scripts.core.gun_proto")
+local clear_shared = require("scripts.combat.clear_shared")
+local handcraft = require("scripts.core.handcraft")
 local choose = clear_estimate.choose
 local board_load = clear_estimate.board_load
 local CALM = clear_scan.CALM
@@ -75,6 +77,22 @@ local function gather(rec, job, lacks)
   return making
 end
 
+-- A siege carries what the kit's plan has the gun carry (`clear_job`'s sizer: rounds with margin) when the hand makes the difference
+-- in little time; the warning is then of what it sets off with.
+local QUICK = 60 -- seconds of crafting
+local function load_up(rec, group, plan)
+  local e = rec.entity
+  local want = clear_shared.sizer(rec, group).gun(plan.gun_name, plan.ammo)
+  local recipe = want and handcraft.enabled_for(e.force, plan.ammo)
+  if not recipe then return end
+  local held = e.get_item_count(plan.ammo)
+  want = math.min(want, held + clear_scan.craftable(e, plan.ammo))
+  local made = handcraft.sure(recipe, plan.ammo)
+  if want <= math.max(held, plan.mags) or made <= 0 or handcraft.seconds(e, recipe, math.ceil((want - held) / made)) > QUICK then return end
+  plan.mags = want
+  plan.may_end_short = clear_estimate.may_end_short(plan, want)
+end
+
 function stages.pick(rec, job)
   if job.look_at and game.tick < job.look_at then return end
   settle(rec, job)
@@ -109,6 +127,7 @@ function stages.pick(rec, job)
     end
     return finish(job, why)
   end
+  if plan.method == "siege" then load_up(rec, group, plan) end
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
   local seat = rec.entity.vehicle
   local owner = plan.may_end_short and locate.owner_player(rec) -- (said to them before it starts)

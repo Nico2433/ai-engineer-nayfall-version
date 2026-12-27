@@ -525,6 +525,12 @@ local function siege_shots(group, ammo, rate, mult)
   end
   return shots
 end
+-- What it says when `mags` magazines, all it carries as it sets off, leave no room for biters in the way; nil: room enough.
+local function may_end_short(plan, mags)
+  local have = mags * math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
+  return have < plan.shots * SIEGE_UNITS + plan.blocked and ("I have " .. have .. " rounds for about " .. plan.shots ..
+    " shots, and biters in the way may take a third: I may end short of the last nest") or nil
+end
 -- What a siege that ran out of rounds with `left` standing says: how many more, and what is left where.
 local function siege_short(e, plan, left)
   local shots = plan.rate and siege_shots(left, plan.ammo, plan.rate, plan.mult)
@@ -596,12 +602,10 @@ local function siege_plan(rec, group)
     return nil, "siege with " .. gun.name .. ": " .. short.said, short
   end
   local support = support_plan(e, gun.range, front.turret)
-  local size = math.max(prototypes.item[gun.ammo].magazine_size or 1, 1)
-  local have = (e.get_item_count(gun.ammo) + craftable(e, gun.ammo)) * size
-  local may_end_short = have < shots * SIEGE_UNITS + spot.blocked and ("I have " .. have .. " rounds for about " .. shots ..
-    " shots, and biters in the way may take a third: I may end short of the last nest") or nil
-  return {may_end_short = may_end_short, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
+  local result = {shots = shots, blocked = spot.blocked, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
     n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
+  result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
+  return result
 end
 -- An atomic rocket, for a cluster nothing else here beats: allowed counting the engineer's own legs. It fires at the point that kills the
 -- most spawners (worms next) and runs the tick it fires: the rocket takes a while to land, and what the engineer puts between itself and
@@ -765,4 +769,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {siege_short = siege_short, in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {may_end_short = may_end_short, siege_short = siege_short, in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
