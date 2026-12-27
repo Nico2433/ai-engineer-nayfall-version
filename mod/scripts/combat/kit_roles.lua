@@ -276,11 +276,16 @@ local function choose_roles(e, has, count)
   -- sniper rifle a siege needs is never given up for a pistol. Its ammo need not be stocked yet - arm fetches it - only available.)
   local function is_reach(p) return p.range > general.range * 1.1 and p.dps >= general.dps * 0.2 end
   local function is_close(p) return p.enough and p.range < general.range and p.dps >= general.dps * 1.3 end
-  for _, p in ipairs(plains) do
+  -- (Only where a slot is left for it: a fourth gun was fetched and taken back at every arming.)
+  local taken, open = {}, #guns
+  for _, p in ipairs({general or false, area or false, priority or false}) do
+    if p and not taken[p.name] then taken[p.name], open = true, open - 1 end
+  end
+  for _, p in ipairs(open > 0 and plains or {}) do
     if p ~= general and p ~= priority and not (priority and priority.name == p.name) and not (area and area.name == p.name) and is_reach(p)
         and (not backup or p.range > backup.range) then backup = p end
   end
-  for _, p in ipairs(plains) do
+  for _, p in ipairs(open > 0 and plains or {}) do
     if p ~= general and p ~= priority and not (priority and priority.name == p.name) and not (area and area.name == p.name) and p ~= backup then
       if not backup and is_close(p) then backup = p end
     end
@@ -306,7 +311,8 @@ local function choose_roles(e, has, count)
   end
   for _, p in ipairs(plains) do
     if not chosen[p.name] and p ~= spare then
-      notes[#notes + 1] = p.name .. " left out: " .. general.name .. " covers its job (" .. math.floor(general.dps + 0.5) .. " against its " .. math.floor(p.dps + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")"
+      notes[#notes + 1] = p.name .. " left out: " .. (open <= 0 and (is_reach(p) or is_close(p)) and "the gun slots are taken"
+        or (general.name .. " covers its job (" .. math.floor(general.dps + 0.5) .. " against its " .. math.floor(p.dps + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")"))
     end
   end
   -- Every gun weighed and what it came to (the arm says it: why a gun in a chest wasn't taken is read from here, not guessed).

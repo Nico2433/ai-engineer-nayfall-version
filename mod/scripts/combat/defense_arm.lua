@@ -371,7 +371,11 @@ function M.arm(rec, args)
   end
   if best_armor then
     local stack = main.find_item_stack(best_armor)
-    if stack then
+    local pieces = worn.valid_for_read and worn.grid and #worn.grid.equipment or 0
+    if stack and pieces > 0 and main.count_empty_stacks() <= pieces then
+      -- (Changed all the same, the old armor went to the chest with its shields inside.)
+      missing[#missing + 1] = "armor: " .. best_armor .. " stays in my pack: it has no room for the " .. pieces .. " pieces in the " .. worn.name .. "'s grid"
+    elseif stack then
       -- (The equipment of the armor coming off goes into the new one's plan, its roboport with the robots it had.)
       carried = {robots = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0}
       carried.pieces = strip_grid(worn, main)

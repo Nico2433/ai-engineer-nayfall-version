@@ -212,6 +212,10 @@ Date: 26. 12. 2026
     - A spend limit no longer stops too early: input that Sonnet reuses was counted at twice its price.
     - Many smaller fixes in goals, autopilot, combat, vehicles and the app.
     - Hand smelting no longer gets stuck on a furnace that has a different fuel in it.
+    - With more guns at hand than it has slots for, arming no longer fetches one gun too many and takes it back every time.
+    - After a fight it puts away only the gear past its loadout, not its whole kit or what you told it to take.
+    - An arming you stop no longer takes building items out of the chest later that it never put there.
+    - With no room in its pack for the equipment, it keeps the armor it wears instead of putting it away with the shields inside.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 
 mod acid;
 mod arm;
+mod armlevels;
 mod arms;
 pub(super) mod artygun;
 mod artyhold;
@@ -589,6 +590,15 @@ pub async fn run() -> R<()> {
                 .server(StartOptions::port(ports::DEFENSE_ARMCHESTS), armchests)
                 .await?;
         }
+        if ["armshort", "armslots", "armkeep", "armcut", "armoff"]
+            .iter()
+            .any(|c| wanted(c))
+        {
+            // (Space Age for the railgun.)
+            let mut o = StartOptions::port(ports::DEFENSE_ARMCHESTS);
+            o.space_age = true;
+            session.server(o, armlevels::levels).await?;
+        }
         if wanted("discharge") {
             session
                 .server(StartOptions::port(ports::DEFENSE_DISCHARGE), discharge)
@@ -647,7 +657,7 @@ pub(super) const CASES: &[&str] = &[
     "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
-    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "fewrounds", "farnests", "gunloop", "deadgun", "gungoal", "gpast", "gorder", "gauto", "gdone", "gunseen", "gring", "gleft", "arms", "armchests",
+    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "fewrounds", "farnests", "gunloop", "deadgun", "gungoal", "gpast", "gorder", "gauto", "gdone", "gunseen", "gring", "gleft", "arms", "armchests", "armshort", "armslots", "armkeep", "armcut", "armoff",
     "discharge", "keepwait", "fights", "gleba", "storm", "stormwork", "lignumis",
     // (The cases of the default server's body.)
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
