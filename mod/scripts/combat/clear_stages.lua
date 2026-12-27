@@ -4,6 +4,7 @@ local threat = require("scripts.knowledge.threat")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
+local how_near = require("scripts.knowledge.calm")
 local built = require("scripts.core.built")
 local arms = require("scripts.knowledge.arms")
 local sorted = require("scripts.core.sorted")
@@ -26,7 +27,6 @@ local CALM = clear_scan.CALM
 local GROUP_TICKS = clear_scan.GROUP_TICKS
 local BLAST_WAIT = 5 * 60 -- held fire this long with something of ours in the blast: called off
 local NO_PROGRESS = clear_scan.NO_PROGRESS
-local ON_IT = 14 -- an enemy this near keeps it from going back for turrets
 local alive = clear_scan.alive
 local positions = clear_scan.positions
 local reach_of = clear_scan.reach_of
@@ -375,7 +375,8 @@ function stages.over(rec, job)
   local e = rec.entity
   job.over_since = job.over_since or game.tick
   if game.tick - job.over_since > OVER_WAIT then return finish(job, job.over_why, rec) end
-  if e.health < e.max_health * FIT or defense.any_hostile(e, ON_IT) then
+  -- (Units only: a nest or worm left standing by its turrets would hold them for good.)
+  if e.health < e.max_health * FIT or how_near.at(e, "turret", enemies.ROAMING_TYPES) then
     cease(rec)
     return
   end
