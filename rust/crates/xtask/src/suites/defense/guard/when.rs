@@ -468,5 +468,107 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
         got == json!([2, ""]),
         &got,
     );
+
+    // A side's first pair goes before any paid pair on the surface: paid ones took the plates it waited for.
+    const SIDES: &str = "local rec, other = eng(900, 30, -10), eng(901, -30, 40) plates(20000) \
+         local G, E = mod('knowledge.guard_places'), mod('combat.guards') \
+         local kit = {turret = 'gun-turret', proto = prototypes.entity['gun-turret'], ammo = 'firearm-magazine', start = 2} \
+         local function loaded(x, y) put('gun-turret', x, y).insert{name = 'firearm-magazine', count = 10} end \
+         G.cloud(s.index, f.index, 900, {{x = 20, y = 0, near = true}, {x = -20, y = 40, near = true}}, {}) \
+         local a, b = G.at(s.index, f.index, {x = 20, y = 0}), G.at(s.index, f.index, {x = -20, y = 40}) \
+         loaded(-20, 40) loaded(-17, 40) b.raid = {n = 40, kinds = {['small-biter'] = 40}, tick = game.tick} \
+         local function asks(who) local x = E.next(who, {by = 'autopilot', threatened = true, kit = kit}) local u = x.under_way \
+           if u and u.by == who.id and u.n then return u.place == a and 'first' or 'paid' end return x.wait or x.no or (u and 'other') or 'done' end ";
+    fresh(server).await?;
+    let got = ask(
+        server,
+        &[
+            SIDES,
+            "local one, two = asks(rec), asks(other) a.off_till = game.tick + 1000 local three = asks(other) \
+             a.off_till, b.by = nil, nil loaded(20, 0) loaded(23, 0) says({one, two, three, asks(other)})",
+        ]
+        .concat(),
+    )
+    .await?;
+    row(
+        wrong,
+        "a side has no first pair yet, another is on it: no paid pair goes anywhere till it stands, or can't",
+        got == json!(["first", "first_pair", "paid", "paid"]),
+        &got,
+    );
+    let got = ask(
+        server,
+        "local G = mod('combat.guards') \
+         local function d(t) local x = {now = 100000, at = 'x', stand = 0, want = 7, asks = 7, wave = 60, held = 0, made = 2000, who = 1} \
+           for k, v in pairs(t) do x[k] = v end local a = G.decide(x) return a.wait or (a.under_way and a.under_way.n) or a.no or 'done' end \
+         says({d{stand = 2, first_waits = 'y'}, d{stand = 2, held = 2, first_waits = 'y'}, d{first_waits = 'y'}, \
+           d{stand = 3, stood = 6, first_waits = 'y'}, d{stand = 2}})",
+    )
+    .await?;
+    row(
+        wrong,
+        "while a side waits for its first pair: paid ones wait, held turrets or not; a first pair and what stood go",
+        got == json!(["first_pair", "first_pair", 2, 2, 2]),
+        &got,
+    );
+
+    // Nothing is held for a pair that waits for materials: the hold stopped the income they are made of.
+    fresh(server).await?;
+    ask(
+        server,
+        &[
+            CLOUD,
+            "for _, n in pairs({'gun-turret', 'iron-plate', 'copper-plate', 'iron-gear-wheel'}) do rec.entity.remove_item{name = n, count = 10000} end \
+             spot() says(1)",
+        ]
+        .concat(),
+    )
+    .await?;
+    const AT: &str = "local rec = storage.engineers[900] local G, E = mod('knowledge.guard_places'), mod('combat.guards') \
+         local D, A = mod('auto.autopilot_defend'), mod('auto.autopilot') local q = G.spots(s.index, f.index)[1] \
+         local function goes() rec.job = nil local job, why = D.defend(rec, A.survey(rec)) return job and job.kind or why or 'nothing' end ";
+    let short = ask(
+        server,
+        &[
+            AT,
+            "local did = {goes(), goes(), goes()} says({E.covered(rec, q.place), lines(900, 'wait for materials'), did})",
+        ]
+        .concat(),
+    )
+    .await?;
+    let supplied = ask(
+        server,
+        &[
+            AT,
+            "rec.entity.insert{name = 'gun-turret', count = 2} local did = goes() local held = E.covered(rec, q.place) \
+             for _, n in ipairs(s.find_entities_filtered{type = 'unit-spawner'}) do n.destroy() end s.clear_pollution() says({held, did})",
+        ]
+        .concat(),
+    )
+    .await?;
+    row(
+        wrong,
+        "the pair waits for materials: nothing is held for it, said once; with them to hand it is again",
+        short[0] == json!(true) && short[1] == json!(1) && supplied[0] == json!(false),
+        format!("{short} then {supplied}"),
+    );
+    fresh(server).await?;
+    let got = ask(
+        server,
+        "local rec = eng(900, -20, 0) local G, E = mod('knowledge.guard_places'), mod('combat.guards') \
+         rec.entity.remove_item{name = 'firearm-magazine', count = 10000} f.recipes['firearm-magazine'].enabled = false \
+         G.cloud(s.index, f.index, 900, {{x = 20, y = 0, near = true}}, {}) \
+         local a = E.next(rec, {by = 'autopilot', threatened = true, \
+           kit = {turret = 'gun-turret', proto = prototypes.entity['gun-turret'], ammo = 'firearm-magazine', start = 2}}) \
+         local held = E.covered(rec, G.spots(s.index, f.index)[1].place) f.recipes['firearm-magazine'].enabled = true \
+         says({a.wait or '', held})",
+    )
+    .await?;
+    row(
+        wrong,
+        "no magazines for a pair and none can be made: nothing is held for it",
+        got == json!(["no_rounds", true]),
+        &got,
+    );
     Ok(())
 }

@@ -12,6 +12,8 @@
 --
 -- Turrets go up two at once: those a place had and lost, and the first pair of a place with none. More than that are paid from a share of
 -- the iron plates made (a quarter, half where something was just lost), so the building of the base isn't starved. One engineer goes.
+-- While a side something is held for (the cloud at its nest) has no first pair, no paid pair goes anywhere; while that pair waits for
+-- materials, nothing is held for it (M.covered): the hold is there to put turrets first, not to stop what they are made of.
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
@@ -61,7 +63,8 @@ local NOES = {barred = true, too_big = true, lost_again = true, fortified = true
 -- ten minutes; nil: there is no such thing), spent and last_paid (on pairs, in that time), paid (this place's pair is paid for), lost
 -- (the tick something was lost there), claimed (another engineer on it), hunt (one is going there), who (the engineer to go), asker,
 -- start (magazines a turret goes up with), rounds (magazines there are for turrets now: kit.spare), makes (it can make more),
--- barred (why no turret is to stand anywhere at it) and needs (what would let one), slain (the enemy that took what was put back).
+-- barred (why no turret is to stand anywhere at it) and needs (what would let one), slain (the enemy that took what was put back),
+-- first_waits (where a side still without its first pair is). `short` on an answer: the pair can't be made now.
 function M.decide(f)
   local want, empty = math.max(f.want, f.stood or 0), f.empty or 0
   -- (The first pair and what stood are asked of the middle the place has now: turrets left at an earlier one count for the paid
@@ -96,7 +99,7 @@ function M.decide(f)
   if f.start and f.rounds and f.rounds < n * f.start then
     if f.rounds >= f.start then n = math.floor(f.rounds / f.start)
     elseif not f.makes then
-      return {wait = "no_rounds", what = "magazines", till = f.now + NO_GO,
+      return {wait = "no_rounds", what = "magazines", till = f.now + NO_GO, short = true,
         why = "No turret goes up at " .. f.at .. ": the magazines I carry are for my gun, and I can't make more yet."}
     end
   end
@@ -108,6 +111,8 @@ function M.decide(f)
   end
   -- (What stood there, and the first pair, go up whatever the share says.)
   local free = lacks > 0
+  -- (Held turrets too: they are what the first pair waits for.)
+  if not free and f.first_waits then return {wait = "first_pair", what = "the first pair at " .. f.first_waits, till = f.now + NO_GO} end
   local cost = 0
   if not free then cost = math.max(n - f.held, 0) * PLATES end -- (turrets it holds are paid for)
   if cost > 0 then
@@ -263,6 +268,16 @@ local function count(surface, force, p, prune)
   p.fire, p.empty = fire, empty
 end
 
+-- Whether the first pair of `p` (one, where no more is wanted) stands at the middle it has now and can fire, as last counted.
+local function first_pair(p) return p.here_fire >= math.min(2, math.max(p.want or 2, 1)) end
+
+-- Whether `p` is a side something is held for that still lacks its first pair, and one can still go there.
+local function awaits_first(rec, p)
+  if not (p.cloud and p.cloud.near) or NOES[p.answer] or p.taken or (p.off_till and game.tick < p.off_till) then return false end
+  count(rec.entity.surface, rec.entity.force, p)
+  return not first_pair(p)
+end
+
 -- What stands at `p` now and what it would take.
 local function look(rec, p, kit, threats)
   local e = rec.entity
@@ -377,7 +392,7 @@ local function slain_by(p, proto)
 end
 
 -- The facts of `p` as `rec` asks about it, from what was last seen there: nothing is searched here (M.at_going does, before it goes).
-local function facts(rec, p, kit)
+local function facts(rec, p, kit, first_waits)
   local e = rec.entity
   local ammo = p.ammo or kit.ammo
   local made = prototypes.item["iron-plate"] and e.force.get_item_production_statistics(e.surface).get_flow_count{name = "iron-plate",
@@ -391,14 +406,14 @@ local function facts(rec, p, kit)
     hunt = sally.holds(p.surface, p.force, p.position), who = M.picked(free_for(p), p.user), asker = rec.id, slain = slain_by(p, kit.proto),
     start = kit.start, rounds = defense.kit.spare(rec, ammo), makes = recipe ~= nil and recipe.enabled, empty = p.empty, fire = p.fire,
     here = p.here, here_empty = p.here_empty, here_fire = p.here_fire,
-    resists = p.resists}
+    resists = p.resists, first_waits = first_waits}
 end
 
 local function goes(rec, answer) return answer.under_way ~= nil and answer.under_way.by == rec.id and answer.under_way.n ~= nil end
 -- The answer for `p`. What has to be searched for is searched only when `rec` would set out: whether any spot there may have a turret,
 -- and the enemies at it now.
-local function answer_for(rec, p, kit)
-  local f = facts(rec, p, kit)
+local function answer_for(rec, p, kit, first_waits)
+  local f = facts(rec, p, kit, first_waits)
   local answer = M.decide(f)
   if not goes(rec, answer) then return answer end
   local e = rec.entity
@@ -450,6 +465,10 @@ function M.next(rec, ask)
     end
   end
   table.sort(list, M.before)
+  local first_waits
+  for _, p in ipairs(places.list(surface, force)) do
+    if awaits_first(rec, p) then first_waits = at(p) break end
+  end
   local looks, last = 0, {done = true}
   for _, p in ipairs(list) do
     if (p.want == nil or p.stand == nil) and p.looked ~= game.tick and looks < LOOKS then
@@ -457,11 +476,11 @@ function M.next(rec, ask)
       look(rec, p, kit, threats)
     end
     if p.want and p.stand and not p.gone then
-      local answer = answer_for(rec, p, kit)
+      local answer = answer_for(rec, p, kit, first_waits)
       -- (Before anything is sent: what stands there now.)
       if goes(rec, answer) and p.looked ~= game.tick then
         look(rec, p, kit, threats)
-        answer = p.gone and {done = true} or answer_for(rec, p, kit)
+        answer = p.gone and {done = true} or answer_for(rec, p, kit, first_waits)
       end
       if goes(rec, answer) then
         local cost = answer.under_way.cost
@@ -473,6 +492,7 @@ function M.next(rec, ask)
         answer.under_way.place, answer.under_way.each, answer.under_way.ammo = p, p.each, p.ammo
         return answer
       end
+      if answer.short then p.short = game.tick end
       tell(rec, p, answer)
       if not answer.under_way then p.urgent_until = nil end
       last = answer
@@ -488,6 +508,16 @@ function M.no_room(rec, p, why, needs)
   tell(rec, p, {wait = "no_room", why = "There's no room for turrets near " .. at(p) .. ": the ground there is taken or built on."})
 end
 
+-- The pair for `p` waits for materials (`what`: in the words of who fetches them): nothing is held for it till they are to hand, said
+-- once. M.supplied: they are.
+function M.short(rec, p, what)
+  p.short = game.tick
+  if p.short_told or not awaits_first(rec, p) then return end
+  p.short_told = true
+  news.tell(rec, "The turrets for " .. at(p) .. " wait for materials (" .. what:gsub("^turrets: ", "") .. "): I don't hold building back for them till they are to hand.")
+end
+function M.supplied(p) p.short, p.short_told = nil, nil end
+
 -- Whether no room, or giving up, leaves `p` alone now.
 function M.left_alone(p) return p.off_till ~= nil and game.tick < p.off_till end
 
@@ -498,13 +528,18 @@ function M.give_up(rec)
   end
 end
 
--- Whether nothing is to be waited for at `p`, a place: its first pair stands at the middle it has now and can fire (one, where no
--- more is wanted), or no turret goes there (the answer is a no, or they were taken out). The first pair only: the ones after are
--- paid from the plates made, so holding the drills and furnaces back for them would starve them.
+-- Whether nothing is to be waited for at `p`, a place: its first pair stands (first_pair), or no turret goes there (the answer is a
+-- no, or they were taken out), or it can't be made now (M.short; no longer than a place given up is left, should nobody ask again).
+-- The first pair only: the ones after are paid from the plates made, so holding the drills and furnaces back for them would starve
+-- them.
 function M.covered(rec, p)
   if NOES[p.answer] or p.taken then return true end
   count(rec.entity.surface, rec.entity.force, p)
-  return p.here_fire >= math.min(2, math.max(p.want or 2, 1))
+  if first_pair(p) then
+    M.supplied(p)
+    return true
+  end
+  return p.short ~= nil and game.tick - p.short < NO_GO
 end
 
 -- The place the cloud's nearest nest is toward, or nil.

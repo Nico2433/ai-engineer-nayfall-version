@@ -207,11 +207,17 @@ local function defend(rec, w)
     for i, p in ipairs(spots) do at[i] = {turret, {position = p}} end
     -- (The magazines its own gun keeps are on top of what the turrets get: kit.total.)
     local rounds = defense.kit.total(rec, ammo, #spots * AMMO_START)
-    local action, waiting, steps = place_all(rec, w, at, {{ammo, rounds}}, "turrets", nil, {urgent = true})
+    local action, waiting, steps, list = place_all(rec, w, at, {{ammo, rounds}}, "turrets", nil, {urgent = true})
     if not steps then
-      if action then action.guard = place.key end
+      if action then
+        action.guard = place.key
+      -- (Nothing to fetch, mine or smelt meanwhile and materials lack, or hand crafting is stopped: the pair waits for them.)
+      elseif list and waiting and not crafts_queue.busy(rec) and (crafts_queue.held(rec) or next((handcraft.expand(e, list).raw))) then
+        guards.short(rec, place, waiting)
+      end
       return action, waiting
     end
+    guards.supplied(place)
     for _, p in ipairs(spots) do
       steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = p.x, y = p.y, tag = "ammo"}
     end
