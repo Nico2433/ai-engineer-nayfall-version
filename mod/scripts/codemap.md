@@ -138,6 +138,8 @@ To add a job kind:
 | `job/travel_ride.lua` | `travel` by a compat pack's one-way ride |
 | `job/kind_travel.lua` | Stows cargo, rides a rocket to the hub, manages temporary stops and lands by pod |
 | `job/blueprint_source.lua` | Blueprints it may use: held, in chests, the game's library, the asker's |
+| `job/ground.lua` | GROUND: what keeps a building from standing on a spot, and its words |
+| `job/ground_decide.lua` | GROUND's working-out from facts alone: what becomes of what stands there, and the no |
 | `job/blueprint_place.lua` | Pastes one as ghosts; its bill and what blocks it |
 | `job/tasks.lua` | The queue of jobs and who asked for each, ahead of autopilot |
 | `job/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends, burner drills in a ring, the belt by a drill while it is backed up; reservations and withdrawal |
