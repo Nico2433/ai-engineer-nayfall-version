@@ -7,15 +7,35 @@ local approach, check_safe, walk_radius = jobs_walking.approach, jobs_walking.ch
 local jobs_policy = require("scripts.job.jobs_policy")
 local person, person_arg, engineer_key = jobs_policy.person, jobs_policy.person_arg, jobs_policy.engineer_key
 
+local locate = require("scripts.core.where")
+
 local P = {}
+
+local function head_for(rec, job, at)
+  local target = {x = at.x, y = at.y}
+  check_safe(rec, target)
+  job.target, job.radius = target, walk_radius(rec.entity.surface, target)
+  job.describe = "walking to " .. geometry.short_text(target)
+end
 
 local kind_walk = {
   start = function(rec, args)
-    local target = {x = args.x, y = args.y}
-    check_safe(rec, target)
-    return {target = target, radius = walk_radius(rec.entity.surface, target), describe = "walking to " .. geometry.short_text({x = args.x, y = args.y})}
+    -- (To a base not yet read over: the engineer stands those ticks. `since`: a base found before it was asked for.)
+    if args.base then
+      local asker = util.asking(rec)
+      return {asker = asker and asker.index, since = game.tick, describe = "walking to the base"}
+    end
+    local job = {}
+    head_for(rec, job, args)
+    return job
   end,
   tick = function(rec, job)
+    if not job.target then
+      local base, reading = locate.base(rec, job.asker and game.get_player(job.asker), job.since)
+      if reading then return end
+      if not base then util.fail(locate.no_base(rec.entity)) end
+      head_for(rec, job, base)
+    end
     -- (`loose`, for a walk inside another job: no definite "no path" ends it, it heads straight and the stuck handling decides.)
     if approach(rec, job, job.target, job.radius or 1.5, not job.loose) then
       return {position = util.pos(rec.entity.position)}
