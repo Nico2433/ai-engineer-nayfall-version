@@ -25,7 +25,7 @@ mod guard;
 mod planner;
 mod robots;
 mod tools;
-mod wear;
+pub(crate) mod wear;
 mod world;
 
 mod presence;

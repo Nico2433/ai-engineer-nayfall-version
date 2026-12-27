@@ -114,7 +114,7 @@ async fn state(server: &Server) -> R<Value> {
     .await
 }
 
-fn setup() -> String {
+pub(super) fn setup() -> String {
     concat!(
         "local s=game.surfaces[1] s.peaceful_mode=true local f=game.forces.player f.research_all_technologies() game.speed=5 ",
         "for _,e in pairs(s.find_entities_filtered{area={{-80,-80},{80,80}}}) do e.destroy() end ",
@@ -132,7 +132,7 @@ fn setup() -> String {
 /// A rocket ready in the silo (its parts set, then the game builds the rocket).
 const READY_SILO: &str = "local silo=game.surfaces[1].find_entities_filtered{type='rocket-silo'}[1] silo.rocket_parts=silo.prototype.rocket_parts_required rcon.print(1)";
 
-async fn silo_ready(server: &Server) -> R<()> {
+pub(super) async fn silo_ready(server: &Server) -> R<()> {
     server.lua(READY_SILO).await?;
     server
         .until("the silo to have a rocket ready", 120.0, async || {

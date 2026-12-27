@@ -4,7 +4,7 @@ use super::*;
 use crate::suites::util::{modj, wait_ticks};
 
 /// What it has on and in the pack, in the grid and on the ground.
-const LOOK: &str = "local rec = storage.engineers[0] local e = rec.entity local main = e.get_main_inventory() \
+pub(crate) const LOOK: &str = "local rec = storage.engineers[0] local e = rec.entity local main = e.get_main_inventory() \
     local a = e.get_inventory(defines.inventory.character_armor)[1] local grid = {} \
     for _, q in ipairs(a.valid_for_read and a.grid and a.grid.equipment or {}) do grid[q.name] = (grid[q.name] or 0) + 1 end \
     local function n(name) return main.get_item_count(name) end \
@@ -14,7 +14,7 @@ const LOOK: &str = "local rec = storage.engineers[0] local e = rec.entity local 
     crafting = e.crafting_queue_size}))";
 
 /// A power armor mk2 worn with equipment in it, and everything else a `recipe` takes in the pack.
-fn dress(recipe: &str, armor: &str) -> String {
+pub(crate) fn dress(recipe: &str, armor: &str) -> String {
     format!(
         "local rec = storage.engineers[0] local e = rec.entity mod('crafts').cancel(rec, 'all') mod('crafts').resume(rec) e.clear_items_inside() \
          for _, x in pairs(e.surface.find_entities_filtered{{force = 'enemy', position = e.position, radius = 100}}) do x.destroy() end \
@@ -26,7 +26,7 @@ fn dress(recipe: &str, armor: &str) -> String {
     )
 }
 
-const WORN: &str = "a.set_stack{name = 'power-armor-mk2'} for _, q in ipairs({'exoskeleton-equipment', 'exoskeleton-equipment', \
+pub(crate) const WORN: &str = "a.set_stack{name = 'power-armor-mk2'} for _, q in ipairs({'exoskeleton-equipment', 'exoskeleton-equipment', \
     'personal-roboport-equipment', 'solar-panel-equipment', 'energy-shield-equipment'}) do a.grid.put{name = q} end";
 
 /// Until nothing is left in the crafting queue. (Not by `crafting_done`: the one of a craft that was ended is still unread.)

@@ -4,6 +4,7 @@ local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local crafts = require("scripts.crew.crafts")
+local gear = require("scripts.crew.gear_swap")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
@@ -161,10 +162,12 @@ local function surplus(rec)
   -- Grid pieces the worn grid's free cells could still take stay (once it has the generator or robots they need), no more than that.
   local free = grid and grid.width * grid.height or 0
   for _, q in ipairs(grid and grid.equipment or {}) do free = free - q.shape.width * q.shape.height end
-  local steps = {}
+  local steps, lifted = {}, gear.lifted(rec)
   for _, s in ipairs(main.get_contents()) do
     local it = prototypes.item[s.name]
-    local drop, count = false, s.count
+    local back = math.min(s.count, lifted[s.name] or 0)
+    if back > 0 then lifted[s.name] = lifted[s.name] - back end
+    local drop, count = false, s.count - back
     if it.type == "gun" or it.type == "armor" then drop = true
     elseif it.place_as_equipment_result then
       local eq = it.place_as_equipment_result
@@ -187,7 +190,7 @@ local function surplus(rec)
         drop = s.name ~= best_capsule
       end
     end
-    if drop and not taken_on_purpose(rec, s.name) then steps[#steps + 1] = {item = s.name, count = count} end
+    if drop and count > 0 and not taken_on_purpose(rec, s.name) then steps[#steps + 1] = {item = s.name, count = count} end
   end
   return steps
 end
