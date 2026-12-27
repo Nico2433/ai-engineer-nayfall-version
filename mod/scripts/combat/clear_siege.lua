@@ -136,6 +136,8 @@ function stages.siege_approach(rec, job)
   end
   job.since, job.progress = game.tick, game.tick
   job.siege.target = nil
+  clear_walk.settle(rec, job) -- (the gun's magazines are counted into `ammo_used` from here: what a move before fired)
+  job.rounds = clear_walk.stock(rec, job)
   next_stage(job, "siege_fire")
 end
 -- The target now, of those in the gun's reach: one no tree or rock is in the way of first, then a worm (they decide where the
@@ -244,7 +246,11 @@ function stages.siege_fire(rec, job)
     rec.defense = rec.defense or {}
     -- (Kiting toward the turrets - back from the nest, never nearer to it.)
     job.move = #near > 0 and defense.kite(rec, near) or nil
-    job.siege.near = (job.siege.near or 0) + #near
+    -- (Each unit once, however many looks see it.)
+    job.siege.met = job.siege.met or {}
+    for _, u in ipairs(near) do
+      if not job.siege.met[u.unit_number] then job.siege.met[u.unit_number], job.siege.near = true, (job.siege.near or 0) + 1 end
+    end
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
   engineer.aim(rec, {slot = plan.gun, at = target.position, may_cut = job.cut or ON_IT})

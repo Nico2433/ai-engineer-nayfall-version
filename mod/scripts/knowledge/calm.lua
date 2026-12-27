@@ -180,6 +180,13 @@ function M.ordered(e, to, short)
   if level == "risky" then return to, "A risky way: " .. M.seen(v) end
   local spot = short and M.short_of(e, to)
   if spot and geometry.distance(spot, e.position) >= STEP_BACK then
+    -- (Said from where it stops, not from where it was sent.)
+    local nearest
+    for _, f in ipairs(about(e, to) or {}) do
+      local away = geometry.distance(spot, f.position)
+      if not nearest or away < nearest.away then nearest = {name = f.name, away = away} end
+    end
+    v.nearest = nearest
     return spot, "I stop at " .. at(spot) .. ", short of " .. at(to) .. ": past it is sure death (" .. M.seen(v) .. ")"
   end
   return nil, at(to) .. " is sure death: " .. M.seen(v) .. ". What would make it possible: " .. M.would_help(v)

@@ -266,7 +266,7 @@ local function foot_plan(rec, group, explicit)
         if busy >= 0.7 then why = "on foot: the nests spawn faster than " .. gun.name .. " kills"
         elseif cost > limit then
           why = "on foot: " .. numbers .. (explicit and ": more than it can take. " or " (not asked for on foot, so under 60% of what it can take): ") ..
-            string.format("what would make it possible: %d more health, shield or healing (better armor or shields), or a gun that reaches past the worms (%d tiles)",
+            string.format("what would make it possible: %d more health, shield or healing (better armor or shields), or a gun that reaches past the worms (mine reaches %d tiles)",
               math.ceil(cost - limit), math.floor(reach))
         -- (The rounds are for what the nests send as well. The damage above counts their time apart: the factor on it was measured so.)
         elseif rounds < (seconds + useconds) * rate * 1.5 then why = "on foot: not enough " .. slot.name
@@ -720,6 +720,10 @@ local function choose(rec, job, group)
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
   -- takes a crowd of turrets; the estimate of both goes with the plan.
   local siege, siege_no, siege_lacks = siege_plan(rec, group)
+  -- (The map's ban on building near nests is said once: by the assault's reason, which carries it whole.)
+  if siege_no and turret_no and turret_no:find("don't let me build") then
+    siege_no = siege_no:gsub("; this map's mods don't let me build within %d+ tiles of a nest", "")
+  end
   if siege then
     local assault = plan and (plan.n .. " " .. plan.turret .. ", about " .. math.floor(plan.seconds) .. " s" ..
       ((plan.cost or 0) > 0 and (", standing in a worm's reach for a dash worth about " .. math.floor(plan.cost) .. " damage") or ", no reach crossed")) or
