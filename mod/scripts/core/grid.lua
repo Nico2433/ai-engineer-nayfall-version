@@ -51,6 +51,9 @@ function M.take_to(grid, q, inv)
   return got
 end
 
+-- Moves piece `q` of `grid` to `position`; whether it went.
+function M.move(grid, q, position) return grid.move{equipment = q, position = position} end
+
 -- Puts one `item` (equipment `eq`) of `quality` from `inv` into `grid`: out of the inventory first, so nothing is put that isn't there,
 -- and back when the grid takes none. (put takes no stack: there is no transfer into a grid.) Returns the piece, or nil.
 function M.put_from(grid, inv, item, eq, quality, position)
