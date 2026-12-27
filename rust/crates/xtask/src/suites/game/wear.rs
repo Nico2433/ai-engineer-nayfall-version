@@ -179,6 +179,40 @@ pub(super) async fn a_craft_takes_what_it_wears(c: &Ctx<'_>) -> R<()> {
         got["armor"] == json!("mech-armor") && got["ground"] == json!(0),
         "{got}"
     );
+    // The slots its armor gives, full, with room for what comes off only before them: nothing is dropped or lost as they go.
+    modj(c.server, &dress("mech-armor", WORN)).await?;
+    let fill = "local main = storage.engineers[0].entity.get_main_inventory() local filled = {} \
+        for i = 1, #main do if not main[i].valid_for_read then main[i].set_stack{name = 'iron-ore'} filled[#filled + 1] = i end end \
+        for k = 1, 38 do main[filled[k]].clear() end \
+        rcon.print(helpers.table_to_json({ore = main.get_item_count('iron-ore'), size = #main}))";
+    let full = modj(c.server, fill).await?;
+    let ore = "local e = storage.engineers[0].entity local main = e.get_main_inventory() \
+        rcon.print(helpers.table_to_json({ore = main.get_item_count('iron-ore'), size = #main, \
+        ground = e.surface.count_entities_filtered{type = 'item-entity', position = e.position, radius = 40}}))";
+    c.tool("craft", json!({"recipe": "mech-armor"})).await?;
+    let got = modj(c.server, ore).await?;
+    check!(
+        "game/wear-full-off",
+        got["ore"] == full["ore"]
+            && got["ground"] == json!(0)
+            && got["size"].as_u64() < full["size"].as_u64(),
+        "{full} {got}"
+    );
+    c.tool("stop", json!({"crafting": true})).await?;
+    let got = modj(c.server, ore).await?;
+    check!(
+        "game/wear-full-back",
+        got["ore"] == full["ore"] && got["ground"] == json!(0) && got["size"] == full["size"],
+        "{full} {got}"
+    );
+    let got = look().await?;
+    check!("game/wear-full-kept", kept(&got), "{got}");
+    modj(
+        c.server,
+        "mod('crafts').resume(storage.engineers[0]) rcon.print('{}')",
+    )
+    .await?;
+
     // A gun in its slot is worn too: not taken for something that is no better; with worn=true it is, and Stop puts it back.
     // (The recipe that takes a gun here, the rocket turret, can only be made on Gleba.)
     let to_gleba = "local e = storage.engineers[0].entity local s = game.planets.gleba.create_surface() \

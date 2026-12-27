@@ -149,7 +149,6 @@ function M.take(rec, order)
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local guns = e.get_inventory(defines.inventory.character_guns)
   local on = worn(e)
-  main.sort_and_merge() -- (empty slots last: the slots that go with the armor are then empty ones)
   local swap = {takes = a.takes, product = a.product, had = a.product and e.get_item_count(a.product) or 0, pieces = {}, guns = {}}
   rec.swap = swap
   local function lift(q)
