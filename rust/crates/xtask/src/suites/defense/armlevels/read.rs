@@ -73,6 +73,28 @@ fn ammo_of(all: &Value, gun: &str) -> Vec<(String, u64)> {
         .collect()
 }
 
+/// The hand guns of the base game and Space Age.
+const BASE: [&str; 8] = [
+    "combat-shotgun",
+    "flamethrower",
+    "pistol",
+    "railgun",
+    "rocket-launcher",
+    "shotgun",
+    "submachine-gun",
+    "teslagun",
+];
+
+/// Every pair with a gun of `BASE` in it, then about 200 of the rest at a fixed step.
+fn sample<'a>(pairs: Vec<(&'a String, &'a String)>) -> Vec<(&'a String, &'a String)> {
+    let base = |g: &String| BASE.contains(&g.as_str());
+    let (mut out, rest): (Vec<_>, Vec<_>) =
+        pairs.into_iter().partition(|(a, b)| base(a) || base(b));
+    let n = rest.len().min(200);
+    out.extend((0..n).map(|i| rest[i * rest.len() / n]));
+    out
+}
+
 /// For every ordered pair of hand guns, A in slot 1 and B in the pack: is the gun that lands in slot 1 the one called general?
 async fn main_gun(server: &Server, feed: &mut Feed) -> R<()> {
     let all = gun_ammo(server).await?;
@@ -82,22 +104,33 @@ async fn main_gun(server: &Server, feed: &mut Feed) -> R<()> {
         .keys()
         .cloned()
         .collect();
-    println!("read\tarmmain\tguns\t{}", guns.join(","));
+    println!("read\tarmmain\tguns\t{}\t{}", guns.len(), guns.join(","));
+    let pairs: Vec<(&String, &String)> = guns
+        .iter()
+        .flat_map(|a| guns.iter().filter(move |b| *b != a).map(move |b| (a, b)))
+        .collect();
+    let total = pairs.len();
+    // (The base's rows were the same against all three sets of foes: a mod pack is played against the first only, and sampled.)
+    let (pairs, foes) = if modded().is_some() {
+        (sample(pairs), &FOES[..1])
+    } else {
+        (pairs, &FOES[..])
+    };
+    println!("read\tarmmain\tpairs\t{}\tof\t{total}", pairs.len());
     let (mut rows, mut differ) = (0, 0);
-    for foe in FOES {
-        for a in &guns {
-            for b in guns.iter().filter(|b| *b != a) {
-                scene(server, feed, foe).await?;
-                let own = ammo_of(&all, a);
-                let mut pack: Vec<(String, u64)> = own.clone();
-                for x in ammo_of(&all, b) {
-                    if !pack.iter().any(|p| p.0 == x.0) {
-                        pack.push(x);
-                    }
+    for &foe in foes {
+        for &(a, b) in &pairs {
+            scene(server, feed, foe).await?;
+            let own = ammo_of(&all, a);
+            let mut pack: Vec<(String, u64)> = own.clone();
+            for x in ammo_of(&all, b) {
+                if !pack.iter().any(|p| p.0 == x.0) {
+                    pack.push(x);
                 }
-                let pack = lua_list(pack.iter().map(|(n, c)| (n.as_str(), *c)));
-                // (A in slot 1 with a stack of its plainest ammo loaded; B and the rest in the pack.)
-                server
+            }
+            let pack = lua_list(pack.iter().map(|(n, c)| (n.as_str(), *c)));
+            // (A in slot 1 with a stack of its plainest ammo loaded; B and the rest in the pack.)
+            server
                     .lua(&format!(
                         "local e={E} assert(e.insert{{name='{a}'}}==1) assert(e.insert{{name='{ammo}',count={n}}}>0) \
                          local m=e.get_main_inventory() m.insert{{name='{b}'}} for _,i in ipairs({pack}) do m.insert{{name=i[1],count=i[2]}} end rcon.print(1)",
@@ -105,31 +138,30 @@ async fn main_gun(server: &Server, feed: &mut Feed) -> R<()> {
                         n = own[0].1 / 2,
                     ))
                     .await?;
-                let started = tool(feed, "defense", json!({"action": "arm"})).await?;
-                if !started["fetching"].is_null() {
-                    idle(server, feed, "armmain").await?;
-                }
-                let got = modj(server, "local r=storage.engineers[0] local g=r.entity.get_inventory(defines.inventory.character_guns)[1] \
+            let started = tool(feed, "defense", json!({"action": "arm"})).await?;
+            if !started["fetching"].is_null() {
+                idle(server, feed, "armmain").await?;
+            }
+            let got = modj(server, "local r=storage.engineers[0] local g=r.entity.get_inventory(defines.inventory.character_guns)[1] \
                      local gen=mod('gear').roles(r.entity).general \
                      rcon.print(helpers.table_to_json({slot=g.valid_for_read and g.name or 'none',planned=gen and gen.name or 'none'}))")
                     .await?;
-                let slot = got["slot"].as_str().unwrap_or("none");
-                let planned = got["planned"].as_str().unwrap_or("none");
-                let said = started["equipped"]["roles"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|r| r["gun"] == got["slot"])
-                    .and_then(|r| r["role"].as_str())
-                    .unwrap_or("-");
-                let verdict = if slot == planned { "same" } else { "differ" };
-                rows += 1;
-                differ += u32::from(slot != planned);
-                println!(
-                    "read\tarmmain\t{a}\t{b}\t{}\t{slot}\t{said}\t{planned}\t{verdict}",
-                    foe.0
-                );
-            }
+            let slot = got["slot"].as_str().unwrap_or("none");
+            let planned = got["planned"].as_str().unwrap_or("none");
+            let said = started["equipped"]["roles"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|r| r["gun"] == got["slot"])
+                .and_then(|r| r["role"].as_str())
+                .unwrap_or("-");
+            let verdict = if slot == planned { "same" } else { "differ" };
+            rows += 1;
+            differ += u32::from(slot != planned);
+            println!(
+                "read\tarmmain\t{a}\t{b}\t{}\t{slot}\t{said}\t{planned}\t{verdict}",
+                foe.0
+            );
         }
     }
     println!("read\tarmmain\trows\t{rows}\tdiffer\t{differ}");
@@ -145,9 +177,19 @@ async fn kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> 
         .keys()
         .cloned()
         .collect();
+    let every = if modded().is_some() {
+        guns.len().div_ceil(60).max(1)
+    } else {
+        1
+    };
+    println!(
+        "read\tarmkind\tguns\t{}\tplayed\t{}",
+        guns.len(),
+        guns.len().div_ceil(every)
+    );
     let (mut rows, mut differ) = (0, 0);
     for foe in FOES {
-        for gun in &guns {
+        for gun in guns.iter().step_by(every) {
             scene(server, feed, foe).await?;
             let ammo = ammo_of(&all, gun);
             let items = lua_list(
@@ -541,12 +583,16 @@ async fn start_modded(server: &Server, feed: &mut Feed) -> R<()> {
         Ok(out)
     };
     run(flat(100, true)).await?;
+    // (Sliced by position: an infinite technology stays unresearched, so what is left never runs out.)
+    let mut from = 0;
     loop {
-        let left = run("local n=0 for _,t in pairs(game.forces.player.technologies) do if t.enabled and not t.researched then \
-             if n<100 then t.researched=true end n=n+1 end end rcon.print(n)"
-            .to_string())
+        let all = run(format!(
+            "local i=0 for _,t in pairs(game.forces.player.technologies) do i=i+1 if i>{from} and i<={from}+100 and t.enabled then t.researched=true end end rcon.print(i)"
+        ))
         .await?;
-        if crate::case::number(&left) <= 100.0 {
+        from += 100;
+        println!("read\tmodded\tresearched\t{from}\tof\t{}", all.trim());
+        if f64::from(from) >= crate::case::number(&all) {
             break;
         }
     }
