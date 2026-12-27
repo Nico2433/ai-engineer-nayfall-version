@@ -4,7 +4,7 @@
 # type alone is held. A function that reads a name of whatever job it is handed wants a line here.
 # Read at any depth by the answer to a path (jobs_walking.walk_waiting), and by what says, stops or gives up a job.
 walk table crew/vehicle_route job/jobs job/jobs_chests job/jobs_gather job/jobs_group job/jobs_making job/jobs_own_stock job/jobs_supply job/jobs_walking job/kind_ghosts job/kind_insert job/kind_mine job/kind_place job/kind_recover job/kind_walk
-current table combat/clear_job combat/clear_siege combat/clear_stages combat/clear_walk combat/defense_reaction combat/defense_status combat/defense_vehicle combat/defense_volley combat/storm combat/vehicle combat/vehicle_remote crew/vehicle_route job/kind_deconstruct job/kind_steps
+current table combat/clear_job combat/clear_siege combat/clear_stages combat/clear_walk combat/defense_reaction combat/defense_status combat/defense_volley combat/mend combat/storm combat/vehicle combat/vehicle_remote crew/vehicle_route job/kind_deconstruct job/kind_steps
 making table job/jobs_chests job/jobs_making job/kind_ghosts job/kind_insert
 gather table job/jobs_chests job/jobs_gather job/kind_insert
 stock table job/jobs_chests job/kind_insert
@@ -20,7 +20,7 @@ target table combat/clear_job combat/clear_walk combat/defense_artillery combat/
 fleet table combat/clear_fleet
 vehicle table combat/clear_job combat/vehicle combat/vehicle_remote
 remote flag combat/vehicle_remote
-defense text combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_reaction combat/defense_status combat/defense_upkeep combat/defense_vehicle combat/kit_stock combat/sally combat/storm job/kind_steps
+defense text combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_reaction combat/defense_status combat/defense_upkeep combat/defense_vehicle combat/kit_stock combat/mend combat/sally combat/storm job/kind_steps
 hold_gun flag crew/engineer_reflex
 siege table combat/clear_siege
 # Read by the engine of the jobs (job/jobs*.lua, core/job_chain.lua) for whatever it starts, cuts, resumes or ends.

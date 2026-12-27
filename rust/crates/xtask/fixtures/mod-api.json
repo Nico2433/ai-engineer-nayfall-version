@@ -1450,6 +1450,7 @@
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1615,6 +1616,7 @@
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1721,6 +1723,7 @@
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1798,6 +1801,7 @@
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1851,7 +1855,7 @@
     "turret_ctx": "function"
   },
   "defense_vehicle": {
-    "repairs": "function"
+    "<module>": "boolean"
   },
   "defense_volley": {
     "BLAST_MIN": "number",
@@ -3504,6 +3508,9 @@
     "vehicle": "function",
     "vehicle_at": "function",
     "vehicle_by_id": "function"
+  },
+  "mend": {
+    "tick": "function"
   },
   "milestones": {
     "CHECK_TICKS": "number",

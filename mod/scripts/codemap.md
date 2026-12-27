@@ -389,7 +389,8 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_attack.lua` | Records base attacks, marks repairs and checks trips away from the fight |
 | `combat/defense_reaction.lua` | What it does when attacked |
 | `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
-| `combat/defense_vehicle.lua` | Vehicle weapons and hits; repairs after collisions and attacks |
+| `combat/defense_vehicle.lua` | Vehicle weapons and hits; buildings a vehicle of ours ran into are noted |
+| `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |
 | `combat/vehicle_remote.lua` | Driving one with nobody in it |
 | `combat/clear.lua` | Facade: the `clear` tool, nests and worms |

@@ -2,6 +2,24 @@
 use super::*;
 use std::time::Duration;
 
+mod read;
+
+/// The cases about mending that have a server of their own.
+pub(super) async fn cases(session: &Session) -> R<()> {
+    let options = || {
+        let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+        o.space_age = true;
+        o
+    };
+    if wanted("mendheld") {
+        session.server(options(), mend_held).await?;
+    }
+    if wanted("mendorder") {
+        session.server(options(), read::mend_order).await?;
+    }
+    Ok(())
+}
+
 /// `rec`, `e`, `s`, `d`, `P` (the places' record), flat ground with nothing of ours, a wall (`storage.t_wall`, 10 health) noted, `listed()`.
 const PRELUDE: &str = "local rec = storage.engineers[0] local e = rec.entity local s = e.surface local d = rec.defense or {} rec.defense = d \
 local P = mod('guard_places') local function listed() return P.damaged_unit(rec, storage.t_wall.unit_number) end ";
@@ -105,7 +123,7 @@ pub(super) async fn repair_list(server: &Server) -> R<()> {
 
 /// A gun it can't load holds no mending: an own artillery piece with no shells to be had, and an empty turret among worms it won't
 /// walk to with magazines in the pack.
-pub(super) async fn mend_held(server: &Server) -> R<()> {
+async fn mend_held(server: &Server) -> R<()> {
     let case = "defense/mendheld";
     let _feed = kitnext::world(server).await?;
     let ask = async |code: &str| modj(server, &format!("{PRELUDE} {code}")).await;
