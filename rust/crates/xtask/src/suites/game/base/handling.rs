@@ -9,7 +9,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         .raw("test-app", "test_player", json!({"index":0,"name":"Owner"}))
         .await?;
     check!("game/base", owner["ok"] == true, "register owner: {owner}");
-    let before = parse(&cmd(r#"T.stock = s.create_entity{name = "wooden-chest", position = {236.5, -8.5}, force = e.force} T.stock.insert{name = "stone", count = 45} T.stock.insert{name = "copper-plate", count = 9} e.remove_item{name = "stone", count = 100000} e.insert{name = "stone", count = 3} rcon.print(helpers.table_to_json({held = e.get_item_count("stone"), isolated = not B.classify(T.stock), dest = T.D2.get_item_count("stone"), drills = s.count_entities_filtered{type = "mining-drill", force = e.force}}))"#).await?)?;
+    let before = parse(&cmd(r#"T.stock = s.create_entity{name = "wooden-chest", position = {236.5, -8.5}, force = e.force} T.stock.insert{name = "copper-plate", count = 9} e.remove_item{name = "stone", count = 100000} e.insert{name = "stone", count = 3} rcon.print(helpers.table_to_json({held = e.get_item_count("stone"), isolated = not B.classify(T.stock), dest = T.D2.get_item_count("stone"), drills = s.count_entities_filtered{type = "mining-drill", force = e.force}}))"#).await?)?;
     check!(
         "game/base",
         before["held"] == 3 && before["isolated"] == true,
@@ -44,6 +44,8 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         armed,
         "stock task {id} never reached the drill handoff"
     );
+    // (Put there only now: with it standing the order would ask for it instead of building drills.)
+    cmd(r#"T.stock.insert{name = "stone", count = 45} rcon.print(1)"#).await?;
     let say = c
         .server
         .raw(
