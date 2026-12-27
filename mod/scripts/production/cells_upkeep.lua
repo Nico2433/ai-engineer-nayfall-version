@@ -120,7 +120,7 @@ function P.init(M, shared)
       end
     end
     if #takes == 0 then return nil end
-    local job = h.route(rec, takes, "taking " .. own.pack .. " off the other lane of the science belt")
+    local job = h.round(rec, takes, "taking " .. own.pack .. " off the other lane of the science belt")
     for _, at in ipairs(bus.lab_positions(g)) do
       local lab = parts.stands_at(e.surface, e.force, "lab", at)
       if lab then
@@ -158,7 +158,7 @@ function P.init(M, shared)
       end
     end
     if #takes == 0 then return nil end
-    return h.route(rec, takes, "taking what isn't " .. goal.item .. " out of its chests")
+    return h.round(rec, takes, "taking what isn't " .. goal.item .. " out of its chests")
   end
 
   -- A column that stood gets what's missing from it (`lost`: its parts that were destroyed; or one added since it was built, like the inserters

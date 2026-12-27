@@ -1,7 +1,6 @@
 -- Feeding a goal's machines by hand, and what the engineer holds for them.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
-local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local labs = require("scripts.core.labs")
 local handcraft = require("scripts.core.handcraft")
@@ -410,12 +409,7 @@ function P.init(M, shared)
       return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"
     end
     for _, x in ipairs(inserts) do crafts_queue.feeds(rec, goal.item .. " machines", x.step.item, x.step.count) end
-    local job = h.route(rec, takes, "feeding the " .. goal.item .. " machines")
-    local rest = h.route(rec, inserts, "")
-    for _, step in ipairs(rest.args.steps) do
-      if #job.args.steps < steps_job.MAX then job.args.steps[#job.args.steps + 1] = step end
-    end
-    return job
+    return h.round(rec, inserts, "feeding the " .. goal.item .. " machines", {takes = takes, cut = true})
   end
 
   -- The engineer's own and given chests holding `item` (science packs collect in goals' chests).

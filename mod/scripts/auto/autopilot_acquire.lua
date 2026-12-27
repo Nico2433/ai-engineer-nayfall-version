@@ -30,7 +30,7 @@ local STONE_RESERVE = ap_core.STONE_RESERVE
 local state = ap_core.state
 local ore_under = ap_survey.ore_under
 local take = ap_actions.take
-local route = ap_actions.route
+local round = ap_actions.round
 local mine = ap_actions.mine
 local from_stock = ap_actions.from_stock
 local get_coal = ap_actions.get_coal
@@ -223,7 +223,7 @@ function P.supplied(rec, plate, wanted)
     local n = math.min(chest.get_item_count(plate), wanted - ready)
     if n > 0 then todo[#todo + 1] = take(chest, plate, n); ready = ready + n end
   end
-  if ready > 0 then return route(rec, todo, "collecting " .. plate) end
+  if ready > 0 then return round(rec, todo, "collecting " .. plate) end
   local goal = rec.deciding_goal
   if coming and goal and goals.takes_supply(goal) then return nil, "waiting for " .. plate .. " from its supply goal" end
 end
@@ -312,7 +312,7 @@ local function acquire(rec, w, raw)
     end
     -- (w.chests are the engineer's own: survey reads rec.built. What they hold is taken even when short;
     -- the rest is mined on the next decision.)
-    if got > 0 then return route(rec, todo, "collecting stone") end
+    if got > 0 then return round(rec, todo, "collecting stone") end
     -- Stone comes from an owned drill into a chest while one works (base or not): collected above, waited for here; hand-mined only if there's none.
     if M.outlet_productive(rec, "stone") then return nil, "waiting for stone from the stone drill" end
     local outlet, looking = M.recurring_outlet(rec, w, "stone")
@@ -374,10 +374,10 @@ local function acquire(rec, w, raw)
       end
       -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time. So is
       -- what is left once nothing makes these plates any more.)
-      if ready >= wanted or (not made and ready > 0) then return route(rec, todo, "collecting " .. plate) end
+      if ready >= wanted or (not made and ready > 0) then return round(rec, todo, "collecting " .. plate) end
       local still = still_coming(rec, "smelt:" .. plate, ready + (ORE_OF[plate] and making(w.furnaces, plate) or 0))
       if not recipe and not (made and still) then
-        if ready > 0 then return route(rec, todo, "collecting " .. plate) end
+        if ready > 0 then return round(rec, todo, "collecting " .. plate) end
         return bootstrap(rec, w, plate, wanted)
       end
       if recipe then
@@ -387,7 +387,7 @@ local function acquire(rec, w, raw)
         for _, furnace in ipairs(w.furnaces) do
           local out = furnace.get_output_inventory()
           if not furnace.is_crafting() and furnace.get_item_count(ingredient_name) > 0 and not out.is_empty() and out.get_item_count(plate) == 0 then
-            return route(rec, {take(furnace)}, "emptying a furnace that holds other plates, to smelt " .. plate)
+            return round(rec, {take(furnace)}, "emptying a furnace that holds other plates, to smelt " .. plate)
           end
         end
         -- More goes in once what the furnaces hold won't make enough, if there's more to be had.
@@ -660,7 +660,7 @@ local function get_items(rec, w, list, label, opts)
     todo[#todo + 1] = visit
   end
   if #todo > 0 then
-    local job = route(rec, todo, "taking what's needed from the mall and storage")
+    local job = round(rec, todo, "taking what's needed from the mall and storage")
     job.describe = label .. ": " .. job.describe
     return job, nil, true
   end

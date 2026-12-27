@@ -94,10 +94,7 @@ local function feed_labs(rec, labs)
     end
   end
   if #visits == 0 then return nil, short end
-  local job = ap_actions.route(rec, visits, "keeping the labs fed (standing order)")
-  for _, step in ipairs(job.args.steps) do steps[#steps + 1] = step end
-  job.args.steps = steps
-  return job, short
+  return ap_actions.round(rec, visits, "keeping the labs fed (standing order)", {first = steps}), short
 end
 
 -- The action the standing keep-fed orders ask for now, or nil. Looks at most every CHECK_TICKS.
