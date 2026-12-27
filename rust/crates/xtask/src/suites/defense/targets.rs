@@ -282,13 +282,12 @@ pub(super) async fn priority(server: &Server) -> R<()> {
         "and changes for one 20% better: {changes}"
     );
     // The area role's ammo is picked by what a blast does to a group, not what a hit does to one: with plain and explosive rockets at
-    // hand the launcher's area ammo is the explosive one, though the plain rocket hits harder alone. (A pistol beside it: alone, the
-    // launcher would be the gun for the bulk, with plain rockets, and there would be no area gun.)
+    // hand the launcher's area ammo is the explosive one, though the plain rocket hits harder alone.
     revive(server).await?;
     stage(
         server,
         at,
-        "{'pistol',1},{'firearm-magazine',50},{'rocket-launcher',1},{'rocket',50},{'explosive-rocket',50}",
+        "{'rocket-launcher',1},{'rocket',50},{'explosive-rocket',50}",
     )
     .await?;
     let area = modl(server, "local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local r=mod('gear').roles_by(e,function(n) return e.get_item_count(n)>0 end,function(n) return e.get_item_count(n) end) rcon.print(tostring(r.area and r.area.ammo)..' '..tostring(r.long and r.long.ammo))").await?;
