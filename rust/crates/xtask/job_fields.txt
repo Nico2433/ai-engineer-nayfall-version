@@ -4,7 +4,7 @@
 # type alone is held. A function that reads a name of whatever job it is handed wants a line here.
 # Read at any depth by the answer to a path (jobs_walking.walk_waiting), and by what says, stops or gives up a job.
 walk table crew/vehicle_route job/jobs job/jobs_chests job/jobs_gather job/jobs_group job/jobs_making job/jobs_own_stock job/jobs_supply job/jobs_walking job/kind_ghosts job/kind_insert job/kind_mine job/kind_place job/kind_recover job/kind_walk
-current table combat/clear_job combat/clear_siege combat/clear_stages combat/clear_walk combat/defense_status combat/defense_vehicle combat/defense_volley combat/storm combat/vehicle combat/vehicle_remote crew/vehicle_route job/kind_deconstruct job/kind_steps
+current table combat/clear_job combat/clear_siege combat/clear_stages combat/clear_walk combat/defense_reaction combat/defense_status combat/defense_vehicle combat/defense_volley combat/storm combat/vehicle combat/vehicle_remote crew/vehicle_route job/kind_deconstruct job/kind_steps
 making table job/jobs_chests job/jobs_making job/kind_ghosts job/kind_insert
 gather table job/jobs_chests job/jobs_gather job/kind_insert
 stock table job/jobs_chests job/kind_insert
@@ -16,7 +16,7 @@ done number job/kind_insert
 # Read by the gun reflex, the spidertrons' aim, what may cut a job and the fights around it.
 plan table combat/clear_fleet combat/clear_stages job/kind_travel job/travel_ride
 stage text combat/clear_fleet combat/clear_job combat/clear_stages combat/clear_walk combat/sally combat/vehicle combat/vehicle_remote job/kind_travel job/travel_ride
-target table combat/clear_job combat/clear_walk combat/defense_artillery combat/vehicle combat/vehicle_remote job/jobs_group job/kind_deconstruct job/kind_insert job/kind_mine job/kind_pickup job/kind_recover job/kind_take job/kind_walk
+target table combat/clear_job combat/clear_walk combat/defense_artillery combat/defense_reaction combat/vehicle combat/vehicle_remote job/jobs_group job/kind_deconstruct job/kind_insert job/kind_mine job/kind_pickup job/kind_recover job/kind_take job/kind_walk
 fleet table combat/clear_fleet
 vehicle table combat/clear_job combat/vehicle combat/vehicle_remote
 remote flag combat/vehicle_remote
@@ -34,7 +34,7 @@ steps table combat/ammo_upgrade combat/clear_stages combat/defense_artillery com
 index number job/kind_ghosts job/kind_steps
 wait_from number job/jobs_machines job/jobs_own_stock
 collect table job/jobs_chests job/jobs_own_stock job/kind_insert
-urgent flag combat/clear_walk combat/sally
+urgent flag combat/clear_walk combat/defense_reaction combat/sally
 quiet flag job/kind_recover
 aside table
 then_job table job/jobs

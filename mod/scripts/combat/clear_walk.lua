@@ -8,6 +8,7 @@ local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
+local gui = require("scripts.ui.gui")
 local defense = require("scripts.combat.defense")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
@@ -61,6 +62,53 @@ local function count_dead(job)
     if not u.valid then job.killed, job.met[unit] = (job.killed or 0) + 1, nil end
   end
 end
+-- The one line said as it sets off, on every way of clearing and once a job: with what, against what, how, and the risk if any.
+-- Kept as `job.set_off` (the reply and `job_done` carry it) and put in the owner's chat.
+local function announce(rec, job, plan, group)
+  if job.set_off then return job.set_off end
+  local e = rec.entity
+  local function rounds(item, n)
+    return n * math.max(prototypes.item[item].magazine_size or 1, 1) .. " rounds of " .. item
+  end
+  local function gun(i)
+    local g, a = e.get_inventory(defines.inventory.character_guns)[i], e.get_inventory(defines.inventory.character_ammo)[i]
+    if not (g and g.valid_for_read) then return "no gun" end
+    return g.name .. (a.valid_for_read and (" (" .. rounds(a.name, e.get_item_count(a.name)) .. ")") or "")
+  end
+  local m, how, risk = plan.method, nil, nil
+  if m == "siege" then
+    how = "a siege from outside every reach: " .. plan.gun_name .. " (" .. rounds(plan.ammo, math.max(e.get_item_count(plan.ammo), plan.mags)) ..
+      ") behind " .. plan.n .. " " .. plan.turret
+    risk = plan.may_end_short
+  elseif m == "turrets" then
+    how = "an assault: " .. plan.n .. " " .. plan.turret .. " with " .. plan.each .. " " .. plan.ammo .. " each"
+    if (plan.cost or 0) > 0 then risk = "a dash into a worm's reach, about " .. math.floor(plan.cost) .. " damage" end
+  elseif m == "on foot" then
+    how = "on foot with " .. gun(plan.gun or e.selected_gun_index)
+    if plan.expected then risk = "about " .. math.floor(plan.expected) .. " damage against " .. math.floor(plan.budget) .. " health" end
+  elseif m == "vehicle" or m == "spidertron" then
+    how = "driving the " .. plan.vehicle.name .. (plan.ammo and (" with " .. plan.ammo) or "")
+  elseif m == "spidertrons" then
+    how = #plan.members .. " spidertrons sent ahead, me watching"
+    risk = "about " .. math.floor(plan.damage) .. " damage if one takes it all"
+  elseif m == "artillery" then how = "artillery from here"
+  elseif m == "atomic" then
+    how = "an atomic rocket, then running"
+    risk = "the blast is " .. math.floor(plan.radius) .. " tiles wide"
+  else how = "hunting them on foot with " .. gun(e.selected_gun_index or 1) end
+  local against
+  if group then
+    local nests, worms = 0, 0
+    for _, t in ipairs(alive(group)) do
+      if t.type == "unit-spawner" then nests = nests + 1 else worms = worms + 1 end
+    end
+    against = nests .. " nests and " .. worms .. " worms at " .. geometry.short_text(util.pos(alive(group)[1].position))
+  else against = "the loose units there" end
+  job.set_off = "Setting off against " .. against .. ": " .. how .. "." .. (risk and (" Risk: " .. risk .. ".") or "")
+  local owner = locate.owner_player(rec)
+  if owner and owner.connected then gui.log(rec.id, rec.name or "Engineer", job.set_off, true) end
+  return job.set_off
+end
 -- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)
 local fleets = {}
 local function report(job, stopped)
@@ -71,7 +119,7 @@ local function report(job, stopped)
   end
   local standing = {}
   for _, t in ipairs(job.turrets or {}) do if t.valid then standing[#standing + 1] = util.pos(t.position) end end
-  return {nests_destroyed = job.spawners - nests, worms_destroyed = job.total - job.spawners - worms, nests_left = nests, worms_left = worms,
+  return {set_off = job.set_off, nests_destroyed = job.spawners - nests, worms_destroyed = job.total - job.spawners - worms, nests_left = nests, worms_left = worms,
     methods = job.methods, estimate = job.estimate, atomic = job.atomic,
     spidertrons = job.fleet and fleets.report(job) or nil, left_out = job.left_out,
     siege = job.siege and {gun = job.plan and job.plan.gun_name, targets_in_order = job.siege.order, walls = job.siege.walls,
@@ -83,7 +131,7 @@ local function report(job, stopped)
     ammo_swaps = job.ammo_swaps, ammo_swapped_because = job.ammo_notes,
     stopped = stopped, left_vehicle = job.left_vehicle, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
-    left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them; their ammo is theirs") or nil,
+    left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay at " .. geometry.short_text(standing[1]) .. " (all listed) - I couldn't get to them: say so and I fetch them; their ammo is theirs") or nil,
     defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
     note = job.flares > 0 and (job.survivors and ("Survivors came after the shelling: I " ..
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
@@ -91,6 +139,16 @@ local function report(job, stopped)
 end
 local function finish(job, stopped, rec)
   if rec then settle(rec, job) end
+  -- (Its turrets first: every way of ending with some standing picks them up, once, and reports after (stages.over).)
+  if not job.over then
+    for _, t in ipairs(job.turrets or {}) do
+      if t.valid then
+        job.over, job.over_why, job.stage, job.current = true, stopped, "over", nil
+        return nil
+      end
+    end
+  end
+  stopped = job.over_why or stopped
   count_dead(job)
   -- (A sally says what it did itself, once: its end is otherwise quiet, as a fight that resumes what was set aside is.)
   local place = job.sally and storage.sally and storage.sally[job.sally]
@@ -103,8 +161,7 @@ local function finish(job, stopped, rec)
   if job.siege and job.siege.short then
     local n = 0
     for _, t in ipairs(job.turrets or {}) do if t.valid then n = n + 1 end end
-    stopped = job.siege.short .. ". " .. (n == 0 and "My turrets are taken back" or (n .. " of my turrets stay there: " ..
-      (stopped == job.siege.why and "I couldn't pick them up" or tostring(stopped))))
+    stopped = job.siege.short .. ". " .. (n == 0 and "My turrets are taken back" or (n .. " of my turrets stay there: I couldn't get to them"))
   end
   if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
   -- (A hunt has no nests to count: what it killed is what it got done.)
@@ -286,6 +343,7 @@ local function place(rec, job, plan)
   local ux, uy = toward.x - at.x, toward.y - at.y
   local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
   ux, uy = ux / len, uy / len
+  local before = job.turrets or {} -- (still its own: a reaction's, or some it couldn't pick up)
   job.turrets = {}
   local per_row = math.ceil(plan.n / 2)
   for i = 0, plan.n - 1 do
@@ -308,7 +366,9 @@ local function place(rec, job, plan)
       end
     end
   end
-  return #job.turrets
+  local made = #job.turrets
+  for _, t in ipairs(before) do if t.valid then job.turrets[#job.turrets + 1] = t end end
+  return made
 end
 local function standing(job)
   local out = {}
@@ -350,4 +410,4 @@ local function move(rec, job)
 end
 local stages = {}
 
-return {TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {announce = announce, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

@@ -22,7 +22,7 @@ pub(super) async fn turrets(server: &Server) -> R<()> {
     // Its minimum range: dropped beside the engineer it could hit nothing that is on it.
     let dropped = server
         .mod_lua(&format!(
-            "{BARE} e.insert{{name='rocket-turret',count=1}} e.insert{{name='rocket',count=20}} rcon.print(mod('defense').h.drop_turrets(r,{{x=10,y=0}}))"
+            "{BARE} e.insert{{name='rocket-turret',count=1}} e.insert{{name='rocket',count=20}} rcon.print((mod('defense').h.drop_turrets(r,{{x=10,y=0}})))"
         ))
         .await?;
     check_eq!(

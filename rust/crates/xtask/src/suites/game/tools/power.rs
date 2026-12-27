@@ -312,14 +312,20 @@ pub(super) async fn enemies(c: &Ctx<'_>) -> R<()> {
     let nest = &c
         .tool("find", json!({"name":"biter-spawner","limit":1}))
         .await?["found"][0];
-    refused(
-        c,
+    // (Armed, the walk is no sure death: it goes, and says which nest it ends by and what comes out of it.)
+    let near = c
+        .tool(
+            "walk_to",
+            json!({"x":num(&nest["position"]["x"])+10.,"y":nest["position"]["y"]}),
+        )
+        .await?;
+    check_match!(
         case,
-        "walk_to",
-        json!({"x":num(&nest["position"]["x"])+10.,"y":nest["position"]["y"]}),
-        "within reach of an enemy biter-spawner",
-    )
-    .await?;
+        text(&near["warning"]),
+        r"nests whose units aren't out yet \(biter-spawner, which sends [a-z-]*biter\)",
+        "what a walk that ends by a nest says"
+    );
+    c.tool("stop", json!({})).await?;
     c.lua(r#"storage.test_nest.destroy()"#).await?;
     check_match!(
         case,

@@ -3,6 +3,7 @@
 -- (the engine moves an empty car by `riding_state` as well: tested, `CASE=remote-engine`). A part of vehicle.lua.
 local guard = require("scripts.core.guard")
 local geometry = require("scripts.core.geometry")
+local gunproto = require("scripts.core.gun_proto")
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local threat = require("scripts.knowledge.threat")
@@ -56,7 +57,13 @@ end
 function M.name(v)
   local p = v.prototype
   local plain = p.hidden and p.factoriopedia_alternative
-  return plain and plain.name or v.name
+  if plain then return plain.name end
+  -- (A variant a mod makes per gun, "<vehicle>-<gun>", is said as the vehicle it is.)
+  for _, gun in pairs(gunproto.guns(p) or {}) do
+    local base = v.name:sub(-#gun.name - 1) == "-" .. gun.name and v.name:sub(1, -#gun.name - 2)
+    if base and prototypes.entity[base] then return base end
+  end
+  return v.name
 end
 function M.is_kind(v, name) return v.name == name or M.name(v) == name end
 

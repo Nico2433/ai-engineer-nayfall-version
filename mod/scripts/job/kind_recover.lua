@@ -82,9 +82,14 @@ end
 -- Why an ordered trip to the corpse `c` isn't begun, or nil; with the figures it was judged by. Sure death is refused to anybody, and
 -- what a forced trip died of isn't gone for again until something changed. An arming under way is waited for: the way is asked
 -- again as it sets out (calm.turns).
-local function refused(rec, c, force)
+local function refused(rec, c, force, armed)
   local e, at = rec.entity, c.entity.position
-  if M.arming(rec) then return nil end
+  -- (Arming under way: judged again once armed, but what it reads now is said with the reply.)
+  if M.arming(rec) and not armed then
+    local no, _, warning = refused(rec, c, force, true)
+    local now = no and ("As I am now: " .. no:gsub("^Not started: ", "")) or warning
+    return nil, nil, now and ("I judge the trip again once I'm armed, and may refuse it then. " .. now) or nil
+  end
   local level, v = how_near.walk(e, at, true)
   local left = deaths.seconds_left(c)
   local lasts = left and (". The corpse lasts " .. math.ceil(left / 60) .. " more minutes") or ""
@@ -102,6 +107,10 @@ local function refused(rec, c, force)
       return "Not started: the way to the corpse at " .. serpent.line(c.position) .. " is " .. danger.describe(a) ..
         ". Your owner decides: ask them; recover_corpse with force true goes by a risky way, never into sure death" .. lasts, v
     end
+  end
+  if force then
+    local a = danger.assess_route(e.surface, e.position, at, e.force)
+    if a.level == "deadly" then return nil, v, "Going by force: the way is " .. danger.describe(a) end
   end
   return nil, v, level == "risky" and ("A risky way: " .. how_near.seen(v)) or nil
 end
