@@ -165,10 +165,10 @@ local function visits_to(rec, w)
   end
 end
 
--- A stop of the fuel round.
-local function fuelling(entity, item, count)
+-- A stop of the fuel round. `rank`: how urgent, for route's cut (boilers first, then what is about to go out).
+local function fuelling(entity, item, count, rank)
   local visit = insert(entity, item, count)
-  visit.step.tag = ap_core.FUEL_STOP
+  visit.rank, visit.step.tag = rank, ap_core.FUEL_STOP
   return visit
 end
 
@@ -244,7 +244,7 @@ local function maintenance(rec, w, refuel_only, own_only)
     for _, drill in ipairs(dead) do
       local f = may_visit(drill) and fuel_of(drill) or nil
       if f == fuel_item then world_dead = true end
-      if f and spare[f] > 0 then todo[#todo + 1] = fuelling(drill, f, 1); spare[f] = spare[f] - 1 end
+      if f and spare[f] > 0 then todo[#todo + 1] = fuelling(drill, f, 1, 2); spare[f] = spare[f] - 1 end
     end
     local low = {}
     for _, b in ipairs(w.burners) do
@@ -286,7 +286,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       end
       local n = f and math.min(fill - l.fuel, available) or 0
       if n > 0 then
-        local visit = fuelling(l.entity, f, n)
+        local visit = fuelling(l.entity, f, n, l.entity.type == "boiler" and 1 or l.fuel < low_at(l.entity) and 2 or nil)
         visit.step.quality = quality[f]
         todo[#todo + 1] = visit
         spare[f] = spare[f] - n

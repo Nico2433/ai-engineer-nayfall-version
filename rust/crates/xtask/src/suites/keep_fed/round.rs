@@ -1,5 +1,5 @@
-//! The fuel round itself (auto/autopilot_upkeep.lua's `maintenance`), planned and walked: what a drill is given, and a stop that refuses, which neither ends
-//! it nor rests the others.
+//! The fuel round itself (auto/autopilot_upkeep.lua's `maintenance`), planned and walked: a stop that refuses doesn't end it nor rest the
+//! others, and a round too long for one trip keeps the boiler.
 use super::T;
 use crate::server::Server;
 use crate::suites::util::{modj, modl, wait_ticks};
@@ -30,6 +30,14 @@ const AFTER: &str = "pack(200) for _, m in ipairs(storage.round) do m.get_fuel_i
 const CLEAN: &str = "pack(1) for _, m in ipairs(storage.round) do mod('core.built').remove(rec, m.unit_number) rec.built[m.unit_number] = nil m.destroy() end \
     storage.round, storage.fuel_items, rec.own_view = nil, nil, nil rcon.print(1)";
 
+/// Twenty-five empty furnaces near by and an empty boiler behind them. In the plan: its stops, the boiler's place, and whether the nearest
+/// stop still comes first.
+const MANY: &str = "storage.round = {} pack(1000) rec.auto.tries, rec.auto.aside = nil, nil for i = 0, 24 do own('stone-furnace', -16 + i % 5 * 3, 10 + math.floor(i / 5) * 3) end \
+    local b = own('boiler', -10.5, 40) local a = plan() local at, first, near = 0, nil, nil \
+    for i, st in ipairs(a.args.steps) do local d = st.x ^ 2 + st.y ^ 2 first = first or d near = math.min(near or d, d) \
+      if st.x == b.position.x and st.y == b.position.y then at = i end end \
+    rcon.print(helpers.table_to_json{steps = #a.args.steps, boiler = at, near_first = first == near})";
+
 /// A coal map whose fuel ore gives wood beside it (a tree stands in for the ore), some of it in the pack: the round uses that up, but not in a
 /// drill, which `insert` keeps it out of. What lies in the drill's and the furnace's slots once it is walked.
 const BESIDE: &str = "storage.round = {} rec.auto.tries, rec.auto.aside = nil, nil pack(100) e.insert{name = 'wood', count = 50} \
@@ -56,12 +64,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     }
     let after = read(AFTER).await?;
     run(CLEAN).await?;
+    let many = read(MANY).await?;
+    run(CLEAN).await?;
     run(BESIDE).await?;
     wait_ticks(server, 600).await?;
     let beside = run(SLOTS).await?;
     run(CLEAN).await?;
     println!(
-        "  a stop that refuses: {rounds:?}, then {after}\n  wood beside the fuel, drill and furnace: {beside}"
+        "  a stop that refuses: {rounds:?}, then {after}\n  26 low burners: {many}\n  wood beside the fuel, drill and furnace: {beside}"
     );
     // (Read together before the first is judged: a red run shows them all.)
     check!(
@@ -88,6 +98,16 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         T,
         after["told"] == json!(1),
         "and that is said once: {after}"
+    );
+    check!(
+        T,
+        many["steps"] == json!(20) && many["boiler"].as_i64().is_some_and(|n| n > 1),
+        "the empty boiler is among the 20 stops: {many}"
+    );
+    check!(
+        T,
+        many["near_first"] == json!(true),
+        "the walk still goes to the nearest first: {many}"
     );
     Ok(())
 }
