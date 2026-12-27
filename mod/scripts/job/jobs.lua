@@ -251,6 +251,8 @@ end
 
 -- The arming under way, wherever it waits (nil: none): what an order waits behind.
 function M.arming(rec) return chain.find(rec, function(job) return job.defense == "arm" end) end
+-- Whether what it is at now is a clear: what goes up meanwhile is the clear's (combat/guards.placed).
+function M.clearing(rec) return rec.job ~= nil and rec.job.kind == "clear" end
 
 -- A job asked for while `defense arm` is still fetching the loadout (a job of its own, from the chests) doesn't replace it: it waits and
 -- goes on once armed (defense_fortify's finish resumes `then_job`, as `clear` does). Anything else starts at once, as `start`.

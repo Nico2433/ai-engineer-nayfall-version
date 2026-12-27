@@ -512,11 +512,13 @@ function M.next(rec, ask)
   return last
 end
 
--- A turret went up on `rec`'s trip for a place (jobs' on_placed): from now on an enemy that takes one there has taken what was put
--- back (places.lost). Setting out isn't putting back: the trip may still be gathering.
+-- A turret went up on `rec`'s job (jobs' on_placed). A clear's is the clear's. On a trip for a place: from now on an enemy that takes
+-- one there has taken what was put back (places.lost); setting out isn't putting back, the trip may still be gathering.
 function M.placed(rec, entity)
-  local key = rec.job and rec.job.auto and rec.job.auto.guard
-  local p = key and entity.type == "ammo-turret" and (storage.guard or {})[key]
+  local job = rec.job
+  if not (job and entity.type == "ammo-turret") then return end
+  if jobs.clearing(rec) then return places.clears(entity) end
+  local p = job.auto and job.auto.guard and (storage.guard or {})[job.auto.guard]
   if p then p.put = game.tick end
 end
 

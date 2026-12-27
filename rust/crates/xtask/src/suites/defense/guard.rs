@@ -564,6 +564,47 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
         format!("set out {set_out}, back {}, said {told}", back.len()),
     );
 
+    // A clear's turrets are the clear's: one of a siege or an assault lost near home was written down, and guards put turrets up
+    // beside the nest. Nor is it counted among what stood when one of the guard's own is lost beside it.
+    const CLEARS: &str = "eng(900, -20, 0) plates(20000) local rec = storage.engineers[900] rec.job = {kind = 'clear'} \
+         local t = mod('job.build_site').place(rec, {name = 'gun-turret', position = {24, 1}, force = f}, {item = 'gun-turret'}) rec.job = nil \
+         storage.t_x = biter(40, 1) ";
+    const PLACE: &str =
+        "local q = mod('knowledge.guard_places').at(s.index, f.index, {x = 21, y = 1}) ";
+    for (name, lose, want) in [
+        (
+            "a clear's turret lost near home: nothing is written down, nobody puts it back",
+            "t.die('enemy', storage.t_x) ",
+            json!([true, false]),
+        ),
+        (
+            "one of its own lost beside a clear's: as many are to stand as stood of its own",
+            "put('gun-turret', 21, 1).die('enemy', storage.t_x) ",
+            json!([true, 1]),
+        ),
+    ] {
+        fresh(server).await?;
+        let got = ask(
+            server,
+            &format!(
+                "{CLEARS}local had = t ~= nil t.insert{{name = 'firearm-magazine', count = 10}} {lose}{PLACE}says({{had, q and q.stood or false}})"
+            ),
+        )
+        .await?;
+        let put = if got[1] == json!(false) {
+            looks(server, 900, 2).await?.len()
+        } else {
+            0
+        };
+        ask(server, "storage.t_x.destroy() says(1)").await?;
+        row(
+            &mut wrong,
+            name,
+            got == want && put == 0,
+            format!("{got}, put up {put}"),
+        );
+    }
+
     // What the engineer says of turrets (turret_posts): with the furnace they stood by gone, they still guard that place.
     fresh(server).await?;
     let got = ask(
