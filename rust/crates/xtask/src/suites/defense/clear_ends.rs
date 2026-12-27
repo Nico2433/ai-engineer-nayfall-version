@@ -1,5 +1,5 @@
 //! How a `clear` ends or reacts: bitten outside its fight, a fall back under a job set aside, one measure for setting out and calling
-//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearfallback`.
+//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearfallback,clearmeasure`.
 
 use super::siege_guns::gear;
 use super::*;
@@ -16,6 +16,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("clearfallback") {
         session.server(options(), fall_back).await?;
+    }
+    if wanted("clearmeasure") {
+        session.server(options(), one_measure).await?;
     }
     Ok(())
 }
@@ -132,5 +135,44 @@ async fn fall_back(server: &Server) -> R<()> {
     wait_ticks(server, 10).await?;
     let after = say(server, "local r=storage.engineers[0] rcon.print((r.job and r.job.kind or 'none')..' '..(r.fall_back and 'marked' or 'clear'))").await?;
     check_eq!(case, after.as_str(), "none clear", "an old mark: {old}");
+    Ok(())
+}
+
+async fn one_measure(server: &Server) -> R<()> {
+    let case = "defense/clearmeasure";
+    let mut feed = kitnext::world(server).await?;
+    gun_only(server, 0).await?;
+    // Three crowds 20 tiles apart, each of a size it comes through and all of them one it doesn't.
+    let n = say(server, "local r=storage.engineers[0] local e=r.entity e.get_inventory(defines.inventory.character_armor).clear() \
+        e.get_inventory(defines.inventory.character_ammo)[1].set_stack{name='firearm-magazine',count=200} \
+        local D=mod('defense') local all,crowds,found={},{{},{},{}},0 \
+        for n=1,30 do for g=1,3 do local u=e.surface.create_entity{name='medium-biter',position={28+(n%4),(g-2)*20+math.floor(n/4)*0.8},force='enemy'} u.disabled_by_script=true \
+            all[#all+1]=u crowds[g][#crowds[g]+1]=u end \
+          if not D.comes_through(r,all) then found=n for g=1,3 do if not D.comes_through(r,crowds[g]) then found=-n end end break end end \
+        rcon.print(found)").await?;
+    check!(
+        case,
+        n.parse::<i32>().unwrap_or(0) > 0,
+        "no size where each crowd passes and all don't: {n}"
+    );
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    tool(&feed, "clear", json!({"x": 29, "y": 0, "radius": 30})).await?;
+    feed.until(server, "the hunt to end", 120.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let left = say(
+        server,
+        "rcon.print(game.surfaces[1].count_entities_filtered{force='enemy',type='unit'})",
+    )
+    .await?;
+    check!(
+        case,
+        feed.count("job_failed") == failed && left == "0",
+        "set out, then not called off ({n} a crowd, {left} left): {:?}",
+        feed.of("job_failed").last()
+    );
     Ok(())
 }
