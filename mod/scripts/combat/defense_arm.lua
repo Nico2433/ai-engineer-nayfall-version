@@ -288,6 +288,8 @@ function M.arm(rec, args)
       util.move_stack(ammo[from], main)
       guns[1].swap_stack(guns[from])
     elseif stack then
+      -- (What is loaded comes out first: the game leaves a gun slot's gun where the new one doesn't fire what is in it.)
+      arms.unload(ammo[1], main)
       if guns[1].valid_for_read then guns[1].swap_stack(stack) else guns[1].transfer_stack(stack) end
     end
   end
