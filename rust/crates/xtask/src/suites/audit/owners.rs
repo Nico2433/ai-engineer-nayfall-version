@@ -46,7 +46,7 @@ pub(super) async fn block_bonus(server: &Server) -> R<()> {
         local m = put("assembling-machine-1", 30.5, 30.5) m.set_recipe(r.name) m.products_finished = 30
         local search = {pass = 2, at = 1, started = game.tick - 3600, metered = true, meter = {t0 = game.tick - 3600, lines = {}},
           on = {["iron-plate"] = {lines = {}, capacity = 100}}, taken = {}, made = {}, could = {}, asked = {}, smelted = {}, promised = {},
-          watched = {{e = m, recipe = r.name, at = 0, tick = game.tick - 3600}}}
+          watched = {{e = m, gives = {}, takes = {["iron-plate"] = true}, recipe = r.name, at = 0, tick = game.tick - 3600}}}
         mod('bus_budget').step(search)
         r.productivity_bonus = was m.destroy()
         -- 30 crafts in a minute, half a craft a second, one and a half plates each with the bonus: two plates of iron each.

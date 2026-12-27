@@ -13,6 +13,7 @@ local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local crafts = require("scripts.crew.crafts")
+local gear = require("scripts.crew.gear_swap")
 local jobs = require("scripts.job.jobs")
 local defense_expect = require("scripts.combat.defense_expect")
 local route = require("scripts.crew.vehicle_route")
@@ -21,7 +22,6 @@ local gunproto = require("scripts.core.gun_proto")
 local proto = require("scripts.core.proto")
 local how_near = require("scripts.knowledge.calm")
 local ammo_names = defense_ammo.ammo_names
-local can_craft = defense_ammo.can_craft
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
 local items_of_type = defense_ammo.items_of_type
@@ -69,28 +69,7 @@ local function strip_grid(worn, main)
   end
   return pieces
 end
-local function grid_cells(name)
-  local grid = prototypes.item[name].equipment_grid
-  return grid and grid.width * grid.height or 0
-end
--- Whether armor `a` is at least as good as `b` in every resistance and in grid cells, and better somewhere. (No damage mix in it,
--- so it never takes off what `arm` chose against the enemies at hand.)
-local function outclasses(a, b)
-  local ra, rb = threat.resistances(prototypes.item[a]), threat.resistances(prototypes.item[b])
-  local better = grid_cells(a) > grid_cells(b)
-  if grid_cells(a) < grid_cells(b) then return false end
-  local kinds = {}
-  for k in pairs(ra) do kinds[k] = true end
-  for k in pairs(rb) do kinds[k] = true end
-  for k in pairs(kinds) do
-    for _, field in ipairs({"decrease", "percent"}) do
-      local x, y = ra[k] and ra[k][field] or 0, rb[k] and rb[k][field] or 0
-      if x < y then return false end
-      better = better or x > y
-    end
-  end
-  return better
-end
+local grid_cells, outclasses = threat.grid_cells, threat.outclasses
 -- Whether the worn armor may be changed for `name` now. In the air, taking off the armor it hovers in kills the engineer - over water, a wall
 -- or bare ground alike (tried) - unless what goes on flies too. Whoever changes worn armor asks here; care and the kit ask again once it landed.
 function M.may_wear(e, name)
@@ -99,6 +78,8 @@ end
 -- Puts on armor held that outclasses what's worn (taken from a chest, handed over), its grid's equipment moving across. Returns its
 -- name, else nil. engineer.care calls it while idle, `take` when it ends.
 function M.wear_best(rec)
+  -- (What it has taken off for a craft goes back or gives way to the new one: crew/gear_swap.lua.)
+  if rec.swap then return nil end
   local e = rec.entity
   local armor, main = e.get_inventory(defines.inventory.character_armor), e.get_main_inventory()
   if not (armor and main) then return nil end
@@ -115,7 +96,7 @@ function M.wear_best(rec)
   local name = best.name
   local carried = {robots = equipped and fleet(worn.grid, main) or 0}
   carried.pieces = strip_grid(worn, main)
-  if worn.valid_for_read then worn.swap_stack(best) else worn.transfer_stack(best) end
+  gear.exchange(main, worn, best)
   if equipped and worn.grid then grid_fill(worn.grid, main, nil, carried) end
   local player = locate.owner_player(rec)
   if player and player.connected then gui.note(rec.id, "Put on " .. name .. ".") end
@@ -123,7 +104,7 @@ function M.wear_best(rec)
 end
 engineer.wear_best = M.wear_best
 -- (engineer_care reads these through the facade: it can't require defense at runtime.)
-engineer.armor_help = {items_of_type = items_of_type, armor_value = armor_value, can_craft = can_craft}
+engineer.armor_help = {items_of_type = items_of_type, armor_value = armor_value}
 -- Why a gun has no ammo loaded, said truthfully: ammo of its kind held in the pack (kept out of the gun next to own buildings when its blast
 -- would reach them, loaded once away), or none at all.
 local function unloaded_text(e, gun)
@@ -304,12 +285,23 @@ function M.arm(rec, args)
     if guns[i].valid_for_read then have = math.max(have, worth(guns[i].name)) end
   end
   local better, best_worth = nil, have
-  for _, g in ipairs(arms.hand_guns()) do
+  -- (Without what a craft took off, nothing is chosen for that slot: it is coming back or giving way.)
+  local swapping = rec.swap
+  if swapping and swapping.product and crafts.pending(rec, swapping.product) then crafting[#crafting + 1] = swapping.product end
+  for _, g in ipairs(swapping and {} or arms.hand_guns()) do
     -- (Cheapest question first: unlocked, then what it is worth, then whether there is what it takes.)
     local v = handcraft.can(e, g) and worth(g)
-    if v and v > best_worth and can_craft(e, g) then better, best_worth = g, v end
+    if v and v > best_worth and gear.can(rec, g) then better, best_worth = g, v end
   end
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
+  -- What would be better but for what it wears, and why that stays on (`craft` says the same).
+  local function kept_on(names, beats)
+    for _, name in ipairs(read and not swapping and names or {}) do
+      local a = handcraft.can(e, name) and beats(name) and gear.ask(rec, name, 1)
+      if a and a.why then missing[#missing + 1] = name .. ": " .. gear.said(a) return end
+    end
+  end
+  if not better then kept_on(arms.hand_guns(), function(g) return worth(g) > have end) end
   if read and not held_gun and not better then
     local want = arms.hand_guns()
     local try = prototypes.item["submachine-gun"] and "submachine-gun" or want[1]
@@ -373,7 +365,7 @@ function M.arm(rec, args)
   local worn = armor[1]
   local carried
   local best_armor, best = nil, worn.valid_for_read and armor_value(worn.name, incoming) or -1
-  for _, a in ipairs(items_of_type("armor")) do
+  for _, a in ipairs(swapping and {} or items_of_type("armor")) do
     local s = armor_value(a, incoming)
     if s > best and main.get_item_count(a) > 0 and M.may_wear(e, a) then best_armor, best = a, s end
   end
@@ -383,14 +375,15 @@ function M.arm(rec, args)
       -- (The equipment of the armor coming off goes into the new one's plan, its roboport with the robots it had.)
       carried = {robots = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0}
       carried.pieces = strip_grid(worn, main)
-      if worn.valid_for_read then worn.swap_stack(stack) else worn.transfer_stack(stack) end
+      gear.exchange(main, worn, stack)
     end
   end
   local better_armor
-  for _, a in ipairs(items_of_type("armor")) do
-    if armor_value(a, incoming) > best and (not better_armor or armor_value(a, incoming) > armor_value(better_armor, incoming)) and can_craft(e, a) then better_armor = a end
+  for _, a in ipairs(swapping and {} or items_of_type("armor")) do
+    if armor_value(a, incoming) > best and (not better_armor or armor_value(a, incoming) > armor_value(better_armor, incoming)) and gear.can(rec, a) then better_armor = a end
   end
   if better_armor and make(better_armor, 1) > 0 then crafting[#crafting + 1] = better_armor end
+  if not better_armor then kept_on(items_of_type("armor"), function(x) return armor_value(x, incoming) > best end) end
   if read and not worn.valid_for_read and not better_armor then
     -- (The best armor against these enemies by value, whatever the game has: not a fixed name.)
     local top
@@ -402,7 +395,7 @@ function M.arm(rec, args)
 
   -- Grids: the worn armor's, and the grid of a vehicle standing close.
   local notes = {}
-  if worn.valid_for_read and worn.grid then
+  if worn.valid_for_read and worn.grid and not swapping then
     local fitted, nofit, removed, plan = grid_fill(worn.grid, main, nil, carried)
     if read then
       local why = grid_why(plan)

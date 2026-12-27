@@ -79,6 +79,7 @@ pub mod turret_ammo;
 pub mod two_planets;
 pub mod util;
 pub mod vehicle_seat;
+pub mod wear_ends;
 pub mod where_is_it;
 
 pub type SuiteFn = fn() -> Pin<Box<dyn Future<Output = R<()>>>>;
@@ -170,4 +171,5 @@ registry! {
     "route-bench" => route_bench,
     "target-score" => target_score,
     "vehicle-seat" => vehicle_seat,
+    "wear-ends" => wear_ends,
 }

@@ -42,6 +42,7 @@ pub(super) fn rig() -> Rig {
         "provider": "local", "model": "sonnet", "effort": "medium", "humor": 2, "appId": "app",
         "local": {"url": model.url, "model": "first", "context": 65536, "think": false},
         "profiles": [profile("first"), profile("second")], "activeProfile": "first",
+        "cliProfiles": [{"name": "codex", "backend": "codex"}],
         "rcon": {"host": "127.0.0.1", "port": game.port, "password": PASSWORD},
     });
     std::fs::write(dir.join("config.json"), config.to_string()).unwrap();

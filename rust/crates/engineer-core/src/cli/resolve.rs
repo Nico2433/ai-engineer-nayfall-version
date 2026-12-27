@@ -168,7 +168,19 @@ pub fn run_quiet(
     cwd: &Path,
     limit: Duration,
 ) -> Option<(i32, String)> {
-    run_inner(program, args, env, cwd, limit, true)
+    run_inner(program, args, env, cwd, limit, true, None)
+}
+
+/// `run_stdout` for a program that is asked something on its standard input, which is then closed.
+pub fn run_fed(
+    program: &Path,
+    args: &[&str],
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+    limit: Duration,
+    input: &str,
+) -> Option<(i32, String)> {
+    run_inner(program, args, env, cwd, limit, false, Some(input))
 }
 
 /// The models `opencode models` lists in the app's own OpenCode home (free ones and those of what it is signed in to or was lent);
@@ -201,7 +213,7 @@ pub fn run_stdout(
     cwd: &Path,
     limit: Duration,
 ) -> Option<(i32, String)> {
-    run_inner(program, args, env, cwd, limit, false)
+    run_inner(program, args, env, cwd, limit, false, None)
 }
 
 fn run_inner(
@@ -211,13 +223,18 @@ fn run_inner(
     cwd: &Path,
     limit: Duration,
     merge_stderr: bool,
+    input: Option<&str>,
 ) -> Option<(i32, String)> {
     let mut cmd = super::proc::background(program);
     cmd.args(args)
         .env_clear()
         .envs(env)
         .current_dir(cwd)
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(unix)]
@@ -227,6 +244,10 @@ fn run_inner(
     }
     let mut child = cmd.spawn().ok()?;
     let pid = child.id();
+    if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
+        // (A few bytes: they fit the pipe, and it is closed as it is dropped.)
+        let _ = std::io::Write::write_all(&mut pipe, input.as_bytes());
+    }
     let (tx, rx) = std::sync::mpsc::channel::<(bool, Vec<u8>)>();
     drain(child.stdout.take()?, false, tx.clone());
     drain(child.stderr.take()?, true, tx);

@@ -136,6 +136,7 @@ fn no_claude_key_no_claude_profiles_and_claude_cant_be_built_without_one() {
         label: "Claude".into(),
         model: "sonnet".into(),
         cheats: None,
+        effort: None,
     };
     assert!(create_backend(&p, None, &config).is_err());
 }
@@ -193,6 +194,7 @@ fn each_backend_gets_its_adapter_with_paid_free_context_effort_and_cheats() {
             label: "Claude Opus 5.6".into(),
             model: "opus".into(),
             cheats: None,
+            effort: None,
         },
         Some("SENTINEL-claude"),
         &base,

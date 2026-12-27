@@ -204,7 +204,7 @@ pub(super) fn build_backend(
                 crate::cli::driver::CliOptions {
                     model: model.clone(),
                     command: Some(found.path.clone()),
-                    effort: profile.effort.clone(),
+                    effort: profile.level().map(String::from),
                     local: profile.opencode_local.as_ref().map(|l| {
                         crate::cli::backends::LocalServer {
                             url: l.url.clone(),
@@ -237,7 +237,12 @@ pub(super) fn build_backend(
             ready.notice = (!notes.is_empty()).then(|| notes.join(" "));
             Ok(ready)
         }
-        Profile::Claude { model, cheats, .. } => {
+        Profile::Claude {
+            model,
+            cheats,
+            effort,
+            ..
+        } => {
             let key = key.ok_or("The Anthropic API key isn't available")?;
             // Pinned: the key is only ever sent to Anthropic, whatever ANTHROPIC_BASE_URL says.
             let api: Rc<dyn MessagesApi> = Rc::new(AnthropicApi {
@@ -251,6 +256,7 @@ pub(super) fn build_backend(
                 model: model.clone(),
                 manner: base.manner.clone(),
                 cheats: cheats.filter(|c| *c),
+                effort: effort.clone(),
                 ..Default::default()
             };
             Ok(shared(settings, api))
@@ -283,6 +289,7 @@ pub(super) fn build_backend(
                 local,
                 openai,
                 cheats: None,
+                effort: None,
             };
             Ok(shared(settings, api))
         }

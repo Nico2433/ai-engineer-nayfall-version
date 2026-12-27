@@ -1,7 +1,7 @@
 //! Console setup (`--setup`, and the first run): the questions, their defaults and the write transactions. All terminal and network access goes through `Host`, so tests script the answers.
 use crate::config::*;
 use crate::credentials::{Env, Slot};
-use crate::profiles::{active_name, attach, detach, materialize};
+use crate::profiles::{active_name, attach, claude_name, detach, materialize};
 use crate::secret::Secret;
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
@@ -262,8 +262,23 @@ pub fn run_setup(
         config.openai = Some(ask_openai(host, &env, previous.as_ref(), &mut changes));
     }
     if claude {
-        config.manner.effort =
-            ask_effort(host, previous.as_ref().map(|p| p.manner.effort.as_str()));
+        let name = claude_name(&config.model);
+        let by_name = config.profile_effort.get_or_insert_with(Default::default);
+        let current = by_name.get(&name).cloned();
+        let question = "\nClaude's reasoning effort (more is slower and costs more); none: the model's default";
+        match ask_reasoning(host, question, current.as_deref()) {
+            Some(effort) => {
+                by_name.insert(name, effort.clone());
+                // (0.2.79 reads the general one.)
+                config.manner.effort = effort;
+            }
+            None => {
+                by_name.shift_remove(&name);
+            }
+        }
+        if by_name.is_empty() {
+            config.profile_effort = None;
+        }
     }
     config.manner.humor = Some(ask_humor(
         host,

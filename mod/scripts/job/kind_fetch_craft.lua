@@ -17,7 +17,7 @@ local P = {}
 
 local kind_fetch_craft = {
   start = function(_, args)
-    return {recipe = args.recipe, wanted = args.count, ordered = args.ordered, started = game.tick,
+    return {recipe = args.recipe, wanted = args.count, ordered = args.ordered, worn = args.worn, started = game.tick,
       describe = "looking through the base for what " .. args.recipe .. " lacks"}
   end,
   tick = function(rec, job)
@@ -43,7 +43,10 @@ local kind_fetch_craft = {
       if count == 0 then util.fail("Can't craft " .. job.recipe .. ", " .. why) end
       note = "Crafted " .. count .. " of " .. job.wanted .. ", " .. why
     end
-    local run = kinds.steps.start(rec, {steps = steps or {{action = "craft", recipe = job.recipe, count = count}},
+    for _, step in ipairs(steps or {}) do
+      if step.action == "craft" and step.recipe == recipe.name then step.worn = job.worn end
+    end
+    local run = kinds.steps.start(rec, {steps = steps or {{action = "craft", recipe = job.recipe, count = count, worn = job.worn}},
       describe = "fetching what " .. job.recipe .. " needs, then crafting " .. count})
     for k, v in pairs(run) do job[k] = v end
     job.kind, job.note = "steps", note

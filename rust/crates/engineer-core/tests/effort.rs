@@ -459,3 +459,61 @@ async fn a_coding_cli_the_cheat_tools_are_on_the_mcp_server_only_in_turns_where_
     })
     .await;
 }
+
+#[test]
+fn an_older_file_keeps_each_models_effort_and_the_file_stays_one_0_2_79_can_load() {
+    let fx = common::Fx::new();
+    fx.write(&json!({
+        "model": "sonnet", "effort": "high", "humor": 2, "appId": "a",
+        "rcon": {"host": "127.0.0.1", "port": 27015, "password": "x"},
+        "cliProfiles": [
+            {"name": "codex", "backend": "codex"},
+            {"name": "claude-code", "backend": "claude-code", "effort": "low"},
+            {"name": "opencode", "backend": "opencode", "model": "opencode/big-pickle"},
+        ],
+        "activeProfile": "codex",
+    }));
+    // (A detected model an engineer plays with, never saved.)
+    let conversations = fx.dir.join("conversations");
+    std::fs::create_dir_all(&conversations).unwrap();
+    std::fs::write(conversations.join("g-1.model"), "codex-gpt-6-luna\n").unwrap();
+    let load = || load_config(&fx.opts()).unwrap().unwrap();
+    let level = |c: &Config, name: &str| {
+        let p = c.cli_profiles.iter().flatten().find(|p| p.name == name);
+        p.unwrap().level().map(String::from)
+    };
+    let mut c = load();
+    assert_eq!(level(&c, "codex").as_deref(), Some("high"));
+    assert_eq!(level(&c, "claude-code").as_deref(), Some("low"));
+    assert_eq!(level(&c, "opencode"), None);
+    let kept = c.profile_effort.as_ref().unwrap();
+    assert_eq!(kept["claude-sonnet"], "high");
+    assert_eq!(kept["codex-gpt-6-luna"], "high");
+
+    // A level 0.2.79 doesn't know goes where it doesn't look; the general one stays for it.
+    c.cli_profiles.as_mut().unwrap()[0].set_level(Some("xhigh"));
+    c.cli_profiles.as_mut().unwrap()[1].set_level(None);
+    let save = |c: &mut Config| {
+        let options = SaveOptions {
+            config: fx.opts(),
+            ..Default::default()
+        };
+        save_config(c, &options).unwrap();
+    };
+    save(&mut c);
+    let disk = fx.disk_json();
+    assert_eq!(disk["effort"], "high");
+    assert_eq!(disk["effortPerModel"], true);
+    assert_eq!(disk["cliProfiles"][0]["modelEffort"], "xhigh");
+    assert!(disk["cliProfiles"][0].get("effort").is_none(), "{disk}");
+    // Carried once: a model set to its default stays there.
+    let c = load();
+    assert_eq!(level(&c, "codex").as_deref(), Some("xhigh"));
+    assert_eq!(level(&c, "claude-code"), None);
+
+    // 0.2.79 sets its own `effort` beside the key it doesn't know: that one is the newer choice.
+    let mut disk = fx.disk_json();
+    disk["cliProfiles"][0]["effort"] = json!("low");
+    fx.write(&disk);
+    assert_eq!(level(&load(), "codex").as_deref(), Some("low"));
+}

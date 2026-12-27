@@ -11,6 +11,8 @@ pub(super) fn status_page(
     card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
+                // (A long next step wraps short of the button.)
+                ui.set_max_width((ui.available_width() - 90.0).max(0.0));
                 ui.horizontal(|ui| {
                     dot(ui, state_color(view));
                     ui.label(RichText::new(view.state_word()).heading().strong());
@@ -50,7 +52,11 @@ pub(super) fn status_page(
             .show(ui, |ui| {
                 let game = match &view.game {
                     GameLink::Connected { host, port } => {
-                        ("Connected", format!("{host}:{port}"), OK)
+                        let games = &view.overview.games;
+                        let name = games.iter().find(|g| g.chosen && games.len() > 1);
+                        let at = format!("{host}:{port}");
+                        let shown = name.map_or(at.clone(), |g| format!("to {} ({at})", g.name));
+                        ("Connected", shown, OK)
                     }
                     GameLink::Waiting => ("Waiting", "for Factorio".into(), WARN),
                     GameLink::Disconnected => ("Not connected", String::new(), MUTED),
@@ -180,7 +186,9 @@ pub(super) fn status_page(
             section_title(ui, "Model");
             ui.label(muted("Changes apply after the current turn ends."));
         });
-        provider_model_pickers(ui, st, view, actions);
+        // (Effort is one click deeper, except right after picking a model here.)
+        let just = st.just_picked.as_deref() == Some(view.overview.active_profile.as_str());
+        provider_model_pickers(ui, st, view, actions, just);
         if link(ui, "Need another key or server? Model & keys >>").clicked() {
             st.page = Page::Model;
         }
@@ -220,8 +228,10 @@ pub(super) fn provider_model_pickers(
     st: &mut UiState,
     view: &ViewState,
     actions: &mut Vec<Action>,
+    with_effort: bool,
 ) {
     let o = &view.overview;
+    let active = active_model(o).filter(|_| with_effort);
     if st.provider.is_empty() {
         st.provider = o
             .providers
@@ -231,6 +241,9 @@ pub(super) fn provider_model_pickers(
             .unwrap_or_default();
     }
     let selected = o.providers.iter().find(|p| p.id == st.provider);
+    // (In the row when all three fit, else under it.)
+    let beside = ui.available_width() >= 660.0;
+    let mut chosen = None;
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             label_small(ui, "Provider");
@@ -293,6 +306,7 @@ pub(super) fn provider_model_pickers(
                             m.label.clone()
                         };
                         if ui.selectable_label(in_use, text).hand().clicked() && !in_use {
+                            st.just_picked = Some(m.name.clone());
                             actions.push(Action::ChooseModel(m.name.clone()));
                         }
                     }
@@ -304,7 +318,37 @@ pub(super) fn provider_model_pickers(
                 .response
                 .hand();
         });
+        if let Some(m) = active.filter(|_| beside) {
+            chosen = effort_picker(ui, "active", &m.effort);
+        }
     });
+    if let Some(m) = active {
+        if !beside {
+            chosen = effort_picker(ui, "active", &m.effort);
+        }
+        if let Some(value) = chosen {
+            actions.push(Action::SetModelEffort {
+                name: m.name.clone(),
+                value,
+            });
+        }
+        effort_note(ui, &m.effort);
+    }
+    // (A local server's model only toggles reasoning.)
+    let local = o.server.as_ref().filter(|s| s.backend == Backend::Local);
+    if with_effort && local.is_some() {
+        let mut think = o.think.unwrap_or(false);
+        if toggle(
+            ui,
+            &mut think,
+            "Let the model think",
+            "Fewer mistakes, but each action can take a minute.",
+        )
+        .changed()
+        {
+            actions.push(Action::SetThink(think));
+        }
+    }
     if let Some(p) = selected
         && p.models.is_empty()
         && p.unavailable.is_none()
@@ -322,7 +366,7 @@ pub(super) fn engineer_models(ui: &mut Ui, view: &ViewState, actions: &mut Vec<A
     ui.add_space(8.0);
     label_small(ui, "Engineers (each can have a model of its own):");
     for row in &view.engineers {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(engineer_label(row.number, &row.name, row.id));
             let shown = match &row.switching {
                 Some(n) => format!("-> {n}"),
@@ -365,6 +409,26 @@ pub(super) fn engineer_models(ui: &mut Ui, view: &ViewState, actions: &mut Vec<A
                 })
                 .response
                 .hand();
+            let own = row.own_model && row.switching.is_none();
+            if let Some(m) = model_view(&view.overview, &row.model).filter(|_| own)
+                && let Some(value) = effort_picker(ui, ("engineer", row.id), &m.effort)
+            {
+                actions.push(Action::SetModelEffort {
+                    name: m.name.clone(),
+                    value,
+                });
+            }
         });
     }
+}
+
+fn model_view<'a>(o: &'a Overview, name: &str) -> Option<&'a ModelView> {
+    o.providers
+        .iter()
+        .flat_map(|p| &p.models)
+        .find(|m| m.name == name)
+}
+
+fn active_model(o: &Overview) -> Option<&ModelView> {
+    model_view(o, &o.active_profile)
 }

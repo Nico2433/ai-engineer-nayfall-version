@@ -178,6 +178,49 @@ function M.tier(belt)
   return {belt = belt, underground = under and under.name, reach = under and under.max_underground_distance, splitter = splitter}
 end
 
+-- What the rows beside the bus carry further along it, where none runs by the point asked about: {[item] = tiles from
+-- there, down the flow (negative: against it)}. A bus being built has lines that start or end part way.
+local function further(grid, under, lines)
+  local out, here, known = {}, {}, {}
+  for _, l in ipairs(lines) do
+    here[l.y] = true
+    for _, name in pairs(l.lanes) do known[name] = true end
+  end
+  local a, b = lines[1].y, lines[#lines].y
+  local function look_at(j)
+    if here[j] then return false end
+    local is = sorted.keys(grid[j] or {})
+    local from
+    for k, i in ipairs(is) do
+      from = from or i
+      local next_ = is[k + 1]
+      if not (next_ and (next_ == i + 1 or (under[j] or {})[i + 1])) then
+        if i - from + 1 >= MIN_RUN then
+          local line = {y = j, from = from, to = i}
+          look(grid, line)
+          local away = from > 0 and from or i < 0 and i or nil
+          for _, name in pairs(line.lanes) do
+            if away and not known[name] and not line.mixed and (not out[name] or math.abs(away) < math.abs(out[name])) then
+              out[name] = away
+            end
+          end
+        end
+        from = nil
+      end
+    end
+    return next(grid[j] or {}) ~= nil
+  end
+  for _, step in ipairs({{a - 1, -1}, {b + 1, 1}}) do
+    local j, free = step[1], 0
+    while free <= GAP and math.abs(j) <= ACROSS do
+      free = look_at(j) and 0 or free + 1
+      j = j + step[2]
+    end
+  end
+  for j = a + 1, b - 1 do look_at(j) end
+  return out
+end
+
 -- The free rows beside the outer line at `y0`, going `step`, as intervals along the bus: one look at the whole strip.
 local function clear_side(surface, bus, y0, step)
   local from, to = bus.extent.from, bus.extent.to
@@ -248,6 +291,7 @@ local function finish(surface, bus, grid, under, dives)
     l.capacity_per_s = M.capacity(l.speed)
   end
   bus.taps = standing(grid, under, dives, lines)
+  bus.further = further(grid, under, lines)
   bus.clear = {left = clear_side(surface, bus, lines[1].y, -1), right = clear_side(surface, bus, lines[#lines].y, 1)}
   return bus
 end
@@ -328,11 +372,29 @@ function M.describe(bus)
   return out
 end
 
+-- " coal isn't on the bus here: ..." for each item of `further` that `wanted` (a sentence naming items) asks for.
+function M.further_text(bus, wanted)
+  local out = ""
+  for _, item in ipairs(sorted.keys(bus.further or {})) do
+    local n = bus.further[item]
+    if wanted:find(item, 1, true) then
+      out = out .. " " .. item .. " isn't on the bus here, but it is " .. math.abs(n) .. " tiles further " ..
+        COMPASS[(bus.dir + (n > 0 and 0 or 2)) % 4 + 1] .. ": ping there."
+    end
+  end
+  return out
+end
+
 -- The bus near `at` for `force`, or nil and why there is none. Of the directions of the belts there, the one with most belt
 -- in its lines wins (then the lowest).
 function M.read(surface, force, at)
   local near = surface.find_entities_filtered{type = BELTS, force = force, position = at, radius = NEAR}
-  if not near[1] then return nil, "no belt within " .. NEAR .. " tiles" end
+  if not near[1] then
+    local ghost = surface.find_entities_filtered{type = "entity-ghost", ghost_type = BELTS, force = force, position = at,
+      radius = NEAR, limit = 1}[1]
+    return nil, ghost and "only ghost belts there: a bus is read from built belts. Build them, or ping where it is built" or
+      "no belt within " .. NEAR .. " tiles"
+  end
   local dirs = {}
   for _, e in ipairs(near) do dirs[e.direction / 4] = true end
   local best, why

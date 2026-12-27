@@ -15,6 +15,7 @@ local geometry = require("scripts.core.geometry")
 local bus_read = require("scripts.production.bus_read")
 local bus_find = require("scripts.production.bus_find")
 local bus_budget = require("scripts.production.bus_budget")
+local bus_feed = require("scripts.production.bus_feed")
 local block_plan = require("scripts.production.block_plan")
 local block_shape = require("scripts.production.block_shape")
 local parts = require("scripts.knowledge.parts")
@@ -370,7 +371,10 @@ function phases.recipes(b, rec)
   local found, why, missing = block_plan.step(b.recipes)
   if found == nil then return end
   b.recipes = nil
-  if not found then return M.no_shape(b, rec, why .. ". " .. bus_read.describe(b.bus) .. "." .. (missing and empty_text(b.bus) or ""), missing) end
+  if not found then
+    return M.no_shape(b, rec, why .. ". " .. bus_read.describe(b.bus) .. "." ..
+      (missing and (bus_read.further_text(b.bus, why) .. empty_text(b.bus)) or ""), missing)
+  end
   local e = rec.entity
   b.found = found
   b.budget = bus_budget.start(e.surface, e.force, b.bus, promised(b))
@@ -433,8 +437,14 @@ end
 
 local function cure(b, item)
   local t = b.totals[item]
+  -- (A block takes one belt of an item: with enough made on the others, more smelters don't help.)
+  if t and (t.lines or 1) > 1 and t.made - t.taken > (b.left[item] or 0) + 0.5 then
+    return "a block takes one of the " .. t.lines .. " " .. item .. " belts: ask for less, and again for a second block"
+  end
   return t and t.smelted and ("one more " .. item .. " smelter block fills it") or ("more machines making " .. item .. " fill it")
 end
+
+M.cure = cure -- (test bus)
 
 -- A line short of an item: what it gives, what the block needs, and what to add.
 local function short_text(b, item, gives, needs)
@@ -452,9 +462,14 @@ local function warning(b)
       cures[#cures + 1] = t.smelted and ("another " .. item .. " smelter block") or ("more machines making " .. item)
     end
   end
-  if not short[1] then return nil end
+  local unseen = {}
+  for _, item in ipairs(sorted.keys(b.takes)) do
+    if b.totals[item] and b.totals[item].unseen then unseen[#unseen + 1] = item end
+  end
+  local blind = unseen[1] and ("I can't see what feeds the " .. table.concat(unseen, " and the ") .. ": if it falls short I'll tell you")
+  if not short[1] then return blind end
   -- (The block's size fits what the lines had to spare: what follows is only the worst case.)
-  return "The block is sized to what the lines had to spare over the last minute. Only in the worst case, every machine of yours " ..
+  return (blind and blind .. ". " or "") .. "The block is sized to what the lines had to spare over the last minute. Only in the worst case, every machine of yours " ..
     "and this block at full speed at once, would they ask for " .. table.concat(short, " and ") .. " and run short; " ..
     table.concat(cures, " and ") .. " covers that"
 end
@@ -466,12 +481,21 @@ function phases.shape(b, rec)
     if search.why:find("lines leave", 1, true) then
       local item = search.short.limit
       local needs = b.rate and select(2, rates.counts(search.spec.plan, b.rate))[item]
-      return blocked(b, "RATE_LIMIT: " .. search.why .. ". " .. short_text(b, item, b.left[item] or 0, needs) .. "; " ..
-        cure(b, item) .. ". " .. lines_text(b))
+      -- (Less than asked but something: planned again for what the lines give, and said.)
+      if b.rate and (b.left[item] or 0) > 0 then
+        b.lowered = {asked = b.rate, item = item, gives = b.left[item]}
+        b.rate, b.shape, b.phase = nil, nil, "plan"
+        return
+      end
+      local dead = bus_feed.dead_text(rec.entity.surface, b.bus, b.totals, select(2, rates.counts(search.spec.plan, 1)))
+      return blocked(b, "RATE_LIMIT: " .. (dead or search.why .. ". " .. short_text(b, item, b.left[item] or 0, needs) .. "; " ..
+        cure(b, item) .. ". " .. lines_text(b)))
     end
     return M.no_shape(b, rec, search.why)
   end
   b.block = search.block
+  local less = b.lowered and string.format("%s gives %.1f/s to spare, enough for %.2f of the %.2f/s of %s asked: built for that",
+    b.lowered.item, b.lowered.gives, b.block.rate, b.lowered.asked, b.goal)
   local _, takes = rates.counts(search.spec.plan, b.block.rate)
   b.product_recipe = search.spec.plan.steps[b.goal].recipe
   b.step_recipes = {} for _, step in pairs(search.spec.plan.steps) do b.step_recipes[step.recipe] = true end -- (a set)
@@ -481,8 +505,9 @@ function phases.shape(b, rec)
   end
   b.takes = {} for _, branch in ipairs(b.block.branches) do b.takes[branch.item] = takes[branch.item] end
   b.shape = nil
-  local worst = warning(b)
-  b.warning = b.tier_note and (b.tier_note .. (worst and (" " .. worst) or "")) or worst
+  local said = {}
+  for _, text in ipairs({less or false, b.tier_note or false, warning(b) or false}) do if text then said[#said + 1] = text end end
+  b.warning = said[1] and table.concat(said, ". ") or nil
   local goal = goal_of(b)
   if goal and goal.hung then
     goal.rate = b.block.rate * 60

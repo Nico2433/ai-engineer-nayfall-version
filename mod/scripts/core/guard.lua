@@ -26,8 +26,9 @@ local function tell(what, id, err, caller)
   for _, one in ipairs(util.engineer_order()) do to[#to + 1] = storage.engineers[one].owner end
   storage.told_broke = storage.told_broke or {}
   for _, index in ipairs(to) do
-    local told = storage.told_broke[index]
-    local player = not (told and told[key]) and M.player(index)
+    local told = index and storage.told_broke[index]
+    -- (0: an engineer without an owner, and the game raises on it: the others still hear.)
+    local player = index and index > 0 and not (told and told[key]) and M.player(index)
     if player and player.connected then
       storage.told_broke[index] = told or {}
       storage.told_broke[index][key] = true

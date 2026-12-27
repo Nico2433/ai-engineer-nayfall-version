@@ -453,14 +453,14 @@ function M.sizer(rec, list)
   local hp, units = 0, 0
   for _, g in ipairs(found) do
     for _, f in ipairs(foes(e, g)) do
-      if not by[f.proto.name] then by[f.proto.name] = {proto = f.proto, n = 0}; all[#all + 1] = by[f.proto.name] end
-      by[f.proto.name].n = by[f.proto.name].n + f.n
-      hp = hp + f.n * f.proto.get_max_health()
+      if not by[f.proto.name] then by[f.proto.name] = {proto = f.proto, n = 0, health = 0}; all[#all + 1] = by[f.proto.name] end
+      by[f.proto.name].n, by[f.proto.name].health = by[f.proto.name].n + f.n, by[f.proto.name].health + f.health
+      hp = hp + f.health
       if f.proto.type ~= "unit-spawner" then units = units + f.n end
     end
   end
   local entries = {}
-  for _, f in ipairs(all) do entries[#entries + 1] = threat.entry(f.proto, f.n) end
+  for _, f in ipairs(all) do entries[#entries + 1] = threat.entry(f.proto, f.n, f.health / f.n) end
   local sizer = {foes = all, health = hp, units = units, groups = #found, expect = {enemies = entries, bearing = true, reach_first = true}}
   local function mag(ammo) return math.max(prototypes.item[ammo].magazine_size or 1, 1) end
   -- The engineer's own gun: the rounds for every enemy's health, as `fight` counts them (the nests' units included).

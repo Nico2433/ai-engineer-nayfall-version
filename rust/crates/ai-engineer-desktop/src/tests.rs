@@ -623,18 +623,22 @@ fn waiting_for_the_game_names_the_address_tried_and_the_restart_hint_or_the_prec
     v.apply(
         &Event::Waiting {
             target: "10.1.2.3:27015".into(),
+            why: engineer_core::rcon::NOBODY.into(),
             stale: None,
         },
         "10:00",
     );
     let say = v.next_step();
     assert!(
-        say.contains("10.1.2.3:27015") && say.contains("restart Factorio"),
+        say.contains("10.1.2.3:27015")
+            && say.contains("nobody answers")
+            && say.contains("restart Factorio"),
         "{say}"
     );
     v.apply(
         &Event::Waiting {
             target: "10.1.2.3:27015".into(),
+            why: engineer_core::rcon::NOBODY.into(),
             stale: Some("Factorio is still listening on 127.0.0.1:27015, not on 10.1.2.3:27015: restart it so it reads the new address.".into()),
         },
         "10:00",

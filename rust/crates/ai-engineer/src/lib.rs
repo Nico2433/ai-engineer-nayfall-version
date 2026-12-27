@@ -9,6 +9,7 @@ pub mod commands;
 mod commands_tests;
 pub mod console;
 pub mod events;
+pub mod games;
 pub mod host;
 pub mod opencode;
 pub mod opencode_api;

@@ -19,6 +19,8 @@ pub struct SaveOptions<'a> {
     pub previous: Option<Config>,
     /// Per slot; a slot not listed keeps its binding (and a plaintext credential not moved yet stays as it is).
     pub changes: HashMap<Slot, Change>,
+    /// A new password for a saved game that isn't the one in use (that one's is in `changes`), by its name.
+    pub passwords: HashMap<String, Secret>,
     /// For tests: the generation ids new credentials get.
     pub generation: Option<Arc<dyn Fn() -> String>>,
     /// Asked when the OS store can't take a credential: keep it in the private credentials.json instead?
@@ -31,6 +33,8 @@ pub struct SaveOptions<'a> {
 /// `ConfigError::Save`: the old settings and credentials are untouched.
 pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(), ConfigError> {
     let o = &options.config;
+    // (What is saved now is each model's own effort: nothing is left to carry from the general one.)
+    config.effort_per_model = Some(true);
     let creds = o.credentials().map_err(ConfigError::Save)?;
     let file = o.config_file(true).map_err(ConfigError::Save)?;
     let previous = options.previous.as_ref();
@@ -97,7 +101,11 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
     // A key still only in config.json (its move to the credential store failed) is lost if its block moves to another
     // address: refused until it has been moved, so switching models or setup never drops it.
     if let Some(d) = &on_disk {
-        for slot in [Slot::Local, Slot::Openai] {
+        for slot in [Slot::Local, Slot::Openai, Slot::Rcon] {
+            // (A game's address changed with its new password given drops nothing that is still wanted.)
+            if slot == Slot::Rcon && options.changes.contains_key(&slot) {
+                continue;
+            }
             let old = endpoint_of(&d.config, slot);
             if secret_of(&d.config, slot).is_some() && old != endpoint_of(config, slot) {
                 return Err(fail(
@@ -167,79 +175,8 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
             .map(|g| g())
             .unwrap_or_else(new_generation);
         let name = credential_name(&config.app_id, slot, &endpoint, Some(&id));
-        let put = creds.put(&name, value.expose());
-        // Removed again on failure (a write that timed out may have landed), unless the name was there before this save.
-        if !matches!(
-            put,
-            PutResult::Stored { existed: true } | PutResult::Conflict
-        ) {
-            staged.push(name.clone());
-        }
-        match &put {
-            PutResult::Conflict => {
-                return Err(fail(
-                    format!(
-                        "the credential store already has another value under the new {}'s name",
-                        slot.label()
-                    ),
-                    &staged,
-                ));
-            }
-            PutResult::Mismatch => {
-                return Err(fail(
-                    format!(
-                        "the OS credential store gave back a different {} than it was given",
-                        slot.label()
-                    ),
-                    &staged,
-                ));
-            }
-            PutResult::Unavailable(error) => {
-                if !options.allow_fallback.as_ref().is_some_and(|f| f(slot)) {
-                    return Err(fail(
-                        format!(
-                            "the OS credential store couldn't take the {} ({error}); set {} instead, or allow the private file",
-                            slot.label(),
-                            slot.env_var()
-                        ),
-                        &staged,
-                    ));
-                }
-                match creds.put_file(&name, value.expose()) {
-                    Ok(FilePut::Conflict) => {
-                        return Err(fail(
-                            format!(
-                                "{} already has another value under the same name",
-                                creds.file.display()
-                            ),
-                            &staged,
-                        ));
-                    }
-                    Ok(FilePut::Existed) => staged.retain(|n| *n != name),
-                    Ok(FilePut::Stored) => {}
-                    Err(e) => {
-                        return Err(fail(
-                            format!(
-                                "the {} couldn't be written to {} ({e})",
-                                slot.label(),
-                                creds.file.display()
-                            ),
-                            &staged,
-                        ));
-                    }
-                }
-                o.warn(&format!(
-                    "The OS credential store couldn't take the {} ({error}): saved in {} {}",
-                    slot.label(),
-                    creds.file.display(),
-                    if o.is_windows() {
-                        "(not encrypted, and not limited to your user on Windows)."
-                    } else {
-                        "(only your user can read it; not encrypted)."
-                    }
-                ));
-            }
-            PutResult::Stored { .. } => {}
+        if let Err(why) = store(&creds, o, options, slot, &name, value, &mut staged) {
+            return Err(fail(why, &staged));
         }
         // The variable may stand in only where the owner allowed it: the default endpoint, or this endpoint's earlier
         // confirmation (never one given for another address).
@@ -255,8 +192,44 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
         bindings.insert(slot, b);
     }
 
+    for c in config.connections.iter_mut().flatten() {
+        let Some(value) = options.passwords.get(&c.name) else {
+            continue;
+        };
+        let endpoint = c.address();
+        let id = options
+            .generation
+            .as_ref()
+            .map(|g| g())
+            .unwrap_or_else(new_generation);
+        let name = credential_name(&config.app_id, Slot::Rcon, &endpoint, Some(&id));
+        if let Err(why) = store(&creds, o, options, Slot::Rcon, &name, value, &mut staged) {
+            return Err(fail(why, &staged));
+        }
+        let mut b = Binding::new(&endpoint, Source::Saved);
+        b.id = Some(id);
+        c.credential = Some(b);
+    }
     let mut next = config.clone();
     next.credentials = (!bindings.is_empty()).then(|| bindings.clone());
+    crate::connections::settle(&mut next);
+    // A saved game removed or given another password: its old one goes with the rest below.
+    if let Some(d) = on_disk.as_ref().filter(|d| !d.config.app_id.is_empty()) {
+        let mut before = d.config.clone();
+        crate::connections::read(&mut before, d.raw.get("connections"));
+        for b in crate::connections::list(&before)
+            .iter()
+            .filter_map(|c| c.credential.as_ref())
+        {
+            if b.source == Source::Saved {
+                let name =
+                    credential_name(&d.config.app_id, Slot::Rcon, &b.endpoint, b.id.as_deref());
+                if !replaced.contains(&name) {
+                    replaced.push(name);
+                }
+            }
+        }
+    }
     let text = match sanitized(&next, &plain, on_disk.as_ref()) {
         Ok(v) => pretty(&v),
         Err(e) => {
@@ -275,10 +248,12 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
         }
         // In place but maybe not durable: keep the old generations too, so either file finds its credentials.
         config.credentials = next.credentials;
+        config.connections = next.connections;
         o.warn(&format!("Settings saved, but config.json couldn't be confirmed on disk ({error}); the previous credentials are kept too."));
         return Ok(());
     }
     config.credentials = next.credentials.clone();
+    config.connections = next.connections.clone();
 
     // Committed: now the replaced generations can go (never one the new settings or a kept profile still use).
     let mut in_use: HashSet<String> = SLOTS
@@ -299,6 +274,16 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
             ));
         }
     }
+    for c in next.connections.iter().flatten() {
+        if let Some(b) = c.credential.as_ref().filter(|b| b.source == Source::Saved) {
+            in_use.insert(credential_name(
+                &config.app_id,
+                Slot::Rcon,
+                &b.endpoint,
+                b.id.as_deref(),
+            ));
+        }
+    }
     for name in replaced {
         if in_use.contains(&name) {
             continue;
@@ -308,6 +293,75 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// One new credential into the OS store and read back, else into the private file by consent. `staged` gets the name of
+/// what is to be removed if the save fails after all.
+fn store(
+    creds: &Credentials,
+    o: &ConfigOptions,
+    options: &SaveOptions<'_>,
+    slot: Slot,
+    name: &str,
+    value: &Secret,
+    staged: &mut Vec<String>,
+) -> Result<(), String> {
+    let put = creds.put(name, value.expose());
+    // Removed again on failure (a write that timed out may have landed), unless the name was there before this save.
+    if !matches!(
+        put,
+        PutResult::Stored { existed: true } | PutResult::Conflict
+    ) {
+        staged.push(name.to_string());
+    }
+    match &put {
+        PutResult::Conflict => Err(format!(
+            "the credential store already has another value under the new {}'s name",
+            slot.label()
+        )),
+        PutResult::Mismatch => Err(format!(
+            "the OS credential store gave back a different {} than it was given",
+            slot.label()
+        )),
+        PutResult::Unavailable(error) => {
+            if !options.allow_fallback.as_ref().is_some_and(|f| f(slot)) {
+                return Err(format!(
+                    "the OS credential store couldn't take the {} ({error}); set {} instead, or allow the private file",
+                    slot.label(),
+                    slot.env_var()
+                ));
+            }
+            match creds.put_file(name, value.expose()) {
+                Ok(FilePut::Conflict) => {
+                    return Err(format!(
+                        "{} already has another value under the same name",
+                        creds.file.display()
+                    ));
+                }
+                Ok(FilePut::Existed) => staged.retain(|n| n != name),
+                Ok(FilePut::Stored) => {}
+                Err(e) => {
+                    return Err(format!(
+                        "the {} couldn't be written to {} ({e})",
+                        slot.label(),
+                        creds.file.display()
+                    ));
+                }
+            }
+            o.warn(&format!(
+                "The OS credential store couldn't take the {} ({error}): saved in {} {}",
+                slot.label(),
+                creds.file.display(),
+                if o.is_windows() {
+                    "(not encrypted, and not limited to your user on Windows)."
+                } else {
+                    "(only your user can read it; not encrypted)."
+                }
+            ));
+            Ok(())
+        }
+        PutResult::Stored { .. } => Ok(()),
+    }
 }
 
 pub fn config_path(options: &ConfigOptions) -> Result<PathBuf, String> {

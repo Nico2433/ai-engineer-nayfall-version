@@ -15,7 +15,7 @@
 1 G auto/autopilot_survey: what was built before adoption, the pole by its coal mine
 2 N auto/pollution: to route: are there nests (core/enemies); how wooded it is round home
 1 N auto/replace: to route: room for a replacement vehicle (production/claims)
-1 G knowledge/turret_posts: its own question: what of ours a turret stands by
+2 G knowledge/turret_posts: its own question: what of ours stands round a place's turrets, the turrets of a place
 1 G production/stash: its storage chests, room for one more
 1 G combat/capsule: its own question: combat robots already out
 1 G combat/clear_estimate: a free spot to run to from a blast
@@ -66,6 +66,7 @@
 1 G production/block_watch: its part at this tile
 1 G knowledge/parts: the building of one kind exactly on a planned spot
 1 G production/bus: the belts of its science row
+2 G production/bus_feed: the belt at the far end of each line where its walk starts, and one past it where its item goes on
 1 G production/bus_meter: the belt on its lane tile
 1 G production/cells_build: its layout's own box and machines
 3 G production/cells_geometry: is the ground of its layout clear
