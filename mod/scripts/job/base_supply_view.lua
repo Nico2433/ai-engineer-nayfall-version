@@ -363,7 +363,7 @@ function M.surplus(rec, limit)
   return {table.unpack(order, 1, math.min(#order, limit or 8))}
 end
 
--- For tests: the sources around the engineer as {kind, name, x, y}, nearest first (nil while scanning).
+-- For tests: the sources around the engineer as {kind, name, x, y, drawn (something takes from that chest)}, nearest first (nil while scanning).
 function M.sources(rec)
   local view = around(rec)
   if not view then return nil end
@@ -372,7 +372,7 @@ function M.sources(rec)
     local entry = view.e[i]
     if entry.entity.valid then
       local p = util.pos(entry.entity.position)
-      out[#out + 1] = {kind = entry.kind, name = entry.entity.name, x = p.x, y = p.y}
+      out[#out + 1] = {kind = entry.kind, name = entry.entity.name, x = p.x, y = p.y, drawn = entry.drawn and true or nil}
     end
   end
   return out

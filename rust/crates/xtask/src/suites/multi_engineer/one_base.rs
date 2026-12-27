@@ -316,7 +316,7 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
     .await?;
     let chests = server
         .until("the chests to be scanned", 120.0, async || {
-            let r = mj(server, "local l = mod('base_supply').sources(storage.engineers[11]) local o = {} for _, x in ipairs(l or {}) do if x.kind == 'chest' then o[#o + 1] = {x.y, x.drawn ~= nil} end end table.sort(o, function(a, b) return a[1] < b[1] end) rcon.print(helpers.table_to_json({ready = l ~= nil, y = o}))").await?;
+            let r = mj(server, "local l = mod('base_supply').sources(storage.engineers[11]) local o = {} for _, x in ipairs(l or {}) do if x.kind == 'chest' then o[#o + 1] = {x.y, x.drawn == true} end end table.sort(o, function(a, b) return a[1] < b[1] end) rcon.print(helpers.table_to_json({ready = l ~= nil, y = o}))").await?;
             Ok((r["ready"] == json!(true)).then_some(r["y"].clone()))
         })
         .await?;
