@@ -147,7 +147,7 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `steps`, `next`, `done` | `tool/tools_action.lua` `steps`; `job/kind_steps.lua` `start`, `tick` | `game/steps` |
+| `steps`, `next`, `done` | `tool/tools_action.lua` `steps`; `job/kind_steps.lua` `start`, `tick` | `game/steps`, `game/steps-chest` |
 | `craft` | `job/kind_steps.lua` `start`, `tick`; `crew/crafts.lua` `pending` | `tasks/long-craft-made` |
 | `run`, `ok` | `job/kind_steps.lua` `start`, `tick`, `advanced` | `game/steps`, `tasks/long-step` |
 | `again` | `job/kind_steps.lua` `came_short`, `ask_again` | `far-stock/choice` |
