@@ -3,15 +3,13 @@
 -- says what can be made asks it: `arm`, its "better" list and `craft`. What it has taken off is in `rec.swap`.
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
-local enemies = require("scripts.core.enemies")
+local danger = require("scripts.knowledge.danger")
 local grids = require("scripts.core.grid")
 local arms = require("scripts.knowledge.arms")
 local threat = require("scripts.knowledge.threat")
 local gui = require("scripts.ui.gui")
 
 local M = {}
-
-local NEAR = 45 -- enemies this near are "about"
 
 -- What it wears, {[item] = {n, kind}}, and what of that hand-crafting can't take, {[item] = quality} (the game's hand-crafting
 -- takes normal quality only).
@@ -51,7 +49,7 @@ end
 function M.bad_moment(rec)
   local e = rec.entity
   if e.is_flying then return "you're in the air" end
-  if enemies.any_near(e.surface, e.force, e.position, NEAR) then return "enemies are about" end
+  if danger.enemies_about(e, "gear") then return "enemies are about" end
 end
 
 -- Whether the pack has room for what comes off: the armor, its grid's pieces, and the slots they gave.
