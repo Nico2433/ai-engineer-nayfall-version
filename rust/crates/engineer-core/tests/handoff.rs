@@ -250,7 +250,7 @@ async fn claude_to_local_to_claude_each_switch_hands_over_a_bounded_summary_neve
         assert!(!sent.contains(gone), "{gone}");
     }
     // The lab was asked after the last finished job: listed as possibly still open.
-    assert!(first[first.find("may still be open").unwrap()..].contains("now build a lab"));
+    assert!(first[first.find("May still be open").unwrap()..].contains("now build a lab"));
     // The local turn's own request follows the summary in the same message.
     let content = r0["messages"][0]["content"].as_array().unwrap().clone();
     assert!(
