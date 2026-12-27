@@ -1,0 +1,373 @@
+//! Tables that play what was only read in the code (`.local/clean-030/arm-build-0-2.md`, step 0). They print what came out,
+//! tab-separated after `read`, and fail only when a scene can't be made; the step that mends a fault makes its case assert.
+use super::*;
+
+/// The foes at (0, 70) a table is read against; "nobody" has none.
+const FOES: [(&str, &str, u32); 3] = [
+    ("nobody", "", 0),
+    ("small", "small-biter", 20),
+    ("behemoth", "behemoth-biter", 5),
+];
+
+/// `reset`, the remembered toughest enemy forgotten, the foes placed and the place to arm for named (none for nobody).
+async fn scene(server: &Server, feed: &mut Feed, (foe, name, count): (&str, &str, u32)) -> R<()> {
+    reset(server, feed).await?;
+    modl(server, "storage.arm_priority=nil rcon.print(1)").await?;
+    if count > 0 {
+        server
+            .lua(&format!(
+                "local s=game.surfaces[1] for i=0,{count}-1 do local p=assert(s.find_non_colliding_position('{name}',{{x=i%5*2-4,y=68+math.floor(i/5)*2}},20,0.5)) \
+                 assert(s.create_entity{{name='{name}',position=p,force='enemy'}}) end rcon.print(1)"
+            ))
+            .await?;
+        modl(
+            server,
+            "storage.engineers[0].defense.clear_target={x=0,y=70,tick=game.tick} rcon.print(1)",
+        )
+        .await?;
+    }
+    // (The scene is made only when the mod itself sees them where it arms for.)
+    let seen = num(server, "rcon.print(game.surfaces[1].count_entities_filtered{force='enemy',type='unit',position={0,70},radius=60})")
+    .await?;
+    let read = modl(server, "local r=storage.engineers[0] local e=r.entity local n=0 for _,en in ipairs(mod('threat').enemies(e.surface,e.force,mod('defense').arm_target(r),150)) do n=n+en.weight end rcon.print(n)").await?;
+    if seen != f64::from(count) || read.trim() != count.to_string() {
+        return Err(format!(
+            "{foe}: {count} foes wanted, {seen} stand there, the mod sees {read}"
+        ));
+    }
+    Ok(())
+}
+
+/// `{gun = {{name, count}, ...}}`: of every hand gun, two stacks of each kind of ammo it fires, plainest first.
+async fn gun_ammo(server: &Server) -> R<Value> {
+    modj(server, "local arms,proto=mod('arms'),mod('gun_proto') local out={} \
+         for _,g in ipairs(arms.hand_guns()) do local cats=arms.categories(proto.attack(prototypes.item[g])) local list={} \
+         for _,a in ipairs(arms.ammo_list()) do if cats[a.category] and not prototypes.item[a.name].hidden then list[#list+1]=a.name end end \
+         table.sort(list,function(a,b) local x,y=arms.rank(a),arms.rank(b) if x~=y then return x<y end return a<b end) \
+         local items={} for _,n in ipairs(list) do items[#items+1]={name=n,count=2*prototypes.item[n].stack_size} end \
+         if items[1] then out[g]=items end end rcon.print(helpers.table_to_json(out))")
+    .await
+}
+
+/// The items `{{name, count}, ...}` as a Lua list.
+fn lua_list<'a>(items: impl IntoIterator<Item = (&'a str, u64)>) -> String {
+    let each: Vec<String> = items
+        .into_iter()
+        .map(|(n, c)| format!("{{'{n}',{c}}}"))
+        .collect();
+    format!("{{{}}}", each.join(","))
+}
+
+/// `(name, count)` of `gun_ammo`'s list for one gun.
+fn ammo_of(all: &Value, gun: &str) -> Vec<(String, u64)> {
+    all[gun]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|a| {
+            (
+                a["name"].as_str().unwrap_or("").to_string(),
+                a["count"].as_u64().unwrap_or(0),
+            )
+        })
+        .collect()
+}
+
+/// For every ordered pair of hand guns, A in slot 1 and B in the pack: is the gun that lands in slot 1 the one called general?
+async fn main_gun(server: &Server, feed: &mut Feed) -> R<()> {
+    let all = gun_ammo(server).await?;
+    let guns: Vec<String> = all
+        .as_object()
+        .ok_or("armmain: no hand guns")?
+        .keys()
+        .cloned()
+        .collect();
+    println!("read\tarmmain\tguns\t{}", guns.join(","));
+    let (mut rows, mut differ) = (0, 0);
+    for foe in FOES {
+        for a in &guns {
+            for b in guns.iter().filter(|b| *b != a) {
+                scene(server, feed, foe).await?;
+                let own = ammo_of(&all, a);
+                let mut pack: Vec<(String, u64)> = own.clone();
+                for x in ammo_of(&all, b) {
+                    if !pack.iter().any(|p| p.0 == x.0) {
+                        pack.push(x);
+                    }
+                }
+                let pack = lua_list(pack.iter().map(|(n, c)| (n.as_str(), *c)));
+                // (A in slot 1 with a stack of its plainest ammo loaded; B and the rest in the pack.)
+                server
+                    .lua(&format!(
+                        "local e={E} assert(e.insert{{name='{a}'}}==1) assert(e.insert{{name='{ammo}',count={n}}}>0) \
+                         local m=e.get_main_inventory() m.insert{{name='{b}'}} for _,i in ipairs({pack}) do m.insert{{name=i[1],count=i[2]}} end rcon.print(1)",
+                        ammo = own[0].0,
+                        n = own[0].1 / 2,
+                    ))
+                    .await?;
+                let started = tool(feed, "defense", json!({"action": "arm"})).await?;
+                if !started["fetching"].is_null() {
+                    idle(server, feed, "armmain").await?;
+                }
+                let got = modj(server, "local r=storage.engineers[0] local g=r.entity.get_inventory(defines.inventory.character_guns)[1] \
+                     local gen=mod('kit').roles(r.entity).general \
+                     rcon.print(helpers.table_to_json({slot=g.valid_for_read and g.name or 'none',planned=gen and gen.name or 'none'}))")
+                    .await?;
+                let slot = got["slot"].as_str().unwrap_or("none");
+                let planned = got["planned"].as_str().unwrap_or("none");
+                let said = started["equipped"]["roles"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|r| r["gun"] == got["slot"])
+                    .and_then(|r| r["role"].as_str())
+                    .unwrap_or("-");
+                let verdict = if slot == planned { "same" } else { "differ" };
+                rows += 1;
+                differ += u32::from(slot != planned);
+                println!(
+                    "read\tarmmain\t{a}\t{b}\t{}\t{slot}\t{said}\t{planned}\t{verdict}",
+                    foe.0
+                );
+            }
+        }
+    }
+    println!("read\tarmmain\trows\t{rows}\tdiffer\t{differ}");
+    Ok(())
+}
+
+/// For every hand gun: is the ammo the plan fetches the ammo the hand loads? And the turrets' row.
+async fn kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    let all = gun_ammo(server).await?;
+    let guns: Vec<String> = all
+        .as_object()
+        .ok_or("armkind: no hand guns")?
+        .keys()
+        .cloned()
+        .collect();
+    let (mut rows, mut differ) = (0, 0);
+    for foe in FOES {
+        for gun in &guns {
+            scene(server, feed, foe).await?;
+            let ammo = ammo_of(&all, gun);
+            let items = lua_list(
+                std::iter::once((gun.as_str(), 1u64))
+                    .chain(ammo.iter().map(|(n, c)| (n.as_str(), *c))),
+            );
+            chest(server, "lv", 10.5, 0.5, &items).await?;
+            role(server, 10.5, 0.5, "kit").await?;
+            let in_chest = num(
+                server,
+                "rcon.print(#storage.lv.get_inventory(defines.inventory.chest).get_contents())",
+            )
+            .await?;
+            if (in_chest as usize) < ammo.len() + 1 {
+                bad.push(format!(
+                    "armkind {gun}: the chest holds {in_chest} kinds of {}",
+                    ammo.len() + 1
+                ));
+            }
+            let plan = modj(server, "local r=storage.engineers[0] local p=mod('kit').fetch_plan(r) local kinds={} \
+                 for _,w in ipairs(p) do if prototypes.item[w.item].type=='ammo' then kinds[#kinds+1]=w.item..' x'..w.count end end \
+                 rcon.print(helpers.table_to_json({kinds=kinds,considered=p.guns_considered}))")
+                .await?;
+            // (All of the chest into the pack, the chest gone: an arming with nothing to fetch loads what it would.)
+            modl(server, "local r=storage.engineers[0] local chest=game.surfaces[1].find_entities_filtered{name='steel-chest',position={10.5,0.5}}[1] local c=chest.get_inventory(defines.inventory.chest) local m=r.entity.get_main_inventory() \
+                 for i=1,#c do if c[i].valid_for_read then m.insert(c[i]) end end chest.destroy() r.memory=nil r.built=nil storage.arm_priority=nil rcon.print(1)")
+                .await?;
+            let started = tool(feed, "defense", json!({"action": "arm"})).await?;
+            if !started["fetching"].is_null() {
+                idle(server, feed, "armkind").await?;
+            }
+            let loaded = modl(server, &format!(
+                "local e=storage.engineers[0].entity local g,a=e.get_inventory(defines.inventory.character_guns),e.get_inventory(defines.inventory.character_ammo) \
+                 local out='none' for i=1,#g do if g[i].valid_for_read and g[i].name=='{gun}' then out=a[i].valid_for_read and a[i].name or 'unloaded' end end rcon.print(out)"
+            ))
+            .await?;
+            let loaded = loaded.trim();
+            let planned: Vec<String> = plan["kinds"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|k| k.as_str().map(String::from))
+                .collect();
+            // (The first kind of the plan is the best: the next only makes up what it lacks.)
+            let first = planned
+                .first()
+                .and_then(|k| k.split(" x").next())
+                .unwrap_or("none");
+            let same = first == loaded;
+            rows += 1;
+            differ += u32::from(!same);
+            println!(
+                "read\tarmkind\t{gun}\t{}\t{}\t{loaded}\t{}",
+                foe.0,
+                if planned.is_empty() {
+                    "none".to_string()
+                } else {
+                    planned.join(" + ")
+                },
+                if same { "same" } else { "differ" }
+            );
+            if !same {
+                println!(
+                    "read\tarmkind\tconsidered\t{gun}\t{}\t{}",
+                    foe.0, plan["considered"]
+                );
+            }
+        }
+    }
+    println!("read\tarmkind\trows\t{rows}\tdiffer\t{differ}");
+    turret_kind(server, feed, bad).await
+}
+
+/// The kinds of bullets an arming holds for its turrets, and what of them it would give back when idle.
+async fn turret_kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    let bullets = modj(server, "local arms,proto=mod('arms'),mod('gun_proto') local cats=arms.categories(proto.attack(prototypes.item['gun-turret'].place_result)) local out={} \
+         for _,a in ipairs(arms.ammo_list()) do if cats[a.category] and not prototypes.item[a.name].hidden then out[#out+1]={name=a.name,count=2*prototypes.item[a.name].stack_size} end end \
+         rcon.print(helpers.table_to_json(out))")
+    .await?;
+    let bullets: Vec<(String, u64)> = ammo_of(&json!({"t": bullets}), "t");
+    let names: Vec<String> = bullets.iter().map(|b| format!("'{}'", b.0)).collect();
+    let names = names.join(",");
+    for foe in FOES {
+        scene(server, feed, foe).await?;
+        server
+            .lua("assert(game.surfaces[1].create_entity{name='biter-spawner',position={0,70},force='enemy'}) rcon.print(1)")
+            .await?;
+        modl(
+            server,
+            "storage.engineers[0].defense.clear_target={x=0,y=70,tick=game.tick} rcon.print(1)",
+        )
+        .await?;
+        let items = lua_list(
+            std::iter::once(("gun-turret", 12u64))
+                .chain(bullets.iter().map(|(n, c)| (n.as_str(), *c))),
+        );
+        chest(server, "lv", 10.5, 0.5, &items).await?;
+        role(server, 10.5, 0.5, "kit").await?;
+        let started = tool(feed, "defense", json!({"action": "arm"})).await?;
+        idle(server, feed, "armkind turrets").await?;
+        let got = modj(server, &format!(
+            "local r=storage.engineers[0] local e=r.entity local held,back={{}},{{}} local names={{{names}}} \
+             for _,n in ipairs(names) do local c=e.get_item_count(n) if c>0 then held[#held+1]={{n,c}} end end \
+             for _,st in ipairs(mod('kit').hoard(r)) do for _,n in ipairs(names) do if st.item==n then back[#back+1]={{n,st.count}} end end end \
+             rcon.print(helpers.table_to_json({{held=held,back=back,turrets=e.get_item_count('gun-turret')}}))"
+        ))
+        .await?;
+        if got["turrets"].as_u64() == Some(0) {
+            bad.push(format!(
+                "armkind turrets {}: fetched no turret: {started}",
+                foe.0
+            ));
+        }
+        let pairs = |v: &Value| -> Vec<(String, u64)> {
+            v.as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| {
+                    (
+                        p[0].as_str().unwrap_or("").to_string(),
+                        p[1].as_u64().unwrap_or(0),
+                    )
+                })
+                .collect()
+        };
+        let (held, back) = (pairs(&got["held"]), pairs(&got["back"]));
+        let show = |v: &[(String, u64)]| -> String {
+            if v.is_empty() {
+                return "none".into();
+            }
+            let each: Vec<String> = v.iter().map(|(n, c)| format!("{n} x{c}")).collect();
+            each.join(" + ")
+        };
+        // (Differs when a kind it holds would all go back: kept against another enemy than fetched for.)
+        let gone = held
+            .iter()
+            .any(|h| back.iter().any(|b| b.0 == h.0 && b.1 >= h.1));
+        println!(
+            "read\tarmkind\tgun-turret\t{}\theld {}\tback {}\t{}",
+            foe.0,
+            show(&held),
+            show(&back),
+            if gone { "differ" } else { "same" }
+        );
+    }
+    Ok(())
+}
+
+/// Whether this run reads the tables with the owner's whole mods folder: only when it names one of them and `FACTORIO_MODS` is set
+/// (never by the default run: 280 mods).
+fn modded() -> Option<std::ffi::OsString> {
+    let named = ["armmain", "armkind"].iter().any(|c| opt_in(c));
+    std::env::var_os("FACTORIO_MODS").filter(|_| named)
+}
+
+/// The two tables' server.
+pub(super) async fn tables(session: &Session) -> R<()> {
+    if !(wanted("armmain") || wanted("armkind")) {
+        return Ok(());
+    }
+    let mut o = StartOptions::port(ports::DEFENSE_ARMCHESTS);
+    o.space_age = true;
+    if let Some(from) = modded() {
+        o.mods_from = Some(from.into());
+        o.ready_timeout = Some(std::time::Duration::from_secs(600));
+        o.create_timeout = Some(std::time::Duration::from_secs(900));
+    }
+    session.server(o, read).await?;
+    Ok(())
+}
+
+/// `start` for a big mod pack, where one command takes longer than the usual wait: smaller ground, and the research in slices.
+async fn start_modded(server: &Server, feed: &mut Feed) -> R<()> {
+    let mut rcon = server.connect_rcon().await?;
+    let mut run = async |code: String| -> R<String> {
+        let out = rcon
+            .command_patiently(&format!("/sc {code}"))
+            .await
+            .map_err(|e| e.to_string())?;
+        if out.contains("Cannot execute command") {
+            return Err(out);
+        }
+        Ok(out)
+    };
+    run(flat(100, true)).await?;
+    loop {
+        let left = run("local n=0 for _,t in pairs(game.forces.player.technologies) do if t.enabled and not t.researched then \
+             if n<100 then t.researched=true end n=n+1 end end rcon.print(n)"
+            .to_string())
+        .await?;
+        if crate::case::number(&left) <= 100.0 {
+            break;
+        }
+    }
+    run("game.surfaces[1].peaceful_mode=true rcon.print(1)".to_string()).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    Ok(())
+}
+
+async fn read(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-read"));
+    server.lua("rcon.print(1)").await?;
+    if modded().is_some() {
+        start_modded(server, &mut feed).await?;
+    } else {
+        start(server, &mut feed).await?;
+    }
+    let mut bad = Vec::new();
+    if wanted("armmain") {
+        main_gun(server, &mut feed).await?;
+    }
+    if wanted("armkind") {
+        kind(server, &mut feed, &mut bad).await?;
+    }
+    check!(
+        "defense/armlevels/read",
+        bad.is_empty(),
+        "{}",
+        bad.join("\n")
+    );
+    Ok(())
+}
