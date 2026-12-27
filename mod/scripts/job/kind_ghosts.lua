@@ -21,7 +21,7 @@ local jobs_making = require("scripts.job.jobs_making")
 local drill_fed, raw_for, raw_source, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.raw_source, jobs_making.supplied, jobs_making.wait_for_drills
 local in_store = jobs_making.in_store
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
-local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.ghost_unobtainable
+local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable
 local SOURCES = 6 -- sources one errand for a part goes round
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
@@ -412,7 +412,7 @@ local kind_ghosts = {
         job.index, job.walk, job.since = job.index + 1, nil, nil
         g = nil
       elseif not g.checked then
-        local why = ghost_refusal(rec, job, g.ghost)
+        local why = ghost_refusal(rec, job, g.ghost) or unsafe_spot(rec, job, g.ghost)
         -- (A kind already found wanting is skipped with the one reason.)
         why = why or job.cant[g.item .. "/" .. g.quality]
         if why then skip(g, why); g = nil else g.checked = true end
@@ -516,7 +516,7 @@ local kind_ghosts = {
         end
         local o = job.todo[scan.cursor]
         scan.cursor, checks = scan.cursor + 1, checks + 1
-        if o.item == g.item and o.quality == "normal" and not (o.robots and not g.robots) and o.ghost.valid and not ghost_refusal(rec, job, o.ghost) then
+        if o.item == g.item and o.quality == "normal" and not (o.robots and not g.robots) and o.ghost.valid and not (ghost_refusal(rec, job, o.ghost) or unsafe_spot(rec, job, o.ghost)) then
           scan.want = scan.want + o.per
         end
       end
@@ -530,7 +530,7 @@ local kind_ghosts = {
       job.scan_since = job.scan_since or game.tick
       if not base_ready(rec, job.scan_since) then return nil end
       job.scan_since = nil
-      local refusal = ghost_refusal(rec, job, ghost)
+      local refusal = ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost)
       if refusal then return skip(g, refusal) end
       local stock = stocked(rec)
       local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
@@ -660,7 +660,7 @@ local kind_ghosts = {
         end
       end
     end
-    local refusal = ghost_refusal(rec, job, ghost)
+    local refusal = ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost)
     if refusal then return skip(g, refusal) end
     local name = g.name
     local collided, entity, proxy = ghost.revive{raise_revive = true, overflow = e.get_main_inventory()}

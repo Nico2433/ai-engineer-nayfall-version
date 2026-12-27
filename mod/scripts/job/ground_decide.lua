@@ -1,5 +1,5 @@
 -- What keeps a building from standing on a spot, from facts alone: no game, no storage, no require. job/ground gathers them.
--- f: {things = {{type, name, unit = it has a unit number, ours = this engineer built it, touched = a player did since, base = the base
+-- f: {goal = the goal's hold on the spot, tower = in a planting area, cold = it would freeze there, things = {{type, name, unit = it has a unit number, ours = this engineer built it, touched = a player did since, base = the base
 -- runs on it}, ...} on the spot, water = water lies in it, refused = the game said no to it}
 local D = {}
 -- What drives, walks or flies.
@@ -9,6 +9,8 @@ local PASSES = {character = true, unit = true, ["spider-unit"] = true, ["segment
 D.ROWS = {
   -- a goal's own part: what the building collides with, asked of the game alone; one of its kind on the very spot is an upgrade
   goal = {find = "collides", gate = "engine", upgrade = true},
+  -- a ghosts order: a layout somebody drew; nothing there is looked at
+  ghosts = {goal = true, tower = true, cold = true},
   -- keep-busy, putting back: anything in its box, asked of util.can_build
   works = {find = "box", gate = "build", mine = true, passes = true, numbered = true},
   blueprint = {find = "collides", water = true}, -- words for a spot the game refused
@@ -30,7 +32,8 @@ function D.decide(f, row)
     out[k][#out[k] + 1] = t
     if k == "stays" and (t.unit or not r.numbered) then out.by = out.by or t end
   end
-  out.no = out.by and "taken" or out.moves[1] and "moves" or f.water and "water" or f.refused and "refused" or nil
+  out.goal = f.goal
+  out.no = f.goal and "goal" or f.tower and "tower" or out.by and "taken" or out.moves[1] and "moves" or f.water and "water" or f.cold and "cold" or f.refused and "refused" or nil
   return out
 end
 return D

@@ -71,6 +71,8 @@
 1 free combat/kit_stock: a pass that did nothing is remembered as such, claims nothing
 1 free job/tasks: says once that a task waits for another planet, claims nothing
 1 free tool/tools_deconstruct: a player's tool refusing over an order that runs
+3 ground job/kind_place: the player's own check, and whose ground the spot it clears is: it asks GROUND in Part II
+1 ground job/shut_in: what may come down to get out
 2 guard combat/clear_walk: a hunt's own job reads the place it goes to
 6 guard combat/sally: the hunt's own list of what bites, until it joins the places' record
 5 guard knowledge/guard_places: an older save's per-engineer lists, taken in once

@@ -3,6 +3,8 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
+local site = require("scripts.knowledge.site")
+local goals = require("scripts.production.goals")
 local ledger = require("scripts.knowledge.parts")
 local D = require("scripts.job.ground_decide")
 
@@ -10,6 +12,9 @@ local M = {}
 
 local PASSABLE = {}
 for _, t in ipairs(geometry.PASSABLE) do PASSABLE[t] = true end
+
+-- The goal reservation the box runs into (goals.reservation: read live, `own` a goal whose ground is never in its own way), or nil.
+function M.reserved(rec, box, own) return goals.reservation(rec, rec.entity.surface.name, box, own) end
 
 -- What the base runs on: it isn't moved out of a part's way (a furnace is a machine to the game, and is).
 local KEEP = {boiler = true, generator = true, ["offshore-pump"] = true, pipe = true, ["pipe-to-ground"] = true, lab = true,
@@ -65,16 +70,22 @@ local function allowed(e, part, r)
   return false
 end
 
--- part = {name, position, direction (0-3)}; `row`: of ground_decide.ROWS. Returns D.decide's answer.
+-- part = {name, position, direction (0-3), own = a goal's id or nil, box = a tile's ghost's, which has no name}; `row`: of
+-- ground_decide.ROWS. Returns D.decide's answer.
 function M.at(rec, part, row)
   local r, surface = D.ROWS[row], rec.entity.surface
+  local proto, dir = part.name and prototypes.entity[part.name], part.direction or 0
   local f = {}
-  if not allowed(rec.entity, part, r) then
-    local proto = prototypes.entity[part.name]
+  -- (In the order of the no's, and none is asked after one that holds.)
+  if r.goal then f.goal = M.reserved(rec, part.box or geometry.footprint(proto, part.position, dir), part.own) end
+  if proto and not f.goal then
+    if r.tower then f.tower = site.tower_refusal(surface, rec.entity.force, part.name, part.position, dir) ~= nil end
+    if r.cold and not f.tower then f.cold = not site.stays_warm(surface, part.name, part.position, dir) end
+  end
+  if r.find and not allowed(rec.entity, part, r) then
     f.refused, f.things = true, things(rec, part, proto, r)
     if r.water and proto and not f.things[1] then
-      f.water = surface.count_tiles_filtered{area = geometry.footprint(proto, part.position, part.direction or 0),
-        collision_mask = "water_tile"} > 0
+      f.water = surface.count_tiles_filtered{area = geometry.footprint(proto, part.position, dir), collision_mask = "water_tile"} > 0
     end
   end
   local answer = D.decide(f, row)
@@ -85,6 +96,9 @@ end
 -- An answer's no as a sentence, or nil.
 function M.said(answer)
   local no = answer.no
+  if no == "goal" then return answer.goal.why end
+  if no == "tower" then return "in an agricultural tower's planting area" end
+  if no == "cold" then return "it would freeze there: no heat source reaches it" end
   if no == "taken" then return geometry.areas(answer.things) end
   if no == "water" then return "water" end
   if no == "refused" then
