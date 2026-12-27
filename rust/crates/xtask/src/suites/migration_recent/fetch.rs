@@ -72,7 +72,7 @@ pub(super) async fn run(session: &Session, old_mod: PathBuf) -> R<()> {
     o.mod_version = Some("0.2.99".into());
     session
         .server(o, async |server: &Server| {
-            let moved = lua(server, "local n=0 for _,id in ipairs({0,3}) do local j=storage.engineers[id].job if j and j.obtain and not j.stock and not j.collect then n=n+1 end end rcon.print(n)").await?;
+            let moved = lua(server, "local n=0 for _,id in ipairs({0,3}) do local j=storage.engineers[id].job if j and j.obtain and not j.stock and not j.collect and not j.wait_from and not j.progress_at then n=n+1 end end rcon.print(n)").await?;
             check!(CASE, moved == "2", "both jobs are job.obtain's now: {moved}");
             server
                 .lua("game.tick_paused=false game.speed=10 rcon.print(1)")

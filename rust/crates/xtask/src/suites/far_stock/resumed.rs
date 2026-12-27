@@ -86,7 +86,7 @@ async fn set_aside(server: &Server) -> R<()> {
             .await?;
         wait_ticks(server, 5).await?;
         anew = server
-            .lua("__ai-engineer-nayfall__ local j=storage.engineers[0].job local st=j and j.obtain rcon.print(tostring(st and st.planned and st.planned>storage.resumed.planned))")
+            .lua("__ai-engineer-nayfall__ local j=storage.engineers[0].job local st=j and j.obtain rcon.print(tostring(st and st.planned and st.planned>storage.resumed.planned and st.steps==nil))")
             .await?;
         if anew.trim() == "true" {
             break;
@@ -95,9 +95,34 @@ async fn set_aside(server: &Server) -> R<()> {
     check!(
         "far-stock/resumed",
         anew.trim() == "true",
-        "a take that gets nowhere is planned anew: {anew}"
+        "a take that gets nowhere is planned anew, and not as a round again: {anew}"
     );
     until(server, "and the order still ends", "not j").await?;
+
+    // (A list's step that fetches: the list's own three minutes see what the fetch is at.)
+    server.lua(&format!("{FIELD}{DRY}")).await?;
+    wait_ticks(server, 300).await?;
+    server
+        .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] local e=rec.entity if not storage.engineers[771] then mod('engineer').create(0,e.surface,e.force,{x=2,y=20},{1,1,1},'Listed',771) end mod('jobs').start(rec,'steps',{steps={{action='give',item='iron-plate',count=50,engineer=771}}}) rcon.print(1)")
+        .await?;
+    until(
+        server,
+        "the step waits at the furnace",
+        "j and j.current and j.current.obtain and j.current.obtain.wait_from",
+    )
+    .await?;
+    server
+        .lua("__ai-engineer-nayfall__ local j=storage.engineers[0].job j.current.obtain.progress_at=game.tick j.watched_since=game.tick-4*60*60 rcon.print(1)")
+        .await?;
+    wait_ticks(server, 5).await?;
+    let on = server
+        .lua("__ai-engineer-nayfall__ local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.kind=='steps' and j.current~=nil and j.current.obtain~=nil))")
+        .await?;
+    check!(
+        "far-stock/resumed",
+        on.trim() == "true",
+        "a list goes on while its step's furnace works: {on}"
+    );
 
     server.lua(&format!("{FIELD}{DRY}")).await?;
     wait_ticks(server, 300).await?;

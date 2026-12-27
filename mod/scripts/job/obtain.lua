@@ -143,7 +143,7 @@ local function round(rec, st)
   -- (A take that gets nowhere is stuck somewhere: a new plan.)
   if kind_steps.stalled(rec, st) then
     jobs.release(st.current)
-    st.steps, st.current, st.planned = nil, nil, nil
+    st.steps, st.current, st.broke, st.planned = nil, nil, true, nil
     engineer.halt(rec)
     return false
   end
@@ -250,6 +250,7 @@ local function move(job)
     job.collected = job.collected and had
     job.describe = s.words or job.describe
     job.stock, job.collect, job.again, job.no_wait, job.walk, job.gave_at, job.collect_since = nil, nil, nil, nil, nil, nil, nil
+    job.wait_from, job.progress_at, job.finished, job.wait_facts, job.most = nil, nil, nil, nil, nil
   end
   move(job.current)
   move(job.making)

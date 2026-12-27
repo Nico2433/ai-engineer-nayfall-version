@@ -32,7 +32,7 @@ task any job/jobs
 owed table combat/kit_stock
 steps table combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_status combat/defense_upkeep combat/kit_stock job/kind_fetch_craft job/kind_steps tool/tools_recipes
 index number job/kind_ghosts job/kind_steps
-wait_from number job/jobs_machines job/jobs_own_stock
+wait_from number job/jobs_machines job/jobs_own_stock job/obtain
 collect table job/jobs_own_stock job/obtain
 urgent flag combat/clear_walk combat/defense_reaction combat/sally
 quiet flag job/kind_recover
