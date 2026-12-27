@@ -35,7 +35,7 @@ struct Row {
     minutes: f64,
 }
 
-const ROWS: [Row; 5] = [
+const ROWS: [Row; 6] = [
     Row {
         name: "ore for a furnace",
         act: "pair() J.start(rec, 'insert', {item = 'iron-ore', count = 19, x = 0, y = 8}, 'auto')",
@@ -59,6 +59,13 @@ const ROWS: [Row; 5] = [
         name: "ore of a chest",
         act: "chest(true) J.start(rec, 'insert', {item = 'iron-ore', count = 19, x = 0, y = 8}, 'auto')",
         want: "T.other.get_item_count('iron-ore') == 19 and T.words:find('waiting for iron%-ore at the wooden%-chest at') and T.mined == 0",
+        minutes: 4.0,
+    },
+    // (Too little wood in its fuel slot, and the engineer holds coal: the wood comes out first, or no coal goes in.)
+    Row {
+        name: "a furnace holding another fuel",
+        act: "T.other.insert{name = 'wood', count = 1} T.box = own('wooden-chest', -3.5, 8.5) J.start(rec, 'insert', {item = 'iron-plate', count = 8, x = -3.5, y = 8.5}, 'auto')",
+        want: "T.box.get_item_count('iron-plate') == 8 and e.get_item_count('wood') == 1 and T.other.get_fuel_inventory().get_item_count('wood') == 0",
         minutes: 4.0,
     },
     // (Its drill has nothing to burn: no ore ever comes.)

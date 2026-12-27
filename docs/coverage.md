@@ -1,4 +1,4 @@
-# What the engineer can do in 0.3.0
+# What the engineer can do in 0.2.80
 
 When a capability changes, update its row with the file and the case that checks the result; one not merged yet names its branch.
 
@@ -286,7 +286,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Configures OpenCode to deny tools by default and allow the game's | OpenCode | `cli/backends.rs` | `cli` → `opencode_gets_a_static_config` | tested |
 | Installs a signed download beside the old app | Update | `updater_appimage.rs` | Unit cases `a_signed_appimage_is_saved`, `a_signed_windows_exe_is_saved`, simulated downloads | tested |
 | Tells a copy run from a folder to download the single file | Settings; `update` | `updating.rs` | Unit cases `a_folder_install_is_offered_no_button_only_why`, `a_folder_install_is_told_to_download_the_single_file_by_every_update_command` | tested |
-| Updates from the published 0.2.79 app to 0.3.0 | Update and restart | `updater_appimage.rs` | [Roadmap](roadmap.md#app): needs the published release | not proven |
+| Updates from the published 0.2.79 app to 0.2.80 | Update and restart | `updater_appimage.rs` | [Roadmap](roadmap.md#app): needs the published release | not proven |
 | Leaves the in-game chat window closed when given a message | `/ai` | `net/bridge_chat.lua` | `game/ai-command`: simulated player, not a reply test | tested |
 | Colors the engineer's body, labels and chat | `/ai color` | `crew/roster.lua` | `roster/color`, `roster/chat-color` | tested |
 | Selects an engineer and model in the game window | Chat window | `ui/gui_window.lua`, `ui/gui_models.lua` | `players/window`: the provider, model and engineer lists pressed with the mouse in a real client | tested |

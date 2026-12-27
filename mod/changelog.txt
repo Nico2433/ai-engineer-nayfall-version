@@ -1,5 +1,5 @@
 ---------------------------------------------------------------------------------------------------
-Version: 0.3.0
+Version: 0.2.80
 Date: 26. 12. 2026
   Features:
     - Ping your main bus and ask it to make an item. It sizes the block of machines from what the belts had to spare.
