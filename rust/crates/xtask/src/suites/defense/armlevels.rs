@@ -359,7 +359,37 @@ async fn rounds(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()
             "armrounds: wanted 3 uranium and 197 piercing held: {after}"
         ));
     }
-    again(server, feed, bad, args, &after, "armrounds").await
+    again(server, feed, bad, args.clone(), &after, "armrounds").await?;
+
+    // (Fifty short of two stacks of the good: the next best makes them up, once; with the fifty come by, they go back, once.)
+    reset(server, feed).await?;
+    give(
+        server,
+        "{{'submachine-gun',1},{'piercing-rounds-magazine',150}}",
+    )
+    .await?;
+    chest(server, "lv", 10.5, 0.5, "{{'firearm-magazine',200}}").await?;
+    role(server, 10.5, 0.5, "kit").await?;
+    for (case, more, yellow) in [("armrounds short", 0, 50.0), ("armrounds come by", 50, 0.0)] {
+        if more > 0 {
+            give(
+                server,
+                &format!("{{{{'piercing-rounds-magazine',{more}}}}}"),
+            )
+            .await?;
+        }
+        let (_, _, after) = arm(server, feed, args.clone(), case).await?;
+        if n(&after, "mine", "firearm-magazine") != yellow
+            || n(&after, "chest", "firearm-magazine") != 200.0 - yellow
+            || n(&after, "mine", "piercing-rounds-magazine") != 150.0 + f64::from(more)
+        {
+            bad.push(format!(
+                "{case}: wanted {yellow} yellow held, the rest in the chest: {after}"
+            ));
+        }
+        again(server, feed, bad, args.clone(), &after, case).await?;
+    }
+    Ok(())
 }
 
 /// Sent to a nest, the turrets' share is not what the guns take: with one uranium magazine for them, with the best only enough for the
