@@ -413,11 +413,17 @@ function M.spend(surface, force, plates)
   list[#list + 1] = {tick = game.tick, plates = plates}
 end
 
+-- The place that stood `turret` up or fills it (the guard's turret): its own, within COVER, and looked at; else nil.
+function M.of_guard(turret)
+  local p = M.at(turret.surface.index, turret.force.index, turret.position)
+  if p and p.each and util.distance(p.position, turret.position) <= M.COVER then return p end
+end
+
 -- The magazines a turret is filled to, and under how many it counts as low: what the raid at its place calls for, ten at least and never
 -- more than `most`; a turret at no place keeps `most` and `low`.
 function M.fill(turret, most, low)
-  local p = M.at(turret.surface.index, turret.force.index, turret.position)
-  if not (p and p.each and util.distance(p.position, turret.position) <= M.COVER) then return most, low end
+  local p = M.of_guard(turret)
+  if not p then return most, low end
   local fill = math.min(p.each, most)
   return fill, math.min(low, math.ceil(fill / 2))
 end

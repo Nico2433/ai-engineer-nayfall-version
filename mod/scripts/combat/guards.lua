@@ -26,6 +26,8 @@ local places = require("scripts.knowledge.guard_places")
 local need = require("scripts.combat.guards_need")
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
+local defense = require("scripts.combat.defense")
+local handcraft = require("scripts.core.handcraft")
 local danger = require("scripts.knowledge.danger")
 local how_near = require("scripts.knowledge.calm")
 local M = {}
@@ -53,6 +55,7 @@ local ENEMY_GUNS = {"turret", "ammo-turret", "electric-turret", "fluid-turret"} 
 -- ring it stands in), off_till (no room, or given up, until then), held (turrets the asker holds), made (iron plates made in the last
 -- ten minutes; nil: there is no such thing), spent and last_paid (on pairs, in that time), paid (this place's pair is paid for), lost
 -- (the tick something was lost there), claimed (another engineer on it), hunt (one is going there), who (the engineer to go), asker,
+-- start (magazines a turret goes up with), rounds (magazines there are for turrets now: kit.spare), makes (it can make more),
 -- barred (why no turret is to stand anywhere at it) and needs (what would let one), slain (the enemy that took what was put back).
 function M.decide(f)
   local want = math.max(f.want, f.stood or 0)
@@ -71,6 +74,14 @@ function M.decide(f)
       needs = "A bigger fortify there would hold them."}
   end
   local n = math.min(2, short)
+  -- (Its own gun's magazines are the kit's: with fewer to spare than a pair takes, fewer go up; with none, they are made first.)
+  if f.start and f.rounds and f.rounds < n * f.start then
+    if f.rounds >= f.start then n = math.floor(f.rounds / f.start)
+    elseif not f.makes then
+      return {wait = "no_rounds", what = "magazines", till = f.now + NO_GO,
+        why = "No turret goes up at " .. f.at .. ": the magazines I carry are for my gun, and I can't make more yet."}
+    end
+  end
   -- (What stood there, and the first pair, go up whatever the share says.)
   local free = (f.stood and f.stand < f.stood) or f.stand < 2
   local cost = 0
@@ -292,10 +303,12 @@ local function facts(rec, p, kit)
   local spent, last_paid = places.spent(p.surface, p.force)
   local claimed = places.held(rec, p.by and {id = p.by, tick = p.claimed}, on(p)) and p.by or nil
   local why, needs = barred(e, p, kit.proto)
+  local recipe = handcraft.enabled_for(e.force, kit.ammo)
   return {now = game.tick, at = at(p), stand = p.stand, want = p.want, stood = p.stood, asks = p.asks, wave = p.wave, ring = p.ring,
     off_till = p.off_till, held = e.get_item_count(kit.turret), made = made or nil, spent = spent, last_paid = last_paid,
     paid = p.paid_till ~= nil and game.tick < p.paid_till, lost = p.lost_at, claimed = claimed,
-    hunt = sally.holds(p.surface, p.force, p.position), who = M.picked(free_for(p), p.user), asker = rec.id, barred = why, needs = needs, slain = slain_by(p, kit.proto)}
+    hunt = sally.holds(p.surface, p.force, p.position), who = M.picked(free_for(p), p.user), asker = rec.id, barred = why, needs = needs, slain = slain_by(p, kit.proto),
+    start = kit.start, rounds = defense.kit.spare(rec, kit.ammo), makes = recipe ~= nil and recipe.enabled}
 end
 
 local function answer_for(rec, p, kit) return M.decide(facts(rec, p, kit)) end

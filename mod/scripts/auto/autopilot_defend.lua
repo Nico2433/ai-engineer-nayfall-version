@@ -37,6 +37,7 @@ local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local pole_rules = require("scripts.knowledge.poles")
 local guards = require("scripts.combat.guards")
+local defense = require("scripts.combat.defense")
 local footprint = ap_footprint.footprint
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
@@ -192,7 +193,7 @@ local function defend(rec, w)
     if not ctx then return nil end
     ctx.e, ctx.holder, ctx.recipe = e, e, true
     local ammo = arms.supply(ctx)
-    return ammo and {turret = turret, proto = proto, ammo = ammo}
+    return ammo and {turret = turret, proto = proto, ammo = ammo, start = AMMO_START}
   end
   -- Where turrets go and how many is combat/guards's to say; the spots are found and the trip made here.
   local with = kit()
@@ -204,12 +205,16 @@ local function defend(rec, w)
   local function turrets_at(a, b)
     local spots, at = {a, b}, {}
     for i, p in ipairs(spots) do at[i] = {turret, {position = p}} end
-    local action, waiting, steps = place_all(rec, w, at, {{ammo, #spots * AMMO_START}}, "turrets", nil, {urgent = true})
+    -- (The magazines its own gun keeps are on top of what the turrets get: kit.total.)
+    local rounds = defense.kit.total(rec, ammo, #spots * AMMO_START)
+    local action, waiting, steps = place_all(rec, w, at, {{ammo, rounds}}, "turrets", nil, {urgent = true})
     if not steps then
       if action then action.guard = place.key end
       return action, waiting
     end
-    for _, p in ipairs(spots) do steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = p.x, y = p.y} end
+    for _, p in ipairs(spots) do
+      steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = p.x, y = p.y, tag = "ammo"}
+    end
     local lost = place.lost_at ~= nil or place.raid ~= nil
     local out = {kind = "steps", args = {steps = steps}, fix = "turrets", guard = place.key,
       describe = lost and "putting up turrets where biters attacked" or "putting up turrets toward the nest pollution is spreading to"}
@@ -232,7 +237,9 @@ end
 -- time (the upkeep loads it).
 local function turret_ammo(rec, w)
   local short = rec.defense and rec.defense.low and rec.defense.short
-  if short and short.make and rec.entity.get_item_count(short.make) < AMMO_BATCH then return fetch(rec, w, short.make, AMMO_BATCH, "turret ammo") end
+  if short and short.make and defense.kit.spare(rec, short.make) < AMMO_BATCH then
+    return fetch(rec, w, short.make, defense.kit.total(rec, short.make, AMMO_BATCH), "turret ammo")
+  end
 end
 
 -- What the engineer's own gun lacks against the group to come (defense_expect's) while pollution nears a nest: rounds of any kind that hurt

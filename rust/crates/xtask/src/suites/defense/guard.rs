@@ -510,6 +510,61 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
         &got,
     );
 
+    // Its own gun's magazines are the kit's: the turrets get what is over them. With some over, fewer go up; with none, more are made
+    // first, and the gun still has the kit's after the pair is loaded.
+    const ARMED: &str = "local rec = eng(900, -20, 0) plates(20000) rec.defense = {} local e = rec.entity \
+         e.get_inventory(defines.inventory.character_guns).clear() e.get_inventory(defines.inventory.character_ammo).clear() \
+         e.get_main_inventory().remove{name = 'firearm-magazine', count = 1000} e.get_inventory(defines.inventory.character_guns)[1].set_stack{name = 'submachine-gun'} \
+         local keep = mod('combat.defense').kit.targets(rec).ammo local w = put('stone-wall', 20.5, 0.5) \
+         local b = group(70, 70, 24, 4, 24, 4) w.damage(1, 'enemy', 'physical', b) b.commandable.parent_group.destroy() for _, u in ipairs(s.find_entities_filtered{type = 'unit'}) do u.destroy() end ";
+    fresh(server).await?;
+    ask(
+        server,
+        &format!("{ARMED} e.insert{{name = 'firearm-magazine', count = keep + 3}} says(1)"),
+    )
+    .await?;
+    let placed = looks(server, 900, 1).await?;
+    row(
+        &mut wrong,
+        "magazines for one turret over the kit's: one goes up",
+        placed.len() == 1,
+        format!("{} placed", placed.len()),
+    );
+
+    fresh(server).await?;
+    ask(
+        server,
+        &format!("{ARMED} e.insert{{name = 'firearm-magazine', count = keep}} says(1)"),
+    )
+    .await?;
+    modl(server, "game.speed=20 rcon.print(1)").await?;
+    let mut got = Value::Null;
+    for _ in 0..12 {
+        got = ask(
+            server,
+            "local rec = storage.engineers[900] local e = rec.entity local out = {busy = rec.job ~= nil, mags = {}} \
+             for _, t in ipairs(s.find_entities_filtered{type = 'ammo-turret', force = f}) do out.mags[#out.mags + 1] = t.get_inventory(defines.inventory.turret_ammo).get_item_count() end \
+             out.kept = (mod('core.util').gun_holds(e, 'firearm-magazine')) >= mod('combat.defense').kit.targets(rec).ammo \
+             if not rec.job and #out.mags < 2 then local D, A = mod('auto.autopilot_defend'), mod('auto.autopilot') local job = D.defend(rec, A.survey(rec)) \
+             if job then mod('job.jobs').start(rec, job.kind, job.args) end end out.busy = out.busy or e.crafting_queue_size > 0 says(out)",
+        )
+        .await?;
+        if got["busy"] == json!(false) && got["mags"].as_array().is_some_and(|m| m.len() >= 2) {
+            break;
+        }
+        wait_ticks(server, 300).await?;
+    }
+    modl(server, "game.speed=1 rcon.print(1)").await?;
+    let mags = got["mags"].as_array().cloned().unwrap_or_default();
+    row(
+        &mut wrong,
+        "only the kit's magazines held: more are made, the pair loaded, the kit's kept",
+        mags.len() >= 2
+            && each(mags.iter(), |m| m.as_i64() >= Some(2))
+            && got["kept"] == json!(true),
+        &got,
+    );
+
     // The deciding part alone: made-up facts in, the answer out.
     fresh(server).await?;
     let got = ask(
@@ -531,6 +586,7 @@ says({
   d{stand = 7}, d{}, d{want = 2, stand = 1}, d{stand = 2}, d{stand = 2, made = 2000}, d{stand = 2, held = 2},
   d{stand = 2, made = 1000, spent = 180}, d{stand = 2, made = 1000, spent = 180, lost = 99000},
   d{stand = 2, made = 600, want = 20, asks = 20, stood = false}, d{stand = 4, made = 500, want = 20, asks = 20},
+  d{start = 10, rounds = 25, makes = false}, d{start = 10, rounds = 14, makes = true}, d{start = 10, rounds = 0, makes = true}, d{start = 10, rounds = 0, makes = false},
   d{stand = 3, stood = 6}, d{stand = 1, off_till = 100100}, d{ring = 4}, d{claimed = 2}, d{hunt = true}, d{who = false}, d{barred = "barred"}, d{slain = "a worm"},
   G.before({key = "a", stand = 0, stood = 2}, {key = "b", stand = 0, lost_at = 9}),
   G.before({key = "a", stand = 0, lost_at = 9}, {key = "b", stand = 2, want = 9}),
@@ -552,6 +608,10 @@ says({
         "by 1 2",
         "wait cant_pay",
         "no too_big",
+        "by 1 2",
+        "by 1 1",
+        "by 1 2",
+        "wait no_rounds",
         "by 1 2",
         "wait no_room",
         "no fortified",

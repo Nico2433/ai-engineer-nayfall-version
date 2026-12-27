@@ -599,6 +599,29 @@ local function fill_ammo(rec, e, t)
   end
 end
 M.fill_ammo = fill_ammo
+-- The magazines of `name` the kit keeps for the engineer's own guns (its target in each that fires them: fill_ammo), and what
+-- it holds toward them: 0 and nil with the kit off or no gun that fires them.
+local function kept(rec, name)
+  if rec.defense and rec.defense.kit_on == false then return 0 end
+  local held, guns = util.gun_holds(rec.entity, name)
+  if not held then return 0 end
+  return M.targets(rec).ammo * guns, held
+end
+-- How many magazines of `name` there are for the guard's turrets (combat/guards): what is over what the kit keeps, and over the gun's
+-- part (util.turret_spare) at the least.
+function M.spare(rec, name)
+  local keep, held = kept(rec, name)
+  local n = util.turret_spare(rec.entity, name)
+  if not held then return n end
+  return math.max(math.min(n, held - keep), 0)
+end
+-- How many of `name` the engineer has to hold for the guard's turrets to get `n`: the other way round, for what has to be made or fetched.
+function M.total(rec, name, n)
+  local keep, held = kept(rec, name)
+  local have, spare = rec.entity.get_item_count(name), M.spare(rec, name)
+  if spare >= n then return have end
+  return have + n - spare + math.max(keep - (held or keep), 0)
+end
 -- Guns into the slots for the roles that are missing and ammo into every slot (the best by damage; area ammo not near own buildings).
 local function fill_guns(rec, e, t)
   t = t or defense.kit.targets(rec)
