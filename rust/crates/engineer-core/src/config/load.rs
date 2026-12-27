@@ -84,9 +84,16 @@ pub(super) fn sanitized(
             &mut HashSet::new(),
         ));
         typed.profile_cheats = Some(known_cheats(disk.raw.get("profileCheats")));
+        typed.profile_effort = Some(known_effort(disk.raw.get("profileEffort")));
         let known = serde_json::to_value(&typed).map_err(|e| e.to_string())?;
         // (The servers' blocks keep their own unknown fields.)
-        for part in ["profiles", "cliProfiles", "profileCheats", "rcon"] {
+        for part in [
+            "profiles",
+            "cliProfiles",
+            "profileCheats",
+            "profileEffort",
+            "rcon",
+        ] {
             if let (Some(raw), Some(out)) = (disk.raw.get(part), value.get_mut(part)) {
                 keep_unknown(raw, &known[part], out);
             }

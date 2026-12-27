@@ -409,6 +409,7 @@ mod tests {
             }),
             openai: None,
             cheats: None,
+            effort: None,
         };
         assert_eq!(
             QueueSet::endpoint_of(&local).as_deref(),
@@ -449,6 +450,7 @@ mod tests {
                 }),
                 openai: None,
                 cheats: None,
+                effort: None,
             })
             .unwrap()
         };

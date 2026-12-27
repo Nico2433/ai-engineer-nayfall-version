@@ -4,8 +4,10 @@
 use crate::catalog::{Profile, list_profiles};
 use crate::config::*;
 use crate::credentials::Env;
+use crate::effort::{self, Level};
 use crate::instance::{Claim, claim_instance_with};
-use crate::profiles::{legacy_block, materialize, same_model};
+use crate::openai::runs_without_reasoning;
+use crate::profiles::{active_name, legacy_block, materialize, same_model};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -15,7 +17,7 @@ pub enum Flag {
     Cheats(bool),
     /// Whether a local or OpenAI-compatible server's model reasons (servers that only toggle it).
     Think(bool),
-    /// OpenAI-compatible servers and coding CLIs: low, medium or high.
+    /// The model's reasoning effort: one of the levels it takes, or "default" (nothing is sent).
     Effort(String),
 }
 
@@ -28,13 +30,78 @@ pub fn set_humor(config: &mut Config, level: i64) -> Result<(), String> {
     Ok(())
 }
 
-/// How much the Claude models, Claude Code and Codex reason (a coding CLI's profile may say its own).
-pub fn set_effort(config: &mut Config, value: &str) -> Result<(), String> {
-    if !is_effort(value) {
-        return Err("Effort is low, medium or high.".into());
+/// What can be chosen for one model's effort, and what is in use: the window and the console show it, `effort::decide` says
+/// what is sent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EffortChoice {
+    /// The levels it takes, in its backend's order. Empty: there is nothing to choose.
+    pub levels: Vec<Level>,
+    /// The level it runs at when none is sent, where the backend says.
+    pub default: Option<String>,
+    /// The saved level; None: the default.
+    pub own: Option<String>,
+    /// Why there is nothing to choose, or why the saved level isn't sent.
+    pub line: Option<String>,
+}
+
+/// Where a model's levels are filed (`effort::publish`), and its name there; None: a server's model.
+fn listed_as(profile: &Profile) -> Option<(&'static str, &str)> {
+    match profile {
+        Profile::Claude { model, .. } => Some((effort::CLAUDE_API, model_info(model).id)),
+        Profile::Cli { profile, .. } => Some((
+            profile.backend.as_str(),
+            profile.model.as_deref().unwrap_or(""),
+        )),
+        Profile::Stored { .. } => None,
     }
-    config.manner.effort = value.into();
-    Ok(())
+}
+
+pub fn effort_choice(profile: &Profile) -> EffortChoice {
+    let own = match profile {
+        Profile::Claude { effort, .. } => effort.clone(),
+        Profile::Cli { profile, .. } => profile.level().map(String::from),
+        Profile::Stored { profile, .. } => profile.effort.clone(),
+    };
+    if let Some((backend, model)) = listed_as(profile) {
+        let listed = effort::levels(backend, model).unwrap_or_default();
+        return EffortChoice {
+            levels: listed.levels,
+            default: listed.default,
+            line: effort::decide(backend, model, own.as_deref()).line,
+            own,
+        };
+    }
+    let Profile::Stored { profile, .. } = profile else {
+        return EffortChoice::default();
+    };
+    // (A local server's model only toggles reasoning: `think`.)
+    if profile.backend != Backend::Openai {
+        return EffortChoice::default();
+    }
+    if runs_without_reasoning(&profile.url, &profile.model) {
+        return EffortChoice {
+            line: Some("No effort to choose: its tools run without reasoning here.".into()),
+            ..Default::default()
+        };
+    }
+    EffortChoice {
+        levels: EFFORTS
+            .iter()
+            .map(|e| Level {
+                id: e.to_string(),
+                hint: None,
+            })
+            .collect(),
+        default: None,
+        own,
+        line: None,
+    }
+}
+
+/// The effort of the model in use (`settings effort`).
+pub fn set_effort(config: &mut Config, env: &Env, value: &str) -> Result<String, String> {
+    let active = active_name(config);
+    set_profile_flag(config, env, &active, Flag::Effort(value.into()))
 }
 
 /// Sets `flag` on the model called `profile`, wherever that model keeps it (the Claude map, a stored profile and the block
@@ -59,48 +126,101 @@ pub fn set_profile_flag(
             )
         })?;
     if let Flag::Effort(e) = &flag
-        && !is_effort(e)
+        && e != "default"
     {
-        return Err("Effort is low, medium or high.".into());
+        let choice = effort_choice(&found);
+        let listed: Vec<&str> = choice.levels.iter().map(|l| l.id.as_str()).collect();
+        // (Not listed yet: the words every release takes.)
+        let takes = if listed.is_empty() {
+            choice.line.is_none() && is_effort(e)
+        } else {
+            listed.contains(&e.as_str())
+        };
+        if !takes {
+            return Err(match (listed.is_empty(), choice.line) {
+                (true, Some(line)) => line,
+                (true, None) => "Effort is low, medium, high or default.".into(),
+                _ => format!("\"{profile}\" takes: {}, or default.", listed.join(", ")),
+            });
+        }
     }
+    let level = |e: &str| (e != "default").then(|| e.to_string());
     match (found, flag) {
         (Profile::Claude { name, .. }, Flag::Cheats(on)) => {
-            config.profile_cheats.get_or_insert_with(Default::default).insert(name, on);
+            config
+                .profile_cheats
+                .get_or_insert_with(Default::default)
+                .insert(name, on);
         }
-        (Profile::Claude { .. }, _) => return Err("A Claude model's effort is the general one (`settings effort`), and it has no think switch.".into()),
+        (Profile::Claude { name, .. }, Flag::Effort(e)) => {
+            let by_name = config.profile_effort.get_or_insert_with(Default::default);
+            match level(&e) {
+                Some(e) => by_name.insert(name, e),
+                None => by_name.shift_remove(&name),
+            };
+        }
+        (Profile::Claude { .. }, Flag::Think(_)) => {
+            return Err("A Claude model has no think switch.".into());
+        }
         (Profile::Cli { profile, .. }, Flag::Cheats(on)) => {
-            let p = config.cli_profiles.iter_mut().flatten().find(|p| p.name == profile.name).ok_or("That coding CLI profile isn't saved yet: choose it first.")?;
+            let p = config
+                .cli_profiles
+                .iter_mut()
+                .flatten()
+                .find(|p| p.name == profile.name)
+                .ok_or("That coding CLI profile isn't saved yet: choose it first.")?;
             p.cheats = Some(on);
         }
         (Profile::Cli { profile, .. }, Flag::Effort(e)) => {
-            let p = config.cli_profiles.iter_mut().flatten().find(|p| p.name == profile.name).ok_or("That coding CLI profile isn't saved yet: choose it first.")?;
-            p.effort = Some(e);
+            let p = config
+                .cli_profiles
+                .iter_mut()
+                .flatten()
+                .find(|p| p.name == profile.name)
+                .ok_or("That coding CLI profile isn't saved yet: choose it first.")?;
+            p.set_level(level(&e).as_deref());
+            // (What was kept by name from before it was saved is its own now.)
+            if let Some(by_name) = config.profile_effort.as_mut() {
+                by_name.shift_remove(&p.name);
+            }
         }
-        (Profile::Cli { .. }, Flag::Think(_)) => return Err("A coding CLI has no think switch (its effort is `effort`).".into()),
+        (Profile::Cli { .. }, Flag::Think(_)) => {
+            return Err("A coding CLI has no think switch (its effort is `effort`).".into());
+        }
         (Profile::Stored { profile, .. }, flag) => {
             if matches!(flag, Flag::Effort(_)) && profile.backend != Backend::Openai {
                 return Err("Local servers only toggle reasoning (`think`); effort is for OpenAI-compatible servers.".into());
             }
             materialize(config);
             let backend = profile.backend;
-            let at = config.profiles.iter().flatten().position(|p| p.name == profile.name).ok_or("That model isn't saved yet: choose it first.")?;
-            let in_use = legacy_block(config, backend).is_some_and(|b| same_model(&config.profiles.as_ref().unwrap()[at], &b));
+            let at = config
+                .profiles
+                .iter()
+                .flatten()
+                .position(|p| p.name == profile.name)
+                .ok_or("That model isn't saved yet: choose it first.")?;
+            let in_use = legacy_block(config, backend)
+                .is_some_and(|b| same_model(&config.profiles.as_ref().unwrap()[at], &b));
             {
                 let p = &mut config.profiles.as_mut().unwrap()[at];
                 match &flag {
                     Flag::Cheats(on) => p.cheats = Some(*on),
                     Flag::Think(on) => p.think = *on,
-                    Flag::Effort(e) => p.effort = Some(e.clone()),
+                    Flag::Effort(e) => p.effort = level(e),
                 }
             }
             // The settings in use win over their stored copy: the block changes too.
             if in_use {
-                let block = if backend == Backend::Local { config.local.as_mut() } else { config.openai.as_mut() };
+                let block = if backend == Backend::Local {
+                    config.local.as_mut()
+                } else {
+                    config.openai.as_mut()
+                };
                 if let Some(b) = block {
                     match flag {
                         Flag::Cheats(on) => b.cheats = Some(on),
                         Flag::Think(on) => b.think = Some(on),
-                        Flag::Effort(e) => b.effort = Some(e),
+                        Flag::Effort(e) => b.effort = level(&e),
                     }
                 }
             }
@@ -112,37 +232,24 @@ pub fn set_profile_flag(
 /// What `settings show` prints: no secret, no address.
 pub fn behaviour_lines(config: &Config, env: &Env) -> Vec<String> {
     let humor = config.manner.level();
-    let mut lines = vec![
-        format!(
-            "humor: {humor} ({})",
-            HUMOR_LABELS[humor].split(':').next().unwrap_or("")
-        ),
-        format!("effort: {}", config.manner.effort),
-    ];
+    let mut lines = vec![format!(
+        "humor: {humor} ({})",
+        HUMOR_LABELS[humor].split(':').next().unwrap_or("")
+    )];
     let onoff = |b: Option<bool>| if b == Some(true) { "on" } else { "off" };
     for p in list_profiles(config, env) {
+        let effort = effort_choice(&p)
+            .own
+            .map(|e| format!(", effort {e}"))
+            .unwrap_or_default();
         let detail = match &p {
-            Profile::Claude { cheats, .. } => format!("cheats {}", onoff(*cheats)),
-            Profile::Stored { profile, .. } => {
-                let effort = profile
-                    .effort
-                    .as_ref()
-                    .map(|e| format!(", effort {e}"))
-                    .unwrap_or_default();
-                format!(
-                    "cheats {}, think {}{effort}",
-                    onoff(profile.cheats),
-                    if profile.think { "on" } else { "off" }
-                )
-            }
-            Profile::Cli { profile, .. } => {
-                let effort = profile
-                    .effort
-                    .as_ref()
-                    .map(|e| format!(", effort {e}"))
-                    .unwrap_or_default();
-                format!("cheats {}{effort}", onoff(profile.cheats))
-            }
+            Profile::Claude { cheats, .. } => format!("cheats {}{effort}", onoff(*cheats)),
+            Profile::Stored { profile, .. } => format!(
+                "cheats {}, think {}{effort}",
+                onoff(profile.cheats),
+                if profile.think { "on" } else { "off" }
+            ),
+            Profile::Cli { profile, .. } => format!("cheats {}{effort}", onoff(profile.cheats)),
         };
         lines.push(format!("{}: {detail}", p.name()));
     }

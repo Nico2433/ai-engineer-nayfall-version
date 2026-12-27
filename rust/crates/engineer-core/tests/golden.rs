@@ -96,6 +96,7 @@ fn claude_agent(server: &Server, dir: &TempDir, model: &str) -> Agent {
         AgentConfig {
             model: model.into(),
             manner: engineer_core::config::Manner::new("high", None),
+            effort: Some("high".into()),
             ..Default::default()
         },
         dir.path(),

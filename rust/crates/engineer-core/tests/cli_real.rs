@@ -73,7 +73,6 @@ async fn real(kind: CliKind) {
             fresh_prompt: None,
             conversation: "real-1".into(),
             session: None,
-            effort: None,
             signal: &signal,
             game: &game,
         })

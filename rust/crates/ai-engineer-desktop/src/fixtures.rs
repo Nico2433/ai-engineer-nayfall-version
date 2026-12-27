@@ -6,9 +6,11 @@ use crate::wizard::{BrainKind, Wizard};
 use ai_engineer::commands::{KeyState, ModelView, Overview, ProviderView, ServerView};
 use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
+use engineer_core::effort::Level;
+use engineer_core::settings::EffortChoice;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 27] = [
+pub const SCENARIOS: [&str; 29] = [
     "stopped",
     "running",
     "unpaired",
@@ -20,6 +22,8 @@ pub const SCENARIOS: [&str; 27] = [
     "model-openai-actions",
     "model-providers-open",
     "model-opencode",
+    "model-effort",
+    "model-effort-opencode",
     "engineers",
     "engineers-logs",
     "engineers-models",
@@ -44,6 +48,7 @@ fn model(name: &str, model: &str, saved: bool) -> ModelView {
         model: model.into(),
         label: model.into(),
         saved,
+        effort: Default::default(),
     }
 }
 
@@ -245,6 +250,60 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
             if name == "model-openai-actions" {
                 ui.scroll_to = Some("openai-actions".into());
             }
+        }
+        // A coding CLI's model in use with a level of its own: Codex's Luna at High, DeepSeek through OpenCode.
+        "model-effort" | "model-effort-opencode" => {
+            ui.page = Page::Model;
+            let (id, label, name, of, levels, default) = if name == "model-effort" {
+                (
+                    "codex",
+                    "Codex",
+                    "codex-gpt-6-luna",
+                    "gpt-6-luna",
+                    &["low", "medium", "high", "xhigh", "max"][..],
+                    Some("medium"),
+                )
+            } else {
+                (
+                    "opencode",
+                    "OpenCode",
+                    "opencode-deepseek-v4-flash",
+                    "deepseek/deepseek-v4-flash",
+                    &["low", "medium", "high", "max"][..],
+                    None,
+                )
+            };
+            let mut picked = model(name, of, true);
+            picked.effort = EffortChoice {
+                levels: levels
+                    .iter()
+                    .map(|l| Level {
+                        id: (*l).into(),
+                        hint: None,
+                    })
+                    .collect(),
+                default: default.map(String::from),
+                own: Some("high".into()),
+                line: None,
+            };
+            let o = &mut v.overview;
+            o.active_profile = name.into();
+            o.active_provider_id = id.into();
+            o.active_provider = label.into();
+            o.active_model = of.into();
+            o.server = None;
+            o.think = None;
+            for f in &mut v.found {
+                f.present |= f.label == label;
+            }
+            o.providers.retain(|p| p.id != id);
+            o.providers.push(ProviderView {
+                id: id.into(),
+                label: label.into(),
+                models: vec![picked],
+                unavailable: None,
+            });
+            ui.provider = id.into();
         }
         // The provider list open, with the greyed OpenAI-compatible entry (nothing set up for it yet).
         "model-providers-open" => {

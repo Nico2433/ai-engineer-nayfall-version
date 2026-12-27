@@ -54,6 +54,8 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `catalog/live.rs` | The catalog of a running app: reload, looks, and switching |
 | `profiles.rs` | Saved model names, labels and key bindings in `config.json` |
 | `detect.rs` | What is installed and running on this computer |
+| `detect/real.rs` | The real machine detection asks: programs, servers, keys |
+| `effort.rs` | Reasoning effort: the levels each backend lists, and the one rule of what is sent |
 | `opencode_model.rs` | OpenCode's model names |
 | `config.rs` | `config.json` and its migrations |
 | `config/check.rs` | What a saved profile must look like to be taken |
