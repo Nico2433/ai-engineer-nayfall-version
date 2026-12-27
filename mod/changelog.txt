@@ -85,6 +85,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A siege takes the other gun to the biters that spit at it from a distance, instead of standing in their acid.
     - A siege shoots the nest or worm standing in front first, not at one its rounds can't reach.
     - The artillery counts the shells a nest really takes as the enemy evolves.
     - A clear counts the health nests really have (more than their prototype's as the enemy evolves), so it says it lacks rounds before starting instead of running out half-way.

@@ -114,6 +114,10 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
         storage.foe=e.surface.create_entity{name='medium-biter',position={e.position.x-8,e.position.y},force='enemy'} storage.foe.disabled_by_script=true rcon.print('laid')";
     let hurt = "local r=storage.engineers[0] local j=r.job local f=storage.foe local out=tostring(j and j.stage)..' '..tostring(not f.valid or f.health<f.max_health) \
         if f.valid then f.destroy() end for _,t in ipairs(storage.off) do if t.valid then t.disabled_by_script=false end end rcon.print(out)";
+    let far = close
+        .replace("medium-biter", "medium-spitter")
+        .replace("e.position.x-8", "e.position.x-14");
+    let mut spat: Option<String> = None;
     server.lua("game.speed=1 rcon.print(1)").await?;
     let mut seen = String::new();
     let mut down: Option<String> = None;
@@ -131,6 +135,10 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
         if shot.is_none() && modl(server, close).await?.trim() == "laid" {
             wait_ticks(server, 120).await?;
             shot = Some(modl(server, hurt).await?.trim().to_string());
+        } else if shot.is_some() && spat.is_none() && modl(server, &far).await?.trim() == "laid" {
+            // (A spitter reaches from farther than a biter has to come: it is the other gun's too.)
+            wait_ticks(server, 120).await?;
+            spat = Some(modl(server, hurt).await?.trim().to_string());
         }
         feed.poll().await?;
     }
@@ -139,6 +147,12 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
         shot.as_deref(),
         Some("siege_fire true"),
         "a biter close by during the siege is shot with the other gun"
+    );
+    check_eq!(
+        case,
+        spat.as_deref(),
+        Some("siege_fire true"),
+        "a spitter within its own reach during the siege is shot with the other gun"
     );
     let v: Vec<&str> = seen.split_whitespace().collect();
     // (The biters behind are past the other gun's reach until it walks back to them: nothing of the heavy gun goes to them.)
