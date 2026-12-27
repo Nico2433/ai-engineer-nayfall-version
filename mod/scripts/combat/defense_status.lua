@@ -14,6 +14,7 @@ local defense_equipment = require("scripts.combat.defense_equipment")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
+local gear = require("scripts.combat.gear")
 local AMMO_LOW = defense_ammo.AMMO_LOW
 local ammo_count = defense_ammo.ammo_count
 local owned = defense_ammo.owned
@@ -70,7 +71,7 @@ local function equip_all(rec, args)
   end
   result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
   -- (Every gun held weighed, what it came to and why: a gun left out says so here.)
-  result.guns_considered = (by or M.kit.roles(e)).considered
+  result.guns_considered = (by or gear.roles(e)).considered
   -- Vehicles that are only items in the pack or in a chest I may take from: said, with how they are used.
   local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
   result.vehicle_items = #items > 0 and items or nil

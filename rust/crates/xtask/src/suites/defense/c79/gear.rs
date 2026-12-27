@@ -14,7 +14,7 @@ pub(super) async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
         ("pistol", "submachine-gun", 0, 20),
         ("c79-short-gun", "c79-long-gun", 20, 0),
     ] {
-        let roles = "local R=mod('kit').roles(e) local t={} for _,k in ipairs({'general','area','priority','backup','spare'}) do t[#t+1]=k..'='..(R[k] and R[k].name or '-') end";
+        let roles = "local R=mod('gear').roles(e) local t={} for _,k in ipairs({'general','area','priority','backup','spare'}) do t[#t+1]=k..'='..(R[k] and R[k].name or '-') end";
         let out = modl(
             server,
             &format!(

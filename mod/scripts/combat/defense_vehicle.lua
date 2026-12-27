@@ -22,6 +22,7 @@ local defense_equipment = require("scripts.combat.defense_equipment")
 local places = require("scripts.knowledge.guard_places")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
+local gear = require("scripts.combat.gear")
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
 local items_of_type = defense_ammo.items_of_type
@@ -570,8 +571,8 @@ function M.stock_trunk(rec, v, ammo)
   local e, trunk = rec.entity, containers.trunk_of(v)
   if not trunk then return nil end
   local main, own, put = e.get_main_inventory(), {}, {}
-  local r = M.kit.roles(e)
-  for _, key in ipairs(M.kit.ROLE_KEYS) do if r[key] and r[key].ammo then own[r[key].ammo] = true end end
+  local r = gear.roles(e)
+  for _, key in ipairs(gear.ROLE_KEYS) do if r[key] and r[key].ammo then own[r[key].ammo] = true end end
   for _, name in ipairs(sorted.keys(ammo or {})) do
     local spare = main.get_item_count(name) - (own[name] and prototypes.item[name].stack_size or 0)
     local n = math.min(ammo[name] - M.aboard(v, name), spare)

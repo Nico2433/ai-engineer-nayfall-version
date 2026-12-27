@@ -363,7 +363,9 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/storm.lua` | Shelter from lightning |
 | `combat/kit.lua` | Facade: the gear it always carries |
 | `combat/kit_shared.lua` | The kit's table |
-| `combat/kit_roles.lua` | Its three guns by role |
+| `combat/kit_roles.lua` | Its gun slots: which gun is in hand, the fill and the grenade scans |
+| `combat/gear.lua` | GEAR: which guns it carries, in which role, with which rounds and how many; reads the game and asks `gear_decide` |
+| `combat/gear_decide.lua` | GEAR's working-out: the roles and the feeds from handed facts, with nothing of the game |
 | `combat/kit_fetch.lua` | What arm takes, and from which chests |
 | `combat/kit_stock.lua` | How much of each, stowing and swapping |
 | `combat/defense.lua` | Facade: the `defense` and `fortify` tools |
