@@ -11,6 +11,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **One owner per helper, rule and list** (owner, 2026-12-18): two copies that differ are resolved to one behaviour, the one that is right for a player.
 - **The engine decides, everyone else asks: to the letter** (owner, 2026-12-26). Each decision has one engine, which weighs who owns the thing, who asked, the permissions, the settings, the standing orders and what is going on now. A job, tool, goal or reflex hands it what it wants and why, and does what it answers.
   - Where two want the same thing at once (a job and a reflex), the engine picks, by an order written in one place. "It writes last, so it wins" is a fault even while it comes out right.
+  - **An engine does only its own** (owner, 2026-12-27: single responsibility): one matter, said in one sentence without an "and". What it lacks it says in its answer, and the procedure asks the next engine ([rule 9](architecture.md#the-rules)).
   - An engine may be several files, split by their logic (`<name>_<part>.lua`). It is still one: the parts work things out and propose, one place in it has the last word by its queue and priorities, and the rest of the mod asks there, not a part.
   - A new case is a new rule or input of the engine, not an exception where it is asked.
   - An exception needs the owner's word and a measurement; having read the code isn't enough.
