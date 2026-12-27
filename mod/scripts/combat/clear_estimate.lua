@@ -514,7 +514,7 @@ end
 -- Rounds over the whole shots: the units in the line take theirs (counted on two sieges of 6 and 8 nests: 21 of 78 rounds and
 -- 25 of 138 hit only a unit; 1 / (1 - 0.27) = 1.37).
 local SIEGE_SPARE = 1.4
-local SIEGE_UNITS = 1.5 -- with fewer rounds than this times the shots, a third lost on biters in the way ends it short
+local SIEGE_UNITS = 2 -- with fewer rounds than this times the shots it says it may end short: up to half go to biters in the way (210 did 108 shots)
 -- Whole shots, target by target, by what each has left; nil and the one it can't hurt.
 local function siege_shots(group, ammo, rate, mult)
   local shots = 0
@@ -529,7 +529,7 @@ end
 local function may_end_short(plan, mags)
   local have = mags * math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
   return have < plan.shots * SIEGE_UNITS + plan.blocked and ("I have " .. have .. " rounds for about " .. plan.shots ..
-    " shots, and biters in the way may take a third: I may end short of the last nest") or nil
+    " shots, and biters in the way may take half: I may end short of the last nest") or nil
 end
 -- What a siege that ran out of rounds with `left` standing says: how many more, and what is left where.
 local function siege_short(e, plan, left)

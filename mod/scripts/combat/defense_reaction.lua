@@ -474,8 +474,9 @@ jobs.kinds.evade = {
           -- (Spit keeps coming where it stands: there too, it doesn't stand; out of its reach there is nothing to dodge. With no
           -- turret to stand by, it doesn't stand for teeth either.)
           if not job.move then
+            local covered = loaded_turret(rec, 30)
             for _, en in ipairs(list) do
-              if (ranged(en) or not loaded_turret(rec, 30)) and reaches_me(e, en) then job.move = M.kite(rec, hostile) break end
+              if (ranged(en) or not covered) and reaches_me(e, en) then job.move = M.kite(rec, hostile) break end
             end
           end
         end
