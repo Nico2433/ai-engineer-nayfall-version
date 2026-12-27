@@ -1,0 +1,203 @@
+//! Building at the hand: twelve scenes of what goes wrong there, one a case, each ending in one word about what happened, printed as
+//! `cell<TAB>case<TAB>word`. `building.txt` keeps today's faults (case, word): a case whose word is wrong must have its line there, one
+//! that comes out right must not, so a mend shows as "right now: take its line out". A scene that can't be made says so and fails.
+//! `ONLY=a,b` runs some; `quality` and `coldpaste` need TEST_SPACE_AGE=1.
+mod goal;
+mod hand;
+mod site;
+
+use super::audit::{HEAD, RUN};
+use crate::case::{Selection, select, skip};
+use crate::harness::with_server;
+use crate::server::{Server, StartOptions};
+use crate::suites::ports;
+use crate::suites::util::{flat, modl, space_age, wait_ticks};
+use crate::{R, check};
+use serde_json::Value;
+
+/// The cases, the word that is right for each, and whether it needs Space Age.
+pub(super) const CASES: [(&str, &str, bool); 12] = [
+    ("lastone", "others up", false),
+    ("linetaken", "NO_PLACEMENT at once", false),
+    ("quality", "uncommon", true),
+    ("settings", "filter", false),
+    ("turned", "said", false),
+    ("carinway", "goes on", false),
+    ("goalspot", "refused, goal named", false),
+    ("goalchest", "left", false),
+    ("wallsin", "outside", false),
+    ("aside", "placed", false),
+    ("lake", "built", false),
+    ("coldpaste", "built, says cold", true),
+];
+
+/// Lua after the audit's `HEAD` and `RUN`: a clean scene (`clean_scene`), and how the engineer's orders ended (`ends`).
+const PRE: &str = r#" local J = mod('jobs')
+  local function clean_scene() if s.index ~= 1 then e.teleport({0, 0}, game.surfaces[1]) s = e.surface end fresh(100)
+    local t = {} for x = -100, 99 do for y = -100, 99 do t[#t + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t)
+    rec.defense = {kit_on = false} storage.events = {} f.create_ghost_on_entity_death = false e.teleport({0, 0}) end
+  local function ends() local out = {} for _, x in ipairs(storage.events) do if x.kind == 'job_done' or x.kind == 'job_failed' then
+    out[#out + 1] = x.kind .. ' ' .. helpers.table_to_json(x.data) end end return table.concat(out, ' || ') end "#;
+
+/// The scene's Lua, after `HEAD`, `RUN` and `PRE`.
+async fn lua(server: &Server, code: &str) -> R<String> {
+    Ok(modl(server, &format!("{HEAD}{RUN}{PRE}{code}"))
+        .await?
+        .trim()
+        .to_string())
+}
+
+async fn json(server: &Server, code: &str) -> R<Value> {
+    let out = lua(server, code).await?;
+    serde_json::from_str(&out).map_err(|e| format!("not JSON ({e}): {out}"))
+}
+
+/// Waits, asking every 60 ticks and at most `ticks`, until `code` prints something but nothing: that, or why it gave up.
+async fn until(server: &Server, what: &str, ticks: i64, code: &str) -> R<String> {
+    let mut waited = 0;
+    loop {
+        let out = lua(server, code).await?;
+        if !out.is_empty() {
+            return Ok(out);
+        }
+        if waited >= ticks {
+            return Err(format!("{what}: not within {ticks} ticks"));
+        }
+        wait_ticks(server, 60).await?;
+        waited += 60;
+    }
+}
+
+/// Waits for the order on hand to end and says how the orders ended.
+async fn order_over(server: &Server) -> R<String> {
+    until(
+        server,
+        "the order",
+        18000,
+        "if (rec.job and not rec.job.auto) or rec.held_order then rcon.print('') else rcon.print('over ' .. ends()) end",
+    )
+    .await
+}
+
+/// The faults kept: case, word.
+fn kept() -> Vec<(&'static str, &'static str)> {
+    include_str!("building.txt")
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| l.split_once('\t').unwrap_or((l, "")))
+        .collect()
+}
+
+/// What is wrong with what came out (`case`, word or why the scene couldn't be made) against what is kept.
+fn wrong(said: &[(&str, R<String>)]) -> Vec<String> {
+    let kept = kept();
+    let mut out: Vec<String> = kept
+        .iter()
+        .filter(|k| {
+            !CASES.iter().any(|c| c.0 == k.0) || kept.iter().filter(|o| o.0 == k.0).count() != 1
+        })
+        .map(|k| format!("{}: a line of building.txt for no case, or twice", k.0))
+        .collect();
+    for (case, word) in said {
+        let right = CASES.iter().find(|c| c.0 == *case).map_or("", |c| c.1);
+        let was = kept.iter().find(|k| k.0 == *case).map(|k| k.1);
+        match word {
+            Err(why) => out.push(format!("{case}: the scene couldn't be made: {why}")),
+            Ok(w) if w == right => {
+                if was.is_some() {
+                    out.push(format!(
+                        "{case}: `{w}`, right now: take its line out of building.txt"
+                    ));
+                }
+            }
+            Ok(w) if was == Some(w.as_str()) => {}
+            Ok(w) => out.push(match was {
+                Some(was) => format!("{case}: `{w}`, the kept fault is `{was}`"),
+                None => format!("{case}: `{w}`, a fault that isn't in building.txt: it got worse"),
+            }),
+        }
+    }
+    out
+}
+
+pub async fn run() -> R<()> {
+    let names: Vec<&str> = CASES.iter().map(|c| c.0).collect();
+    let only = select("ONLY", &names)?;
+    let options = StartOptions {
+        space_age: space_age(),
+        ..StartOptions::port(ports::BUILDING)
+    };
+    with_server("building", options, async |server: &Server| {
+        body(server, &only).await
+    })
+    .await
+}
+
+async fn ready(server: &Server) -> R<()> {
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua(&flat(100, false)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() game.forces.player.chart(game.surfaces[1],{{-128,-128},{128,128}}) rcon.print(\"ok\")")
+        .await?;
+    server
+        .game("test-app")
+        .test_spawn(Some((0.0, 0.0)), None, None)
+        .await?;
+    Ok(())
+}
+
+async fn body(server: &Server, only: &Selection) -> R<()> {
+    ready(server).await?;
+    let mut said: Vec<(&str, R<String>)> = vec![];
+    let mut line = None;
+    for &(case, _, needs_space_age) in &CASES {
+        if !only.take(case) {
+            continue;
+        }
+        if needs_space_age && !space_age() {
+            skip(case, "needs TEST_SPACE_AGE=1");
+            continue;
+        }
+        server.lua("game.speed=1").await?;
+        let word = match case {
+            // (One scene, read twice.)
+            "lastone" | "linetaken" => {
+                if line.is_none() {
+                    line = Some(goal::taken_line(server).await);
+                }
+                match line.as_ref() {
+                    Some(Ok((last, trips))) => {
+                        Ok(if case == "lastone" { last } else { trips }.clone())
+                    }
+                    Some(Err(e)) => Err(e.clone()),
+                    None => Err("the line wasn't played".to_string()),
+                }
+            }
+            "quality" => goal::quality(server).await,
+            "settings" => goal::settings(server).await,
+            "turned" => goal::turned(server).await,
+            "carinway" => site::car_in_way(server).await,
+            "goalspot" => site::goal_spot(server).await,
+            "goalchest" => site::goal_chest(server).await,
+            "coldpaste" => site::cold_paste(server).await,
+            "wallsin" => hand::walls_in(server).await,
+            "aside" => hand::aside(server).await,
+            _ => hand::lake(server).await,
+        };
+        match &word {
+            Ok(w) => println!("cell\t{case}\t{w}"),
+            Err(e) => println!("cell\t{case}\tnot staged: {e}"),
+        }
+        said.push((case, word));
+    }
+    let wrong = wrong(&said);
+    check!(
+        "building/table",
+        wrong.is_empty(),
+        "{} of {} cases aren't as kept: {wrong:#?}",
+        wrong.len(),
+        said.len()
+    );
+    Ok(())
+}
