@@ -328,14 +328,18 @@ function P.left(rec, item, need, exclude)
     for _, c in ipairs(top) do
       local m = c.entity
       local n, quality = count(m)
-      local stay, why, ok = nil, nil, false
-      if n > 0 and radius and not quality and not VEHICLES[m.type] then stay, why, ok = base_supply.stays(rec, m, item, n, look) end
-      n = staying and (stay or 0) or n - (stay or 0)
+      -- (Asked once of each: of the normal ones, which both looks see.)
+      if n > 0 and radius and not quality and not VEHICLES[m.type] and c.ok == nil then
+        c.stay, c.why, c.ok = base_supply.stays(rec, m, item, n, look)
+        c.ok = c.ok == true
+      end
+      local stay = not quality and c.stay or 0
+      n = staying and stay or n - stay
       if n > 0 and not memory.told_no(rec, m) and (quality or not counted[m.unit_number]) and not base_supply.kit(rec, m) and not containers.hands_off(m)
           and not goals.fuel_chest(m) and not base_supply.reserved(m, res) and (quality or VEHICLES[m.type]
-            or staying or not (ok and c.far <= radius)) then
+            or staying or not (c.ok and c.far <= radius)) then
         holders, all = holders + 1, all + n
-        local new = {n = n, quality = quality, entity = m, far = c.far, stays = staying and why or nil, enough = need and n >= need or false}
+        local new = {n = n, quality = quality, entity = m, far = c.far, stays = staying and c.why or nil, enough = need and n >= need or false}
         if not best or better(new, best) then best = new end
       end
     end
