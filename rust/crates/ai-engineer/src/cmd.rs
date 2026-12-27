@@ -270,7 +270,10 @@ async fn rcon_check(opts: &ConfigOptions) -> Out {
     };
     match rcon.connect().await {
         Ok(()) => ok(format!("RCON connected to {}:{}", r.host, r.port)),
-        Err(e) => fail(format!("RCON: {e}")),
+        Err(e) => fail(engineer_core::connections::with_port_warning(
+            format!("RCON: {e}"),
+            r.port,
+        )),
     }
 }
 
@@ -354,7 +357,9 @@ pub async fn run_with(
         ["key", rest @ ..] => key(rest, opts, read_secret),
         ["rcon", "check"] => rcon_check(opts).await,
         ["cli", "status"] => cli_status(None),
-        ["settings", "game", rest @ ..] => crate::games::console(rest, opts, read_secret),
+        ["settings", "game", rest @ ..] => {
+            crate::games::console(rest, opts, hooks.port, read_secret)
+        }
         ["settings", rest @ ..] => {
             // (A model's levels are what its program says: asked first, as no running app has.)
             if matches!(rest.first(), Some(&"effort" | &"model-effort"))

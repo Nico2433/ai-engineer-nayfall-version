@@ -372,6 +372,8 @@ async fn connect(r: &RconSettings, title: &str, quiet: bool) -> Result<Rcon, End
                 return Ok(rcon);
             }
             Err(e) => {
+                // (The port players join by is given by mistake: the reason says so.)
+                let why = connections::with_port_warning(e.to_string(), r.port);
                 if let RconError::Password = e {
                     return Err(Ended::Fatal(format!(
                         "Factorio at {title} rejected the RCON password. Enter the right one {}.",
@@ -379,11 +381,14 @@ async fn connect(r: &RconSettings, title: &str, quiet: bool) -> Result<Rcon, End
                     )));
                 }
                 if !warned {
-                    log(&format!("Can't reach {title}: {e}."));
+                    log(&format!(
+                        "Can't reach {title}: {}.",
+                        why.trim_end_matches('.')
+                    ));
                     log(&waiting_line(&r.host, r.port as u16));
                     emit(Event::Waiting {
                         target: title.to_string(),
-                        why: e.to_string(),
+                        why: why.trim_end_matches('.').to_string(),
                         stale: None,
                     });
                 }
@@ -396,7 +401,7 @@ async fn connect(r: &RconSettings, title: &str, quiet: bool) -> Result<Rcon, End
                     ));
                     emit(Event::Waiting {
                         target: title.to_string(),
-                        why: e.to_string(),
+                        why: why.trim_end_matches('.').to_string(),
                         stale: Some(line),
                     });
                     told_stale = true;
@@ -500,6 +505,8 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     }
     *shell.supervisor.borrow_mut() = Some(supervisor.clone());
     shell.unpair_asked.set(false);
+    // (Left while a turn is under way, for the console: it can't ask a running app.)
+    let turn = crate::games::turn_marker(options);
     let rounds = async {
         loop {
             if shell.unpair_asked.take() {
@@ -515,12 +522,14 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
                     Ended::Lost(e)
                 });
             }
+            crate::games::mark_turn(turn.as_deref(), supervisor.busy());
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
     };
     let ended = shell.while_wanted(rounds).await;
     // (Before the session is opened again, and before Stop is said to be done. No engineer's call reaches the game from here on.)
     shell.let_go().await;
+    crate::games::mark_turn(turn.as_deref(), false);
     game.close().await;
     ended
 }

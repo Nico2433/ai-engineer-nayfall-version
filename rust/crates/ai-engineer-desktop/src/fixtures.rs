@@ -366,10 +366,10 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 address: address.into(),
                 chosen,
             };
-            v.overview.game = Some(("10.0.0.12".into(), 34197));
+            v.overview.game = Some(("10.0.0.12".into(), 27015));
             v.overview.games = vec![
                 game("This PC", "127.0.0.1:27015", false),
-                game("Ana's game", "10.0.0.12:34197", true),
+                game("Ana's game", "10.0.0.12:27015", true),
                 game("Server", "factory.example.net:27015", false),
             ];
             // (Not connected: the Game connection section stands open.)
@@ -381,7 +381,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 v.paired = None;
                 v.doing = None;
                 v.waiting = Some((
-                    "\"Ana's game\" (10.0.0.12:34197)".into(),
+                    "\"Ana's game\" (10.0.0.12:27015)".into(),
                     engineer_core::rcon::NOT_HOSTING.into(),
                     None,
                 ));

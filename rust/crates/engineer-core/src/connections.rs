@@ -9,6 +9,26 @@ use serde_json::{Map, Value};
 /// Said where a connection to another computer is added.
 pub const PASSWORD_LINE: &str = "Whoever has an RCON password can run any command in that game: save one only if its owner gave it to you.";
 
+/// The port players join a game by: the number a player knows, and never RCON's.
+pub const GAME_PORT: i64 = 34197;
+
+/// What to add when `port` was given, or couldn't be connected to.
+pub fn port_warning(port: i64) -> Option<String> {
+    (port == GAME_PORT).then(|| {
+        format!(
+            "{GAME_PORT} is the port players join by; RCON's is another, usually {RCON_PORT} (in the host's config.ini: local-rcon-socket)."
+        )
+    })
+}
+
+/// `text` (a result, or why a game couldn't be reached), with that line after it when `port` calls for it.
+pub fn with_port_warning(text: String, port: i64) -> String {
+    match port_warning(port) {
+        Some(line) => format!("{}. {line}", text.trim_end_matches('.')),
+        None => text,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Connection {
     pub name: String,

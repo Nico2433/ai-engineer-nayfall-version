@@ -28,6 +28,7 @@
 8 disk-remove engineer-core/modinstall: its own temporary and lock files, its holder when empty, and mods it replaces, never through a link
 1 disk-remove engineer-core/modinstall/aside: its own holder, only when empty
 1 disk-remove engineer-core/settings: the autostart entry, when turned off
+1 disk-remove ai-engineer/games: the app's own marker that a turn is under way, when it ends
 3 disk-write ai-engineer/supervisor/legacy: moves the old conversation to the engineer's key, all or none; fsx has no move
 1 disk-write engineer-core/applog: turns the log over in its own folder; fsx has no move
 8 disk-write engineer-core/modinstall: installs into the game's mods folder, not ours to make private; a file it replaces is put aside first and put back if the install fails

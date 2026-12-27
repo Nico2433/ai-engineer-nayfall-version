@@ -1,6 +1,6 @@
 //! Settings: the saved games. With one, the page is as it was, plus a way to add another; the rest shows from two on.
 use super::*;
-use engineer_core::connections::{PASSWORD_LINE, is_this_pc};
+use engineer_core::connections::{PASSWORD_LINE, is_this_pc, port_warning};
 
 fn several(view: &ViewState) -> bool {
     view.overview.games.len() > 1
@@ -134,4 +134,7 @@ pub(super) fn fields(ui: &mut Ui, form: &mut GameForm, named: bool, hint: &str) 
             ui.add(field(&mut form.password, hint, 190.0).password(true));
         });
     });
+    if let Some(line) = form.port.trim().parse().ok().and_then(port_warning) {
+        ui.label(RichText::new(line).color(WARN));
+    }
 }
