@@ -84,7 +84,7 @@ async fn left_behind(server: &Server) -> R<()> {
         rcon.print(left.left_behind)", stage(""))).await?;
     check!(
         "defense/reading-left",
-        out.contains("stay where they are") && !out.contains("new clear"),
+        out.contains("of my turrets, loaded, stay at") && !out.contains("new clear"),
         "no promise that a new clear takes them back: {out}"
     );
     Ok(())
