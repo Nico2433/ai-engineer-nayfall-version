@@ -352,7 +352,10 @@ local function check_safe(rec, position, short)
   local c = deaths.at(rec, position, CORPSE_NEAR, rec.entity.surface)
   local near = c and c.entity.surface == rec.entity.surface
   local spot, line = how_near.ordered(rec.entity, position, short and not near)
-  if spot then return spot, line end
+  if spot then
+    local bare = how_near.outrun(rec.entity, position)
+    return spot, bare and (line and (line .. ". " .. bare) or bare) or line
+  end
   util.fail(line .. (near and ". That's where your corpse is: recover_corpse goes in and out for it" or ""))
 end
 

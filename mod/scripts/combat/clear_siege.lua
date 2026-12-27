@@ -136,6 +136,8 @@ function stages.siege_approach(rec, job)
   end
   job.since, job.progress = game.tick, game.tick
   job.siege.target = nil
+  clear_walk.settle(rec, job) -- (the gun's magazines are counted into `ammo_used` from here: what a move before fired)
+  job.rounds = clear_walk.stock(rec, job)
   next_stage(job, "siege_fire")
 end
 -- The target now, of those in the gun's reach: one no tree or rock is in the way of first, then a worm (they decide where the
@@ -191,8 +193,31 @@ function stages.siege_fire(rec, job)
     job.after_recover = "siege_over"
     return
   end
+  if game.tick % 5 == 0 then
+    local near, cut = {}, ON_IT
+    for _, u in ipairs(defense.hostile_near(e, REACHERS)) do
+      local d = util.distance(e.position, u.position)
+      if enemies.moves(u.type) and (d <= ON_IT or d <= reaches(u.prototype) + 1) then near[#near + 1], cut = u, math.max(cut, d + 1) end
+    end
+    job.cut, job.biter = cut, near[1] and {x = near[1].position.x, y = near[1].position.y}
+    rec.defense = rec.defense or {}
+    -- (Kiting toward the turrets - back from the nest, never nearer to it.)
+    job.move = #near > 0 and defense.kite(rec, near) or nil
+    -- (Each unit once, however many looks see it.)
+    job.siege.met = job.siege.met or {}
+    for _, u in ipairs(near) do
+      if not job.siege.met[u.unit_number] then job.siege.met[u.unit_number], job.siege.near = true, (job.siege.near or 0) + 1 end
+    end
+  end
   local target = siege_target(rec, job, plan)
   if not target then
+    -- (With biters on it, it goes on keeping them off: walking back for the reach at the same time, the two cancelled each other
+    -- tick by tick and it stood there being bitten.)
+    if job.move then
+      e.walking_state = {walking = true, direction = job.move}
+      engineer.aim(rec, {slot = plan.gun, at = job.biter, may_cut = job.cut})
+      return
+    end
     -- (The stand as reached can be short of the gun's reach - moved off an obstacle, the walk stops short: the last tiles first.)
     local near = (job.siege.closing or 0) < CLOSE_TICKS and close_on(e, left, plan.range)
     if near then
@@ -233,18 +258,6 @@ function stages.siege_fire(rec, job)
     end
     job.siege.order = job.siege.order or {}
     job.siege.order[#job.siege.order + 1] = target.name
-  end
-  if game.tick % 5 == 0 then
-    local near, cut = {}, ON_IT
-    for _, u in ipairs(defense.hostile_near(e, REACHERS)) do
-      local d = util.distance(e.position, u.position)
-      if enemies.moves(u.type) and (d <= ON_IT or d <= reaches(u.prototype) + 1) then near[#near + 1], cut = u, math.max(cut, d + 1) end
-    end
-    job.cut = cut
-    rec.defense = rec.defense or {}
-    -- (Kiting toward the turrets - back from the nest, never nearer to it.)
-    job.move = #near > 0 and defense.kite(rec, near) or nil
-    job.siege.near = (job.siege.near or 0) + #near
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
   engineer.aim(rec, {slot = plan.gun, at = target.position, may_cut = job.cut or ON_IT})

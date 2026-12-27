@@ -266,7 +266,7 @@ local function foot_plan(rec, group, explicit)
         if busy >= 0.7 then why = "on foot: the nests spawn faster than " .. gun.name .. " kills"
         elseif cost > limit then
           why = "on foot: " .. numbers .. (explicit and ": more than it can take. " or " (not asked for on foot, so under 60% of what it can take): ") ..
-            string.format("what would make it possible: %d more health, shield or healing (better armor or shields), or a gun that reaches past the worms (%d tiles)",
+            string.format("what would make it possible: %d more health, shield or healing (better armor or shields), or a gun that reaches past the worms (mine reaches %d tiles)",
               math.ceil(cost - limit), math.floor(reach))
         -- (The rounds are for what the nests send as well. The damage above counts their time apart: the factor on it was measured so.)
         elseif rounds < (seconds + useconds) * rate * 1.5 then why = "on foot: not enough " .. slot.name
@@ -525,6 +525,12 @@ local function siege_shots(group, ammo, rate, mult)
   end
   return shots
 end
+-- What it says when `mags` magazines, all it carries as it sets off, leave no room for biters in the way; nil: room enough.
+local function may_end_short(plan, mags)
+  local have = mags * math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
+  return have < plan.shots * SIEGE_UNITS + plan.blocked and ("I have " .. have .. " rounds for about " .. plan.shots ..
+    " shots, and biters in the way may take a third: I may end short of the last nest") or nil
+end
 -- What a siege that ran out of rounds with `left` standing says: how many more, and what is left where.
 local function siege_short(e, plan, left)
   local shots = plan.rate and siege_shots(left, plan.ammo, plan.rate, plan.mult)
@@ -596,12 +602,10 @@ local function siege_plan(rec, group)
     return nil, "siege with " .. gun.name .. ": " .. short.said, short
   end
   local support = support_plan(e, gun.range, front.turret)
-  local size = math.max(prototypes.item[gun.ammo].magazine_size or 1, 1)
-  local have = (e.get_item_count(gun.ammo) + craftable(e, gun.ammo)) * size
-  local may_end_short = have < shots * SIEGE_UNITS + spot.blocked and ("I have " .. have .. " rounds for about " .. shots ..
-    " shots, and biters in the way may take a third: I may end short of the last nest") or nil
-  return {may_end_short = may_end_short, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
+  local result = {shots = shots, blocked = spot.blocked, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
     n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
+  result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
+  return result
 end
 -- An atomic rocket, for a cluster nothing else here beats: allowed counting the engineer's own legs. It fires at the point that kills the
 -- most spawners (worms next) and runs the tick it fires: the rocket takes a while to land, and what the engineer puts between itself and
@@ -716,6 +720,10 @@ local function choose(rec, job, group)
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
   -- takes a crowd of turrets; the estimate of both goes with the plan.
   local siege, siege_no, siege_lacks = siege_plan(rec, group)
+  -- (The map's ban on building near nests is said once: by the assault's reason, which carries it whole.)
+  if siege_no and turret_no and turret_no:find("don't let me build") then
+    siege_no = siege_no:gsub("; this map's mods don't let me build within %d+ tiles of a nest", "")
+  end
   if siege then
     local assault = plan and (plan.n .. " " .. plan.turret .. ", about " .. math.floor(plan.seconds) .. " s" ..
       ((plan.cost or 0) > 0 and (", standing in a worm's reach for a dash worth about " .. math.floor(plan.cost) .. " damage") or ", no reach crossed")) or
@@ -765,4 +773,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {siege_short = siege_short, in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {siege_shots = siege_shots, may_end_short = may_end_short, siege_short = siege_short, in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
