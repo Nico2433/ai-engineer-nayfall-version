@@ -123,7 +123,8 @@ function M.seen(v)
   local parts = {}
   if v.units > 0 then parts[#parts + 1] = v.units .. " enemy units" end
   if v.guns > 0 then parts[#parts + 1] = v.guns .. " worms or turrets" end
-  if v.nests > 0 then parts[#parts + 1] = v.nests .. " nests whose units aren't out yet" end
+  if v.nests > 0 then parts[#parts + 1] = v.nests .. " nests whose units aren't out yet" ..
+    (v.nest and (" (" .. v.nest.name .. (v.nest.sends and (", which sends " .. v.nest.sends) or "") .. ")") or "") end
   if v.unknown > 0 then parts[#parts + 1] = v.unknown .. " enemies whose harm can't be read" end
   local near = v.nearest and (", the nearest (" .. v.nearest.name .. ") " .. math.floor(v.nearest.away) .. " tiles from there") or ""
   return table.concat(parts, " and ") .. near .. "; about " .. math.ceil(v.damage) .. " damage against its " .. math.floor(v.pool) .. " (seen now)"
