@@ -374,15 +374,21 @@ end
 -- Why making better turret ammo waits (nil: nothing does): read by combat/ammo_upgrade from rec.auto.ammo_waits.
 function P.ammo_waits(rec)
   local s = rec.auto
-  if power_down(rec) then return "power or fuel is down" end
+  -- (Only for what will be seen to: keep-busy off, the works and the guard turrets are left, and a paused goal always is.)
+  local keep_busy = (storage.keep_busy or {})[rec.id] == true
+  local goals_run, hurt = goals.runnable(rec, keep_busy), goals.hurt(rec, keep_busy)
+  if (keep_busy or goals_run[1] or hurt[1]) and power_down(rec) then return "power or fuel is down" end
   local e = rec.entity
-  if s and s.works and s.works.surface == e.surface.name and jobs.robots_owed(rec, s.works, parts.lost(s.works)) > 0 then
+  if keep_busy and ap_core.on_nauvis(rec) and s and s.works and s.works.surface == e.surface.name
+      and jobs.robots_owed(rec, s.works, parts.lost(s.works)) > 0 then
     return "something destroyed is to be put back"
   end
-  for _, goal in ipairs(goals.here(rec)) do
-    if goal.lost and jobs.robots_owed(rec, goal, parts.lost(goal)) > 0 then return "something destroyed is to be put back" end
+  for _, list in ipairs({goals_run, hurt}) do
+    for _, goal in ipairs(list) do
+      if goal.lost and jobs.robots_owed(rec, goal, parts.lost(goal)) > 0 then return "something destroyed is to be put back" end
+    end
   end
-  if s and s.opened and s.home and ap_core.on_nauvis(rec) then
+  if keep_busy and s and s.opened and s.home and ap_core.on_nauvis(rec) then
     pollution.status(rec, s.home)
     for _, guard in ipairs(places.spots(e.surface_index, e.force.index)) do
       if guard.near and not guards.covered(rec, guard.place) then return "a guard turret is missing" end
