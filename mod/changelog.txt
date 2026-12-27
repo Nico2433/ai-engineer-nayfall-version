@@ -132,6 +132,7 @@ Date: 26. 12. 2026
     - With that protection it no longer builds anything where it would be removed, and says why when asked to.
     - Items lying where it builds go into its inventory.
     - A siege stopped or replaced while firing: it lets go of the trigger instead of shooting on until its rounds are gone.
+    - An order that lacks what lies in the engineer's own car says so instead of ending in an error.
     - Told to clear a nest, it no longer says nothing has the wood or plates it lacks when a chest farther off holds plenty.
     - When it can't make what a fight takes, it says where that lies and what keeps it from taking it.
     - A chest taken away or destroyed just as an order looks for materials no longer fails the order with an internal error.
