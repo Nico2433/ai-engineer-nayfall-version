@@ -237,12 +237,19 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
         st["ammo_shortage"]["turrets_low"].as_i64().unwrap_or(0) >= 1,
         "status carries the shortage: {st}"
     );
-    // Iron plates: it crafts magazines and loads.
-    server
-        .lua(&format!(
-            "local e={E} e.insert{{name=\"iron-plate\",count=60}} rcon.print(1)"
-        ))
-        .await?;
+    // Iron plates: it crafts magazines and loads. They are the turret's from the tick they come (nothing else uses them up first), also
+    // when the ammo it named as short needs something it still lacks.
+    let theirs = modl(
+        server,
+        &format!("local e={E} e.insert{{name=\"iron-plate\",count=60}} rcon.print(tostring(mod('defense').plates_for_rounds(storage.engineers[0])))"),
+    )
+    .await?;
+    check_eq!(
+        "defense/upkeep",
+        theirs.trim(),
+        "true",
+        "the plates wait for the turret's rounds"
+    );
     server
         .until("magazines made and loaded", 180.0, async || {
             Ok((num(server, ammo).await? >= 10.0).then_some(()))
@@ -255,6 +262,39 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
         "defense/upkeep",
         held >= 5.0,
         "the gun has its part still: {held}"
+    );
+    // Rounds for a turret whose slot holds no more: it says so, and that is no failure.
+    let at = modj(
+        server,
+        &format!(
+            "local t=game.surfaces[1].find_entities_filtered{{type='ammo-turret'}}[1] local slot=t.get_inventory(defines.inventory.turret_ammo)[1] \
+             slot.count=slot.prototype.stack_size {E}.insert{{name='firearm-magazine',count=30}} rcon.print(helpers.table_to_json(t.position))"
+        ),
+    )
+    .await?;
+    feed.events.clear();
+    let put = tool(
+        feed,
+        "insert",
+        json!({"x": at["x"], "y": at["y"], "item": "firearm-magazine", "count": 5}),
+    )
+    .await?;
+    feed.until(server, "the rounds for a full turret", 60.0, |f| {
+        f.count("job_done") + f.count("job_failed") > 0
+    })
+    .await?;
+    let done = feed
+        .of("job_done")
+        .last()
+        .cloned()
+        .cloned()
+        .unwrap_or_default();
+    println!("a full turret: {put} then {done}");
+    check!(
+        "defense/upkeep",
+        done["data"]["result"]["full"] == true,
+        "a turret that holds no more is no failure: {done} {:?}",
+        feed.of("job_failed").last()
     );
     Ok(())
 }

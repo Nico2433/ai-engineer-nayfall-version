@@ -219,7 +219,7 @@ local function defend(rec, w)
     end
     guards.supplied(place)
     for _, p in ipairs(spots) do
-      steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = p.x, y = p.y, tag = "ammo"}
+      steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, upto = true, x = p.x, y = p.y, tag = "ammo"}
     end
     local lost = place.lost_at ~= nil or place.raid ~= nil
     local out = {kind = "steps", args = {steps = steps}, fix = "turrets", guard = place.key,
