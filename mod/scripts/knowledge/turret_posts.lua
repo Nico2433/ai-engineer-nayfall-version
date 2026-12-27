@@ -111,8 +111,12 @@ end
 local function look(cell, surface, force)
   cell.works = works_round(surface, force, cell.turrets)
   cell.guards, cell.open = {}, {}
+  local last
   for _, t in ipairs(cell.turrets) do
-    local into = beside(t, cell.works) and cell.guards or cell.open
+    -- (Turrets of a line stand by the same thing: the last one found is asked first.)
+    local work = last and near(last, t) and last or beside(t, cell.works)
+    last = work or last
+    local into = work and cell.guards or cell.open
     into[#into + 1] = t
   end
   return cell
@@ -212,32 +216,38 @@ function M.left_bare(going)
   end
   if #turrets == 0 then return nil end
   local surface, force = turrets[1].surface, turrets[1].force
-  local function stays(t) return not (gone[t.unit_number] or t.to_be_deconstructed()) and arms.can_fire(t) end
+  -- The loaded turrets of a square that stay, read once however many places near it are asked about.
+  local read = {}
+  local function staying(cx, cy)
+    local key = cx * 100000 + cy
+    local out = read[key]
+    if out then return out end
+    out = {}
+    for _, t in ipairs(turrets_of(surface, force, {{cx * PLACE, cy * PLACE}, {(cx + 1) * PLACE, (cy + 1) * PLACE}})) do
+      if not gone[t.unit_number] then
+        local at = t.position
+        local x, y = cell_of(at)
+        if x == cx and y == cy and not t.to_be_deconstructed() and arms.can_fire(t) then out[#out + 1] = {x = at.x, y = at.y} end
+      end
+    end
+    read[key] = out
+    return out
+  end
   local bare = {}
   for _, cell in ipairs(cells_of(turrets)) do
-    local x, y = cell.cx * PLACE, cell.cy * PLACE
-    local held = false
     -- (A place isn't bare while a loaded turret of it stands.)
-    for _, t in ipairs(turrets_of(surface, force, {{x, y}, {x + PLACE, y + PLACE}})) do
-      local cx, cy = cell_of(t.position)
-      if cx == cell.cx and cy == cell.cy and stays(t) then held = true; break end
-    end
-    if not held then
+    if #staying(cell.cx, cell.cy) == 0 then
       local works = works_round(surface, force, cell.turrets)
-      local beyond = turrets_of(surface, force, {{x - 2 * COVER, y - 2 * COVER}, {x + PLACE + 2 * COVER, y + PLACE + 2 * COVER}})
-      local standing = {}
-      for _, t in ipairs(beyond) do
-        if stays(t) then
-          local at = t.position
-          standing[#standing + 1] = {x = at.x, y = at.y}
-        end
-      end
-      -- Of what the taken ones stood by, what no turret from outside the place is near either.
+      -- Of what the taken ones stood by, what no turret from a square beside is near either.
       local uncovered = {}
       for _, t in ipairs(cell.turrets) do
         local work = beside(t, works)
         local covered = false
-        for _, other in ipairs(work and standing or {}) do covered = covered or near(work, other) end
+        for cx = cell.cx - 1, work and cell.cx + 1 or cell.cx - 2 do
+          for cy = cell.cy - 1, cell.cy + 1 do
+            for _, other in ipairs(staying(cx, cy)) do covered = covered or near(work, other) end
+          end
+        end
         if work and not covered then uncovered[#uncovered + 1] = t end
       end
       if #uncovered > 0 then
