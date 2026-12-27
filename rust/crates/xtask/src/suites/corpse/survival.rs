@@ -199,6 +199,27 @@ pub(super) async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
     );
     mod_ctx(server, clean).await?;
 
+    // Twelve are remembered. A thirteenth pushes out the one worth least by the list's own rule, not the oldest: that one may be the
+    // corpse with the gear.
+    let full = super::super::util::modj(
+        server,
+        "local D, s = mod('deaths'), game.surfaces[1] local r, made = {}, {} \
+         local function add(i, bricks, gun) local c = s.create_entity{name = 'character-corpse', position = {40 + 2 * i, 40}, inventory_size = 5} \
+           local inv = c.get_inventory(defines.inventory.character_corpse) inv.insert{name = 'stone-brick', count = bricks} \
+           if gun then inv.insert{name = 'submachine-gun', count = 1} end made[i] = c return D.add_corpse(r, c) ~= nil end \
+         add(1, 20, true) for i = 2, 12 do add(i, i == 5 and 12 or 30) end \
+         local function left() local out = {} for i, c in ipairs(made) do if not D.find(r, c) then out[#out + 1] = i end end return out end \
+         local kept = add(13, 20) local first = left() local last = add(14, 11) \
+         local out = {#r.corpses, kept, first, last, left()} for _, c in ipairs(made) do c.destroy() end rcon.print(helpers.table_to_json(out))",
+    )
+    .await?;
+    check_eq!(
+        "survive/full",
+        full,
+        json!([12, true, [5], false, [5, 14]]),
+        "[remembered, the 13th kept, gone then, the 14th (worth least) kept, gone then]"
+    );
+
     // ---- A. A fight that keeps killing it: told once, with a count, not a wake per death.
     // (An engineer of its own with an owner, so `respawn_dead` has a player to answer to: a stand-in.)
     super::super::util::modl(
