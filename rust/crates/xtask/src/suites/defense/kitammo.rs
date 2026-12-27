@@ -207,3 +207,72 @@ pub(super) async fn worm_walk(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// A trip that puts up two turrets loads both, though the upkeep loads what is near it meanwhile: it gives each no more than the trip
+/// means to, and what it put in counts for the trip.
+pub(super) async fn trip_loads(server: &Server) -> R<()> {
+    let case = "defense/triploads";
+    let mut feed = kitnext::world(server).await?;
+    feed.events.clear();
+    let near = modj(
+        server,
+        &format!(
+            "local rec=storage.engineers[0] local e={E} local s=e.surface e.clear_items_inside() e.teleport({{0,0}}) mod('jobs').cancel(rec) \
+             e.insert{{name='submachine-gun'}} e.insert{{name='firearm-magazine',count=30}} \
+             local b=s.create_entity{{name='small-biter',position={{14,3}},force='enemy'}} b.disabled_by_script=true \
+             local steps={{}} storage.t_pair={{}} \
+             for i,y in ipairs({{0,5}}) do local t=s.create_entity{{name='gun-turret',position={{6,y}},force=e.force}} t.disabled_by_script=true mod('core.built').add(rec,t) storage.t_pair[i]=t \
+             steps[i]={{action='insert',item='firearm-magazine',count=10,upto=true,x=t.position.x,y=t.position.y,tag='ammo'}} end \
+             mod('jobs').start(rec,'steps',{{steps=steps,describe='putting up turrets'}}) mod('defense').tick() \
+             local n={{}} for i,t in ipairs(storage.t_pair) do n[i]=t.get_item_count('firearm-magazine') end rcon.print(helpers.table_to_json(n))"
+        ),
+    )
+    .await?;
+    println!("triploads, the upkeep in the middle of the trip: {near}");
+    feed.until(server, "the trip's end", 60.0, |f| {
+        f.count("job_done") + f.count("job_failed") > 0
+    })
+    .await?;
+    let end = modj(server, "local n={} for i,t in ipairs(storage.t_pair) do n[i]=t.get_item_count('firearm-magazine') end rcon.print(helpers.table_to_json(n))").await?;
+    let failed = feed.of("job_failed").last().cloned().cloned();
+    println!("triploads, its end: {end} {failed:?}");
+    check!(
+        case,
+        near == json!([10, 10]),
+        "the upkeep loads both as the trip would: {near}"
+    );
+    check!(
+        case,
+        failed.is_none() && (0..2).all(|i| end[i].as_i64() >= Some(10)),
+        // (Once it is over the upkeep goes on filling them with what is to spare.)
+        "and the trip ends well with them loaded: {end} {failed:?}"
+    );
+    // Set out while its rounds are still being made: it waits for them at the turret.
+    feed.events.clear();
+    modl(
+        server,
+        &format!(
+            "local rec=storage.engineers[0] local e={E} mod('jobs').cancel(rec) e.clear_items_inside() e.insert{{name='submachine-gun'}} \
+             e.insert{{name='firearm-magazine',count=mod('inventory').GUN_PART}} e.insert{{name='iron-plate',count=16}} e.begin_crafting{{recipe='firearm-magazine',count=4}} \
+             local steps={{}} for i,t in ipairs(storage.t_pair) do t.get_inventory(defines.inventory.turret_ammo).clear() \
+             steps[i]={{action='insert',item='firearm-magazine',count=2,upto=true,x=t.position.x,y=t.position.y,tag='ammo'}} end \
+             mod('jobs').start(rec,'steps',{{steps=steps,describe='putting up turrets'}}) rcon.print(1)"
+        ),
+    )
+    .await?;
+    feed.until(
+        server,
+        "the end of the trip whose rounds were being made",
+        60.0,
+        |f| f.count("job_done") + f.count("job_failed") > 0,
+    )
+    .await?;
+    let late = feed.of("job_failed").last().cloned().cloned();
+    println!("triploads, rounds still being made: {late:?}");
+    check!(
+        case,
+        late.is_none(),
+        "rounds still in the hands are waited for: {late:?}"
+    );
+    Ok(())
+}

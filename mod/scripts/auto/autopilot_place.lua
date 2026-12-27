@@ -2,10 +2,12 @@
 
 local ap_core = require("scripts.auto.autopilot_core")
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local parts = require("scripts.knowledge.parts")
 local jobs = require("scripts.job.jobs")
+local failed = require("scripts.auto.autopilot_failed")
 local get_items = ap_acquire.get_items
 local P = {}
 
@@ -48,6 +50,25 @@ local function doubled(places)
   end
 end
 
+-- A plan's buildings a player turned (`turned`: "the <name> at <spot>" in the plan's order), said once: nothing turns them back or
+-- places over them. `holder`: the goal or the works; what a player takes out stays out until it is asked back.
+local function say_turned(rec, holder, label, turned)
+  local key = "turned:" .. (holder and holder.id or "") .. ":" .. label
+  local n = #turned
+  -- (None any more: said again if it happens again.)
+  if n == 0 then
+    local said = ap_core.state(rec).said
+    if said then said[key] = nil end
+    return
+  end
+  local names = table.concat(turned, ", ", 1, math.min(n, 3))
+  if n > 3 then names = names .. " and " .. (n - 3) .. " more" end
+  local them = n == 1 and "it" or "them"
+  ap_core.tell_once(rec, key, "T" .. names:sub(2) .. " of the " .. label .. (n == 1 and " was" or " were") .. " turned round: turn " .. them ..
+    " back, or take " .. them .. " out and have me put " .. them .. " back (" ..
+    (holder and holder.id and ("resume goal " .. holder.id) or "turn autopilot off and on") .. ")")
+end
+
 -- Place steps for `places` ({item, {position, direction, recipe}}), leaving out what's already there (a
 -- build cut short carries on), once the items (and `extra`) are gathered and crafted. Returns the steps,
 -- or nil, the action or why it waits while gathering, nil and what it gathers ({{item, n}..}). `works`: the holder of keep-busy's own works, when it is a step of its own; with
@@ -63,7 +84,7 @@ local function place_all(rec, w, places, extra, label, works, opts)
     if rec.deciding_goal and not works then rec.deciding_goal.doubled = why end
     return nil, why
   end
-  local counts, order, steps = {}, {}, {}
+  local counts, order, steps, turned_parts = {}, {}, {}, {}
   -- (What a player took out of the goal being decided, or of the works, is not put back: knowledge/parts.lua.)
   local holder = works or rec.deciding_goal
   local open = parts.filter(rec, holder, places)
@@ -81,9 +102,16 @@ local function place_all(rec, w, places, extra, label, works, opts)
       counts[item] = counts[item] + 1
       steps[#steps + 1] = {action = "place", item = item, x = at.position.x, y = at.position.y, direction = at.direction, recipe = at.recipe,
         belt_type = at.belt_type, farm_chest = at.farm_chest, seed = at.seed, guard = at.guard, exact = true}
+    else
+      local name = prototypes.item[item].place_result.name
+      if parts.turned(e.surface, e.force, name, at.position, at.direction) then
+        turned_parts[#turned_parts + 1] = "the " .. name .. " at " .. geometry.short_text(at.position)
+      end
     end
   end
+  say_turned(rec, holder, label, turned_parts)
   if theirs > 0 and #steps == 0 then return nil, label .. ": the base's robots are putting " .. theirs .. " back" end
+  failed.last(holder, steps)
   local list = {}
   for _, item in ipairs(order) do list[#list + 1] = {item, counts[item]} end
   for _, x in ipairs(extra or {}) do list[#list + 1] = x end

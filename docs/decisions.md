@@ -54,6 +54,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 ## Combat
 
 - **Every choice comes from the prototypes and the force's research** (owner, 2026-12-16): damage per type after the enemy's resistances, rate, range, area, against the enemies it is sent at. One owner for ammo, guns, turrets and walls, `knowledge/arms.lua`; one for the values, `knowledge/threat.lua`. Loadouts are roles (general, area, priority), not slots.
+- **Which gun and which rounds, three rules** (2026-12-27, not built yet). The gun in slot 1 is the general one, never the heavy, slow gun while another plain gun is there (owner: that one supports, for priority targets). The general gun never gets area rounds, so it may always fire. Rounds whose blast is over 8 tiles are nobody's loadout: only a plan that asks for them (`atomic`) loads them. Found by the blast, never by a name.
 - **Area ammo is never chosen nor kept while something of ours is in its blast.** What is loaded stays unless another is worth 15% more.
 - **It says what is hand-placed and hand-fed.** Turrets are never called automated while nothing feeds them by belt.
 - **`defense`, `fortify` and `drive` are separate tools** (2026-12-11). Status is immediate; fetching gear, firing a volley, fortifying and driving can start jobs. A fortification reports gaps rather than failing the whole job.

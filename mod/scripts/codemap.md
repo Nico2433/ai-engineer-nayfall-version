@@ -334,6 +334,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_sources.lua` | Where to get it |
 | `auto/autopilot_hand.lua` | Making it by hand as the last resort |
 | `auto/autopilot_actions.lua` | The jobs it starts |
+| `auto/autopilot_failed.lua` | Which part of a goal can't go up: its tries, and it goes behind the others |
 | `auto/autopilot_place.lua` | Placing a step's parts |
 | `auto/autopilot_layout.lua` | Where they fit |
 | `auto/autopilot_rebuild.lua` | What enemies destroyed of keep-busy's own lines, power and labs, put back |
@@ -363,7 +364,9 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/storm.lua` | Shelter from lightning |
 | `combat/kit.lua` | Facade: the gear it always carries |
 | `combat/kit_shared.lua` | The kit's table |
-| `combat/kit_roles.lua` | Its three guns by role |
+| `combat/kit_roles.lua` | Its gun slots: which gun is in hand, the fill and the grenade scans |
+| `combat/gear.lua` | GEAR: which guns it carries, in which role, with which rounds and how many; reads the game and asks `gear_decide` |
+| `combat/gear_decide.lua` | GEAR's working-out: the roles and the feeds from handed facts, with nothing of the game |
 | `combat/kit_fetch.lua` | What arm takes, and from which chests |
 | `combat/kit_stock.lua` | How much of each, stowing and swapping |
 | `combat/defense.lua` | Facade: the `defense` and `fortify` tools |
@@ -386,7 +389,8 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_attack.lua` | Records base attacks, marks repairs and checks trips away from the fight |
 | `combat/defense_reaction.lua` | What it does when attacked |
 | `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
-| `combat/defense_vehicle.lua` | Vehicle weapons and hits; repairs after collisions and attacks |
+| `combat/defense_vehicle.lua` | Vehicle weapons and hits; buildings a vehicle of ours ran into are noted |
+| `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |
 | `combat/vehicle_remote.lua` | Driving one with nobody in it |
 | `combat/clear.lua` | Facade: the `clear` tool, nests and worms |

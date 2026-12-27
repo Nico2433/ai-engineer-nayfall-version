@@ -4,7 +4,7 @@ local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local crafts = require("scripts.crew.crafts")
-local gear = require("scripts.crew.gear_swap")
+local gear_swap = require("scripts.crew.gear_swap")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
@@ -27,6 +27,7 @@ local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
 local gunproto = require("scripts.core.gun_proto")
 local how_near = require("scripts.knowledge.calm")
+local gear = require("scripts.combat.gear")
 local fill_guns = kit_roles.fill_guns
 local heal_names = kit_roles.heal_names
 local is_kit = kit_roles.is_kit
@@ -36,7 +37,6 @@ local robot_items = kit_roles.robot_items
 local robot_limit = kit_roles.robot_limit
 local roboport_score = kit_roles.roboport_score
 local robot_score = kit_roles.robot_score
-local roles = kit_roles.roles
 local slot_roles = kit_roles.slot_roles
 local thrown_score = kit_roles.thrown_score
 local usable_capsules = kit_roles.usable_capsules
@@ -140,9 +140,9 @@ local function surplus(rec, feeds)
   do
     local slots = e.get_inventory(defines.inventory.character_ammo)
     for i = 1, #slots do if slots[i].valid_for_read then keep_ammo[slots[i].name] = true end end
-    local r = roles(e)
-    for _, key in ipairs(M.ROLE_KEYS) do
-      for _, k in ipairs(r[key] and r[key].ammo and M.feed_gun(e, r[key]) or {}) do keep_ammo[k.ammo] = true end
+    local r = gear.roles(e)
+    for _, key in ipairs(gear.ROLE_KEYS) do
+      for _, k in ipairs(r[key] and r[key].ammo and gear.feed_gun(e, r[key]) or {}) do keep_ammo[k.ammo] = true end
     end
     for name in pairs(M.vehicle_ammo(rec)) do
       keep_ammo[name] = true
@@ -154,7 +154,7 @@ local function surplus(rec, feeds)
       if placed and okp and ap and ap.ammo_categories and placed.type == "ammo-turret" then
         local best = arms.pick{holder = e, cats = arms.categories(ap), force = e.force, ap = ap, turret = placed.name, enemies = {}, e = e, at = e.position}
         local t = M.targets(rec)
-        for _, k in ipairs(M.feed_turrets(e, placed, best, t.turrets * t.turret_ammo)) do keep_ammo[k.ammo] = true end
+        for _, k in ipairs(gear.feed_turrets(e, placed, best, t.turrets * t.turret_ammo)) do keep_ammo[k.ammo] = true end
       end
     end
   end
@@ -164,7 +164,7 @@ local function surplus(rec, feeds)
   -- Grid pieces the worn grid's free cells could still take stay (once it has the generator or robots they need), no more than that.
   local free = grid and grid.width * grid.height or 0
   for _, q in ipairs(grid and grid.equipment or {}) do free = free - q.shape.width * q.shape.height end
-  local steps, lifted = {}, gear.lifted(rec)
+  local steps, lifted = {}, gear_swap.lifted(rec)
   for _, s in ipairs(main.get_contents()) do
     local it = prototypes.item[s.name]
     local back = math.min(s.count, lifted[s.name] or 0)
@@ -507,9 +507,9 @@ local function hoard(rec)
   local t = M.targets(rec)
   local keep = {}
   local function keep_add(name, n) if name and n > 0 then keep[name] = (keep[name] or 0) + n end end
-  local r = roles(e)
-  for _, key in ipairs(M.ROLE_KEYS) do
-    for _, k in ipairs(r[key] and r[key].ammo and M.feed_gun(e, r[key]) or {}) do keep_add(k.ammo, k.count) end
+  local r = gear.roles(e)
+  for _, key in ipairs(gear.ROLE_KEYS) do
+    for _, k in ipairs(r[key] and r[key].ammo and gear.feed_gun(e, r[key]) or {}) do keep_add(k.ammo, k.count) end
   end
   local turret = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
   if turret then
@@ -517,7 +517,7 @@ local function hoard(rec)
     local proto = prototypes.item[turret].place_result
     local ammo = proto and arms.pick{holder = e, cats = arms.categories(gunproto.attack(proto)), force = e.force, ap = gunproto.attack(proto),
       turret = proto.name, enemies = {}, e = e, at = e.position}
-    for _, k in ipairs(proto and M.feed_turrets(e, proto, ammo, t.turrets * t.turret_ammo) or {}) do keep_add(k.ammo, k.count) end
+    for _, k in ipairs(proto and gear.feed_turrets(e, proto, ammo, t.turrets * t.turret_ammo) or {}) do keep_add(k.ammo, k.count) end
   end
   keep_add(M.best_capsule(e), t.capsules)
   for name in pairs(M.vehicle_ammo(rec)) do keep_add(name, 2 * prototypes.item[name].stack_size) end

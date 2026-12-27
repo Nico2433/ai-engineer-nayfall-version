@@ -783,12 +783,6 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     jobs.go_on(rec, job.aside)
     return true
   end
-  -- Repairs are quiet; what was done is in the status.
-  if job.defense == "repair" then
-    d.last_repair = {tick = game.tick, ok = ok, result = ok and result or nil, why = (not ok) and tostring(result) or nil}
-    if not ok then d.next_repair = game.tick + 1800 end
-    return true
-  end
   return false
 end
 

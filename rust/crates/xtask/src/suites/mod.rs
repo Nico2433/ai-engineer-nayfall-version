@@ -14,6 +14,7 @@ pub mod block_facts;
 pub mod block_green;
 pub mod block_owner;
 pub mod block_world;
+pub mod building;
 pub mod bus;
 pub mod bus_ask;
 pub mod bus_proof;
@@ -28,6 +29,7 @@ pub mod far_stock;
 pub mod fluid_lines;
 pub mod game;
 pub mod game_agent;
+pub mod gear;
 pub mod ghost_order;
 pub mod goals;
 pub mod goals_rates;
@@ -116,6 +118,7 @@ registry! {
     "block-green" => block_green,
     "improve" => improve,
     "block-owner" => block_owner,
+    "building" => building,
     "bus-tap" => bus_tap,
     "game-agent" => game_agent,
     "corpse" => corpse,
@@ -147,6 +150,7 @@ registry! {
     "far-stock" => far_stock,
     "where-is-it" => where_is_it,
     "obtain" => obtain,
+    "gear" => gear,
     "imports" => imports,
     "migration" => migration,
     "models" => models,
