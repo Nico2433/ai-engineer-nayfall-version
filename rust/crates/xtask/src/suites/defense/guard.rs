@@ -2,6 +2,9 @@
 //! do is asked of autopilot's look and counted, and no fight is played. The last rows hand the deciding part made-up facts. `CASE=guard`.
 use super::*;
 
+/// When a turret is to go up at all: the faults the engine's evaluation found.
+mod when;
+
 /// What each step uses. Its engineers are numbered from 900, carry turrets and magazines, and autopilot's own look is held off them.
 const H: &str = r#"
 local s, f = game.surfaces[1], game.forces.player
@@ -11,7 +14,7 @@ local function eng(id, x, y, turrets)
   storage.keep_busy = storage.keep_busy or {}
   storage.keep_busy[id] = true
   local e = rec.entity
-  e.insert{name = "gun-turret", count = turrets or 40}
+  if turrets ~= 0 then e.insert{name = "gun-turret", count = turrets or 40} end
   e.insert{name = "firearm-magazine", count = 400}
   e.insert{name = "repair-pack", count = 5}
   -- (So that it can make a turret when it holds none.)
@@ -23,18 +26,18 @@ local function eng(id, x, y, turrets)
   return rec
 end
 local function put(name, x, y) return s.create_entity{name = name, position = {x, y}, force = f, raise_built = false} end
-local function biter(x, y)
-  local b = s.create_entity{name = "small-biter", position = {x, y}, force = "enemy"}
+local function biter(x, y, kind)
+  local b = s.create_entity{name = kind or "small-biter", position = {x, y}, force = "enemy"}
   b.disabled_by_script = true
   return b
 end
 -- `n` biters in one group round (x, y), `here` of them by (near_x, near_y).
-local function group(n, here, x, y, near_x, near_y)
+local function group(n, here, x, y, near_x, near_y, kind)
   local g = s.create_unit_group{position = {x, y}, force = "enemy"}
   local first
   for i = 1, n do
     local at = i <= here and {near_x + (i % 6), near_y + math.floor(i / 6)} or {x + (i % 8), y + math.floor(i / 8)}
-    local b = biter(at[1], at[2])
+    local b = biter(at[1], at[2], kind)
     g.add_member(b)
     first = first or b
   end
@@ -70,6 +73,30 @@ local function look(id)
   return at
 end
 local function turrets(x, y, r) return s.count_entities_filtered{position = {x, y}, radius = r or 20, type = "ammo-turret", force = f} end
+-- The raiders have left: what was counted stays in the record.
+local function gone() for _, u in ipairs(s.find_entities_filtered{type = 'unit'}) do u.destroy() end end
+-- A raid of `n` counted at a wall of ours at (20, 0), and gone again.
+local function raided(n, kind)
+  local w = put('stone-wall', 20.5, 0.5)
+  local b = group(n, n, 24, 4, 24, 4, kind)
+  w.damage(1, 'enemy', 'physical', b)
+  b.commandable.parent_group.destroy()
+  gone()
+  return w
+end
+-- `n` turrets of `rec`'s own in a row from (16, 6), with `mags` magazines.
+local function own(rec, n, mags)
+  rec.built = rec.built or {}
+  for i = 0, n - 1 do
+    local t = put('gun-turret', 16 + 3 * i, 6)
+    if mags > 0 then t.insert{name = 'firearm-magazine', count = mags} end
+    rec.built[t.unit_number] = t
+  end
+  rec.built_index = nil
+end
+-- What the place was last told of (the code), and how many places' answers are in the log.
+local function said() local out for _, p in pairs(storage.guard or {}) do if p.position then out = p.answer or out end end return out or 'nothing' end
+local function lines(id, text) local n = 0 for _, x in ipairs(storage.engineers[id].auto.log or {}) do if x.text:find(text, 1, true) then n = n + 1 end end return n end
 local function says(out)
   rcon.print(type(out) == "table" and helpers.table_to_json(out) or type(out) == "string" and ('"' .. (out:gsub('"', "'")) .. '"') or tostring(out))
 end
@@ -81,7 +108,7 @@ async fn fresh(server: &Server) -> R<()> {
         server,
         "for id, r in pairs(storage.engineers) do if id >= 900 then if r.entity and r.entity.valid then r.entity.destroy() end \
            storage.engineers[id] = nil if storage.keep_busy then storage.keep_busy[id] = nil end end end \
-         storage.engineer_order, storage.guard, storage.guard_gathered, storage.sally = nil, nil, nil, nil \
+         storage.engineer_order, storage.guard, storage.guard_gathered, storage.sally, storage.attack_counts = nil, nil, nil, nil, nil \
          game.forces.player.get_item_production_statistics(game.surfaces[1]).clear() rcon.print(1)",
     )
     .await?;
@@ -131,7 +158,7 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
     ask(
         server,
         "eng(900, -20, 0) plates(20000) local w = put('stone-furnace', 21, 1) local b = group(40, 40, 24, 4, 24, 4) \
-         w.damage(1, 'enemy', 'physical', b) w.die('enemy', b) says(1)",
+         w.damage(1, 'enemy', 'physical', b) w.die('enemy', b) gone() says(1)",
     )
     .await?;
     looks(server, 900, 6).await?;
@@ -287,13 +314,13 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
     fresh(server).await?;
     ask(
         server,
-        "eng(900, -20, 0, 2) local w = put('stone-wall', 20.5, 0.5) local b0 = group(70, 70, 24, 4, 24, 4) w.damage(1, 'enemy', 'physical', b0) says(1)").await?;
+        "eng(900, -20, 0, 2) local w = put('stone-wall', 20.5, 0.5) local b0 = group(70, 70, 24, 4, 24, 4) w.damage(1, 'enemy', 'physical', b0) gone() says(1)").await?;
     looks(server, 900, 1).await?;
     wait_ticks(server, 3).await?;
     fresh(server).await?;
     ask(
         server,
-        "eng(900, -20, 0, 2) local w = put('stone-wall', 20.5, 0.5) local b = group(70, 70, 24, 4, 24, 4) w.damage(1, 'enemy', 'physical', b) says(1)",
+        "eng(900, -20, 0, 2) local w = put('stone-wall', 20.5, 0.5) local b = group(70, 70, 24, 4, 24, 4) w.damage(1, 'enemy', 'physical', b) gone() says(1)",
     )
     .await?;
     let placed = looks(server, 900, 4).await?;
@@ -313,7 +340,7 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
     fresh(server).await?;
     ask(
         server,
-        "eng(900, -20, 0, 2) plates(1000) local w = put('stone-wall', 20.5, 0.5) local b = group(70, 70, 24, 4, 24, 4) w.damage(1, 'enemy', 'physical', b) says(1)",
+        "eng(900, -20, 0, 2) plates(1000) local w = put('stone-wall', 20.5, 0.5) local b = group(70, 70, 24, 4, 24, 4) w.damage(1, 'enemy', 'physical', b) gone() says(1)",
     )
     .await?;
     let placed = looks(server, 900, 5).await?;
@@ -564,6 +591,8 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
             && got["kept"] == json!(true),
         &got,
     );
+
+    when::cases(server, &mut wrong).await?;
 
     // The deciding part alone: made-up facts in, the answer out.
     fresh(server).await?;

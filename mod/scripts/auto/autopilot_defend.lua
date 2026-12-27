@@ -171,7 +171,7 @@ function P.guard_first(rec, w)
   if not threatened or (first and guards.left_alone(first)) then return false end
   local none, tech = no_turret(rec.entity.force)
   if none then return tech ~= nil end
-  return first ~= nil and not pollution.guarded(rec, first.position)
+  return first ~= nil and not guards.covered(rec, first)
 end
 
 local function defend(rec, w)
@@ -200,7 +200,7 @@ local function defend(rec, w)
   local answer = guards.next(rec, {by = "autopilot", kit = with, threatened = threatened})
   local task = answer.under_way
   if not (task and task.by == rec.id and task.n) then return nil end
-  local place, turret, proto, ammo = task.place, with.turret, with.proto, with.ammo
+  local place, turret, proto, ammo = task.place, with.turret, with.proto, task.ammo or with.ammo
   -- Two turrets (`b` nil: one) with a few magazines each.
   local function turrets_at(a, b)
     local spots, at = {a, b}, {}

@@ -1,7 +1,7 @@
 -- Pollution and the enemy: nests that soak up pollution send attacks, so keep-busy watches how near the pollution cloud (what the
 -- map's pollution overlay shows) is to them. As it comes near one, gun turrets with ammo go up on that side first. While they stand
 -- loaded and nothing is being lost, building goes on, cloud over the nest or not. What pollutes is held back (M.hold, asked by both
--- routes) only while a side it is at has no loaded turret, or for a few minutes after buildings were lost: no new drills, boilers or
+-- routes) only while a side it is at has fewer loaded turrets than it wants, or for a few minutes after buildings were lost: no new drills, boilers or
 -- machines, and some of keep-busy's drills are asked to be held off until it is over (production/machine_off.lua, which has the last word).
 -- The opening (ten iron furnaces, power, a lab) is never held back: without it there is nothing to guard with.
 --
@@ -13,6 +13,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
 local places = require("scripts.knowledge.guard_places")
+local guards = require("scripts.combat.guards")
 local by_type = require("scripts.core.built")
 local machine_off = require("scripts.production.machine_off")
 local index = require("scripts.production.index")
@@ -44,8 +45,6 @@ local PAUSED_AT_ONCE = 3
 local KEEP = {["iron-ore"] = 2, ["copper-ore"] = 1}
 -- A coal mine drill whose chest holds this much is spare.
 local FULL_CHEST = 200
--- A turret that can fire this near a spot covers it.
-M.COVER = 15
 -- Turret spots go this far from our building toward the nest.
 local GUARD_AHEAD = 10
 -- With no nest known: the revealed map's edge is scouted at once from this many chunks off (polluted chunks checked
@@ -274,11 +273,6 @@ function M.threatened(rec, home)
   return not p.off and p.level ~= "clear", p
 end
 
--- Whether turrets that can fire, `want` of them (one), cover `at`.
-function M.guarded(rec, at, want)
-  return #arms.defenders(rec.entity.surface, rec.entity.force, at, M.COVER, want or 1) >= (want or 1)
-end
-
 -- Why nothing that pollutes is built now, or nil when it may be (see the top). Looked at once a reading, a loss at once.
 function M.hold(rec, home)
   local s = rec.auto
@@ -289,8 +283,8 @@ function M.hold(rec, home)
   if p.bare == nil then
     p.bare = false
     for _, guard in ipairs(places.spots(rec.entity.surface_index, rec.entity.force.index)) do
-      if guard.near and not M.guarded(rec, guard) then
-        p.bare = "no loaded turret stands at " .. where(guard) .. ", toward the nest the pollution is at"
+      if guard.near and not guards.covered(rec, guard.place) then
+        p.bare = "not enough loaded turrets stand at " .. where(guard) .. ", toward the nest the pollution is at"
         break
       end
     end

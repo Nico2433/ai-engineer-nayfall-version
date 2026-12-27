@@ -19,6 +19,7 @@ M.NEAR_HOME = 250      -- nothing farther than this from every engineer's home i
 M.URGENT = 30 * 60     -- a loss holds the mod's lesser rounds back this long (job/jobs_break)
 M.MEMORY = 60 * 3600   -- what stood at a place is put back within this long
 local MOST = 96        -- places a surface and force; the one longest quiet goes first
+local READ_KEPT = 10 * 3600 -- what an engineer read of the nests toward a place counts this long
 local REPAIRS_MOST = 80
 local RINGS_MOST = 8
 local SPEND_TICKS = 10 * 3600
@@ -120,6 +121,13 @@ function M.gathered(group)
   if #list > 8 then table.remove(list, 1) end
 end
 
+-- The engineer whose own `entity` is (it built it, or was given it), by id; nil: nobody's.
+function M.owner_of(entity)
+  for _, id in ipairs(util.engineer_order()) do
+    if (storage.engineers[id].built or {})[entity.unit_number] then return id end
+  end
+end
+
 -- Something of ours was destroyed (by `cause`). A turret: as many as stood there are to stand again, and it is what the robots put
 -- back; its enemy is counted once for each time it took one that had been put back since (`p.put`).
 function M.lost(entity, cause)
@@ -147,11 +155,8 @@ function M.lost(entity, cause)
   end
   local key = parts.tile_key(entity.position)
   p.down = p.down or {surface = surface.name, parts = {}}
-  local owner
-  for _, id in ipairs(util.engineer_order()) do
-    if not owner and (storage.engineers[id].built or {})[entity.unit_number] then owner = id end
-  end
-  p.down.parts[key] = {name = entity.name, type = entity.type, x = at.x, y = at.y, dir = entity.direction, quality = entity.quality.name, mine = owner}
+  p.down.parts[key] = {name = entity.name, type = entity.type, x = at.x, y = at.y, dir = entity.direction, quality = entity.quality.name,
+    mine = M.owner_of(entity)}
   local robots = p.down.robots
   if robots then robots.since[key], robots.gave_up[key] = nil, nil end
 end
@@ -162,11 +167,11 @@ function M.bitten(entity, cause, attackers)
   local surface, force = entity.surface.index, entity.force.index
   local p = make(surface, force, entity.position)
   p.seen, p.due, p.named = game.tick, true, p.named == "loss" and "loss" or "bite"
+  if p.counted and game.tick - p.counted < 60 then return end
+  p.counted = game.tick
   -- (Whose it is: not every kind of thing has an owner to ask for.)
   local ok, user = pcall(function() return entity.last_user end)
   p.user = ok and user and user.index or p.user
-  if p.counted and game.tick - p.counted < 60 then return end
-  p.counted = game.tick
   p.nest = nest_for(surface, entity.position) or p.nest
   local n, kinds = attackers or 0, nil
   local members, theirs = raids.group(cause)
@@ -293,7 +298,7 @@ end
 
 -- A player removed `ghost`: a destroyed turret of theirs isn't wanted there any more.
 function M.ghost_taken(ghost)
-  if not (ghost and ghost.valid and ghost.type == "entity-ghost") then return end
+  if not (ghost and ghost.valid and ghost.type == "entity-ghost" and ghost.ghost_type == "ammo-turret") then return end
   local key = parts.tile_key(ghost.position)
   for _, p in ipairs(M.list(ghost.surface.index, ghost.force.index)) do
     local part = p.down and p.down.parts[key]
@@ -304,10 +309,11 @@ function M.ghost_taken(ghost)
   end
 end
 
--- A player took the turret `entity` out: it isn't put back, and no more go up there for half an hour.
+-- The turret `entity` was taken out on purpose (`by`: the player whose hand or mark it is, or true: somebody's order): it isn't put
+-- back, and no more go up there for half an hour.
 local TAKEN_FOR = 30 * 3600
-function M.taken(entity, player_index)
-  if not (player_index and entity and entity.valid and entity.type == "ammo-turret") then return end
+function M.taken(entity, by)
+  if not (by and entity and entity.valid and entity.type == "ammo-turret") then return end
   local p = M.at(entity.surface.index, entity.force.index, entity.position)
   if not p then return end
   p.taken_till, p.due, p.stood, p.down, p.stand = game.tick + TAKEN_FOR, true, nil, nil, nil
@@ -355,11 +361,25 @@ function M.cloud(surface, force, by, spots, threats)
       p.cloud = nil
       if not (p.lost_at or p.raid or p.repairs) then M.drop(p) end
     end
+    local n, unit, nest, d = raids.nests(threats, p.position)
+    p.from = p.from or {}
+    p.from[by] = {n = n, unit = unit, nest = nest and {x = nest.x, y = nest.y}, d = d, tick = game.tick}
     if p.nests_seen then
-      local n, unit = raids.nests(threats, p.position)
-      if unit ~= p.kind_seen or math.abs(n - p.nests_seen) >= A_TURRETS_WORTH then p.due = true end
+      local most, kind = M.nests(p)
+      if kind ~= p.kind_seen or math.abs(most - p.nests_seen) >= A_TURRETS_WORTH then p.due = true end
     end
   end
+end
+
+-- The nests that send raids at `p`, as raids.nests answers: of what each engineer read of them lately (`p.from`) and of `threats`,
+-- the reading that has the most.
+function M.nests(p, threats)
+  local n, unit, nest, d = raids.nests(threats, p.position)
+  for _, by in ipairs(sorted.keys(p.from or {})) do
+    local x = p.from[by]
+    if x.n > n and game.tick - x.tick < READ_KEPT then n, unit, nest, d = x.n, x.unit, x.nest, x.d end
+  end
+  return n, unit, nest, d
 end
 
 -- The places the cloud names, the nearest nest's first: {x, y, near}.
