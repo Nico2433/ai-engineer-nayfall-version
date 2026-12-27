@@ -107,7 +107,7 @@ To add a job kind:
 | `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
 | `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests are given to it (`allowed_chests`, `given_chests`, `given`), chest groups, `/ai supply` |
-| `job/jobs_break.lua` | Who has the engineer (`may_break`): what may cut its job (danger, a reload, a sally) and what takes it when free, in one order (corpse, queue and blocks, standing orders, its own rounds); each part says when it is due (`deaths.due`, `jobs.queued`, `memory.replace_due`, `memory.keep_due`) |
+| `job/jobs_break.lua` | Who has the engineer (`may_break`): what may cut its job (danger, a reload, a sally) and what takes it when free, in one order (corpse, queue and blocks, standing orders, turrets after a loss, its own rounds); each part says when it is due (`deaths.due`, `jobs.queued`, `memory.replace_due`, `memory.keep_due`, `guard_places.due`) |
 | `job/jobs_group.lua` | `take` round a line of machines until it has the count |
 | `job/jobs_find.lua` | Finding what to mine, the nearest source, the entity at a spot |
 | `job/jobs_gather.lua` | Mining what is missing before another job |
@@ -182,6 +182,8 @@ To add a job kind:
 | `knowledge/belts.lua` | Following standing belts: what is ahead of and behind one, and the walk along them |
 | `knowledge/tech.lua` | Which technology opens a recipe, the first to research on the way, how a trigger unlocks |
 | `knowledge/poles.lua` | Which electric pole for a use (powering machines, a long way), from prototype facts and what's at hand |
+| `knowledge/guard_places.lua` | The places guarded (`storage.guard`): what was lost, bitten, damaged or has the cloud at it, ordered rings, what was spent |
+| `knowledge/raids.lua` | What there is of a raid: an attacker's group, what the spawners keep out, the nests of a reading that reach a spot |
 | `knowledge/reach.lua` | What the force can really make where it stands |
 | `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
 | `knowledge/turret_posts.lua` | Which turrets guard a place of ours and which stand out in the open, and which places taking some leaves bare |
@@ -202,6 +204,7 @@ To add a job kind:
 | `knowledge/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
 | `knowledge/danger.lua` | How dangerous a spot is |
 | `knowledge/calm.lua` | How near an enemy has to be to matter, by what is to be done there |
+| `knowledge/calm_walk.lua` | What a walk on foot would cost, by what it has on and what is seen (a part of calm) |
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |
 | `knowledge/arms.lua` | The one owner of which ammo, gun or turret |
 | `knowledge/arms_line.lua` | What stands in a line of fire: what of ours it would hit, and the trees and rocks that take a flying round that doesn't pierce |
@@ -345,8 +348,8 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_fields.lua` | Their fields and smelting area |
 | `auto/autopilot_belts.lua` | Their belt routes |
 | `auto/autopilot_science.lua` | The lab and red science |
-| `auto/autopilot_defend.lua` | Turrets where it was attacked, radar, scouting |
-| `auto/pollution.lua` | How near the cloud is to nests, where turrets go for it (`guards`), and `hold`: why nothing that pollutes is built now, asked by both routes (`held`: for one job) |
+| `auto/autopilot_defend.lua` | Puts up the turrets `combat/guards` sends it for, radar, scouting |
+| `auto/pollution.lua` | How near the cloud is to nests, the spots toward them (handed to `knowledge/guard_places`), and `hold`: why nothing that pollutes is built now, asked by both routes (`held`: for one job) |
 | `auto/replace.lua` | The order to replace a destroyed vehicle |
 
 ## combat
@@ -393,6 +396,8 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/clear_stages.lua` | The fight's stages |
 | `combat/clear_walk.lua` | Walking under threat; moving turrets |
 | `combat/turret_need.lua` | How many turrets and magazines a fight takes |
+| `combat/guards.lua` | The engine of who sees to an attack and with how many turrets: `decide` works out from facts (done, under way, wait, no), `next` follows it |
+| `combat/guards_need.lua` | The raid to expect at a place and the turrets that hold it |
 | `combat/faster.lua` | Whether a unit outruns the engineer |
 | `combat/sally.lua` | Goes by itself when something of ours is bitten and it can win, then back to its job |
 | `combat/clear_edge.lua` | A vehicle's way round a group, from the outside in |

@@ -96,9 +96,8 @@ local function light_of(id)
   local status = storage.status[id] or ""
   if rec then
     if rec.shooting or not (rec.entity and rec.entity.valid) then return "alert" end
-    for _, a in ipairs(rec.auto and rec.auto.attacks or {}) do
-      if game.tick - a.tick < ALERT_TICKS then return "alert" end
-    end
+    local lost = rec.auto and rec.auto.lost_at
+    if lost and game.tick - lost < ALERT_TICKS then return "alert" end
   end
   if status:find("^Thinking") then return "thinking" end
   if status:find("^Working") or (rec and (rec.job or rec.crafting)) then return "working" end

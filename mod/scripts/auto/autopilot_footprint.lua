@@ -101,6 +101,16 @@ local function pole_swap(e, old, avoid)
   return best
 end
 
+-- The poles `pole` is wired to.
+local function wired(pole)
+  local out = {}
+  for _, c in ipairs(pole.get_wire_connector(defines.wire_connector_id.pole_copper, true).connections) do
+    local q = c.target.owner
+    if q.type == "electric-pole" then out[#out + 1] = q end
+  end
+  return out
+end
+
 -- The poles that take over from `old`, to stand out of `avoid`: one near it (pole_swap), else one that powers what only the old one did and a
 -- line (poles.way) from it to each pole the old one held. Nil when there's no way round.
 local BYPASS_TRIES = 12
@@ -115,11 +125,7 @@ local function pole_bypass(e, old, avoid)
   for _, x in ipairs(powered_round(surface, force, old, reach)) do
     if not poles.supplier(surface, force, x.bounding_box, function(p) return p ~= old end) then alone[#alone + 1] = x end
   end
-  local held = {}
-  for _, c in ipairs(old.get_wire_connector(defines.wire_connector_id.pole_copper, true).connections) do
-    local q = c.target.owner
-    if q.type == "electric-pole" then held[#held + 1] = q end
-  end
+  local held = wired(old)
   local tries = 0
   for _, d in ipairs(offsets()) do
     local p = {x = o.x + d[1], y = o.y + d[2]}
@@ -145,6 +151,63 @@ local KEEP = {boiler = true, generator = true, ["offshore-pump"] = true, pipe = 
 local function movable(rec, other)
   return (rec.built or {})[other.unit_number] and not other.last_user and (not KEEP[other.type] or smelter.is(other))
 end
+
+-- Whether the other poles `pole` is wired to need it to stay joined to each other (those in `gone` don't count).
+local function holds(pole, gone)
+  local round = {}
+  for _, q in ipairs(wired(pole)) do
+    if not gone[q.unit_number] then round[#round + 1] = q end
+  end
+  if #round < 2 then return false end
+  local seen, queue = {[pole.unit_number] = true, [round[1].unit_number] = true}, {round[1]}
+  local i = 1
+  while queue[i] and i <= 100 do
+    for _, q in ipairs(wired(queue[i])) do
+      if not seen[q.unit_number] and not gone[q.unit_number] then seen[q.unit_number] = true; queue[#queue + 1] = q end
+    end
+    i = i + 1
+  end
+  for _, q in ipairs(round) do
+    if not seen[q.unit_number] then return true end
+  end
+  return false
+end
+
+-- The poles that served only an electric `drill` being taken up, and what else `gone` has (by unit number; the drill and these go
+-- into it): of the engineer's, from those that power it outwards along the wires, each that powers nothing else by itself and that
+-- no other pole hangs from. Farthest first, so a job cut short leaves the rest still joined to the drill. `kept(pole)`: these stay.
+function P.spent_poles(rec, drill, gone, kept)
+  if not drill.prototype.electric_energy_source_prototype then return {} end
+  local surface, force = drill.surface, drill.force
+  gone[drill.unit_number] = true
+  local queue = {}
+  -- (Every one that powers it: none is taken as the answer.)
+  poles.supplier(surface, force, drill.bounding_box, function(pole) queue[#queue + 1] = pole return false end)
+  local function serves(pole)
+    local reach = poles.supply_of(pole.name, pole.quality)
+    local function other(p) return p ~= pole and not gone[p.unit_number] end
+    for _, x in ipairs(powered_round(surface, force, pole, reach)) do
+      if not gone[x.unit_number] and poles.supplies(pole.position, reach, x.bounding_box)
+        and not poles.supplier(surface, force, x.bounding_box, other) then return true end
+    end
+    return false
+  end
+  local out, i = {}, 1
+  while queue[i] do
+    local pole = queue[i]
+    if not gone[pole.unit_number] and movable(rec, pole) and not (kept and kept(pole)) and not serves(pole) and not holds(pole, gone) then
+      gone[pole.unit_number] = true
+      table.insert(out, 1, pole)
+      -- (Its neighbours are looked at, again if they held it a moment ago.)
+      for _, q in ipairs(wired(pole)) do queue[#queue + 1] = q end
+    end
+    i = i + 1
+  end
+  return out
+end
+
+-- Whether `other` is a small pole of the engineer's: one a line may move out of its way.
+function P.own_pole(rec, other) return other.name == POLE and movable(rec, other) end
 
 -- The building that has the spot of `part` ({item, position, direction}) and stays there, or nil. (Not who or what only passes by.)
 local PASSES = {unit = true, ["spider-unit"] = true, ["segmented-unit"] = true, segment = true, car = true, ["spider-vehicle"] = true,
@@ -197,7 +260,16 @@ function P.clear_way(rec, steps, places)
   for _, step in ipairs(steps) do
     if step.action == "place" then avoid[#avoid + 1] = box_of(step) end
   end
-  local out, seen = {}, {}
+  local out, seen, gone = {}, {}, {}
+  -- (A pole within wire reach of a planned one may be what the plan's power comes from.)
+  local function planned_on(pole)
+    if seen[pole.unit_number] or own[pole.name .. "@" .. key_of(pole.position)] then return true end
+    for _, pl in ipairs(places) do
+      local proto = prototypes.item[pl[1]].place_result
+      if proto.type == "electric-pole" and util.distance(pl[2].position, pole.position) <= wire_reach() then return true end
+    end
+    return false
+  end
   for _, step in ipairs(steps) do
     if step.action == "place" then
       -- (Whole tiles: the game snaps a part to the tile grid, so a pole planned on a tile's edge takes the
@@ -234,6 +306,12 @@ function P.clear_way(rec, steps, places)
                 avoid[#avoid + 1] = box
                 break
               end
+            end
+          end
+          if other.type == "mining-drill" then
+            for _, pole in ipairs(P.spent_poles(rec, other, gone, planned_on)) do
+              seen[pole.unit_number] = true
+              out[#out + 1] = {action = "pick_up", x = pole.position.x, y = pole.position.y}
             end
           end
           out[#out + 1] = {action = "pick_up", x = other.position.x, y = other.position.y}

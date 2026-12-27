@@ -16,6 +16,8 @@ local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
+local locate = require("scripts.core.where")
+local gui = require("scripts.ui.gui")
 local gunproto = require("scripts.core.gun_proto")
 local choose = clear_estimate.choose
 local board_load = clear_estimate.board_load
@@ -109,6 +111,8 @@ function stages.pick(rec, job)
   end
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
   local seat = rec.entity.vehicle
+  local owner = plan.may_end_short and locate.owner_player(rec) -- (said to them before it starts)
+  if owner and owner.connected then gui.log(rec.id, rec.name or "Engineer", plan.may_end_short, true) end
   if seat and seat.valid and plan.vehicle ~= seat then engineer.leave_vehicle(rec) end
   job.group, job.plan, job.since, job.loaded = group, plan, game.tick, nil
   job.site = job.site or {x = group[1].position.x, y = group[1].position.y}
@@ -190,6 +194,9 @@ function stages.prepare(rec, job)
     if short > 0 and (crafts.awaits(rec, job, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end
   job.at, job.stand, job.safe, job.first = nil, nil, nil, nil
+  -- (Kept since `pick`, a tick ago or all the crafting: some of it may have died since.)
+  job.group = alive(job.group)
+  if #job.group == 0 then next_stage(job, "pick") return end
   local at, stand, safe, first = positions(e, job.group, plan.range)
   job.at, job.stand, job.safe, job.first = at, ground(e, stand), ground(e, safe), {x = first.position.x, y = first.position.y}
   next_stage(job, "muster")

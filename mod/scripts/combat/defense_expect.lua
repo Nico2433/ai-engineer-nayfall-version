@@ -6,6 +6,7 @@ local util = require("scripts.core.util")
 local threat = require("scripts.knowledge.threat")
 local enemies_of = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
+local raids = require("scripts.knowledge.raids")
 local M = {}
 
 M.RECALL_TICKS = 30 * 3600 -- an attack or a shelling counts for half an hour
@@ -25,7 +26,6 @@ end
 function M.wave(rec, center, sendable, sendable_unit)
   local e = rec.entity
   local d = rec.defense or {}
-  local evolution = game.forces.enemy.get_evolution_factor(e.surface)
   local by, seen_n = {}, 0
   local function mobile(name) local p = prototypes.entity[name] return p and enemies_of.is_roaming(p.type) and p or nil end
   for _, en in ipairs(threat.enemies(e.surface, e.force, center, threat.AROUND)) do
@@ -38,11 +38,7 @@ function M.wave(rec, center, sendable, sendable_unit)
   local sh = d.shelled
   if sh and game.tick - sh.tick < M.RECALL_TICKS and util.distance(sh, center) < 800 then shelled = math.min(sh.units or 0, NEST_CAP) end
   local ahead = math.min(sendable or 0, NEST_CAP) -- (what the nests a gun to be fortified will fire at can send)
-  local nearby, nearest_unit = 0, nil
-  for _, s in ipairs(enemies_of.near(e.surface, e.force, center, NEST_REACH, {"unit-spawner"})) do
-    nearby = nearby + enemies_of.sends(s.prototype)
-    nearest_unit = nearest_unit or enemies_of.spawned(s.prototype, evolution)
-  end
+  local nearby, nearest_unit = raids.spawners(e.surface, e.force, center, NEST_REACH)
   nearby = math.min(nearby, NEST_CAP)
   local n = math.max(seen_n, recalled, shelled, ahead, math.floor(nearby * NEST_SHARE))
   -- The kinds of what is not in sight: those of the attack remembered, scaled to its count.

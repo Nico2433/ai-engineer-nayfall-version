@@ -204,21 +204,25 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     // No ground for turrets at one place: another guard is still a reason to guard first, and that place is one again after a while.
     bare(
         "turret_room",
-        r#"local D, pol = mod('autopilot_defend'), mod('pollution') local guards = {{x = 0, y = 0}}
+        r#"local D, pol, P = mod('autopilot_defend'), mod('pollution'), mod('guard_places')
+        storage.guard = nil storage.keep_busy = storage.keep_busy or {} local busy = storage.keep_busy[rec.id] storage.keep_busy[rec.id] = true
+        local function toward(x) P.cloud(s.index, f.index, rec.id, {{x = x, y = 0, near = true}}, {}) end
+        local function place() return P.spots(s.index, f.index)[1].place end
+        toward(0)
         local tech = f.technologies["gun-turret"] local had = tech.researched tech.researched = true
         local w = {turrets = {}, count = {}} e.insert{name = "gun-turret", count = 4} e.insert{name = "firearm-magazine", count = 60}
         for x = -14, 14 do for y = -14, 14 do if s.can_place_entity{name = "stone-wall", position = {x + 0.5, y + 0.5}, force = f} then put("stone-wall", x + 0.5, y + 0.5) end end end
         local ok, err = pcall(function()
-          with(pol, "threatened", function() return true, {guards = guards} end, function() with(pol, "guarded", function() return false end, function()
+          with(pol, "threatened", function() return true end, function() with(pol, "guarded", function() return false end, function()
             assert(D.guard_first(rec, w), "it guards first")
             assert(not D.defend(rec, w) and a.news:find("no room", 1, true), tostring(a.news))
             assert(not D.guard_first(rec, w), "there is no room for them")
-            guards[1] = {x = 200, y = 0} assert(D.guard_first(rec, w), "one place without room ended guarding first for good")
-            guards[1] = {x = 0, y = 0} for k in pairs(a.no_turret_room or {}) do a.no_turret_room[k] = game.tick end
+            toward(200) assert(D.guard_first(rec, w), "one place without room ended guarding first for good")
+            toward(0) place().off_till = game.tick
             assert(D.guard_first(rec, w), "it isn't looked at again")
           end) end)
         end)
-        tech.researched = had assert(ok, err)"#,
+        tech.researched = had storage.guard, storage.keep_busy[rec.id] = nil, busy assert(ok, err)"#,
     )
     .await?;
     let plant = |name: &'static str, body: &'static str| {
@@ -404,6 +408,31 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         end) rec.auto = was assert(ok, err)"#,
     )
     .await?;
+    // The pairs the ore lines replace come out with the poles that only served them; one that powers or holds something else stays.
+    bare(
+        "pair_poles",
+        r#"local ap = mod('autopilot')
+        local function pole_at(x, y) return own(put("small-electric-pole", x, y)) end
+        pole_at(7.5, -1.5) pole_at(11.5, -4.5) pole_at(16.5, -6.5)
+        local drill, furnace = own(put("electric-mining-drill", 14.5, -6.5)), own(put("stone-furnace", 14, -4))
+        local fed = put("stone-furnace", -10, -10) fed.insert{name = "iron-ore", count = 5}
+        a.ore_plan = {done = true, surface = s.name, parts = {}, places = {}, fields = {}}
+        local function picks()
+          local out = {}
+          with(ap, "lines_make", function() return true end, function()
+            local job = assert(ap.ore_lines(rec, {line_furnaces = {fed}, burner_pairs = {}, dry_pairs = {}, count = {},
+              electric_pairs = {{drill = drill, furnace = furnace, ore = "iron-ore"}}}), "no pick-up")
+            for _, st in ipairs(job.args.steps) do out[#out + 1] = st.x .. "," .. st.y end
+          end)
+          return table.concat(out, " ")
+        end
+        local got = picks() assert(got == "7.5,-1.5 11.5,-4.5 16.5,-6.5 14.5,-6.5 14,-4", "its whole feed line: " .. got)
+        local arm = own(put("inserter", 10.5, -6.5))
+        got = picks() assert(got == "16.5,-6.5 14.5,-6.5 14,-4", "a pole that powers an inserter stays: " .. got)
+        arm.destroy() put("small-electric-pole", 9.5, 3.5)
+        got = picks() assert(got == "11.5,-4.5 16.5,-6.5 14.5,-6.5 14,-4", "a pole a player's hangs from stays: " .. got)"#,
+    )
+    .await?;
     let run = |name: &'static str, body: &'static str| {
         let code = [
             LINE,
@@ -427,6 +456,33 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         end
         assert(drill(job), "the rest of the ore is still there: " .. tostring(a.news))
         assert(not a.news, "nothing was built: " .. tostring(a.news))"#,
+    )
+    .await?;
+    // The engineer's own pole on the tiles the belt goes on by is moved; a player's stays, and is named.
+    run(
+        "grow_pole",
+        r#"for x = -6, -1 do for y = -4, 4 do s.create_entity{name = "iron-ore", position = {x + 0.5, y + 0.5}, amount = 5000} end end
+        e.insert{name = "transport-belt", count = 20} rec.built = rec.built or {}
+        local pole = put("small-electric-pole", -2.5, 0.5) rec.built[pole.unit_number] = pole
+        local job = assert(grow(), "the line doesn't grow past the engineer's pole: " .. tostring(a.news))
+        local up_at, moved, gone, belt
+        for i, st in ipairs(job.args.steps) do
+          if st.action == "pick_up" and st.x == -2.5 and st.y == 0.5 then gone = i end
+          if st.item == "small-electric-pole" and st.y == 0.5 and st.x == -2.5 then error("placed back on the belt") end
+          if st.item == "small-electric-pole" then up_at = up_at or i end
+          if st.item == "transport-belt" and st.x == -2.5 then belt = i end
+        end
+        assert(up_at and gone and belt and up_at < gone and gone < belt, "another pole up, then this one off, then the belt: " .. serpent.line(job.args.steps))
+        pole.destroy()
+        -- (Ore under the line's next drills alone: none for a drill beside the belt.)
+        for _, x in pairs(s.find_entities_filtered{name = "iron-ore"}) do if x.position.x > -2 or x.position.x < -5 then x.destroy() end end
+        local theirs = put("small-electric-pole", -2.5, 0.5)
+        a.growing, a.field_retry_at, a.news, a.branch_at, a.said = nil, {}, nil, nil, nil
+        job = grow() assert(not job, "built over a player's pole: " .. serpent.line(job))
+        -- (No side belt either: its rows count as tried.)
+        a.branch_at = {["iron-ore"] = {i = 0, n = 99}}
+        job = grow() assert(not job, "built over a player's pole: " .. serpent.line(job))
+        assert(theirs.valid and tostring(a.news):find("a small-electric-pole at", 1, true), "what stands in the way: " .. tostring(a.news))"#,
     )
     .await?;
     // Taken out while it goes up: not built, not said to be, and left for a while.

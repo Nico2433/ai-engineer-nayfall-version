@@ -141,9 +141,12 @@ pub(super) async fn damage_reading(server: &Server) -> R<()> {
         server
             .lua("storage.dummy.health=storage.dummy.max_health rcon.print(1)")
             .await?;
+        // (Twenty seconds: ten shots of the tesla turret. In four, one shot more or less at the ends was half as much again.)
         let first = server.lua(AT).await?;
-        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        server.lua("game.speed=5 rcon.print(1)").await?;
+        wait_ticks(server, 1200).await?;
         let last = server.lua(AT).await?;
+        server.lua("game.speed=1 rcon.print(1)").await?;
         let two = |t: &str| -> (f64, f64) {
             let mut v = t.split_whitespace().filter_map(|x| x.parse().ok());
             (v.next().unwrap_or(0.0), v.next().unwrap_or(0.0))
@@ -546,7 +549,7 @@ pub(super) async fn damage_scope(server: &Server) -> R<()> {
              local wall = s.create_entity{name = 'stone-wall', position = {26, 20}, force = 'player'} \
              wall.damage(5, 'neutral', 'impact', car) local d = rec.defense or {} \
              local biter = s.create_entity{name = 'small-biter', position = {27, 20}, force = 'enemy'} wall.damage(5, 'enemy', 'physical', biter) \
-             rcon.print(helpers.table_to_json({repair = d.repairs and d.repairs[wall.unit_number] ~= nil, counts = storage.dscope}))",
+             rcon.print(helpers.table_to_json({repair = mod('guard_places').damaged_unit(rec, wall.unit_number), counts = storage.dscope}))",
         )
         .await?;
     println!("damagescope: own things: {hit}");

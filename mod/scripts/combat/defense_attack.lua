@@ -1,15 +1,14 @@
 -- Defense attack events: note_attack (the base_attacked event) and what counts as a real attack.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local geometry = require("scripts.core.geometry")
-local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
-local route = require("scripts.crew.vehicle_route")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local arms = require("scripts.knowledge.arms")
 local M = require("scripts.combat.defense_shared")
 local defense_expect = require("scripts.combat.defense_expect")
 local defense_ammo = require("scripts.combat.defense_ammo")
+local places = require("scripts.knowledge.guard_places")
 local ATTACK_TOLD = defense_ammo.ATTACK_TOLD
 local owned = defense_ammo.owned
 
@@ -40,37 +39,7 @@ function M.attack_refusal(rec, args, tool)
     serpent.line({x = math.floor(last.position.x), y = math.floor(last.position.y)}), math.floor((game.tick - last.tick) / 60), tool,
     math.floor(util.distance(dest, last.position)))
 end
--- Something of ours hit in an attack (a turret, a wall, a vehicle parked by the base) is remembered for the repair job, which runs when the
--- engineer is idle with repair packs at hand (defense_vehicle's `repair`, the one that mends what a vehicle ran into too). Once, by the
--- engineer whose home is nearest (within HOME_NEAR); a vehicle someone drives is its driver's to look after.
-local REPAIRS_MAX, HOME_NEAR = 80, 250
-function M.mark_damaged(entity)
-  local unit = entity.unit_number
-  if not unit then return end
-  -- (Already marked: nothing to do, and nothing of the game's asked first.)
-  local order = util.engineer_order()
-  for _, id in ipairs(order) do
-    local d = storage.engineers[id].defense
-    if d and d.repairs and d.repairs[unit] then return end
-  end
-  if containers.is_vehicle(entity.type) and route.occupant(entity) then return end
-  local nearest, nearest_d = nil, HOME_NEAR
-  for _, id in ipairs(order) do
-    local rec = storage.engineers[id]
-    local e = rec.entity
-    if e and e.valid and e.force == entity.force and e.surface == entity.surface then
-      local away = util.distance(entity.position, locate.home(rec))
-      if away < nearest_d then nearest, nearest_d = rec, away end
-    end
-  end
-  if not nearest then return end
-  local d = nearest.defense or {}
-  nearest.defense = d
-  if (d.repairs_n or 0) >= REPAIRS_MAX then return end
-  d.repairs = d.repairs or {}
-  d.repairs[unit] = entity
-  d.repairs_n = (d.repairs_n or 0) + 1
-end
+local HOME_NEAR = places.NEAR_HOME
 -- How many enemy units are around an attacked place, counted again at most every COUNT_EVERY ticks per COUNT_CELL-tile square (every
 -- hit of a base attack comes here), one count for all engineers.
 local COUNT_EVERY, COUNT_CELL, COUNT_KEPT = 30, 32, 32
@@ -103,9 +72,10 @@ local function clears_own(rec, at)
   return false
 end
 -- Biters hit something of the force's: remembered (where the engineer defends next) and told to the app, at most every 30 s.
-function M.note_attack(entity)
+function M.note_attack(entity, cause)
   if not (entity and entity.valid and entity.force) then return end
   if M.sally then M.sally.on_bite(entity) end
+  local attackers
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
@@ -114,8 +84,8 @@ function M.note_attack(entity)
       local d = rec.defense or {}
       rec.defense = d
       if d.kit_on == nil then d.kit_on = true end
-      d.last = {position = util.pos(entity.position), tick = game.tick, what = entity.name,
-        attackers = attackers_at(entity)}
+      attackers = attackers_at(entity)
+      d.last = {position = util.pos(entity.position), tick = game.tick, what = entity.name, attackers = attackers}
       -- The worst attack, remembered by its count and kinds (what a fortification is sized by, half an hour on: defense_expect).
       local worst = d.worst
       if d.last.attackers > 0 and (not worst or d.last.attackers > worst.attackers or game.tick - worst.tick > defense_expect.RECALL_TICKS) then
@@ -134,6 +104,8 @@ function M.note_attack(entity)
       end
     end
   end
+  -- (Not what a clear's own fight draws: no engineer noted it then.)
+  if attackers then places.bitten(entity, cause, attackers) end
 end
 
 ---------------------------------------------------------------------------

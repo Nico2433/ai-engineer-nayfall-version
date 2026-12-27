@@ -119,7 +119,7 @@ function M.vehicle_ammo(rec)
   end
   return out
 end
-local function surplus(rec)
+local function surplus(rec, feeds)
   local e = rec.entity
   local main = e.get_main_inventory()
   -- The ammo categories something it holds fires.
@@ -136,12 +136,13 @@ local function surplus(rec)
   -- The ammo the plan keeps: what is loaded in the guns, the best of each role's gun, what the vehicle arm equips fires, and the best for
   -- each turret held (arms.pick, the one choice): the rest of a kind a gun or turret fires - the weaker magazines left from before - goes back too.
   local keep_ammo = {}
+  for name in pairs(feeds or {}) do keep_ammo[name] = true end
   do
     local slots = e.get_inventory(defines.inventory.character_ammo)
     for i = 1, #slots do if slots[i].valid_for_read then keep_ammo[slots[i].name] = true end end
     local r = roles(e)
     for _, key in ipairs(M.ROLE_KEYS) do
-      if r[key] and r[key].ammo then keep_ammo[r[key].ammo] = true end
+      for _, k in ipairs(r[key] and r[key].ammo and M.feed_gun(e, r[key]) or {}) do keep_ammo[k.ammo] = true end
     end
     for name in pairs(M.vehicle_ammo(rec)) do
       keep_ammo[name] = true
@@ -152,7 +153,8 @@ local function surplus(rec)
       local okp, ap = pcall(function() return placed and gunproto.attack(placed) end)
       if placed and okp and ap and ap.ammo_categories and placed.type == "ammo-turret" then
         local best = arms.pick{holder = e, cats = arms.categories(ap), force = e.force, ap = ap, turret = placed.name, enemies = {}, e = e, at = e.position}
-        if best then keep_ammo[best] = true end
+        local t = M.targets(rec)
+        for _, k in ipairs(M.feed_turrets(e, placed, best, t.turrets * t.turret_ammo)) do keep_ammo[k.ammo] = true end
       end
     end
   end
@@ -194,7 +196,7 @@ local function surplus(rec)
   end
   return steps
 end
-function M.surplus(rec) return handcraft.look(rec.entity, surplus, rec) end
+function M.surplus(rec, feeds) return handcraft.look(rec.entity, surplus, rec, feeds) end
 -- Where the pack's spare gear goes, as steps: {{item, count}} through memory.store_plan over the tiers (`args.kit`: the kit chests first),
 -- the owner's storage chests, the chests at a ping, else (none of those exist) the nearest chests of its own. Returns the steps, what no
 -- chest took, and who took it ("the kit chest", ...).
@@ -282,24 +284,19 @@ function M.swap_steps(rec)
   end
   return steps
 end
--- After combat, once it is quiet and the engineer idle: the kit carried and not worn goes back into the `kit` chest and the building
--- items it put away come out again.
+-- After combat, once it is quiet and the engineer idle: the gear past the loadout (M.hoard: not the stock it keeps, nor what an order
+-- names or it was told to take) goes into the `kit` chest and the building items it put away come out again.
 local function swap_back(rec, e)
   local d = rec.defense
   local swapped = d.swapped
   if not swapped or game.tick - swapped.tick < 1800 then return false end
   if not jobs.may_break(rec, "kit_pass") then return false end
-  if defense.any_hostile(e, how_near.gear) then return false end
+  if how_near.at(e, "gear") then return false end
   d.swapped = nil
   local steps = {}
   local kit = memory.chests(rec, "kit")
   if #kit > 0 then
-    local items = {}
-    for _, s in ipairs(e.get_main_inventory().get_contents()) do
-      if is_kit(s.name) and H.quality_name(s.quality) == "normal" then items[#items + 1] = {item = s.name, count = s.count} end
-    end
-    table.sort(items, function(a, b) return a.item < b.item end)
-    for _, p in ipairs(memory.store_plan(rec, {kit}, items)) do
+    for _, p in ipairs(memory.store_plan(rec, {kit}, M.hoard(rec))) do
       steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = "swap"}
     end
   end
@@ -491,7 +488,7 @@ end
 M.CHASE_RADIUS = how_near.chase
 function M.chased(rec)
   local e = rec.entity
-  return e and e.valid and enemies.any_near(e.surface, e.force, e.position, M.CHASE_RADIUS, enemies.ROAMING_TYPES) or false
+  return e and e.valid and how_near.at(e, "chase", enemies.ROAMING_TYPES) or false
 end
 
 -- Items the owner's standing orders name (any order text with the item's name in it): gear kept whatever the loadout says.
@@ -512,7 +509,7 @@ local function hoard(rec)
   local function keep_add(name, n) if name and n > 0 then keep[name] = (keep[name] or 0) + n end end
   local r = roles(e)
   for _, key in ipairs(M.ROLE_KEYS) do
-    if r[key] and r[key].ammo then keep_add(r[key].ammo, 2 * prototypes.item[r[key].ammo].stack_size) end
+    for _, k in ipairs(r[key] and r[key].ammo and M.feed_gun(e, r[key]) or {}) do keep_add(k.ammo, k.count) end
   end
   local turret = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
   if turret then
@@ -520,7 +517,7 @@ local function hoard(rec)
     local proto = prototypes.item[turret].place_result
     local ammo = proto and arms.pick{holder = e, cats = arms.categories(gunproto.attack(proto)), force = e.force, ap = gunproto.attack(proto),
       turret = proto.name, enemies = {}, e = e, at = e.position}
-    keep_add(ammo, t.turrets * t.turret_ammo)
+    for _, k in ipairs(proto and M.feed_turrets(e, proto, ammo, t.turrets * t.turret_ammo) or {}) do keep_add(k.ammo, k.count) end
   end
   keep_add(M.best_capsule(e), t.capsules)
   for name in pairs(M.vehicle_ammo(rec)) do keep_add(name, 2 * prototypes.item[name].stack_size) end
@@ -551,7 +548,7 @@ local function give_back_due(d)
 end
 local function give_back_idle(rec, e, d)
   if game.tick < give_back_due(d) then return false end
-  if defense.any_hostile(e, how_near.give_back) then return false end
+  if how_near.at(e, "give_back") then return false end
   d.hoard_next, d.hoard_looked = game.tick + 1800, game.tick
   local items = M.hoard(rec)
   if #items == 0 then return false end
@@ -640,7 +637,7 @@ local function signature(rec, e, d)
   local ping = marks.current(rec.id)[1]
   local p = e.position
   for _, v in ipairs({(storage.research_rev or {})[e.force.index] or 0, e.surface.index, math.floor(p.x / 32), math.floor(p.y / 32),
-      defense.any_hostile(e, how_near.gear) and 1 or 0, e.is_flying and 1 or 0, foes(rec, e, d), taken, d.last and d.last.tick or 0, d.clear_target and d.clear_target.tick or 0,
+      how_near.at(e, "gear") and 1 or 0, e.is_flying and 1 or 0, foes(rec, e, d), taken, d.last and d.last.tick or 0, d.clear_target and d.clear_target.tick or 0,
       ping and (ping.x .. "," .. ping.y) or "", d.low and 1 or 0, d.short and 1 or 0,
       jobs.saving_plates and jobs.saving_plates(rec) and 1 or 0, crafts.trip(rec) and 1 or 0}) do
     parts[#parts + 1] = tostring(v)

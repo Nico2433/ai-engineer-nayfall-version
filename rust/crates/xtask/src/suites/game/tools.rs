@@ -12,6 +12,7 @@ mod ghost_orders;
 mod mining;
 mod orders;
 mod power;
+mod spots;
 use ghost_orders::{ghosts, reserved_ghosts};
 use mining::{craft_gathers, mining_and_crafting};
 use orders::{orders, others_recipe, plan_recipe};
@@ -277,6 +278,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     orders(c).await?;
     ghosts(c).await?;
     reserved_ghosts(c).await?;
+    spots::run(c).await?;
     power_and_steps(c).await?;
     enemies(c).await
 }

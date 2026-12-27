@@ -9,6 +9,7 @@ use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 
 mod kept;
+mod over_water;
 use kept::{book, chest, held_and_direction, shelves};
 
 /// The helpers every snippet starts with: the engineer, flat ground, a blueprint made from a layout at 100..125 x 100..115 (the layout
@@ -39,15 +40,15 @@ const LINE: &str = r###"give({["transport-belt"]=200})"###;
 const FURNACES: &str = r###"give({["stone-furnace"]=4})"###;
 const ROW: &str = r###"give({["transport-belt"]=12})"###;
 /// Clean ground for the building, the engineer beside it.
-const SITE: &str = r###"flat(130,100,175,140) e.teleport({150,115})"###;
+pub(super) const SITE: &str = r###"flat(130,100,175,140) e.teleport({150,115})"###;
 
 /// The snippet's printed JSON.
-async fn lua(c: &Ctx<'_>, body: &str) -> R<Value> {
+pub(super) async fn lua(c: &Ctx<'_>, body: &str) -> R<Value> {
     parsed(&c.modlua(&format!("{PRELUDE} {body}")).await?)
 }
 
 /// A snippet that only prepares the world and prints `{}`: anything else is the Lua error.
-async fn setup(c: &Ctx<'_>, body: &str) -> R<()> {
+pub(super) async fn setup(c: &Ctx<'_>, body: &str) -> R<()> {
     let out = c
         .modlua(&format!("{PRELUDE} {body} rcon.print('{{}}')"))
         .await?;
@@ -91,6 +92,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     rails(c).await?;
     wires(c).await?;
     ghosts_for_robots(c).await?;
+    over_water::run(c).await?;
     c.lua(&format!(r#"game.surfaces[1].find_entities_filtered{{type="character"}}[1].teleport({{{}}}) rcon.print(1)"#, before.trim())).await?;
     Ok(())
 }

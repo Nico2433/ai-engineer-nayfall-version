@@ -119,7 +119,6 @@ local P_defend = require("scripts.auto.autopilot_defend")
 local turrets_first = P_defend.turrets_first
 P_defend.init(M)
 M.attacked = P_defend.attacked
-M.robot_built, M.ghost_taken = P_defend.robot_built, P_defend.ghost_taken
 M.guard_first = P_defend.guard_first
 M.planned_tiles = P_defend.planned_tiles
 M.rebuild = require("scripts.auto.autopilot_rebuild")
@@ -324,7 +323,7 @@ local function run(eid, rec, keep_busy)
   if action.kind == "mine" and not action.args.home then action.args.home = util.pos(M.search_center(rec)) end
   local info = action.info or {goal = action.goal and id(action.goal), label = action.goal and action.goal.label, spot = action.spot, fix = action.fix,
     partial = action.partial, upgrade = action.upgrade, grow_power = action.grow_power, mine = action.mine, turrets = action.turrets,
-    guard_turrets = action.guard_turrets, tries = action.tries}
+    guard_turrets = action.guard_turrets, tries = action.tries, guard = action.guard}
   if action.starter_order then info.starter_order = true end
   info.what, info.essential, info.for_goal = action.describe, action.essential, action.for_goal
   local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)

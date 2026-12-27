@@ -301,7 +301,8 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
     );
 
     // Chests count in a game whose inserters' ends a player can move (Smart Inserters sets that on every one: no chest of the
-    // owner's counted, and the engineer dug ore by hand beside 800 plates); one a far thrower picks up from doesn't.
+    // owner's counted, and the engineer dug ore by hand beside 800 plates); one a far thrower picks up
+    // from is known as one something draws on, which keeps half for it.
     ml(
         server,
         concat!(
@@ -315,7 +316,7 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
     .await?;
     let chests = server
         .until("the chests to be scanned", 120.0, async || {
-            let r = mj(server, "local l = mod('base_supply').sources(storage.engineers[11]) local o = {} for _, x in ipairs(l or {}) do if x.kind == 'chest' then o[#o + 1] = x.y end end rcon.print(helpers.table_to_json({ready = l ~= nil, y = o}))").await?;
+            let r = mj(server, "local l = mod('base_supply').sources(storage.engineers[11]) local o = {} for _, x in ipairs(l or {}) do if x.kind == 'chest' then o[#o + 1] = {x.y, x.drawn == true} end end table.sort(o, function(a, b) return a[1] < b[1] end) rcon.print(helpers.table_to_json({ready = l ~= nil, y = o}))").await?;
             Ok((r["ready"] == json!(true)).then_some(r["y"].clone()))
         })
         .await?;
@@ -323,8 +324,8 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
     check_eq!(
         "multi/movable-inserters",
         chests,
-        json!([65.5]),
-        "the fed chest counts, the one a thrower ten tiles away empties doesn't"
+        json!([[65.5, false], [75.5, true]]),
+        "both chests count, and the one a thrower ten tiles away empties is known as drawn on"
     );
 
     // Two busy surfaces' scans take turns: the scan served last is kept, the next goes first (not always the first key).

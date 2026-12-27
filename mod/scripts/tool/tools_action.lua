@@ -39,12 +39,19 @@ end
 ---------------------------------------------------------------------------
 -- Jobs (finish later with a job_done / job_failed event)
 
+-- (A copy marked `external`, what the player or the model asked for: a walk or a take is then judged as an order (knowledge/calm),
+-- and kinds.pickup refuses a chest that isn't the engineer's own empty one unless `force`.)
+local function external_marked(_, args)
+  local copy = copies.shallow(args)
+  copy.external = true
+  return copy
+end
 tools.walk_to = function(rec, args)
   if not args.base then
     if args.x == nil and args.y == nil then util.fail("walk_to needs x and y, or place (a remembered name)") end
     number_arg(args, "x"); number_arg(args, "y")
   end
-  return jobs.start(rec, "walk", args)
+  return jobs.start(rec, "walk", external_marked(rec, args))
 end
 -- Up a rocket to a platform, down to a planet (job kind travel): `to` a planet or a ship, `fly` only for the ship named as its own.
 tools.travel = function(rec, args)
@@ -188,23 +195,17 @@ local function external_mine(rec, args, where)
   hand_mining_check(rec, args.name, args.count, where)
   return args
 end
--- (A copy marked `external`: kinds.pickup then refuses a chest that isn't the engineer's own empty one unless `force`.)
-local function external_pick_up(_, args)
-  local copy = copies.shallow(args)
-  copy.external = true
-  return copy
-end
 
 -- What a call from outside is refused for, by action, and how its arguments are marked: whatever holds only for the AI's calls goes here,
 -- so it holds for the call alone, as a step of `steps` and as what `queue` adds.
-local EXTERNAL = {insert = external_insert, take = external_take, mine = external_mine, pick_up = external_pick_up}
+local EXTERNAL = {insert = external_insert, take = external_take, mine = external_mine, pick_up = external_marked, walk_to = external_marked}
 local function external_step(rec, step, i)
   local check = type(step) == "table" and EXTERNAL[step.action]
   return check and check(rec, step, "Step " .. i .. ": ") or step
 end
 
 tools.pick_up = function(rec, args)
-  local result = jobs.start(rec, "pickup", external_pick_up(rec, args))
+  local result = jobs.start(rec, "pickup", external_marked(rec, args))
   if rec.job and rec.job.left_bare and type(result) == "table" then result.left_bare = rec.job.left_bare end
   return result
 end
@@ -253,7 +254,7 @@ tools.build_ghosts = function(rec, args)
         note = "All " .. #found .. " ghosts are under construction robots with robots free: they build them, the engineer doesn't walk. by_hand true builds them by hand."}
     end
   end
-  return jobs.start(rec, "ghosts", args)
+  return jobs.start(rec, "ghosts", external_marked(rec, args))
 end
 -- How many of an item can be had without crafting or gathering, past what's held, and whether the getting can gather
 -- a raw one (autopilot's to_hand: both its own).
@@ -281,10 +282,10 @@ tools.steps = function(rec, args)
     -- (The others that go somewhere require x and y.)
     if step.action == "walk_to" and not step.base then number_arg(step, "x"); number_arg(step, "y") end
     checked[i] = external_step(rec, step, i)
-    -- (Somebody named this building for this spot: job/build_site.lua.)
+    -- (Somebody named this building for this spot: job/build_site.lua. A chest near its drill goes to the drill's output, as by `place`.)
     if step.action == "place" then
       checked[i] = copies.shallow(checked[i])
-      checked[i].asked = true
+      checked[i].asked, checked[i].snap = true, true
     end
   end
   return jobs.start(rec, "steps", {steps = checked})

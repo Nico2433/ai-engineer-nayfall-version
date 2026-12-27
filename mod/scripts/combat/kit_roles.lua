@@ -103,6 +103,13 @@ local function thrown_score(n, e)
   for _, d in ipairs(t.info.dot) do sum = sum + d.amount * 5 end
   return sum
 end
+-- How wide `name` hits, 0 for one target. (Chain lightning has no blast of its own to keep clear of - safe area: it counts a width of a
+-- few targets.)
+local function area_radius(name)
+  local radius = threat.blast(name)
+  if radius == 0 and threat.ammo(name).chain ~= nil then radius = 2.5 end
+  return radius
+end
 -- A gun's standing: its range, whether its best available ammo hits an area, and damage a second with that ammo.
 -- `has(ammo name)`: whether that ammo can be had; default: held or makeable.
 -- `count(ammo name)`: how many can be had (default: held, plus what is makeable now). A gun is only as good as the rounds it can
@@ -138,12 +145,6 @@ local function gun_info(e, g, has, count)
   -- A gun that can fire ammo that hits an area is the area gun, and its ammo is picked by what the blast does to a group (damage times
   -- how many stand inside it, a unit to every ~4 square tiles), not by what one hit does to one target: an explosive rocket over a
   -- plain one that hits harder alone.
-  -- (Chain lightning has no blast of its own to keep clear of - safe area: it counts a width of a few targets.)
-  local function area_radius(name)
-    local radius = threat.blast(name)
-    if radius == 0 and threat.ammo(name).chain ~= nil then radius = 2.5 end
-    return radius
-  end
   local area_best = arms.pick{cats = cats, count = avail, tier = tier, filter = function(name) return area_radius(name) > 0 end,
     score = function(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end}
   if area_best then best = area_best end
@@ -151,6 +152,38 @@ local function gun_info(e, g, has, count)
   return {name = g, range = arms.range_with(ap, best), area = best and (threat.blast(best) > 0 or threat.ammo(best).chain ~= nil) or false, ammo = best,
     line = best and threat.ammo(best).line or false, enough = best_rounds >= ENOUGH_ROUNDS,
     dps = best and arms.gun_value(e.force, g, nil, best) or 0}
+end
+
+-- What a gun or a turret is fed with and how much, {{ammo, count}}: `first` as far as `count(name)` has it, then the next best its
+-- categories take, until there are `want` in all. The one answer to what is fetched and what of it is kept: a few of the best never stand
+-- in for plenty of the good. `ctx`: what arms.pick weighs them by, and what it may take (`filter`).
+local function feed(ctx, first, want, count)
+  local out, taken, name, of = {}, {}, first, {}
+  for k, v in pairs(ctx) do of[k] = v end
+  of.count, of.filter = count, function(a) return not taken[a] and (not ctx.filter or ctx.filter(a)) end
+  while name and want > 0 do
+    local n = math.min(count(name), want)
+    if n > 0 then out[#out + 1] = {ammo = name, count = n} end
+    taken[name], want = true, want - n
+    name = arms.pick(of)
+  end
+  return out
+end
+-- The gun of a role (`info`): two stacks of its ammo, never fewer than the rounds that count as enough (a stack of railgun ammo is 10);
+-- `least`: more than that, for a job. `count`: what there is to take it from (nil: what it holds).
+function M.feed_gun(e, info, count, least)
+  local item = prototypes.item[info.ammo]
+  local want = math.max(2 * item.stack_size, math.ceil(ENOUGH_ROUNDS / math.max(item.magazine_size or 1, 1)), least or 0)
+  -- (The area gun's is made up with area ammo alone: a plain rocket is no next best for a group.)
+  local hits_an_area = info.area and function(name) return area_radius(name) > 0 end or nil
+  return feed({cats = arms.categories(gunproto.attack(prototypes.item[info.name])), filter = hits_an_area}, info.ammo, want,
+    count or function(n) return e.get_item_count(n) end)
+end
+-- Turrets (entity prototype `proto`) with `want` rounds between them: `first` is the ammo picked for them, against `against` (nil: nobody).
+function M.feed_turrets(e, proto, first, want, count, against)
+  local ap = gunproto.attack(proto)
+  return feed({cats = arms.categories(ap), force = e.force, ap = ap, turret = proto.name, enemies = against or {}, e = e, at = e.position},
+    first, want, count or function(n) return e.get_item_count(n) end)
 end
 
 ---------------------------------------------------------------------------
@@ -276,11 +309,16 @@ local function choose_roles(e, has, count)
   -- sniper rifle a siege needs is never given up for a pistol. Its ammo need not be stocked yet - arm fetches it - only available.)
   local function is_reach(p) return p.range > general.range * 1.1 and p.dps >= general.dps * 0.2 end
   local function is_close(p) return p.enough and p.range < general.range and p.dps >= general.dps * 1.3 end
-  for _, p in ipairs(plains) do
+  -- (Only where a slot is left for it: a fourth gun was fetched and taken back at every arming.)
+  local taken, open = {}, #guns
+  for _, p in ipairs({general or false, area or false, priority or false}) do
+    if p and not taken[p.name] then taken[p.name], open = true, open - 1 end
+  end
+  for _, p in ipairs(open > 0 and plains or {}) do
     if p ~= general and p ~= priority and not (priority and priority.name == p.name) and not (area and area.name == p.name) and is_reach(p)
         and (not backup or p.range > backup.range) then backup = p end
   end
-  for _, p in ipairs(plains) do
+  for _, p in ipairs(open > 0 and plains or {}) do
     if p ~= general and p ~= priority and not (priority and priority.name == p.name) and not (area and area.name == p.name) and p ~= backup then
       if not backup and is_close(p) then backup = p end
     end
@@ -306,7 +344,8 @@ local function choose_roles(e, has, count)
   end
   for _, p in ipairs(plains) do
     if not chosen[p.name] and p ~= spare then
-      notes[#notes + 1] = p.name .. " left out: " .. general.name .. " covers its job (" .. math.floor(general.dps + 0.5) .. " against its " .. math.floor(p.dps + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")"
+      notes[#notes + 1] = p.name .. " left out: " .. (open <= 0 and (is_reach(p) or is_close(p)) and "the gun slots are taken"
+        or (general.name .. " covers its job (" .. math.floor(general.dps + 0.5) .. " against its " .. math.floor(p.dps + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")"))
     end
   end
   -- Every gun weighed and what it came to (the arm says it: why a gun in a chest wasn't taken is read from here, not guessed).
@@ -599,6 +638,29 @@ local function fill_ammo(rec, e, t)
   end
 end
 M.fill_ammo = fill_ammo
+-- The magazines of `name` the kit keeps for the engineer's own guns (its target in each that fires them: fill_ammo), and what
+-- it holds toward them: 0 and nil with the kit off or no gun that fires them.
+local function kept(rec, name)
+  if rec.defense and rec.defense.kit_on == false then return 0 end
+  local held, guns = util.gun_holds(rec.entity, name)
+  if not held then return 0 end
+  return M.targets(rec).ammo * guns, held
+end
+-- How many magazines of `name` there are for the guard's turrets (combat/guards): what is over what the kit keeps, and over the gun's
+-- part (util.turret_spare) at the least.
+function M.spare(rec, name)
+  local keep, held = kept(rec, name)
+  local n = util.turret_spare(rec.entity, name)
+  if not held then return n end
+  return math.max(math.min(n, held - keep), 0)
+end
+-- How many of `name` the engineer has to hold for the guard's turrets to get `n`: the other way round, for what has to be made or fetched.
+function M.total(rec, name, n)
+  local keep, held = kept(rec, name)
+  local have, spare = rec.entity.get_item_count(name), M.spare(rec, name)
+  if spare >= n then return have end
+  return have + n - spare + math.max(keep - (held or keep), 0)
+end
 -- Guns into the slots for the roles that are missing and ammo into every slot (the best by damage; area ammo not near own buildings).
 local function fill_guns(rec, e, t)
   t = t or defense.kit.targets(rec)

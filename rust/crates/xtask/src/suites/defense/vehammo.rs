@@ -26,6 +26,7 @@ pub(crate) fn names() -> Vec<&'static str> {
         "spider-unusable",
         "foot-300",
         "adopt",
+        "dead-group",
         "atomic-slot2",
         "tank-home",
         "tank-mixed",
@@ -310,6 +311,9 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
     if want("adopt") {
         adopt(server, &mut feed).await?;
     }
+    if want("dead-group") {
+        dead_group(server, &mut feed).await?;
+    }
     if want("atomic-slot2") {
         atomic_slot2(server, &mut feed).await?;
     }
@@ -386,6 +390,8 @@ async fn adopt(server: &Server, feed: &mut Feed) -> R<()> {
         ))
         .await?;
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    // (The job's own worm dies before its first walk meets a blocker: the dead one stays in what the job holds, which adopting reads.)
+    server.lua("game.tick_paused=true rcon.print(1)").await?;
     let started = feed
         .game
         .tool("clear", json!({"x": 150, "y": 0, "radius": 20}))
@@ -395,6 +401,7 @@ async fn adopt(server: &Server, feed: &mut Feed) -> R<()> {
         started.ok, started.error, started.result
     );
     if !started.ok {
+        server.lua("game.tick_paused=false rcon.print(1)").await?;
         check!(
             "defense/vehammo",
             false,
@@ -403,7 +410,9 @@ async fn adopt(server: &Server, feed: &mut Feed) -> R<()> {
         );
         return Ok(());
     }
-    server.lua("game.speed=5 rcon.print(1)").await?;
+    server
+        .lua("storage.nest[2].destroy() game.tick_paused=false game.speed=5 rcon.print(1)")
+        .await?;
     let _ = feed
         .until(server, "the adopting clear", 400.0, |f| {
             f.count("job_done") > done || f.count("job_failed") > failed
@@ -423,9 +432,78 @@ async fn adopt(server: &Server, feed: &mut Feed) -> R<()> {
     println!("adopt ended ({left} left): {out:?}");
     check!(
         "defense/vehammo",
-        left == 0.0,
-        "the blockers are taken first and everything falls ({left} left): {out:?}"
+        left == 0.0 && feed.count("job_failed") == failed,
+        "the blockers are taken first and everything falls, with a nest of the job already dead ({left} left): {out:?}"
     );
+    Ok(())
+}
+
+/// A clear keeps its group from choosing it to placing the turrets: nests die in between (here while the turrets are crafted). One
+/// dead is left out; all dead, it goes on to what is next.
+async fn dead_group(server: &Server, feed: &mut Feed) -> R<()> {
+    for (what, kill) in [
+        ("one of the group", "storage.nest[2].destroy()"),
+        (
+            "all of the group",
+            "for _,t in ipairs(storage.nest) do t.destroy() end",
+        ),
+    ] {
+        server
+            .lua(&format!(
+                "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+                 for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+                 game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health game.speed=1 \
+                 e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} for _,i in ipairs({{{{'iron-plate',300}},{{'copper-plate',200}},{{'iron-gear-wheel',200}},{{'piercing-rounds-magazine',400}},{{'submachine-gun',1}},{{'firearm-magazine',50}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+                 storage.nest={{}} for _,n in ipairs({{{{'biter-spawner',60,0}},{{'small-worm-turret',56,5}}}}) do \
+                   storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(#storage.nest)"
+            ))
+            .await?;
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+        let started = feed
+            .game
+            .tool("clear", json!({"x": 60, "y": 0, "radius": 20}))
+            .await?;
+        println!(
+            "dead-group ({what}) started: ok {} {} {}",
+            started.ok, started.error, started.result
+        );
+        let mut crafting = 0.0;
+        for _ in 0..100 {
+            crafting = num(server, &format!("rcon.print({E}.crafting_queue_size)")).await?;
+            if crafting > 0.0 {
+                break;
+            }
+            wait_ticks(server, 2).await?;
+        }
+        server
+            .lua(&format!("{kill} game.speed=5 rcon.print(1)"))
+            .await?;
+        let _ = feed
+            .until(server, "the clear with a dead group", 400.0, |f| {
+                f.count("job_done") > done || f.count("job_failed") > failed
+            })
+            .await;
+        server.lua("game.speed=1 rcon.print(1)").await?;
+        let left = num(
+            server,
+            "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)",
+        )
+        .await?;
+        let out = if feed.count("job_failed") > failed {
+            feed.of("job_failed").last().map(|e| e["data"].clone())
+        } else {
+            feed.of("job_done").last().map(|e| e["data"].clone())
+        };
+        println!("dead-group ({what}) ended ({left} left, crafting {crafting}): {out:?}");
+        check!(
+            "defense/vehammo",
+            crafting > 0.0
+                && left == 0.0
+                && feed.count("job_done") > done
+                && feed.count("job_failed") == failed,
+            "a nest dies while the turrets for it are crafted ({what}; crafting {crafting}): the clear ends done ({left} left): {out:?}"
+        );
+    }
     Ok(())
 }
 

@@ -182,9 +182,11 @@ pub(super) async fn vehicle_extras(server: &Server, feed: &mut Feed) -> R<()> {
             Ok((n > 0.0).then_some(()))
         })
         .await?;
-    let note = server
-        .mod_lua("local r=storage.engineers[0] local n=0 for _ in pairs((r.defense or {}).repairs or {}) do n=n+1 end rcon.print(n)")
-        .await?;
+    let note = modl(
+        server,
+        "rcon.print(#mod('guard_places').broken(storage.engineers[0], true))",
+    )
+    .await?;
     check!(
         "defense/hit",
         note.trim().parse::<f64>().unwrap_or(0.0) > 0.0,

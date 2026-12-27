@@ -12,6 +12,12 @@ Date: 26. 12. 2026
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
     - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
     - It fights biters attacking your buildings when it thinks it can win.
+    - It puts up as many turrets as an attack or a nearby nest calls for, one engineer going, and says why if it can't.
+    - Turrets it puts up leave it the magazines for its own guns; it makes more first.
+    - It doesn't walk into an attack that two turrets can't hold: it says so and goes when the enemies leave.
+    - Every side the pollution reaches gets its first two turrets before any side gets more. When they wait for materials, it says so and keeps building.
+    - Turrets you pick up, mark for deconstruction or have it take down aren't put back until something there is attacked.
+    - Against enemies no turret ammo of yours can harm, it says so instead of putting up turrets.
     - With autopilot on, belts, drills, poles and power machines lost to biters at its Nauvis base are put back, power first.
     - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
     - Ask "Where is this made?" to search the current planet. A new goal can also point out existing production.
@@ -98,11 +104,16 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A siege that may run short of rounds says so before it starts; one that does takes its turrets back and says what is left and how many more it needs.
+    - An order to walk, take or build goes by a risky way and says so; only sure death is refused, with what would make it possible, and a walk out of danger never is.
+    - It goes back for its corpse only armed from its chests when the way is risky, turns back if the way turns deadly, and doesn't repeat a trip it died on.
+    - Big worms and long-reaching enemies count from where they can hit it, not from a fixed distance.
     - A robot flying over a belt or a building spot is no longer taken for something standing there.
     - A siege takes the other gun to the biters that spit at it from a distance, instead of standing in their acid.
     - A siege shoots the nest or worm standing in front first, not at one its rounds can't reach.
     - The artillery counts the shells a nest really takes as the enemy evolves.
     - A clear counts the health nests really have (more than their prototype's as the enemy evolves), so it says it lacks rounds before starting instead of running out half-way.
+    - A clear no longer stops with an internal error when a nest or worm it is after dies before the engineer reaches it.
     - Back to Claude Code, Codex or OpenCode after another model played, it now knows what happened and was said meanwhile.
     - A shortened chat, or one handed to another model, now says what finished for each request, without calling the request done.
     - A model that takes over from Claude Code, Codex or OpenCode is told what their actions changed.
@@ -112,6 +123,8 @@ Date: 26. 12. 2026
     - With AAI Programmable Vehicles' turret-creep protection, a siege stands past its range instead of losing turrets.
     - With that protection it no longer builds anything where it would be removed, and says why when asked to.
     - Items lying where it builds go into its inventory.
+    - A drill and its chest placed in one list of steps: the chest now goes to the drill's output instead of beside it, empty.
+    - A blueprint or ghosts over water: the buildings are built once their landfill lies, no longer left out.
     - In a fight its gun keeps the ammo it planned with, even with stronger rounds in its pack.
     - It no longer overfills a fight's turrets from the rounds it needs for its own gun.
     - After stepping out of its own poison cloud it stops instead of walking on.
@@ -215,6 +228,14 @@ Date: 26. 12. 2026
     - A spend limit no longer stops too early: input that Sonnet reuses was counted at twice its price.
     - Many smaller fixes in goals, autopilot, combat, vehicles and the app.
     - Hand smelting no longer gets stuck on a furnace that has a different fuel in it.
+    - When ore lines replace its drill and furnace pairs, it also takes down the poles that only served them.
+    - An ore line now moves the engineer's own small pole out of its way instead of stopping; it names a player's.
+    - With more guns at hand than it has slots for, arming no longer fetches one gun too many and takes it back every time.
+    - After a fight it puts away only the gear past its loadout, not its whole kit or what you told it to take.
+    - An arming you stop no longer takes building items out of the chest later that it never put there.
+    - With no room in its pack for the equipment, it keeps the armor it wears instead of putting it away with the shields inside.
+    - With less than two stacks of its best ammo, arming makes up the rest with the next best, instead of giving back what it held.
+    - With a full pack, arming fetches into the room its building items leave, and says what stayed in the chests for want of room.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

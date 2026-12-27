@@ -155,18 +155,7 @@ local function keeping_up(e, group, ammo, per_second, mult)
   end
   return busy
 end
--- What healing items add to the damage it can take over `seconds` (one use each half second, as engineer.care eats them).
-local function healing(e, seconds)
-  local uses, total = math.floor(seconds * 2) + 1, 0
-  for _, h in ipairs(threat.heal_items()) do
-    local n = math.min(e.get_item_count(h.name), uses)
-    total, uses = total + n * h.heal, uses - n
-  end
-  return total
-end
--- The shield it wears: its full charge (it recharges between fights, and may have been spent a moment ago), of the character's grid (the
--- armor stack's reads no shield).
-local function shield_of(e) return e.grid and e.grid.max_shield or 0 end
+local healing, shield_of = threat.healing, threat.shield_of
 -- What a fight on foot costs, of `resisted` damage (after the armor) and `raw` (before it): a shield takes the damage before the armor's
 -- resistances do, so what it absorbs counts unresisted. The total, and the shield's part of it: only the rest is judged against health
 -- (a shield is there to be spent; wearing one never makes a fight look worse).

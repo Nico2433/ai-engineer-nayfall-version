@@ -287,7 +287,7 @@ local function step_walk(rec, walk, job)
     walk.last = {x = e.position.x, y = e.position.y}
     -- Sooner with enemies about: standing against a cliff while they come is what killed it.
     local limit = STUCK_TICKS
-    if walk.stuck > 0 and enemies.any_near(e.surface, e.force, e.position, how_near.stuck, enemies.ROAMING_TYPES) then
+    if walk.stuck > 0 and how_near.at(e, "stuck", enemies.ROAMING_TYPES) then
       limit = STUCK_TICKS / 4
     end
     if walk.stuck >= limit then
@@ -312,13 +312,24 @@ end
 -- Walk until within `radius` of `position`; true once there. Failures end the job.
 -- `strict` (walk_to): fail when the pathfinder finds no path, instead of walking straight at it.
 local function approach(rec, job, position, radius, strict)
+  -- (An ordered walk, `job.set_out` set: what comes into its way turns it back, and it ends where it got back to.)
+  if job.set_out then
+    if not job.turned then
+      local spot, why = how_near.turns(rec.entity, job, position, job.kind == "recover")
+      if why then job.turned, job.walk = {x = spot.x, y = spot.y, why = why}, nil end
+    end
+    if job.turned then position, radius, strict = job.turned, 3, false end
+  end
   local walk = job.walk
   if not walk or walk.target.x ~= position.x or walk.target.y ~= position.y or walk.radius ~= radius then
     walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil}
     job.walk = walk
   end
   local result = step_walk(rec, walk, job)
-  if result == "arrived" then return true end
+  if result == "arrived" then
+    if job.turned then util.fail(job.turned.why) end
+    return true
+  end
   if result then util.fail(result) end
   return false
 end
@@ -326,16 +337,23 @@ end
 -- Refuse to send the engineer next to an enemy nest or worm: it would only get killed.
 local CORPSE_NEAR = 8
 
-local function check_safe(rec, position)
-  -- Worms by their real range, spawners with their units out, roaming enemies (danger.lua); nests and worms by a flat distance blocked
-  -- a corpse 38 tiles from a quiet spawner that the owner called safe.
+-- A place the mod's own job goes to, or an order builds at: refused where danger.lua calls it deadly.
+local function check_spot(rec, position)
   local a = danger.assess(rec.entity.surface, position, rec.entity.force)
   if a.level == "deadly" then
-    local c = deaths.at(rec, position, CORPSE_NEAR, rec.entity.surface)
-    local near = c and c.entity.surface == rec.entity.surface
-    util.fail(serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")" ..
-      (near and ". That's where your corpse is: recover_corpse goes in and out for it by itself (force true if the owner asked to try)" or ""))
+    util.fail(serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")")
   end
+end
+
+-- An order to go to `position` (knowledge/calm.ordered): where it goes and the warning; raises when it is sure death. What the
+-- player or the model asks for is one; what a job of the mod needs on the way isn't (check_spot).
+local function check_safe(rec, position, short)
+  -- (Short of its own corpse is of no use: that order is refused, with what does go in for it.)
+  local c = deaths.at(rec, position, CORPSE_NEAR, rec.entity.surface)
+  local near = c and c.entity.surface == rec.entity.surface
+  local spot, line = how_near.ordered(rec.entity, position, short and not near)
+  if spot then return spot, line end
+  util.fail(line .. (near and ". That's where your corpse is: recover_corpse goes in and out for it" or ""))
 end
 
 -- How close walk_to has to get: 1.5, or beside whatever solid thing covers the target. (No spot within a tile of a
@@ -359,7 +377,7 @@ function P.nest_on(e, position)
   if base and danger.assess(e.surface, position, e.force).base then return base end
 end
 P.wait_for_robots = wait_for_robots
-P.check_safe = check_safe
+P.check_safe, P.check_spot = check_safe, check_spot
 P.walk_radius = walk_radius
 
 return P

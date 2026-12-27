@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 
 mod acid;
 mod arm;
+mod armlevels;
 mod arms;
 pub(super) mod artygun;
 mod artyhold;
@@ -24,12 +25,14 @@ mod bites;
 mod byname;
 mod bystanders;
 mod c79;
+mod calm;
 mod capsules;
 mod clear;
 mod combatfix;
 mod fights;
 mod fortify;
 mod ground;
+mod guard;
 mod holds;
 mod hunt;
 mod keepout;
@@ -40,6 +43,7 @@ mod kitnext;
 mod layout;
 mod mends;
 mod natives;
+mod older;
 mod overrun;
 mod perf;
 mod powered;
@@ -108,16 +112,8 @@ pub async fn run() -> R<()> {
     let _ = ASKED.set(select("CASE", CASES)?);
     with_session("defense", async |session: &Session| {
         if crate::case::selector("CASE").is_none_or(|v| !matches!(v.trim(), "perf" | "perfchart")) {
-            let mut o = StartOptions::port(ports::DEFENSE_BODY);
             // (A measurement against another release of the mod: `KITE_REF=v0.2.76 CASE=kitetrace`.)
-            if let Some(reference) = crate::case::selector("KITE_REF") {
-                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
-                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
-                    &crate::server::root(),
-                    &cache,
-                    &reference,
-                )?);
-            }
+            let o = older::options(ports::DEFENSE_BODY)?;
             session.server(o, body).await?;
         }
         // (Remote driving: the engine's facts, the tool with a fixture mod, the owner's modded vehicles.)
@@ -283,16 +279,8 @@ pub async fn run() -> R<()> {
         }
         // A gun that shells nests is held, and a whole group is fired at. `VA`: volley or gun alone, or the measurements scene, cost and probe.
         if wanted("artyhold") {
-            let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
             // (`KITE_REF=<commit>` runs the scene against another commit's mod, for the before-and-after table.)
-            if let Some(reference) = crate::case::selector("KITE_REF") {
-                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
-                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
-                    &crate::server::root(),
-                    &cache,
-                    &reference,
-                )?);
-            }
+            let o = older::options(ports::DEFENSE_CLEAR)?;
             // (An unknown `VA` is refused unless it is one of vehammo's, asked for in the same run.)
             if !ASKED.get().is_some_and(|a| a.names("vehammo")) {
                 filter("VA", &VA)?;
@@ -314,16 +302,8 @@ pub async fn run() -> R<()> {
         }
         // (Opt-in: the vehicle's several ammos, `CASE=vehammo`.)
         if opt_in("vehammo") {
-            let mut o = StartOptions::port(ports::DEFENSE_CLEAR);
             // (`KITE_REF=<commit>` runs the same case against the mod of another commit, for before-and-after numbers.)
-            if let Some(reference) = crate::case::selector("KITE_REF") {
-                let cache = crate::server::private_dir(&[".local", "old-mod"])?;
-                o.mod_dir = Some(crate::suites::migration::old_mod_dir(
-                    &crate::server::root(),
-                    &cache,
-                    &reference,
-                )?);
-            }
+            let o = older::options(ports::DEFENSE_CLEAR)?;
             session.server(o, vehammo).await?;
         }
         if wanted("clear") {
@@ -345,6 +325,12 @@ pub async fn run() -> R<()> {
             session
                 .server(StartOptions::port(ports::DEFENSE_DAMAGESCOPE), damage_scope)
                 .await?;
+        }
+        // (Who sees to an attack and with how many turrets: no fight is played.)
+        if wanted("guard") {
+            // (`KITE_REF=<commit>` asks the same of another commit's mod: what the cases find wrong there.)
+            let o = older::options(ports::DEFENSE_GUARD)?;
+            session.server(o, guard::guard_cases).await?;
         }
         // (events_ticks' slots: cheap, a few hundred ticks of game time.)
         if wanted("slots") {
@@ -518,16 +504,7 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, mends).await?;
         }
-        if wanted("gunsiege") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            session.server(o, siege_guns::siege_guns).await?;
-        }
-        if wanted("siegerounds") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            session.server(o, siege_guns::siege_rounds).await?;
-        }
+        siege_guns::cases(session).await?;
         if wanted("gunsupplies") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;
@@ -574,6 +551,8 @@ pub async fn run() -> R<()> {
         }
         keepout::cases(session).await?;
         holds::cases(session).await?;
+        armlevels::cases(session).await?;
+        calm::cases(session).await?;
         if wanted("bystanders") {
             session
                 .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)
@@ -643,17 +622,17 @@ pub(super) const VA: [&str; 5] = ["scene", "volley", "gun", "cost", "probe"];
 #[rustfmt::skip]
 pub(super) const CASES: &[&str] = &[
     "remote-engine", "remote", "remote-mods", "audit", "loadout", "threat", "bites", "combat", "capsules", "artyhold",
-    "vehammo", "clear", "perf", "damagescope", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
+    "vehammo", "clear", "perf", "damagescope", "guard", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
     "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
-    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "fewrounds", "farnests", "gunloop", "deadgun", "gungoal", "gpast", "gorder", "gauto", "gdone", "gunseen", "gring", "gleft", "arms", "armchests",
+    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "fewrounds", "farnests", "gunloop", "deadgun", "gungoal", "gpast", "gorder", "gauto", "gdone", "gunseen", "gring", "gleft", "arms", "armchests", "armshort", "armslots", "armkeep", "armcut", "armoff",
     "discharge", "keepwait", "fights", "gleba", "storm", "stormwork", "lignumis",
     // (The cases of the default server's body.)
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmghost", "calmcloser", "calmarm", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "armrounds", "armturrets", "armroom",
     "posts",
     "bystanders",
 ];
