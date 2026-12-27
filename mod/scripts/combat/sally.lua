@@ -151,9 +151,13 @@ function M.holds(surface, force, position)
   return not spent(s) and not s.done and can(s) ~= false -- (not known yet: the turrets wait)
 end
 
+-- The hunt noted for where `entity` stands, if any.
+local function hunt_at(entity)
+  return (storage.sally or {})[key_of(entity.surface.index, entity.force.index, entity.position)]
+end
 -- Whether somebody goes to `entity` by itself (what the model is told of the bite).
 function M.coming(entity)
-  local s = (storage.sally or {})[key_of(entity.surface.index, entity.force.index, entity.position)]
+  local s = hunt_at(entity)
   if not s then return false end
   return running(s) or (not spent(s) and wanted(s) and can(s) == true)
 end
@@ -161,7 +165,7 @@ end
 -- Why `rec` doesn't go by itself to `entity`, for the note that says it could take them; nil: nothing of its own keeps it (the
 -- turrets there get their while first).
 function M.why_not(rec, entity)
-  local s = (storage.sally or {})[key_of(entity.surface.index, entity.force.index, entity.position)]
+  local s = hunt_at(entity)
   if not s then return nil end
   local ok, why = free(rec, s, not (s.user == nil or rec.owner == s.user))
   if not ok then return why end
