@@ -150,7 +150,7 @@ pub(super) const PLACES: &[(&str, &str, bool, &str)] = &[
     ),
     (
         "own chest, other quality",
-        "no",
+        "quality",
         false,
         "if prototypes.quality.uncommon then SRC=has(own(rec,chest(12.5,0.5,IT,N,'uncommon'))) else NA=true end",
     ),

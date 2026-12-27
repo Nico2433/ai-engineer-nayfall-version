@@ -116,7 +116,7 @@ vehicle	landing pad, production on	not
 vehicle	another engineer's chest	silent
 vehicle	own car	not
 vehicle	cargo wagon	silent
-vehicle	own chest, other quality	silent
+vehicle	own chest, other quality	not
 vehicle	own chest marked to be removed	not
 vehicle	own chest an order filled	silent
 vehicle	own chest feeding a machine that uses it	silent

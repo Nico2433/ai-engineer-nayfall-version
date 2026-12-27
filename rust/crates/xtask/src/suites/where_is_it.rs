@@ -14,11 +14,17 @@ mod places;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
-use crate::suites::util::{space_age, wait_ticks};
+use crate::suites::util::{space_age, wait_ticks_every};
 use crate::{R, case, check};
 use askers::{ALSO_RIGHT, ASKERS, COUNTS, ONLY};
 use places::{PLACES, QUALITY};
 use serde_json::Value;
+use std::time::Duration;
+
+/// Waits `n` game ticks, asking every 30 ms: a cell is a handful of short waits, and at the usual 300 ms they are most of its time.
+async fn wait_ticks(server: &Server, n: i64) -> R<()> {
+    wait_ticks_every(server, n, Duration::from_millis(30)).await
+}
 
 const BASE: &str = concat!(
     "local s=game.surfaces[1] s.peaceful_mode=true s.request_to_generate_chunks({150,0},12) s.force_generate_chunk_requests() ",
@@ -238,7 +244,7 @@ async fn cell(
             "{PRE} local ok,err=pcall(function() if LATE then LATE() end {act} end) if not ok then SAID='asker error: '..tostring(type(err)=='table' and err.message or err) T.over=true end rcon.print(1)"
         ))
         .await?;
-    for i in 0..300 {
+    for i in 0..1000 {
         wait_ticks(server, 30).await?;
         let busy = server
             .lua(&format!(

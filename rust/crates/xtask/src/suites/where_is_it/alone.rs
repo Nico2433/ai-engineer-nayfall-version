@@ -1,9 +1,9 @@
 //! The scenes of `where-is-it` that stand alone, outside the table: no word is right for them yet. Each prints what came of it,
 //! a line of the log tab separated (`alone`, scene, what is told, its value), and fails only when the scene can't be made or
 //! nothing at all comes of it.
-use super::{CLEAN, PRE, one_line, ready};
+use super::{CLEAN, PRE, one_line, ready, wait_ticks};
 use crate::server::Server;
-use crate::suites::util::{space_age, wait_ticks};
+use crate::suites::util::space_age;
 use crate::{R, case, check};
 use serde_json::Value;
 

@@ -122,7 +122,7 @@ pub(super) const ASKERS: &[(&str, &str, &str, &str, &str, &str)] = &[
         "piercing-rounds-magazine",
         "TGT=own(rec,put('gun-turret',4,-4)) TGT.insert{name='firearm-magazine',count=10} rec.defense.next_better=game.tick+10000000",
         "rec.defense.next_better=0 mod('ammo_upgrade').upgrade(rec,e,{TGT})",
-        "if not T.over then if DONE() then T.over=true elseif rec.job==nil and e.crafting_queue_size==0 then T.tries=(T.tries or 0)+1 if T.tries>20 then T.over=true else rec.defense.next_better=0 local ok,err=pcall(mod('ammo_upgrade').upgrade,rec,e,{TGT}) if not ok then T.over,SAID=true,'asker error: '..tostring(err) end end end end",
+        "if not T.over then if DONE() then T.over=true elseif rec.job==nil and e.crafting_queue_size==0 then T.from=T.from or game.tick if game.tick-T.from>3600 then T.over=true else rec.defense.next_better=0 local ok,err=pcall(mod('ammo_upgrade').upgrade,rec,e,{TGT}) if not ok then T.over,SAID=true,'asker error: '..tostring(err) end end end end",
         "e.get_item_count(IT)>=5 or TGT.valid and TGT.get_item_count(IT)>0",
     ),
     (
@@ -130,8 +130,8 @@ pub(super) const ASKERS: &[(&str, &str, &str, &str, &str, &str)] = &[
         "automation-science-pack",
         "TGT=own(rec,put('lab',4.5,-4.5))",
         "f.research_queue={'logistic-science-pack'} T.order=M.add(rec,'order','keep the labs fed','',nil,nil,{what='labs',x=4.5,y=-4.5,r=20}) rec.keep_at=0 local a=mod('autopilot_keep').action(rec) if a then J.start(rec,a.kind,a.args,{what=a.describe,essential=true,origin='PLAYER'}) end",
-        // (A standing order looks again every few seconds: it is given twenty, so that the word doesn't hang on the run's speed.)
-        "T.from=T.from or game.tick if rec.job==nil and (DONE() or e.crafting_queue_size==0 and game.tick-T.from>1200) then T.over=true SAID=tostring(T.order.keep.missing or '') end",
+        // (A standing order looks again every few seconds: it is given twenty with nothing being crafted, so that the word doesn't hang on the run's speed.)
+        "if e.crafting_queue_size>0 or not T.from then T.from=game.tick end if rec.job==nil and (DONE() or game.tick-T.from>1200) then T.over=true SAID=tostring(T.order.keep.missing or '') end",
         "TGT.valid and TGT.get_inventory(defines.inventory.lab_input).get_item_count(IT)>0",
     ),
     // (These only count: the order says yes or no in `T.yes`.)
@@ -257,8 +257,10 @@ pub(super) const COUNTS: &[&str] = &[
 ];
 
 /// Who may take from the places that are for some only (docs/decisions.md), by the place's `may`: what an order had put there, a
-/// chest that feeds a machine that uses the item, the gear chest.
+/// chest that feeds a machine that uses the item, the gear chest, another quality than asked for.
 pub(super) const ONLY: &[(&str, &[&str])] = &[
+    // (A vehicle burns fuel of any quality, the normal one first.)
+    ("quality", &["vehicle"]),
     (
         "filled",
         &[
