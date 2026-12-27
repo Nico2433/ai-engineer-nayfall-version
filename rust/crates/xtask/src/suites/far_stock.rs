@@ -15,6 +15,7 @@ mod theirs;
 mod trips;
 mod walks;
 mod working;
+mod works;
 
 use crate::game::Game;
 use crate::harness::with_server;
@@ -348,6 +349,7 @@ async fn body(server: &Server) -> R<()> {
     game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
         .await?;
     gate::cases(server).await?;
+    works::cases(server).await?;
     choice::cases(server).await?;
     said::cases(server).await?;
     walks::cases(server).await?;

@@ -188,7 +188,7 @@ async fn build(server: &Server, save: &Path) -> R<()> {
         modl(server, "storage.engineers[3].ride.at = game.tick + 300").await?;
     }
     if picked("craft") {
-        // (What a trip is for as 0.2.81's first builds wrote it: no count, nobody's. Now that no tick reads it before the save.)
+        // (What a trip is for as an earlier build wrote it: no count, nobody's. Now that no tick reads it before the save.)
         modl(server, "local r = storage.engineers[0] r.crafts = r.crafts or {} r.crafts.trip = {till = game.tick + 100000, items = {['iron-plate'] = true, ['gone-bar'] = true}}").await?;
     }
     let errors = errors_in(&server.log());

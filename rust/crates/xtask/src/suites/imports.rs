@@ -271,7 +271,7 @@ async fn body(server: &Server) -> R<()> {
     );
 
     // And its machines are fed from the maker's chest; with that empty and the maker built, it waits rather than making them.
-    let feed = "local G=mod('goals') local ids={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then ids[g.item]=g end end local maker,user=ids['electronic-circuit'],ids['inserter'] local at={x=math.floor(e.position.x)+0.5,y=math.floor(e.position.y)+4.5} local chest=s.find_entity('wooden-chest',at) or assert(s.create_entity{name='wooden-chest',position=at,force=f}) chest.get_inventory(defines.inventory.chest).clear() local was=maker.block maker.block={placed=true,outputs={{chest=at}}} maker.waiting=nil e.remove_item{name='electronic-circuit',count=10000} ";
+    let feed = "local G=mod('goals') local ids={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then ids[g.item]=g end end local maker,user=ids['electronic-circuit'],ids['inserter'] local at={x=math.floor(e.position.x)+0.5,y=math.floor(e.position.y)+4.5} local chest=s.find_entity('wooden-chest',at) or assert(s.create_entity{name='wooden-chest',position=at,force=f}) chest.get_inventory(defines.inventory.chest).clear() local was=maker.block maker.block={placed=true,outputs={{chest=at}}} maker.waiting=nil e.remove_item{name='electronic-circuit',count=10000} local held=rec.crafts rec.crafts=nil ";
     let ask = "local a,why=mod('autopilot_acquire').get_items(rec,{},{{'electronic-circuit',5}},'inserter machines',{counted=user.counts_on}) rcon.print(helpers.table_to_json({a=a and a.args and a.args.steps,why=why}))";
     // (The first look through the base takes ticks, shared with what is being planned: over before the maker is made up.)
     for _ in 0..40 {
@@ -283,8 +283,9 @@ async fn body(server: &Server) -> R<()> {
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    // (The made-up block is gone again in the same command: a tick would take it for a built one.)
-    let back = " maker.block=was";
+    // (The made-up block is gone again in the same command: a tick would take it for a built one. And what its own building has
+    // set aside by now is left out: with wood in the pack the answer was to wait for that.)
+    let back = " maker.block=was rec.crafts=held";
     let full = w
         .server
         .lua_json(&format!(
@@ -337,7 +338,7 @@ async fn fresh(w: &World<'_>, plates: u32, held: &str) -> R<()> {
         "still in the air after a minute: {air}"
     );
     w.lua(&format!(
-        "{PRE}for _,x in pairs(storage.engineers) do mod('jobs').cancel(x) x.auto=nil end for id,b in pairs(storage.goals) do b.list={{}} b.watch_cursor=nil b.watch_at=nil b.watch_own=nil b.watch_given=nil end \
+        "{PRE}for _,x in pairs(storage.engineers) do mod('jobs').cancel(x) x.auto=nil x.defense={{kit_on=false}} end for id,b in pairs(storage.goals) do b.list={{}} b.watch_cursor=nil b.watch_at=nil b.watch_own=nil b.watch_given=nil end \
          {PADS}local i=pad.get_inventory(defines.inventory.cargo_landing_pad_main) i.clear() if {plates}>0 then i.insert{{name='iron-plate',count={plates}}} end \
          for _,c in pairs(s.find_entities_filtered{{type={{'container','assembling-machine','inserter'}},force=f}}) do c.destroy() end \
          for _,x in pairs(storage.engineers) do x.entity.get_main_inventory().clear() end \
@@ -636,7 +637,13 @@ async fn busy_pad(w: &World<'_>) -> R<()> {
     check!(
         "imports/busy",
         free == "100" && busy == "30",
-        "all of it, then what's above the 70 asked for: {free} then {busy}"
+        "all of it, then what's above the 70 asked for: {free} then {busy}; {}",
+        w.lua(&format!(
+            "{PRE}{PADS}local a=mod('feeders').taking(pad,pad.force) local o={{tick=game.tick,arms=#a,kept=storage.pads and storage.pads.arms,held=e.get_item_count('iron-plate'),pad=pad.get_item_count('iron-plate'),near={{}}}} \
+             for _,i in ipairs(s.find_entities_filtered{{type='inserter',position=pad.position,radius=9}}) do o.near[#o.near+1]={{i.position,i.pickup_position,i.force.name}} end \
+             local q=pad.get_logistic_point(defines.logistic_member_index.cargo_landing_pad_requester) o.enabled=q.enabled o.filters=q.filters o.box=pad.bounding_box rcon.print(serpent.line(o))"
+        ))
+        .await?
     );
     Ok(())
 }

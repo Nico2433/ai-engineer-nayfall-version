@@ -89,7 +89,7 @@ pub(super) fn known_effort(raw: Option<&Value>) -> IndexMap<String, String> {
         .collect()
 }
 
-/// Once, for a file from before the effort was each model's (0.3.0): the general one goes to the models it applied to until
+/// Once, for a file from before the effort was each model's (0.2.80): the general one goes to the models it applied to until
 /// now and that have none of their own, so nobody's engineer plays differently: Claude's, Claude Code's and Codex's, the
 /// saved ones and those an engineer's own choice names without their ever having been saved.
 fn carry_effort(config: &mut Config, options: &ConfigOptions) {

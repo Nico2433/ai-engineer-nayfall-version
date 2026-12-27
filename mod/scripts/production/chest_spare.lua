@@ -39,10 +39,7 @@ local function fed_by(chest)
   local arms, loaders = feeders.taking(chest)
   local out = {loader = #loaders > 0}
   for _, x in ipairs(arms) do
-    -- (By where it drops: drop_target isn't set until the inserter has run.)
-    for _, to in ipairs(x.drop_target and {x.drop_target} or x.surface.find_entities_filtered{position = x.drop_position, force = x.force}) do
-      if to ~= x and to.type ~= "character" then out[#out + 1] = to end
-    end
+    for _, to in ipairs(feeders.into(x)) do out[#out + 1] = to end
   end
   return out
 end

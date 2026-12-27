@@ -106,7 +106,7 @@ local kind_take = {
     -- Asked for more than is ready: wait while the machine is still making them.
     -- (Not an optional step, kind_steps: what's there now, or nothing.)
     if job.item and job.count and not job.optional then
-      if keep_waiting(job, job.target, job.item, job.count, true) then
+      if keep_waiting(rec, job, job.target, job.item, job.count, true) then
         job.describe = "waiting for " .. job.item .. " from the " .. job.target.name
         return nil
       end
@@ -129,6 +129,7 @@ local kind_take = {
       end
     end
     if #taken == 0 then
+      if job.item then job.no_recipe = jobs_machines.unset(rec, job.target, job.item) end
       local blocked = job.item and output_blocked(job.target, job.item)
       -- (What a furnace is short of says more than its status: `cause` speaks only when that has nothing to say.)
       local lacks = job.item and not blocked and short_input(job.target, job.item)
@@ -161,6 +162,7 @@ local kind_take = {
       util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name .. holds .. elsewhere ..
         (blocked and (": its output is blocked by " .. blocked .. ", so no " .. job.item .. " can come out. Take that out first " ..
           "(take with that item's name), then it goes on")
+        or (job.no_recipe and ": " .. job.no_recipe)
         or (lacks and ": " .. lacks .. ", nothing is being made")
         or (cause and ": it " .. cause .. ", so nothing comes of it until that is seen to")
         or (job.item and making(job.target, job.item) and (" yet: it's still making the first one; take with a count (item " ..
@@ -180,7 +182,7 @@ local kind_take = {
     local lacks = job.item and short_input(job.target, job.item)
     local cause = job.item and not lacks and smelter.cause(job.target)
     local note = job.item and short_note(taken[1].count, job.count, job.item,
-      blocked and ("its output is blocked by " .. blocked .. ": take that out too and it goes on") or
+      job.no_recipe or blocked and ("its output is blocked by " .. blocked .. ": take that out too and it goes on") or
       job.still_made and "that's what was in it; the rest is still being made there, take it later" or
       lacks or cause and "that's all it had: it " .. cause or
       making(job.target, job.item) and "the rest are still being made there, but too slowly to wait for; take them later" or

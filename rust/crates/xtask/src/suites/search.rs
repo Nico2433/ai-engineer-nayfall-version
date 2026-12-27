@@ -67,8 +67,8 @@ async fn body(server: &Server) -> R<()> {
         "search/made",
         r.result["made"],
         json!([
-            "3 assembling-machine-1 making iron-gear-wheel, x 9 to 22, y -1 to 2, nearest at (10.5,0.5) (10 tiles), all no power, your force's",
-            "2 assembling-machine-1 making iron-gear-wheel, x 9 to 16, y 29 to 32, nearest at (10.5,30.5) (32 tiles), all no power, your force's",
+            "3 assembling-machine-1 making iron-gear-wheel, x 9 to 22, y -1 to 2, nearest at (10.5,0.5) (10 tiles), all no power, your force's: not mine to take",
+            "2 assembling-machine-1 making iron-gear-wheel, x 9 to 16, y 29 to 32, nearest at (10.5,30.5) (32 tiles), all no power, your force's: not mine to take",
         ]),
         "two groups, nearest first"
     );
@@ -76,9 +76,17 @@ async fn body(server: &Server) -> R<()> {
         "search/stored",
         r.result["stored"],
         json!([
-            "150 iron-gear-wheel in 2 wooden-chest, x -11 to -9, y 0 to 1, nearest at (-9.5,0.5) (9 tiles), your force's"
+            "150 iron-gear-wheel in 2 wooden-chest, x -11 to -9, y 0 to 1, nearest at (-9.5,0.5) (9 tiles), your force's: not mine to take"
         ]),
         "touching chests are one"
+    );
+    check!(
+        "search/to-take",
+        r.result["to_take"]
+            .as_str()
+            .is_some_and(|t| t.matches("ping it").count() == 1),
+        "what would let it take them, once for all of them: {}",
+        r.result
     );
 
     let r = feed

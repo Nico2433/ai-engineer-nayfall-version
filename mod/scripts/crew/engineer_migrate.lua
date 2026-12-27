@@ -22,7 +22,7 @@ function M.tag_plans()
   end
 end
 
--- A home that isn't of its planet: until 0.3.0 the first building an engineer had ever made, on whichever planet, became its home on the
+-- A home that isn't of its planet: until 0.2.80 the first building an engineer had ever made, on whichever planet, became its home on the
 -- next one too. It is one where a building of another planet stands and none of this one's, or (that building gone since) one with none of
 -- its buildings here within HOME_REACH though it built here and elsewhere. Its first building on this planet is its home then; with none,
 -- the next decision finds one. A right home is left as it is, so this can run at every change of the mods.

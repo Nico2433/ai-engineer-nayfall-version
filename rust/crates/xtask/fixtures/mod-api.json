@@ -617,7 +617,6 @@
     "drop": "function",
     "enqueue": "function",
     "far": "function",
-    "fed": "function",
     "find": "function",
     "forget": "function",
     "going": "function",
@@ -648,6 +647,7 @@
     "source_near": "function",
     "sources": "function",
     "standing": "function",
+    "stays": "function",
     "surplus": "function",
     "take_off": "function",
     "take_out": "function",
@@ -2057,6 +2057,8 @@
     "around": "function",
     "emptied": "function",
     "giving": "function",
+    "into": "function",
+    "loaders": "function",
     "on": "function",
     "stuck": "function",
     "taking": "function",
@@ -2924,7 +2926,8 @@
     "making": "function",
     "output_blocked": "function",
     "short_input": "function",
-    "takeable": "function"
+    "takeable": "function",
+    "unset": "function"
   },
   "jobs_making": {
     "BIG_DRILLS": "number",
@@ -3874,6 +3877,7 @@
     "fed_with": "function",
     "fuel_out": "function",
     "holding": "function",
+    "holds_words": "function",
     "is": "function",
     "is_kind": "function",
     "may_set": "function",
@@ -3882,7 +3886,8 @@
     "ready": "function",
     "recipe_for": "function",
     "stalled": "function",
-    "unset": "function"
+    "unset": "function",
+    "warm": "function"
   },
   "sorted": {
     "keys": "function",

@@ -68,6 +68,27 @@ function M.on(p, x0, y0, x1, y1)
   return x >= x0 and x <= x1 and y >= y0 and y <= y1
 end
 
+-- The loaders that hold `entity`, filling it ("input") or emptying it ("output"); `force`'s only, when one is given.
+function M.loaders(entity, force)
+  local x0, y0, x1, y1 = M.tiles(entity)
+  local out = {}
+  -- (A loader stands against what it holds: its own box, two tiles long, reaches this look.)
+  for _, loader in ipairs(entity.surface.find_entities_filtered{area = {{x0 - 1, y0 - 1}, {x1 + 2, y1 + 2}}, type = LOADER_TYPES, force = force}) do
+    if loader.loader_container == entity then out[#out + 1] = loader end
+  end
+  return out
+end
+
+-- What inserter `arm` drops into, or onto. (By where it drops: drop_target isn't set until the inserter has run.)
+function M.into(arm)
+  if arm.drop_target then return {arm.drop_target} end
+  local out = {}
+  for _, to in ipairs(arm.surface.find_entities_filtered{position = arm.drop_position, force = arm.force}) do
+    if to ~= arm and to.type ~= "character" then out[#out + 1] = to end
+  end
+  return out
+end
+
 local function ends(entity, force, position, loader_type)
   local surface = entity.surface
   local x0, y0, x1, y1 = M.tiles(entity)
@@ -75,9 +96,8 @@ local function ends(entity, force, position, loader_type)
   for _, ins in ipairs((M.around(surface, x0, y0, x1, y1, force))) do
     if ins ~= entity and M.on(ins[position], x0, y0, x1, y1) then arms[#arms + 1] = ins end
   end
-  -- (A loader stands against what it holds: its own box, two tiles long, reaches this look.)
-  for _, loader in ipairs(surface.find_entities_filtered{area = {{x0 - 1, y0 - 1}, {x1 + 2, y1 + 2}}, type = LOADER_TYPES, force = force}) do
-    if loader.loader_type == loader_type and loader.loader_container == entity then loaders[#loaders + 1] = loader end
+  for _, loader in ipairs(M.loaders(entity, force)) do
+    if loader.loader_type == loader_type then loaders[#loaders + 1] = loader end
   end
   return arms, loaders
 end
