@@ -274,7 +274,7 @@ fn scenes() -> Vec<Scene> {
                 armed!(),
                 " own(rec,chest(95.5,0.5,'iron-plate',10)) put('wooden-chest',5.5,5.5)"
             ),
-            "T.first=mod('jobs_own_stock').machines_with(rec,'iron-plate')[1].position.x tool('insert',{item='iron-plate',count=100,x=5.5,y=5.5})",
+            "T.first=mod('supply').machines_with(rec,'iron-plate')[1].position.x tool('insert',{item='iron-plate',count=100,x=5.5,y=5.5})",
             "",
             &["T.first==12", "at(5.5,5.5)==70"],
         ),
@@ -285,7 +285,7 @@ fn scenes() -> Vec<Scene> {
                 armed!(),
                 " own(rec,chest(30.5,0.5,'iron-plate',10)) put('wooden-chest',5.5,5.5)"
             ),
-            "T.first=mod('jobs_own_stock').machines_with(rec,'iron-plate')[1].position.x tool('insert',{item='iron-plate',count=100,x=5.5,y=5.5})",
+            "T.first=mod('supply').machines_with(rec,'iron-plate')[1].position.x tool('insert',{item='iron-plate',count=100,x=5.5,y=5.5})",
             "",
             &["T.first==30.5", "at(5.5,5.5)==70"],
         ),

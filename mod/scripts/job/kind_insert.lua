@@ -24,6 +24,7 @@ local jobs_gather = require("scripts.job.jobs_gather")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 local jobs_chests = require("scripts.job.jobs_chests")
 local gunproto = require("scripts.core.gun_proto")
+local obtain = require("scripts.job.obtain")
 local container_at = jobs_chests.container_at
 
 local P = {}
@@ -103,9 +104,10 @@ local function fetch(rec, job, args)
   local want = args.count or have == 0 and math.ceil(crafts.queued(rec, args.item))
   want = want and math.min(want, INSERT_BATCH)
   -- The engineer's own buildings and the chests given to it, then the force's production (never the
-  -- building it's putting them into), then the rest is planned (M.stock_stage).
-  if want and have < want and M.in_stock(rec, args.item, want - have, args.drills_ready, target.unit_number) then
-    M.stock_stage(rec, job, args.item, want, args.drills_ready, target.unit_number)
+  -- building it's putting them into), then the rest is planned (job/obtain).
+  local ask = want and {item = args.item, need = want - have, drills_ready = args.drills_ready, exclude = target.unit_number}
+  if want and have < want and obtain.some(rec, ask) then
+    obtain.start(rec, job, ask)
     job.describe = "taking " .. args.item .. " from the base for the " .. target.name
   else
     M.insert_plan(rec, job, args)
@@ -119,7 +121,7 @@ local function carry_on(rec, job, fn, ...)
   if ok then return out end
   util.unexpected("insert batch", out)
   job.ran_out = type(out) == "table" and out.message or tostring(out)
-  job.stock, job.collect, job.gather, job.making = nil, nil, nil, nil
+  job.obtain, job.gather, job.making = nil, nil, nil
   return true
 end
 
@@ -130,7 +132,7 @@ local function next_batch(rec, job)
   job.plan_args = {x = at.x, y = at.y, item = job.item, count = job.count - job.done, drills_ready = true}
   job.walk = nil
   carry_on(rec, job, fetch, rec, job, job.plan_args)
-  return job.stock ~= nil or job.gather ~= nil or job.making ~= nil or rec.entity.get_item_count(job.item) > 0
+  return job.obtain ~= nil or job.gather ~= nil or job.making ~= nil or rec.entity.get_item_count(job.item) > 0
 end
 
 local kind_insert = {
@@ -193,8 +195,8 @@ local kind_insert = {
     if job.all then return store_tick(rec, job) end
     if up_to_it(job) then return has_it(job, job.target.get_item_count(job.item), "it is loaded") end
     if job.direct and M.order_pickup(rec, job) then return nil end
-    if job.stock then
-      if not carry_on(rec, job, M.stock_done, rec, job) then return nil end
+    if job.obtain then
+      if not carry_on(rec, job, obtain.tick, rec, job) then return nil end
       if not job.ran_out then carry_on(rec, job, M.insert_plan, rec, job, job.plan_args) end
       return nil
     end
