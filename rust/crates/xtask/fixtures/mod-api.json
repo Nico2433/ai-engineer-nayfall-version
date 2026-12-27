@@ -70,6 +70,7 @@
     "turret_room": "function",
     "turret_set": "function",
     "turret_unsafe_ammo": "function",
+    "unload": "function",
     "unload_unsafe": "function",
     "value": "function",
     "vehicle_items": "function",
@@ -3227,6 +3228,7 @@
     "targets": "function",
     "tick": "function",
     "total": "function",
+    "unload_bombs": "function",
     "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function",
     "warm": "function"
@@ -3282,6 +3284,7 @@
     "targets": "function",
     "tick": "function",
     "total": "function",
+    "unload_bombs": "function",
     "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function",
     "warm": "function"
@@ -3318,6 +3321,7 @@
     "targets": "function",
     "tick": "function",
     "total": "function",
+    "unload_bombs": "function",
     "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function",
     "warm": "function"
@@ -4158,6 +4162,7 @@
     "AROUND": "number",
     "AT_TURRET": "number",
     "AT_VEHICLE": "number",
+    "BOMB_BLAST": "number",
     "KEEP": "number",
     "KEEP_TICKS": "number",
     "KILL_MARGIN": "number",
@@ -4170,6 +4175,7 @@
     "attack": "function",
     "bite": "function",
     "blast": "function",
+    "bomb": "function",
     "capsule": "function",
     "category": "function",
     "cloud": "function",

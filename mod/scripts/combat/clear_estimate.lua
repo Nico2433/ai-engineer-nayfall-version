@@ -176,6 +176,7 @@ local function foot_plan(rec, group, explicit)
     local blast = (gun.valid_for_read and slot.valid_for_read) and threat.blast(slot.name) or 0
     local ap = gun.valid_for_read and gunproto.attack(gun.prototype)
     local reach = (ap and slot.valid_for_read) and arms.range_with(ap, slot.name) or 0
+    -- (8 tiles: the atomic plan's kind, BIG_BLAST below; not a bomb's line, threat.BOMB_BLAST.)
     if gun.valid_for_read and slot.valid_for_read and blast > 8 then
       why = "on foot: " .. slot.name .. " blasts " .. math.floor(blast) .. " tiles: the atomic rocket's own plan fires it, not a fight on foot"
     elseif gun.valid_for_read and slot.valid_for_read and blast > 0 and reach - 3 < blast + arms.BLAST_MARGIN then
@@ -612,6 +613,7 @@ end
 -- the impact in that time has to pass the blast's radius with a margin (and a safety factor on the speed). Not with an own building or
 -- vehicle inside the blast and its margin, nor with no way to run, nor a swarm outside the blast that would run it down.
 local BIG_BLAST = 8          -- an ammo whose blast over what is its own is wider than this is this kind
+-- (Not threat.BOMB_BLAST: this is which ammo an atomic plan fires, and which blast a clear on foot leaves to it.)
 local BLAST_MARGIN = 6
 -- What of ours (or a friend's, or another player's at peace) an atomic blast of `radius` at `at` would reach, said; nil: nothing.
 -- (Players and engineers are people: never in it. The engineer's own combat robots may be: they follow it, not the impact.)

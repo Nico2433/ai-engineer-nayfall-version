@@ -15,7 +15,7 @@ local DEPTH = 30
 -- Effects that spread over an area without saying how far (flames, gas clouds, fire, stickers): treated as this wide.
 M.SPREAD_RADIUS = 3
 M.MIN_AREA = 1.5 -- a damaging area narrower than this hits what it is aimed at
-M.BOMB_BLAST = 15 -- a blast wider than this is a bomb's: on foot only a plan fires it, never the trigger by itself
+M.BOMB_BLAST = 15 -- a blast wider than this is a bomb's: no hand gun is given it, and on foot only a plan fires it (`bomb`)
 -- How far enemies are read for what is being asked (`enemies`, the radius):
 M.AT_VEHICLE = 40     -- the group a vehicle is loaded for
 M.AT_TURRET = 60      -- what comes at one turret, or at the engineer for what it throws
@@ -495,6 +495,13 @@ function M.too_big(ammo_name)
   local reach = cat and reach_of(cat)
   local own = M.ammo(ammo_name).own or 0
   return own > 0 and reach ~= nil and reach > 0 and own * 2 > reach
+end
+
+-- Whether `name` is a bomb (BOMB_BLAST): too wide for a hand gun to be given by itself. The one answer for the choice of a hand
+-- gun's ammo and for the trigger. (Not `too_big`: that is a blast against the reach of what fires it, and holds for turrets and
+-- vehicles too.)
+function M.bomb(name)
+  return (M.ammo(name).own or 0) > M.BOMB_BLAST
 end
 
 -- The widest area an item's attack covers, 0 when it hits only its target; with the plain "how" for the result.

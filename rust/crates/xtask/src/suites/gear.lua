@@ -107,8 +107,7 @@ row("ten items are enough rounds", {hold = {CS, ROCKET}, ammo = {[AP_ROCKET] = 1
 row("few of both: pellets count half, and few are no backup", {hold = {CS, ROCKET}, ammo = {[AP_ROCKET] = 29, [PLAIN_SHELL] = 2}},
   "general=rocket-launcher(rocket)")
 -- 11. What is loaded, when it is the atomic bomb: kept while there is some, dropped when there is none.
--- (A fault, pinned: a bomb wider than the engineer should carry.)
-row("a loaded bomb stays", {worn = {{ROCKET, NUKE}}, ammo = {[NUKE] = 30, [AP_ROCKET] = 2}}, "area=rocket-launcher(atomic-bomb)")
+row("a loaded bomb gives way", {worn = {{ROCKET, NUKE}}, ammo = {[NUKE] = 30, [AP_ROCKET] = 2}}, "general=rocket-launcher(rocket)")
 row("a loaded bomb with none left gives way", {worn = {{ROCKET, NUKE}}, ammo = {[AP_ROCKET] = 3}}, "general=rocket-launcher(rocket)")
 -- 12. Between two area guns.
 row("the area gun with enough rounds over the harder one", {hold = {ROCKET, TESLA}, ammo = {[BOOM] = 29, [TESLA_AMMO] = 29}},
@@ -166,7 +165,9 @@ row("what is loaded stays unless another does 15% more", {worn = {{SMG, YELLOW}}
 row("a gun in two slots: the last one's ammo is the loaded one", {worn = {{SMG, M106}, {SMG, YELLOW}}, ammo = near},
   "general=submachine-gun(firearm)")
 row("bullets with a blast make it the area gun", {hold = {SMG}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}}, "area=submachine-gun(fx-blast)")
-row("a launcher's loaded bomb stays", {worn = {{FXL, FXBOMB}}, ammo = {[FXBOMB] = 30, [FXHEAVY] = 30}}, "area=fx-launcher(fx-bomb)")
+row("a launcher's loaded bomb gives way", {worn = {{FXL, FXBOMB}}, ammo = {[FXBOMB] = 30, [FXHEAVY] = 30}}, "area=fx-launcher(fx-heavy-rocket)")
+row("a rocket of 13 tiles is no bomb", {hold = {FXL}, ammo = {[FXBOMB] = 30, ["fx-13-rocket"] = 30}}, "area=fx-launcher(fx-13-rocket)")
+row("a launcher with nothing but a bomb is given nothing", {hold = {FXL}, ammo = {[FXBOMB] = 30}}, "")
 
 -- 9. Every gun weighed, the best first.
 do

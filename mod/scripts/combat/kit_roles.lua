@@ -162,6 +162,7 @@ M.slot_roles = slot_roles
 -- close (cornered), the area one only for a clump of them with nothing of ours in the blast. Never the area one near own buildings.
 function M.select(rec)
   local e = rec.entity
+  M.unload_bombs(rec)
   local list = slots(e)
   if #list < 2 then return end
   local loaded = {}
@@ -177,7 +178,7 @@ function M.select(rec)
   end
   local short, long, area
   for _, s in ipairs(loaded) do
-    if s.area then if not area or s.range > area.range then area = s end
+    if s.area then if not (s.ammo and threat.bomb(s.ammo)) and (not area or s.range > area.range) then area = s end
     else
       if not short or s.range < short.range then short = s end
       if not long or s.range > long.range then long = s end
@@ -327,6 +328,19 @@ function M.hold(rec, job, i, ammo, count, quality)
   load(rec.entity, i, ammo, count or 20, quality)
   return is(rec.entity.get_inventory(defines.inventory.character_ammo)[i], ammo, quality)
 end
+-- A bomb in a gun slot comes out into the pack, unless a running fight holds it there (M.hold): a clear's atomic plan loads its own
+-- and fires it. (The game loads one by itself when it is put into a character, and a plan called off left it in.)
+local function unload_bombs(rec)
+  local e = rec.entity
+  local ammo = e.get_inventory(defines.inventory.character_ammo)
+  for i = 1, #ammo do
+    if ammo[i].valid_for_read and threat.bomb(ammo[i].name) then
+      local held = held_ammo(rec, i)
+      if not (held and held.ammo == ammo[i].name) then arms.unload(ammo[i], e.get_main_inventory()) end
+    end
+  end
+end
+M.unload_bombs = unload_bombs
 -- Ammo into every gun slot from the pack, the best by what it does to the enemies of the place armed for (arms.pick, the very choice arm
 -- makes, so the two never trade a gun's ammo back and forth; the enemies are read only when two ammos are weighed), up to `t.ammo` a slot
 -- and never past what is held. Area ammo comes out with something of ours in its blast. Nothing is crafted or swapped: this is what a
@@ -336,6 +350,7 @@ local function fill_ammo(rec, e, t)
   t = t or defense.kit.targets(rec)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  unload_bombs(rec)
   for i = 1, #guns do
     if guns[i].valid_for_read then
       -- (What a fight holds counts while there is some of it, in the slot or the pack.)
@@ -348,7 +363,7 @@ local function fill_ammo(rec, e, t)
         local slot = ammo[i]
         -- (Area ammo comes out with something of ours in its blast. A fight's own stays: its blast guard holds the fire.)
         arms.unload_unsafe(e, slot, main, e.position)
-        local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
+        local name = arms.pick{holder = main, cats = cats, hand = true, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
           enemies = function()
             seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), threat.ARMING)
             return seen

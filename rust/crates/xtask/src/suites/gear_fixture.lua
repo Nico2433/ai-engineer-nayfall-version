@@ -30,4 +30,6 @@ data:extend{category, launcher, carbine,
   ammo("rocket", "fx-wide-rocket", "rocket", {blast(3, 60)}),
   ammo("rocket", "fx-bomb", "fx-bomb", {blast(20, 500)}),
   ammo("rocket", "fx-heavy-rocket", "fx-bomb", {blast(5, 200)}),
+  -- Wide, and no bomb yet (the line is at 15 tiles).
+  ammo("rocket", "fx-13-rocket", "fx-bomb", {blast(13, 300)}),
 }

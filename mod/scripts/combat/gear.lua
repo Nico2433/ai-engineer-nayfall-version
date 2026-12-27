@@ -88,7 +88,7 @@ function M.feed_gun(e, info, count, least)
   local want = math.max(2 * item.stack_size, math.ceil(D.ENOUGH / math.max(item.magazine_size or 1, 1)), least or 0)
   -- (The area gun's is made up with area ammo alone: a plain rocket is no next best for a group.)
   local hits_an_area = info.area and function(name) return D.area_radius(name) > 0 end or nil
-  return D.feed({cats = arms.categories(gunproto.attack(prototypes.item[info.name])), filter = hits_an_area}, info.ammo, want,
+  return D.feed({cats = arms.categories(gunproto.attack(prototypes.item[info.name])), hand = true, filter = hits_an_area}, info.ammo, want,
     count or function(n) return e.get_item_count(n) end)
 end
 -- Turrets (entity prototype `proto`) with `want` rounds between them: `first` is the ammo picked for them, against `against` (nil: nobody).

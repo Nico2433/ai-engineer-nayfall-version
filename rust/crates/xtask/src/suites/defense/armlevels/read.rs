@@ -30,7 +30,13 @@ async fn scene(server: &Server, feed: &mut Feed, (foe, name, count): (&str, &str
     let seen = num(server, "rcon.print(game.surfaces[1].count_entities_filtered{force='enemy',type='unit',position={0,70},radius=60})")
     .await?;
     let read = modl(server, "local r=storage.engineers[0] local e=r.entity local n=0 for _,en in ipairs(mod('threat').enemies(e.surface,e.force,mod('defense').arm_target(r),150)) do n=n+en.weight end rcon.print(n)").await?;
-    if seen != f64::from(count) || read.trim() != count.to_string() {
+    // (A mod pack's foes don't all live to be counted: there it is enough that some do.)
+    let short = if modded().is_some() {
+        count > 0 && (seen == 0.0 || read.trim() == "0")
+    } else {
+        seen != f64::from(count) || read.trim() != count.to_string()
+    };
+    if short {
         return Err(format!(
             "{foe}: {count} foes wanted, {seen} stand there, the mod sees {read}"
         ));
@@ -236,6 +242,13 @@ async fn kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> 
             ))
             .await?;
             let loaded = loaded.trim();
+            let bomb = modl(server, &format!(
+                "rcon.print(tostring(prototypes.item['{loaded}']~=nil and mod('threat').bomb('{loaded}')))"
+            ))
+            .await?;
+            if bomb.trim() == "true" {
+                bad.push(format!("armkind {gun} {}: loaded {loaded}, a bomb", foe.0));
+            }
             let planned: Vec<String> = plan["kinds"]
                 .as_array()
                 .into_iter()

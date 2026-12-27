@@ -139,7 +139,7 @@ engineer.armor_help = {items_of_type = items_of_type, armor_value = armor_value,
 -- would reach them, loaded once away), or none at all.
 local function unloaded_text(e, gun)
   local cats = categories_of(gunproto.attack(prototypes.item[gun]))
-  local name, _, _, off = arms.pick{holder = e.get_main_inventory(), cats = cats, enemies = {}, e = e, at = e.position}
+  local name, _, _, off = arms.pick{holder = e.get_main_inventory(), cats = cats, hand = true, enemies = {}, e = e, at = e.position}
   if off then
     return "no ammo loaded: " .. off.ammo .. " x" .. e.get_item_count(off.ammo) .. " held, kept out because your " .. off.hits ..
       " stands inside its blast; it is loaded once away from your buildings"
@@ -273,7 +273,7 @@ function M.arm(rec, args)
   for _, g in ipairs(arms.hand_guns()) do
     if slot_of[g] or main.get_item_count(g) > 0 then
       local ap = gunproto.attack(prototypes.item[g])
-      local name, _, n = arms.pick{holder = e, cats = categories_of(ap), enemies = enemies, e = e, at = e.position}
+      local name, _, n = arms.pick{holder = e, cats = categories_of(ap), hand = true, enemies = enemies, e = e, at = e.position}
       local value = name and arms.gun_value(e.force, g, enemies, name) or 0
       -- (A gun is worth the rounds it has: a handful of bullets in a pistol don't beat a launcher with a stack of rockets: below 30 rounds
       -- its worth shrinks in proportion.)
@@ -346,8 +346,9 @@ function M.arm(rec, args)
     -- (Area ammo already loaded comes out when its blast would reach own buildings around it; what is loaded stays unless another does
     -- 15% more, the rule every writer of a gun's slot shares: arms.pick.)
     local slot = ammo[1]
+    if M.kit then M.kit.unload_bombs(rec) end
     kept_off = arms.unload_unsafe(e, slot, main, e.position)
-    local name, v, _, off = arms.pick{holder = main, cats = cats, enemies = enemies, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil}
+    local name, v, _, off = arms.pick{holder = main, cats = cats, hand = true, enemies = enemies, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil}
     chosen, chosen_v, kept_off = name, v, off or kept_off
     -- (The runner-up, for the one-line reason.)
     for _, a in ipairs(read and ammo_names() or {}) do
@@ -370,12 +371,12 @@ function M.arm(rec, args)
     -- (In the slot and in the pack: a slot holds only the kit's amount.)
     local have = slot.valid_for_read and slot.count + main.get_item_count(slot.name) or 0
     if have < 20 then
-      local make = arms.craftable(e, {cats = cats, enemies = enemies})
+      local make = arms.craftable(e, {cats = cats, hand = true, enemies = enemies})
       if make then
         -- (What the pack holds of it counts: with a few better rounds still loaded it isn't, and every pass made ten more, for ever.)
         if main.get_item_count(make) < 20 and make_ammo(make, 10) > 0 then crafting[#crafting + 1] = make .. " x10" end
       elseif read and have == 0 then
-        local named = arms.makeable(e.force, {cats = cats, enemies = enemies})
+        local named = arms.makeable(e.force, {cats = cats, hand = true, enemies = enemies})
         if named and crafts.pending(rec, named) then
           missing[#missing + 1] = "ammo: " .. math.ceil(crafts.queued(rec, named)) .. " " .. named .. " being crafted, loaded once they are done"
         else

@@ -51,11 +51,11 @@ function D.gun(facts, g)
     local w = facts.worn[i]
     if w and w.gun == g and w.ammo then loaded = w.ammo end
   end
-  local best = arms.pick{cats = cats, count = avail, tier = tier, loaded = loaded, keep_held = true}
+  local best = arms.pick{cats = cats, hand = true, count = avail, tier = tier, loaded = loaded, keep_held = true}
   -- A gun that can fire ammo that hits an area is the area gun, and its ammo is picked by what the blast does to a group (damage times
   -- how many stand inside it, a unit to every ~4 square tiles), not by what one hit does to one target: an explosive rocket over a
   -- plain one that hits harder alone.
-  local area_best = arms.pick{cats = cats, count = avail, tier = tier, filter = function(name) return area_radius(name) > 0 end,
+  local area_best = arms.pick{cats = cats, hand = true, count = avail, tier = tier, filter = function(name) return area_radius(name) > 0 end,
     score = function(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end}
   if area_best then best = area_best end
   local best_rounds = best and rounds_of(best) or 0

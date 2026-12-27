@@ -24,7 +24,7 @@ engineer.shoot_guard = function(rec, ammo_name, position)
   if info.line and e.force.friendly_fire and arms.own_in_line(e, position, info.scatter, info.strikes) then return false end
   if info.own <= 0 then return true end
   -- (A clear's atomic rocket is fired by its own plan, which doesn't ask here.)
-  if info.own > threat.BOMB_BLAST and not e.vehicle then return false end
+  if threat.bomb(ammo_name) and not e.vehicle then return false end
   -- The engineer itself (own_near leaves it out): a target inside the blast is too close for the shot.
   if reaches_from(e.position, info, position) then return false end
   if own_near(e, position, info.own + BLAST_MARGIN) then return false end
