@@ -1,5 +1,4 @@
 # The faults of `building` known today: case, word (tab separated). A mended case: take its line out.
-lastone	none up
 linetaken	EXECUTOR_ERROR after 3
 quality	normal
 settings	no filter

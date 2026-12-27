@@ -664,7 +664,7 @@ function P.init(M, shared)
     goal_kinds.release(goal)
     if M.parts_forget then M.parts_forget(goal) end
     for _, key in ipairs({"block", "farm", "outpost", "line", "fluid", "kit", "recycle", "recipe", "add_recipe", "alternatives", "harvests", "awaits", "short_of", "outside",
-        "column_search", "fluid_search", "fluid_cache", "row_retries", "full", "parts", "parts_news", "waiting"}) do goal[key] = nil end
+        "column_search", "fluid_search", "fluid_cache", "row_retries", "full", "parts", "parts_news", "waiting", "failed"}) do goal[key] = nil end
     goal.tasks = {}
   end
 

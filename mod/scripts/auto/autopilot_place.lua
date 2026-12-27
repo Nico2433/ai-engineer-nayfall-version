@@ -6,6 +6,7 @@ local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local parts = require("scripts.knowledge.parts")
 local jobs = require("scripts.job.jobs")
+local failed = require("scripts.auto.autopilot_failed")
 local get_items = ap_acquire.get_items
 local P = {}
 
@@ -84,6 +85,7 @@ local function place_all(rec, w, places, extra, label, works, opts)
     end
   end
   if theirs > 0 and #steps == 0 then return nil, label .. ": the base's robots are putting " .. theirs .. " back" end
+  failed.last(holder, steps)
   local list = {}
   for _, item in ipairs(order) do list[#list + 1] = {item, counts[item]} end
   for _, x in ipairs(extra or {}) do list[#list + 1] = x end
