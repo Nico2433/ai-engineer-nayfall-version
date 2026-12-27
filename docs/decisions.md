@@ -62,7 +62,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 
 | What wants the engineer | It leaves alone | The cut job |
 |---|---|---|
-| A hit on its body, an enemy in reach | a fight; it sits in a vehicle | kept |
+| A hit on its body, an enemy in reach | a fight (a bite, not an enemy only in reach, gets through a `clear` outside the stages that are its fight); it sits in a vehicle | kept |
 | A hit on the vehicle it sits in | a fight, a drive | kept |
 | Lightning, while hurt | a fight, the shelter, a vehicle's seat | kept |
 | A turret under attack nearly dry | a fight, the shelter, a seat, the arming, another reload | kept |
