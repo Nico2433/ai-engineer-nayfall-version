@@ -5,9 +5,10 @@ Date: 26. 12. 2026
     - Ping your main bus and ask it to make an item. It sizes the block of machines from what the belts had to spare.
     - A bus block can feed its machines up to four items: from the bus, or made beside them.
     - A bus block with one final machine puts its product straight into the chest.
-    - It reports shortages on the bus. If you cancel, it leaves the machines and tries to undo its connections.
+    - Say which side of the bus a block goes on: north, south, east or west.
+    - It reports shortages on the bus, naming the line. If you cancel, it leaves the machines and undoes what it can.
     - A bus block counts only what feeds that bus, mining drills included, and says when it can't see the source.
-    - Asked for more than the bus has to spare, it builds for what fits and says how much.
+    - Asked for more than the bus has to spare, or than one block can do, it builds for what fits and says why.
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
     - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
     - It fights biters attacking your buildings when it thinks it can win.
@@ -107,6 +108,7 @@ Date: 26. 12. 2026
     - An order to walk, take or build goes by a risky way and says so; only sure death is refused, with what would make it possible, and a walk out of danger never is.
     - It goes back for its corpse only armed from its chests when the way is risky, turns back if the way turns deadly, and doesn't repeat a trip it died on.
     - Big worms and long-reaching enemies count from where they can hit it, not from a fixed distance.
+    - A robot flying over a belt or a building spot is no longer taken for something standing there.
     - A siege takes the other gun to the biters that spit at it from a distance, instead of standing in their acid.
     - A siege shoots the nest or worm standing in front first, not at one its rounds can't reach.
     - The artillery counts the shells a nest really takes as the enemy evolves.

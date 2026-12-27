@@ -44,6 +44,9 @@ tools.goal = function(rec, args)
       util.fail("No item called " .. args.item .. "." .. util.did_you_mean(args.item))
     end
     if args.per_second and args.per_minute then util.fail("Give per_second or per_minute, not both") end
+    if args.side and not ({north = true, south = true, east = true, west = true})[args.side] then
+      util.fail("side is north, south, east or west")
+    end
     local rate = args.per_minute
     -- (Items a second: kept as the minute rate it makes, fractions and all (0.02/s is 1.2/min), and reported as asked.)
     local asked = args.per_second
@@ -66,7 +69,7 @@ tools.goal = function(rec, args)
         at = nil
       else
         -- (Hung from a bus when one stands at the place named, or under the asker's ping.)
-        goal, existing, not_hung = block_goal.try(rec, args.item, at, rate, args.recipe)
+        goal, existing, not_hung = block_goal.try(rec, args.item, at, rate, args.recipe, args.side)
         if not goal then goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe, nil, true) end
       end
       if at and not existing and not goal.farm and not goal.hung then goal.site = at end
@@ -82,6 +85,7 @@ tools.goal = function(rec, args)
     local ore_plan = rec.auto and rec.auto.ore_plan
     goals.say_by_hand(d, goal, ore_plan and bus.geometry(ore_plan))
     d.already_planned = existing or nil
+    if args.side and not goal.hung then d.side_ignored = "side only means something for a block on a bus; this goal isn't one" end
     if not_hung and not existing then goal.not_hung = not_hung end
     d.not_from_the_bus = not_hung or d.not_from_the_bus
     -- (Asked with no place for what is fed by hand already: nothing new starts, so the bus is mentioned.)

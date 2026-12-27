@@ -52,7 +52,7 @@ It takes 1.25 iron and 1 copper a second: the iron of one smelter block feeds si
 ## Rules for the planner
 
 1. Work out the machine counts, then check every inserter: items a second through it against what it moves. One that falls short gets a faster one, or a second beside it.
-2. Read a standing bus before building one: parallel belts of the same direction, the item of each, the side that is free, what is left on each line.
+2. Read a standing bus before building one: parallel belts of the same direction, the item of each, the side that is free (or the one the player names by the compass: a bus has two, across its flow), what is left on each line.
 3. Tap it as above, by the space between its lines and the line's depth. Never cut a line: the belts that go underground are put back in the same step.
 4. Size a block by the machine that is at 100%, and refuse a rate the line can't carry, saying how much is left.
 5. Prefer direct insertion, then a belt with one part on each lane, then a belt for each part.

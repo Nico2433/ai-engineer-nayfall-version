@@ -149,7 +149,7 @@ function M.step(job)
 end
 
 -- `opts`: {item, bus = {[item on a line] = items a second left, or true}, force, surface, center, pole (block_shape's), belt
--- (entity name), can (item name -> whether an inserter of it can be had; default: its recipe is enabled), rate (items a
+-- (entity name), can (item name -> whether an inserter of it can be had; default: its recipe is enabled), rate, upto (items a
 -- second, or nil), found (M.step's plan; without it the recipes are chosen here, in one go)}. The spec for block_shape.start,
 -- or nil and why.
 function M.spec(opts)
@@ -170,7 +170,7 @@ function M.spec(opts)
   local arms = facts.inserters(force, can)
   -- (No arm can be had: planned with what the force has, and the build waits for it.)
   if not arms[1] and opts.can then arms = facts.inserters(force, unlocked) end
-  return {goal = item, plan = {product = item, steps = found.steps}, left = left, rate = opts.rate,
+  return {goal = item, plan = {product = item, steps = found.steps}, left = left, rate = opts.rate, upto = opts.upto,
     inserters = arms, lane = facts.lane_rate(prototypes.entity[opts.belt].belt_speed),
     machines = found.machines, pole = opts.pole}
 end

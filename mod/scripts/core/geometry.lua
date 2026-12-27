@@ -61,7 +61,9 @@ end
 
 -- Whatever else is on a tile, these don't stop building there (trees and rocks are chopped when placing).
 M.PASSABLE = {"resource", "tree", "simple-entity", "character", "item-entity", "corpse", "fire", "projectile",
-  "explosion", "sticker"}
+  "explosion", "sticker",
+  -- (Robots fly: one over a belt as its tap went in was taken for what stood there.)
+  "construction-robot", "logistic-robot", "combat-robot"}
 
 -- Whether the 7x7 chunks round `center` are generated.
 function M.chunks_ready(surface, center)

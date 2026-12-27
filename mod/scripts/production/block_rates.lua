@@ -85,12 +85,13 @@ end
 
 -- The rate to build. `asked` items a second: as asked, or {limit, most} naming what stops it and the most that fits (0:
 -- not even one final machine). Not asked: the rate at which the first maker of a direct input fills one machine, lowered
--- to what fits, in whole final machines.
-function M.rate(plan, left, asked)
+-- to what fits, in whole final machines. `upto` (with nothing asked): the most that fits, no further than that.
+function M.rate(plan, left, asked, upto)
   local top = plan.steps[plan.product]
   local final = top.yield * top.per_s
   local n
-  if not asked then
+  if upto then n = math.min(M.MAX_MACHINES, math.ceil(upto / final - 0.001))
+  elseif not asked then
     for _, i in ipairs(top.ins) do
       local s = plan.steps[i.name]
       if s then

@@ -418,7 +418,7 @@ end
 
 function M.start(spec)
   local search = {spec = spec, index = 1, extra = 0}
-  local rate, short = rates.rate(spec.plan, spec.left, spec.rate)
+  local rate, short = rates.rate(spec.plan, spec.left, spec.rate, spec.upto)
   if not rate then
     search.done, search.short = true, short
     search.why = short.limit == "machines" and string.format("one block makes %.2f/s at most: more machines than it takes", short.most)
@@ -461,7 +461,8 @@ end
 local function fewer(search, why)
   -- (At one machine what is still in the way is the reason, not what stopped a bigger block.)
   if search.count == 1 and why:find("inserter stack research", 1, true) then search.why = why end
-  search.why = search.why or why
+  -- (`why` is the first, biggest count's: what a refusal says. `last` is the next size up's: what a smaller block says.)
+  search.why, search.last = search.why or why, why
   search.count, search.index, search.extra, search.dear = search.count - 1, 1, 0, nil
   search.done = search.count < 1 or search.spec.rate ~= nil
   return search.done
@@ -495,7 +496,9 @@ local function judge(search, work, got)
   local block = work.block
   if got.errors then return next_one(search, got.errors[1], work.all, work.shared) end
   if got.rate + 1e-6 < count * per then
-    local why = got.limit.what .. " at (" .. got.limit.x .. "," .. got.limit.y .. ") gives " .. string.format("%.2f", got.rate) .. "/s"
+    -- (Said to the player: no tile of the block, which means nothing to them.)
+    local what = got.limit.what == "a belt lane" and "a belt lane inside it" or got.limit.what
+    local why = string.format("%s holds it to %.2f/s", what, got.rate)
     -- (Down to one final machine and an inserter still short: said as what would make it possible.)
     if count == 1 and got.limit.what == "the inserter" then
       why = "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
@@ -504,7 +507,7 @@ local function judge(search, work, got)
     return next_one(search, why, work.all, work.shared)
   end
   block.rate, block.limit = count * per, got.limit
-  if search.why then block.instead_of = {count = search.asked, why = search.why} end
+  if search.why then block.instead_of = {count = search.asked, why = search.last or search.why} end
   search.done, search.block, search.why = true, block, nil
   return true
 end
