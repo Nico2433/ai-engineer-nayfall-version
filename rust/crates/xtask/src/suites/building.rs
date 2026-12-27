@@ -1,4 +1,4 @@
-//! Building at the hand: twelve scenes of what goes wrong there, one a case, each ending in one word about what happened, printed as
+//! Building at the hand: scenes of what goes wrong there, one a case, each ending in one word about what happened, printed as
 //! `cell<TAB>case<TAB>word`. `building.txt` keeps today's faults (case, word): a case whose word is wrong must have its line there, one
 //! that comes out right must not, so a mend shows as "right now: take its line out". A scene that can't be made says so and fails.
 //! `ONLY=a,b` runs some; `quality` and `coldpaste` need TEST_SPACE_AGE=1.
@@ -16,9 +16,10 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 12] = [
+pub(super) const CASES: [(&str, &str, bool); 13] = [
     ("lastone", "others up", false),
     ("linetaken", "NO_PLACEMENT at once", false),
+    ("lostblock", "forgotten", false),
     ("quality", "uncommon", true),
     ("settings", "filter", false),
     ("turned", "said", false),
@@ -174,6 +175,7 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
                     None => Err("the line wasn't played".to_string()),
                 }
             }
+            "lostblock" => goal::lost_block(server).await,
             "quality" => goal::quality(server).await,
             "settings" => goal::settings(server).await,
             "turned" => goal::turned(server).await,

@@ -430,7 +430,7 @@ function M.finished(rec, job, ok, result)
     elseif goal and over then
       s.fails[key] = nil
       goals.block(rec, goal, "EXECUTOR_ERROR", job.describe .. " failed " .. n .. " times: " .. reason)
-      failed.over(goal, goal.lost)
+      failed.over(goal)
     end
     s.streak = (s.streak or 0) + 1
     s.pause_until = game.tick + math.min(60 * 2 ^ s.streak, 3600)

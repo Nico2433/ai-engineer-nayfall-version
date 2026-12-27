@@ -94,6 +94,29 @@ pub(super) async fn taken_line(server: &Server) -> R<(String, String)> {
     Ok((last, first))
 }
 
+/// A goal that never stood, with a part lost, fails three trips at one part and is blocked: whether its counts are kept.
+pub(super) async fn lost_block(server: &Server) -> R<String> {
+    let v = json(
+        server,
+        "clean_scene() local goal = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER') goal.lost = true \
+         for _ = 1, 3 do mod('autopilot').finished(rec, {describe = 'building', kind = 'steps', auto = {goal_id = goal.id, label = 'machines'}, \
+         index = 1, steps = {{action = 'place', item = 'transport-belt', x = 1.5, y = 1.5}}}, false, 'made up') end \
+         local status, failed = goal.status, goal.failed storage.goals = {} \
+         rcon.print(helpers.table_to_json({status = status, kept = failed ~= nil}))",
+    )
+    .await?;
+    println!("  lostblock: {v}");
+    if v["status"] != "BLOCKED" {
+        return Err(format!("three failures didn't block it: {v}"));
+    }
+    Ok(if v["kept"] == true {
+        "kept"
+    } else {
+        "forgotten"
+    }
+    .to_string())
+}
+
 /// A gear column built by script, `t_arm` the first of its inserters by tile.
 const COLUMN: &str = "clean_scene() e.teleport({-40, 40}) kit() e.insert{name = 'iron-plate', count = 2000} \
   put('electric-energy-interface', 0, -2) put('small-electric-pole', 0.5, 0.5) \
