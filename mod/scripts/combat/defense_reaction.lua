@@ -270,6 +270,7 @@ end
 -- `taken_back`: whoever drops them picks them up again when the fight is over.
 local function drop_turrets(rec, toward, taken_back)
   local e = rec.entity
+  local put = {}
   -- (Whose ground: one that stays keeps off claimed ground while there is room elsewhere. One taken back may stand on it: seconds matter.)
   local claimed = not taken_back and claims.claimed_in(rec, geometry.box_around(e.position, 8))
   local placed = 0
@@ -302,8 +303,32 @@ local function drop_turrets(rec, toward, taken_back)
     -- (From the pack first, else out of its own gun's slot, where a character keeps inserted magazines: less the gun's part.)
     if ammo_inventory(turret) and ammo then M.load_turret(rec, nil, turret, ammo, (ammo_for(e, ammo, turret.name, e.position, 2))) end
     placed = placed + 1
+    put[#put + 1] = turret
   end
-  return placed
+  return placed, put
+end
+-- A reaction of a clear's fight - one that broke into it, or began within CLEARS of its end - takes its turrets for the clear: to the
+-- job waiting under it (its end picks them up), else picked up here. Returns what it couldn't pick up.
+local CLEARS = 60 * 60
+local function take_back(rec, job)
+  local e, under = rec.entity, job.aside
+  while under and under.kind ~= "clear" do under = under.aside end
+  if not (under or game.tick - (rec.clear_ended or -CLEARS) < CLEARS) then return nil end
+  local left
+  for _, t in ipairs(job.put or {}) do
+    if t.valid then
+      if under then
+        under.turrets = under.turrets or {}
+        under.turrets[#under.turrets + 1] = t
+        under.placed = under.placed + 1
+      elseif not e.mine_entity(t) then
+        left = left or {}
+        left[#left + 1] = util.pos(t.position)
+      end
+    end
+  end
+  job.put = nil
+  return left
 end
 -- Before the first hit: the engineer's own defence (engineer.defend, every 15 ticks) found `target` within its gun's reach. What a
 -- player does is not stand and trade shots but keep the distance while shooting, so the same reaction as under a hit begins now
@@ -368,7 +393,7 @@ jobs.kinds.evade = {
       if #list > 0 then job.last_seen = now end
       if now - (job.last_seen or job.started) > REACT_QUIET or now - job.started > REACT_LIMIT then
         (rec.defense or {}).calm_until = now + CALM
-        return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped}
+        return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped, turrets_left = take_back(rec, job)}
       end
       local fires = hazards(e)
       local inside = burning(fires, e.position, 1.6) > 0
@@ -400,7 +425,7 @@ jobs.kinds.evade = {
           local turret = loaded_turret(rec, 60)
           if not turret and job.stance == "to turrets" and not job.dropped then
             local nearest = nearest_of(e, list)
-            job.dropped = drop_turrets(rec, nearest and nearest.position)
+            job.dropped, job.put = drop_turrets(rec, nearest and nearest.position)
           elseif turret or job.stance == "retreating" then
             local at, where = refuge(rec)
             -- (Home near the threat would lead it there; home or a turret nearer the threat than it stands is no way out: away, then.)

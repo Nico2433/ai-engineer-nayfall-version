@@ -422,10 +422,11 @@ jobs.kinds.clear = {
   ended = function(job) if job.fleet then fleet.release(job) end end,
   waiting = function(rec, job) if job.fleet then fleet.waiting(rec, job) end end,
   tick = function(rec, job)
-    local done, result = stalled(rec, job)
+    local done, result
+    if not job.over then done, result = stalled(rec, job) end -- (ending: stages.over has its own patience)
     if done then return result end
     -- (With spidertrons sent ahead the engineer is not on its way there.)
-    if game.tick % 20 == 0 and not job.fleet then
+    if game.tick % 20 == 0 and not job.fleet and not job.over then
       local why = roamer_alarm(rec, job)
       if why then
         rec.fall_back = {tick = game.tick, why = why}
@@ -433,7 +434,10 @@ jobs.kinds.clear = {
       end
     end
     if job.turrets then clear_walk.tally(job) end
-    return stages[job.stage](rec, job)
+    local result = stages[job.stage](rec, job)
+    -- (A reaction that puts turrets down right after it takes them back: defense_reaction.)
+    if result then rec.clear_ended = game.tick end
+    return result
   end,
 }
 

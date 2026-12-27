@@ -27,6 +27,7 @@ local CALM = clear_scan.CALM
 local GROUP_TICKS = clear_scan.GROUP_TICKS
 local BLAST_WAIT = 5 * 60 -- held fire this long with something of ours in the blast: called off
 local NO_PROGRESS = clear_scan.NO_PROGRESS
+local ON_IT = 14 -- an enemy this near keeps it from going back for turrets
 local alive = clear_scan.alive
 local positions = clear_scan.positions
 local reach_of = clear_scan.reach_of
@@ -346,6 +347,28 @@ function stages.recover(rec, job)
   end
   next_stage(job, "pick")
 end
+local function cease(rec)
+  local e = rec.entity
+  engineer.aim(rec, {hold = true})
+  e.walking_state = {walking = false}
+end
+-- The job is ending with turrets of its own standing: once it is fit to go back and nothing is on it, they are picked up
+-- (`recover`); after OVER_WAIT, or when the way is no way, the report says how many stay and where.
+local OVER_WAIT, FIT = 90 * 60, 0.7
+function stages.over(rec, job)
+  local e = rec.entity
+  job.over_since = job.over_since or game.tick
+  if game.tick - job.over_since > OVER_WAIT then return finish(job, job.over_why, rec) end
+  if e.health < e.max_health * FIT or defense.any_hostile(e, ON_IT) then
+    cease(rec)
+    return
+  end
+  local turrets = standing(job)
+  if #turrets == 0 then return finish(job, job.over_why, rec) end
+  job.stand, job.after_recover, job.stalled = ground(e, turrets[1].position), "done", nil
+  next_stage(job, "recover")
+end
+function stages.done(rec, job) return finish(job, job.over_why, rec) end
 function stages.board(rec, job)
   local e, v = rec.entity, job.plan.vehicle
   if not v.valid then return finish(job, "the spidertron is gone", rec) end
@@ -403,11 +426,6 @@ local function shoot(rec, target, from, range, guard)
   else
     engineer.aim(rec, {hold = true})
   end
-end
-local function cease(rec)
-  local e = rec.entity
-  engineer.aim(rec, {hold = true})
-  e.walking_state = {walking = false}
 end
 -- On foot: to just inside the gun's range (the path checked against other nests).
 function stages.advance(rec, job)

@@ -83,7 +83,7 @@ local function report(job, stopped)
     ammo_swaps = job.ammo_swaps, ammo_swapped_because = job.ammo_notes,
     stopped = stopped, left_vehicle = job.left_vehicle, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
-    left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay where they are (listed) - not picked up: say so and I fetch them; their ammo is theirs") or nil,
+    left_behind = #standing > 0 and (#standing .. " of my turrets, loaded, stay at " .. geometry.short_text(standing[1]) .. " (all listed) - I couldn't get to them: say so and I fetch them; their ammo is theirs") or nil,
     defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
     note = job.flares > 0 and (job.survivors and ("Survivors came after the shelling: I " ..
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
@@ -91,6 +91,16 @@ local function report(job, stopped)
 end
 local function finish(job, stopped, rec)
   if rec then settle(rec, job) end
+  -- (Its turrets first: every way of ending with some standing picks them up, once, and reports after (stages.over).)
+  if not job.over then
+    for _, t in ipairs(job.turrets or {}) do
+      if t.valid then
+        job.over, job.over_why, job.stage, job.current = true, stopped, "over", nil
+        return nil
+      end
+    end
+  end
+  stopped = job.over_why or stopped
   count_dead(job)
   -- (A sally says what it did itself, once: its end is otherwise quiet, as a fight that resumes what was set aside is.)
   local place = job.sally and storage.sally and storage.sally[job.sally]
@@ -103,8 +113,7 @@ local function finish(job, stopped, rec)
   if job.siege and job.siege.short then
     local n = 0
     for _, t in ipairs(job.turrets or {}) do if t.valid then n = n + 1 end end
-    stopped = job.siege.short .. ". " .. (n == 0 and "My turrets are taken back" or (n .. " of my turrets stay there: " ..
-      (stopped == job.siege.why and "I couldn't pick them up" or tostring(stopped))))
+    stopped = job.siege.short .. ". " .. (n == 0 and "My turrets are taken back" or (n .. " of my turrets stay there: I couldn't get to them"))
   end
   if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
   -- (A hunt has no nests to count: what it killed is what it got done.)
@@ -286,6 +295,7 @@ local function place(rec, job, plan)
   local ux, uy = toward.x - at.x, toward.y - at.y
   local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
   ux, uy = ux / len, uy / len
+  local before = job.turrets or {} -- (still its own: a reaction's, or some it couldn't pick up)
   job.turrets = {}
   local per_row = math.ceil(plan.n / 2)
   for i = 0, plan.n - 1 do
@@ -308,7 +318,9 @@ local function place(rec, job, plan)
       end
     end
   end
-  return #job.turrets
+  local made = #job.turrets
+  for _, t in ipairs(before) do if t.valid then job.turrets[#job.turrets + 1] = t end end
+  return made
 end
 local function standing(job)
   local out = {}
