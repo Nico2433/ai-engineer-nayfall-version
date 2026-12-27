@@ -38,9 +38,9 @@ end
 
 -- Whether the engineer may take from `x` (the one named of its group), in the words of who decides it. What would let it goes to `ways`,
 -- each once, for the end of the answer: on every line, the same sentence was half the answer.
-local function may(rec, x, ways)
+local function may(rec, x, ways, item)
   if not x.entity.valid then return "gone since" end
-  local _, why, way = base_supply.left_alone(rec, x.entity)
+  local _, why, way = base_supply.left_alone(rec, x.entity, nil, item)
   if way and ways and not ways[way] then ways[way], ways[#ways + 1] = true, way end
   return why or "you may take from it"
 end
@@ -99,7 +99,7 @@ local function maker_lines(rec, data, name, beside, ways)
   return grouped(rec, data, tag .. name, index.makers(data, name, beside), group.GAP, function(members, where, near)
     local verb = prototypes.entity[members[1].name].type == "mining-drill" and " mining " or beside and " giving " or " making "
     return #members .. " " .. members[1].name .. verb .. name .. (beside and " among other things" or "") .. ", " .. where ..
-      ", " .. most(members) .. (members.rate > 0 and (string.format(", %.3g/s", members.rate)) or "") .. ", " .. whose(rec, members) .. ": " .. may(rec, near, ways)
+      ", " .. most(members) .. (members.rate > 0 and (string.format(", %.3g/s", members.rate)) or "") .. ", " .. whose(rec, members) .. ": " .. may(rec, near, ways, name)
   end)
 end
 
@@ -142,7 +142,7 @@ function M.report(rec, name)
   local out, ways, making, storing, planned = {}, {}, nil, nil, nil
   out.made, making = made_lines(rec, data, name, ways)
   out.stored, storing = grouped(rec, data, "stored " .. name, data.chests[name], 0, function(members, where, near)
-    return members.count .. " " .. name .. " in " .. #members .. " " .. members[1].name .. ", " .. where .. ", " .. whose(rec, members) .. ": " .. may(rec, near, ways)
+    return members.count .. " " .. name .. " in " .. #members .. " " .. members[1].name .. ", " .. where .. ", " .. whose(rec, members) .. ": " .. may(rec, near, ways, name)
   end)
   local item = prototypes.item[name]
   local built = item and item.place_result and item.place_result.name or name

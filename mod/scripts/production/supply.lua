@@ -302,7 +302,8 @@ end
 -- What the choice above leaves alone of `item`, and why, for the words of who asked in vain: the nearest place of the force's with `need` of it
 -- that it wouldn't go to by itself, the fullest when none has that many (own and given ones near, and with the force's production on what it may
 -- take within its radius, are the choice's; a kit chest, a line's fuel, a rocket's hold and what a goal reserves are never named), {n, x, y,
--- entity, name, quality (when not normal), more (there are others), why (base_supply.left_alone: it may not take there), off (it may, but it is
+-- entity, name, quality (when not normal), more (there are others), why (base_supply.left_alone: it may not take there), stays (none but what a
+-- chest keeps for what draws on it: base_supply.stays), off (it may, but it is
 -- this many tiles off, past where it looks for one order)}, or nil. `need`: so many are to be fetched now: landing pads and vehicles count too
 -- (planning asks for a pad by itself, outside.have). None (a supply is planned): the fullest.
 -- `all`: how many they hold together, of the ASKED it looks at; `who`: the player who built it, when not the engineer's owner. What it was told not to take from
@@ -322,21 +323,26 @@ function P.left(rec, item, need, exclude)
     return a.n > b.n
   end
   local top = best_holders(e, item, need, exclude and {[exclude] = true} or {}, better)
-  local function look_at(count)
+  -- (`staying`: what the force's chests keep for what draws on them, which isn't there to be had.)
+  local function look_at(count, staying)
     for _, c in ipairs(top) do
       local m = c.entity
       local n, quality = count(m)
+      local stay, why, ok = nil, nil, false
+      if n > 0 and radius and not quality and not VEHICLES[m.type] then stay, why, ok = base_supply.stays(rec, m, item, n, look) end
+      n = staying and (stay or 0) or n - (stay or 0)
       if n > 0 and not memory.told_no(rec, m) and (quality or not counted[m.unit_number]) and not base_supply.kit(rec, m) and not containers.hands_off(m)
           and not goals.fuel_chest(m) and not base_supply.reserved(m, res) and (quality or VEHICLES[m.type]
-            or not (radius and c.far <= radius and base_supply.may_take(rec, m, nil, look))) then
+            or staying or not (ok and c.far <= radius)) then
         holders, all = holders + 1, all + n
-        local new = {n = n, quality = quality, entity = m, far = c.far, enough = need and n >= need or false}
+        local new = {n = n, quality = quality, entity = m, far = c.far, stays = staying and why or nil, enough = need and n >= need or false}
         if not best or better(new, best) then best = new end
       end
     end
   end
   look_at(function(m) return (holding(m, normal)) end)
   if not best then look_at(function(m) return other_quality(m, item) end) end
+  if not best and radius then look_at(function(m) return (holding(m, normal)) end, true) end
   if not best then return nil end
   local m = best.entity
   local p, d = m.position, best.far
@@ -344,7 +350,7 @@ function P.left(rec, item, need, exclude)
   best.x, best.y, best.more, best.all = p.x, p.y, holders > 1, all
   best.who = user and user.index ~= rec.owner and user.name or nil
   best.name = containers.is_chest(m.type) and "chest" or m.type == "cargo-landing-pad" and "landing pad" or m.name
-  best.why = base_supply.left_alone(rec, m, look)
+  best.why = best.stays or base_supply.left_alone(rec, m, look, item)
   best.off = not best.why and d > (base_supply.its_own(rec, m) and base_supply.WALK or base_supply.RADIUS) and math.floor(d) or nil
   return best
 end
@@ -447,7 +453,7 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
   local had, other, near = made_here(rec, item, enough, exclude)
   if had >= enough then return "wait", COMES end
   local left = P.left(rec, item, n, exclude)
-  local stands = left and not left.quality and left.all >= n
+  local stands = left and not left.quality and not left.stays and left.all >= n
   if not stands and had + other < enough then return nil end
   local text = "for " .. (what or "the order") .. " you lack " .. n .. " more " .. item .. " (you hold " .. rec.entity.get_item_count(item) .. "): "
   local yes, at

@@ -8,7 +8,7 @@ local choice = require("scripts.knowledge.supply_choice")
 
 return function(M, H)
 local data, key_of, cell_key, item_key = H.data, H.key_of, H.cell_key, H.item_key
-local entry_reserved, stock = H.entry_reserved, H.stock
+local entry_reserved, stock, keep = H.entry_reserved, H.stock, H.keep
 
 -- Whether anything reserved touches a cell (else its entries need no check of their own).
 local function cell_reserved(cx, cy, res)
@@ -93,7 +93,7 @@ local function build_step(d, v, budget)
           budget = budget - floor(m / 4)
           local in_cell = not none and cell_reserved(cx, cy, res)
           local n = b.n
-          local keys, FL = b.keys, M.FLOOR
+          local keys = b.keys
           for i = 1, m do
             local entry = list[i]
             local x, y = entry.x, entry.y
@@ -104,9 +104,8 @@ local function build_step(d, v, budget)
                 n = n + 1
                 es[n], ds[n] = entry, d2
                 -- (Indexed by what it holds past its floor, so a decision looks only at the holders.)
-                local floor_n = FL[entry.kind]
                 for k, cnt in pairs(entry.stock or {}) do
-                  if cnt > floor_n then
+                  if cnt > keep(entry, k, cnt) then
                     local h = keys[k]
                     if not h then h = {} keys[k] = h end
                     h[#h + 1] = n
@@ -237,7 +236,7 @@ function M.holders(rec, item, quality, need, skip, at)
   local view, loose = around(rec, true)
   if not view then return out, true end
   local key = item_key(item, quality)
-  local FL, es = M.FLOOR, view.e
+  local es = view.e
   -- (From where the engineer is now, a few tiles from where the view was made.)
   local here, r2 = rec.entity.position, M.RADIUS * M.RADIUS
   at = at or here
@@ -246,7 +245,8 @@ function M.holders(rec, item, quality, need, skip, at)
   for _, i in ipairs(view.keys and view.keys[key] or {}) do
     local entry = es[i]
     local x, y = entry.x, entry.y
-    if (entry.stock[key] or 0) > FL[entry.kind] and (x - hx) * (x - hx) + (y - hy) * (y - hy) <= r2 then
+    local have = entry.stock[key] or 0
+    if have > keep(entry, key, have) and (x - hx) * (x - hx) + (y - hy) * (y - hy) <= r2 then
       local ring = floor((sqrt((x - ax) * (x - ax) + (y - ay) * (y - ay)) + (LAG[entry.kind] or 0)) / RING) + 1
       local list = rings[ring]
       if list then list[#list + 1] = entry else rings[ring] = {entry} end
@@ -258,7 +258,7 @@ function M.holders(rec, item, quality, need, skip, at)
     if (ring - 1) * RING > most then break end
     for _, entry in ipairs(rings[ring] or {}) do
       if not (skip and skip[entry.unit]) and not H.not_for(rec, entry) then
-        local c = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = entry.stock[key] - FL[entry.kind], x = entry.x, y = entry.y,
+        local c = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = entry.stock[key] - keep(entry, key, entry.stock[key]), x = entry.x, y = entry.y,
           lag = choice.LAG[3] + (LAG[entry.kind] or 0), entry = entry}
         out[#out + 1] = c
         if left > 0 then round[#round + 1], left = c, left - math.min(c.avail, need) end
@@ -279,7 +279,8 @@ function M.choose(list, need, at, item, quality)
     for _, c in ipairs(stops) do
       local entry = c.entry
       if entry then
-        local avail = entry.entity.valid and stock(entry, item, quality) - M.FLOOR[entry.kind] or 0
+        local have = entry.entity.valid and stock(entry, item, quality) or 0
+        local avail = have > 0 and have - keep(entry, item_key(item, quality), have) or 0
         less, c.avail = less or avail < math.min(c.avail, need), avail
       end
     end
@@ -308,13 +309,14 @@ function M.available(rec, item, quality, skip)
   if not view then return M.pad_count(rec, item, quality, skip) end
   local key = item_key(item, quality)
   local list = view.keys and view.keys[key]
-  local FL, es = M.FLOOR, view.e
+  local es = view.e
   local n = M.pad_count(rec, item, quality, skip)
   if not list then return n end
   for _, i in ipairs(list) do
     local entry = es[i]
-    local cnt = entry.stock[key]
-    if cnt and cnt > FL[entry.kind] and not (skip and skip[entry.unit]) and not H.not_for(rec, entry) then n = n + cnt - FL[entry.kind] end
+    local cnt = entry.stock[key] or 0
+    local over = cnt > 0 and cnt - keep(entry, key, cnt) or 0
+    if over > 0 and not (skip and skip[entry.unit]) and not H.not_for(rec, entry) then n = n + over end
   end
   return n
 end
@@ -341,7 +343,7 @@ function M.surplus(rec, limit)
   for _, i in ipairs(ordered(view)) do
     local entry = view.e[i]
     for k, count in pairs(not H.not_for(rec, entry) and entry.stock or {}) do
-      local n = count - M.FLOOR[entry.kind]
+      local n = count - keep(entry, k, count)
       if n > 0 then
         local b = by[k]
         if not b then
@@ -403,9 +405,6 @@ function M.going(rec, m, item, need, have)
   return M.worth(item, need, working_stock.load(rec, item, need, math.huge), have, d)
 end
 
--- Why `chest` may not be taken from, or nil.
-local function refusal(rec, chest, look) return select(2, H.source(rec, chest, nil, look)) end
-
 -- Whether engineer `rec` is due to be told about a refusal of `item` (and if so, that it now is).
 function M.tell_due(rec, item)
   local d = data()
@@ -431,9 +430,11 @@ function M.far(rec, item, need, skip, among)
   d_.far_look[rec.id] = looks
   local key = e.surface.index .. "|" .. item
   local here, full = e.position, working_stock.load(rec, item, need, math.huge)
-  local function source(m)
+  -- (`entry`: what it is, once that is read: what it keeps goes by that.)
+  local function source(m, entry)
     local kind = m.type == "mining-drill" and "ring" or "chest"
-    local have = m.get_item_count(item) - M.FLOOR[kind]
+    local have = m.get_item_count(item)
+    have = have - (entry and keep(entry, item, m.get_item_count{name = item, quality = "normal"}) or M.FLOOR[kind])
     if have <= 0 then return nil end
     local p = m.position
     local d = util.distance(p, here)
@@ -446,8 +447,9 @@ function M.far(rec, item, need, skip, among)
     -- (As good as a new look for no more than was looked for then, while all of them still give; or when one of them brings it all.)
     local out, all, one = {}, last.chests ~= nil and need <= last.need, false
     for _, m in ipairs(last.chests or {}) do
-      if m.valid and not skip[m.unit_number] and m.get_item_count(item) > 0 and not refusal(rec, m) then
-        local src = source(m)
+      local entry = m.valid and not skip[m.unit_number] and m.get_item_count(item) > 0 and H.source(rec, m, nil, nil, item)
+      if entry then
+        local src = source(m, entry)
         out[#out + 1], one = src, one or src ~= nil and src.avail >= need
       else
         all = false
@@ -471,16 +473,17 @@ function M.far(rec, item, need, skip, among)
   local out, chests, refused, why, look = {}, {}, nil, nil, {}
   for i = 1, math.min(#found, M.FAR_TRIES) do
     local src = found[i]
-    local no = refusal(rec, src.entity, look)
-    if not no then
-      out[#out + 1], chests[#chests + 1] = src, src.entity
-      if src.avail >= need then break end
+    local entry, no = H.source(rec, src.entity, nil, look, item)
+    if entry then
+      src = source(src.entity, entry)
+      out[#out + 1], chests[#chests + 1] = src, src and src.entity
+      if src and src.avail >= need then break end
     elseif not refused and src.kind == "chest" then
       refused, why = src.entity, no
     end
   end
   looks[key] = {tick = now, need = need, chests = chests, none = not held or nil}
   if #out > 0 or not refused then return out end
-  return out, "The chest at " .. geometry.short_text(refused.position) .. " has " .. refused.get_item_count(item) .. " " .. item .. ": " .. (M.left_alone(rec, refused, look) or why) .. "."
+  return out, "The chest at " .. geometry.short_text(refused.position) .. " has " .. refused.get_item_count(item) .. " " .. item .. ": " .. (M.left_alone(rec, refused, look, item) or why) .. "."
 end
 end
