@@ -187,7 +187,7 @@ local function from_base(rec, ctx, than, count)
   local found
   local name = best(ctx, than, function(n)
     local steps = {}
-    local _, got = supply.take_steps(rec, n, count, steps)
+    local _, got = supply.take_steps(rec, n, count, steps, {row = "any"})
     if got > 0 then found = found or {}; found[n] = steps end
     return got
   end)

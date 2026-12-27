@@ -437,7 +437,7 @@ local function restock(rec, k)
   local function add(x)
     if x.have >= x.want then return end
     local n = #steps
-    supply.take_steps(rec, x.item, x.want - x.have, steps, {spare = true, own_work = true})
+    supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear"})
     for i = n + 1, #steps do steps[i].tag, steps[i].bundle = "kit", i end
   end
   for _, x in ipairs(deficits(k)) do if RESTOCKED[x.key] then add(x) end end

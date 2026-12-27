@@ -44,7 +44,7 @@ M.chests_near = chests_near
 -- what an order had it put away). `count(name)`: how many in all; `stock` and `names`: supply's (P.stock); `looking`: the base is still being
 -- looked through.
 function M.at_hand(rec)
-  local chests, opts = chests_near(rec), {spare = true, own_work = true, exclude = {}}
+  local chests, opts = chests_near(rec), {row = "gear", exclude = {}}
   for _, c in ipairs(chests) do opts.exclude[c.unit_number] = true end
   local stock, names, looking = supply.stock(rec, opts)
   return {chests = chests, opts = opts, stock = stock, names = names, looking = looking,

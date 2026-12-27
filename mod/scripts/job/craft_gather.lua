@@ -27,7 +27,7 @@ local function bring(rec, list, steps, anyway, ordered)
   local ore_used, said, wants, asked = {}, {}, {}, {}
   -- (The takes of `n` of an item, onto `to`: what is left, how many come, whether the base is still being looked through, why one was refused.)
   local function ask(item, n, to, told, spare)
-    local left, got, looking, why, stops = supply.take_steps(rec, item, n, to, {anyway = anyway, spare = spare})
+    local left, got, looking, why, stops = supply.take_steps(rec, item, n, to, {anyway = anyway, row = spare and "craft_made" or "any"})
     if stops then told[#told + 1] = item .. " from " .. stops .. " far chests." end
     if ordered and left > 0 and not looking then
       local more = P.from_gear_chests(rec, item, left, to, told)

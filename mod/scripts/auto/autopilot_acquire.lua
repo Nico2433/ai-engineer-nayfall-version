@@ -241,7 +241,7 @@ function P.can_gather(rec, item, n, left, depth)
   if M.outlets(rec, item)[1] then return true end
   local chests, coming = goals.supply_chests(rec, item)
   if chests[1] or coming then return true end
-  if supply.find(rec, item, "normal", n, {min_tier = 4, own_work = true}) then return true end -- (fetched from farther off: from_stock)
+  if supply.find(rec, item, "normal", n, {row = "can_gather"}) then return true end -- (fetched from farther off: from_stock)
   for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, depth + 1) then return true end
   end
@@ -587,7 +587,7 @@ local function get_items(rec, w, list, label, opts)
     -- (Once more when what those keep for what they feed leaves it short.)
     for _ = 1, OWN_LOOKS do
       local n = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
-      local stops = n > 0 and supply.plan(rec, item[1], "normal", n, {max_tier = 1, exclude = used}) or {}
+      local stops = n > 0 and supply.plan(rec, item[1], "normal", n, {row = "own_parts", exclude = used}) or {}
       if not stops[1] then break end
       for _, src in ipairs(stops) do
         used[src.unit] = true
