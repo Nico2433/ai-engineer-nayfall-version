@@ -75,12 +75,15 @@ const SAFE: &str = "f.technologies['logistic-science-pack'].researched = false l
     s.create_entity{name = 'electric-energy-interface', position = {48, 4}, force = f} local foes = {} \
     for i = 0, 39 do local p = s.find_non_colliding_position('behemoth-spitter', {30 + i % 8 * 2, -8 + math.floor(i / 8) * 4}, 10, 0.5) \
       foes[#foes + 1] = s.create_entity{name = 'behemoth-spitter', position = p, force = 'enemy'} end \
-    local level, v = mod('knowledge.calm').walk(e, lab.position) \
+    local level, v = mod('knowledge.calm').walk(e, lab.position) rec.auto.left_for_death = nil local from = #(rec.auto.log or {}) \
     local w = {labs = {lab}, burner_labs = {}, count = {}, red_labs = {}} \
     local ok, a, why = pcall(mod('cells').in_lab, rec, w, tech, mod('autopilot_helpers').H) \
     local plan = {} for _, st in ipairs(ok and a and a.args.steps or {}) do plan[#plan + 1] = st.action .. ' ' .. tostring(st.item) .. ' x' .. tostring(st.count) .. ' at ' .. st.x end \
-    for _, x in ipairs(foes) do x.destroy() end \
-    rcon.print(helpers.table_to_json{level = level, units = v and v.units, damage = v and math.floor(v.damage), pool = v and math.floor(v.pool), plan = plan, why = why, err = not ok and tostring(a) or nil, powered = lab.is_connected_to_electric_network()})";
+    local ok2, a2 = pcall(mod('cells').in_lab, rec, w, tech, mod('autopilot_helpers').H) \
+    local told = 0 for i, l in ipairs(rec.auto.log or {}) do if i > from and l.text:find('sure death', 1, true) then told = told + 1 end end \
+    local clock = helpers.create_profiler() for i = 1, 100 do mod('knowledge.calm').walk(e, lab.position) end clock.stop() \
+    for _, x in ipairs(foes) do x.destroy() end rcon.print({'', 'calm.walk 100 times with 40 foes: ', clock}) \
+    rcon.print(helpers.table_to_json{level = level, units = v and v.units, damage = v and math.floor(v.damage), pool = v and math.floor(v.pool), plan = plan, why = why, err = not ok and tostring(a) or nil, powered = lab.is_connected_to_electric_network(), told = told})";
 
 /// Two burner drills on coal that drop into each other, coal carried.
 const LOOP_SET: &str = "for x = -11, -6 do for y = 4, 7 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 5000} end end \
@@ -249,6 +252,19 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     feedskip(server).await?;
     let v = scene(server, SAFE).await?;
     println!("read\tfeedsafe\t{}", v.trim());
+    let v = v.trim().lines().last().unwrap_or_default().to_string();
+    // (Red before every round asked: the lab was in the plan.)
+    let safe: Value = serde_json::from_str(v.trim()).map_err(|e| format!("{e}: {v}"))?;
+    check!(
+        T,
+        safe["level"] == "death"
+            && safe["plan"].as_object().is_some_and(|p| p.is_empty())
+            && safe["why"]
+                .as_str()
+                .is_some_and(|w| w.contains("sure death"))
+            && safe["told"] == 1,
+        "feedsafe: the lab the walk to is sure death is left, and that is said once: {safe}"
+    );
     keeploop(server).await?;
     keeplabfuel(server).await?;
     keeplabs(server).await?;

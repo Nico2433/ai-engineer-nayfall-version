@@ -121,6 +121,7 @@ function P.init(M, shared)
     end
     if #takes == 0 then return nil end
     local job = h.round(rec, takes, "taking " .. own.pack .. " off the other lane of the science belt")
+    if not job then return nil end
     for _, at in ipairs(bus.lab_positions(g)) do
       local lab = parts.stands_at(e.surface, e.force, "lab", at)
       if lab then

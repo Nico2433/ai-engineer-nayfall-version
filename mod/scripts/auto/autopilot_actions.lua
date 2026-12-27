@@ -30,22 +30,20 @@ local function take(entity, item, count)
   return {pos = entity.position, step = {action = "take", item = item, count = count, x = x, y = y}}
 end
 
--- Whether a visit to what stands at `entity.position` may be made: not where the walk is sure death (knowledge/calm). Asked once for
+-- Whether a visit to what stands at `entity.position` may be made, and when not the sentence that says why (none for a gun): not
+-- where the walk is sure death (knowledge/calm). Asked once for
 -- those of `places` (lists of what a round may go to) in one 32-tile square, of the walk to their middle, and only where a visit is
 -- wanted. (Of what a round may go to, not of its stops: the fuel round asks before it has chosen them, to share out its fuel.)
 -- What is left is asked again the next pass; said once while it lasts (again only after LEFT_SAID with nothing left). Nor to
 -- one that kept refusing, or that a gun keeps it from.
 local LEFT_SAID = 5 * 60 * 60
--- Whether the stop at `at` is left out whoever asks: it kept refusing (then the sentence that says so), or a gun keeps it from us.
-local function kept_from(rec, at)
-  return ap_core.stop_rests(rec, at.x, at.y) or enemies.left_out(rec, at.x, at.y)
-end
 local function visits_to(rec, places)
   local function square(p) return math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
   local middles, asked = nil, {}
   return function(entity)
     local at = entity.position
-    if kept_from(rec, at) then return false end
+    local rests = ap_core.stop_rests(rec, at.x, at.y)
+    if rests or enemies.left_out(rec, at.x, at.y) then return false, rests end
     if not middles then
       middles = {}
       for _, list in ipairs(places) do
@@ -62,17 +60,17 @@ local function visits_to(rec, places)
       local m = middles[key]
       local spot = m and {x = m.x / m.n, y = m.y / m.n} or at
       local level, v = how_near.walk(rec.entity, spot)
-      asked[key] = level ~= "death"
-      if not asked[key] then
+      asked[key] = true
+      if level == "death" then
+        asked[key] = "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: walking there is sure death (" ..
+          (v.units + v.guns + v.unknown) .. " enemies). I go back once it's safe."
         local s = state(rec)
-        if game.tick - (s.left_for_death or -LEFT_SAID) >= LEFT_SAID then
-          tell(rec, "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: walking there is sure death (" ..
-            (v.units + v.guns + v.unknown) .. " enemies). I go back once it's safe.")
-        end
+        if game.tick - (s.left_for_death or -LEFT_SAID) >= LEFT_SAID then tell(rec, asked[key]) end
         s.left_for_death = game.tick
       end
     end
-    return asked[key]
+    if asked[key] == true then return true end
+    return false, asked[key]
   end
 end
 
@@ -100,30 +98,35 @@ local function walk(rec, visits)
   return out
 end
 
--- The round: one way to walk a list of machines, as one steps job. `stops` are its visits. A stop that puts something in and
--- refuses is passed over and counted by its place (autopilot_core.tally_stops). One job's length (core/steps.lua): the takes in
--- front are kept, the stops fill what is left, the rest is for the next trip. opts:
+-- The round: one way to walk a list of machines, as one steps job. `stops` are its visits. None is made that visits_to says no to.
+-- A stop that puts something in and refuses is passed over and counted by its place (autopilot_core.tally_stops). One job's length
+-- (core/steps.lua): the takes in front are kept, the stops fill what is left, the rest is for the next trip. opts:
 --   first   steps that go in front as they are (supply's takes)
 --   takes   visits that go in front, nearest first
---   may     whether a stop may be gone to (visits_to); what it says no to is left out
--- A take in front is no stop: it must work, or the trip ends there as any job does. Nil when no stop is left, and why when one
--- of them rests.
+--   may     visits_to's function, when the caller has asked it already (the fuel round)
+-- A take in front is no stop: it must work, or the trip ends there as any job does. Nil when no stop is left, and why.
 local function round(rec, stops, describe, opts)
   opts = opts or {}
-  local puts = false
-  for _, visit in ipairs(stops) do puts = puts or visit.step.action == "insert" end
-  if puts or opts.may then
-    local kept, why = {}, nil
-    for _, visit in ipairs(stops) do
-      local from = kept_from(rec, visit.pos)
-      if from then why = why or type(from) == "string" and from or nil
-      elseif not opts.may or opts.may({position = visit.pos}) then kept[#kept + 1] = visit end
-    end
-    if #kept == 0 and #stops > 0 then return nil, why end
-    stops = kept
+  local places, puts = {}, false
+  for i, visit in ipairs(stops) do
+    places[i] = {position = visit.pos}
+    puts = puts or visit.step.action == "insert"
   end
+  local may = opts.may or visits_to(rec, {places})
+  local function open(visits)
+    local kept, why = {}, nil
+    for _, visit in ipairs(visits) do
+      local ok, said = may({position = visit.pos})
+      if ok then kept[#kept + 1] = visit else why = why or said end
+    end
+    return kept, why
+  end
+  local takes, all = open(opts.takes or {}), #stops
+  local why
+  stops, why = open(stops)
+  if #stops == 0 and all > 0 then return nil, why end
   local steps = {table.unpack(opts.first or {})}
-  for _, step in ipairs(walk(rec, opts.takes or {})) do steps[#steps + 1] = step end
+  for _, step in ipairs(walk(rec, takes)) do steps[#steps + 1] = step end
   for _, step in ipairs(steps) do step.must = true end
   for _, step in ipairs(walk(rec, stops)) do
     if #steps >= steps_job.MAX then break end
