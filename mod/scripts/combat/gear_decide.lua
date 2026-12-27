@@ -12,6 +12,7 @@
 --   at_hand(g)         held, never makeable
 --   top                {name, entry}: the toughest enemy remembered, or nil
 --   force              handed to knowledge, never read here
+--   enemies            whom it is armed against (threat entries, or a function that reads them), or nil: handed to knowledge too
 local arms = require("scripts.knowledge.arms")
 local threat = require("scripts.knowledge.threat")
 local gunproto = require("scripts.core.gun_proto")
@@ -35,6 +36,10 @@ local function magazine(name)
   return ok and mag or 1
 end
 
+-- What area ammo is weighed by: what its blast does to a group (damage times how many stand inside it, a unit to every ~4 square
+-- tiles), not by what one hit does to one target: an explosive rocket over a plain one that hits harder alone.
+function D.group_score(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end
+
 -- A gun's standing: its range, whether its best available ammo hits an area, and damage a second with that ammo. A gun with none
 -- enough ranks after the guns that do (`enough`).
 function D.gun(facts, g)
@@ -51,15 +56,13 @@ function D.gun(facts, g)
     local w = facts.worn[i]
     if w and w.gun == g and w.ammo then loaded = w.ammo end
   end
-  local best = arms.pick{cats = cats, hand = true, count = avail, tier = tier, loaded = loaded, keep_held = true}
-  -- A gun that can fire ammo that hits an area is the area gun, and its ammo is picked by what the blast does to a group (damage times
-  -- how many stand inside it, a unit to every ~4 square tiles), not by what one hit does to one target: an explosive rocket over a
-  -- plain one that hits harder alone.
-  local area_best = arms.pick{cats = cats, hand = true, count = avail, tier = tier, filter = function(name) return area_radius(name) > 0 end,
-    score = function(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end}
-  if area_best then best = area_best end
+  -- A gun that can fire ammo that hits an area is the area gun, its ammo picked by what the blast does to a group; any other is fed what
+  -- does the most against those it is armed for.
+  local best = arms.pick{cats = cats, hand = true, count = avail, tier = tier, loaded = loaded, keep_held = true, filter = threat.hits_area,
+    score = D.group_score}
+  best = best or arms.pick{cats = cats, hand = true, count = avail, tier = tier, loaded = loaded, keep_held = true, enemies = facts.enemies}
   local best_rounds = best and rounds_of(best) or 0
-  return {name = g, range = arms.range_with(ap, best), area = best and (threat.blast(best) > 0 or threat.ammo(best).chain ~= nil) or false, ammo = best,
+  return {name = g, range = arms.range_with(ap, best), area = best and threat.hits_area(best) or false, ammo = best,
     line = best and threat.ammo(best).line or false, enough = best_rounds >= D.ENOUGH,
     dps = best and arms.gun_value(facts.force, g, nil, best) or 0}
 end
@@ -147,17 +150,17 @@ function D.roles(facts)
       -- (Plain ammo: the area gun has its own slot. At least ENOUGH behind it.)
       local function rounds(name) return facts.sure(name) * magazine(name) end
       local name, v, r = arms.pick{cats = arms.categories(ap), count = rounds, least = D.ENOUGH,
-        filter = function(n) return threat.blast(n) == 0 and threat.ammo(n).chain == nil end,
+        filter = function(n) return not threat.hits_area(n) end,
         score = function(n) return value_vs(g, n) end}
       if name and (not best or v > best.value) then best = {gun = g, ammo = name, value = v, rounds = r, ap = ap} end
      end
     end
     local have = value_vs(general.name, general.ammo)
     if best and best.value > have * 1.5 then
-      local info = {name = best.gun, range = arms.range_with(best.ap, best.ammo), ammo = best.ammo, enough = true, dps = best.value,
-        area = threat.blast(best.ammo) > 0 or threat.ammo(best.ammo).chain ~= nil, line = threat.ammo(best.ammo).line or false,
-        priority = top.name}
-      if info.area then area = info elseif info.name ~= general.name then priority = info end
+      if best.gun ~= general.name then
+        priority = {name = best.gun, range = arms.range_with(best.ap, best.ammo), ammo = best.ammo, enough = true, dps = best.value,
+          area = false, line = threat.ammo(best.ammo).line or false, priority = top.name}
+      end
     end
   elseif general then
     -- No big enemy known: the long-reach, heavy-shot gun, when it clearly out-reaches and out-hits the general one.

@@ -114,7 +114,7 @@ local function slots(e)
       local a = ammo[i]
       local loaded = a.valid_for_read and a.name or nil
       list[#list + 1] = {slot = i, gun = guns[i].name, range = arms.range_with(gunproto.attack(guns[i].prototype), loaded),
-        area = loaded and (threat.blast(loaded) > 0 or threat.ammo(loaded).chain ~= nil), ammo = loaded, count = loaded and a.count or 0}
+        area = loaded and threat.hits_area(loaded), ammo = loaded, count = loaded and a.count or 0}
     end
   end
   return list
@@ -346,7 +346,7 @@ M.unload_bombs = unload_bombs
 -- and never past what is held. Area ammo comes out with something of ours in its blast. Nothing is crafted or swapped: this is what a
 -- fight tops up between shots (defense_upkeep), and the last step of fill_guns.
 local function fill_ammo(rec, e, t)
-  local seen
+  local foes = defense.foes(rec)
   t = t or defense.kit.targets(rec)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
@@ -363,11 +363,8 @@ local function fill_ammo(rec, e, t)
         local slot = ammo[i]
         -- (Area ammo comes out with something of ours in its blast. A fight's own stays: its blast guard holds the fire.)
         arms.unload_unsafe(e, slot, main, e.position)
-        local name = arms.pick{holder = main, cats = cats, hand = true, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
-          enemies = function()
-            seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), threat.ARMING)
-            return seen
-          end}
+        local name = gear.load(e, guns[i].name, {holder = main, cats = cats, hand = true, e = e, at = e.position, enemies = foes,
+          loaded = slot.valid_for_read and slot.name or nil, slot_count = slot.valid_for_read and slot.count or 0})
         if name then load(e, i, name, t.ammo) end
       end
     end
@@ -402,7 +399,7 @@ local function fill_guns(rec, e, t)
   t = t or defense.kit.targets(rec)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local r = gear.roles(e)
+  local r = gear.roles(e, nil, defense.foes(rec))
   local want = {}
   local function add(info) if info then for _, w in ipairs(want) do if w.name == info.name then return end end want[#want + 1] = info end end
   -- (A gun is kept and equipped in a role only with its ammo in hand (fetched by arm, held, or makeable now). A gun whose ammo stayed in a chest is left.)

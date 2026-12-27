@@ -504,6 +504,11 @@ function M.bomb(name)
   return (M.ammo(name).own or 0) > M.BOMB_BLAST
 end
 
+-- Whether what `name` fires hits an area: a blast, or a chain.
+function M.hits_area(name)
+  return (M.ammo(name).own or 0) > 0 or M.ammo(name).chain ~= nil
+end
+
 -- The widest area an item's attack covers, 0 when it hits only its target; with the plain "how" for the result.
 function M.blast(ammo_name)
   local info = M.ammo(ammo_name)

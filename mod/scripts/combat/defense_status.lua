@@ -71,7 +71,7 @@ local function equip_all(rec, args)
   end
   result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
   -- (Every gun held weighed, what it came to and why: a gun left out says so here.)
-  result.guns_considered = (by or gear.roles(e)).considered
+  result.guns_considered = (by or gear.roles(e, nil, M.foes(rec))).considered
   -- Vehicles that are only items in the pack or in a chest I may take from: said, with how they are used.
   local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
   result.vehicle_items = #items > 0 and items or nil

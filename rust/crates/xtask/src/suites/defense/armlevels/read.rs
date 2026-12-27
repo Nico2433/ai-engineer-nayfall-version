@@ -263,6 +263,12 @@ async fn kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> 
             let same = first == loaded;
             rows += 1;
             differ += u32::from(!same);
+            if !same {
+                bad.push(format!(
+                    "armkind {gun} {}: the plan fetches {first}, the hand loads {loaded}",
+                    foe.0
+                ));
+            }
             println!(
                 "read\tarmkind\t{gun}\t{}\t{}\t{loaded}\t{}",
                 foe.0,
@@ -356,6 +362,12 @@ async fn turret_kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) ->
             show(&back),
             if gone { "differ" } else { "same" }
         );
+        if gone {
+            bad.push(format!(
+                "armkind turrets {}: a kind fetched would all go back",
+                foe.0
+            ));
+        }
     }
     Ok(())
 }

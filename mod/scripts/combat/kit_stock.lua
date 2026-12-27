@@ -140,9 +140,10 @@ local function surplus(rec, feeds)
   do
     local slots = e.get_inventory(defines.inventory.character_ammo)
     for i = 1, #slots do if slots[i].valid_for_read then keep_ammo[slots[i].name] = true end end
-    local r = gear.roles(e)
+    local foes = defense.foes(rec)
+    local r = gear.roles(e, nil, foes)
     for _, key in ipairs(gear.ROLE_KEYS) do
-      for _, k in ipairs(r[key] and r[key].ammo and gear.feed_gun(e, r[key]) or {}) do keep_ammo[k.ammo] = true end
+      for _, k in ipairs(r[key] and r[key].ammo and gear.feed_gun(e, r[key], nil, nil, foes) or {}) do keep_ammo[k.ammo] = true end
     end
     for name in pairs(M.vehicle_ammo(rec)) do
       keep_ammo[name] = true
@@ -507,9 +508,10 @@ local function hoard(rec)
   local t = M.targets(rec)
   local keep = {}
   local function keep_add(name, n) if name and n > 0 then keep[name] = (keep[name] or 0) + n end end
-  local r = gear.roles(e)
+  local foes = defense.foes(rec)
+  local r = gear.roles(e, nil, foes)
   for _, key in ipairs(gear.ROLE_KEYS) do
-    for _, k in ipairs(r[key] and r[key].ammo and gear.feed_gun(e, r[key]) or {}) do keep_add(k.ammo, k.count) end
+    for _, k in ipairs(r[key] and r[key].ammo and gear.feed_gun(e, r[key], nil, nil, foes) or {}) do keep_add(k.ammo, k.count) end
   end
   local turret = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
   if turret then

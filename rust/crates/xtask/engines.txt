@@ -149,7 +149,7 @@
 4 gear-choice combat/defense_vehicle: theirs: a vehicle's rounds, stays
 1 gear-choice combat/guards: theirs: a turret's rounds, stays
 1 gear-choice combat/kit_fetch: theirs: a turret's rounds, stays
-2 gear-choice combat/kit_roles: the role named from what is loaded goes in step 4; what is loaded goes in step 3
+1 gear-choice combat/kit_roles: the role named from what is loaded goes in step 4; what is loaded goes in step 3
 4 gear-choice combat/kit_stock: theirs: a turret's rounds, stays; one is the report's role of each slot: goes in step 4
 1 gear-choice combat/vehicle: theirs: a vehicle's rounds, stays
 2 gear-choice crew/gear_swap: whether what a craft takes off is the worse gun: goes in step 3

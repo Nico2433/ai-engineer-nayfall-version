@@ -437,7 +437,7 @@ function M.pick(ctx)
       or (c.tier == best.tier and (c.v > best.v or (c.v == best.v and M.rank(c.name) > M.rank(best.name)))) then best = c end
   end
   if loaded and loaded ~= best.name then
-    if ctx.cats[threat.category(loaded) or ""] and not (ctx.hand and threat.bomb(loaded)) then
+    if ctx.cats[threat.category(loaded) or ""] and not (ctx.hand and threat.bomb(loaded)) and (not ctx.filter or ctx.filter(loaded)) then
       local n = count(loaded)
       local tier = ctx.tier and ctx.tier(loaded, n) or 0
       if (not ctx.keep_held or n >= least) and tier >= best.tier and not M.blast_hit(ctx.e, loaded, ctx.at, ctx.ignore) and not too_wide(loaded, room) then

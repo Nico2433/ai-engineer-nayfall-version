@@ -224,6 +224,17 @@ function M.arm_target(rec, args)
   if d and d.last and game.tick - d.last.tick < defense_expect.RECALL_TICKS then return d.last.position, "where I was last attacked" end
   return e.position, "here"
 end
+-- Those it is armed against, for whoever asks combat/gear: a function that reads them once, and only when somebody weighs two kinds.
+function M.foes(rec, args)
+  local list
+  return function()
+    if not list then
+      local e = rec.entity
+      list = threat.enemies(e.surface, e.force, (M.arm_target(rec, args)), threat.ARMING)
+    end
+    return list
+  end
+end
 -- (`args.unread`: the caller takes nothing back (the standing kit): everything is done as ever, and none of the report is worked out - with
 -- hundreds of mods the recipes and technologies it reads cost tens of ms.)
 function M.arm(rec, args)
@@ -263,7 +274,7 @@ function M.arm(rec, args)
   local function keeps_place(g)
     local i = slot_of[g] or 1
     if i == 1 then return false end
-    role = role or gear.roles(e)
+    role = role or gear.roles(e, nil, enemies)
     if (role.area and role.area.name == g) or (role.priority and role.priority.name == g) then return true end
     local loaded = ammo[i]
     if not (role.general and role.general.name ~= g and loaded.valid_for_read) then return false end
@@ -348,11 +359,13 @@ function M.arm(rec, args)
     local slot = ammo[1]
     if M.kit then M.kit.unload_bombs(rec) end
     kept_off = arms.unload_unsafe(e, slot, main, e.position)
-    local name, v, _, off = arms.pick{holder = main, cats = cats, hand = true, enemies = enemies, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil}
-    chosen, chosen_v, kept_off = name, v, off or kept_off
+    local name, off = gear.load(e, gun, {holder = main, cats = cats, hand = true, enemies = enemies, e = e, at = e.position,
+      loaded = slot.valid_for_read and slot.name or nil, slot_count = slot.valid_for_read and slot.count or 0})
+    chosen, chosen_v, kept_off = name, name and ammo_value(name, enemies), off or kept_off
     -- (The runner-up, for the one-line reason.)
     for _, a in ipairs(read and ammo_names() or {}) do
-      if cats[a.category] and a.name ~= name and main.get_item_count(a.name) > 0 then
+      if cats[a.category] and a.name ~= name and main.get_item_count(a.name) > 0
+          and (not name or threat.hits_area(a.name) == threat.hits_area(name)) then
         local av = ammo_value(a.name, enemies)
         if not alt_v or av > alt_v then alt, alt_v = a.name, av end
       end
@@ -371,7 +384,10 @@ function M.arm(rec, args)
     -- (In the slot and in the pack: a slot holds only the kit's amount.)
     local have = slot.valid_for_read and slot.count + main.get_item_count(slot.name) or 0
     if have < 20 then
-      local make = arms.craftable(e, {cats = cats, hand = true, enemies = enemies})
+      -- (More of the kind it is loaded with; with the slot empty, without a blast if there is such.)
+      local kind = slot.valid_for_read and threat.hits_area(slot.name) or false
+      local make = arms.craftable(e, {cats = cats, hand = true, enemies = enemies, filter = function(n) return threat.hits_area(n) == kind end})
+        or (not slot.valid_for_read and arms.craftable(e, {cats = cats, hand = true, enemies = enemies}) or nil)
       if make then
         -- (What the pack holds of it counts: with a few better rounds still loaded it isn't, and every pass made ten more, for ever.)
         if main.get_item_count(make) < 20 and make_ammo(make, 10) > 0 then crafting[#crafting + 1] = make .. " x10" end
