@@ -215,7 +215,12 @@ function stages.leave(rec, job)
     local _, left
     if v.type == "car" and game.tick % 60 == 0 then _, left = defense.vehicle_fuel(e, v) end
     job.home_since = job.home_since or game.tick
-    if util.distance(v.position, job.home) <= 20 then job.parked = true
+    local there = util.distance(v.position, job.home) <= 20
+    -- (A car or tank is there once it stands there: from full speed it brakes some twenty tiles on, out again when it was passing.)
+    if there and (v.type == "spider-vehicle" or math.abs(v.speed) <= 0.01) then job.parked = true
+    elseif there then
+      v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
+      return
     elseif left and left <= 0 then job.parked, job.abandoned = true, "out of fuel"
     elseif game.tick - job.home_since > 120 * 60 then job.parked, job.abandoned = true, "stuck on the way back"
     else

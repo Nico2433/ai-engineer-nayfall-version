@@ -319,7 +319,12 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
     }
     if want("tank-home") {
         // The vehicle comes home with the engineer: after the clear, and after a retreat (its shells taken away a while into the fight).
-        for (what, drain) in [("after the clear", false), ("after a retreat", true)] {
+        // (And one that passes home at speed, away from it: biters had it driving off.)
+        for (what, drain, passing) in [
+            ("after the clear", false, false),
+            ("after a retreat", true, false),
+            ("passing home at speed", false, true),
+        ] {
             let f = fight(
                 server,
                 &mut feed,
@@ -327,6 +332,7 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
                     vehicle: "tank",
                     items: &[("cannon-shell", 10), ("explosive-cannon-shell", 80)],
                     drain,
+                    passing,
                     ..Scene::default()
                 },
             )

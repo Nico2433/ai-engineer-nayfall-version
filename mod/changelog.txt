@@ -113,6 +113,7 @@ Date: 26. 12. 2026
     - A clear counts the health nests really have (more than their prototype's as the enemy evolves), so it says it lacks rounds before starting instead of running out half-way.
     - A clear no longer stops with an internal error when a nest or worm it is after dies before the engineer reaches it.
     - A clear that follows a survivor to another nest now reports that nest as a nest, not as a worm.
+    - A car or tank coming back from a clear no longer brakes far past the place it started from when it passes it at speed.
     - Back to Claude Code, Codex or OpenCode after another model played, it now knows what happened and was said meanwhile.
     - A shortened chat, or one handed to another model, now says what finished for each request, without calling the request done.
     - A model that takes over from Claude Code, Codex or OpenCode is told what their actions changed.
