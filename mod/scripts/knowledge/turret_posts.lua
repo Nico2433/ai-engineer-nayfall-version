@@ -165,7 +165,7 @@ end
 function M.words(turrets, asker)
   local mine, surfaces, order = {}, {}, {}
   local function survey(surface, force)
-    local key = surface.index .. ":" .. force.name
+    local key = surface.index .. ":" .. force.name -- (no key of the save)
     if not surfaces[key] then
       surfaces[key] = {surface = surface, force = force, here = surface == asker.surface and force == asker.force}
       order[#order + 1] = surfaces[key]
