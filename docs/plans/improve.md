@@ -1,6 +1,6 @@
 # Improving what stands: design
 
-In 0.3.0, `goal status` with a point and no goal id diagnoses a standing group without changing it (`production/group_judge.lua`, suite `improve`). The rest is a design: improve red or green packs, or an iron mine, without tearing them down, or make them use less power (owner, 2026-12-23). It follows [blocks on a bus](bus-blocks.md). The module and machine numbers below are examples from memory, not measurements.
+In 0.2.80, `goal status` with a point and no goal id diagnoses a standing group without changing it (`production/group_judge.lua`, suite `improve`). The rest is a design: improve red or green packs, or an iron mine, without tearing them down, or make them use less power (owner, 2026-12-23). It follows [blocks on a bus](bus-blocks.md). The module and machine numbers below are examples from memory, not measurements.
 
 It leans on three parts of the same version: the chain search, the owner of poles and the owner of inserter rates. Section 6 lists what each must give.
 

@@ -1,6 +1,6 @@
 # Blocks on a bus: design
 
-The owner's request (2026-12-22): "automate green science from this main bus [mark]". In 0.3.0 a player can request a block on a standing bus. Keep-busy choosing such blocks by itself is switched off. See [coverage](../coverage.md#goals-and-production) for the cases and [main-bus.md](../main-bus.md) for the owner's bus and measured red science block. The design below also covers work not yet built.
+The owner's request (2026-12-22): "automate green science from this main bus [mark]". In 0.2.80 a player can request a block on a standing bus. Keep-busy choosing such blocks by itself is switched off. See [coverage](../coverage.md#goals-and-production) for the cases and [main-bus.md](../main-bus.md) for the owner's bus and measured red science block. The design below also covers work not yet built.
 
 Two things are judged when their pass is done: the default rate (fill the bottleneck, at most 24 machines) builds far more than today's 0.25 a second, and the arrangement search of section 3 was only found by hand for two recipes.
 

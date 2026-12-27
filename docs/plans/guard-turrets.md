@@ -1,6 +1,6 @@
 # Guard turrets sized to the raid
 
-Not in 0.3.0. Measured on 2026-12-24 for the next version, from 16 long runs (three hours, 33 breaches), each breach replayed with a probe.
+Not in 0.2.80. Measured on 2026-12-24 for the next version, from 16 long runs (three hours, 33 breaches), each breach replayed with a probe.
 
 - 23 breaches (492 buildings): the pair, or what was left of it, was too few. Raids were 15 to 89 biters; about one turret is needed for nine small biters.
 - 10 breaches (440 buildings): no turret within 35 to 82 tiles. Nine of those sides were never named by `threatened` (it names the side of a nest, up to four), one pair waited behind newer spots.

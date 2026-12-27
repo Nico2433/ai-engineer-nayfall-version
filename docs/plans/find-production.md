@@ -1,6 +1,6 @@
 # Searching the base: where it is made and stored
 
-In 0.3.0 `find` answers like a player's Ctrl+F, a line per group.
+In 0.2.80 `find` answers like a player's Ctrl+F, a line per group.
 
 ## Index (`production/index.lua`)
 

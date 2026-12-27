@@ -2,7 +2,7 @@
 
 The owner's aim: a small local model that plays like another player, on any planet and mod pack, alone or in a group. Perfect autopilot's automation first, then reuse it in the agent's tools (owner, 2026-12-20).
 
-Open work after 0.3.0. Items are open unless marked otherwise. Reports from earlier builds and timings from individual saves are leads to reproduce, not results of the final tests. See [decisions](decisions.md), [coverage](coverage.md), the [changelog](../mod/changelog.txt) and the [release review](release.md#before-the-final-tests-of-every-release).
+Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27); the rest waits for the versions after it. Items are open unless marked otherwise. Reports from earlier builds and timings from individual saves are leads to reproduce, not results of the final tests. See [decisions](decisions.md), [coverage](coverage.md), the [changelog](../mod/changelog.txt) and the [release review](release.md#before-the-final-tests-of-every-release).
 
 ## Next
 
@@ -93,7 +93,7 @@ Open work after 0.3.0. Items are open unless marked otherwise. Reports from earl
 
 ## App
 
-- **Signed update** (blocked until publication). Try 0.2.79 → 0.3.0 and restart with the new file; see [release](release.md).
+- **Signed update** (blocked until publication). Try 0.2.79 → 0.2.80 and restart with the new file; see [release](release.md).
 - **Models.** Investigate a Responses API adapter. On a missing model, show what the server offers and suggest the closest name. Check configured context against what the server actually provides.
 - **Local models.** Compare [tools by request](plans/tool-groups.md) at 32K and 65K, and a 4,096-token reply reserve against 8,192 at 32K with thinking on. Trim hand layouts in the prompt only after an eval.
 - **Turn handling.** Check the one-job guard for a craft that needs a fetch, and a message waiting behind a silent [coding CLI](coding-clis.md). Check Stop against a live game and app together, including who stopped it, how and what is said without an app.
