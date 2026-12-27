@@ -458,13 +458,13 @@ pub(super) async fn fly_past(server: &Server) -> R<()> {
     wait_ticks(server, 120).await?;
     let after = modj(
         server,
-        &format!("local e={E} rcon.print(helpers.table_to_json{{slot=e.selected_gun_index,alive=storage.beside.valid,health=e.health}})"),
+        &format!("local e={E} local b=storage.beside rcon.print(helpers.table_to_json{{slot=e.selected_gun_index,hurt=not b.valid or b.health<b.max_health,health=e.health}})"),
     )
     .await?;
     println!("flypast, one of each held: {held}, two seconds later {after}");
     check!(
         case,
-        held["general"] == held["near"][0] && after["alive"] == false,
+        held["general"] == held["near"][0] && after["slot"] == 2 && after["hurt"] == true,
         "the gun that hits what is beside it is the one used: {held}, {after}"
     );
     Ok(())
