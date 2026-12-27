@@ -505,6 +505,8 @@ function phases.shape(b, rec)
   if low and b.block.rate < low.asked - 1e-6 then
     -- (What a smaller count was taken for comes first: the lines may have allowed more than the block itself holds.)
     local own = b.block.instead_of and b.block.instead_of.why or low.why
+    -- (A check's figure is a bigger block's, not the one built.)
+    if own and own:find("holds it to", 1, true) then own = "a bigger one: " .. own end
     if own then
       less = string.format("one block beside this bus makes %.2f/s of the %.2f/s of %s asked at most (%s): built for that",
         b.block.rate, low.asked, b.goal, own)
