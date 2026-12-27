@@ -806,6 +806,14 @@
     "start": "function",
     "watch": "function"
   },
+  "block_words": {
+    "CEILING": "string",
+    "cure": "function",
+    "gave_less": "function",
+    "lines": "function",
+    "too_little": "function",
+    "warning": "function"
+  },
   "blueprint_place": {
     "bill": "function",
     "build": "function",
