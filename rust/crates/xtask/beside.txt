@@ -1,31 +1,20 @@
 # What an engine decides by, read beside it (check/beside.rs), a file a line: <times> <what> <file under mod/scripts>: <why>.
 # It may only shrink: `cargo xtask beside --write` lowers the numbers; a new line is written by hand.
-1 enemy-near auto/replace: its own distance before fetching a replacement vehicle
-3 enemy-near combat/ammo_upgrade: its own 35 and 45 before better ammo
 4 enemy-near combat/clear_job: the clear's own distances: what is left, what to hunt, where to start
 1 enemy-near combat/clear_siege: its own distance before the rocket
-3 enemy-near combat/defense_arm: where it is calm enough to arm, by its own 45 and 60
+2 enemy-near combat/defense_arm: where it is calm enough to arm, by its own 45 and 60
 1 enemy-near combat/defense_artillery: counts the quiet after a volley itself
-1 enemy-near combat/defense_reaction: the evade is over by its own 60
-3 enemy-near combat/defense_upkeep: its own 35 and 45 for turrets and its own pack
 1 enemy-near combat/defense_vehicle: whether a vehicle stands in peace, at the radius asked
 1 enemy-near combat/kit_fetch: its own 60 round a chest
-4 enemy-near combat/kit_stock: its own 45 and 80; one of them only marks a change
 1 enemy-near combat/sally: a place with a nest isn't gone to
-1 enemy-near combat/storm: its own 40 before a lightning rod
-1 enemy-near crew/crafts_spoken: its own number before a craft
 1 enemy-near crew/marks: a spot kept clear of nests
 1 enemy-near job/jobs_ghost_rules: whether robots work under fire
-1 enemy-near job/jobs_walking: a walk held up with biters about
-1 enemy-near job/kind_recover: turns back from its corpse
-1 enemy-near job/working_stock: leaves with what it came for
 3 order-waits auto/autopilot: keep-busy weighs what waits before it takes over
 1 order-waits auto/autopilot_decide: keep-busy weighs what waits as it decides
 1 order-waits tool/tools: a tool refused while an order is held
 1 stop-hold auto/autopilot_keep: a Stop holds keep-fed back
 1 whose-built auto/autopilot_acquire: asks rec.built itself whether a building is its own
 1 whose-built auto/autopilot_actions: asks rec.built itself whether a building is its own
-1 whose-built auto/autopilot_defend: notes it in a report, gates nothing
 1 whose-built auto/autopilot_footprint: asks rec.built itself whether a building is its own
 3 whose-built auto/autopilot_hand: asks rec.built itself whether a building is its own
 2 whose-built auto/autopilot_rebuild: asks rec.built itself whether a building is its own

@@ -1,7 +1,6 @@
 -- The raw materials the engineer keeps on it, the one owner of how many: at a source it went to for something it needs it fills up
 -- (`load`), and storage (production/stash.lua) puts away only what is past the same number (`keep`). It never goes anywhere for this.
 local proto = require("scripts.core.proto")
-local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs_shared").facade
 local sources = require("scripts.knowledge.sources")
 local handcraft = require("scripts.core.handcraft")
@@ -13,7 +12,6 @@ local M = {}
 M.MIN_FREE = 6
 
 local RECIPES = 4 -- going into this many recipes, a material is one a base always needs
-local DANGER = how_near.take
 local ALARM = 1800 -- so it does this long after it was last hit (ticks)
 local SMELTING = {smelting = true}
 
@@ -61,7 +59,7 @@ local function alarmed(rec)
   local hit = (rec.defense or {}).hit
   local e = rec.entity
   return rec.fall_back ~= nil or (hit and game.tick - hit.tick < ALARM) or jobs.at_fight(rec)
-    or enemies.any_near(e.surface, e.force, e.position, DANGER)
+    or how_near.at(e, "take")
 end
 
 -- How many of `item` to take at a source that may give up to `most`, `need` of them for what it came for: a stack where that

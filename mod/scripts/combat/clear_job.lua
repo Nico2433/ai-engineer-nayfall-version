@@ -727,7 +727,7 @@ function M.tool(rec, args)
   local against = {}
   for _, f in ipairs(foes(e, found[1])) do against[#against + 1] = f.proto.name .. " x" .. f.n end
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
-    vehicle = plan.vehicle and route.name(plan.vehicle), why = plan.why, against = against, estimate = plan.estimate, turret_choice = plan.choice,
+    vehicle = plan.vehicle and route.name(plan.vehicle), why = plan.why, may_end_short = plan.may_end_short, against = against, estimate = plan.estimate, turret_choice = plan.choice,
     spacing = plan.gap and (plan.gap > 2.3 and ("spaced " .. string.format("%.1f", plan.gap) .. " tiles apart: the enemies splash") or "tight: no splash expected") or nil}
   -- (Area ammo wished for and not held: said here, with how much more it would do against what is there.)
   if plan.vehicle and plan.vehicle.valid then

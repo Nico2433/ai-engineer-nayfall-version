@@ -59,6 +59,7 @@ pub const DEFENSE_SPACING: u16 = 34472;
 pub const MEMORY_2: u16 = 34472;
 pub const DEFENSE_COMBATFIX: u16 = 34473;
 pub const DEFENSE_C79: u16 = 34474;
+pub const DEFENSE_GUARD: u16 = 34476;
 pub const DEFENSE_MENDS: u16 = 34565;
 pub const DEFENSE_BYSTANDERS: u16 = 34567;
 pub const DEFENSE_PERF: u16 = 34475;

@@ -204,7 +204,7 @@ end
 -- Hurt, it takes cover; healthy and working in the open while lightning strikes, it puts up a rod beside itself and goes on.
 function M.tick(rec, e)
   if not M.strikes(e.surface) then return end
-  if hurt(e) and game.tick >= (rec.storm and rec.storm.no_way or 0) and not enemies.any_near(e.surface, e.force, e.position, how_near.shelter, enemies.ROAMING_TYPES) then
+  if hurt(e) and game.tick >= (rec.storm and rec.storm.no_way or 0) and not how_near.at(e, "shelter", enemies.ROAMING_TYPES) then
     shelter(rec)
     return
   end

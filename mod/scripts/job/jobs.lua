@@ -246,14 +246,17 @@ function M.start(rec, kind, args, whose, waiting)
   end
   M.log(rec, "start", job)
   rec.job = job
-  return {started = job.describe, replaced = replaced and replaced.describe}
+  return {started = job.describe, replaced = replaced and replaced.describe, warning = job.warning}
 end
+
+-- The arming under way, wherever it waits (nil: none): what an order waits behind.
+function M.arming(rec) return chain.find(rec, function(job) return job.defense == "arm" end) end
 
 -- A job asked for while `defense arm` is still fetching the loadout (a job of its own, from the chests) doesn't replace it: it waits and
 -- goes on once armed (defense_fortify's finish resumes `then_job`, as `clear` does). Anything else starts at once, as `start`.
 function M.start_after(rec, kind, args)
   -- (Wherever the arming waits: under an evade too.)
-  local arming = chain.find(rec, function(job) return job.defense == "arm" end)
+  local arming = M.arming(rec)
   if not arming then return M.start(rec, kind, args) end
   local ok, job = pcall(kinds[kind].start, rec, args)
   if not ok then error(job, 0) end
@@ -267,7 +270,7 @@ function M.start_after(rec, kind, args)
     gone = gone.then_job
   end
   arming.then_job = job
-  return {started = job.describe, after = arming.describe, replaced = old and old.describe, note = "Armed first (" .. arming.describe .. " is still running): " ..
+  return {started = job.describe, warning = job.warning, after = arming.describe, replaced = old and old.describe, note = "Armed first (" .. arming.describe .. " is still running): " ..
     job.describe .. " begins once it's done. Don't repeat the order."}
 end
 

@@ -4,6 +4,7 @@ local geometry = require("scripts.core.geometry")
 local engineer = require("scripts.crew.engineer")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach, check_safe, walk_radius = jobs_walking.approach, jobs_walking.check_safe, jobs_walking.walk_radius
+local check_spot = jobs_walking.check_spot
 local jobs_policy = require("scripts.job.jobs_policy")
 local person, person_arg, engineer_key = jobs_policy.person, jobs_policy.person_arg, jobs_policy.engineer_key
 
@@ -13,7 +14,10 @@ local P = {}
 
 local function head_for(rec, job, at)
   local target = {x = at.x, y = at.y}
-  check_safe(rec, target)
+  if job.order then
+    local spot, warning = check_safe(rec, target, true)
+    target, job.warning, job.set_out = spot, warning, util.pos(rec.entity.position)
+  else check_spot(rec, target) end
   job.target, job.radius = target, walk_radius(rec.entity.surface, target)
   job.describe = "walking to " .. geometry.short_text(target)
 end
@@ -24,9 +28,9 @@ local kind_walk = {
     if args.base then
       local asker = util.asking(rec)
       local by = asker and asker.index
-      return {asker = by, since = game.tick, describe = "walking to the base"}
+      return {asker = by, since = game.tick, describe = "walking to the base", order = args.external}
     end
-    local job = {}
+    local job = {order = args.external}
     head_for(rec, job, args)
     return job
   end,

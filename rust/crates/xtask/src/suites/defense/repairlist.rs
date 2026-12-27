@@ -2,13 +2,13 @@
 use super::*;
 use std::time::Duration;
 
-/// `rec`, `e`, `s`, `d`, flat ground with nothing of ours, a wall (`storage.t_wall`, 10 health) on the list, `listed()`.
+/// `rec`, `e`, `s`, `d`, `P` (the places' record), flat ground with nothing of ours, a wall (`storage.t_wall`, 10 health) noted, `listed()`.
 const PRELUDE: &str = "local rec = storage.engineers[0] local e = rec.entity local s = e.surface local d = rec.defense or {} rec.defense = d \
-local function listed() local w = storage.t_wall return d.repairs ~= nil and d.repairs[w.unit_number] == w end ";
+local P = mod('guard_places') local function listed() return P.damaged_unit(rec, storage.t_wall.unit_number) end ";
 
 const SETUP: &str = "mod('jobs').cancel(rec) for _, x in pairs(s.find_entities_filtered{force = {e.force, 'enemy'}}) do if x.valid and x.type ~= 'character' then x.destroy() end end \
 e.clear_items_inside() e.teleport({0, 0}) rec.memory = nil e.force.recipes['repair-pack'].enabled = false d.kit_on = false d.low = nil d.last_repair = nil d.next_repair = nil \
-local w = s.create_entity{name = 'stone-wall', position = {6.5, 0.5}, force = e.force} w.health = 10 storage.t_wall = w d.repairs, d.repairs_n = {[w.unit_number] = w}, 1 ";
+local w = s.create_entity{name = 'stone-wall', position = {6.5, 0.5}, force = e.force} w.health = 10 storage.t_wall = w storage.guard = nil P.damaged(w) ";
 
 pub(super) async fn repair_list(server: &Server) -> R<()> {
     let case = "defense/repair-list";
@@ -44,7 +44,7 @@ pub(super) async fn repair_list(server: &Server) -> R<()> {
         mod('memory').designate(rec, c, 'storage') storage.t_chest = c d.next_repair = nil rcon.print(1)").await?;
     server
         .until_every(case, 120.0, Duration::from_millis(250), async || {
-            let got = ask("local w = storage.t_wall rcon.print(helpers.table_to_json({health = w.health, max = w.max_health, on = d.repairs ~= nil}))").await?;
+            let got = ask("local w = storage.t_wall rcon.print(helpers.table_to_json({health = w.health, max = w.max_health, on = P.broken(rec, true)[1] ~= nil}))").await?;
             Ok((got["health"] == got["max"] && got["on"] == false).then_some(()))
         })
         .await?;
@@ -66,7 +66,7 @@ pub(super) async fn repair_list(server: &Server) -> R<()> {
     ask(&format!("{SETUP} local water = {{}} for x = 16, 26 do for y = -5, 5 do if math.max(math.abs(x - 21), math.abs(y)) > 1 then water[#water + 1] = {{name = 'water', position = {{x, y}}}} end end end \
         s.set_tiles(water) local far = s.create_entity{{name = 'stone-wall', position = {{21.5, 0.5}}, force = e.force}} far.health = 10 \
         local near = s.create_entity{{name = 'stone-wall', position = {{6.5, 3.5}}, force = e.force}} near.health = 10 \
-        storage.t_wall.destroy() storage.t_wall = far storage.t_near = near d.repairs, d.repairs_n = {{[far.unit_number] = far, [near.unit_number] = near}}, 2 \
+        storage.t_wall.destroy() storage.t_wall = far storage.t_near = near storage.guard = nil P.damaged(far) P.damaged(near) \
         e.insert{{name = 'repair-pack', count = 5}} mod('jobs').start(rec, 'repair', {{defense = 'repair'}}) rcon.print(1)")).await?;
     server
         .until_every(case, 120.0, Duration::from_millis(250), async || {
@@ -81,6 +81,6 @@ pub(super) async fn repair_list(server: &Server) -> R<()> {
     println!("repair list: kept however the job ends");
     server.lua("game.speed=1 rcon.print(1)").await?;
     ask("mod('jobs').cancel(rec) storage.t_wall.destroy() storage.t_near.destroy() storage.t_chest.destroy() storage.t_wall, storage.t_near, storage.t_chest = nil, nil, nil \
-        d.repairs, d.repairs_n, d.next_repair, d.last_repair = nil, nil, nil, nil rec.memory = nil e.clear_items_inside() e.force.recipes['repair-pack'].enabled = true rcon.print(1)").await?;
+        storage.guard, d.next_repair, d.last_repair = nil, nil, nil rec.memory = nil e.clear_items_inside() e.force.recipes['repair-pack'].enabled = true rcon.print(1)").await?;
     Ok(())
 }

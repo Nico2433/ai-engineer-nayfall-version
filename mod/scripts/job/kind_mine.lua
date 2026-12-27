@@ -124,7 +124,7 @@ local kind_mine = {
     -- Biters roaming close (not just nests): stop and go back before they kill the engineer, which
     -- once died hand-mining a rock far from base.
     if job.fleeing or game.tick % 30 == 0 then
-      local biter = not job.fleeing and enemies.near(e.surface, e.force, e.position, BITER_RADIUS, ROAMING)[1]
+      local biter = not job.fleeing and how_near.foe(e.surface, e.force, e.position, "mine", ROAMING)
       if biter then
         job.fleeing, job.walk, job.target = util.pos(biter.position), nil, nil
         e.mining_state = {mining = false}

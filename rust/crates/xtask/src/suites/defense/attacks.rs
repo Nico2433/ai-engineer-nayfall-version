@@ -546,7 +546,7 @@ pub(super) async fn damage_scope(server: &Server) -> R<()> {
              local wall = s.create_entity{name = 'stone-wall', position = {26, 20}, force = 'player'} \
              wall.damage(5, 'neutral', 'impact', car) local d = rec.defense or {} \
              local biter = s.create_entity{name = 'small-biter', position = {27, 20}, force = 'enemy'} wall.damage(5, 'enemy', 'physical', biter) \
-             rcon.print(helpers.table_to_json({repair = d.repairs and d.repairs[wall.unit_number] ~= nil, counts = storage.dscope}))",
+             rcon.print(helpers.table_to_json({repair = mod('guard_places').damaged_unit(rec, wall.unit_number), counts = storage.dscope}))",
         )
         .await?;
     println!("damagescope: own things: {hit}");

@@ -78,13 +78,16 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 | 1 | Its corpse | Its things before anything else. A way that isn't safe puts the corpse off, and the rest goes on |
 | 2 | The next queued step; a hung block's job waits for any queued step | What a player said comes before what the mod does by itself. A paused queue, or a step kept for another planet, holds nothing back |
 | 3 | A lost vehicle's replacement, then the machines kept fed | A player's standing orders. The vehicle is made once; keeping fed comes due every five seconds |
-| 4 | Keep-busy (with the goals and an order's drills), a left pack, turret reloads, better ammo, repairs, the kit | Its own. Among these the clocks decide: keep-busy and the turrets' upkeep take turns |
+| 4 | Turrets after a loss (`combat/guards`, sent by keep-busy's look), for half a minute | A loss that needs its turrets back doesn't wait for a left pack, better ammo, a repair or the kit. A turret running low is loaded all the same |
+| 5 | Keep-busy (with the goals and an order's drills), a left pack, turret reloads, better ammo, repairs, the kit | Its own. Among these the clocks decide: keep-busy and the turrets' upkeep take turns |
 
   - Keep-busy doesn't wait for the keep-fed order: it asks for that order's action itself before deciding.
   - A standing order with enemies about, or one that can't be done now, holds nothing back until its next look.
   - A lightning rod and armour take no walk, so they stand in no order: a rod goes up beside any job but a flight or the shelter, armour is put on when it is at nothing.
 - **A cut isn't a try** (2026-12-24): one rule, `jobs.resume`. A wait starts again, a limit doesn't count the time away, and what a job of its own had to do is still to be done, except after "stop".
 - **Its own work leaves it in a vehicle** (2026-12-24): only keep-busy's and the goals' jobs, or a turret with nothing left that the seat can't reach, take it out, and not while somebody rides with it, the vehicle moves or it was told to get in or stay. What a player asks for does.
+
+- **Turrets sized to the attack, one record a place** (owner, 2026-12-26). `combat/guards.lua` has the last word; what was attacked or has the cloud at it is a place (`knowledge/guard_places.lua`), one a force, never one an engineer, kept while buildings stand there. The raid to expect is the larger of the largest counted there and 1.75 times what the spawners within 200 tiles send, of those the cloud is at or a chunk from; a turret for nine small biters holds it (measured, eight runs of three hours). What a place had and lost, and the first pair of a place with none, go up at once; more are paid from a quarter of the iron plates made in the last ten minutes (half where something was just lost), so the base is still built; turrets the engineer already holds cost nothing. While a side the cloud is at has no first pair, no paid pair goes anywhere; while that pair waits for materials, nothing is held back for it. The cloud's side is measured from what is kept, never from turrets or walls. One engineer goes. A ring ordered with `fortify` is left as it is, and a turret a player takes out isn't put back.
 
 ## Memory and conversation
 

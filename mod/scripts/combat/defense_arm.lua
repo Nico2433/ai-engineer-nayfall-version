@@ -230,7 +230,7 @@ function M.arm(rec, args)
   -- (args.surplus: the standing kit's own call: crafts only from spare materials, quietly. A call from the AI crafts what it can.)
   -- (The standing kit's own crafts are the kit's: an order short of what they hold gets it, crafts.give_way. With enemies about they
   -- are survival, as turret ammo is, and stay.)
-  local by = args.surplus and not M.any_hostile(rec.entity, how_near.gear) and "kit" or nil
+  local by = args.surplus and not how_near.at(rec.entity, "gear") and "kit" or nil
   local function make(name, n)
     if args.surplus then
       -- (What is under way counts. The gun's own part comes before what a goal saves, too.)

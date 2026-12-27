@@ -3,6 +3,7 @@ local kept = require("scripts.core.kept")
 local util = require("scripts.core.util")
 local body = require("scripts.crew.engineer_body")
 local built = require("scripts.core.built")
+local places = require("scripts.knowledge.guard_places")
 local M = {}
 
 -- Saves: `storage.schema` 2 is this layout (one record per engineer under its own id, `rec.number`, events addressed by
@@ -110,6 +111,8 @@ function M.migrate()
   storage.options = nil
   M.tag_plans()
   M.mend_homes()
+  -- (Until 0.2.80 each engineer kept its own lists of what was attacked and damaged.)
+  for _, id in ipairs(body.ids()) do places.take_in(storage.engineers[id]) end
   -- (`died_on` is for one without a body. A save from before still has an old death's on a living engineer.)
   for _, rec in pairs(storage.engineers) do
     if rec.entity and rec.entity.valid then rec.died_on = nil end

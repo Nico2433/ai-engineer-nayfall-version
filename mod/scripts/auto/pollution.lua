@@ -1,7 +1,7 @@
 -- Pollution and the enemy: nests that soak up pollution send attacks, so keep-busy watches how near the pollution cloud (what the
 -- map's pollution overlay shows) is to them. As it comes near one, gun turrets with ammo go up on that side first. While they stand
 -- loaded and nothing is being lost, building goes on, cloud over the nest or not. What pollutes is held back (M.hold, asked by both
--- routes) only while a side it is at has no loaded turret, or for a few minutes after buildings were lost: no new drills, boilers or
+-- routes) only while a side it is at has fewer loaded turrets than it wants, or for a few minutes after buildings were lost: no new drills, boilers or
 -- machines, and some of keep-busy's drills are asked to be held off until it is over (production/machine_off.lua, which has the last word).
 -- The opening (ten iron furnaces, power, a lab) is never held back: without it there is nothing to guard with.
 --
@@ -12,6 +12,8 @@ local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local enemies = require("scripts.core.enemies")
+local places = require("scripts.knowledge.guard_places")
+local guards = require("scripts.combat.guards")
 local by_type = require("scripts.core.built")
 local machine_off = require("scripts.production.machine_off")
 local index = require("scripts.production.index")
@@ -43,8 +45,6 @@ local PAUSED_AT_ONCE = 3
 local KEEP = {["iron-ore"] = 2, ["copper-ore"] = 1}
 -- A coal mine drill whose chest holds this much is spare.
 local FULL_CHEST = 200
--- A turret that can fire this near a spot covers it.
-M.COVER = 15
 -- Turret spots go this far from our building toward the nest.
 local GUARD_AHEAD = 10
 -- With no nest known: the revealed map's edge is scouted at once from this many chunks off (polluted chunks checked
@@ -63,9 +63,16 @@ end
 
 -- Where the engineer's buildings here stand, poles left out: read once for all the nests of a reading.
 local function built_spots(rec)
-  local poles, out = by_type.of(rec, "electric-pole"), {}
+  local skipped, out = {by_type.of(rec, "electric-pole")}, {}
+  -- (Nor what defends: guard_places.DEFENCES says why.)
+  for _, t in ipairs(places.DEFENCES) do skipped[#skipped + 1] = by_type.of(rec, t) end
+  local function skip(unit)
+    for _, set in ipairs(skipped) do
+      if set[unit] then return true end
+    end
+  end
   for unit, entity in pairs(by_type.here(rec)) do
-    if not poles[unit] and entity.valid then
+    if not skip(unit) and entity.valid then
       local at = entity.position
       out[#out + 1] = {x = at.x, y = at.y, unit = unit}
     end
@@ -121,6 +128,7 @@ local function measure(rec, home, last)
   if not (game.map_settings.pollution.enabled and surface.pollutant_type) or surface.peaceful_mode
     or not settings.global["ai-engineer-respect-pollution"].value then
     p.off = true
+    places.cloud(e.surface_index, e.force.index, rec.id, {}, {})
     return p
   end
   if last and last.trees_at and game.tick - last.trees_at < TREE_RECOUNT then
@@ -135,10 +143,19 @@ local function measure(rec, home, last)
   -- Only nests on the revealed map (what a player could know of).
   local nests = {}
   local revealed = revealer(e.force, surface, home)
+  local evolution = game.forces.enemy.get_evolution_factor(surface)
   for _, nest in ipairs(enemies.near(surface, e.force, home, NEST_RADIUS, {"unit-spawner"})) do
     local cx, cy = chunk_of(nest.position)
     local k = cx .. "," .. cy
-    if revealed(cx, cy) then nests[k] = nests[k] or {cx = cx, cy = cy, position = nest.position, key = k} end
+    if revealed(cx, cy) then
+      local chunk = nests[k] or {cx = cx, cy = cy, position = nest.position, key = k, sends = 0}
+      nests[k] = chunk
+      -- (What the chunk's nests keep out between them, and the strongest of what they send: the raid to expect.)
+      chunk.sends = chunk.sends + enemies.sends(nest.prototype)
+      local unit = enemies.spawned(nest.prototype, evolution)
+      local health = unit and unit.get_max_health()
+      if health and (not chunk.health or health > chunk.health) then chunk.unit, chunk.health = unit.name, health end
+    end
   end
   -- In chunk-key order: ties (nearest nest, equal gaps) must not depend on pairs order.
   local ordered = {}
@@ -146,6 +163,7 @@ local function measure(rec, home, last)
   table.sort(ordered, function(a, b) if a.cx ~= b.cx then return a.cx < b.cx end return a.cy < b.cy end)
   if #ordered == 0 and nestless(surface, e.force) then
     p.off = true
+    places.cloud(e.surface_index, e.force.index, rec.id, {}, {})
     return p
   end
   local seen = {}
@@ -170,7 +188,7 @@ local function measure(rec, home, last)
         end
       end
       if hit then
-        p.threats[#p.threats + 1] = {position = nest.position, gap = d, cx = nest.cx, cy = nest.cy}
+        p.threats[#p.threats + 1] = {position = nest.position, gap = d, cx = nest.cx, cy = nest.cy, sends = nest.sends, unit = nest.unit}
         if not p.gap or d < p.gap then p.gap, p.nest = d, nest.position end
         break
       end
@@ -229,19 +247,20 @@ local function measure(rec, home, last)
   elseif gap <= p.reduce_at then p.level = "reduce"
   else p.level = "prepare" end
   -- Where turrets go: by the engineer's building nearest each threatened nest, toward it (one spot per building).
-  p.guards = {}
+  local toward = {}
   local used, spots = {}, p.threats[1] and built_spots(rec)
   for _, t in ipairs(p.threats) do
-    if #p.guards == 4 then break end
+    if #toward == 4 then break end
     local b, d = nearest_spot(spots, t.position)
     if b and d >= 1 and not used[b.unit] then
       used[b.unit] = true
       local ahead = math.max(0, math.min(GUARD_AHEAD, d - util.NEST_CLEARANCE - 4))
       local dx, dy = (t.position.x - b.x) / d, (t.position.y - b.y) / d
       -- (`near`: the cloud is at that nest, not just on its way.)
-      p.guards[#p.guards + 1] = {x = b.x + dx * ahead, y = b.y + dy * ahead, near = (p.closing and t.gap - 1 or t.gap) <= p.reduce_at}
+      toward[#toward + 1] = {x = b.x + dx * ahead, y = b.y + dy * ahead, near = (p.closing and t.gap - 1 or t.gap) <= p.reduce_at}
     end
   end
+  places.cloud(e.surface_index, e.force.index, rec.id, toward, p.threats)
   return p
 end
 
@@ -261,11 +280,6 @@ function M.threatened(rec, home)
   return not p.off and p.level ~= "clear", p
 end
 
--- Whether turrets that can fire, `want` of them (one), cover `at`.
-function M.guarded(rec, at, want)
-  return #arms.defenders(rec.entity.surface, rec.entity.force, at, M.COVER, want or 1) >= (want or 1)
-end
-
 -- Why nothing that pollutes is built now, or nil when it may be (see the top). Looked at once a reading, a loss at once.
 function M.hold(rec, home)
   local s = rec.auto
@@ -275,9 +289,9 @@ function M.hold(rec, home)
   if s.lost_at and game.tick - s.lost_at < LOST_FOR then return "enemies destroyed buildings here minutes ago" end
   if p.bare == nil then
     p.bare = false
-    for _, guard in ipairs(p.guards or {}) do
-      if guard.near and not M.guarded(rec, guard) then
-        p.bare = "no loaded turret stands at " .. where(guard) .. ", toward the nest the pollution is at"
+    for _, guard in ipairs(places.spots(rec.entity.surface_index, rec.entity.force.index)) do
+      if guard.near and not guards.covered(rec, guard.place) then
+        p.bare = (guard.place.here_fire > 0 and "too few loaded turrets stand at " or "no loaded turret stands at ") .. where(guard) .. ", toward the nest the pollution is at"
         break
       end
     end

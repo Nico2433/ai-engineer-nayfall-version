@@ -15,12 +15,14 @@
 1 G auto/autopilot_survey: what was built before adoption, the pole by its coal mine
 2 N auto/pollution: to route: are there nests (core/enemies); how wooded it is round home
 1 N auto/replace: to route: room for a replacement vehicle (production/claims)
+2 G knowledge/guard_places: what of ours stands at the middle a place leaves, empty turrets too (arms.defenders answers only for those that can fire), and whether anything but turrets stands round one, before it is kept
 2 G knowledge/turret_posts: its own question: what of ours stands round a place's turrets, the turrets of a place
 1 G production/stash: its storage chests, room for one more
 1 G combat/capsule: its own question: combat robots already out
 1 G combat/clear_estimate: a free spot to run to from a blast
 1 G combat/clear_siege: room at the fall-back spot
 2 G combat/clear_walk: free spots to stand and to put a turret
+4 G combat/guards: what of ours stands at a place it guards, empty turrets too (arms.defenders answers only for those that can fire), and in an ordered ring round it
 5 G combat/defense_artillery: which guns the force has here, free spots for them
 3 G combat/defense_fortify: what its ring holds: walls, turrets
 3 G combat/defense_layout: water and cliffs under its layout, the base's reach
@@ -97,3 +99,4 @@
 1 G tool/tools_recipes: a machine near, to rank recipes
 1 G ui/director: a free spot for the camera
 2 G knowledge/arms_line: a part of knowledge/arms (the engine of what is in a line of fire): what of ours and which trees and rocks stand in it
+1 G knowledge/calm: where the body fits beside the last safe point of a walk

@@ -11,6 +11,11 @@ Date: 26. 12. 2026
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
     - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
     - It fights biters attacking your buildings when it thinks it can win.
+    - It puts up as many turrets as an attack or a nearby nest calls for, one engineer going, and says why if it can't.
+    - Turrets it puts up leave it the magazines for its own guns; it makes more first.
+    - It doesn't walk into an attack that two turrets can't hold: it says so and goes when the enemies leave.
+    - Turrets you pick up, mark for deconstruction or have it take down aren't put back until something there is attacked.
+    - Against enemies no turret ammo of yours can harm, it says so instead of putting up turrets.
     - With autopilot on, belts, drills, poles and power machines lost to biters at its Nauvis base are put back, power first.
     - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
     - Ask "Where is this made?" to search the current planet. A new goal can also point out existing production.
@@ -97,6 +102,10 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A siege that may run short of rounds says so before it starts; one that does takes its turrets back and says what is left and how many more it needs.
+    - An order to walk, take or build goes by a risky way and says so; only sure death is refused, with what would make it possible, and a walk out of danger never is.
+    - It goes back for its corpse only armed from its chests when the way is risky, turns back if the way turns deadly, and doesn't repeat a trip it died on.
+    - Big worms and long-reaching enemies count from where they can hit it, not from a fixed distance.
     - A siege takes the other gun to the biters that spit at it from a distance, instead of standing in their acid.
     - A siege shoots the nest or worm standing in front first, not at one its rounds can't reach.
     - The artillery counts the shells a nest really takes as the enemy evolves.
