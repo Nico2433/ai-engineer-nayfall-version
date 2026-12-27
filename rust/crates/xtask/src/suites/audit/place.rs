@@ -408,7 +408,7 @@ pub(super) async fn feed_eaten(server: &Server) -> R<()> {
             if st.action == "place" then
               placing = true
               local proto = prototypes.item[st.item].place_result
-              local m = s.create_entity{name = proto.name, position = {st.x, st.y}, direction = st.direction, force = f, recipe = st.recipe, type = st.belt_type}
+              local m = s.create_entity{name = proto.name, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe, type = st.belt_type}
               if m then rec.built[m.unit_number] = m end
             end
           end
@@ -463,7 +463,7 @@ pub(super) async fn feed_lot(server: &Server) -> R<()> {
             if st.action == "place" then
               placing = true
               local proto = prototypes.item[st.item].place_result
-              local m = s.create_entity{name = proto.name, position = {st.x, st.y}, direction = st.direction, force = f, recipe = st.recipe, type = st.belt_type}
+              local m = s.create_entity{name = proto.name, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe, type = st.belt_type}
               if m then rec.built[m.unit_number] = m end
             end
           end
