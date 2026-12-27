@@ -27,7 +27,7 @@ local function tell(what, id, err, caller)
   storage.told_broke = storage.told_broke or {}
   for _, index in ipairs(to) do
     local told = storage.told_broke[index]
-    local player = not (told and told[key]) and M.player(index)
+    local player = index > 0 and not (told and told[key]) and M.player(index) -- (0: nobody's, an engineer a script made)
     if player and player.connected then
       storage.told_broke[index] = told or {}
       storage.told_broke[index][key] = true

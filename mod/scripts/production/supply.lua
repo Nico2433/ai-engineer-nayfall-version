@@ -189,6 +189,9 @@ function P.stock(rec, opts)
   end
   local places = {jobs_own_stock.own_sources(rec), given_places(rec), base_supply.on() and base_supply.pads(e.surface, e.force) or {}}
   for _, list in ipairs(places) do for _, m in ipairs(list) do see(m) end end
+  for _, type in ipairs(containers.CHEST_TYPES) do
+    for _, c in pairs(by_type.of(rec, type)) do see(c) end -- (its own far off too; `names` is a set: no order in it)
+  end
   if base_supply.on() then
     -- (The force's chests anywhere: by the index's reading, a minute old at most. What lies in them now is P.plan's to read.)
     local around, held = base_supply.surplus(rec, ALL), index.get(e.surface, e.force)
