@@ -44,7 +44,7 @@ flowchart TD
 
 How far each place is decides, not whose it is; whose it is only decides between about equal ones. One of its own machines that an arm empties counts as 30 tiles farther off, unless a player pinged it: something else lives on what it makes (`far-stock/choice`). More than 100 tiles off, a place counts only when what it gives is worth the walk (`far-stock/trips`).
 
-A chest is "given" when a player pinged it or gave it a place in the engineer's memory. A machine a player pinged is given too, for that order, with what it has made. The base's production is a chest, a machine's output, a backed-up belt or a landing pad, never a chest somebody filled by hand.
+A chest is "given" when a player pinged it or gave it a place in the engineer's memory. A machine a player pinged is given too, for that order, with what it has made. The base's production is a chest, a machine's output, a backed-up belt or a landing pad, never somebody's storage: a chest that nothing fills and nothing empties.
 
 ## May it take there?
 
@@ -62,7 +62,7 @@ flowchart TD
   own -->|"yes, but it feeds a line or belongs to a goal"| no
   own -->|yes| yes
   own -->|"no, another engineer's"| no
-  own -->|"no, the players'"| made{"Setting on, and filled by machines?"}:::ask
+  own -->|"no, the players'"| made{"Setting on, and part of the works?"}:::ask
   made -->|no| said([Left alone; the answer names it and says to ping it]):::bad
   made -->|yes| some[Takes some and leaves a few there]:::act
   some --> yes
@@ -79,8 +79,10 @@ flowchart TD
 | `asked`, `yes` | `job/base_supply_hand.lua` `may_take`, `take_out` | `far-stock/orders`, `game/take` |
 | `kit` | `job/base_supply_hand.lua` `kit` | `far-stock/gate` |
 | `own` | `job/base_supply_hand.lua` `owned`, `siblings`, `its_own` | `far-stock/gate`, `far-stock/orders` |
-| `made`, `some` | `job/base_supply_hand.lua` `source`; `job/base_supply.lua` `withdraw` | `far-stock/coal`, `far-stock/off` |
+| `made`, `some` | `job/base_supply_hand.lua` `source`; `job/base_supply.lua` `withdraw`, `keep` | `far-stock/coal`, `far-stock/works`, `far-stock/off` |
 | `said` | `job/base_supply_hand.lua` `left_alone` | `far-stock/said`, `far-stock/theirs` |
+
+A chest is part of the works when an inserter, a loader or a drill fills it, or an inserter or a loader empties it. One that something empties keeps half, a stack at least, and all the ammo or fuel an inserter brings from it to a turret or a burner. Nobody is asked about what stays (`far-stock/works`).
 
 A planned step may use its own goal's machines; anything else leaves them. What an order had it put into a chest stays there: its own work never takes it out again (`core/put_away.lua`). At a source of a raw material that is its own, was given to it for good, or is the base's production with the setting on, it fills up while it is there, so it isn't back a minute later, but it leaves half of what lies there (`job/working_stock.lua`, `far-stock/working`). A place it may use only because a player pinged it gives what the request needs and no more (`far-stock/said`, `order/directed`).
 
