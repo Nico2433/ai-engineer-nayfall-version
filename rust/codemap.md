@@ -89,6 +89,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `modinstall/status.rs` | What the mods folder holds of the mod, and the words the window and console say |
 | `modsettings.rs` | Factorio's `mod-settings.dat` |
 | `zipwrite.rs` | The mod's zip, always the same bytes |
+| `stamp.rs` | The empty migration in that zip, named after the mod's files, so every build moves what older saves keep |
 | `updates.rs` | Is there a newer release |
 | `updater.rs` | What an update needs of a release: its key, the download, a version's form |
 | `updater_appimage.rs` | Signed updates of the AppImage and the Windows file |

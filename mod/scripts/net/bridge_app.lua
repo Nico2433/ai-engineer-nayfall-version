@@ -104,7 +104,7 @@ function M.player_removed(index)
 end
 
 -- The code `app` waits with, one an app, and whether it was taken now; nil for a paired app that asks to keep one.
--- `keep` (0.3.0's app and terminal): the code that stands, by the game's clock, is the answer, and `code` is taken only when
+-- `keep` (0.2.80's app and terminal): the code that stands, by the game's clock, is the answer, and `code` is taken only when
 -- none does. Without it (0.2.79's app) `code` replaces the one waiting.
 function M.offer_code(app, code, keep)
   if keep and storage.apps[app] then return nil end

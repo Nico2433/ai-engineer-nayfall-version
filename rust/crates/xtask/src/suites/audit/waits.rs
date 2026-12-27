@@ -75,6 +75,35 @@ pub(super) async fn long_wait(server: &Server) -> R<()> {
     .await
 }
 
+/// The planners that fuel a standing furnace of the engineer's (a pair's earlier batch, the hand smelting of a goal), with
+/// wood in its slot and coal held: the wood comes out before the coal goes in, or nothing goes in.
+pub(super) async fn other_fuel(server: &Server) -> R<()> {
+    case(
+        server,
+        "other_fuel",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() e.teleport({0, 0})
+        local was, built = rec.auto, rec.built
+        rec.auto, rec.built, storage.goals = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}, {}
+        for x = 6, 9 do for y = -2, 1 do s.create_entity{name = "iron-ore", position = {x + 0.5, y + 0.5}, amount = 500} end end
+        local m = put("stone-furnace", -4, 0) rec.built[m.unit_number] = m m.get_fuel_inventory().insert{name = "wood", count = 1}
+        e.insert{name = "coal", count = 20} e.insert{name = "iron-ore", count = 20} e.insert{name = "stone-furnace"}
+        local AP = mod('autopilot')
+        local function order(a, why)
+          local out = {}
+          for _, st in ipairs(a and a.args and a.args.steps or {}) do out[#out + 1] = st.action .. " " .. tostring(st.item) end
+          return table.concat(out, ", "), tostring(why)
+        end
+        local said, why = order(AP.get_items(rec, AP.survey(rec), {{"iron-plate", 5}}, "x"))
+        assert(said:find("take wood, insert coal", 1, true), "a pair's batch: " .. said .. " " .. why)
+        rec.auto.hand_furnace = {x = -4, y = 0}
+        said, why = order(AP.hand_smelt(rec, AP.survey(rec), "iron-plate", 5, AP.smelt_recipe(rec, "iron-plate", 0, true)))
+        assert(said:find("take wood, insert coal", 1, true), "a goal's hand smelting: " .. said .. " " .. why)
+        rec.auto, rec.built = was, built e.clear_items_inside()"#,
+    )
+    .await
+}
+
 /// A drill and chest that can't be planned yet (the hands are crafting) isn't one that can't be: it is asked again.
 pub(super) async fn not_yet(server: &Server) -> R<()> {
     case(

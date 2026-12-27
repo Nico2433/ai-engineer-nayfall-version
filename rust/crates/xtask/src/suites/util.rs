@@ -390,7 +390,7 @@ pub async fn without_kits(server: &Server, case: &str) -> R<()> {
         "local n = 0 for id, book in pairs(storage.goals) do local rec = storage.engineers[id] for _, g in ipairs(book.list or {}) do \
          local b = g.block g.kit = nil if g.outpost then g.outpost.kit = nil end if b then b.kit = nil \
          if b.fluid then for _, sb in ipairs(mod('fluid_line').slot_blocks(b)) do sb.kit = nil end end end n = n + 1 end end \
-         mod('goals').migrate('0.2.80') \
+         mod('goals').migrate('0.2.79') \
          for id, book in pairs(storage.goals) do local rec = storage.engineers[id] for _, g in ipairs(book.list or {}) do local b = g.block if b then \
          if b.direct then mod('lines').places(b) end \
          if b.belt then mod('belt_line').places(g) mod('belt_line').fuel_chest(rec, g) end end end end rcon.print(n)",

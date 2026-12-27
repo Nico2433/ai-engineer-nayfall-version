@@ -29,7 +29,7 @@ Settled in Doing:
 - From an item down to its ore, stock counted (pn P14-15): the sum is `handcraft.ore_for`; what is in store and what has to be mined is `jobs_making.raw_source` (`give`, ghosts and, with `furnace_steps`, `craft`). The build order keeps its own pick of smelting recipe (hand-fed machines), with the same sum.
 - A machine that stopped (pn clocks a-c): `core/smelter` - `patience` (two crafts, at least 30 s), `LIMIT` (5 min, only where ore is taken back out and for a whole line), `cause`. `util.DIG_TICKS` and `util.RETRY_TICKS` are the one number each; `autopilot_steam` still writes its own five minutes (its lane's).
 - Waiting for the look at the base (pn P21): `jobs_own_stock.base_ready(rec, since)`. A cleanup: the sites differed by a tick.
-- Free for work (pn P20): one engine since 0.3.0, `jobs.may_break` (`job/jobs_break.lua`), asked by the claimant's name; `check` refuses a test of its own (row `free`).
+- Free for work (pn P20): one engine since 0.2.80, `jobs.may_break` (`job/jobs_break.lua`), asked by the claimant's name; `check` refuses a test of its own (row `free`).
 - Which chests may be named (st A4, A7, A9): `jobs_chests.may_name` for a search that only names one (`supply.stocked`, the line's chest hint); `allowed_chests` without an item when the quality matters; takes in order are `containers.take_from`. `combat/arm_better.stored` still has its own filter (combat lane); `from_drills`, `get_coal` and the autopilot's fetch differ on purpose.
 - A goal's output chests (pl A17, pn P11): `goals.output_spots`; `supply_for` and the gathering filter their own way (`item_sources` takes only product and harvest chests, on purpose).
 - Pausing and asking again (pn P9-10): `goals.pause`, `take_up`, `cancel`. The places that reuse, take up or plan anew a goal asked again differ on purpose; an owner-paused outpost waits for a resume.
@@ -111,7 +111,7 @@ Its rules were compared one by one with the general ones (planning report). With
 - Product to recipe for hand smelting, input to recipe for a furnace that stands.
 - The timers of goals (wait, retry, plan again, forget) and keep-busy's set-aside clocks.
 - `outpost_search`'s inserter rate: the owner's number times its own share.
-- `engineer.defend` and a combat job's aim: since 0.3.0 the gun in hand and the trigger are written by `crew/engineer_reflex` alone, and jobs ask it (`check`: `shooting`, `gun-in-hand`). The reflex runs first in a tick and the job's ask stands; measured in a siege, that costs no shot (vanilla rocket launcher, 1200 ticks: 88 and 87 shots without biters in reach of the other gun, 87 and 87 with).
+- `engineer.defend` and a combat job's aim: since 0.2.80 the gun in hand and the trigger are written by `crew/engineer_reflex` alone, and jobs ask it (`check`: `shooting`, `gun-in-hand`). The reflex runs first in a tick and the job's ask stands; measured in a siege, that costs no shot (vanilla rocket launcher, 1200 ticks: 88 and 87 shots without biters in reach of the other gun, 87 and 87 with).
 - `defense_arm.armor_value`: with damage expected it is `threat.armor_saves`; its own sum is for when there is none to weigh against, which `threat` has no answer for.
 - A kit chest: supply on its own leaves it for arming, an order of the owner's (`allowed_chests`) may take from it.
 - A ping near a chest names it, another engineer's only by a ping on it (or its group): a spot on the ground or the bus says nothing of their chests. A mark for a direct pickup is on the chest, and names it.

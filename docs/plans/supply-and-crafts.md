@@ -1,6 +1,6 @@
 # Supply and crafts
 
-From the owner's Lignumis game of 2026-12-20. Status in 0.3.0. See the [roadmap](../roadmap.md#production) for the reports still open and the [mod map](../../mod/scripts/codemap.md) for the modules. Remove this plan once the remaining steps and checks are done.
+From the owner's Lignumis game of 2026-12-20. Status in 0.2.80. See the [roadmap](../roadmap.md#production) for the reports still open and the [mod map](../../mod/scripts/codemap.md) for the modules. Remove this plan once the remaining steps and checks are done.
 
 ## What uses which supply
 
