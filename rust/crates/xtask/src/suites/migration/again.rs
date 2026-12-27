@@ -58,6 +58,17 @@ const SNAP: &str = concat!(
     "line('crafting ' .. id, e.crafting_queue) end line('keep_busy', storage.keep_busy)",
 );
 
+const OLD_SIEGE: &str = concat!(
+    "game.tick_paused = true local rec = storage.engineers[5] local e = rec.entity ",
+    "e.get_inventory(defines.inventory.character_armor).clear() e.health = e.max_health e.insert{name = 'firearm-magazine', count = 10} ",
+    "rec.job = {kind = 'clear', stage = 'siege_fire', describe = 'clearing with siege', plan = {method = 'siege', gun = 1, gun_name = 'submachine-gun', ",
+    "ammo = 'firearm-magazine', range = 18, turret = 'gun-turret', tammo = 'firearm-magazine', n = 2, each = 10, seconds = 60, rounds = 90, reach = 25, depth = 1}} ",
+    "mod('engineer_migrate').migrate() mod('engineer_migrate').migrate() local p = rec.job.plan ",
+    "local ok, why = pcall(function() mod('engineer').reserved(rec) assert(p.mags == 0, 'mags ' .. tostring(p.mags)) ",
+    "assert(p.rate > 0 and p.mult > 0, 'rate ' .. tostring(p.rate) .. ' mult ' .. tostring(p.mult)) end) ",
+    "rec.job = nil game.tick_paused = false rcon.print(ok and 'ok' or why)",
+);
+
 async fn lua(server: &Server, code: &str) -> R<String> {
     Ok(server
         .mod_lua(&format!("{PRELUDE} {code}"))
@@ -138,7 +149,11 @@ pub(super) async fn run(s: &Session) -> R<()> {
                 .await?;
                 Ok((done == "true").then_some(()))
             })
-            .await
+            .await?;
+        // A siege under way from 0.2.79: its plan as that release wrote it, none of the figures a plan carries now.
+        let mended = lua(server, OLD_SIEGE).await?;
+        check!(CASE, mended == "ok", "a 0.2.79 siege goes on: {mended}");
+        no_errors(server)
     })
     .await
 }

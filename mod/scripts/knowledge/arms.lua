@@ -290,17 +290,20 @@ function M.defenders(surface, force, at, radius, most)
   return out
 end
 
+-- The names of the ammo in the pack of `e` that a gun with `ap` takes.
+function M.held_for(e, ap)
+  local cats, out = M.categories(ap), {}
+  for _, st in ipairs(e.get_main_inventory().get_contents()) do
+    local cat = threat.category(st.name)
+    if cat and cats[cat] then out[#out + 1] = st.name end
+  end
+  return out
+end
 -- Whether a gun of the engineer has nothing loaded though its pack holds ammo of its kind (it was kept out beside own buildings, or never put in).
 function M.slot_unloaded(e)
-  local guns, ammo, main = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), e.get_main_inventory()
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #guns do
-    if guns[i].valid_for_read and not ammo[i].valid_for_read then
-      local cats = M.categories(gunproto.attack(guns[i].prototype))
-      for _, st in ipairs(main.get_contents()) do
-        local cat = threat.category(st.name)
-        if cat and cats[cat] then return true end
-      end
-    end
+    if guns[i].valid_for_read and not ammo[i].valid_for_read and #M.held_for(e, gunproto.attack(guns[i].prototype)) > 0 then return true end
   end
   return false
 end

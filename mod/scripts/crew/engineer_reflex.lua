@@ -42,7 +42,8 @@ local BADLY_HURT = 0.5 -- of its health: below this the rounds a siege counts on
 function M.reserved(rec)
   local e, job = rec.entity, rec.job
   job = job and (job.plan and job or job.aside) -- (the clear, or the clear the escape has set aside)
-  local plan = job and job.stage ~= "hunt" and job.plan
+  -- (A job that is over counts on no more rounds.)
+  local plan = job and job.stage ~= "hunt" and not job.over and job.plan
   if not (plan and plan.method == "siege" and e.health >= e.max_health * BADLY_HURT) then return nil end
   -- (The count takes in what is in the gun.)
   if e.get_item_count(plan.ammo) <= plan.mags then return plan.ammo end

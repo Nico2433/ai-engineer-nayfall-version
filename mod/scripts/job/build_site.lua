@@ -91,16 +91,18 @@ function M.create(e, spec, item, opts)
     spec.fast_replace, spec.character = true, e
     if opts.keep_direction then spec.direction = old.direction end
   end
-  local lay = {}
-  for _, o in ipairs(lying(e.surface, {position = spec.position, radius = 3})) do lay[o] = true end
+  local lay = lying(e.surface, {position = spec.position, radius = 3})
   local placed = e.surface.create_entity(spec)
   -- (`item` is only a source of stored values; the entity doesn't keep the stack.)
   spec.item = nil
   if not (placed and placed.valid) then
     -- (Taken by a mod as it was built: its copy on the ground goes, the pack still holds ours - `finish` never ran.)
+    -- (Compared with `==`: each search hands out new objects, so none is found again as a table's key.)
     local taken
     for _, o in ipairs(lying(e.surface, {position = spec.position, radius = 3})) do
-      if not lay[o] and o.stack.name == (item or spec.name) then taken = o.destroy() end
+      local before = o.stack.name ~= (item or spec.name)
+      for _, was in ipairs(lay) do before = before or was == o end
+      if not before then taken = o.destroy() end
     end
     return nil, nil, taken and "a mod on this map took it away as soon as I built it" or nil
   end

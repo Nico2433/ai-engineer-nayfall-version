@@ -361,7 +361,7 @@ pub(super) async fn attack_note(server: &Server, feed: &mut Feed) -> R<()> {
     let note = told["note"].as_str().unwrap_or("").to_string();
     check!(
         "defense/attack-note",
-        note.contains("call clear (x 40, y 0, radius 30)")
+        note.contains("Call clear (x 40, y 0, radius 30)")
             && note.contains("only if more keep coming"),
         "one biter: hunt it, no turrets first ({told})"
     );

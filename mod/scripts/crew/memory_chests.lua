@@ -41,12 +41,12 @@ function P.designate_at(rec, position, role, opts)
   local have, fresh, replaced = #((rec.memory or {}).chests or {}), 0, 0
   local covered = {}
   for _, chest in ipairs(list) do
-    covered[chest] = true
+    covered[chest.unit_number] = true
     if not M.role_of(rec, chest) then fresh = fresh + 1 end
   end
   if opts.instead then
     for _, c in ipairs((rec.memory or {}).chests or {}) do
-      if c.role == role and not covered[c.entity] then replaced = replaced + 1 end
+      if c.role == role and not (c.entity.valid and covered[c.entity.unit_number]) then replaced = replaced + 1 end
     end
   end
   if have - replaced + fresh > M.MAX_CHESTS then

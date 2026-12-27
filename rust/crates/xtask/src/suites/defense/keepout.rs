@@ -161,6 +161,22 @@ pub(super) async fn taken_by_stranger(server: &Server) -> R<()> {
         taken != "0" && held == "8" && lying == "0",
         "taken {taken}: {held} turrets held, {lying} left lying"
     );
+    // (Turrets that lay there before are somebody's: they stay, and only the copy goes.)
+    modl(server, "local e=storage.engineers[0].entity for x=-2,2 do e.surface.create_entity{name='item-on-ground',position={e.position.x+x*2,2},stack={name='gun-turret',count=1}} end rcon.print(1)").await?;
+    let before = count(server, LYING).await?;
+    modl(
+        server,
+        "local r=storage.engineers[0] mod('defense').h.drop_turrets(r,{x=56,y=0}) rcon.print(1)",
+    )
+    .await?;
+    let lying = count(server, LYING).await?;
+    let more = count(server, "remote.call('aie-creep','taken')").await?;
+    println!("keepcopy: {before} lay there, {lying} after {more} taken (was {taken})");
+    check!(
+        case,
+        more != taken && lying == before,
+        "{before} turrets lay there, {lying} after {more} taken (was {taken})"
+    );
     Ok(())
 }
 

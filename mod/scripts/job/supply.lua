@@ -284,7 +284,7 @@ end
 -- take within its radius, are the choice's; a kit chest, a line's fuel, a rocket's hold and what a goal reserves are never named), {n, x, y,
 -- entity, name, quality (when not normal), more (there are others), why (base_supply.left_alone: it may not take there), stays (none but what a
 -- chest keeps for what draws on it: base_supply.stays), off (it may, but it is
--- this many tiles off, past where it looks for one order)}, or nil. `need`: so many are to be fetched now: landing pads and vehicles count too
+-- this many tiles off, past where it looks for one order; neither: a vehicle of its own, which it plans no trip to)}, or nil. `need`: so many are to be fetched now: landing pads and vehicles count too
 -- (planning asks for a pad by itself, outside.have). None (a supply is planned): the fullest.
 -- `all`: how many they hold together, of the ASKED it looks at; `who`: the player who built it, when not the engineer's owner. What it was told not to take from
 -- (memory.told_no) is never named, nor is `exclude` (a unit number).
@@ -448,7 +448,7 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
   if stands then
     at = left
     text = text .. left.n .. " " .. item .. " in " .. (left.who and (left.who .. "'s ") or "the ") .. left.name .. " at " .. geometry.short_text(left) ..
-      (left.more and (", " .. left.all .. " with the others") or "") .. ": " .. (left.why and "not yours to take from yet" or (left.off .. " tiles off, farther than you go by yourself for this"))
+      (left.more and (", " .. left.all .. " with the others") or "") .. ": " .. (left.why and "not yours to take from yet" or left.off and (left.off .. " tiles off, farther than you go by yourself for this") or "take it from there first")
     yes = containers.is_chest(left.entity.type) and "call " .. place(left, "")
       or "call take {\"x\":" .. left.x .. ",\"y\":" .. left.y .. ",\"item\":\"" .. item .. "\",\"count\":" .. n .. "}"
   else
