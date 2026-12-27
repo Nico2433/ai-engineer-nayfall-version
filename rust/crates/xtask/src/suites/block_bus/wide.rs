@@ -317,17 +317,23 @@ pub(super) async fn far_side(server: &Server) -> R<()> {
         .map_err(|e| format!("[{T}] resume: {e}"))?;
     in_and_out(server, &start, "the way open again").await?;
 
-    // Cancelled where the taps can't be reached: what couldn't go back earlier is named too.
-    modj(server, "local b = storage.blocks.list[storage.block] local function at(x) return {op = 'place', name = 'transport-belt', position = {x = x, y = 500.5}, dir = 0, step = x} end \
-        b.undo, b.stays, b.tries, b.phase = {at(500.5)}, {at(600.5)}, 3, 'cancel' rcon.print('{}')").await?;
-    let at = reaches(server, &["cancelled"]).await?;
-    check!(
-        T,
-        at["why"]
-            .as_str()
-            .is_some_and(|w| w.contains("500.5") && w.contains("600.5")),
-        "both are named: {at}"
-    );
+    // Cancelled where the taps can't be reached: what is left in is named, with and without some that couldn't go back
+    // earlier.
+    for (stays, named) in [
+        ("nil", &["500.5"][..]),
+        ("{at(600.5)}", &["500.5", "600.5"]),
+    ] {
+        modj(server, &format!("local b = storage.blocks.list[storage.block] local function at(x) return {{op = 'place', name = 'transport-belt', position = {{x = x, y = 500.5}}, dir = 0, step = x}} end \
+            b.undo, b.stays, b.tries, b.phase, b.why = {{at(500.5)}}, {stays}, 5, 'cancel', nil rcon.print('{{}}')")).await?;
+        let at = reaches(server, &["cancelled"]).await?;
+        check!(
+            T,
+            at["why"]
+                .as_str()
+                .is_some_and(|w| named.iter().all(|n| w.contains(n))),
+            "left in {stays}: {at}"
+        );
+    }
 
     let start = begin(server, 1, "south").await?;
     between(server).await?;
