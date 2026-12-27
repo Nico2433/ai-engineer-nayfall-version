@@ -37,6 +37,9 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 - **Fuel at hand.** Trees are assumed to give `wood`: read what a tree yields. One coal-giving rock near home makes coal the fuel even with no patch. Rank fuels by how easy they are to get, not only by energy (`start_fuel` in `knowledge/sources.lua`). Trace why a furnace stood empty 2,400 ticks with 30 wood in the pack just after coal became the fuel.
 - **Stop wording.** Check the corpse hold in `observe` and `memory list` (`tool/tools_observe.lua`). `audit/stop_held` checks standing orders and `corpse/stopped-told` checks death notices, not these two views of recovery.
 - **Robot timeout.** If `any_robots` finds no construction robots left on the surface or in the engineer's network, the wait for a chest to be rebuilt starts over when robots return (`job/jobs_ghost_rules.lua`, `robots_rebuild`).
+- **Recipe furnaces.** With `RECIPE_FURNACES=1`, 20 of 62 jobs are red because the scenes make furnaces by script with no recipe or look them up by type. Set the recipes there, so that a real fault can't hide behind one.
+- **Landfill by robots.** Where robots lay the landfill and the engineer places the building on it, the building can still be skipped (`job/kind_ghosts.lua`).
+- **A herd close in front.** Enemies within about 10 to 20 tiles ahead, with the spot past them, count as already on the engineer: it warns and goes. Ask "not ahead" of units within reach too (`knowledge/calm_walk.lua`).
 - **Reload under attack.** Eight medium biters at four empty turrets 50 tiles away still killed the engineer about half the time in the reported trial. Compare the walk time with how long the empty turrets will last (`combat/reload_safety.lua`).
 
 ## Production
