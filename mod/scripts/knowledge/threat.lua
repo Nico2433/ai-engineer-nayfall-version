@@ -15,6 +15,7 @@ local DEPTH = 30
 -- Effects that spread over an area without saying how far (flames, gas clouds, fire, stickers): treated as this wide.
 M.SPREAD_RADIUS = 3
 M.MIN_AREA = 1.5 -- a damaging area narrower than this hits what it is aimed at
+M.BOMB_BLAST = 15 -- a blast wider than this is a bomb's: on foot only a plan fires it, never the trigger by itself
 -- How far enemies are read for what is being asked (`enemies`, the radius):
 M.AT_VEHICLE = 40     -- the group a vehicle is loaded for
 M.AT_TURRET = 60      -- what comes at one turret, or at the engineer for what it throws
