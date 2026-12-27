@@ -3510,7 +3510,7 @@
     "vehicle_by_id": "function"
   },
   "mend": {
-    "tick": "function"
+    "look": "function"
   },
   "milestones": {
     "CHECK_TICKS": "number",

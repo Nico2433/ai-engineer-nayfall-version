@@ -55,7 +55,7 @@ end
 local function upkeep()
   -- (The order in which those that share this clock get the engineer: turrets, mending, then its own guns and the kit.)
   run("on_tick defense", defense.tick)
-  run("on_tick mend", mend.tick)
+  run("on_tick mend", mend.look)
   run("on_tick guns_and_kit", defense.guns_and_kit)
   util.each_engineer("the lightning look", function(rec)
     if rec.entity and rec.entity.valid then storm.tick(rec, rec.entity) end

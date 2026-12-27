@@ -196,10 +196,10 @@ local function repairs(rec)
 end
 
 -- Its own entry on the turrets' clock (events_ticks has the order).
-local function tick()
+local function look()
   util.each_engineer("the mending", function(rec)
     local e = rec.entity
     if e and e.valid and not (locate.aboard(rec) or ship.traveling(rec)) then repairs(rec) end
   end)
 end
-return {tick = tick}
+return {look = look}
