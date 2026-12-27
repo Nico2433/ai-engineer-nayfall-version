@@ -4122,7 +4122,6 @@
   },
   "turret_posts": {
     "left_bare": "function",
-    "of": "function",
     "words": "function"
   },
   "unlock": {
