@@ -11,12 +11,13 @@ local shared = require("scripts.job.jobs_shared")
 local by_type = require("scripts.core.built")
 
 local ANOTHERS, KIT, RESERVED = "it is another engineer's", "the kit chest is kept for arming", "a goal reserves it"
-local NOT_FED = "nothing of the base's fills it, or something takes from it"
+local NOT_FED = "it is somebody's storage: nothing fills or empties it"
+local FEEDS, KEPT = "it feeds a turret or a burner with it", "the rest stays for what draws on it"
 local TOLD_NO = "you were told not to take from it"
 local NOT_GIVEN, FUEL = "it is neither the engineer's own nor given to it", "it holds a belt line's fuel"
 
 return function(M, H)
-  H.NOT_FED = NOT_FED
+  H.NOT_FED, H.KEPT = NOT_FED, KEPT
   -- Whether `m` is one of the engineer's own buildings.
   function M.owned(rec, m)
     return m.unit_number ~= nil and (rec.built or {})[m.unit_number] == m
@@ -95,7 +96,7 @@ return function(M, H)
   function M.refused(rec, m)
     local no = rec.refused and rec.refused[m.unit_number]
     if not no then return false end
-    if not M.may_take(rec, m, no.as) then return true end
+    if not M.may_take(rec, m, no.as, nil, no.item) then return true end
     rec.refused[m.unit_number] = nil
     return false
   end
@@ -129,8 +130,9 @@ return function(M, H)
   --   "gear"   the same for arming, turrets and the like: the kit chest too;
   --   "asked"  somebody asked for it at that very spot.
   -- The force's production, with the map setting on, comes after those in every case (H.source). `look`: a table of the caller's for one look
-  -- over many buildings: what is the same for all of them (what goals reserve, the request's points) is read once.
-  function M.may_take(rec, m, as, look)
+  -- over many buildings: what is the same for all of them (what goals reserve, the request's points) is read once. `item`: what it would take.
+  -- Third result: what it is as a source, when it may as one of the force's production.
+  function M.may_take(rec, m, as, look, item)
     local e = rec.entity
     if not (m and m.valid) then return nil, "it is gone" end
     if m.surface ~= e.surface then return nil, "it is on another surface" end
@@ -153,8 +155,16 @@ return function(M, H)
     if shared.facade.given(rec, m, look) then return true end
     if M.siblings(rec, m) then return nil, ANOTHERS end
     if not M.on() then return nil, NOT_GIVEN .. ", and " .. M.OFF_SAID end
-    local entry, why = H.source(rec, m, nil, look)
-    return entry ~= nil or nil, why
+    local entry, why = H.source(rec, m, nil, look, item)
+    return entry ~= nil or nil, why, entry
+  end
+
+  -- With the setting on, how many of the `have` of `item` in `m` stay there for what draws on that chest (nil: nothing does), and why: that is
+  -- settled, nobody is asked for it. And whether `rec` may take from `m`.
+  function M.stays(rec, m, item, have, look)
+    local ok, why, entry = M.may_take(rec, m, nil, look, item)
+    if why == FEEDS then return have, FEEDS, ok end
+    return entry and entry.drawn and math.min(have, H.keep(entry, item, have)) or nil, KEPT, ok
   end
 
   -- Whether `m` is a place it may take from at any time: its own, given for good (a role, a remembered place) or the force's production with the
@@ -164,24 +174,28 @@ return function(M, H)
   end
 
   -- Why `rec` doesn't take from `m` by itself, with what would let it, or nil when it may. THE one text for both: a ping gives it any building of
-  -- the force but a belt line's fuel and a rocket's hold; the map setting only what the base's production fills.
-  function M.left_alone(rec, m, look)
-    local ok, why = M.may_take(rec, m, nil, look)
+  -- the force but a belt line's fuel and a rocket's hold; the map setting only what the base's production fills. After it its two halves: why
+  -- not, and what would let it (nil: nothing), for who says the second once for many.
+  function M.left_alone(rec, m, look, item)
+    local ok, why = M.may_take(rec, m, nil, look, item)
     if ok then return nil end
     local off = why:sub(1, #NOT_GIVEN) == NOT_GIVEN
     -- (A landing pad, a wagon: no ping gives it, but it may be taken from at its spot when asked.)
-    local ping = shared.facade.pingable(m)
+    local ping, way = shared.facade.pingable(m), nil
     if off or not ping then
-      return (ping and "not mine to take: ping it" or "not mine to take unasked: call take at its x, y") ..
-        (off and H.source(rec, m, nil, look) and ", or turn on \"Take from the force's production\" in the map settings" or "")
+      why = ping and "not mine to take" or "not mine to take unasked"
+      way = (ping and "ping it" or "call take at its x, y") ..
+        (off and H.source(rec, m, nil, look, item) and ", or turn on \"Take from the force's production\" in the map settings" or "")
+    elseif why == ANOTHERS or why == RESERVED or why == NOT_FED then
+      way = "ping it if I may"
     end
-    return why .. ((why == ANOTHERS or why == RESERVED or why == NOT_FED) and ": ping it if I may" or "")
+    return why .. (way and ": " .. way or ""), why, way
   end
 
   -- What `m` is as a source of the force's production that `rec` may take from now (an entry of the scan, read afresh), or nil and why not. THE one
   -- question about production: the look over the surface (M.far), the errand beside it (M.withdraw) and may_take ask it. Its own and what
-  -- it was given it takes by the hand above, never as production. `drill`: the one that fills a belt taken from.
-  function H.source(rec, m, drill, look)
+  -- it was given it takes by the hand above, never as production. `drill`: the one that fills a belt taken from; `item`: what would be taken.
+  function H.source(rec, m, drill, look, item)
     if ledger.fuel_chest(m) then return nil, FUEL end
     if containers.hands_off(m) then return nil, "it is for its owner to load and empty" end
     if m.type ~= "cargo-landing-pad" and M.siblings(rec, m) then return nil, ANOTHERS end
@@ -190,6 +204,7 @@ return function(M, H)
     local no, why = H.not_for(rec, entry)
     if no then return nil, why end
     if H.entry_reserved(entry, reserving(m, look), true) then return nil, RESERVED end
+    if item and H.feeds(entry, item) then return nil, FEEDS end
     return entry
   end
 
@@ -216,15 +231,22 @@ return function(M, H)
   -- game's log has it too (the tests fail on that).
   function M.take_out(rec, m, item, count, quality, as)
     if count <= 0 then return 0 end
-    local ok, why = M.may_take(rec, m, as)
+    local ok, why, entry = M.may_take(rec, m, as, nil, item)
     if not ok then
       -- (Not gone to again before that changes: M.barred. What is gone since is dropped.)
       local kept = {}
       for unit, no in pairs(rec.refused or {}) do if no.entity.valid then kept[unit] = no end end
-      if m.valid and m.unit_number then kept[m.unit_number] = {entity = m, as = as} end
+      if m.valid and m.unit_number then kept[m.unit_number] = {entity = m, as = as, item = item} end
       rec.refused = kept
       util.unexpected("taking " .. item .. " from the " .. (m.valid and (m.name .. " at " .. geometry.short_text(m.position)) or "building"), why)
       return 0, why
+    end
+    if entry and entry.drawn then
+      local key = H.item_key(item, quality)
+      local have = m.get_item_count{name = item, quality = quality or "normal"}
+      count = math.min(count, have - H.keep(entry, key, have))
+      if count <= 0 then return 0, KEPT end
+      H.drew(entry, key, have)
     end
     storage.own_rev = (storage.own_rev or 0) + 1 -- (what the own tier's kept answers say is out of date)
     local moved = util.move_from(m, rec.entity.get_main_inventory(), item, quality, count)

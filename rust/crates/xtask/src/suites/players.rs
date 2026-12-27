@@ -447,7 +447,7 @@ async fn give(server: &Server, ann: &mut Client, feed: &mut Feed, id: i64) -> R<
         !r.ok
             && r.error
                 .contains("50 low-density-structure in the chest at (4.5,6.5)")
-            && r.error.contains("not mine to take")
+            && r.error.contains("not yours to take from yet")
             && left == "50",
         "her chest is named and left alone: {left} left, {} {}",
         r.result,

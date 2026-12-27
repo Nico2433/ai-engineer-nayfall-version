@@ -147,7 +147,7 @@ fn scenes() -> Vec<Scene> {
             &[
                 "e.position.x<10",
                 "at(110.5,0.5)==700",
-                "said:find('nothing of the base',1,true)~=nil",
+                "said:find('nothing fills or empties it',1,true)~=nil",
             ],
         ),
         // (The marks are kept, and read again when a chest or the memory changes.)

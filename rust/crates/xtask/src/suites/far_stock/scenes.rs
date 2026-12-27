@@ -26,7 +26,7 @@ const CLEAN: &str = concat!(
     "for _,r in ipairs({rec,Z}) do pcall(J.cancel,r) end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-160,-70},{160,71}}}) do if x.type~='character' then x.destroy() end end ",
     "for _,r in ipairs({rec,Z}) do r.built={} for _,k in ipairs({'built_index','built_info','memory','job','crafts','starter','held_order','given_view','own_view','auto','shown','marked','no_drills'}) do r[k]=nil end r.entity.clear_items_inside() end ",
-    "storage.base_supply=nil storage.pads=nil storage.standing=nil storage.keep_busy={} storage.goals={} storage.drill_fed=nil storage.sources_seen=nil storage.events={} storage.pings=nil storage.request_points={} storage.find_index=nil SAID='' ",
+    "storage.base_supply=nil storage.find_index=nil storage.pads=nil storage.standing=nil storage.keep_busy={} storage.goals={} storage.drill_fed=nil storage.sources_seen=nil storage.events={} storage.pings=nil storage.request_points={} storage.find_index=nil SAID='' ",
     "for _,r in ipairs({rec,Z}) do r.defense={kit_on=false} end e.teleport({0,0}) Z.entity.teleport({3,20}) ",
 );
 

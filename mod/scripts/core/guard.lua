@@ -9,7 +9,7 @@ local util = require("scripts.core.util")
 local M = {}
 
 -- (A function of its own so that a case can stand a player in: a headless game has none.)
-function M.player(index) return game.get_player(index) end
+function M.player(index) return index > 0 and game.get_player(index) or nil end -- (0: nobody's, an engineer a script made)
 
 -- A line of ours as an error names it.
 local LINE = "[%w_%-%./]+%.lua:%d+"

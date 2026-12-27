@@ -321,7 +321,7 @@ pub(super) async fn craft_sources(server: &Server) -> R<()> {
     let done = craft_done(server, &mut feed, 30).await?;
     check!(
         case,
-        done.contains("-100") && done.contains("nothing of the base"),
+        done.contains("-100") && done.contains("nothing fills or empties it"),
         "the refusal names the chest and why: {done}"
     );
     Ok(())

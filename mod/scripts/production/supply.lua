@@ -23,6 +23,7 @@ local jobs = require("scripts.job.jobs_shared").facade
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local making = require("scripts.job.jobs_machines").making
 local memory = require("scripts.crew.memory")
+local index = require("scripts.production.index")
 local feeders = require("scripts.core.feeders")
 local geometry = require("scripts.core.geometry")
 local rates = require("scripts.core.rates")
@@ -67,6 +68,17 @@ local function apart(rec, skip)
   for _, c in ipairs(given_places(rec)) do skip[c.unit_number] = true end
   local own = rec.built or {}
   return setmetatable(skip, {__index = function(_, unit) return own[unit] ~= nil end})
+end
+
+-- The force's chests that hold `item`, for base_supply.far, by the index's reading (a minute old at most), or nil while there is none.
+local function chests_with(surface, force, item)
+  local held = index.get(surface, force)
+  if not held then return nil end
+  local out = {}
+  for _, r in ipairs(held.stores[item] or {}) do
+    if r.chest and r.entity.valid and r.entity.type == "container" then out[#out + 1] = r.entity end
+  end
+  return out
 end
 
 -- The places for `need` of `item`, in the order it walks them from `opts.at` (default: where it stands), each {tier, entity, unit, inv, avail,
@@ -155,7 +167,7 @@ function P.plan(rec, item, quality, need, opts)
   end
   if on then
     local far
-    far, why = base_supply.far(rec, item, need, skip)
+    far, why = base_supply.far(rec, item, need, skip, chests_with)
     for _, c in ipairs(far) do
       if not seen[c.unit] and free(c.entity, c.avail) > 0 then c.tier, list[#list + 1] = 4, c end
     end
@@ -187,11 +199,15 @@ function P.stock(rec, opts)
     for _, s in ipairs(inv and inv.get_contents() or {}) do names[s.name] = true end
   end
   local places = {jobs_own_stock.own_sources(rec), given_places(rec), base_supply.on() and base_supply.pads(e.surface, e.force) or {}}
-  for _, type in ipairs(containers.CHEST_TYPES) do places[#places + 1] = base_supply.standing(e.surface, e.force, type) end
   for _, list in ipairs(places) do for _, m in ipairs(list) do see(m) end end
+  for _, type in ipairs(containers.CHEST_TYPES) do
+    for _, c in pairs(by_type.of(rec, type)) do see(c) end -- (its own far off too; `names` is a set: no order in it)
+  end
   if base_supply.on() then
-    local around = base_supply.surplus(rec, ALL)
-    looking = around == nil
+    -- (The force's chests anywhere: by the index's reading, a minute old at most. What lies in them now is P.plan's to read.)
+    local around, held = base_supply.surplus(rec, ALL), index.get(e.surface, e.force)
+    looking = not (around and held)
+    for name in pairs(held and held.stores or {}) do names[name] = true end -- (a set: no order in it)
     for _, s in ipairs(around or {}) do names[s.item] = true end
   end
   local function had(item, need, max_tier)
@@ -238,19 +254,59 @@ local function other_quality(m, item)
 end
 
 -- (What the force has round the engineer.)
-local PLACES, VEHICLES = {"furnace", "assembling-machine"}, {["cargo-wagon"] = true, car = true, ["spider-vehicle"] = true}
-local WITH_VEHICLES = {"furnace", "assembling-machine", "cargo-wagon", "car", "spider-vehicle"}
+local MACHINES, VEHICLES = {furnace = true, ["assembling-machine"] = true}, {["cargo-wagon"] = true, car = true, ["spider-vehicle"] = true}
 local function round_here(e, types, at)
   return e.surface.find_entities_filtered{type = types, force = e.force, position = at or e.position, radius = jobs_supply.SUPPLY_RADIUS}
+end
+
+-- Of what holds `item` in any quality, the ASKED best for `need` of it (those with enough by how near, then the fullest), for P.left to ask whether it may
+-- take there: chests anywhere and machines round the engineer, by the index's reading (made now when there is none yet: the order is answered
+-- now), and what stands in chests and, with `need`, vehicles and pads by now. `better`: which of two goes first. `skip`: unit numbers left out.
+local ASKED = 24
+local function best_holders(e, item, need, skip, better)
+  local top, seen, here = {}, {}, e.position
+  local function put(m, unit, n, at)
+    if n <= 0 or seen[unit] or skip[unit] then return end
+    seen[unit] = true
+    local c = {entity = m, n = n, far = util.distance(at, here), enough = need and n >= need or false}
+    if #top == ASKED and not better(c, top[ASKED]) then return end
+    local i = #top
+    while i > 0 and better(c, top[i]) do i = i - 1 end
+    table.insert(top, i + 1, c)
+    top[ASKED + 1] = nil
+  end
+  local function live(list)
+    for _, m in ipairs(list) do
+      local inv, n = m.valid and inventory_of(m), 0
+      for _, st in ipairs(inv and inv.get_contents() or {}) do n = st.name == item and n + st.count or n end
+      if n > 0 then put(m, m.unit_number, n, m.position) end
+    end
+  end
+  live(round_here(e, containers.CHEST_TYPES))
+  if need then
+    live(round_here(e, sorted.keys(VEHICLES)))
+    live(base_supply.pads(e.surface, e.force))
+  end
+  local held = index.get(e.surface, e.force)
+  if held then
+    for _, r in ipairs(held.stores[item] or {}) do
+      if r.entity.valid and (r.chest or util.distance(r, here) <= jobs_supply.SUPPLY_RADIUS and MACHINES[r.entity.type]) then put(r.entity, r.unit, r.count, r) end
+    end
+  else
+    for _, type in ipairs(containers.CHEST_TYPES) do live(base_supply.standing(e.surface, e.force, type)) end
+    live(round_here(e, sorted.keys(MACHINES)))
+  end
+  return top
 end
 
 -- What the choice above leaves alone of `item`, and why, for the words of who asked in vain: the nearest place of the force's with `need` of it
 -- that it wouldn't go to by itself, the fullest when none has that many (own and given ones near, and with the force's production on what it may
 -- take within its radius, are the choice's; a kit chest, a line's fuel, a rocket's hold and what a goal reserves are never named), {n, x, y,
--- entity, name, quality (when not normal), more (there are others), why (base_supply.left_alone: it may not take there), off (it may, but it is
+-- entity, name, quality (when not normal), more (there are others), why (base_supply.left_alone: it may not take there), stays (none but what a
+-- chest keeps for what draws on it: base_supply.stays), off (it may, but it is
 -- this many tiles off, past where it looks for one order)}, or nil. `need`: so many are to be fetched now: landing pads and vehicles count too
 -- (planning asks for a pad by itself, outside.have). None (a supply is planned): the fullest.
--- `all`: how many they hold together; `who`: the player who built it, when not the engineer's owner. What it was told not to take from
+-- `all`: how many they hold together, of the ASKED it looks at; `who`: the player who built it, when not the engineer's owner. What it was told not to take from
 -- (memory.told_no) is never named, nor is `exclude` (a unit number).
 function P.left(rec, item, need, exclude)
   local e, counted, look = rec.entity, {}, {}
@@ -259,33 +315,38 @@ function P.left(rec, item, need, exclude)
       if c.valid then counted[c.unit_number] = true end
     end
   end
-  local lists, res, radius = {}, base_supply.reservations(e.surface), base_supply.on() and base_supply.RADIUS
-  for _, type in ipairs(containers.CHEST_TYPES) do lists[#lists + 1] = base_supply.standing(e.surface, e.force, type) end
-  lists[#lists + 1] = need and base_supply.pads(e.surface, e.force) or nil
-  lists[#lists + 1] = round_here(e, need and WITH_VEHICLES or PLACES)
+  local res, radius = base_supply.reservations(e.surface), base_supply.on() and base_supply.RADIUS
   local best, holders, all, normal = nil, 0, 0, {name = item, quality = "normal"}
-  local function better(n, off)
-    local enough = need and n >= need or false
-    if enough ~= best.enough then return enough end
-    if enough then return off < best.far end
-    return n > best.n
+  local function better(a, b)
+    if a.enough ~= b.enough then return a.enough end
+    if a.enough then return a.far < b.far end
+    return a.n > b.n
   end
-  local function look_at(count)
-    for _, list in ipairs(lists) do
-      for _, m in ipairs(list) do
-        local n, quality = count(m)
-        if n > 0 and m.unit_number ~= exclude and not memory.told_no(rec, m) and (quality or not counted[m.unit_number]) and not base_supply.kit(rec, m) and not containers.hands_off(m)
-            and not goals.fuel_chest(m) and not base_supply.reserved(m, res) and (quality or VEHICLES[m.type]
-              or not (radius and util.distance(m.position, e.position) <= radius and base_supply.may_take(rec, m, nil, look))) then
-          holders, all = holders + 1, all + n
-          local off = util.distance(m.position, e.position)
-          if not best or better(n, off) then best = {n = n, quality = quality, entity = m, far = off, enough = need and n >= need or false} end
-        end
+  local top = best_holders(e, item, need, exclude and {[exclude] = true} or {}, better)
+  -- (`staying`: what the force's chests keep for what draws on them, which isn't there to be had.)
+  local function look_at(count, staying)
+    for _, c in ipairs(top) do
+      local m = c.entity
+      local n, quality = count(m)
+      -- (Asked once of each: of the normal ones, which both looks see.)
+      if n > 0 and radius and not quality and not VEHICLES[m.type] and c.ok == nil then
+        c.stay, c.why, c.ok = base_supply.stays(rec, m, item, n, look)
+        c.ok = c.ok == true
+      end
+      local stay = not quality and c.stay or 0
+      n = staying and stay or n - stay
+      if n > 0 and not memory.told_no(rec, m) and (quality or not counted[m.unit_number]) and not base_supply.kit(rec, m) and not containers.hands_off(m)
+          and not goals.fuel_chest(m) and not base_supply.reserved(m, res) and (quality or VEHICLES[m.type]
+            or staying or not (c.ok and c.far <= radius)) then
+        holders, all = holders + 1, all + n
+        local new = {n = n, quality = quality, entity = m, far = c.far, stays = staying and c.why or nil, enough = need and n >= need or false}
+        if not best or better(new, best) then best = new end
       end
     end
   end
   look_at(function(m) return (holding(m, normal)) end)
   if not best then look_at(function(m) return other_quality(m, item) end) end
+  if not best and radius then look_at(function(m) return (holding(m, normal)) end, true) end
   if not best then return nil end
   local m = best.entity
   local p, d = m.position, best.far
@@ -293,7 +354,7 @@ function P.left(rec, item, need, exclude)
   best.x, best.y, best.more, best.all = p.x, p.y, holders > 1, all
   best.who = user and user.index ~= rec.owner and user.name or nil
   best.name = containers.is_chest(m.type) and "chest" or m.type == "cargo-landing-pad" and "landing pad" or m.name
-  best.why = base_supply.left_alone(rec, m, look)
+  best.why = best.stays or base_supply.left_alone(rec, m, look, item)
   best.off = not best.why and d > (base_supply.its_own(rec, m) and base_supply.WALK or base_supply.RADIUS) and math.floor(d) or nil
   return best
 end
@@ -352,9 +413,14 @@ local function made_here(rec, item, enough, exclude)
     end
     return true
   end
-  local home, all = where.home_or_spawn(rec), round_here(e, PLACES)
-  if util.distance(home, e.position) > jobs_supply.SUPPLY_RADIUS then
-    for _, m in ipairs(round_here(e, PLACES, home)) do all[#all + 1] = m end
+  -- (By the index's reading; made now when there is none yet.)
+  local home, held, all = where.home_or_spawn(rec), index.get(e.surface, e.force), {}
+  for _, r in ipairs(held and held.machines[item] or {}) do
+    local near = util.distance(r, e.position) <= jobs_supply.SUPPLY_RADIUS or util.distance(r, home) <= jobs_supply.SUPPLY_RADIUS
+    if near and r.entity.valid and MACHINES[r.entity.type] then all[#all + 1] = r.entity end
+  end
+  for _, at in ipairs(held and {} or {e.position, home}) do
+    for _, m in ipairs(round_here(e, sorted.keys(MACHINES), at)) do all[#all + 1] = m end
   end
   local seen = {}
   for _, m in ipairs(all) do
@@ -391,7 +457,7 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
   local had, other, near = made_here(rec, item, enough, exclude)
   if had >= enough then return "wait", COMES end
   local left = P.left(rec, item, n, exclude)
-  local stands = left and not left.quality and left.all >= n
+  local stands = left and not left.quality and not left.stays and left.all >= n
   if not stands and had + other < enough then return nil end
   local text = "for " .. (what or "the order") .. " you lack " .. n .. " more " .. item .. " (you hold " .. rec.entity.get_item_count(item) .. "): "
   local yes, at
@@ -401,18 +467,18 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
   if stands then
     at = left
     text = text .. left.n .. " " .. item .. " in " .. (left.who and (left.who .. "'s ") or "the ") .. left.name .. " at " .. geometry.short_text(left) ..
-      (left.more and (", " .. left.all .. " with the others") or "") .. ": " .. (left.why or (left.off .. " tiles off, farther than I go by myself for this"))
-    yes = containers.is_chest(left.entity.type) and "call " .. place(left, "") .. " (yours to take from for good; a radius takes in more chests)"
+      (left.more and (", " .. left.all .. " with the others") or "") .. ": " .. (left.why and "not yours to take from yet" or (left.off .. " tiles off, farther than you go by yourself for this"))
+    yes = containers.is_chest(left.entity.type) and "call " .. place(left, "")
       or "call take {\"x\":" .. left.x .. ",\"y\":" .. left.y .. ",\"item\":\"" .. item .. "\",\"count\":" .. n .. "}"
   else
     at = near and near.position or rec.entity.position
     text = text .. "the base makes about " .. math.floor((had + other) * 60) .. " a minute of it (" .. (near and (near.name .. " at " .. geometry.short_text(at)) or "round here") ..
       "), but " .. (near and (base_supply.left_alone(rec, near) or util.distance(near.position, rec.entity.position) > jobs_supply.SUPPLY_RADIUS and
-        "that is farther than I go by myself for this") or "it goes off on belts, and I take none from those")
+        "that is farther than you go by yourself for this") or "it goes off on belts, and you take none from those")
     yes = "a memory place call like the next one, without take, at a chest that gets it, or the map setting turned on"
   end
-  return "ask", text .. ". No drills are built for it. If they already said to take it from the base, that is the yes. Else ask in this same reply, saying " ..
-    "who has it, how much and what for. Yes: " .. yes .. ", then the same order again. No: call " .. place(at, ",\"take\":false") .. ", and it isn't asked again"
+  return "ask", text .. ". No drills are built for it. If they already said to take it from the base, that is the yes; else ask them now. " ..
+    "Yes: " .. yes .. ", then the same order again. No: call " .. place(at, ",\"take\":false")
 end
 
 return P
