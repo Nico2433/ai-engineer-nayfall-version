@@ -477,7 +477,7 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
          G.cloud(s.index, f.index, 900, {{x = 20, y = 0, near = true}, {x = -20, y = 40, near = true}}, {}) \
          local a, b = G.at(s.index, f.index, {x = 20, y = 0}), G.at(s.index, f.index, {x = -20, y = 40}) \
          loaded(-20, 40) loaded(-17, 40) b.raid = {n = 40, kinds = {['small-biter'] = 40}, tick = game.tick} \
-         local function asks(who) local x = E.next(who, {by = 'autopilot', threatened = true, kit = kit}) local u = x.under_way \
+         local function asks(who, calm) local x = E.next(who, {by = 'autopilot', threatened = not calm, kit = kit}) local u = x.under_way \
            if u and u.by == who.id and u.n then return u.place == a and 'first' or 'paid' end return x.wait or x.no or (u and 'other') or 'done' end ";
     fresh(server).await?;
     let got = ask(
@@ -568,6 +568,56 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
         wrong,
         "no magazines for a pair and none can be made: nothing is held for it",
         got == json!(["no_rounds", true]),
+        &got,
+    );
+    // The same for turrets that stand empty: the hold stayed while no magazine was to be had or made.
+    fresh(server).await?;
+    let got = ask(
+        server,
+        "local rec = eng(900, 0, 0, 0) local G, E, U = mod('knowledge.guard_places'), mod('combat.guards'), mod('combat.defense') \
+         for _, n in pairs({'firearm-magazine', 'iron-plate', 'copper-plate'}) do rec.entity.remove_item{name = n, count = 10000} end \
+         own(rec, 2, 0) G.cloud(s.index, f.index, 900, {{x = 20, y = 0, near = true}}, {}) local p = G.at(s.index, f.index, {x = 20, y = 0}) \
+         local before = E.covered(rec, p) U.upkeep_turn(rec) U.upkeep_turn(rec) \
+         local dry, told = E.covered(rec, p), lines(900, \"are empty and I can't make magazines\") \
+         rec.entity.insert{name = 'firearm-magazine', count = 50} U.upkeep_turn(rec) says({before, dry, told, E.covered(rec, p)})",
+    )
+    .await?;
+    row(
+        wrong,
+        "empty turrets and no magazines to be had or made: nothing is held for them, said once; with rounds it is again",
+        got == json!([false, true, 1, false]),
+        &got,
+    );
+    // A spot nobody reads any more (its engineer's autopilot off, gone to another planet, removed) isn't waited for by one whose own
+    // cloud is clear: it was never on their list, and every paid pair waited on it, unsaid.
+    fresh(server).await?;
+    let got = ask(
+        server,
+        &[SIDES, "storage.keep_busy[900] = nil local calm = asks(other, true) b.by = nil says({calm, asks(other)})"].concat(),
+    )
+    .await?;
+    row(
+        wrong,
+        "a cloud's spot another left behind: one with no cloud of its own gets its paid pair, one with it goes there",
+        got == json!(["paid", "first"]),
+        &got,
+    );
+    // Empty turrets the upkeep never loads (their engineer on another planet, no safe way to them): ten minutes, then nothing waits.
+    fresh(server).await?;
+    let got = ask(
+        server,
+        &[
+            SIDES,
+            "own(rec, 2, 0) storage.keep_busy[900] = nil local at_first = asks(other) \
+             if a.empty_since then a.empty_since = game.tick - 36000 end b.by = nil says({at_first, asks(other), E.covered(rec, a)})",
+        ]
+        .concat(),
+    )
+    .await?;
+    row(
+        wrong,
+        "empty turrets nobody has loaded for ten minutes: no other side's pairs wait on them, and nothing is held",
+        got == json!(["first_pair", "paid", true]),
         &got,
     );
     Ok(())

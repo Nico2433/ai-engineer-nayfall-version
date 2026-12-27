@@ -530,6 +530,21 @@ function M.fill(turret, most, low)
   return fill, math.min(low, math.ceil(fill / 2))
 end
 
+-- The word of `rec`'s upkeep on the turrets it has to load: `dry`, no magazines for them are to be had or made (false: there are).
+-- Kept on the places whose ammo turrets stand empty; combat/guards answers from it (M.covered).
+function M.dry(rec, low, dry)
+  for _, l in ipairs(low) do
+    local t = l.t
+    if l.n == 0 and t.type == "ammo-turret" then
+      local p = M.at(t.surface.index, t.force.index, t.position)
+      local ring = p and M.ring_of(p)
+      if p and (M.covers(p, t.position) or (ring and util.distance(ring, t.position) <= ring.reach)) then
+        p.dry, p.dry_by = dry and game.tick or nil, rec.id
+      end
+    end
+  end
+end
+
 -- An older save's per-engineer lists (`auto.attacks`, `defense.repairs`, of every planet) become places. Once; then they are gone.
 function M.take_in(rec)
   local force = rec.entity and rec.entity.valid and rec.entity.force
