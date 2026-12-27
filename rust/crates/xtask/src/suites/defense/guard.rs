@@ -416,7 +416,7 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
     // Where no turret is to stand: within 29 tiles of a nest under a mod that takes it (compat's keep_out, stood in for), or within
     // a worm's reach (knowledge/danger: a small worm's 25 and 8, a behemoth's 48 and 8). A place all so gets no turret and says why,
     // once; partly so, its turrets go on the other spots.
-    const KEPT: &str = "local U = mod('core.util') storage.t_keep = U.keep_out U.keep_out = function() return 29, {'unit-spawner'} end ";
+    const KEPT: &str = "local U = mod('core.util') U.t_keep = U.keep_out U.keep_out = function() return 29, {'unit-spawner'} end ";
     for (name, stub, enemy, x, barred, inside) in [
         (
             "kept out altogether: no, with the reason",
@@ -463,7 +463,7 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
         let placed = looks(server, 900, 3).await?;
         let said = ask(
             server,
-            "if storage.t_keep then mod('core.util').keep_out = storage.t_keep storage.t_keep = nil end local n = 0 \
+            "local U = mod('core.util') if U.t_keep then U.keep_out, U.t_keep = U.t_keep, nil end local n = 0 \
              for _, x in ipairs(storage.engineers[900].auto.log or {}) do if x.text:find('No turret can stand at', 1, true) then n = n + 1 end end says(n)",
         )
         .await?;
