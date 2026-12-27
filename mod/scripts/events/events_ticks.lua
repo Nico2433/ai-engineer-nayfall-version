@@ -19,6 +19,7 @@ local index = require("scripts.knowledge.index")
 local group_judge = require("scripts.production.group_judge")
 local locate = require("scripts.core.where")
 local defense = require("scripts.combat.defense")
+local mend = require("scripts.combat.mend")
 local chart = require("scripts.crew.chart")
 local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
@@ -52,7 +53,10 @@ local function keep_busy() -- (in the order jobs_break gives them the engineer: 
   run("on_tick sally", defense.sally.tick)
 end
 local function upkeep()
+  -- (The order in which those that share this clock get the engineer: turrets, mending, then its own guns and the kit.)
   run("on_tick defense", defense.tick)
+  run("on_tick mend", mend.tick)
+  run("on_tick guns_and_kit", defense.guns_and_kit)
   util.each_engineer("the lightning look", function(rec)
     if rec.entity and rec.entity.valid then storm.tick(rec, rec.entity) end
   end)

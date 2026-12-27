@@ -385,6 +385,11 @@
     "init": "function",
     "power_load": "function"
   },
+  "autopilot_failed": {
+    "last": "function",
+    "over": "function",
+    "trip": "function"
+  },
   "autopilot_fields": {
     "GROW_ROWS": "number",
     "area_clear": "function",
@@ -1447,6 +1452,7 @@
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1613,6 +1619,7 @@
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1720,6 +1727,7 @@
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1798,6 +1806,7 @@
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1851,7 +1860,7 @@
     "turret_ctx": "function"
   },
   "defense_vehicle": {
-    "repairs": "function"
+    "<module>": "boolean"
   },
   "defense_volley": {
     "BLAST_MIN": "number",
@@ -2941,7 +2950,6 @@
     "hold_order": "function",
     "home_of": "function",
     "import_note": "function",
-    "in_stock": "function",
     "insert_equipment": "function",
     "insert_plan": "function",
     "insert_tick": "function",
@@ -2949,6 +2957,7 @@
     "line_at": "function",
     "log": "function",
     "lost": "function",
+    "machines_with": "function",
     "make_steps": "function",
     "marked_in": "function",
     "may_break": "function",
@@ -2998,8 +3007,6 @@
     "start_after": "function",
     "starter_fuel": "function",
     "starter_set": "function",
-    "stock_done": "function",
-    "stock_stage": "function",
     "stop": "function",
     "stop_moving": "function",
     "take_back": "function",
@@ -3074,8 +3081,8 @@
     "arm_lag": "function",
     "base_ready": "function",
     "collected": "function",
+    "kept_view": "function",
     "kind_collect": "table",
-    "machines_with": "function",
     "own_ok": "function",
     "own_sources": "function",
     "stocked": "function"
@@ -3189,7 +3196,8 @@
     "kind_recover": "table"
   },
   "kind_steps": {
-    "kind_steps": "table"
+    "kind_steps": "table",
+    "stalled": "function"
   },
   "kind_take": {
     "kind_take": "table"
@@ -3510,6 +3518,9 @@
     "vehicle_at": "function",
     "vehicle_by_id": "function"
   },
+  "mend": {
+    "tick": "function"
+  },
   "milestones": {
     "CHECK_TICKS": "number",
     "HAND_UNITS": "number",
@@ -3567,6 +3578,12 @@
     "state": "function",
     "tell": "function",
     "tell_once": "function"
+  },
+  "obtain": {
+    "migrate": "function",
+    "some": "function",
+    "start": "function",
+    "tick": "function"
   },
   "outpost": {
     "add": "function",
@@ -3651,6 +3668,7 @@
     "tick": "function",
     "tier_at": "function",
     "tile_key": "function",
+    "turned": "function",
     "works_news": "function"
   },
   "pins": {
@@ -4102,7 +4120,9 @@
   "supply": {
     "find": "function",
     "left": "function",
+    "machines_with": "function",
     "plan": "function",
+    "step": "function",
     "stock": "function",
     "take_steps": "function",
     "upto": "function",
@@ -4125,6 +4145,9 @@
     "ROWS": "table",
     "choose": "function",
     "decide": "function",
+    "given": "function",
+    "long": "function",
+    "makers": "function",
     "row": "function"
   },
   "supply_given": {

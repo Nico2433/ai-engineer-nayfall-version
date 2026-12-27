@@ -1,0 +1,283 @@
+//! Scenes that play what was only read in the code about mending (`.local/clean-030/repair-build-0-1.md`). They print what came
+//! out, tab-separated after `read`, and fail only when a scene can't be made.
+use super::*;
+
+/// One engineer's own turret low with rounds in the pack, damaged wall noted with a pack held, and a chest it built to restock from,
+/// the engineer standing at (0, `y`).
+fn own_things(id: u32, y: i32) -> String {
+    format!(
+        "do local r=storage.engineers[{id}] local e=r.entity local s=e.surface r.memory=nil r.defense={{kit_on=true}} e.clear_items_inside() e.teleport({{0,{y}}}) \
+         e.insert{{name='firearm-magazine',count=100}} e.insert{{name='repair-pack',count=5}} \
+         local t=s.create_entity{{name='gun-turret',position={{14,{y}}},force=e.force}} mod('core.built').add(r,t) t.insert{{name='firearm-magazine',count=1}} \
+         local w=s.create_entity{{name='stone-wall',position={{-14.5,{y}.5}},force=e.force}} w.health=10 mod('guard_places').damaged(w) \
+         local c=s.create_entity{{name='steel-chest',position={{0.5,{y}+30.5}},force=e.force}} c.insert{{name='rocket-turret',count=10}} c.insert{{name='bioflux',count=50}} \
+         mod('core.built').add(r,c) end "
+    )
+}
+
+const CLEAR: &str = "local s=game.surfaces[1] for _,id in ipairs(mod('util').engineer_order()) do mod('jobs').cancel(storage.engineers[id]) end \
+    for _,x in pairs(s.find_entities_filtered{force='player'}) do if x.valid and x.type~='character' then x.destroy() end end storage.guard=nil ";
+
+/// A paused game, run to the tick after the next pass of the turrets' clock (every 150 ticks, at (tick + 5) % 150 == 0).
+async fn slot(server: &Server) -> R<()> {
+    modl(server, "local t=game.tick while (t+5)%150~=0 do t=t+1 end game.ticks_to_run=t+1-game.tick rcon.print(1)").await?;
+    server
+        .until_every(
+            "a pass of the turrets' clock",
+            30.0,
+            Duration::from_millis(50),
+            async || {
+                let left = modl(server, "rcon.print(game.ticks_to_run)").await?;
+                Ok((left.trim() == "0").then_some(()))
+            },
+        )
+        .await
+}
+
+/// Eight passes of the turrets' clock, run as the game runs them, and the job each engineer of `ids` has right after each.
+async fn passes(server: &Server, ids: &[u32]) -> R<Vec<String>> {
+    let mut lines = Vec::new();
+    let jobs: String = ids
+        .iter()
+        .map(|id| {
+            format!(
+                "do local j=storage.engineers[{id}].job out[#out+1]=j and (j.kind..'/'..tostring(j.defense)) or 'none' end "
+            )
+        })
+        .collect();
+    for pass in 1..=8 {
+        slot(server).await?;
+        let got = modl(
+            server,
+            &format!("local out={{}} {jobs} rcon.print(table.concat(out,'\\t'))"),
+        )
+        .await?;
+        lines.push(format!("{pass}\t{}", got.trim()));
+    }
+    Ok(lines)
+}
+
+/// What the passes left when the three shared one function: the turrets first, mending next, the kit when both are done.
+const ONE: [&str; 8] = [
+    "steps/upkeep",
+    "repair/repair",
+    "repair/repair",
+    "none",
+    "steps/kit",
+    "none",
+    "none",
+    "none",
+];
+const TWO: [&str; 8] = [
+    "steps/upkeep\tsteps/upkeep",
+    "repair/repair\tnone",
+    "repair/repair\tsteps/kit",
+    "repair/repair\tnone",
+    "repair/repair\tnone",
+    "repair/repair\tnone",
+    "none\tnone",
+    "steps/kit\tnone",
+];
+
+fn numbered(want: [&str; 8]) -> Vec<String> {
+    (1..).zip(want).map(|(n, w)| format!("{n}\t{w}")).collect()
+}
+
+/// The order of the turrets' upkeep, mending and the kit in one pass of their clock, with one engineer and with two.
+pub(super) async fn mend_order(server: &Server) -> R<()> {
+    let _feed = kitnext::world(server).await?;
+    modl(server, "game.speed=1 game.tick_paused=true rcon.print(1)").await?;
+    modl(
+        server,
+        &format!("{CLEAR} {} rcon.print(1)", own_things(0, 0)),
+    )
+    .await?;
+    let one = passes(server, &[0]).await?;
+    for l in &one {
+        println!("read\tmendorder\t{l}");
+    }
+    server
+        .game("mendorder")
+        .test_engineer(1, 1, Some("Second"), Some((0.0, -60.0)))
+        .await?;
+    modl(
+        server,
+        &format!(
+            "{CLEAR} {} {} rcon.print(1)",
+            own_things(0, 0),
+            own_things(1, -60)
+        ),
+    )
+    .await?;
+    let two = passes(server, &[0, 1]).await?;
+    for l in &two {
+        println!("read\tmendorder\ttwo\t{l}");
+    }
+    check_eq!("defense/mendorder", one, numbered(ONE), "one engineer");
+    check_eq!("defense/mendorder", two, numbered(TWO), "two engineers");
+    modl(server, "game.tick_paused=false rcon.print(1)").await?;
+    Ok(())
+}
+
+/// `rec`, `e`, `s`, `P`, `put` (an entity of its force), `made` (one it built), `said` (its chat lines with `word`).
+const AT: &str = "local rec=storage.engineers[0] local e=rec.entity local s=e.surface local P=mod('guard_places') \
+    local function put(name,x,y) return s.create_entity{name=name,position={x,y},force=e.force} end \
+    local function made(name,x,y) local m=put(name,x,y) mod('core.built').add(rec,m) return m end \
+    local function said(word) local out={} for _,l in ipairs(storage.chat_log and storage.chat_log[rec.id] or {}) do \
+    if l.text:find(word,1,true) then out[#out+1]=l.text end end return out end ";
+
+/// A player types `t` to the engineer.
+const SAY: &str = "local function say(t) mod('bridge_chat').player_says({index=0,name='Owner',force=game.forces.player,surface=s,valid=true,connected=true,print=function() end},t) end ";
+
+async fn ask(server: &Server, code: &str) -> R<Value> {
+    modj(server, &format!("{AT} {SAY} {code}")).await
+}
+
+/// Nothing of anybody's, the engineer's state new and empty-handed at the middle.
+async fn fresh(server: &Server, code: &str) -> R<()> {
+    modl(server, &format!(
+        "{CLEAR} {AT} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+         rec.memory,rec.built=nil,nil rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
+    ))
+    .await?;
+    Ok(())
+}
+
+fn read(case: &str, what: &str, got: &Value) {
+    println!("read\t{case}\t{what}\t{got}");
+}
+
+/// Ten packs in a chest it built itself, none in a given chest, none craftable.
+pub(super) async fn own_pack(server: &Server) -> R<()> {
+    let case = "ownpack";
+    let _feed = kitnext::world(server).await?;
+    fresh(server, "e.force.recipes['repair-pack'].enabled=false local c=made('steel-chest',-5.5,0.5) c.insert{name='repair-pack',count=10} storage.t_chest=c \
+        local w=put('stone-wall',6.5,0.5) w.health=10 storage.t_wall=w P.damaged(w)").await?;
+    let now = "local w=storage.t_wall local given=false for _,c in ipairs(mod('jobs').allowed_chests(rec,nil,nil,true)) do if c==storage.t_chest then given=true end end \
+        rcon.print(helpers.table_to_json({health=w.health,max=w.max_health,chest=storage.t_chest.get_item_count('repair-pack'),held=e.get_item_count('repair-pack'),given=given, \
+        listed=P.damaged_unit(rec,w.unit_number),job=rec.job and rec.job.describe,last=rec.defense.last_repair,said=said('repair')}))";
+    let before = ask(server, now).await?;
+    check!(
+        "defense/ownpack",
+        before["chest"] == 10 && before["listed"] == true && before["held"] == 0,
+        "the scene: {before}"
+    );
+    read(case, "before", &before);
+    wait_ticks(server, 900).await?;
+    read(case, "after 15 s", &ask(server, now).await?);
+    Ok(())
+}
+
+/// A rocket silo, a logistic chest and (to show the bite is heard) a wall of its own, each bitten by a biter.
+pub(super) async fn bitten_silo(server: &Server) -> R<()> {
+    let case = "bittensilo";
+    let _feed = kitnext::world(server).await?;
+    for (name, x) in [("stone-wall", 8), ("rocket-silo", 14), ("storage-chest", 8)] {
+        fresh(server, &format!(
+            "local t=put('{name}',{x}.5,0.5) storage.t_wall=t local b=s.create_entity{{name='small-biter',position=s.find_non_colliding_position('small-biter',{{{x},12}},10,0.5),force='enemy'}} \
+             b.commandable.set_command{{type=defines.command.attack,target=t,distraction=defines.distraction.none}} storage.t_biter=b"
+        ))
+        .await?;
+        server
+            .until_every("defense/bittensilo", 60.0, Duration::from_millis(100), async || {
+                let hurt = modl(server, "local t=storage.t_wall if t.health<t.max_health then storage.t_biter.destroy() rcon.print(1) end").await?;
+                Ok((hurt.trim() == "1").then_some(()))
+            })
+            .await?;
+        let got = ask(server, "local t=storage.t_wall rcon.print(helpers.table_to_json({health=t.health,max=t.max_health,listed=P.damaged_unit(rec,t.unit_number)}))").await?;
+        read(case, name, &got);
+    }
+    Ok(())
+}
+
+/// Three walls hurt, packs held; `ask` tells how they stand.
+const WALLS: &str = "e.insert{name='repair-pack',count=10} storage.walls={} for i,p in ipairs({{10.5,0.5},{-10.5,0.5},{0.5,12.5}}) do \
+    local w=put('stone-wall',p[1],p[2]) w.health=10 storage.walls[i]=w P.damaged(w) end";
+const STAND: &str = "local h,n={},0 for i,w in ipairs(storage.walls) do h[i]=math.floor(w.health) if P.damaged_unit(rec,w.unit_number) then n=n+1 end end \
+    rcon.print(helpers.table_to_json({health=h,listed=n,job=rec.job and rec.job.kind,held=rec.keep_held}))";
+
+/// A Stop by chat in the middle of the second wall, then a new message; and a Stop a moment before the job starts.
+pub(super) async fn stop_mend(server: &Server) -> R<()> {
+    let case = "stopmend";
+    let _feed = kitnext::world(server).await?;
+    fresh(server, WALLS).await?;
+    modl(server, "game.speed=1 rcon.print(1)").await?;
+    server
+        .until_every("defense/stopmend", 120.0, Duration::from_millis(50), async || {
+            let got = modl(server, &format!(
+                "{AT} {SAY} local j=rec.job if j and j.kind=='repair' and j.fixed==1 and j.queue[1] and j.queue[1].health>40 then say('stop') rcon.print(1) end"
+            ))
+            .await?;
+            Ok((got.trim() == "1").then_some(()))
+        })
+        .await?;
+    modl(server, "game.speed=5 rcon.print(1)").await?;
+    read(case, "at the stop", &ask(server, STAND).await?);
+    wait_ticks(server, 1800).await?;
+    read(case, "30 s after the stop", &ask(server, STAND).await?);
+    ask(server, "say('carry on') rcon.print(1)").await?;
+    wait_ticks(server, 1800).await?;
+    read(case, "30 s after a new message", &ask(server, STAND).await?);
+    // Before it starts: nothing to take off the list.
+    modl(server, "game.tick_paused=true rcon.print(1)").await?;
+    fresh(server, &format!("{WALLS} {SAY} say('stop')")).await?;
+    read(case, "stopped before the job", &ask(server, STAND).await?);
+    for pass in 1..=2 {
+        slot(server).await?;
+        read(
+            case,
+            &format!("pass {pass} after it"),
+            &ask(server, STAND).await?,
+        );
+    }
+    modl(server, "game.tick_paused=false rcon.print(1)").await?;
+    Ok(())
+}
+
+/// The works have lost a chest the robots have in their network; nothing but `ammo_waits` is asked.
+pub(super) async fn robots_ask(server: &Server) -> R<()> {
+    let case = "robotsask";
+    let _feed = kitnext::world(server).await?;
+    fresh(server, "local port=put('roboport',10,10) put('substation',14,10) put('electric-energy-interface',16,10) \
+        port.get_inventory(defines.inventory.roboport_robot).insert{name='construction-robot',count=5} put('storage-chest',6.5,10.5).insert{name='wooden-chest',count=1} \
+        local works={works=true,status='BUILT',owner=rec.id,surface=s.name,parts={}} local st=mod('autopilot_core').state(rec) st.works=works rec.built={} \
+        local m=made('wooden-chest',0.5,0.5) mod('parts').bind(rec.id,works,m) storage.t_at=m.position mod('parts').died(m) m.destroy()").await?;
+    wait_ticks(server, 180).await?;
+    let got = ask(server, "local U=mod('autopilot_upkeep') local function now() local w=rec.auto.works return {ghosts=#s.find_entities_filtered{type='entity-ghost',position=storage.t_at}, \
+        said=said('robot'),robots=w.robots~=nil,lost=#mod('parts').lost(w),job=rec.job and rec.job.kind} end \
+        local out={before=now()} storage.keep_busy={[rec.id]=true} out.answer=U.ammo_waits(rec) out.after=now() storage.keep_busy={} rcon.print(helpers.table_to_json(out))").await?;
+    check!(
+        "defense/robotsask",
+        got["before"]["lost"] == 1 && got["before"]["ghosts"] == 0,
+        "the scene: {got}"
+    );
+    read(case, "before", &got["before"]);
+    read(case, "ammo_waits answered", &got["answer"]);
+    read(case, "after", &got["after"]);
+    Ok(())
+}
+
+/// Autopilot off, a belt of its works lost, better rounds to be made from what it holds. (The best armor is worn, or the plates
+/// go into armor first.)
+pub(super) async fn ammo_back(server: &Server) -> R<()> {
+    let case = "ammoback";
+    let _feed = kitnext::world(server).await?;
+    fresh(server, "local works={works=true,status='BUILT',owner=rec.id,surface=s.name,parts={}} mod('autopilot_core').state(rec).works=works rec.built={} \
+        local m=made('transport-belt',0.5,8.5) mod('parts').bind(rec.id,works,m) mod('parts').died(m) m.destroy() \
+        local t=made('gun-turret',4,0) t.insert{name='firearm-magazine',count=20} storage.t_turret=t \
+        e.get_inventory(defines.inventory.character_armor).insert{name='mech-armor'} \
+        for _,i in ipairs({{'iron-plate',200},{'copper-plate',200},{'steel-plate',50},{'firearm-magazine',100}}) do e.insert{name=i[1],count=i[2]} end").await?;
+    let now = "local inv=storage.t_turret.get_inventory(defines.inventory.turret_ammo)[1] local queue={} for _,q in ipairs(e.crafting_queue or {}) do queue[#queue+1]=q.recipe end \
+        local U=mod('autopilot_upkeep') rcon.print(helpers.table_to_json({turret=inv.valid_for_read and inv.name,piercing=e.get_item_count('piercing-rounds-magazine'),queue=queue, \
+        lost=#mod('parts').lost(rec.auto.works),asked=U.ammo_waits(rec) or 'nothing',noted=rec.auto.ammo_waits or 'nothing',job=rec.job and rec.job.describe}))";
+    let before = ask(server, now).await?;
+    check!(
+        "defense/ammoback",
+        before["lost"] == 1,
+        "the scene: {before}"
+    );
+    read(case, "before", &before);
+    wait_ticks(server, 2400).await?;
+    read(case, "after 40 s", &ask(server, now).await?);
+    Ok(())
+}

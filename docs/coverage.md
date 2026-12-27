@@ -175,7 +175,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Fires an empty tank's guns remotely | `drive` | `combat/vehicle_remote.lua` | `defense/remote-engine`: no shot, no damage | not there |
 | Moves a spidertron across water | `drive` | `combat/vehicle.lua` | `defense/spider`: within five tiles | tested |
 | Fires rockets from a spidertron's trunk during a clear | `clear` | `combat/defense_vehicle.lua` | `defense/vehammo`, opt-in `spider-trunk` | tested |
-| Uses repair packs after hitting friendly walls | Collision repairs | `combat/defense_vehicle.lua` | `defense/hit` | tested |
+| Uses repair packs after hitting friendly walls | Collision repairs | `combat/mend.lua` | `defense/hit` | tested |
 | Equips one vehicle and remembers which one across a supply trip | `defense arm` | `combat/defense_arm.lua` | `defense/c79-vehicle`, `defense/armchests` | tested |
 | Restores a hidden driver after using the seat | `drive` | `crew/vehicle_route.lua` | `vehicle-seat`: the pilot drives it again | tested |
 | Tracks a named vehicle through an AAI swap | `memory vehicle` | `crew/memory_vehicles.lua` | `vehicle-seat`: still remembered, driven by its name | tested |

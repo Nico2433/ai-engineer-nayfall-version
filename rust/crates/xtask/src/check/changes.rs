@@ -27,7 +27,7 @@ pub(super) const ROWS: &[Row] = &[
     ("stacks", "count", "st.count=st.count-n", "core/inventory", "a stack's items are moved by core/inventory"),
     ("insert", "insert", "e.insert{name=item}", "", "no engine says what is put into a thing yet: don't add another place"),
     ("equipment", "put move", "grid.put{name=item}", "combat/defense_equipment", "what a grid holds is combat/defense_equipment's"),
-    ("repair", "health drain_durability", "target.health=max", "combat/defense_vehicle", "repairing by hand is combat/defense_vehicle's"),
+    ("repair", "health drain_durability", "target.health=max", "combat/mend", "repairing by hand is combat/mend's"),
     ("capsules", "use_capsule", "stack.use_capsule{}", "combat/capsule", "capsules are thrown by combat/capsule"),
     ("schedule", "go_to_station add_record remove_record", "schedule.add_record{}", "crew/ship", "a platform's schedule is crew/ship's"),
     ("blueprints", "build_blueprint", "ref.build_blueprint{}", "job/blueprint_place", "a blueprint is put down by job/blueprint_place"),

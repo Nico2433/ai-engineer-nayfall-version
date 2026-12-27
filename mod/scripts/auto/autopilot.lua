@@ -37,6 +37,7 @@ M.parts = require("scripts.knowledge.parts")
 M.salvage = require("scripts.production.salvage")
 M.base = require("scripts.job.base_supply")
 local P_core = require("scripts.auto.autopilot_core")
+local failed = require("scripts.auto.autopilot_failed")
 local again = require("scripts.auto.autopilot_again")
 local DRILL = P_core.DRILL
 local FURNACE = P_core.FURNACE
@@ -403,6 +404,10 @@ function M.finished(rec, job, ok, result)
   end
   if info.goal_id then
     local key = "goal:" .. info.goal_id
+    local goal = goals.get(rec.id, info.goal_id)
+    -- (A trip that stopped at a placing counts on that part, autopilot_failed; any other on the goal.)
+    local over, n
+    if goal then over, n = failed.trip(goal, job, ok) end
     if ok then
       s.streak, s.fails[key] = 0, nil
       if info.label ~= "feeding" and not info.partial then tell(rec, "Built the " .. info.label .. ".") end
@@ -410,9 +415,11 @@ function M.finished(rec, job, ok, result)
     end
     local reason = tostring(result)
     s.status = job.describe .. " failed: " .. reason
-    s.fails[key] = (s.fails[key] or 0) + 1
-    local goal = goals.get(rec.id, info.goal_id)
-    if goal and s.fails[key] >= MAX_FAILS and goals.stood(goal) then
+    if over == nil then
+      s.fails[key] = (s.fails[key] or 0) + 1
+      over, n = s.fails[key] >= MAX_FAILS, MAX_FAILS
+    end
+    if goal and over and goals.stood(goal) then
       -- (Filling in a finished goal's missing parts: it still works, so it isn't blocked, only left till the
       -- next check.)
       s.fails[key], goal.parts_checked = nil, game.tick
@@ -420,9 +427,11 @@ function M.finished(rec, job, ok, result)
       if goal.lost then s.fails[key], goal.lost_why = MAX_FAILS - 1, reason end
       -- (A fluid line puts its parts back at once, not at the 10-minute check: it waits that long too.)
       if goal.fluid then goal.fluid_retry = {at = game.tick + 36000, why = reason} end
-    elseif goal and s.fails[key] >= MAX_FAILS then
+      failed.over(goal, goal.lost)
+    elseif goal and over then
       s.fails[key] = nil
-      goals.block(rec, goal, "EXECUTOR_ERROR", job.describe .. " failed " .. MAX_FAILS .. " times: " .. reason)
+      goals.block(rec, goal, "EXECUTOR_ERROR", job.describe .. " failed " .. n .. " times: " .. reason)
+      failed.over(goal)
     end
     s.streak = (s.streak or 0) + 1
     s.pause_until = game.tick + math.min(60 * 2 ^ s.streak, 3600)

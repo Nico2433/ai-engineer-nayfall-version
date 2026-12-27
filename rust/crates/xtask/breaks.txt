@@ -8,7 +8,6 @@ mod/scripts/combat/defense_fortify.lua arty
 mod/scripts/combat/defense_fortify.lua evade
 mod/scripts/combat/defense_fortify.lua fortify
 mod/scripts/combat/defense_fortify.lua kit
-mod/scripts/combat/defense_fortify.lua repair
 mod/scripts/combat/defense_fortify.lua upkeep
 mod/scripts/combat/defense_result.lua arm
 mod/scripts/combat/defense_result.lua fortify

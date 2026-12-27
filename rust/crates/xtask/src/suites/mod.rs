@@ -14,6 +14,7 @@ pub mod block_facts;
 pub mod block_green;
 pub mod block_owner;
 pub mod block_world;
+pub mod building;
 pub mod bus;
 pub mod bus_ask;
 pub mod bus_proof;
@@ -117,6 +118,7 @@ registry! {
     "block-green" => block_green,
     "improve" => improve,
     "block-owner" => block_owner,
+    "building" => building,
     "bus-tap" => bus_tap,
     "game-agent" => game_agent,
     "corpse" => corpse,
