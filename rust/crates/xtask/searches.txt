@@ -15,6 +15,7 @@
 1 G auto/autopilot_survey: what was built before adoption, the pole by its coal mine
 2 N auto/pollution: to route: are there nests (core/enemies); how wooded it is round home
 1 N auto/replace: to route: room for a replacement vehicle (production/claims)
+1 G knowledge/guard_places: what of ours stands at the middle a place leaves, empty turrets too (arms.defenders answers only for those that can fire)
 2 G knowledge/turret_posts: its own question: what of ours stands round a place's turrets, the turrets of a place
 1 G production/stash: its storage chests, room for one more
 1 G combat/capsule: its own question: combat robots already out

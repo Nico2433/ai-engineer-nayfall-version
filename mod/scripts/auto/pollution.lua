@@ -284,8 +284,7 @@ function M.hold(rec, home)
     p.bare = false
     for _, guard in ipairs(places.spots(rec.entity.surface_index, rec.entity.force.index)) do
       if guard.near and not guards.covered(rec, guard.place) then
-        local some = #arms.defenders(rec.entity.surface, rec.entity.force, guard.place.position, places.COVER, 1) > 0
-        p.bare = (some and "too few loaded turrets stand at " or "no loaded turret stands at ") .. where(guard) .. ", toward the nest the pollution is at"
+        p.bare = (guard.place.fire > 0 and "too few loaded turrets stand at " or "no loaded turret stands at ") .. where(guard) .. ", toward the nest the pollution is at"
         break
       end
     end

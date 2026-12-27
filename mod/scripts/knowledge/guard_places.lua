@@ -15,6 +15,7 @@ local A_TURRETS_WORTH = 5 -- what the nests send changing by this changes the ra
 local CELL = 32        -- a place is a cell of the map, as the hunt's (combat/sally)
 local MERGE = 20       -- ...and what is this near one of the next cell is that one
 M.COVER = 15           -- the turrets this near a place's middle are its own
+local EARLIER = 3      -- ...and those this near a middle it had before, of which it keeps so many
 M.NEAR_HOME = 250      -- nothing farther than this from every engineer's home is noted
 M.URGENT = 30 * 60     -- a loss holds the mod's lesser rounds back this long (job/jobs_break)
 M.MEMORY = 60 * 3600   -- what stood at a place is put back within this long
@@ -51,6 +52,33 @@ function M.at(surface, force, pos)
   return best
 end
 
+local function within(spots, at)
+  for _, spot in ipairs(spots or {}) do
+    if util.distance(spot, at) <= M.COVER then return true end
+  end
+  return false
+end
+
+-- Whether what stands at `at` counts for `p`: within COVER of its middle, or of an earlier one it kept.
+function M.covers(p, at) return util.distance(p.position, at) <= M.COVER or within(p.also, at) end
+
+-- `p`'s middle goes to `to`. Where that leaves turrets of the old one behind, the old one is kept and they count on: without it
+-- as many again would go up.
+local function move(p, to)
+  if to.x == p.position.x and to.y == p.position.y then return end
+  local there = game.surfaces[p.surface].find_entities_filtered{position = p.position, radius = M.COVER, force = game.forces[p.force],
+    type = arms.DEFENDER_TYPES}
+  for _, t in ipairs(there) do
+    if util.distance(to, t.position) > M.COVER and not within(p.also, t.position) then
+      p.also = p.also or {}
+      p.also[#p.also + 1] = p.position
+      if #p.also > EARLIER then table.remove(p.also, 1) end
+      break
+    end
+  end
+  p.position, p.stand = to, nil
+end
+
 -- Which place a turret at `at` ({x, y}) holds, as a function of `at`: one something was lost at lately or the cloud is at, that it
 -- can fire on; else nil. The record is read once: each turret then asks only the places of its own square (there are bases with a
 -- thousand).
@@ -58,11 +86,15 @@ function M.holder(surface, force)
   local squares = {}
   for _, p in ipairs(M.list(surface, force)) do
     if p.cloud or (p.lost_at and game.tick - p.lost_at < M.MEMORY) then
-      for cx = math.floor((p.position.x - M.COVER) / CELL), math.floor((p.position.x + M.COVER) / CELL) do
-        squares[cx] = squares[cx] or {}
-        for cy = math.floor((p.position.y - M.COVER) / CELL), math.floor((p.position.y + M.COVER) / CELL) do
-          squares[cx][cy] = squares[cx][cy] or {}
-          table.insert(squares[cx][cy], p)
+      local spots = {p.position}
+      for _, was in ipairs(p.also or {}) do spots[#spots + 1] = was end
+      for _, spot in ipairs(spots) do
+        for cx = math.floor((spot.x - M.COVER) / CELL), math.floor((spot.x + M.COVER) / CELL) do
+          squares[cx] = squares[cx] or {}
+          for cy = math.floor((spot.y - M.COVER) / CELL), math.floor((spot.y + M.COVER) / CELL) do
+            squares[cx][cy] = squares[cx][cy] or {}
+            table.insert(squares[cx][cy], p)
+          end
         end
       end
     end
@@ -70,7 +102,7 @@ function M.holder(surface, force)
   return function(at)
     local column = squares[math.floor(at.x / CELL)]
     for _, p in ipairs(column and column[math.floor(at.y / CELL)] or {}) do
-      if util.distance(p.position, at) <= M.COVER then return p end
+      if M.covers(p, at) then return p end
     end
   end
 end
@@ -95,7 +127,7 @@ local function make(surface, force, pos)
   if #list >= MOST then
     local quiet
     for _, q in ipairs(list) do
-      if not (q.down or q.repairs) and (not quiet or (q.seen or 0) < (quiet.seen or 0)) then quiet = q end
+      if not (q.down or q.repairs or q.taken) and (not quiet or (q.seen or 0) < (quiet.seen or 0)) then quiet = q end
     end
     M.drop(quiet or list[1])
   end
@@ -153,16 +185,20 @@ function M.lost(entity, cause)
   local surface, force, at = entity.surface, entity.force, {x = entity.position.x, y = entity.position.y}
   local p = make(surface.index, force.index, at)
   p.lost_at, p.seen, p.due, p.urgent_until, p.named = game.tick, game.tick, true, game.tick + M.URGENT, "loss"
+  p.taken, p.taken_told = nil, nil
   p.nest = nest_for(surface.index, at) or p.nest
   -- (Turrets go where the loss is: one the place's own wouldn't cover moves its middle there.)
-  if util.distance(p.position, at) > M.COVER then p.position, p.stand = at, nil end
+  if util.distance(p.position, at) > M.COVER then move(p, at) end
   p.stand = nil
   if entity.type ~= "ammo-turret" then return end
   local stood = 1
   for _, t in ipairs(arms.defenders(surface, force, at, M.COVER)) do
     if t ~= entity then stood = stood + 1 end
   end
-  if stood > (p.stood or 0) then p.stood, p.position = stood, at end
+  if stood > (p.stood or 0) then
+    p.stood = stood
+    move(p, at)
+  end
   local unit = cause and cause.valid and cause.unit_number
   if unit then
     p.slain = p.slain or {}
@@ -185,6 +221,7 @@ function M.bitten(entity, cause, attackers)
   local surface, force = entity.surface.index, entity.force.index
   local p = make(surface, force, entity.position)
   p.seen, p.due, p.named = game.tick, true, p.named == "loss" and "loss" or "bite"
+  p.taken, p.taken_told = nil, nil
   if p.counted and game.tick - p.counted < 60 then return end
   p.counted = game.tick
   -- (Whose it is: not every kind of thing has an owner to ask for.)
@@ -328,13 +365,17 @@ function M.ghost_taken(ghost)
 end
 
 -- The turret `entity` was taken out on purpose (`by`: the player whose hand or mark it is, or true: somebody's order): it isn't put
--- back, and no more go up there for half an hour.
-local TAKEN_FOR = 30 * 3600
+-- back, and no more go up there until something there is bitten or lost again.
 function M.taken(entity, by)
   if not (by and entity and entity.valid and entity.type == "ammo-turret") then return end
-  local p = M.at(entity.surface.index, entity.force.index, entity.position)
-  if not p then return end
-  p.taken_till, p.due, p.stood, p.down, p.stand = game.tick + TAKEN_FOR, true, nil, nil, nil
+  local surface, force, pos = entity.surface.index, entity.force.index, entity.position
+  local near = M.at(surface, force, pos)
+  -- (Not M.list: it sorts, and a planner marks turrets by the hundred.)
+  for _, p in pairs(storage.guard or {}) do
+    if p.position and p.surface == surface and p.force == force and (p == near or M.covers(p, pos)) then
+      p.taken, p.due, p.stood, p.down, p.stand = game.tick, true, nil, nil, nil
+    end
+  end
 end
 
 -- A ring of turrets ordered round `center` (fortify): inside it the guard builds nothing.
@@ -372,12 +413,15 @@ function M.cloud(surface, force, by, spots, threats)
     if not (p.cloud and p.cloud.by == by) then p.due = true end
     p.cloud = {by = by, near = spot.near, order = i}
     p.seen = game.tick
-    if not (p.lost_at or p.raid or p.repairs) then p.position, p.named = {x = spot.x, y = spot.y}, "cloud" end
+    if not (p.lost_at or p.raid or p.repairs) then
+      move(p, {x = spot.x, y = spot.y})
+      p.named = "cloud"
+    end
   end
   for _, p in ipairs(M.list(surface, force)) do
     if p.cloud and p.cloud.by == by and not named[p] then
       p.cloud = nil
-      if not (p.lost_at or p.raid or p.repairs) then M.drop(p) end
+      if not (p.lost_at or p.raid or p.repairs or p.taken) then M.drop(p) end
     end
     local n, unit, nest, d = raids.nests(threats, p.position)
     p.from = p.from or {}
@@ -454,7 +498,7 @@ end
 -- The place that stood `turret` up or fills it (the guard's turret): its own, within COVER, and looked at; else nil.
 function M.of_guard(turret)
   local p = M.at(turret.surface.index, turret.force.index, turret.position)
-  if p and p.each and util.distance(p.position, turret.position) <= M.COVER then return p end
+  if p and p.each and M.covers(p, turret.position) then return p end
 end
 
 -- The magazines a turret is filled to, and under how many it counts as low: what the raid at its place calls for, ten at least and never
@@ -498,9 +542,13 @@ function M.take_in(rec)
     end
     d.repairs, d.repairs_n = nil, nil
   end
-  -- (A ring ordered before this: still not to be built into.)
+  -- (A ring ordered before this: still not to be built into. Once: this runs again at each change of the game's mods, and the
+  -- order is kept for the status.)
   local ring = rec.defense and rec.defense.fortify
-  if ring and ring.reach and rec.entity and rec.entity.valid then M.ring(rec, ring, ring.reach, ring.turrets) end
+  if ring and ring.reach and not ring.recorded and rec.entity and rec.entity.valid then
+    M.ring(rec, ring, ring.reach, ring.turrets)
+    rec.defense.fortify.recorded = true
+  end
 end
 
 return M

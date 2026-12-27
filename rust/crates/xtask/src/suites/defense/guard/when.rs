@@ -167,5 +167,137 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
         got == json!([["ok", 4, true], ["ok", 4, true]]),
         &got,
     );
+
+    // It is taken in again at each change of the game's mods: the ring of an old order goes in once, not anew each time.
+    fresh(server).await?;
+    const RING: &str = "local G = mod('knowledge.guard_places') local p = {surface = s.index, force = f.index, position = {x = 20, y = 0}} ";
+    let first = ask(
+        server,
+        &format!(
+            "{RING} local rec = eng(900, -20, 0) rec.defense = {{fortify = {{x = 20, y = 0, reach = 20, turrets = 8}}}} \
+             G.take_in(rec) says(G.ring_of(p).tick)"
+        ),
+    )
+    .await?;
+    wait_ticks(server, 5).await?;
+    let again = ask(
+        server,
+        &format!("{RING} G.take_in(storage.engineers[900]) says(G.ring_of(p).tick)"),
+    )
+    .await?;
+    row(
+        wrong,
+        "taken in twice, an old ring goes in once",
+        first == again,
+        format!("ring of tick {first}, then {again}"),
+    );
+
+    // What pollutes waits for a side's first pair only, counted as the engine counts: in an ordered ring, the ring's.
+    fresh(server).await?;
+    let got = ask(
+        server,
+        "local rec = eng(900, -20, 0) local G, E = mod('knowledge.guard_places'), mod('combat.guards') \
+         G.cloud(s.index, f.index, 900, {{x = 20, y = 0, near = true}}, {}) local p = G.at(s.index, f.index, {x = 20, y = 0}) p.want = 6 \
+         local function loaded(x) local t = put('gun-turret', x, 0) t.insert{name = 'firearm-magazine', count = 10} return t end \
+         local out = {} local a = loaded(20) out[1] = E.covered(rec, p) local b = loaded(23) out[2] = E.covered(rec, p) \
+         a.destroy() b.destroy() p.answer = 'too_big' out[3] = E.covered(rec, p) p.answer = nil \
+         G.ring(rec, {x = 20, y = 0}, 30, 12) loaded(0) loaded(40) out[4] = E.covered(rec, p) says(out)",
+    )
+    .await?;
+    row(
+        wrong,
+        "held for 1 of 6, not for 2 of 6, a no, or two inside a ring",
+        got == json!([false, true, true, true]),
+        &got,
+    );
+
+    // Turrets taken out stay out past half an hour, until something there is attacked again.
+    fresh(server).await?;
+    ask(
+        server,
+        "local rec = eng(900, -20, 0) plates(20000) raided(40) own(rec, 4, 10) \
+         for _, t in ipairs(s.find_entities_filtered{type = 'ammo-turret'}) do mod('combat.guards').taken(t, true) t.destroy() end says(1)",
+    )
+    .await?;
+    let at_once = looks(server, 900, 2).await?;
+    modl(server, "game.speed=1000 rcon.print(1)").await?;
+    let waited = wait_ticks(server, 31 * 3600).await;
+    modl(server, "game.speed=1 rcon.print(1)").await?;
+    waited?;
+    // (The plates of the statistics are old by now.)
+    ask(server, "plates(20000) says(1)").await?;
+    wait_ticks(server, 3).await?;
+    let later = looks(server, 900, 3).await?;
+    let told = ask(server, "says(lines(900, 'A turret was taken out'))").await?;
+    ask(
+        server,
+        "local w = s.find_entities_filtered{name = 'stone-wall'}[1] local b = group(40, 40, 24, 4, 24, 4) \
+         w.damage(1, 'enemy', 'physical', b) b.commandable.parent_group.destroy() gone() says(1)",
+    )
+    .await?;
+    let attacked = looks(server, 900, 3).await?;
+    row(
+        wrong,
+        "taken out: none back after half an hour, said once; some again after an attack",
+        at_once.is_empty() && later.is_empty() && told == json!(1) && !attacked.is_empty(),
+        format!(
+            "at once {}, 31 minutes on {}, said {told}, after a bite {}",
+            at_once.len(),
+            later.len(),
+            attacked.len()
+        ),
+    );
+
+    // The place's middle goes to a loss 19 tiles off: the turrets of the old one still count, and read as guards.
+    fresh(server).await?;
+    ask(
+        server,
+        "local rec = eng(900, -20, 0) plates(20000) raided(40) rec.built = {} \
+         for i = 0, 5 do local t = put('gun-turret', 8 + 3 * i, 6) t.insert{name = 'firearm-magazine', count = 10} rec.built[t.unit_number] = t end \
+         put('stone-furnace', 39.5, 0.5).die('enemy', biter(44, 0)) gone() says(1)",
+    )
+    .await?;
+    let more = looks(server, 900, 3).await?;
+    let got = ask(
+        server,
+        "local rec = storage.engineers[900] local G, E = mod('knowledge.guard_places'), mod('combat.guards') \
+         local p = G.at(s.index, f.index, {x = 39.5, y = 0.5}) \
+         local words = mod('turret_posts').words({s.find_entity('gun-turret', {8, 6})}, rec.entity) \
+         local function loaded(x) put('gun-turret', x, 60).insert{name = 'firearm-magazine', count = 10} end \
+         G.cloud(s.index, f.index, 900, {{x = 40, y = 60, near = true}}, {}) loaded(28) loaded(30) \
+         G.cloud(s.index, f.index, 900, {{x = 58, y = 60, near = true}}, {}) local q = G.at(s.index, f.index, {x = 58, y = 60}) \
+         says({p.position.x > 30, p.fire or 0, words.guarding ~= nil, q.position.x > 50, E.covered(rec, q)})",
+    )
+    .await?;
+    row(
+        wrong,
+        "a middle moved by a loss or by the cloud: the turrets left behind still count",
+        more.is_empty() && got == json!([true, 6, true, true, true]),
+        format!("{} more went up, {got}", more.len()),
+    );
+
+    // A place its turrets were taken from isn't forgotten (the cloud would name it anew), and a reading that names the same spot
+    // again leaves what stands there as it was looked at.
+    fresh(server).await?;
+    ask(
+        server,
+        "eng(900, -40, 0) put('stone-furnace', 21, 1).die('enemy', biter(24, 0)) gone() \
+         local t = put('gun-turret', 20, 0) mod('combat.guards').taken(t, true) t.destroy() says(1)",
+    )
+    .await?;
+    let got = ask(
+        server,
+        "local hour = 61 * 3600 for _, p in pairs(storage.guard or {}) do if p.position then p.seen, p.lost_at = p.seen - hour, p.lost_at - hour end end \
+         look(900) local n = 0 for _, p in pairs(storage.guard or {}) do if p.position then n = n + 1 end end \
+         local G = mod('knowledge.guard_places') local spot = {{x = 20, y = 60, near = true}} G.cloud(s.index, f.index, 900, spot, {}) \
+         local q = G.at(s.index, f.index, {x = 20, y = 60}) q.stand = 3 G.cloud(s.index, f.index, 900, spot, {}) says({n, q.stand or 'none'})",
+    )
+    .await?;
+    row(
+        wrong,
+        "a place turrets were taken from is kept, and the same spot read again changes nothing",
+        got == json!([1, 3]),
+        &got,
+    );
     Ok(())
 }

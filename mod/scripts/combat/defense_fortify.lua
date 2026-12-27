@@ -672,7 +672,7 @@ function M.fortify(rec, args)
     (wall_count > 0 and (", " .. wall_count .. " " .. wall_item) or "")
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "fortify", describe = describe})
   rec.defense = rec.defense or {}
-  rec.defense.fortify = {x = center.x, y = center.y, radius = radius, tick = game.tick, turrets = want, shape = shape_name, reach = shape_reach(shape_name, radius)}
+  rec.defense.fortify = {x = center.x, y = center.y, radius = radius, tick = game.tick, turrets = want, shape = shape_name, reach = shape_reach(shape_name, radius), recorded = true}
   places.ring(rec, center, shape_reach(shape_name, radius), want)
   started.center, started.radius = util.pos(center), radius
   started.layout = {shape = shape_name, why = shape_why, facing_threat = theta and true or false}
