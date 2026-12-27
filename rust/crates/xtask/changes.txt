@@ -6,6 +6,7 @@
 1 chest-bar production/cells_build: sets the bar as it builds its chest
 2 chunks crew/engineer_body: a new engineer's ground is made before it stands on it
 1 chunks crew/engineer_kit: the ground round a start is made before it is searched
+1 equipment core/grid: puts in the piece that was chosen: by combat/defense_equipment, or what a craft took off going back (crew/gear_swap)
 1 facing job/kind_place: turns what it placed to the side asked for
 5 filters job/shut_in: keeps what a shut-in arm had in a record (one of the five, the pattern can't tell) and puts it back
 3 filters production/farm_layout: filters the arms of the farm it builds

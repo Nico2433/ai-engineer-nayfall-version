@@ -471,7 +471,7 @@ local function relayout(grid, inv, plan)
     for i = #moving, 1, -1 do
       local m = moving[i]
       local at = m.q.position
-      if (at.x == m.p.x and at.y == m.p.y) or grids.move(grid, m.q, {m.p.x, m.p.y}) then
+      if (at.x == m.p.x and at.y == m.p.y) or grid.move{equipment = m.q, position = {m.p.x, m.p.y}} then
         table.remove(moving, i)
         moved = true
       end
