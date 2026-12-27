@@ -265,6 +265,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/block_shape.lua` | Pure: the block for a goal drawn (corridor, head, final machines) and searched, one arrangement a step |
 | `production/block_columns.lua` | Pure: which maker stands in which head column |
 | `production/block_poles.lua` | Pure: poles over a drawn block |
+| `production/bus_feed.lua` | Who feeds a bus's lines and takes from them, walked over the belts, stepped |
 | `production/bus_budget.lua` | What a bus's lines have left: made less taken, stepped |
 | `production/block_site.lua` | Where a block stands beside its bus, stepped |
 | `production/block_build.lua` | The request to the last tap: a phase a tick, in the save |

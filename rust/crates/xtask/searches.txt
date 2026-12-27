@@ -65,6 +65,7 @@
 1 G production/block_watch: its part at this tile
 1 G knowledge/parts: the building of one kind exactly on a planned spot
 1 G production/bus: the belts of its science row
+1 G production/bus_feed: the belt at the far end of each line, where its walk starts
 1 G production/bus_meter: the belt on its lane tile
 1 G production/cells_build: its layout's own box and machines
 3 G production/cells_geometry: is the ground of its layout clear
