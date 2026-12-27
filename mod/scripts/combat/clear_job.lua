@@ -215,7 +215,10 @@ function stages.leave(rec, job)
     local _, left
     if v.type == "car" and game.tick % 60 == 0 then _, left = defense.vehicle_fuel(e, v) end
     job.home_since = job.home_since or game.tick
-    if util.distance(v.position, job.home) <= 20 then job.parked = true
+    local there = util.distance(v.position, job.home) <= 20
+    -- (A car or tank is there once it stands there, braked below: from full speed that takes some twenty tiles, out again when it
+    -- was passing.)
+    if there then job.parked = v.type == "spider-vehicle" or math.abs(v.speed) <= 0.01
     elseif left and left <= 0 then job.parked, job.abandoned = true, "out of fuel"
     elseif game.tick - job.home_since > 120 * 60 then job.parked, job.abandoned = true, "stuck on the way back"
     else
@@ -314,7 +317,8 @@ function stages.hunt(rec, job)
           group.followed = true
           job.groups[#job.groups + 1] = group
           for _, t in ipairs(group) do job.all[#job.all + 1] = t end
-          job.total = job.total + #group
+          local spawners = counts(group)
+          job.total, job.spawners = job.total + #group, job.spawners + spawners
           job.followed = (job.followed or 0) + 1
           next_stage(job, "pick")
           return

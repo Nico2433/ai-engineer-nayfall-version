@@ -49,6 +49,8 @@ pub(super) struct Scene<'a> {
     pub wide: bool,
     pub huge: bool,
     pub drain: bool,
+    /// Once the nests are dead the vehicle is put 19 tiles from where it started, heading away at full speed.
+    pub passing: bool,
 }
 
 /// A big nest 60 tiles off (four spawners, three medium worms), the engineer with `vehicle` beside it and `items`, `clear` to the end.
@@ -61,6 +63,7 @@ pub(super) async fn fight(server: &Server, feed: &mut Feed, scene: Scene<'_>) ->
         wide,
         huge,
         drain,
+        passing,
     } = scene;
     let give: String = items
         .iter()
@@ -152,6 +155,13 @@ pub(super) async fn fight(server: &Server, feed: &mut Feed, scene: Scene<'_>) ->
             .lua("storage.drain_at=game.tick+900 script.on_nth_tick(60,function() if game.tick>=storage.drain_at then script.on_nth_tick(60,nil) \
                   local v=game.surfaces[1].find_entities_filtered{type={'car','spider-vehicle'}}[1] local c=v.get_driver() if c and c.object_name=='LuaPlayer' then c=c.character end if not c then local ch=game.surfaces[1].find_entities_filtered{type='character'}[1] c=ch end \
                   for _,n in ipairs{'cannon-shell','explosive-cannon-shell'} do if c then c.remove_item{name=n,count=1000} end v.remove_item{name=n,count=1000} end end end) rcon.print(1)")
+            .await?;
+    }
+    if passing {
+        server
+            .lua("script.on_nth_tick(2,function() for _,t in ipairs(storage.nest) do if t.valid then return end end \
+                  local s=game.surfaces[1] local v=s.find_entities_filtered{type='car'}[1] if not v.get_driver() then return end script.on_nth_tick(2,nil) \
+                  for _,u in pairs(s.find_entities_filtered{force='enemy',type='unit'}) do u.destroy() end v.teleport({23,6}) v.orientation=0.25 v.speed=0.23 storage.passed=true end) storage.passed=nil rcon.print(1)")
             .await?;
     }
     if wide {
