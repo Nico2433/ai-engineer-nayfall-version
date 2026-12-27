@@ -245,6 +245,7 @@ impl Server {
         let server = Server {
             root: root.to_path_buf(),
             port,
+            net: options.binary.is_none(),
             _ports: pair,
             rcon: Arc::new(Mutex::new(Rcon::new(RconOptions::new(
                 "127.0.0.1",
@@ -293,10 +294,6 @@ impl Server {
         }
         // (The connection that read the settings back is the one the suites use.)
         *server.rcon.lock().await = rcon;
-        // (Not the lifecycle tests' stand-in, which runs no Lua.)
-        if options.binary.is_none() {
-            server.net_storage().await?;
-        }
         if !options.unwatched {
             server.watch_in_background();
         }

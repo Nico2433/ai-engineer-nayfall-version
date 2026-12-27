@@ -29,7 +29,7 @@ pub(super) async fn time_planner(case: &str, w: &World<'_>, id: &str) -> R<()> {
             .lua(&format!(
                 "{}{}",
                 lua_mod(r#"M.O = mod('outpost') M.C = mod('cells')"#),
-                &tpl(concat!(
+                tpl(concat!(
                     r#"local rec = storage.engineers[0] local copy = storage.test_copy local done, code, why, n = false, nil, nil, 0 "#,
                     r#"while not done and not code and n < 40 and storage.test_calls < 600 do n = n + 1 storage.test_calls = storage.test_calls + 1 local Oc = copy.outpost local st = Oc.search and (Oc.search.stage .. tostring(Oc.search.phase or "")) or (Oc.mode and "mode" or (Oc.pre and (Oc.pre.mode and (Oc.kit_belt and "kit-final" or Oc.kit_tmp and "kit-belt" or Oc.kit_ins and "kit-tmp" or Oc.kit_names and "kit-ins" or Oc.kit_b and "kit-ins0" or "kit-cell") or "drill") or (Oc.seed and "pick" or "seed"))) "#,
                     r#"local p = helpers.create_profiler() done, code, why = M.O.step(rec, copy, {}, M.C) p.stop() rcon.print({"", "call ", storage.test_calls, " ", st, ": ", p}) "#,

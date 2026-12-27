@@ -10,8 +10,5 @@ local function bad(t, seen)
     end
   end
 end
-script.on_nth_tick(7, function()
-  local at, what = bad(storage, {})
-  if what then error("storage holds " .. what .. ": storage." .. at) end
-end)
-rcon.print("net")
+local at, what = bad(storage, {})
+rcon.print(what and ("storage holds " .. what .. ": storage." .. at) or "")

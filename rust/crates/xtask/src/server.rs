@@ -194,6 +194,8 @@ impl StartOptions {
 pub struct Server {
     root: PathBuf,
     pub port: u16,
+    /// `storage` is walked (not under the lifecycle tests' stand-in, which runs no Lua).
+    net: bool,
     /// Holds `port` and `port - 1` while the server lives.
     _ports: PortPair,
     rcon: Arc<Mutex<Rcon>>,
@@ -223,19 +225,17 @@ impl Server {
         Self::launch(&options, &binary, &root, cleanup).await
     }
 
-    /// Every few ticks, inside the mod: nothing in `storage` that a save can't hold (a function: the game stops at the next
-    /// save) or drops (a metatable: a joining player holds another table). What it finds stops the game, naming the path.
-    /// (Registered from the console, so nothing of it ships; a world loaded from a save has it only from the server that
-    /// loaded it.)
-    async fn net_storage(&self) -> R<()> {
-        // (A save's first console command only warns about achievements.)
-        self.command_raw("/sc rcon.print(1)").await?;
-        self.command_raw("/sc rcon.print(1)").await?;
-        let said = self.mod_lua(include_str!("server/net_storage.lua")).await?;
-        if said.trim() == "net" {
-            Ok(())
-        } else {
-            Err(format!("the storage walk didn't register: {said}"))
+    /// Looks inside the mod for what `storage` must not hold: a function (the game stops at the next save) or a metatable
+    /// (dropped, so a joining player holds another table). `Err` names the path. A command and no handler of its own: a client
+    /// is refused by a server whose mod registered one it didn't.
+    async fn walk_storage(&self) -> R<()> {
+        if !self.net {
+            return Ok(());
+        }
+        match self.mod_lua(include_str!("server/net_storage.lua")).await {
+            Ok(said) if said.starts_with("storage holds") => Err(said),
+            // (A game that is gone, or has no mod: the caller's own look says so.)
+            _ => Ok(()),
         }
     }
 
@@ -274,6 +274,7 @@ impl Server {
             .then(|| "the game had ended by itself before the run did".to_string())
             .into_iter()
             .collect();
+        found.extend(self.walk_storage().await.err());
         found.extend(self.log.take_faults());
         if found.is_empty() {
             Ok(())
@@ -355,7 +356,12 @@ impl Server {
         every: Duration,
         check: impl AsyncFnMut() -> R<Option<T>>,
     ) -> R<T> {
-        poll_until(what, seconds, every, || self.watched(), check).await
+        let mut check = check;
+        let look = async || {
+            self.walk_storage().await?;
+            check().await
+        };
+        poll_until(what, seconds, every, || self.watched(), look).await
     }
 
     /// Saves the game and copies it to `to` (to load again with `save`, e.g. after a failure): an error when the server didn't
