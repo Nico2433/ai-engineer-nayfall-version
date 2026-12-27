@@ -488,7 +488,7 @@ async fn boarded(server: &Server, feed: &mut Feed) -> R<()> {
 /// taking a place's last one is done and said.
 pub(super) async fn posts(server: &Server) -> R<()> {
     let case = "defense/posts";
-    let feed = Feed::new(server.game("defense-posts"));
+    let mut feed = Feed::new(server.game("defense-posts"));
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(200, true)).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
@@ -526,6 +526,149 @@ pub(super) async fn posts(server: &Server) -> R<()> {
             "no turret left guarding the assembling-machine-1"
         ) && v["last"].is_null(),
         "the last one of a place is said, one of two isn't: {v}"
+    );
+    // A player's turrets guard too: said beside its own, not as its own, only the loaded ones; the machine names the place,
+    // not the chest that stands nearer.
+    let out = modl(server, "local TL,P=mod('tools'),mod('turret_posts') local r=storage.engineers[0] local e=r.entity local s=e.surface local by=mod('built') mod('jobs').cancel(r) \
+        for _,t in pairs(s.find_entities_filtered{type='ammo-turret'}) do t.destroy() end e.teleport({0,0}) \
+        local function put(n,x,y,mine,empty) local t=s.create_entity{name=n,position={x,y},force=e.force} if mine then by.add(r,t) end \
+        if t.type=='ammo-turret' and not empty then t.insert{name='firearm-magazine',count=10} end return t end \
+        put('steel-chest',-44.5,0.5) put('assembling-machine-1',-52.5,0.5) local own=put('gun-turret',-42,0,true) \
+        local a,b=put('gun-turret',-56,0),put('gun-turret',-49,4) put('gun-turret',-58,4,false,true) \
+        local function tool(n,args) local ok,x=pcall(TL.run,0,n,args) assert(ok,serpent.line(x)) return x end \
+        local st=tool('defense',{}).turrets local found=tool('find',{name='gun-turret'}).turrets local covered=P.left_bare({own}) \
+        for _,t in ipairs({a,b}) do t.get_inventory(defines.inventory.turret_ammo).clear() end \
+        rcon.print(helpers.table_to_json({st=st,found=found,covered=covered,bare=P.left_bare({own})}))").await?;
+    let w: Value = serde_json::from_str(out.trim()).map_err(|e| format!("{e}: {out}"))?;
+    let place = "by the assembling-machine-1 at (-53,0)";
+    check!(
+        case,
+        ["st", "found"]
+            .iter()
+            .all(|k| says(&w[k]["guarding"], &format!("1 {place}"))
+                && says(&w[k]["others"], &format!("2 more, not mine: 2 {place}"))),
+        "its own and the others', by one name: {w}"
+    );
+    check!(
+        case,
+        w["covered"].is_null() && says(&w["bare"], "the assembling-machine-1 at (-53,0)"),
+        "a player's loaded turret still guards, an empty one doesn't: {w}"
+    );
+    // Asked about another kind of turret, none of it anywhere: the ones it has are still said (a mod pack has several).
+    let other = feed
+        .game
+        .tool("find", json!({"name": "laser-turret"}))
+        .await?;
+    check!(
+        case,
+        says(
+            &other.result["turrets"]["guarding"],
+            "by the assembling-machine-1"
+        ),
+        "any turret asked about: {} {}",
+        other.result,
+        other.error
+    );
+    // Among what has no number (a tree, a rock, a thing on the ground), a turret is taken down as anywhere.
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface local by=mod('built') mod('jobs').cancel(r) \
+        for _,t in pairs(s.find_entities_filtered{type='ammo-turret'}) do t.destroy() end e.teleport({0,0}) \
+        by.add(r,s.create_entity{name='steel-chest',position={20.5,20.5},force=e.force}) \
+        local t=s.create_entity{name='gun-turret',position={24,20},force=e.force} by.add(r,t) \
+        for _,x in ipairs({t, s.create_entity{name='tree-01',position={22.5,23.5}}, s.create_entity{name='big-rock',position={27,23}}, \
+          s.create_entity{name='item-on-ground',position={21.5,23.5},stack={name='iron-plate'}}}) do x.order_deconstruction(e.force) end rcon.print(1)").await?;
+    let done = feed.count("job_done");
+    let r = feed
+        .game
+        .tool(
+            "deconstruct",
+            json!({"action": "clear", "x": 24, "y": 22, "radius": 6, "by_hand": true}),
+        )
+        .await?;
+    check!(
+        case,
+        r.ok,
+        "clearing trees, a rock, a thing on the ground and a turret: {} {}",
+        r.result,
+        r.error
+    );
+    let end = ended(server, &mut feed, "the mixed clear", done, 120.0).await?;
+    check!(
+        case,
+        end["data"]["result"]["total"]
+            .as_i64()
+            .is_some_and(|n| n >= 4)
+            && says(&end["data"]["result"]["left_bare"], "steel-chest"),
+        "all taken, the place left bare said: {end}"
+    );
+    // The same order by the other ways it is given: each says which place is left with none.
+    let guards = "local r=storage.engineers[0] local e=r.entity local s=e.surface local by=mod('built') mod('jobs').cancel(r) \
+        for _,t in pairs(s.find_entities_filtered{type='ammo-turret'}) do t.destroy() end e.teleport({0,0}) \
+        if not s.find_entity('assembling-machine-1',{40.5,0.5}) then by.add(r,s.create_entity{name='assembling-machine-1',position={40.5,0.5},force=e.force}) end \
+        for _,x in ipairs({45,36}) do local t=s.create_entity{name='gun-turret',position={x,0},force=e.force} by.add(r,t) t.insert{name='firearm-magazine',count=10} end rcon.print(1)";
+    let said = "no turret left guarding the assembling-machine-1";
+    let mut bad = Vec::new();
+    let picks =
+        json!([{"action": "pick_up", "x": 45, "y": 0}, {"action": "pick_up", "x": 36, "y": 0}]);
+    modl(server, guards).await?;
+    let before = ends(&feed);
+    let r = feed.game.tool("steps", json!({"steps": picks})).await?;
+    check!(case, r.ok, "steps: {}", r.error);
+    let end = ended(server, &mut feed, "the two pickups", before, 90.0).await?;
+    let results = &end["data"]["result"]["results"];
+    if says(&results[0]["left_bare"], said) || !says(&results[1]["left_bare"], said) {
+        bad.push(format!("steps: {end}"));
+    }
+    modl(server, guards).await?;
+    let done = feed.count("task_done");
+    for x in [45, 36] {
+        let r = feed
+            .game
+            .tool(
+                "queue",
+                json!({"action": "add", "tool": "pick_up", "args": {"x": x, "y": 0}}),
+            )
+            .await?;
+        check!(case, r.ok, "queued: {}", r.error);
+    }
+    feed.until(server, "the two queued pickups", 90.0, |f| {
+        f.count("task_done") >= done + 2
+    })
+    .await?;
+    let tasks = feed.of("task_done");
+    let last = &tasks[done + 1]["data"]["result"];
+    if !says(&last["left_bare"], said) {
+        bad.push(format!("queue: {last} of {tasks:?}"));
+    }
+    modl(server, guards).await?;
+    let r = feed
+        .game
+        .tool(
+            "deconstruct",
+            json!({"x": 40, "y": 0, "radius": 8, "name": "gun-turret"}),
+        )
+        .await?;
+    if !says(&r.result["left_bare"], said) {
+        bad.push(format!("deconstruct: {} {}", r.result, r.error));
+    }
+    let done = feed.count("job_done");
+    let r = feed
+        .game
+        .tool(
+            "deconstruct",
+            json!({"action": "clear", "x": 40, "y": 0, "radius": 8, "by_hand": true}),
+        )
+        .await?;
+    check!(case, r.ok, "clear: {}", r.error);
+    let end = ended(server, &mut feed, "the clear", done, 90.0).await?;
+    if !says(&end["data"]["result"]["left_bare"], said) {
+        bad.push(format!("deconstruct clear: {end}"));
+    }
+    check!(
+        case,
+        bad.is_empty(),
+        "{} ways say nothing:\n{}",
+        bad.len(),
+        bad.join("\n")
     );
     Ok(())
 }

@@ -3,17 +3,19 @@ use super::*;
 use crate::suites::util::{modj, wait_ticks};
 
 /// Each kind of registration made to raise: an event, two calls of a tick, a remote function and the app's command; and what
-/// is caught elsewhere: a pass over the engineers, an app's request. The engineer's owner is a stand-in (a headless game has no
-/// player).
+/// is caught elsewhere: a pass over the engineers, an app's request. First in the order is an engineer without an owner, which
+/// the game has no player for and raises on; the one after it has a stand-in (a headless game has no player), and hears.
 pub(super) async fn a_broken_handler_goes_on(c: &Ctx<'_>) -> R<()> {
+    c.game
+        .call("test_engineer", json!({"owner": 7, "id": 9}))
+        .await?;
     modj(
         c.server,
         concat!(
-            "local G, rec = mod('guard'), storage.engineers[0] storage.said = {} ",
+            "local G = mod('guard') storage.said = {} assert(storage.engineers[0].owner == 0 and mod('util').engineer_order()[1] == 0) ",
             "guard_case = {player = G.player, built = mod('parts').built, gui = mod('gui').tick, ",
             "director = mod('director').tick, handle = mod('bridge').handle, run = mod('tools').run, after = 0} ",
-            "local owner = rec.owner ",
-            "G.player = function(i) if i == owner then return {connected = true, print = function(m) storage.said[#storage.said + 1] = m[2] end} end end ",
+            "G.player = function(i) assert(i > 0, 'no player 0') if i == 7 then return {connected = true, print = function(m) storage.said[#storage.said + 1] = m[2] end} end end ",
             "mod('tools').run = function() error('on purpose request') end ",
             "rcon.print('{}')"
         ),
@@ -52,12 +54,17 @@ pub(super) async fn a_broken_handler_goes_on(c: &Ctx<'_>) -> R<()> {
             "local G, was = mod('guard'), guard_case ",
             "G.player, mod('parts').built, mod('gui').tick = was.player, was.built, was.gui ",
             "mod('director').tick, mod('bridge').handle, mod('tools').run = was.director, was.handle, was.run ",
-            "local kept = {} for what in pairs(storage.told_broke[storage.engineers[0].owner]) do ",
+            "local kept = {} for what in pairs(storage.told_broke[7]) do ",
             "kept[#kept + 1] = (what:gsub('^.*/scripts/', ''):gsub(':%d+$', '')) end table.sort(kept) ",
             "table.sort(storage.said) ",
             "rcon.print(helpers.table_to_json({said = storage.said, kept = kept, after = was.after, name = storage.engineers[0].name})) ",
             "storage.said, storage.told_broke, guard_case = nil, nil, nil"
         ),
+    )
+    .await?;
+    modj(
+        c.server,
+        "assert(mod('roster').remove_engineer(9)) rcon.print('{}')",
     )
     .await?;
     let name = got["name"].as_str().unwrap_or_default();

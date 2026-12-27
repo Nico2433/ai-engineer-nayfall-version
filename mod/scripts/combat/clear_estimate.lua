@@ -46,7 +46,7 @@ function M.gap_for(expect)
 end
 local function expect_of(e, group, reach_first)
   local list = {}
-  for _, f in ipairs(foes(e, group)) do list[#list + 1] = threat.entry(f.proto, f.n) end
+  for _, f in ipairs(foes(e, group)) do list[#list + 1] = threat.entry(f.proto, f.n, f.health / f.n) end
   return {enemies = list, bearing = true, reach_first = reach_first}
 end
 -- Electric turrets (lasers, tesla) held, in the chests the engineer may take from, or makeable, that reach past `reach` - said when an ammo
@@ -211,7 +211,7 @@ local function foot_plan(rec, group, explicit)
         end
         local t = table.remove(left, k)
         local own = figures(t.prototype)
-        local secs, mine, mine_raw = own.secs, own.res, own.raw
+        local secs, mine, mine_raw = own.secs and own.secs * t.health / t.prototype.get_max_health(), own.res, own.raw
         if not secs then bad = mine .. " resists " .. slot.name
         else
           -- Where it stands for this one: stand_d out from it on the side it came from.
@@ -458,11 +458,6 @@ end
 -- A siege (the group is too strong, or out-ranges the turrets, to assault): a fortified position just outside every reach of the group
 -- (turrets and walls in front, support turrets behind with target filters), and the engineer shooting from it with the gun that out-ranges
 -- the worms - range times its ammo's range modifier - worms first, then the nests that feed the waves, the position moving up as they fall.
-local function structures(list)
-  local out = {}
-  for _, f in ipairs(list) do if f.proto.type ~= "unit" then out[#out + 1] = f end end
-  return out
-end
 -- Where the siege stands for `group`: {first (the nearest member), stand, at (turrets), safe, depth (stand's distance to first)}.
 -- The gun with the longest effective range, of those loaded or loadable from the pack: {gun slot, ammo, range, rate, mult, name}.
 -- None of them reaching `need`: also a gun with no rounds, with those it could have (in the stores or researched: `dry`), which the
@@ -517,6 +512,9 @@ local function support_plan(e, reach, front)
   return best
 end
 -- The siege plan, or nil and why not. `waves`: the front turrets are sized for what the nests send over the whole siege.
+-- Rounds over the whole shots: the units in the line take theirs (counted on two sieges of 6 and 8 nests: 21 of 78 rounds and
+-- 25 of 138 hit only a unit; 1 / (1 - 0.27) = 1.37).
+local SIEGE_SPARE = 1.4
 local function siege_plan(rec, group)
   local e = rec.entity
   local pos = siege_positions(e, group)
@@ -530,10 +528,14 @@ local function siege_plan(rec, group)
       (compat.keep_out() > 0 and "; this map's mods don't let me build within " .. compat.keep_out() .. " tiles of a nest" or "")
   end
   local list = foes(e, group)
-  local mine = structures(list)
-  local seconds, why = fight(mine, gun.ammo, gun.rate, gun.mult, {})
-  if not seconds then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(why) end
-  seconds = seconds * 1.3
+  -- Whole shots, target by target, by what each has left.
+  local shots = 0
+  for _, t in ipairs(group) do
+    local secs, why = fight({{proto = t.prototype, n = 1, health = t.health}}, gun.ammo, gun.rate, gun.mult, {})
+    if not secs then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(why) end
+    shots = shots + math.ceil(secs * gun.rate - 0.001)
+  end
+  local seconds = shots / gun.rate * 1.3
   -- Front turrets for the waves: the units the nests send over the siege (the units present now, the ones a spawn cooldown a nest brings,
   -- each by its damage and health), the same arithmetic as the assault's.
   local short, own = {}, ""
@@ -565,7 +567,7 @@ local function siege_plan(rec, group)
   if not spot then
     return nil, "siege: no turret can stand on the ground at " .. math.floor(pos.depth) .. " tiles from the nest, whichever side"
   end
-  local rounds = seconds * gun.rate * 1.5 + spot.blocked
+  local rounds = shots * SIEGE_SPARE + spot.blocked
   seconds = seconds + spot.blocked / gun.rate
   -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
   local mags = math.ceil(rounds / math.max(prototypes.item[gun.ammo].magazine_size or 1, 1))

@@ -6,6 +6,8 @@ Date: 26. 12. 2026
     - A bus block can feed its machines up to four items: from the bus, or made beside them.
     - A bus block with one final machine puts its product straight into the chest.
     - It reports shortages on the bus. If you cancel, it leaves the machines and tries to undo its connections.
+    - A bus block counts only what feeds that bus, mining drills included, and says when it can't see the source.
+    - Asked for more than the bus has to spare, it builds for what fits and says how much.
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
     - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
     - It fights biters attacking your buildings when it thinks it can win.
@@ -30,6 +32,9 @@ Date: 26. 12. 2026
     - Ask it to keep labs supplied or machines fueled around home or a ping, even with autopilot off.
     - When nearby nests call for better turret ammo, it makes it after seeing to power, fuel and repairs.
     - /ai color red or /ai color 0 128 255 changes your engineer's color in the world, on the map and in chat.
+    - It can upgrade what it wears: the old armor, gun or grid piece comes off for the craft and the new one goes on.
+    - Choose each model's reasoning effort where you choose the model, from the levels that model says it takes.
+    - The app saves several games' RCON connections: add yours and a friend's once, then pick one in Settings.
   Optimizations:
     - Faster goal planning in large mod packs. Rechecking research for each recipe once froze the game for 16 seconds.
     - Autopilot spreads planning over time, reducing pauses after loading and late in the game.
@@ -47,6 +52,11 @@ Date: 26. 12. 2026
     - With that setting off, it takes only its own stock, what you gave or pinged and from where you send it, and says so.
     - It leaves what you asked it to store in a chest alone unless a drill, inserter or loader fills that chest.
     - Before mining or a long walk it checks what is stored and goes for the quicker way.
+    - Before building drills for an order it uses what the base has or makes. If that isn't its to take, it asks you.
+    - Tell it "no drills, take it from the base" and it keeps to that for the order, saying what is missing and where.
+    - When something is missing it names the item, how many and who has it, not the ore.
+    - Your yes or no about a chest is kept in its memory, so it doesn't ask again.
+    - It leaves ghosts to construction robots when a mall makes the item for them.
     - It can pick up extra raw materials to save a trip. If only your ping gave it access, it takes just what you asked for.
     - Goals pick the recipe that takes less of what is at hand. You can also name the recipe of any part.
     - A row of assemblers or furnaces must average at least 80% of its target over five game minutes, longer for slow recipes.
@@ -90,8 +100,12 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A siege takes the other gun to the biters that spit at it from a distance, instead of standing in their acid.
+    - A siege shoots the nest or worm standing in front first, not at one its rounds can't reach.
+    - The artillery counts the shells a nest really takes as the enemy evolves.
+    - A clear counts the health nests really have (more than their prototype's as the enemy evolves), so it says it lacks rounds before starting instead of running out half-way.
     - Back to Claude Code, Codex or OpenCode after another model played, it now knows what happened and was said meanwhile.
-    - A shortened chat, or one handed to another model, now says which requests were done, so they aren't done again.
+    - A shortened chat, or one handed to another model, now says what finished for each request, without calling the request done.
     - A model that takes over from Claude Code, Codex or OpenCode is told what their actions changed.
     - "Come to base" and "go to spawn" work with no saved place, and it knows how far your base is when it's away.
     - Its long, heavy gun is no longer spent on small enemies the other gun kills; it waits for them to come into reach.

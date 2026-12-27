@@ -244,6 +244,15 @@ local function waits(rec, idle)
   return game.tick < (idle.looked or 0) + M.BUILT_WAIT or idle.built == util.built_rev(rec.entity.force, rec.entity.surface)
 end
 
+-- Where it lives on this planet, from its first decision or its first order's getting of parts on: its first building here (the ones it left
+-- elsewhere say nothing of it), else where it stands.
+function M.live_here(rec)
+  local s = state(rec)
+  if s.home then return end
+  local first = M.built.first(rec)
+  s.home = first and first.position or rec.entity.position
+end
+
 local function run(eid, rec, keep_busy)
   local s = state(rec)
   s.route = M.route(rec)
@@ -284,11 +293,7 @@ local function run(eid, rec, keep_busy)
     end
   end
   if not rec.adopted then adopt(rec) end
-  if not s.home then
-    -- (Its first building on this planet: the ones it left elsewhere say nothing of where it lives here.)
-    local first = M.built.first(rec)
-    s.home = first and first.position or rec.entity.position
-  end
+  M.live_here(rec)
   -- (Asked again now that the base is known: the first answer had nothing to look at.)
   s.route = M.route(rec)
   vanilla = s.route == "vanilla"
@@ -678,9 +683,27 @@ function M.starter(rec, w)
   if big and burn == "coal" then wanted[#wanted + 1] = {kind = "loop", ore = "coal", target = 2, label = "coal loop"} end
   for _, goal in ipairs(later) do wanted[#wanted + 1] = goal end
   local function give_up(why)
+    -- (No drills: the next source, or what to ask for: supply says, as before they were ordered.)
+    local lacks, other = {}, true
+    for _, o in ipairs(st.ores) do
+      if o.item then
+        local how, ask = M.base.before_drills(rec, o.item, o.need)
+        other = other and (how == "fetch" or how == "wait")
+        local there = how ~= "ask" and jobs.not_taken(rec, o.item, o.need)
+        lacks[#lacks + 1] = "it is missing " .. o.need .. " more " .. o.item .. (ask and how == "ask" and (": " .. ask) or there and (" (" .. there .. ")") or "")
+        why = why:gsub("fully on " .. o.ore:gsub("%p", "%%%0"), "for a drill")
+      else
+        other = false
+      end
+    end
     rec.starter = nil
+    if other then
+      M.start_order(rec, st)
+      return nil, "started the " .. st.order.kind .. " with what the base has"
+    end
+    if #lacks > 0 then why = table.concat(lacks, "; ") .. ". Say what is missing and ask your owner where to take it from (no drills for it: " .. why .. ")" end
     tell(rec, "Couldn't build the drills for your " .. st.order.kind .. ": " .. why .. ".")
-    M.order_failed(rec, st, "couldn't build the drills it needs first: " .. why)
+    M.order_failed(rec, st, #lacks > 0 and why or "couldn't build the drills it needs first: " .. why)
     return nil, why
   end
   for _, goal in ipairs(wanted) do

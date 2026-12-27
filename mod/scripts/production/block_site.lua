@@ -42,19 +42,25 @@ function M.tapped(block, e)
   return false
 end
 
--- The line each branch is taken from on side `side`: the one of its item nearest to it that carries nothing else.
-local function lines_for(bus, block, side)
+-- The line each branch is taken from on side `side`, its splitter at tile `x0 + branch.x - 1`: of the item's lines that
+-- carry nothing else and run there, the nearest to the side. A tap goes only into what was read: a belt past a line's end
+-- (beyond a chest, or one still to be built) is another stretch, which the budget never looked at.
+local function lines_for(bus, block, side, x0)
   local out = {}
   for k, branch in ipairs(block.branches) do
-    local best
+    local best, carries
+    local x = x0 + branch.x - 1
     for _, l in ipairs(bus.lines) do
       local a, b = l.lanes.left, l.lanes.right
-      if (a == branch.item or b == branch.item) and (not a or a == branch.item) and (not b or b == branch.item)
-          and (not best or side * l.y > side * best) then
-        best = l.y
+      if (a == branch.item or b == branch.item) and (not a or a == branch.item) and (not b or b == branch.item) then
+        carries = true
+        if l.from < x and l.to > x and (not best or side * l.y > side * best) then best = l.y end
       end
     end
-    if not best then return nil, "no line of the bus carries only " .. branch.item .. ". " .. bus_read.describe(bus) end
+    if not best then
+      return nil, carries and "the bus's " .. branch.item .. " line doesn't run that far" or
+        "no line of the bus carries only " .. branch.item .. ". " .. bus_read.describe(bus)
+    end
     out[k] = best
   end
   return out
@@ -147,9 +153,11 @@ local function ground(search, rec)
   if at.checked >= #block.entities then return true end
 end
 
+M.lines_for = lines_for -- (test bus)
+
 local function taps(search, rec, at)
   local bus, block = search.bus, search.block
-  local lines, why = lines_for(bus, block, at.side)
+  local lines, why = lines_for(bus, block, at.side, at.x0)
   if not lines then return why end
   local splitters = {}
   for k, branch in ipairs(block.branches) do splitters[k] = at.x0 + branch.x - 1 end

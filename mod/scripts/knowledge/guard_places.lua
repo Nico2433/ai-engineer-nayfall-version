@@ -51,10 +51,28 @@ function M.at(surface, force, pos)
   return best
 end
 
--- The place that holds `turret`: one something was lost at lately or the cloud is at, that it can fire on; else nil.
-function M.holding(turret)
-  local p = M.at(turret.surface.index, turret.force.index, turret.position)
-  if p and util.distance(p.position, turret.position) <= M.COVER and (p.cloud or (p.lost_at and game.tick - p.lost_at < M.MEMORY)) then return p end
+-- Which place a turret at `at` ({x, y}) holds, as a function of `at`: one something was lost at lately or the cloud is at, that it
+-- can fire on; else nil. The record is read once: each turret then asks only the places of its own square (there are bases with a
+-- thousand).
+function M.holder(surface, force)
+  local squares = {}
+  for _, p in ipairs(M.list(surface, force)) do
+    if p.cloud or (p.lost_at and game.tick - p.lost_at < M.MEMORY) then
+      for cx = math.floor((p.position.x - M.COVER) / CELL), math.floor((p.position.x + M.COVER) / CELL) do
+        squares[cx] = squares[cx] or {}
+        for cy = math.floor((p.position.y - M.COVER) / CELL), math.floor((p.position.y + M.COVER) / CELL) do
+          squares[cx][cy] = squares[cx][cy] or {}
+          table.insert(squares[cx][cy], p)
+        end
+      end
+    end
+  end
+  return function(at)
+    local column = squares[math.floor(at.x / CELL)]
+    for _, p in ipairs(column and column[math.floor(at.y / CELL)] or {}) do
+      if util.distance(p.position, at) <= M.COVER then return p end
+    end
+  end
 end
 
 -- Every place of a surface and force, by key.

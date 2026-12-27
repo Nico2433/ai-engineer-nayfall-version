@@ -109,7 +109,7 @@ local kind_pickup = {
       end
       -- (Mined on somebody's order: taken out, as if their own hand had. The engineer's own moves aren't.)
       if job.ordered then parts.taken(job.unit, nil, nil, true) else parts.moved(job.unit) end
-      return {picked_up = job.name}
+      return {picked_up = job.name, left_bare = job.left_bare}
     end
     if job.target.type == "character-corpse" then
       -- (A character's corpse is taken whole in one tick, not mined for seconds.)

@@ -77,6 +77,7 @@
   "arms_line": {
     "blocked": "function",
     "blockers": "function",
+    "first_hit": "function",
     "own_in_line": "function",
     "rounds_to_clear": "function",
     "scenery": "function"
@@ -162,6 +163,7 @@
     "lines_make": "function",
     "lines_plan": "function",
     "lines_step": "function",
+    "live_here": "function",
     "log": "function",
     "looking": "function",
     "machine_fuel": "function",
@@ -602,6 +604,7 @@
     "around": "function",
     "available": "function",
     "barred": "function",
+    "before_drills": "function",
     "build_views": "function",
     "chests_holding": "function",
     "choose": "function",
@@ -677,6 +680,7 @@
     "building": "function",
     "cancel": "function",
     "column": "function",
+    "cure": "function",
     "forget_engineer": "function",
     "forget_missing": "function",
     "forget_surface": "function",
@@ -780,6 +784,7 @@
   "block_site": {
     "entity_name": "function",
     "kept": "function",
+    "lines_for": "function",
     "place_of": "function",
     "start": "function",
     "step": "function",
@@ -943,6 +948,11 @@
     "start": "function",
     "step": "function"
   },
+  "bus_feed": {
+    "dead_text": "function",
+    "start": "function",
+    "step": "function"
+  },
   "bus_find": {
     "RADIUS": "number",
     "belt_count": "function",
@@ -959,6 +969,7 @@
     "capacity": "function",
     "center": "function",
     "describe": "function",
+    "further_text": "function",
     "read": "function",
     "side_name": "function",
     "tier": "function",
@@ -1273,6 +1284,7 @@
   },
   "crafts": {
     "PATIENCE": "number",
+    "abort": "function",
     "asked": "function",
     "available": "function",
     "awaits": "function",
@@ -1334,6 +1346,7 @@
     "assess": "function",
     "assess_route": "function",
     "describe": "function",
+    "enemies_about": "function",
     "reach": "function",
     "record_death": "function",
     "way_round": "function"
@@ -1846,6 +1859,7 @@
     "is_roaming": "function",
     "keeps_off": "function",
     "left_out": "function",
+    "max_health": "function",
     "moves": "function",
     "near": "function",
     "near_route": "function",
@@ -2122,6 +2136,16 @@
     "make": "function",
     "unvec": "function",
     "vec": "function"
+  },
+  "gear_swap": {
+    "ask": "function",
+    "bad_moment": "function",
+    "can": "function",
+    "exchange": "function",
+    "finish": "function",
+    "lifted": "function",
+    "said": "function",
+    "take": "function"
   },
   "geometry": {
     "DIRECTIONS": "table",
@@ -2444,6 +2468,13 @@
     "is": "function",
     "named": "function"
   },
+  "grid": {
+    "item_of": "function",
+    "put_from": "function",
+    "quality_name": "function",
+    "refuel": "function",
+    "take_to": "function"
+  },
   "group": {
     "GAP": "number",
     "MACHINE_TYPES": "table",
@@ -2503,7 +2534,7 @@
     "gathered": "function",
     "ghost_taken": "function",
     "held": "function",
-    "holding": "function",
+    "holder": "function",
     "list": "function",
     "lost": "function",
     "mend": "function",
@@ -2839,6 +2870,7 @@
     "may_break": "function",
     "named_hold": "function",
     "nearest": "function",
+    "network_makes": "function",
     "network_worked": "function",
     "never_takes": "function",
     "not_taken": "function",
@@ -2939,9 +2971,12 @@
   "jobs_making": {
     "BIG_DRILLS": "number",
     "BIG_ORDER": "number",
+    "BY_HAND": "string",
     "drill_fed": "function",
     "furnace_steps": "function",
     "in_store": "function",
+    "lacking": "function",
+    "no_drills": "function",
     "raw_for": "function",
     "raw_source": "function",
     "smelted_from": "function",
@@ -3368,6 +3403,7 @@
     "text": "function",
     "tick": "function",
     "told": "function",
+    "told_no": "function",
     "vehicle": "function",
     "vehicle_at": "function",
     "vehicle_by_id": "function",
@@ -3522,6 +3558,7 @@
     "of_goal": "function",
     "of_other_goal": "function",
     "on_spot": "function",
+    "ordered": "function",
     "placed": "function",
     "plan": "function",
     "post_died": "function",
@@ -4057,9 +4094,11 @@
     "entry": "function",
     "flight": "function",
     "flight_ticks": "function",
+    "grid_cells": "function",
     "heal": "function",
     "heal_items": "function",
     "incoming": "function",
+    "outclasses": "function",
     "over_time": "function",
     "per_shot": "function",
     "priority": "function",
@@ -4158,7 +4197,6 @@
   },
   "turret_posts": {
     "left_bare": "function",
-    "of": "function",
     "words": "function"
   },
   "unlock": {

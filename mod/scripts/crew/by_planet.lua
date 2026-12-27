@@ -6,7 +6,7 @@
 local M = {}
 
 -- Of the planet.
-local REC_STAYS = [[base_look bus_offered farm_tried farm_why fuel_cycle fuel_loops fuel_wait goal_turn guns_left guns_refused no_fuel_mine own_view pack_left placed pollution
+local REC_STAYS = [[base_look bus_offered farm_tried farm_why fuel_cycle fuel_loops fuel_wait goal_turn guns_left guns_refused no_drills no_fuel_mine own_view pack_left placed pollution
   pollution_control refused seed_tried starved supply_tried]]
 local DEFENSE_STAYS = [[better_at choice clear_refused evo_mark clear_target fortify guns_told hoard_looked hoard_next hoard_told kit_foes kit_idle last last_craft last_repair low
   next_better next_repair reload_waits no_packs_told no_packs_till next_upkeep on_planned refuge robots shelled short short_told skips slot_probe smelting_till swapped told worst]]
@@ -15,7 +15,7 @@ local REC_ALONG = [[adopted aim aimed ammo_swap app_cheats armor_again asked ate
   capsule_last capsule_next capsule_sent capsule_thrown chart chat_gen color corpse corpse_forgotten corpse_held corpses craft_mark crafting crafting_quiet
   crafts deaths deciding_goal died_on discharge_next discharged dying dying_told engage entity escape fall_back given_view healed held_order held_stock history id
   job keep_at keeping_out keep_held kit_given kit_told label last_end left_behind legacy lines machine_waits marker marker_name memory model name number outside_chests marked own_research shown
-  owner owner_wrote paused_told pins place_told put_away queued recall_token remind respawn_note ride shooting speaker speaker_next starter stay_in storm task_asker
+  owner owner_wrote paused_told pins place_told put_away queued recall_token remind respawn_note ride shooting speaker speaker_next starter stay_in storm swap task_asker
   travel turn_stamp unlock_short unmade unlocked velocity world_surface]]
 local DEFENSE_ALONG = [[aim arm_done busy_at calm_until had_turn hit hit_by_vehicle hit_told kit kit_next kit_on kit_run kite taken]]
 -- Kept here by surface name: `auto` and what the lists above say stays.

@@ -5,7 +5,11 @@ local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
+local calm = require("scripts.knowledge.calm")
 local M = {}
+
+-- Whether enemies are too near for what is to be done where `e` stands: `what`, a name in knowledge/calm.lua.
+function M.enemies_about(e, what) return enemies.any_near(e.surface, e.force, e.position, calm[what]) end
 
 local SEARCH = 160              -- tiles around a spot searched for nests and worms
 local WORM_MARGIN = 8           -- tiles kept beyond a worm's range

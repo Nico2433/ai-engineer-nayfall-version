@@ -260,6 +260,7 @@ end
 jobs.to_hand = function(rec) return autopilot.to_hand(rec) end
 
 jobs.get_items = function(rec, list, label)
+  autopilot.live_here(rec)
   return autopilot.nested(rec, function()
     return autopilot.H.get_items(rec, autopilot.survey(rec), list, label, {no_harvest = true})
   end)

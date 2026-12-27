@@ -448,7 +448,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     check_match!(
         "game/base",
         starter_out["after"].as_str().ok_or("expected text")?,
-        "drills built for it",
+        "no more drills are built for it",
         "after its own drill is gone, drills are built for it: {}",
         starter_out
     );

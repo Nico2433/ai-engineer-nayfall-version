@@ -526,14 +526,23 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
         server,
         "local a, b, c = put('gun-turret', 18, 0), put('gun-turret', 20, 0), put('gun-turret', 90, 0) \
          eng(900, -20, 0) put('stone-furnace', 21, 5).die('enemy', biter(24, 5)) \
-         local P = mod('turret_posts') local w = P.words({a, b, c}) says({w.guarding or '', w.in_the_open or '', P.left_bare({a, b}) or ''})",
+         local P = mod('turret_posts') local w = P.words({a, b, c}, storage.engineers[900].entity) \
+         mod('knowledge.guard_places').cloud(s.index, f.index, 900, {{x = 200, y = 0, near = true}}, {}) local d, e = put('gun-turret', 198, 0), put('gun-turret', 202, 0) \
+         e.insert{name = 'firearm-magazine', count = 10} local one = P.left_bare({d}) d.insert{name = 'firearm-magazine', count = 10} \
+         says({w.guarding or '', w.in_the_open or '', P.left_bare({a, b}) or '', P.words({d}, storage.engineers[900].entity).guarding or '', \
+           one or '', P.left_bare({d, e}) or ''})",
     )
     .await?;
     let said = |i: usize, part: &str| got[i].as_str().unwrap_or_default().contains(part);
     row(
         &mut wrong,
         "turrets still guard a place whose buildings are gone",
-        said(0, "2 at (") && said(1, "1 at (90,0)") && said(2, "the guarded spot at ("),
+        said(0, "2 at (")
+            && said(1, "1 at (90,0)")
+            && said(2, "the guarded spot at (")
+            && said(3, "1 at (198,0)")
+            && got[4] == json!("")
+            && said(5, "the guarded spot at (200,0)"),
         &got,
     );
 

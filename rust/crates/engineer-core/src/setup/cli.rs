@@ -26,29 +26,6 @@ pub(super) fn ask_model(host: &mut dyn Host, previous: Option<&str>) -> String {
         .unwrap_or(DEFAULT_MODEL.into())
 }
 
-pub(super) fn ask_effort(host: &mut dyn Host, previous: Option<&str>) -> String {
-    let levels = EFFORTS;
-    let current = previous.filter(|p| !p.is_empty());
-    let start = levels
-        .iter()
-        .position(|l| Some(*l) == Some(current.unwrap_or("medium")))
-        .map(|i| i + 1)
-        .unwrap_or(0)
-        .to_string();
-    host.say("\nHow hard should Claude think before acting?");
-    explain(
-        host,
-        current.is_none(),
-        &["More effort makes fewer mistakes but each action costs more and takes longer."],
-    );
-    host.say("  1. Low  2. Medium (recommended)  3. High");
-    let answer = ask(host, &format!("Choose 1-3 [{start}]: "), &start);
-    pick(&levels, number(&answer), 1)
-        .map(String::from)
-        .or_else(|| current.map(String::from))
-        .unwrap_or("medium".into())
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Provider {
     Api(&'static str),
@@ -333,14 +310,14 @@ pub(super) fn ask_cli(host: &mut dyn Host, kind: CliKind, previous: Option<&Conf
         "Effort (OpenCode takes it as a model variant, provider/model#effort, which only some models have; none otherwise)".to_string()
     } else {
         format!(
-            "{}'s own reasoning effort; none: the one in the app's settings",
+            "{}'s own reasoning effort; none: the model's default",
             kind.label()
         )
     };
     let effort = ask_reasoning(
         host,
         &effort_question,
-        current.as_ref().and_then(|c| c.effort.as_deref()),
+        current.as_ref().and_then(|c| c.level()),
     );
     let same = before.iter().find(|p| {
         p.backend == kind
@@ -348,7 +325,7 @@ pub(super) fn ask_cli(host: &mut dyn Host, kind: CliKind, previous: Option<&Conf
             && p.opencode_local.as_ref().map(|l| &l.url) == opencode_local.as_ref().map(|l| &l.url)
             && (p.allow_managed_policy == Some(true)) == allow_managed
             && (p.cheats == Some(true)) == cheats
-            && p.effort == effort
+            && p.level() == effort.as_deref()
     });
     let mut taken: HashSet<String> = before.iter().map(|p| p.name.clone()).collect();
     taken.extend(
@@ -374,6 +351,7 @@ pub(super) fn ask_cli(host: &mut dyn Host, kind: CliKind, previous: Option<&Conf
                 allow_managed_policy: allow_managed.then_some(true),
                 cheats: cheats.then_some(true),
                 effort,
+                model_effort: None,
                 opencode_local,
             }
         }

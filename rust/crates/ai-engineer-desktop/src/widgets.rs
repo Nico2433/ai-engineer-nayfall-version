@@ -6,7 +6,8 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Margin, Response, RichText, Sense, Stroke, Ui, Vec2,
     WidgetInfo, WidgetType,
 };
-use engineer_core::config::{EFFORTS, LocalApi, context_problem, trim_url, url_problem};
+use engineer_core::config::{LocalApi, context_problem, trim_url, url_problem};
+use engineer_core::settings::EffortChoice;
 
 pub fn local_api_picker(ui: &mut Ui, api: &mut Option<LocalApi>) {
     label_small(ui, "Server API");
@@ -592,16 +593,71 @@ pub fn capitalized(word: &str) -> String {
         .collect()
 }
 
-/// The reasoning efforts as buttons.
-pub fn effort_names() -> [String; 3] {
-    EFFORTS.map(capitalized)
-}
-
 /// The switch for the cheat tools of the model in use or being set up.
 pub fn cheats_toggle(ui: &mut Ui, on: bool, label: &str, actions: &mut Vec<Action>) {
     let mut cheats = on;
     let hint = "Lets the engineer run any Lua. The map must also allow cheats. Per model.";
     if toggle(ui, &mut cheats, label, hint).changed() {
         actions.push(Action::SetCheats(cheats));
+    }
+}
+
+/// The one choice of a model's reasoning effort, wherever a model is chosen: the levels are the model's own, in its
+/// program's order. Returns what was picked ("default": nothing is sent). A model with nothing to choose shows nothing,
+/// or the line that says why.
+pub fn effort_picker(
+    ui: &mut Ui,
+    salt: impl std::hash::Hash,
+    choice: &EffortChoice,
+) -> Option<String> {
+    let mut picked = None;
+    ui.vertical(|ui| {
+        if !choice.levels.is_empty() {
+            label_small(ui, "Effort");
+            let default = match &choice.default {
+                Some(d) => format!("Default ({})", capitalized(d)),
+                None => "Default (the model's own)".into(),
+            };
+            let own = choice
+                .own
+                .as_ref()
+                .filter(|o| choice.levels.iter().any(|l| l.id == **o));
+            egui::ComboBox::from_id_salt(("effort", salt))
+                .width(190.0)
+                .selected_text(own.map_or_else(|| default.clone(), |o| capitalized(o)))
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(own.is_none(), &default)
+                        .hand()
+                        .clicked()
+                        && choice.own.is_some()
+                    {
+                        picked = Some("default".to_string());
+                    }
+                    for l in &choice.levels {
+                        let here = own == Some(&l.id);
+                        let mut r = ui.selectable_label(here, capitalized(&l.id)).hand();
+                        if let Some(hint) = &l.hint {
+                            r = r.on_hover_text(hint);
+                        }
+                        if r.clicked() && !here {
+                            picked = Some(l.id.clone());
+                        }
+                    }
+                })
+                .response
+                .hand();
+        }
+    });
+    picked
+}
+
+/// What goes under a row with an effort choice: what it costs, and why a saved level isn't used.
+pub fn effort_note(ui: &mut Ui, choice: &EffortChoice) {
+    if !choice.levels.is_empty() {
+        label_small(ui, "More effort is slower and uses more of your plan.");
+    }
+    if let Some(line) = &choice.line {
+        label_small(ui, line);
     }
 }

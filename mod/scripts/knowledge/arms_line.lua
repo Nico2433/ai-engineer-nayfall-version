@@ -75,6 +75,17 @@ end
 -- Whether a round of `info` (threat.ammo) fired by `rec`'s engineer at `target` runs into scenery first. Asked every tick of a
 -- fight, so an answer is kept LINE_TICKS, or until the engineer has moved (in its record: a joining player has the same ones).
 local LINE_TICKS, LINE_MOVED = 15, 2
+-- What a round from the engineer at `target` runs into first: the nearest of `others` on its line, else the target itself.
+function M.first_hit(rec, target, others, info)
+  if not info.stopped then return target end
+  local a = rec.entity.position
+  local hit, near = target, util.distance(a, target.position)
+  for _, t in ipairs(M.blockers(others, a, target.position, info.stopped.width)) do
+    local d = util.distance(a, t.position)
+    if d < near and struck(t, info.stopped.layers) then hit, near = t, d end
+  end
+  return hit
+end
 function M.blocked(rec, target, info)
   if not info.stopped then return false end
   local e = rec.entity

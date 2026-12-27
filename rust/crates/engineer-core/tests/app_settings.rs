@@ -31,21 +31,34 @@ fn humor_and_effort_take_only_their_values() {
     set_humor(&mut c, 0).unwrap();
     assert_eq!(c.manner.humor, Some(0));
     assert!(set_humor(&mut c, 4).is_err() && set_humor(&mut c, -1).is_err());
-    set_effort(&mut c, "high").unwrap();
-    assert_eq!(c.manner.effort, "high");
-    assert!(set_effort(&mut c, "max").is_err());
-    assert_eq!(c.manner.effort, "high");
+    // `effort` is the model in use's: a local server's only toggles reasoning.
+    let env = keyed();
+    assert!(set_effort(&mut c, &env, "high").is_err());
+    c.active_profile = Some("codex".into());
+    set_effort(&mut c, &env, "high").unwrap();
+    assert!(set_effort(&mut c, &env, "extreme").is_err());
+    let level = |c: &Config| {
+        c.cli_profiles.as_ref().unwrap()[0]
+            .level()
+            .map(String::from)
+    };
+    assert_eq!(level(&c).as_deref(), Some("high"));
+    set_effort(&mut c, &env, "default").unwrap();
+    assert_eq!(level(&c), None);
+    // (The general one, 0.2.79's, is left as it was.)
+    assert_eq!(c.manner.effort, "medium");
 }
 
 #[test]
 fn cheats_and_think_go_where_each_kind_of_model_keeps_them() {
     let env = keyed();
     let mut c = config();
-    // A Claude model: the per-model map; it has no think switch and takes the general effort.
+    // A Claude model: the per-model maps; it has no think switch.
     set_profile_flag(&mut c, &env, "claude-opus", Flag::Cheats(true)).unwrap();
     assert!(c.profile_cheats.as_ref().unwrap()["claude-opus"]);
     assert!(set_profile_flag(&mut c, &env, "claude-opus", Flag::Think(true)).is_err());
-    assert!(set_profile_flag(&mut c, &env, "claude-opus", Flag::Effort("low".into())).is_err());
+    set_profile_flag(&mut c, &env, "claude-opus", Flag::Effort("low".into())).unwrap();
+    assert_eq!(c.profile_effort.as_ref().unwrap()["claude-opus"], "low");
     // A coding CLI: its profile.
     set_profile_flag(&mut c, &env, "codex", Flag::Cheats(true)).unwrap();
     set_profile_flag(&mut c, &env, "codex", Flag::Effort("low".into())).unwrap();

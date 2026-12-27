@@ -142,25 +142,6 @@ pub async fn run() -> R<()> {
             check!(T, !off.ok && off.error.contains("use-force-production"), "refused with the setting off: {} {}", off.result, off.error);
             modj(server, "settings.global['ai-engineer-use-force-production'] = {value = true} rcon.print('{}')").await?;
 
-            // More than the lines have, half the iron smelters starved: blocked, saying what they really give.
-            stoke(server, 10).await?;
-            let much = goal(server, json!({"item": "logistic-science-pack", "x": 0, "y": 3, "per_minute": 60})).await?;
-            remember(server, &much["id"]).await?;
-            let refused = server
-                .until("the refusal", 180.0, async || {
-                    let s = state(server).await?;
-                    Ok((s["phase"] == json!("blocked") || s["phase"] == json!("done")).then_some(s))
-                })
-                .await?;
-            let told = goal(server, json!({"action": "status", "id": much["id"]})).await?;
-            println!("asked 60/min: {}", told["reason"]);
-            let why = told["reason"].as_str().unwrap_or("");
-            // (Ten of twenty iron smelters starved: about 3.1/s is made, not 6.25.)
-            let made = why.split("left on a line (").last().and_then(|r| r.split(' ').next()).and_then(|n| n.parse::<f64>().ok()).unwrap_or(0.0);
-            check!(T, refused["phase"] == json!("blocked") && told["status"] == json!("BLOCKED") && why.starts_with("RATE_LIMIT"), "too much is refused: {told}");
-            check!(T, (2.8..3.8).contains(&made), "starved smelters count for what they give: {made} {told}");
-            goal(server, json!({"action": "cancel", "id": much["id"]})).await?;
-
             stoke(server, 0).await?;
             let added = goal(server, json!({"item": "logistic-science-pack", "x": 0, "y": 3})).await?;
             println!("added: {added}");
@@ -177,11 +158,11 @@ pub async fn run() -> R<()> {
             let planned = wait(server, "the site", |s| !s["all"].is_null()).await?;
             let info = modj(server, "local b = mod('block_build').get(storage.block) rcon.print(helpers.table_to_json({rate = b.block.rate, w = b.block.w, h = b.block.h, left = b.left, totals = b.totals, bill = b.bill, to_craft = b.to_craft, side = b.site.side, lines = b.site.lines}))").await?;
             println!("planned: {info}");
-            // (20 and 30 stone furnaces. The gear and cable machines could ask for 2 and 1 a second; the slow inserters give the
+            // (The lines come from chests, which can't be seen past: each counts as fed in full. The gear and cable machines could ask for 2 and 1 a second; the slow inserters give the
             // gear machine 0.8, and that is what counts.)
             let of = |what: &str, item: &str| info[what][item].as_f64().unwrap_or(0.0);
             let total = |item: &str, key: &str| info["totals"][item][key].as_f64().unwrap_or(0.0);
-            check!(T, (5.6..6.7).contains(&total("iron-plate", "made")), "iron made, measured: {info}");
+            check!(T, total("iron-plate", "made") == 15.0 && info["totals"]["iron-plate"]["unseen"] == json!(true), "a chest's line counts in full, as unseen: {info}");
             check!(T, (total("iron-plate", "asked") - 2.0).abs() < 0.01, "iron asked for: {info}");
             check!(T, (0.6..1.2).contains(&total("iron-plate", "taken")), "iron really taken: {info}");
             for item in ["iron-plate", "copper-plate"] {

@@ -130,6 +130,7 @@ fn via_window(tag: &str, brain: Brain) -> (Value, Vec<String>) {
             port: 27015,
             password: "pw".into(),
             humor: 2,
+            effort: None,
         },
         None,
         false,
@@ -221,6 +222,7 @@ fn an_openai_compatible_api_is_a_provider_with_its_models_and_a_key_that_belongs
         port: 27015,
         password: "pw".into(),
         humor: 2,
+        effort: None,
     };
     // The same checks as every address: a user name in it, no scheme, a query.
     for bad in ["http://u:p@h/v1", "api.openai.com/v1", "https://h/v1?key=1"] {
@@ -340,6 +342,7 @@ fn the_wizard_refuses_what_setup_refuses_and_writes_nothing() {
         port: 27015,
         password: "pw".into(),
         humor: 2,
+        effort: None,
     };
     let e = wizard_finish(
         &fx.opts(),
@@ -417,6 +420,7 @@ fn a_coding_cli_through_the_wizard_is_a_profile_without_a_key() {
             port: 27015,
             password: "pw".into(),
             humor: 1,
+            effort: None,
         },
         None,
         false,
@@ -455,6 +459,7 @@ fn set_up(fx: &Fx) {
             port: 27015,
             password: "pw".into(),
             humor: 2,
+            effort: None,
         },
         None,
         false,
@@ -605,6 +610,7 @@ fn neither_the_window_nor_the_console_setup_loses_a_setting_it_wasnt_asked_to_ch
             port: 27015,
             password: "pw".into(),
             humor: 3,
+            effort: None,
         },
         Some(&everything()),
         false,

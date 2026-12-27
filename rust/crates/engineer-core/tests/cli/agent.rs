@@ -431,7 +431,7 @@ async fn a_cli_is_refused_take_all_unless_the_owner_asked_for_everything_at_the_
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_coding_cli_reasons_as_the_settings_say_now_unless_its_profile_says_its_own() {
+async fn a_coding_cli_reasons_at_its_profiles_own_effort_and_the_general_one_is_not_sent() {
     local(async {
         let (dir, root) = (TempDir::new("effort"), TempDir::new("effort-root"));
         let r = root.join("r.json");
@@ -449,11 +449,7 @@ async fn a_coding_cli_reasons_as_the_settings_say_now_unless_its_profile_says_it
             Some(own),
         )
         .unwrap();
-        for (agent, saved, used) in [
-            (&general, "medium", "medium"),
-            (&general, "high", "high"),
-            (&own, "high", "low"),
-        ] {
+        for (agent, saved, used) in [(&general, "high", None), (&own, "high", Some("low"))] {
             agent.take_manner(&engineer_core::config::Manner::new(saved, None));
             let hooks = TestHooks::new();
             agent
@@ -461,7 +457,10 @@ async fn a_coding_cli_reasons_as_the_settings_say_now_unless_its_profile_says_it
                 .await
                 .unwrap();
             let args = report(&r)["args"].to_string();
-            assert!(args.contains(&format!(r#""--effort","{used}""#)), "{args}");
+            match used {
+                Some(used) => assert!(args.contains(&format!(r#""--effort","{used}""#)), "{args}"),
+                None => assert!(!args.contains(r#""--effort""#), "{args}"),
+            }
         }
     })
     .await;

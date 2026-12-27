@@ -76,7 +76,10 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     // (Without a way to iron: the furnaces' drills stand on the only ore, and a starter of its own has nothing to burn.)
     let none = ask(server, "", "insert", insert("iron-plate", 20)).await?;
     untouched("nothing of its own", &none)?;
-    for want in NAMED {
+    for want in [
+        "you lack 20 more iron-plate (you hold 0): 200 iron-plate in the chest at (10.5,0.5), 320 with the others: not mine to take: ping it",
+        "No drills are built for it",
+    ] {
         check!(
             "far-stock/theirs",
             none.said.contains(want),

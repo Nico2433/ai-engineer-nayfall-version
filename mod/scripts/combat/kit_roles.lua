@@ -175,7 +175,7 @@ end
 -- What a gun firing `ammo` is worth against `proto`: a shot's damage after its resistances, capped at its health, times the shots a
 -- second, plus damage over time.
 local function value_vs(e, g, ammo, proto)
-  return arms.gun_value(e.force, g, {threat.entry(proto, 1)}, ammo)
+  return arms.gun_value(e.force, g, {threat.entry(proto, 1, enemies.max_health(proto, e.surface))}, ammo)
 end
 -- The keys of what `roles` chooses, in the order the slots and the fetch take them.
 M.ROLE_KEYS = {"general", "area", "priority", "backup", "spare"}

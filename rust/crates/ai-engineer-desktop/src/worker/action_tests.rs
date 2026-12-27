@@ -30,10 +30,19 @@ async fn each_setting_is_saved_and_shown() {
     let rig = rig();
     rig.saves(Action::SetHumor(3), |o| o.manner.level() == 3)
         .await;
-    rig.saves(Action::SetEffort("high".into()), |o| {
-        o.manner.effort == "high"
-    })
-    .await;
+    let effort = |value: &str| Action::SetModelEffort {
+        name: "codex".into(),
+        value: value.into(),
+    };
+    let own = |o: &Overview| {
+        o.providers
+            .iter()
+            .flat_map(|p| &p.models)
+            .find(|m| m.name == "codex")
+            .and_then(|m| m.effort.own.clone())
+    };
+    rig.saves(effort("high"), move |o| own(o).as_deref() == Some("high"))
+        .await;
     rig.saves(Action::SetCheats(true), |o| o.cheats == Some(true))
         .await;
     rig.saves(Action::SetThink(true), |o| o.think == Some(true))
@@ -68,10 +77,10 @@ async fn each_setting_is_saved_and_shown() {
     }
     // What can't be is refused, and changes nothing.
     rig.forget();
-    rig.act(Action::SetEffort("enormous".into()));
+    rig.act(effort("enormous"));
     rig.told("refused", refused).await;
     let o = commands::overview(&rig.opts, &Default::default()).unwrap();
-    assert_eq!(o.manner.effort, "high");
+    assert_eq!(own(&o).as_deref(), Some("high"));
 }
 
 #[tokio::test]
