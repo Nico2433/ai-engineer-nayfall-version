@@ -70,6 +70,17 @@ local function apart(rec, skip)
   return setmetatable(skip, {__index = function(_, unit) return own[unit] ~= nil end})
 end
 
+-- The force's chests that hold `item`, for base_supply.far, by the index's reading (a minute old at most), or nil while there is none.
+local function chests_with(surface, force, item)
+  local held = index.get(surface, force)
+  if not held then return nil end
+  local out = {}
+  for _, r in ipairs(held.stores[item] or {}) do
+    if r.chest and r.entity.valid and r.entity.type == "container" then out[#out + 1] = r.entity end
+  end
+  return out
+end
+
 -- The places for `need` of `item`, in the order it walks them from `opts.at` (default: where it stands), each {tier, entity, unit, inv, avail,
 -- x, y, own (a far one of its own), kind and entry (the force's: base_supply's)}; whether they bring it all; whether the base is still being
 -- looked through (not a shortage yet); and why the nearest chest holding it was refused, when none may be taken from. When not all of it can be
@@ -156,7 +167,7 @@ function P.plan(rec, item, quality, need, opts)
   end
   if on then
     local far
-    far, why = base_supply.far(rec, item, need, skip)
+    far, why = base_supply.far(rec, item, need, skip, chests_with)
     for _, c in ipairs(far) do
       if not seen[c.unit] and free(c.entity, c.avail) > 0 then c.tier, list[#list + 1] = 4, c end
     end

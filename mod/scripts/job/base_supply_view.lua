@@ -419,8 +419,9 @@ end
 
 -- The force's chests on the surface (and burner drills in a ring) that may be taken from, hold some of `item` past their floor and are near
 -- enough for what they'd bring, nearest first, up to one that brings `need` by itself: a list for the choice (`avail`: M.worth). And why
--- the nearest chest holding it was refused, when none may be taken from. `skip`: unit numbers left out.
-function M.far(rec, item, need, skip)
+-- the nearest chest holding it was refused, when none may be taken from. `skip`: unit numbers left out. `among(surface, force, item)`: the
+-- force's chests that hold it when that is known, or nil: then every chest is read.
+function M.far(rec, item, need, skip, among)
   if not M.on() then return {} end
   skip = skip or {}
   local e, now = rec.entity, game.tick
@@ -461,7 +462,7 @@ function M.far(rec, item, need, skip)
       held = held or m.get_item_count(item) > 0
     end
   end
-  consider(M.standing(e.surface, e.force, "container"))
+  consider(among and among(e.surface, e.force, item) or M.standing(e.surface, e.force, "container"))
   if prototypes.item[item].fuel_value > 0 then consider(M.standing(e.surface, e.force, "mining-drill")) end
   table.sort(found, function(a, b)
     if a.d ~= b.d then return a.d < b.d end
