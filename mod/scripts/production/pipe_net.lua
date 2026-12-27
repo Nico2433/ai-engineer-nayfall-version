@@ -86,7 +86,8 @@ function M.read(pipe)
     if not HOLDS[e.type] then
       for i = 1, e.fluids_count do
         local on = false
-        for _, c in ipairs(e.get_fluid_box_pipe_connections(i)) do
+        -- (A fluid wagon counts a fluid and has no fluid box: nil.)
+        for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do
           local t = c.target
           if t and t.has_fluid_segment(c.target_fluidbox_index) and t.get_fluid_segment_id(c.target_fluidbox_index) == id then on = true end
         end

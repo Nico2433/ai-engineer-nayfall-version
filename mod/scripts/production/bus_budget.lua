@@ -1,5 +1,5 @@
 -- What is left on a bus's lines (docs/plans/bus-blocks.md, section 6). What the line does now decides: made (what the
--- force's machines give of the item, no more than the belts carrying it hold) less what the standing takers took over a
+-- force's machines and drills give of the item, no more than the belts carrying it hold) less what the standing takers took over a
 -- game minute (products_finished), less what our blocks not built yet will take, shared over the lines that stood backed up
 -- at the mark (bus_meter): a line that isn't full has nothing to spare. A maker counts at what it really made over that
 -- minute; only one that waited with its output full, was never short of anything and whose line is backed up counts at full
@@ -33,7 +33,7 @@ function M.start(surface, force, bus, takes)
   end
   return {on = on, promised = takes or {}, made = {}, could = {}, asked = {}, taken = {}, smelted = {}, at = 1, pass = 1, watched = {},
     meter = bus_meter.start(surface, bus),
-    machines = index.every(surface, force, {"assembling-machine", "furnace"})}
+    machines = index.every(surface, force, {"assembling-machine", "furnace", "mining-drill"})}
 end
 
 -- Whether a machine stands because what it made has nowhere to go: it could give more.
@@ -51,6 +51,16 @@ end
 
 -- First pass: what a machine could ask for, and where its count of crafts stands.
 local function first(search, e)
+  -- (Drills count no crafts: what one digs is taken at its own speed, as it stands at both ends of the minute.)
+  if e.type == "mining-drill" then
+    for _, p in ipairs(group.digs(e)) do
+      if search.on[p.name] then
+        search.watched[#search.watched + 1] = {e = e, drill = true, held = held(e), starved = starved(e)}
+        return
+      end
+    end
+    return
+  end
   local recipe = group.recipe_of(e)
   if not recipe then return end
   local crafts = e.crafting_speed / recipe.energy
@@ -77,6 +87,17 @@ end
 local function second(search, w)
   local e = w.e
   if not e.valid then return end
+  if w.drill then
+    local working = e.status == defines.entity_status.working
+    if w.starved or starved(e) or not (working or w.held or held(e)) then return end
+    for _, p in ipairs(group.digs(e)) do
+      if search.on[p.name] then
+        search.made[p.name] = (search.made[p.name] or 0) + (working and p.rate or 0)
+        search.could[p.name] = (search.could[p.name] or 0) + p.rate
+      end
+    end
+    return
+  end
   local recipe = group.recipe_of(e)
   if not (recipe and recipe.name == w.recipe) then return end
   local done = (e.products_finished - w.at) * 60 / math.max(1, game.tick - w.tick) -- (productivity's extra crafts in)
@@ -116,7 +137,7 @@ local function finish(search)
     end
     local made = math.min(on.capacity, (full > 0 and search.could or search.made)[item] or 0)
     local left = math.max(0, made - taken - (search.promised[item] or 0))
-    search.total[item] = {made = made, taken = taken, asked = search.asked[item] or 0, smelted = search.smelted[item], full = full}
+    search.total[item] = {made = made, taken = taken, asked = search.asked[item] or 0, smelted = search.smelted[item], full = full, lines = #on.lines}
     search.left[item] = full > 0 and left / full or 0
   end
   search.machines, search.watched, search.meter = nil, nil, nil

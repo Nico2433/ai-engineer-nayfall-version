@@ -1,7 +1,7 @@
 //! How a bus is read and which one is meant: shapes a belt walk would follow, no place named, a line that carries nothing,
 //! and the same rule in the planner alone.
 use super::super::block_build::{ITEMS, goal};
-use super::super::block_world::{drawing, spec_lua};
+use super::super::block_world::{FIRST_MACHINE, drawing, spec_lua};
 use super::super::util::{list, modj};
 use super::{APP, CASES, GREEN, RED, T, later, mark, sited, world};
 use crate::server::Server;
@@ -299,5 +299,121 @@ pub(super) async fn planned(server: &Server) -> R<()> {
             drawing(&block)
         );
     }
+    Ok(())
+}
+
+/// A bus being built: lines that start part way, ghosts where it will go on, several belts an item. A third line begins
+/// 30 tiles down; asked at its start, its item is said to be further on, and a tap takes the belt that runs where it is.
+const BEING_BUILT: &str = r#"local s, f = game.surfaces[1], game.forces.player local R, Site, B = mod('bus_read'), mod('block_site'), mod('block_build')
+    for _, e in ipairs(s.find_entities_filtered{area = {{-42, -2}, {60, 40}}}) do if e.type ~= 'character' then e.destroy() end end
+    local function row(y, from, item)
+      for x = from, 59 do
+        local b = s.create_entity{name = 'transport-belt', position = {x + 0.5, y + 0.5}, direction = defines.direction.east, force = f}
+        for lane = 1, 2 do b.get_transport_line(lane).insert_at(0.5, {name = item}) end
+      end
+    end
+    row(0, -40, 'iron-plate') row(1, -40, 'copper-plate') row(4, 30, 'coal')
+    for x = 0, 20 do s.create_entity{name = 'entity-ghost', inner_name = 'transport-belt', position = {x + 0.5, 30.5}, force = f} end
+    local bus = assert(R.read(s, f, {x = 0.5, y = 0.5}))
+    local _, ghosts = R.read(s, f, {x = 10.5, y = 30.5})
+    local fake = {lines = {{y = 0, from = -40, to = 59, lanes = {left = 'iron-plate'}}, {y = 1, from = 30, to = 59, lanes = {left = 'iron-plate'}}}}
+    local block = {branches = {{item = 'iron-plate', x = 3}}}
+    -- A fluid wagon standing by a pipe net is nothing on it.
+    for x = -30, -20, 2 do s.create_entity{name = 'straight-rail', position = {x + 1, 23}, direction = defines.direction.east, force = f} end
+    assert(s.create_entity{name = 'fluid-wagon', position = {-25, 23}, orientation = 0.25, force = f})
+    local pipe = s.create_entity{name = 'pipe', position = {-24.5, 20.5}, force = f}
+    pipe.insert_fluid{name = 'water', amount = 50}
+    local net = mod('pipe_net').read(pipe)
+    local many = {totals = {['iron-plate'] = {made = 60, taken = 0, lines = 4, smelted = true}}, left = {['iron-plate'] = 15}}
+    local one = {totals = {['iron-plate'] = {made = 15, taken = 0, lines = 1, smelted = true}}, left = {['iron-plate'] = 15}}
+    rcon.print(helpers.table_to_json({lines = #bus.lines, said = R.further_text(bus, 'it takes coal'), ghosts = ghosts,
+      water = net and net.fluid, before = Site.lines_for(fake, block, 1, 0)[1], past = Site.lines_for(fake, block, 1, 40)[1],
+      many = B.cure(many, 'iron-plate'), one = B.cure(one, 'iron-plate')}))"#;
+
+/// Coal comes off drills, which craft nothing: one that stands with its belt full is what the line can give.
+const DRILL: &str = r#"local s, f = game.surfaces[1], game.forces.player
+    s.create_entity{name = 'coal', position = {39.5, 2.5}, amount = 1000}
+    for x = 30, 59 do local b = s.find_entity('transport-belt', {x + 0.5, 4.5})
+      for lane = 1, 2 do for k = 0, 3 do b.get_transport_line(lane).insert_at(0.125 + k / 4, {name = 'coal'}) end end end
+    local d = s.create_entity{name = 'burner-mining-drill', position = {40, 3}, direction = defines.direction.south, force = f}
+    d.insert{name = 'coal', count = 5}
+    storage.test_drill = d rcon.print('{}')"#;
+
+const DUG: &str = r#"local s, f = game.surfaces[1], game.forces.player
+    local bus = assert(mod('bus_read').read(s, f, {x = 40.5, y = 4.5}))
+    local B = mod('bus_budget') local search = B.start(s, f, bus)
+    B.step(search)
+    search.started, search.metered, search.meter = game.tick - B.TICKS, true, {lines = {}}
+    B.step(search)
+    local t = search.total.coal
+    rcon.print(helpers.table_to_json({status = storage.test_drill.status == defines.entity_status.waiting_for_space_in_destination,
+      made = t.made, left = search.left.coal}))"#;
+
+pub(super) async fn being_built(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(&CASES[0])).await?;
+    let got = modj(server, BEING_BUILT).await?;
+    println!("  {got}");
+    let text = |k: &str| got[k].as_str().unwrap_or("").to_string();
+    check!(
+        T,
+        got["lines"] == json!(2) && text("said").contains("30 tiles further east"),
+        "what runs further on is said: {got}"
+    );
+    check!(
+        T,
+        text("ghosts").contains("only ghost belts"),
+        "a ping on ghosts says so: {got}"
+    );
+    check!(
+        T,
+        got["water"] == json!("water"),
+        "a fluid wagon by a pipe net: {got}"
+    );
+    check!(
+        T,
+        got["before"] == json!(0) && got["past"] == json!(1),
+        "the belt that runs where the tap is: {got}"
+    );
+    check!(
+        T,
+        text("many").contains("one of the 4") && text("one").contains("smelter block"),
+        "the cure is true: {got}"
+    );
+
+    modj(server, DRILL).await?;
+    // (Its status is set by the ticks that follow.)
+    let dug = server
+        .until("the drill to stand", 60.0, async || {
+            let dug = modj(server, DUG).await?;
+            Ok((dug["status"] == json!(true)).then_some(dug))
+        })
+        .await?;
+    println!("  {dug}");
+    check!(
+        T,
+        dug["made"].as_f64().unwrap_or(0.0) > 0.2 && dug["left"].as_f64().unwrap_or(0.0) > 0.2,
+        "a drill's coal counts: {dug}"
+    );
+
+    // At one machine an inserter still short is said as what would help.
+    modj(server, FIRST_MACHINE).await?;
+    let lua = format!(
+        "{} local block, why if spec then block, why = Sh.plan(spec) else why = unfit end rcon.print(helpers.table_to_json({{why = why or 'built'}}))",
+        spec_lua(
+            "iron-gear-wheel",
+            &["iron-plate"],
+            "function(n) return n == 'inserter' end"
+        )
+    );
+    let slow = modj(server, &lua).await?;
+    println!("  {slow}");
+    check!(
+        T,
+        slow["why"]
+            .as_str()
+            .is_some_and(|w| w.starts_with("one machine of it")),
+        "an inserter limit is said plainly: {slow}"
+    );
     Ok(())
 }

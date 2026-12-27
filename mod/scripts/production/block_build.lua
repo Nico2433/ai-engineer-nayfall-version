@@ -370,7 +370,10 @@ function phases.recipes(b, rec)
   local found, why, missing = block_plan.step(b.recipes)
   if found == nil then return end
   b.recipes = nil
-  if not found then return M.no_shape(b, rec, why .. ". " .. bus_read.describe(b.bus) .. "." .. (missing and empty_text(b.bus) or ""), missing) end
+  if not found then
+    return M.no_shape(b, rec, why .. ". " .. bus_read.describe(b.bus) .. "." ..
+      (missing and (bus_read.further_text(b.bus, why) .. empty_text(b.bus)) or ""), missing)
+  end
   local e = rec.entity
   b.found = found
   b.budget = bus_budget.start(e.surface, e.force, b.bus, promised(b))
@@ -433,8 +436,14 @@ end
 
 local function cure(b, item)
   local t = b.totals[item]
+  -- (A block takes one belt of an item: with enough made on the others, more smelters don't help.)
+  if t and (t.lines or 1) > 1 and t.made - t.taken > (b.left[item] or 0) + 0.5 then
+    return "a block takes one of the " .. t.lines .. " " .. item .. " belts: ask for less, and again for a second block"
+  end
   return t and t.smelted and ("one more " .. item .. " smelter block fills it") or ("more machines making " .. item .. " fill it")
 end
+
+M.cure = cure -- (test bus)
 
 -- A line short of an item: what it gives, what the block needs, and what to add.
 local function short_text(b, item, gives, needs)

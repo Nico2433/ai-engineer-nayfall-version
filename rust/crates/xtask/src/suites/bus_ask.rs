@@ -1,6 +1,10 @@
 //! The owner's ask on a copy of their save and mods. Their map ping, then `goal add` as the model calls it, and
 //! what gets built, measured and said. ASK_KEEP=1 instead adds a hand-fed goal of keep-busy's for ASK_ITEM and turns
 //! keep-busy on. ASK_AT="x,y" is the ping (default 10,70); "none" pings nothing. ASK_MINUTES (30) game minutes at most.
+//! ASK_LUA=<file> prepares the copy first (run in the mod; what it writes to `ask_lua.txt` is printed), ASK_WARM game minutes
+//! run before the ask, ASK_RATE is the rate asked for, a minute; ASK_AFTER=<file> runs at
+//! the end (`ask_after.txt` is printed).
+use super::slow_ticks;
 use super::util::{modj, modl};
 use crate::R;
 use crate::harness::{Session, with_session};
@@ -27,6 +31,33 @@ async fn ask(server: &Server) -> R<()> {
         rcon.print(table.concat(out, '\\n'))").await?.trim());
     modj(server, "storage.ticks = 0 local h = script.get_event_handler(defines.events.on_tick) \
         script.on_event(defines.events.on_tick, function(event) local prof = helpers.create_profiler() h(event) prof.stop() helpers.write_file('ask_ticks.txt', {'', event.tick, ' ', prof, '\\n'}, true) end) rcon.print('{}')").await?;
+    if let Some(file) = crate::case::selector("ASK_LUA") {
+        let code = std::fs::read_to_string(&file).map_err(|e| format!("{file:?}: {e}"))?;
+        modl(server, &slow_ticks::one_line(&code)).await?;
+        println!("{}", server.script_output("ask_lua.txt").trim());
+    }
+    if let Some(warm) = crate::case::selector("ASK_WARM").and_then(|v| v.parse::<f64>().ok()) {
+        let now = "rcon.print(helpers.table_to_json({tick = game.tick}))";
+        let until = modj(server, now).await?["tick"].as_i64().unwrap_or(0) + (warm * 3600.0) as i64;
+        modj(
+            server,
+            "game.tick_paused = false game.speed = 30 rcon.print('{}')",
+        )
+        .await?;
+        server
+            .until_every(
+                "the lines to fill",
+                900.0,
+                Duration::from_secs(2),
+                async || {
+                    Ok(
+                        (modj(server, now).await?["tick"].as_i64().unwrap_or(0) >= until)
+                            .then_some(()),
+                    )
+                },
+            )
+            .await?;
+    }
     // What it says from here on: the chat's lines, its own log and the events the app would get.
     modj(server, "storage.chat_log[storage.who] = {} local rec = storage.engineers[storage.who] storage.said_from = rec.auto and rec.auto.log_n or 0 \
         local u = mod('util') local emit = u.emit u.emit = function(id, kind, data) helpers.write_file('ask_events.txt', {'', game.tick, ' ', kind, ' ', helpers.table_to_json(data or {}), '\\n'}, true) return emit(id, kind, data) end rcon.print('{}')").await?;
@@ -56,7 +87,9 @@ async fn ask(server: &Server) -> R<()> {
             local g = mod('goals').add(rec, '{item}', 60, 'AUTONOMOUS') \
             mod('bridge_chat').set_busy(storage.who, true) rcon.print('keep-busy on, hand-fed goal ' .. g.id)")).await?.trim());
     } else if crate::case::selector("ASK_NOASK").is_none() {
-        let said = modj(server, &format!("rcon.print(helpers.table_to_json(mod('tools').run(storage.who, 'goal', {{action = 'add', item = '{item}'}})))")).await?;
+        let rate = crate::case::selector("ASK_RATE")
+            .map_or_else(String::new, |r| format!(", per_minute = {r}"));
+        let said = modj(server, &format!("rcon.print(helpers.table_to_json(mod('tools').run(storage.who, 'goal', {{action = 'add', item = '{item}'{rate}}})))")).await?;
         println!("goal add answered: {said}");
     }
     modj(
@@ -130,6 +163,11 @@ async fn ask(server: &Server) -> R<()> {
         "the bus at the end:\n{}",
         modl(server, &lines).await?.trim()
     );
+    if let Some(file) = crate::case::selector("ASK_AFTER") {
+        let code = std::fs::read_to_string(&file).map_err(|e| format!("{file:?}: {e}"))?;
+        modl(server, &slow_ticks::one_line(&code)).await?;
+        println!("{}", server.script_output("ask_after.txt").trim());
+    }
     let mut slow: Vec<(f64, String)> = server
         .script_output("ask_ticks.txt")
         .lines()
