@@ -1,5 +1,5 @@
 //! How a `clear` ends or reacts: bitten outside its fight, a fall back under a job set aside, one measure for setting out and calling
-//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearfallback,clearmeasure,clearleft`.
+//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearfallback,clearmeasure,clearleft,clearfleet`.
 
 use super::siege_guns::gear;
 use super::*;
@@ -22,6 +22,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("clearleft") {
         session.server(options(), left_turrets).await?;
+    }
+    if wanted("clearfleet") {
+        session.server(options(), fleet_home).await?;
     }
     Ok(())
 }
@@ -245,5 +248,44 @@ async fn left_turrets(server: &Server) -> R<()> {
             .is_some_and(|t| t.contains(&format!("{n} of my turrets"))),
         "the death says the {n} turrets left: {reason}"
     );
+    Ok(())
+}
+
+async fn fleet_home(server: &Server) -> R<()> {
+    let case = "defense/clearfleet";
+    let mut feed = kitnext::world(server).await?;
+    gun_only(server, 100).await?;
+    modl(server, &format!("local r=storage.engineers[0] local e={E} local s=e.surface r.defense={{kit_on=true}} storage.g={{}} \
+        for i=1,2 do local v=s.create_entity{{name='spidertron',position={{20,i*8-12}},force='player'}} v.get_inventory(defines.inventory.spider_ammo).insert{{name='rocket',count=200}} \
+          v.vehicle_automatic_targeting_parameters={{auto_target_without_gunner=false,auto_target_with_gunner=false}} mod('memory').set_vehicle(r,v,'S'..i) storage.g[i]=v end \
+        for i=0,17 do s.create_entity{{name='biter-spawner',position={{126+(i%6)*6,-12+math.floor(i/6)*9}},force='enemy'}} end \
+        for i=1,4 do s.create_entity{{name='medium-worm-turret',position={{118+i*6,-20+(i%2)*4}},force='enemy'}} end \
+        s.create_entity{{name='transport-belt',position={{-39.5,0.5}},force='player'}} rcon.print(1)")).await?;
+    feed.poll().await?;
+    tool(
+        &feed,
+        "clear",
+        json!({"all": true, "x": 138, "y": 0, "radius": 45}),
+    )
+    .await?;
+    until(
+        server,
+        "in the fight",
+        120.0,
+        "rcon.print(tostring(storage.g[1].get_item_count('rocket')<195))",
+    )
+    .await?;
+    let may = say(server, "local r=storage.engineers[0] local J=mod('jobs') rcon.print(tostring(J.may_break(r,'reload'))..' '..tostring(J.may_break(r,'sally')))").await?;
+    check_eq!(
+        case,
+        may.as_str(),
+        "keep keep",
+        "a turret under attack and a bite at home have it while they fight"
+    );
+    modl(server, "local s=game.surfaces[1] local b=s.find_entities_filtered{name='transport-belt'}[1] local first \
+        for i=1,3 do local u=s.create_entity{name='small-biter',position={-42-i*0.6,0.5},force='enemy'} u.disabled_by_script=true first=first or u end \
+        b.damage(1,game.forces.enemy,'physical',first) rcon.print(1)").await?;
+    until(server, "it leaves for the bite at home", 60.0, "local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.sally~=nil and j.aside~=nil and j.aside.kind=='clear'))").await?;
+    until(server, "and back to watching them", 90.0, "local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.kind=='clear' and j.fleet~=nil))").await?;
     Ok(())
 }
