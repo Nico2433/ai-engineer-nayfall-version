@@ -403,13 +403,11 @@
     "clear_way": "function",
     "cleared": "function",
     "footprint": "function",
-    "own_pole": "function",
-    "part_fits": "function",
+    "ground": "function",
     "pole_bypass": "function",
     "pole_swap": "function",
     "snap": "function",
-    "spent_poles": "function",
-    "taken": "function"
+    "spent_poles": "function"
   },
   "autopilot_hand": {
     "FUEL_RESERVE": "number",
@@ -2544,6 +2542,17 @@
     "quality_name": "function",
     "refuel": "function",
     "take_to": "function"
+  },
+  "ground": {
+    "at": "function",
+    "box": "function",
+    "movable": "function",
+    "said": "function"
+  },
+  "ground_decide": {
+    "ROWS": "table",
+    "decide": "function",
+    "movable": "function"
   },
   "group": {
     "GAP": "number",

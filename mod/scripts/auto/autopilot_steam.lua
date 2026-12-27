@@ -69,7 +69,6 @@ local MAX_LOAD = ap_electric.MAX_LOAD
 local GROW_LOAD = ap_electric.GROW_LOAD
 local UNIT = ap_footprint.UNIT
 local snap = ap_footprint.snap
-local part_fits = ap_footprint.part_fits
 local pole_bypass = ap_footprint.pole_bypass
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -218,7 +217,7 @@ end
 -- line may be in the first spot).
 local function power_parts(rec, s)
   local e = rec.entity
-  local surface, force = e.surface, e.force
+  local surface = e.surface
   local at, turned = plant_frame(s.plant)
   local function fed(parts, a)
     for _, part in ipairs(boiler_feed(e, at, a)) do parts[#parts + 1] = part end
@@ -239,10 +238,13 @@ local function power_parts(rec, s)
     end
     local moves = {}
     for _, part in ipairs(parts) do
-      local ok, why, blockers = part_fits(surface, force, part)
-      if not ok then
-        if not blockers or #blockers == 0 then return false, why end
-        for _, b in ipairs(blockers) do
+      local answer = ap_footprint.ground(rec, part)
+      if answer.no then
+        local why = (#answer.things > 0 and geometry.areas(answer.things) or "terrain") .. " in the way of a "
+          .. prototypes.item[part[1]].place_result.name .. " at " .. serpent.line(util.pos(part[2]))
+        if #answer.things == 0 then return false, why end
+        for _, t in ipairs(answer.things) do
+          local b = t.entity
           -- Only the engineers' own poles (a player's are left alone, and a goal's, which it would put back there).
           local to = b.type == "electric-pole" and b.name == POLE and engineers_own(b) and not ledger.of_goal(b.unit_number) and pole_bypass(e, b, avoid)
           if not to then return false, why end
