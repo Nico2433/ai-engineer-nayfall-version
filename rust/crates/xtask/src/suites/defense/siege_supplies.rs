@@ -331,6 +331,55 @@ pub(super) async fn siege_trees(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// The same line round, from a launcher that reaches past what the turrets' guard keeps it from.
+pub(super) fn long_fixture() -> (String, Vec<(String, String)>) {
+    let (_, mut files) = stopped_fixture();
+    files[0].1 = files[0].1.replace("aie-stopped", "aie-long");
+    files[1]
+        .1
+        .push_str("\ndata.raw.gun[\"rocket-launcher\"].attack_parameters.range = 60");
+    ("aie-long".into(), files)
+}
+
+/// A worm ringed by nests, with a gun whose round stops at what is in its way: what stands before the worm is shot first.
+pub(super) async fn siege_behind(server: &Server) -> R<()> {
+    let case = "defense/gunbehind";
+    let mut feed = kitnext::world(server).await?;
+    siege_guns::gear(server, 80, 100).await?;
+    modl(server, &format!(
+        "local e={E} local s=e.surface e.get_inventory(defines.inventory.character_armor).clear() e.insert{{name='gun-turret',count=30}} e.insert{{name='piercing-rounds-magazine',count=1000}} \
+         storage.nest={{}} for _,n in ipairs({{{{'small-worm-turret',80,0}},{{'biter-spawner',74,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}},{{'biter-spawner',90,0}}}}) do storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(1)"
+    ))
+    .await?;
+    feed.poll().await?;
+    let started = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    check_eq!(
+        case,
+        started["first"]["method"],
+        json!("siege"),
+        "a siege: {started}"
+    );
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    // What it has chosen, and whether another of them stands on the line before it.
+    let look = "local r=storage.engineers[0] local e=r.entity local j=r.job local id=j and j.siege and j.siege.target \
+        if not (id and j.stage=='siege_fire') then rcon.print('') return end local t for _,x in ipairs(storage.nest) do if x.valid and x.unit_number==id then t=x end end \
+        if not t then rcon.print('') return end local G=mod('geometry') local d=G.distance(e.position,t.position) local before=0 \
+        for _,o in ipairs(storage.nest) do if o.valid and o~=t and G.distance(e.position,o.position)<d and G.to_segment(o.position,e.position,t.position)<G.body_radius(o.prototype) then before=before+1 end end \
+        rcon.print(t.name..' '..before)";
+    let mut seen = String::new();
+    let begin = std::time::Instant::now();
+    while seen.is_empty() && begin.elapsed().as_secs() < 120 {
+        seen = modl(server, look).await?.trim().to_string();
+    }
+    check_eq!(
+        case,
+        seen.split_whitespace().last(),
+        Some("0"),
+        "nothing stands before what it shoots at: {seen}"
+    );
+    Ok(())
+}
+
 /// A mod that takes away turrets built within 29 tiles of an enemy base, by the name and setting of the one that does.
 pub(super) fn creep_fixture() -> (String, Vec<(String, String)>) {
     let info = r#"{"name":"aai-programmable-vehicles","version":"9.9.9","title":"turret creep guard fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;

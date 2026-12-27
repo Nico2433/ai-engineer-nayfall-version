@@ -9,6 +9,7 @@ local geometry = require("scripts.core.geometry")
 local crafts = require("scripts.crew.crafts")
 local build_site = require("scripts.job.build_site")
 local threat = require("scripts.knowledge.threat")
+local gunproto = require("scripts.core.gun_proto")
 local engineer = require("scripts.crew.engineer")
 local defense = require("scripts.combat.defense")
 local H = defense.h
@@ -33,6 +34,12 @@ local standing = clear_walk.standing
 local turret_spot = clear_walk.turret_spot
 local walk = clear_walk.walk
 
+local ON_IT = 12         -- a unit this near during a siege is kept off with the other gun, and so is one that reaches it from farther
+local REACHERS = 32      -- tiles looked over for those
+local function reaches(proto)
+  local ok, ap = pcall(function() return gunproto.attack(proto) end)
+  return ok and ap and ap.range or 0
+end
 local CLOSE_TILES = 8    -- short of the gun's reach by no more than this, it walks the rest itself
 local CLOSE_TICKS = 300  -- and no longer than this without a target
 
@@ -136,14 +143,16 @@ end
 local function siege_target(rec, job, plan)
   local e, info = rec.entity, threat.ammo(plan.ammo)
   local best, bd, bk
-  for _, t in ipairs(alive(job.group)) do
+  local group = alive(job.group)
+  for _, t in ipairs(group) do
     local d = util.distance(e.position, t.position)
     if d <= plan.range - 1 then
       local k = (arms_line.blocked(rec, t, info) and 0 or 2) + (t.type == "turret" and 1 or 0)
       if not best or k > bk or (k == bk and d < bd) then best, bd, bk = t, d, k end
     end
   end
-  return best
+  -- (A nest or worm standing before it takes the round: that one first.)
+  return best and arms_line.first_hit(rec, best, group, info)
 end
 local function siege_end(rec, job)
   siege_unfilter(job)
@@ -217,15 +226,19 @@ function stages.siege_fire(rec, job)
     job.siege.order[#job.siege.order + 1] = target.name
   end
   if game.tick % 5 == 0 then
-    local near = {}
-    for _, u in ipairs(defense.hostile_near(e, 12)) do if enemies.moves(u.type) then near[#near + 1] = u end end
+    local near, cut = {}, ON_IT
+    for _, u in ipairs(defense.hostile_near(e, REACHERS)) do
+      local d = util.distance(e.position, u.position)
+      if enemies.moves(u.type) and (d <= ON_IT or d <= reaches(u.prototype) + 1) then near[#near + 1], cut = u, math.max(cut, d + 1) end
+    end
+    job.cut = cut
     rec.defense = rec.defense or {}
     -- (Kiting toward the turrets - back from the nest, never nearer to it.)
     job.move = #near > 0 and defense.kite(rec, near) or nil
     job.siege.near = (job.siege.near or 0) + #near
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
-  engineer.aim(rec, {slot = plan.gun, at = target.position, may_cut = 12})
+  engineer.aim(rec, {slot = plan.gun, at = target.position, may_cut = job.cut or ON_IT})
 end
 
 function stages.siege_over(rec, job) return finish(job, job.siege.why, rec) end

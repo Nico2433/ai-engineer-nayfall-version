@@ -341,14 +341,15 @@ end
 
 -- One enemy prototype as the estimates read it: {name, resist, attack, bite (M.bite), weight (how many), health, range (its attack's),
 -- splash (the widest area it hurts)}.
-function M.entry(proto, n)
+-- (`health`: what one has, given by who sees it standing - a nest has more than its prototype (core/enemies.max_health).)
+function M.entry(proto, n, health)
   local ok, ap = pcall(function() return gunproto.attack(proto) end)
   local attack = M.attack(proto)
   -- (The widest area that one of its attacks, or its dying, hurts: a spitter's splash, a worm's, an explosive biter's death.)
   local okd, death = pcall(M.death, proto)
   if not okd then util.unexpected("death effect of " .. proto.name, death) end
   local splash = math.max(attack.radius or 0, okd and death and (death.radius or 0) or 0)
-  return {name = proto.name, resist = M.resistances(proto), attack = attack, bite = M.bite(proto), weight = n or 1, health = proto.get_max_health(),
+  return {name = proto.name, resist = M.resistances(proto), attack = attack, bite = M.bite(proto), weight = n or 1, health = health or proto.get_max_health(),
     range = ok and ap and ap.range or 0, splash = splash}
 end
 
@@ -407,7 +408,7 @@ function M.enemies(surface, force, center, radius)
   for _, e in ipairs(enemies.near(surface, force, center, radius or 120, ENEMY_TYPES)) do
     local entry = by[e.name]
     if not entry then
-      entry = M.entry(e.prototype, 0)
+      entry = M.entry(e.prototype, 0, enemies.max_health(e.prototype, surface, e))
       by[e.name] = entry
       list[#list + 1] = entry
     end
