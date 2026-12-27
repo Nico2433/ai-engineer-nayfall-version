@@ -9,7 +9,7 @@ fn stage(gear: &str) -> String {
         "local r=storage.engineers[0] local e=r.entity local s=e.surface mod('jobs').cancel(r) r.job=nil r.held_order=nil r.starter=nil r.memory=nil r.auto=nil r.defense={{kit_on=false}} storage.goals={{}} storage.sally=nil \
          if e.vehicle then e.vehicle.set_driver(nil) end \
          for _,x in pairs(s.find_entities_filtered{{}}) do if x.valid and x~=e and (x.force==e.force or x.force.name=='enemy') then x.destroy() end end \
-         while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end r.crafts=nil r.fall_back=nil \
+         while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end r.crafts=nil \
          e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health game.speed=1 game.forces.enemy.set_evolution_factor(0.3,s) e.force.set_cease_fire('enemy',false) \
          e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} for _,i in ipairs({{{gear}}}) do e.insert{{name=i[1],count=i[2]}} end "
     )

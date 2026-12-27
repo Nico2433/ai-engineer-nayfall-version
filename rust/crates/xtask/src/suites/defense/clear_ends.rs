@@ -129,18 +129,18 @@ async fn fall_back(server: &Server) -> R<()> {
     )
     .await?;
     wait_ticks(server, 10).await?;
-    let now = say(server, "local r=storage.engineers[0] local j=r.job local a=j and j.aside rcon.print((j and j.kind or 'none')..' '..(a and a.kind or 'none')..' '..(a and a.aside and a.aside.kind or 'none')..' '..(r.fall_back and 'marked' or 'clear'))").await?;
+    let now = say(server, "local r=storage.engineers[0] local j=r.job local a=j and j.aside rcon.print((j and j.kind or 'none')..' '..(a and a.kind or 'none')..' '..(a and a.aside and a.aside.kind or 'none'))").await?;
     check_eq!(
         case,
         now.as_str(),
-        "evade clear walk clear",
-        "the retreat, over the hunt, over the walk; and no mark"
+        "evade clear walk",
+        "the retreat, over the hunt, over the walk"
     );
-    // A mark from long ago (a save, a death): dropped, not run from.
-    let old = say(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.fall_back={tick=game.tick-3600,why='long gone'} rcon.print(1)").await?;
+    // A save from before may carry the old mark: nothing acts on it.
+    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.fall_back={tick=game.tick,why='long gone'} rcon.print(1)").await?;
     wait_ticks(server, 10).await?;
-    let after = say(server, "local r=storage.engineers[0] rcon.print((r.job and r.job.kind or 'none')..' '..(r.fall_back and 'marked' or 'clear'))").await?;
-    check_eq!(case, after.as_str(), "none clear", "an old mark: {old}");
+    let after = say(server, JOB).await?;
+    check_eq!(case, after.as_str(), "none", "an old mark in a save");
     Ok(())
 }
 
