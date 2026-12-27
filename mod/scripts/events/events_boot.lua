@@ -73,6 +73,7 @@ guard.on_configuration_changed(function(data)
   init_storage()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   bridge.migrate_models() -- (the app's active model is its default now)
+  local from_old = storage.schema == nil -- (before engineers had ids)
   engineer.migrate() -- first: the GUI and goal migrations and everything after address engineers by id
   gui.migrate()
   goals.migrate(own and own.old_version)
@@ -83,10 +84,13 @@ guard.on_configuration_changed(function(data)
   index.list_ground()
   for _, owner in ipairs(KEEP_NAMES) do owner.forget_missing() end
   goals.migrate_pauses()
-  -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
+  -- Engineers from before they started with the kit and armed; labels redrawn in the current style. (Armed only in a save
+  -- that old: this runs with every new build, and a later engineer's empty gun slots are its own affair, a craft's included.)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
-    engineer.give_kit(rec); engineer.arm(rec); engineer.decorate(rec)
+    engineer.give_kit(rec)
+    if from_old then engineer.arm(rec) end
+    engineer.decorate(rec)
     if rec.auto then rec.auto.opening = nil end -- (mods changed: whether the fixed opening can be built here is asked again)
   end
   parts.adopt_saved() -- (after the goals' own migrations)

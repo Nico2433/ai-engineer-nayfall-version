@@ -42,7 +42,7 @@ These lists in [rust/crates/xtask](rust/crates/xtask/) hold the exceptions. Each
 
 Determinism and saves
 - Every peer of a multiplayer game must compute the same: no `pairs` order in decisions (sort, or `util.engineer_order()`), no state outside `storage`; a module's locals may only cache what comes from prototypes or is recomputed within the tick.
-- Migrations run in `on_configuration_changed`, deterministic and safe to run twice. Saves of the last versions must load (`test reload`, `test migration`).
+- Migrations run in `on_configuration_changed`, deterministic and safe to run twice. Saves of the last versions must load (`test reload`, `test migration`). Every build of a changed `mod/` calls it, under the same version too: the zip carries an empty migration named after the mod's files (`engineer-core/src/stamp.rs`); running the mod from the folder does not.
 - One registration per event, in its file under `events/`: a second one silently replaces the first. `require` only at the top of a file.
 - An empty Lua table serializes as `{}`, not `[]`: leave empty lists out.
 
