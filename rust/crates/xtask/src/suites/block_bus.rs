@@ -13,7 +13,7 @@ mod state;
 mod taps;
 
 use keep_busy::keep_busy;
-use reading::{planned, shapes, starved, unnamed};
+use reading::{being_built, planned, shapes, starved, too_much, two_buses, unnamed};
 use room::sited;
 
 use super::block_build::{ITEMS, goal, remember, wait};
@@ -394,7 +394,10 @@ async fn pair(server: &Server, near_start: bool) -> R<()> {
 }
 
 /// The cases after the buses of `CASES`, `taps.rs` and `state.rs`.
-const OTHERS: [&str; 10] = [
+const OTHERS: [&str; 13] = [
+    "a bus being built",
+    "more than the lines give",
+    "two buses",
     "walled",
     "plant room",
     "shapes",
@@ -438,6 +441,9 @@ pub async fn run() -> R<()> {
                 s.server(at(), async |server: &Server| match name {
                     "walled" => room::walled(server).await,
                     "plant room" => room::plant_room(server).await,
+                    "a bus being built" => being_built(server).await,
+                    "two buses" => two_buses(server).await,
+                    "more than the lines give" => too_much(server).await,
                     "shapes" => shapes(server).await,
                     "unnamed" => unnamed(server).await,
                     "a starved line, pointed at" => starved(server, true).await,
