@@ -9,7 +9,7 @@ local util = require("scripts.core.util")
 local M = {}
 
 -- (A function of its own so that a case can stand a player in: a headless game has none.)
-function M.player(index) return game.get_player(index) end
+function M.player(index) return index > 0 and game.get_player(index) or nil end -- (0: nobody's, an engineer a script made)
 
 -- A line of ours as an error names it.
 local LINE = "[%w_%-%./]+%.lua:%d+"
@@ -27,7 +27,7 @@ local function tell(what, id, err, caller)
   storage.told_broke = storage.told_broke or {}
   for _, index in ipairs(to) do
     local told = storage.told_broke[index]
-    local player = index > 0 and not (told and told[key]) and M.player(index) -- (0: nobody's, an engineer a script made)
+    local player = not (told and told[key]) and M.player(index)
     if player and player.connected then
       storage.told_broke[index] = told or {}
       storage.told_broke[index][key] = true
