@@ -149,6 +149,12 @@ function M.report(rec, name)
   out.ghosts, planned = grouped(rec, data, "ghosts " .. built, data.ghosts[built], group.GAP, function(members, where)
     return #members .. " " .. built .. " ghosts, " .. where
   end)
+  -- (One that another begins with says nothing more: "ping it", beside "ping it, or turn on ...".)
+  for i = #ways, 1, -1 do
+    for _, other in ipairs(ways) do
+      if #other > #ways[i] and other:sub(1, #ways[i]) == ways[i] then table.remove(ways, i) break end
+    end
+  end
   out.to_take = ways[1] and "for what isn't yours to take: " .. table.concat(ways, "; ") or nil
   local waiting = making or storing or planned
   if waiting then out.scanning = looking(waiting, "grouping what it found") end
