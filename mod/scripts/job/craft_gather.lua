@@ -109,6 +109,17 @@ function P.coming(rec, recipe, count)
   end
 end
 
+-- For a refusal of `count` crafts that are `short` of something, with a pack that allows none: how many there is enough for, or nil. (Of a
+-- shortage behind an ingredient that is made itself, nothing is said.)
+local function enough(rec, recipe, count, short)
+  local each, n = {}, count
+  for _, i in ipairs(ingredients(recipe, 1)) do each[i[1]] = i[2] end
+  for item, lacks in pairs(short) do -- (the least of them: the order is no decision)
+    n = each[item] and math.min(n, count - math.ceil(lacks / each[item])) or 0
+  end
+  return n > 0 and handcraft.count(rec.entity, recipe.name) == 0 and "There is enough to be had for " .. n .. ": ask for " .. n .. "." or nil
+end
+
 -- The steps that fetch what `count` hand-crafts of `recipe` lack and then craft it, or nil and {item = short} when something can't
 -- be had from any source (nothing is reserved then), plus a set of the items whose production view is still being made (not a shortage yet).
 -- Nil with no shortage: the craft needs no fetching. `hold`: reserve nothing (the caller will refuse the steps). `ordered`: the
@@ -119,7 +130,10 @@ function P.plan(rec, recipe, count, hold, ordered, anyway)
   local steps = {}
   local fetched, _, short, scanning, told = bring(rec, ingredients(recipe, count), steps, anyway, ordered)
   if not fetched then return nil end
-  if short then return nil, short, scanning, told end
+  if short then
+    local less = not next(scanning) and enough(rec, recipe, count, short) or nil
+    return nil, short, scanning, less and told and less .. " " .. told or less or told
+  end
   if not hold then crafts.reserve(rec, "request", fetched) end
   steps[#steps + 1] = {action = "craft", recipe = recipe.name, count = count}
   return steps, nil, nil, told

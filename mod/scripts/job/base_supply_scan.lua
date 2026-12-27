@@ -101,11 +101,11 @@ function M.prune(d)
   for unit, v in pairs(d.views or {}) do
     if game.tick - v.asked > KEEP_TICKS then d.views[unit] = nil end
   end
-  for unit, by in pairs(d.halves or {}) do
+  for unit, by in pairs(d.taken or {}) do
     for key, h in pairs(by) do
-      if game.tick - h.tick >= H.ORDER then by[key] = nil end
+      if H.settled(h, key) then by[key] = nil end
     end
-    if next(by) == nil then d.halves[unit] = nil end
+    if next(by) == nil then d.taken[unit] = nil end
   end
   for key, cache in pairs(d.cells) do
     for k, c in pairs(cache) do

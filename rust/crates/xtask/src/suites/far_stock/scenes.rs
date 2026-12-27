@@ -5,7 +5,7 @@ use crate::server::Server;
 use crate::{R, check};
 use serde_json::Value;
 
-const PRE: &str = concat!(
+pub(super) const PRE: &str = concat!(
     "__ai-engineer-nayfall__ local s,f=game.surfaces[1],game.forces.player local rec,Z=storage.engineers[0],storage.engineers[2] local e=rec.entity ",
     "local B,J,M,S=mod('base_supply'),mod('jobs'),mod('memory'),mod('supply') ",
     "local function put(name,x,y,dir) local b=s.create_entity{name=name,position={x,y},direction=dir,force=f} assert(b,name) return b end ",
@@ -22,7 +22,7 @@ const PRE: &str = concat!(
     "local function tool(name,args) local ok,r=pcall(mod('tools').run,0,name,args) SAID=ok and '' or (type(r)=='table' and r.message or tostring(r)) end ",
 );
 
-const CLEAN: &str = concat!(
+pub(super) const CLEAN: &str = concat!(
     "for _,r in ipairs({rec,Z}) do pcall(J.cancel,r) end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-160,-70},{160,71}}}) do if x.type~='character' then x.destroy() end end ",
     "for _,r in ipairs({rec,Z}) do r.built={} for _,k in ipairs({'built_index','built_info','memory','job','crafts','starter','held_order','given_view','own_view','auto','shown','marked','no_drills'}) do r[k]=nil end r.entity.clear_items_inside() end ",

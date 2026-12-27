@@ -241,15 +241,16 @@ return function(M, H)
       util.unexpected("taking " .. item .. " from the " .. (m.valid and (m.name .. " at " .. geometry.short_text(m.position)) or "building"), why)
       return 0, why
     end
-    if entry and entry.drawn then
-      local key = H.item_key(item, quality)
-      local have = m.get_item_count{name = item, quality = quality or "normal"}
+    local drawn, key, have = entry and entry.drawn, H.item_key(item, quality), nil
+    if drawn then
+      quality = quality or "normal"
+      have = m.get_item_count{name = item, quality = quality}
       count = math.min(count, have - H.keep(entry, key, have))
       if count <= 0 then return 0, KEPT end
-      H.drew(entry, key, have)
     end
     storage.own_rev = (storage.own_rev or 0) + 1 -- (what the own tier's kept answers say is out of date)
     local moved = util.move_from(m, rec.entity.get_main_inventory(), item, quality, count)
+    if drawn then H.drew(entry, key, have, moved) end
     return moved
   end
 
