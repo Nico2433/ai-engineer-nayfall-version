@@ -405,7 +405,7 @@ function M.summary(rec)
   if not (e and e.valid) then return nil end
   local k = inventory(rec, e)
   local guns = {}
-  for _, s in ipairs(slot_roles(e)) do
+  for _, s in ipairs(slot_roles(e, defense.foes(rec))) do
     guns[#guns + 1] = {slot = s.slot, gun = s.gun, role = s.role, ammo = s.ammo and (s.ammo .. " x" .. s.count) or "no ammo loaded"}
   end
   local function text(x) return x.item and (x.item .. " " .. x.have .. "/" .. x.want) or nil end

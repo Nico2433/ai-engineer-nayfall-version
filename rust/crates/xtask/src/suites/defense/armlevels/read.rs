@@ -102,7 +102,7 @@ fn sample<'a>(pairs: Vec<(&'a String, &'a String)>) -> Vec<(&'a String, &'a Stri
 }
 
 /// For every ordered pair of hand guns, A in slot 1 and B in the pack: is the gun that lands in slot 1 the one called general?
-async fn main_gun(server: &Server, feed: &mut Feed) -> R<()> {
+async fn main_gun(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     let all = gun_ammo(server).await?;
     let guns: Vec<String> = all
         .as_object()
@@ -151,10 +151,10 @@ async fn main_gun(server: &Server, feed: &mut Feed) -> R<()> {
                 idle(server, feed, "armmain").await?;
             }
             let got = modj(server, "local r=storage.engineers[0] local g=r.entity.get_inventory(defines.inventory.character_guns)[1] \
-                     local gen=mod('gear').roles(r.entity).general \
+                     local plan=mod('gear').roles(r.entity,function(n) return r.entity.get_item_count(n) end,mod('defense').foes(r)) local gen=plan.general or plan.area \
                      local all,at=r.entity.get_inventory(defines.inventory.character_guns),'-' \
                      if gen then at='pack' for i=#all,1,-1 do if all[i].valid_for_read and all[i].name==gen.name then at=tostring(i) end end end \
-                     rcon.print(helpers.table_to_json({slot=g.valid_for_read and g.name or 'none',planned=gen and gen.name or 'none',at=at}))")
+                     rcon.print(helpers.table_to_json({slot=g.valid_for_read and g.name or 'none',planned=gen and gen.name or 'none',at=at,bulk=plan.general~=nil}))")
                     .await?;
             let slot = got["slot"].as_str().unwrap_or("none");
             let planned = got["planned"].as_str().unwrap_or("none");
@@ -168,6 +168,21 @@ async fn main_gun(server: &Server, feed: &mut Feed) -> R<()> {
             let verdict = if slot == planned { "same" } else { "differ" };
             rows += 1;
             differ += u32::from(slot != planned);
+            if slot != planned {
+                bad.push(format!(
+                    "armmain {a} {b} {}: slot 1 holds {slot}, the plan's gun is {planned}",
+                    foe.0
+                ));
+            }
+            let told = started["note"]
+                .as_str()
+                .is_some_and(|n| n.contains("no gun for the bulk"));
+            if got["bulk"] == json!(false) && planned != "none" && !told {
+                bad.push(format!(
+                    "armmain {a} {b} {}: no gun for the bulk, and the answer doesn't say so: {}",
+                    foe.0, started["note"]
+                ));
+            }
             *calls.entry(said.to_string()).or_default() += 1;
             println!(
                 "read\tarmmain\t{a}\t{b}\t{}\t{slot}\t{said}\t{planned}\t{verdict}\tgeneral in {}",
@@ -657,7 +672,7 @@ async fn read(server: &Server) -> R<()> {
     }
     let mut bad = Vec::new();
     if wanted("armmain") {
-        main_gun(server, &mut feed).await?;
+        main_gun(server, &mut feed, &mut bad).await?;
     }
     if wanted("armkind") {
         kind(server, &mut feed, &mut bad).await?;

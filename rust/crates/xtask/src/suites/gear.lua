@@ -164,10 +164,24 @@ row("with nothing loaded the better of two near ones", {hold = {SMG}, ammo = nea
 row("what is loaded stays unless another does 15% more", {worn = {{SMG, YELLOW}}, ammo = near}, "general=submachine-gun(firearm)")
 row("a gun in two slots: the last one's ammo is the loaded one", {worn = {{SMG, M106}, {SMG, YELLOW}}, ammo = near},
   "general=submachine-gun(firearm)")
-row("bullets with a blast make it the area gun", {hold = {SMG}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}}, "area=submachine-gun(fx-blast)")
+row("a gun with plain and blast ammo is a plain gun", {hold = {SMG}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}}, "general=submachine-gun(firearm)")
+row("a pistol with blast bullets at hand is still a plain gun", {hold = {PISTOL}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}}, "general=pistol(firearm)")
+row("with nothing but blast ammo it is the area gun", {hold = {SMG}, ammo = {[MAG_BLAST] = 100}}, "area=submachine-gun(fx-blast)")
+row("a lone launcher is the gun for the bulk, without a blast", {hold = {ROCKET}, ammo = {[AP_ROCKET] = 100, [BOOM] = 100}},
+  "general=rocket-launcher(rocket)")
 row("a launcher's loaded bomb gives way", {worn = {{FXL, FXBOMB}}, ammo = {[FXBOMB] = 30, [FXHEAVY] = 30}}, "area=fx-launcher(fx-heavy-rocket)")
 row("a rocket of 13 tiles is no bomb", {hold = {FXL}, ammo = {[FXBOMB] = 30, ["fx-13-rocket"] = 30}}, "area=fx-launcher(fx-13-rocket)")
 row("a launcher with nothing but a bomb is given nothing", {hold = {FXL}, ammo = {[FXBOMB] = 30}}, "")
+
+row("a launcher and a railgun beside a submachine gun", {hold = {SMG, ROCKET, RAIL}, ammo = {[YELLOW] = 200, [AP_ROCKET] = 100, [BOOM] = 100,
+  [RAIL_AMMO] = 100}, top = "behemoth-biter"}, "general=submachine-gun(firearm) area=rocket-launcher(explosive-rocket) priority=railgun(railgun-ammo)")
+
+-- (The area gun is chosen first, as before: so a submachine gun with blast rounds beside a plain pistol is the area gun. Named for the
+-- step that weighs the gun for the bulk against the enemies.)
+row("an SMG with blast rounds beside a plain pistol is the area gun", {hold = {SMG, PISTOL}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}},
+  "general=pistol(firearm) area=submachine-gun(fx-blast)")
+row("the only plain gun is the gun for the bulk, though it could be the area gun", {hold = {ROCKET, FLAME},
+  ammo = {[AP_ROCKET] = 100, [BOOM] = 100, ["flamethrower-ammo"] = 100}}, "general=rocket-launcher(rocket) area=flamethrower(flamethrower-ammo)")
 
 -- 9. Every gun weighed, the best first.
 do

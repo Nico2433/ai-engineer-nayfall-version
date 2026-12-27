@@ -40,8 +40,9 @@ end
 -- tiles), not by what one hit does to one target: an explosive rocket over a plain one that hits harder alone.
 function D.group_score(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end
 
--- A gun's standing: its range, whether its best available ammo hits an area, and damage a second with that ammo. A gun with none
--- enough ranks after the guns that do (`enough`).
+-- A gun's standing with an ammo: its range, whether it hits an area, and damage a second with it. A gun with less than enough of it ranks
+-- after the guns that have it (`enough`). Returns two: as a plain gun (its best ammo without a blast, against those it is armed for)
+-- and as an area gun (its best by what the blast does to a group); nil where it has no such ammo.
 function D.gun(facts, g)
   local ap = gunproto.attack(prototypes.item[g])
   local cats = arms.categories(ap)
@@ -56,15 +57,14 @@ function D.gun(facts, g)
     local w = facts.worn[i]
     if w and w.gun == g and w.ammo then loaded = w.ammo end
   end
-  -- A gun that can fire ammo that hits an area is the area gun, its ammo picked by what the blast does to a group; any other is fed what
-  -- does the most against those it is armed for.
-  local best = arms.pick{cats = cats, hand = true, count = avail, tier = tier, loaded = loaded, keep_held = true, filter = threat.hits_area,
-    score = D.group_score}
-  best = best or arms.pick{cats = cats, hand = true, count = avail, tier = tier, loaded = loaded, keep_held = true, enemies = facts.enemies}
-  local best_rounds = best and rounds_of(best) or 0
-  return {name = g, range = arms.range_with(ap, best), area = best and threat.hits_area(best) or false, ammo = best,
-    line = best and threat.ammo(best).line or false, enough = best_rounds >= D.ENOUGH,
-    dps = best and arms.gun_value(facts.force, g, nil, best) or 0}
+  local function standing(area, score)
+    local best = arms.pick{cats = cats, hand = true, count = avail, tier = tier, loaded = loaded, keep_held = true, score = score,
+      enemies = facts.enemies, filter = function(name) return threat.hits_area(name) == area end}
+    if not best then return nil end
+    return {name = g, range = arms.range_with(ap, best), area = area, ammo = best, line = threat.ammo(best).line or false,
+      enough = rounds_of(best) >= D.ENOUGH, dps = arms.gun_value(facts.force, g, nil, best)}
+  end
+  return standing(false), standing(true, D.group_score)
 end
 
 -- What a gun or a turret is fed with and how much, {{ammo, count}}: `first` as far as `count(name)` has it, then the next best its
@@ -94,24 +94,38 @@ function D.roles(facts)
   end
   -- The loadout is the best SET of up to three guns for the threat, not three fixed ranges:
   --   general  - the gun for the bulk of what comes: sustained damage, weighed by its reach (short to mid range; a gun that covers short
-  --              range better than another makes the other redundant);
-  --   area     - the gun whose shot hits an area (explosive rockets, flame, chain lightning) for a dense group;
+  --              range better than another makes the other redundant), never with a blast;
+  --   area     - a gun (another than the general one) whose shot hits an area (explosive rockets, flame, chain lightning) for a dense group;
   --   priority - the gun that kills the big enemy of the place armed for (damage a shot after its resistances, against its health): the
   --              gun with the longest reach and the heaviest shot when no such enemy is known (a sniper rifle, a railgun).
   --   backup   - a gun that out-reaches the general one, else one clearly stronger up close;
   --   spare    - a slot still empty: the best other gun at hand, of another kind.
-  local plains, area = {}, nil
+  local plains, areas = {}, {}
+  local function add_to(list, info)
+    local st = threat.shot_stats(facts.force, gunproto.attack(prototypes.item[info.name]), info.ammo)
+    info.alpha, info.rate = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.rate
+    list[#list + 1] = info
+  end
   for _, g in ipairs(names) do
-    local info = D.gun(facts, g)
-    if info.ammo then
-      local st = threat.shot_stats(facts.force, gunproto.attack(prototypes.item[g]), info.ammo)
-      info.alpha, info.rate = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.rate
-      if info.area then
-        if not area or (info.enough and not area.enough) or (info.enough == area.enough and info.dps > area.dps) then area = info end
-      else
-        plains[#plains + 1] = info
-      end
+    local plain, blast = D.gun(facts, g)
+    if plain then add_to(plains, plain) end
+    if blast then add_to(areas, blast) end
+  end
+  -- The area gun: the best of those that can hit an area. It is not the gun for the bulk too (a gun fills one slot): that is chosen of
+  -- the other plain ones. Only with no other is it the general gun, and the area gun the next best.
+  local function best_area(skip)
+    local best
+    for _, a in ipairs(areas) do
+      if a.name ~= skip and (not best or (a.enough and not best.enough) or (a.enough == best.enough and a.dps > best.dps)) then best = a end
     end
+    return best
+  end
+  local area = best_area()
+  if area then
+    local others = {}
+    for _, p in ipairs(plains) do if p.name ~= area.name then others[#others + 1] = p end end
+    if #others > 0 then plains = others
+    elseif #plains > 0 then area = best_area(area.name) end
   end
   -- A heavy gun - a shot several times heavier than any other's, fired slower - is no gun for the bulk: it is the priority gun's.
   local heavy
@@ -135,7 +149,6 @@ function D.roles(facts)
   for _, p in ipairs(plains) do
     if p ~= heavy and (not general or (p.enough and not general.enough) or (p.enough == general.enough and coverage(p) > coverage(general))) then general = p end
   end
-  if not general then general = heavy; heavy = nil end
   local notes = {}
   local priority, backup
   local top = facts.top

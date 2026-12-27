@@ -257,53 +257,27 @@ function M.arm(rec, args)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local armor = e.get_inventory(defines.inventory.character_armor)
   local missing, crafting, grids = {}, {}, {}
+  local notes = {}
   local at, why_there = M.arm_target(rec, args)
   local enemies = threat.enemies(e.surface, e.force, at, threat.ARMING)
   local incoming = threat.incoming(enemies)
   gear.note_priority(e, enemies)
 
-  -- Gun: the most damage a second with what it can be fed (the pack's ammo and what is loaded), whatever slot or the pack it is in.
-  local held_gun
+  -- Gun: slot 1 is for the plan's general gun over what it holds (combat/gear); with no plain ammo for any gun, its area gun.
   local current = guns[1].valid_for_read and guns[1].name or nil
   local slot_of = {}
   for i = #guns, 1, -1 do if guns[i].valid_for_read then slot_of[guns[i].name] = i end end
-  -- (A gun in slot 2 or 3 keeps its place only for what the general gun can't do: the kit's area gun, its reach gun, or one with ammo
-  -- loaded that the general one doesn't take. Its being a backup or spare by the same ammo is no reason.)
-  -- (The roles cost about a millisecond: worked out only when a gun in slot 2 or 3 would win the general slot.)
-  local role
-  local function keeps_place(g)
-    local i = slot_of[g] or 1
-    if i == 1 then return false end
-    role = role or gear.roles(e, nil, enemies)
-    if (role.area and role.area.name == g) or (role.priority and role.priority.name == g) then return true end
-    local loaded = ammo[i]
-    if not (role.general and role.general.name ~= g and loaded.valid_for_read) then return false end
-    return not categories_of(gunproto.attack(prototypes.item[role.general.name]))[loaded.prototype.ammo_category.name]
-  end
-  local weighed = {}
-  for _, g in ipairs(arms.hand_guns()) do
-    if slot_of[g] or main.get_item_count(g) > 0 then
-      local ap = gunproto.attack(prototypes.item[g])
-      local name, _, n = arms.pick{holder = e, cats = categories_of(ap), hand = true, enemies = enemies, e = e, at = e.position}
-      local value = name and arms.gun_value(e.force, g, enemies, name) or 0
-      -- (A gun is worth the rounds it has: a handful of bullets in a pistol don't beat a launcher with a stack of rockets: below 30 rounds
-      -- its worth shrinks in proportion.)
-      if name then
-        local okm, mag = pcall(function() return prototypes.item[name].magazine_size end)
-        value = value * math.min(((n or 0) * (okm and mag or 1)) / 30, 1)
-      end
-      weighed[#weighed + 1] = {gun = g, value = value, i = #weighed}
+  local function holds(info) return info and (slot_of[info.name] or main.get_item_count(info.name) > 0) and info.name or nil end
+  local plan = gear.roles(e, function(n) return e.get_item_count(n) end, enemies)
+  local held_gun = holds(plan.general or plan.area)
+  if held_gun and not plan.general then notes[#notes + 1] = "no gun for the bulk: " .. held_gun .. " has only ammo with a blast" end
+  if not held_gun then
+    -- (Nothing it holds has ammo: the gun it can make some for, else the one in hand or in the pack.)
+    local could = gear.roles(e, nil, enemies)
+    held_gun = holds(could.general or could.area) or current
+    for _, g in ipairs(arms.hand_guns()) do
+      if not held_gun and main.get_item_count(g) > 0 then held_gun = g end
     end
-  end
-  -- (Equal here, as guns with nothing to fire are: the one that does more with the best ammo there is. Asked only then.)
-  local function ideal(w) w.ideal = w.ideal or arms.gun_value(e.force, w.gun) return w.ideal end
-  table.sort(weighed, function(a, b)
-    if a.value ~= b.value then return a.value > b.value end
-    if ideal(a) ~= ideal(b) then return ideal(a) > ideal(b) end
-    return a.i < b.i
-  end)
-  for _, w in ipairs(weighed) do
-    if not keeps_place(w.gun) then held_gun = w.gun break end
   end
   if held_gun and held_gun ~= current then
     local from = slot_of[held_gun]
@@ -443,7 +417,6 @@ function M.arm(rec, args)
   end
 
   -- Grids: the worn armor's, and the grid of a vehicle standing close.
-  local notes = {}
   if worn.valid_for_read and worn.grid and not swapping then
     local fitted, nofit, removed, plan = grid_fill(worn.grid, main, nil, carried)
     if read then
@@ -568,7 +541,7 @@ function M.arm(rec, args)
     long_shot = #long_shot > 0 and long_shot or nil,
     equipped = {weapons = weapons_text(e), armor = now and now.armor or nil},
     reasoning = reasoning(enemies, chosen, chosen_v or 0, alt, alt_v or 0, now and now.armor, kept_off,
-      gear.priority_line(e, enemies, why_there)),
+      gear.priority_line(e, why_there)),
     grids = #grids > 0 and grids or nil,
     vehicles = #vehicle_guns > 0 and vehicle_guns or nil,
     other_vehicles = others > 0 and (others .. " more vehicle(s) stand about, not armed; to arm one, get in it, ping it or call defense arm with vehicle=<name>") or nil,

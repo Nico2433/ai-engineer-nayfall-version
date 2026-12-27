@@ -79,9 +79,6 @@ end
 function M.roles(e, count, foes)
   return M.roles_by(e, count and function(n) return count(n) > 0 end, count, foes)
 end
--- Whether what the gun `g` would be fed with, of what it holds or can make, hits an area.
-function M.hits_area(e, g) return D.gun(facts_of(e), g).area end
-
 -- The gun of a role (`info`): two stacks of its ammo, never fewer than the rounds that count as enough (a stack of railgun ammo is 10);
 -- `least`: more than that, for a job. `count`: what there is to take it from (nil: what it holds). `foes`: as `roles` was handed them.
 function M.feed_gun(e, info, count, least, foes)
@@ -137,14 +134,10 @@ function M.feed_turrets(e, proto, first, want, count, against)
 end
 
 ---------------------------------------------------------------------------
--- One line for arm's reasoning: the toughest enemy where it is arming for and the gun in hand that hurts it most.
-function M.priority_line(e, enemies, why_there)
-  local top, hp
-  for _, en in ipairs(enemies) do
-    local proto = prototypes.entity[en.name]
-    local ok, health = pcall(function() return proto.get_max_health() end)
-    if ok and proto.type ~= "unit-spawner" and (not hp or health > hp) then top, hp = proto, health end
-  end
+-- One line for arm's reasoning: the toughest enemy where it is arming for (as `note_priority` found it) and the gun in hand that hurts it
+-- most.
+function M.priority_line(e, why_there)
+  local top = priority_of(e)
   if not top then return nil end
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local best_gun, best_ammo, best_v
@@ -154,7 +147,7 @@ function M.priority_line(e, enemies, why_there)
       if not best_v or v > best_v then best_gun, best_ammo, best_v = guns[i].name, ammo[i].name, v end
     end
   end
-  return "priority enemy " .. top.name .. " (" .. math.floor(hp) .. " health, from " .. (why_there or "the target") .. "): " ..
+  return "priority enemy " .. top.name .. " (" .. math.floor(top.get_max_health()) .. " health, from " .. (why_there or "the target") .. "): " ..
     (best_gun and (best_gun .. " with " .. best_ammo .. " does about " .. math.floor(best_v) .. " a second to it") or "no loaded gun to hurt it")
 end
 

@@ -2192,7 +2192,6 @@
     "ROLE_KEYS": "table",
     "feed_gun": "function",
     "feed_turrets": "function",
-    "hits_area": "function",
     "load": "function",
     "note_priority": "function",
     "priority_line": "function",

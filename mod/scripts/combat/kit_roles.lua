@@ -119,40 +119,18 @@ local function slots(e)
   end
   return list
 end
--- The same with the role of each.
-local function slot_roles(e)
+-- The same with the role of each, as the plan over what it holds names it (`foes`: as combat/gear is handed them).
+local function slot_roles(e, foes)
   local list = slots(e)
-  handcraft.look(e, function()
-    for _, s in ipairs(list) do
-      if not s.ammo then s.area = gear.hits_area(e, s.gun) end
-    end
-  end)
-  local plain = {}
-  local widest = 0
+  local plan = gear.roles(e, function(n) return e.get_item_count(n) end, foes)
+  local function is(key, s) return plan[key] ~= nil and plan[key].name == s.gun end
   for _, s in ipairs(list) do
-    if not s.area then
-      plain[#plain + 1] = s
-      widest = math.max(widest, s.range)
-      if s.ammo then
-        local st = threat.shot_stats(e.force, gunproto.attack(prototypes.item[s.gun]), s.ammo)
-        s.alpha = threat.per_shot(threat.ammo(s.ammo), {}, st.mult)
-        s.dps = s.alpha * st.rate
-      end
-    end
-  end
-  -- (From what is loaded, never from a name: the gun for the bulk is the one with the most sustained damage weighed by reach; the priority one
-  -- out-reaches it with a heavier shot; what is left is a backup for up close.)
-  local general
-  for _, s in ipairs(plain) do
-    local v = (s.dps or 0) * (0.5 + 0.5 * s.range / math.max(widest, 1)) * ((s.ammo and threat.ammo(s.ammo).line) and 0.5 or 1)
-    s.value = v
-    if not general or v > general.value then general = s end
-  end
-  for _, s in ipairs(list) do
-    if s.area then s.role = "area"
-    elseif s == general then s.role = "general"
-    elseif general and s.range >= general.range * 1.3 and (s.alpha or 0) >= (general.alpha or 0) * 1.5 then s.role = "priority"
-    elseif general and s.range > general.range then s.role = "long-reach backup"
+    -- (An empty slot of the area gun: its ammo stays in the pack beside our buildings.)
+    if not s.ammo then s.area = is("area", s) end
+    if is("area", s) then s.role = "area"
+    elseif is("general", s) then s.role = "general"
+    elseif is("priority", s) then s.role = "priority"
+    elseif plan.general and s.range > plan.general.range then s.role = "long-reach backup"
     else s.role = "close-range backup" end
   end
   return list
