@@ -550,6 +550,16 @@ pub async fn run() -> R<()> {
             o.fixture_mods = vec![siege_supplies::stopped_fixture()];
             session.server(o, siege_supplies::siege_trees).await?;
         }
+        if wanted("gunbehind") {
+            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+            o.space_age = true;
+            // (Turrets can't be put near a nest, so only the siege is left.)
+            o.fixture_mods = vec![
+                siege_supplies::long_fixture(),
+                siege_supplies::creep_fixture(),
+            ];
+            session.server(o, siege_supplies::siege_behind).await?;
+        }
         if wanted("guncreep") {
             let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
             o.space_age = true;
@@ -643,7 +653,7 @@ pub(super) const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "gunsupplies", "gunground", "gundry", "guntrees", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets",
     "posts",
     "bystanders",
 ];

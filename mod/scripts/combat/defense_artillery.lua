@@ -78,11 +78,10 @@ local function shells_needed(rec, targets, item, turret_name)
   for _, t in ipairs(targets) do
     local name = t.entity.name
     if not each[name] then
-      local en = threat.entry(prototypes.entity[name], 1)
-      local per = threat.per_shot(info, en.resist, mult) + threat.over_time(info, en.resist, mult)
-      each[name] = math.ceil(en.health / math.max(per, 1))
+      local resist = threat.resistances(prototypes.entity[name])
+      each[name] = math.max(threat.per_shot(info, resist, mult) + threat.over_time(info, resist, mult), 1)
     end
-    total = total + each[name]
+    total = total + math.ceil(t.entity.health / each[name])
   end
   return math.max(math.ceil(total * threat.KILL_MARGIN), 2)
 end

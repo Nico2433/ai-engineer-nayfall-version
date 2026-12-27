@@ -46,7 +46,7 @@ function M.gap_for(expect)
 end
 local function expect_of(e, group, reach_first)
   local list = {}
-  for _, f in ipairs(foes(e, group)) do list[#list + 1] = threat.entry(f.proto, f.n) end
+  for _, f in ipairs(foes(e, group)) do list[#list + 1] = threat.entry(f.proto, f.n, f.health / f.n) end
   return {enemies = list, bearing = true, reach_first = reach_first}
 end
 -- Electric turrets (lasers, tesla) held, in the chests the engineer may take from, or makeable, that reach past `reach` - said when an ammo

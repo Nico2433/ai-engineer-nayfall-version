@@ -126,7 +126,7 @@ local function foes(e, group)
   local function add(proto, n, health)
     if not by[proto.name] then by[proto.name] = {proto = proto, n = 0, health = 0}; list[#list + 1] = by[proto.name] end
     local f = by[proto.name]
-    f.n, f.health = f.n + n, f.health + (health or n * proto.get_max_health())
+    f.n, f.health = f.n + n, f.health + (health or n * enemies.max_health(proto, group[1].surface))
   end
   local evolution = game.forces.enemy.get_evolution_factor(e.surface)
   for _, t in ipairs(group) do

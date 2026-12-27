@@ -77,6 +77,7 @@
   "arms_line": {
     "blocked": "function",
     "blockers": "function",
+    "first_hit": "function",
     "own_in_line": "function",
     "rounds_to_clear": "function",
     "scenery": "function"
@@ -704,6 +705,7 @@
   },
   "block_columns": {
     "arrangements": "function",
+    "one_of": "function",
     "parts": "function"
   },
   "block_facts": {
@@ -979,6 +981,20 @@
     "forget_here": "function",
     "switch": "function",
     "unlisted": "function"
+  },
+  "calm": {
+    "chase": "number",
+    "corpse": "number",
+    "gear": "number",
+    "give_back": "number",
+    "mine": "number",
+    "replace": "number",
+    "shelter": "number",
+    "stuck": "number",
+    "take": "number",
+    "turn_back": "number",
+    "turret": "number",
+    "withdraw": "number"
   },
   "capsule": {
     "auto": "boolean",
@@ -1838,6 +1854,7 @@
     "is_roaming": "function",
     "keeps_off": "function",
     "left_out": "function",
+    "max_health": "function",
     "moves": "function",
     "near": "function",
     "near_route": "function",
@@ -3981,6 +3998,7 @@
     "over_time": "function",
     "per_shot": "function",
     "priority": "function",
+    "reach_of": "function",
     "resistances": "function",
     "robot_context": "function",
     "robot_worth": "function",
@@ -4072,6 +4090,11 @@
   "turret_need": {
     "SIEGE_FRONT": "number",
     "need": "function"
+  },
+  "turret_posts": {
+    "left_bare": "function",
+    "of": "function",
+    "words": "function"
   },
   "unlock": {
     "advance": "function",
@@ -4242,7 +4265,11 @@
     "seeded": "function"
   },
   "where": {
+    "FRESH": "number",
+    "KEPT": "number",
     "aboard": "function",
+    "base": "function",
+    "builder": "function",
     "home": "function",
     "home_or_spawn": "function",
     "owner_player": "function",

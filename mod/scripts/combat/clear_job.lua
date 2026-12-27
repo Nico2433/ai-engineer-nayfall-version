@@ -460,7 +460,7 @@ function M.sizer(rec, list)
     end
   end
   local entries = {}
-  for _, f in ipairs(all) do entries[#entries + 1] = threat.entry(f.proto, f.n) end
+  for _, f in ipairs(all) do entries[#entries + 1] = threat.entry(f.proto, f.n, f.health / f.n) end
   local sizer = {foes = all, health = hp, units = units, groups = #found, expect = {enemies = entries, bearing = true, reach_first = true}}
   local function mag(ammo) return math.max(prototypes.item[ammo].magazine_size or 1, 1) end
   -- The engineer's own gun: the rounds for every enemy's health, as `fight` counts them (the nests' units included).

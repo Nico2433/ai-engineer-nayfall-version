@@ -160,6 +160,12 @@ const NEST: &str = "local e={E} local s=e.surface game.forces.enemy.set_evolutio
 pub(super) async fn siege_rounds(server: &Server) -> R<()> {
     let case = "defense/siegerounds";
     let mut feed = kitnext::world(server).await?;
+    // What the mod reads for a thing not there yet is what the game gives one that is: nests grow with evolution, worms and
+    // units don't.
+    let off = modl(server, "local s=game.surfaces[1] local M=mod('enemies') local out={} for _,ev in ipairs({0,0.4,0.9}) do game.forces.enemy.set_evolution_factor(ev,s) \
+        for _,n in ipairs({'biter-spawner','small-worm-turret','small-biter'}) do local t=s.create_entity{name=n,position={200,200},force='enemy'} \
+        local read=M.max_health(t.prototype,s) if math.abs(read-t.max_health)>1 then out[#out+1]=n..' at '..ev..': read '..read..' has '..t.max_health end t.destroy() end end rcon.print(table.concat(out,'; '))").await?;
+    check_eq!(case, off.trim(), "", "health read as the game gives it");
     let nest = NEST.replace("{E}", E);
     let stock = "e.insert{name='gun-turret',count=14} e.insert{name='piercing-rounds-magazine',count=400} rcon.print(1)";
 
@@ -167,22 +173,47 @@ pub(super) async fn siege_rounds(server: &Server) -> R<()> {
     gear(server, 80, 100).await?;
     modl(server, &format!("{nest} {stock}")).await?;
     // (The game raises a spawner's health with evolution: the premise of the case.)
-    let raised = modl(server, "local t=storage.nest[2] rcon.print(tostring(t.max_health>t.prototype.get_max_health()))").await?;
-    check_eq!(case, raised.trim(), "true", "spawners carry more than their prototype's health");
+    let raised = modl(
+        server,
+        "local t=storage.nest[2] rcon.print(tostring(t.max_health>t.prototype.get_max_health()))",
+    )
+    .await?;
+    check_eq!(
+        case,
+        raised.trim(),
+        "true",
+        "spawners carry more than their prototype's health"
+    );
     feed.poll().await?;
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     let started = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
-    check_eq!(case, started["first"]["method"], json!("siege"), "a siege: {started}");
+    check_eq!(
+        case,
+        started["first"]["method"],
+        json!("siege"),
+        "a siege: {started}"
+    );
     server.lua("game.speed=4 rcon.print(1)").await?;
     let mut planned = 0.0;
     let begin = std::time::Instant::now();
-    while feed.count("job_done") == done && feed.count("job_failed") == failed && begin.elapsed().as_secs() < 150 {
-        let now = modl(server, "local j=storage.engineers[0].job rcon.print(j and j.plan and j.plan.rounds or 0)").await?;
+    while feed.count("job_done") == done
+        && feed.count("job_failed") == failed
+        && begin.elapsed().as_secs() < 150
+    {
+        let now = modl(
+            server,
+            "local j=storage.engineers[0].job rcon.print(j and j.plan and j.plan.rounds or 0)",
+        )
+        .await?;
         planned = now.trim().parse::<f64>().unwrap_or(0.0).max(planned);
         feed.poll().await?;
     }
     let fired = 80.0 - rockets(server).await?;
-    let standing = modl(server, "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)").await?;
+    let standing = modl(
+        server,
+        "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)",
+    )
+    .await?;
     check!(
         case,
         standing.trim() == "0" && fired <= planned && fired * 2.0 >= planned,

@@ -136,14 +136,16 @@ end
 local function siege_target(rec, job, plan)
   local e, info = rec.entity, threat.ammo(plan.ammo)
   local best, bd, bk
-  for _, t in ipairs(alive(job.group)) do
+  local group = alive(job.group)
+  for _, t in ipairs(group) do
     local d = util.distance(e.position, t.position)
     if d <= plan.range - 1 then
       local k = (arms_line.blocked(rec, t, info) and 0 or 2) + (t.type == "turret" and 1 or 0)
       if not best or k > bk or (k == bk and d < bd) then best, bd, bk = t, d, k end
     end
   end
-  return best
+  -- (A nest or worm standing before it takes the round: that one first.)
+  return best and arms_line.first_hit(rec, best, group, info)
 end
 local function siege_end(rec, job)
   siege_unfilter(job)
