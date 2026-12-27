@@ -333,6 +333,8 @@ pub struct Agent {
     no_think: Cell<bool>,
     /// Why the model's saved effort isn't sent: the line last noted, and whether it is still to be logged.
     effort_line: RefCell<(Option<String>, bool)>,
+    /// The level the API refused: not sent again while it is the one chosen.
+    effort_refused: RefCell<Option<String>>,
     map_cheats: Cell<bool>,
     /// The log line of the last time the conversation was shortened, until the turn loop takes it.
     shortened: RefCell<Option<String>>,
@@ -430,6 +432,7 @@ impl Agent {
             working: Cell::new(false),
             no_think: Cell::new(false),
             effort_line: Default::default(),
+            effort_refused: Default::default(),
             map_cheats: Cell::new(false),
             shortened: RefCell::new(None),
             dense: Cell::new(1.0),

@@ -456,6 +456,9 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub effort_per_model: Option<bool>,
+    /// Every saved game connection, `rcon`'s among them (`connections`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<Vec<crate::connections::Connection>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rcon: Option<RconSettings>,
     #[serde(default, rename = "appId")]

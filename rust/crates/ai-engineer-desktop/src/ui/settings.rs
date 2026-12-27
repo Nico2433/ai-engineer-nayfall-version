@@ -9,6 +9,7 @@ pub(super) fn settings_page(
 ) {
     let o = &view.overview;
     heading(ui, "Settings");
+    games::picker(ui, st, view, actions);
     let game_summary = match &view.game {
         GameLink::Connected { .. } => "Connected".to_string(),
         _ => "Not connected".to_string(),
@@ -28,11 +29,11 @@ pub(super) fn settings_page(
                     if button(ui, "Use these").clicked() {
                         st.game.host = f.host.clone();
                         st.game.port = f.port.to_string();
-                        actions.push(Action::SaveGame {
+                        actions.push(Action::Games(GameOp::UseFactorio {
                             host: f.host.clone(),
                             port: f.port,
-                            password: Some(f.password.clone()),
-                        });
+                            password: f.password.clone(),
+                        }));
                     }
                     if button(ui, "Detect again").clicked() {
                         actions.push(Action::DetectGame);
@@ -42,23 +43,21 @@ pub(super) fn settings_page(
         } else if button(ui, "Detect Factorio's settings").clicked() {
             actions.push(Action::DetectGame);
         }
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                label_small(ui, "Host");
-                ui.add(field(&mut st.game.host, "", 140.0));
-            });
-            ui.vertical(|ui| {
-                label_small(ui, "Port");
-                ui.add(field(&mut st.game.port, "", 70.0));
-            });
-            ui.vertical(|ui| {
-                label_small(ui, "RCON password");
-                ui.add(
-                    field(&mut st.game.password, "empty keeps the saved one", 190.0).password(true),
-                );
-            });
-        });
+        let chosen = o.games.iter().find(|g| g.chosen);
+        games::fields(
+            ui,
+            &mut st.game,
+            o.games.len() > 1,
+            "empty keeps the saved one",
+        );
         if accent_button(ui, "Save connection").clicked() {
+            let renamed = st.game.name.trim();
+            if let Some(g) = chosen.filter(|g| !renamed.is_empty() && g.name != renamed) {
+                actions.push(Action::Games(GameOp::Rename {
+                    name: g.name.clone(),
+                    new: renamed.to_string(),
+                }));
+            }
             let port = st.game.port.trim().parse::<i64>().unwrap_or(0);
             actions.push(Action::SaveGame {
                 host: st.game.host.clone(),
@@ -67,6 +66,7 @@ pub(super) fn settings_page(
                     .filter(|p| !p.trim().is_empty()),
             });
         }
+        games::others(ui, st, view, actions);
     })
     .header_response
     .hand();

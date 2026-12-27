@@ -27,6 +27,7 @@ Date: 26. 12. 2026
     - /ai color red or /ai color 0 128 255 changes your engineer's color in the world, on the map and in chat.
     - It can upgrade what it wears: the old armor, gun or grid piece comes off for the craft and the new one goes on.
     - Choose each model's reasoning effort where you choose the model, from the levels that model says it takes.
+    - The app saves several games' RCON connections: add yours and a friend's once, then pick one in Settings.
   Optimizations:
     - Faster goal planning in large mod packs. Rechecking research for each recipe once froze the game for 16 seconds.
     - Autopilot spreads planning over time, reducing pauses after loading and late in the game.

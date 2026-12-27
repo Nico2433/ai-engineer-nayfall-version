@@ -1,5 +1,6 @@
 //! What the window asks, done.
 use super::*;
+use ai_engineer::games;
 use ai_engineer::opencode_api::{Server, sign_out};
 
 impl Worker {
@@ -196,6 +197,34 @@ impl Worker {
                 .await
             }
             Action::DetectGame => self.send(Update::Factorio(detect_factorio())),
+            Action::Games(op) => {
+                self.save(move |opts| match op {
+                    GameOp::Add {
+                        name,
+                        host,
+                        port,
+                        password,
+                    } => games::add(opts, &name, &host, port, Some(&password), false),
+                    GameOp::Rename { name, new } => games::rename(opts, &name, &new),
+                    GameOp::Choose(name) => {
+                        games::choose(opts, &name, games::factorio_here(), false)
+                    }
+                    GameOp::Remove(name) => games::remove(opts, &name),
+                    GameOp::UseFactorio {
+                        host,
+                        port,
+                        password,
+                    } => {
+                        let found = engineer_core::config::RconSettings {
+                            host,
+                            port,
+                            password: password.as_str().into(),
+                        };
+                        games::use_factorio(opts, &found, false)
+                    }
+                })
+                .await;
+            }
             Action::Wizard { input, start } => {
                 let saved = {
                     let _turn = self.saving.lock().await;

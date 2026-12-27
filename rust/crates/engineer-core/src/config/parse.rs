@@ -33,7 +33,13 @@ fn parse(raw: Value) -> Result<Parsed, String> {
     let Some(mut map) = raw.as_object().cloned() else {
         return Err("isn't a settings file".into());
     };
-    for list in ["profiles", "cliProfiles", "profileCheats", "profileEffort"] {
+    for list in [
+        "profiles",
+        "cliProfiles",
+        "profileCheats",
+        "profileEffort",
+        "connections",
+    ] {
         map.remove(list);
     }
     let config: Config = serde_json::from_value(Value::Object(map))
@@ -168,6 +174,7 @@ pub(super) fn normalize(p: &mut Parsed, options: &ConfigOptions) {
         carry_effort(config, options);
         config.effort_per_model = Some(true);
     }
+    crate::connections::read(config, p.raw.get("connections"));
 }
 
 /// A credential's lookup result: its value, or why the settings expect one that couldn't be read.

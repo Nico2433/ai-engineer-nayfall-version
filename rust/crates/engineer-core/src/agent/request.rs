@@ -37,6 +37,19 @@ pub(super) fn local_prefix(
 }
 
 impl Agent {
+    /// Whether `error` is the API's refusal of the effort `request` asked for: the next request leaves it out.
+    pub(super) fn drop_refused_effort(&self, request: &Value, error: &ApiError) -> bool {
+        let level = request["output_config"]["effort"].as_str();
+        let (Some(level), ApiError::Failed(f)) = (level, error) else {
+            return false;
+        };
+        if !crate::effort::refuses(&f.message) {
+            return false;
+        }
+        *self.effort_refused.borrow_mut() = Some(level.to_string());
+        true
+    }
+
     pub(super) fn take_effort_line(&self) -> Option<String> {
         let mut held = self.effort_line.borrow_mut();
         std::mem::take(&mut held.1)
@@ -88,11 +101,17 @@ impl Agent {
         );
         request.insert("thinking".into(), Value::Object(thinking));
         // (Nothing: the model's own default.)
-        let sent = crate::effort::decide(
+        let mut sent = crate::effort::decide(
             crate::effort::CLAUDE_API,
             model.id,
             config.effort.as_deref(),
         );
+        if config.effort.is_some() && *self.effort_refused.borrow() == config.effort {
+            sent.line = sent
+                .level
+                .take()
+                .map(|l| crate::effort::refused_line(model.id, &l));
+        }
         if sent.line != self.effort_line.borrow().0 {
             let fresh = sent.line.is_some();
             *self.effort_line.borrow_mut() = (sent.line.clone(), fresh);

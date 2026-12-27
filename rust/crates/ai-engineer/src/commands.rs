@@ -3,6 +3,7 @@
 //! write transaction (`save_config`, one credential change at a time) as the console's `--setup` and subcommands.
 use engineer_core::catalog::{Choice, Profiles, choices_found};
 use engineer_core::config::*;
+use engineer_core::connections;
 use engineer_core::credentials::{Env, Slot};
 use engineer_core::detect::{Detection, DetectionSource};
 use engineer_core::profiles::{active_name, attach, detach, materialize};
@@ -51,7 +52,17 @@ pub enum KeyState {
 
 /// Everything the pages show, read from the settings (never a secret value, never an address with credentials).
 #[derive(Clone, Debug, PartialEq)]
+pub struct SavedGame {
+    pub name: String,
+    /// `host:port`.
+    pub address: String,
+    pub chosen: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Overview {
+    /// The saved game connections (one for most players).
+    pub games: Vec<SavedGame>,
     pub configured: bool,
     /// No model can be used yet: the first run, or an active Claude model without its key.
     pub needs_setup: bool,
@@ -90,6 +101,7 @@ impl Overview {
     /// What is shown while nothing is known of the settings.
     pub fn empty() -> Overview {
         Overview {
+            games: vec![],
             configured: false,
             needs_setup: false,
             active_profile: String::new(),
@@ -241,6 +253,14 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
         providers,
         keys,
         game: config.rcon.as_ref().map(|r| (r.host.clone(), r.port)),
+        games: connections::list(&config)
+            .iter()
+            .map(|c| SavedGame {
+                name: c.name.clone(),
+                address: c.address(),
+                chosen: connections::chosen(&config).is_some_and(|x| x.name == c.name),
+            })
+            .collect(),
         manner: config.manner.clone(),
         cheats,
         think,
@@ -582,37 +602,7 @@ pub fn save_game(
     password: Option<&str>,
     allow_plaintext: bool,
 ) -> Result<String, String> {
-    let mut config = need(opts)?;
-    let host = host.trim();
-    if host.is_empty() {
-        return Err("Give the game's address (127.0.0.1 for this computer).".into());
-    }
-    if !(1..=65535).contains(&port) {
-        return Err("The port is a number from 1 to 65535.".into());
-    }
-    let mut changes = HashMap::new();
-    let same = config
-        .rcon
-        .as_ref()
-        .is_some_and(|r| r.host == host && r.port == port);
-    match password.map(str::trim).filter(|p| !p.is_empty()) {
-        Some(p) => {
-            changes.insert(Slot::Rcon, Change::Value(p.into()));
-        }
-        None if !same => return Err("A new game address needs its RCON password.".into()),
-        None => {}
-    }
-    config.rcon = Some(RconSettings {
-        host: host.into(),
-        port,
-        password: config
-            .rcon
-            .as_ref()
-            .map(|r| r.password.clone())
-            .unwrap_or_default(),
-    });
-    save(&mut config, opts, changes, allow_plaintext)?;
-    Ok(format!("Game connection saved ({host}:{port})."))
+    crate::games::change_chosen(opts, "", host, port, password, allow_plaintext)
 }
 
 /// What the first-run wizard chose for the engineer's brain.
