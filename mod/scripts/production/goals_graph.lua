@@ -577,7 +577,7 @@ function P.init(M, shared)
       end
     end
     -- (What this asked of the map is forgotten: hundreds of answers that would come due together and be served stale, one refreshed a tick.)
-    storage.sources_seen, storage.sources_counts, storage.fuel_for = nil, nil, {}
+    storage.sources_seen, storage.sources_counts, storage.sources_open, storage.fuel_for = nil, nil, nil, {}
     return out
   end
 

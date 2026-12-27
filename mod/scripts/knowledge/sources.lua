@@ -161,7 +161,7 @@ M.YIELD = {}
 -- Expired answers are dropped so the table stays small: at most once per SWEEP_EVERY ticks (the marker `.swept` sits in the table; a read
 -- checks `till` itself, so a late sweep never changes an answer).
 local SWEEP_EVERY = 300
--- An expired answer is kept this much longer (STALE_TICKS) and served while the tick's refresh allowance (REFRESH_PER_TICK wide searches) is used up,
+-- An expired answer is served while the tick's refresh allowance (REFRESH_PER_TICK wide searches) is used up,
 -- so answers that all began in one tick don't all come due in one tick: each key also lives PRESENT_TICKS plus a spread (JITTER) derived from the key
 -- itself (same on every peer), and an absent answer lives ABSENT_TICKS (a missing source is looked for again less often). "Not here"
 -- over ground not made yet says little: it lives only UNMADE_TICKS and a spread, which still isn't a search each decision where a far
@@ -171,6 +171,10 @@ local UNMADE_TICKS = 300
 local JITTER = 900
 local STALE_TICKS = 1800
 local REFRESH_PER_TICK = 1
+-- A presence answer is kept however old while the table holds no more than KEEP_ANSWERS (some thirty places' worth): dropped by
+-- age, a decision made after a quiet minute searched for hundreds of things in one tick (120 ms with 280 mods). An old one is
+-- served as it stands and asked again a tick at a time (M.refresh_one). Past that many, and for counts, age drops them.
+local KEEP_ANSWERS = 4000
 local function spread(k)
   local h = 0
   for i = 1, #k do h = (h * 31 + k:byte(i)) % 1000003 end
@@ -195,9 +199,14 @@ local function life(k, whole, made)
   if made then return ABSENT_TICKS + spread(k) end
   return UNMADE_TICKS + spread(k) % UNMADE_TICKS
 end
-local function sweep(seen)
+local function sweep(seen, keep)
   if seen.swept and game.tick - seen.swept < SWEEP_EVERY then return end
   seen.swept = game.tick
+  if keep then
+    local n = 0
+    for _ in pairs(seen) do n = n + 1 end
+    if n <= keep then return end
+  end
   for old, v in pairs(seen) do
     if type(v) == "table" and game.tick >= v.till + STALE_TICKS then seen[old] = nil end
   end
@@ -222,29 +231,55 @@ local function pinned(field, k, look)
   return v
 end
 
-local function kept(surface, k, count, center)
+-- How many of `names` stand within REACH of `center` and aren't a tower's crop, up to `limit`: filled below.
+local free_count
+
+-- Whether `q` ({names, tiles}) finds something on `surface` round `center`, kept as key `k`'s answer.
+local function search(surface, k, q, center)
+  local found
+  if q.tiles then found = surface.count_tiles_filtered{name = q.names, position = center, radius = M.REACH, limit = 1} > 0
+  else found = free_count(surface, q.names, center, 1) > 0 end
+  storage.sources_seen[k] = {found = found, till = game.tick + life(k, found, not found and all_made(surface, center))}
+  return found
+end
+
+local function kept(surface, k, q, center)
   storage.sources_seen = storage.sources_seen or {}
   local seen = storage.sources_seen
   local hit = seen[k]
   if hit and game.tick < hit.till then return hit.found end
-  sweep(seen)
-  if hit and not refresh_turn() then return hit.found end
+  sweep(seen, KEEP_ANSWERS)
   local budget = M.cold_budget
+  -- (Who can wait, a caller with a budget, takes no answer older than STALE_TICKS: it searches, a few a call.)
+  if hit and not (budget and game.tick >= hit.till + STALE_TICKS) and not refresh_turn() then
+    storage.sources_open = storage.sources_open or {}
+    storage.sources_open[k] = {surface = surface.index, x = center.x, y = center.y, names = q.names, tiles = q.tiles}
+    return hit.found
+  end
   if budget then
     if budget.left <= 0 then error(M.YIELD, 0) end
     budget.left = budget.left - 1
   end
-  local found = count() > 0
-  seen[k] = {found = found, till = game.tick + life(k, found, not found and all_made(surface, center))}
-  return found
+  return search(surface, k, q, center)
+end
+
+-- One question that was answered from an old answer is asked of the map again: one a tick (on_tick).
+function M.refresh_one()
+  local open = storage.sources_open
+  local k, q = next(open or {})
+  if not k then return end
+  open[k] = nil
+  local surface, hit = game.surfaces[q.surface], (storage.sources_seen or {})[k]
+  -- (Forgotten or asked afresh meanwhile: nothing to do.)
+  if surface and hit and game.tick >= hit.till then search(surface, k, q, {x = q.x, y = q.y}) end
 end
 
 local function near_key(surface, center, key) return surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|" .. key end
 
-local function seen_near(surface, key, center, count)
+local function seen_near(surface, key, center, q)
   local k = near_key(surface, center, key)
-  if M.pinned then return pinned("seen", k, function() return kept(surface, k, count, center) end) end
-  return kept(surface, k, count, center)
+  if M.pinned then return pinned("seen", k, function() return kept(surface, k, q, center) end) end
+  return kept(surface, k, q, center)
 end
 
 -- A plant in an agricultural tower's planting area is the tower's crop: a mine job never takes it (jobs_find's `towers`), so it is
@@ -279,7 +314,7 @@ local function tower_areas(surface, center)
     local seen = storage.sources_seen
     local hit = seen[k]
     if hit and game.tick < hit.till then return hit.boxes end
-    sweep(seen)
+    sweep(seen, KEEP_ANSWERS)
     local boxes = M.tower_areas(surface, center, M.REACH + 32)
     seen[k] = {boxes = boxes, till = game.tick + PRESENT_TICKS + spread(k)}
     return boxes
@@ -306,8 +341,7 @@ local function plant_names(names)
   return plants
 end
 
--- How many of `names` stand within REACH of `center` and aren't a tower's crop, up to `limit`.
-local function free_count(surface, names, center, limit)
+function free_count(surface, names, center, limit)
   local function count(n) return surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = n} end
   local n = count(limit)
   local plants = n > 0 and plant_names(names) or NONE
@@ -344,7 +378,7 @@ function M.prime(surface, groups, center, tiles)
   end
   -- (A single one is `present`'s own search.)
   if #open < 2 then return end
-  sweep(seen)
+  sweep(seen, KEEP_ANSWERS)
   local made -- (looked up once: every group asks over the same ground)
   local function answer(g, found)
     local k = at .. g.key
@@ -419,9 +453,7 @@ end
 
 function M.present(surface, key, names, center)
   if #names == 0 then return false end
-  return seen_near(surface, key, center, function()
-    return free_count(surface, names, center, 1)
-  end)
+  return seen_near(surface, key, center, {names = names})
 end
 
 -- Where the tiles of resource `name` are, within `where` ({position, radius} or {area}, and a `limit`): {x, y (its position), amount}, in no
@@ -473,9 +505,7 @@ end
 -- The same for tiles: whether any tile in `names` is within REACH of `center` (cached the same way).
 function M.tiles_present(surface, key, names, center)
   if #names == 0 then return false end
-  return seen_near(surface, key, center, function()
-    return surface.count_tiles_filtered{name = names, position = center, radius = M.REACH, limit = 1}
-  end)
+  return seen_near(surface, key, center, {names = names, tiles = true})
 end
 
 -- Forgets what was seen of `item`'s hand sources on `surface` (every center), as a group and each on its own: a mine job

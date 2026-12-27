@@ -181,6 +181,30 @@ pub(super) async fn cases(server: &Server) -> R<()> {
 )
     .await?;
 
+    // Answers nobody asked for in minutes aren't all searched for again in the tick that next asks (with 280 mods that was 134
+    // searches and 120 ms): one is, the rest are served as they stood and each asked again in a tick of its own.
+    case(
+        server,
+        "old_answers",
+        r#"local S, searches, o = mod('sources'), 0, {x = 0, y = 0}
+        local function counted(method) return function(q) searches = searches + 1 return s[method](q) end end
+        local spy = {name = s.name, index = s.index, count_entities_filtered = counted("count_entities_filtered"), find_entities_filtered = counted("find_entities_filtered"), is_chunk_generated = function(c) return s.is_chunk_generated(c) end}
+        local ore = assert(s.create_entity{name = "iron-ore", position = {6.5, 6.5}, amount = 100})
+        storage.sources_seen, storage.sources_open, storage.sources_refresh = nil, nil, nil
+        local function ask(i) return S.present(spy, "test:old" .. i, {"iron-ore"}, o) end
+        for i = 1, 3 do assert(ask(i), "the ore is there") end
+        ore.destroy()
+        for _, v in pairs(storage.sources_seen) do if type(v) == "table" then v.till = game.tick - 100000 end end
+        storage.sources_seen.swept, storage.sources_refresh, searches = nil, nil, 0
+        local got = {ask(1), ask(2), ask(3)}
+        assert(searches == 1, "searches in the tick that asks after a long while: " .. searches)
+        assert(not got[1] and got[2] and got[3], "one asked afresh, the others as they stood: " .. serpent.line(got))
+        S.refresh_one() S.refresh_one()
+        assert(not ask(2) and not ask(3) and not next(storage.sources_open or {}), "the others, asked again a tick at a time")
+        storage.sources_seen, storage.sources_open = nil, nil"#,
+    )
+    .await?;
+
     // The question before each building put down by hand, on flat ground with a few machines about. (0.44 ms.)
     timed(
         server,
