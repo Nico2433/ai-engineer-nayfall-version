@@ -87,6 +87,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 | `modinstall.rs` | Installing the mod the app carries |
 | `modinstall/aside.rs` | Set-aside copies, ones older apps left loose, and whether a file can be replaced |
 | `modinstall/status.rs` | What the mods folder holds of the mod, and the words the window and console say |
+| `modinstall/tests/words.rs` | Its tests of the words said, and of a copy with a higher number |
 | `modsettings.rs` | Factorio's `mod-settings.dat` |
 | `zipwrite.rs` | The mod's zip, always the same bytes |
 | `stamp.rs` | The empty migration in that zip, named after the mod's files, so every build moves what older saves keep |
