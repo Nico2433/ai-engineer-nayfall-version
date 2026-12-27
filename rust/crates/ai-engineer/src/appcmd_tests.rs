@@ -614,3 +614,56 @@ fn the_unpair_command_takes_no_arguments_and_goes_through_the_game_hook() {
     );
     assert!(out.code == 0 && g.unpairs.get() == 1, "{}", out.text);
 }
+
+#[test]
+fn settings_game_warns_of_the_players_port_and_says_when_a_turn_was_cut() {
+    let line = engineer_core::connections::port_warning(34197).unwrap();
+    let fx = Fx::new("games", Some(CONFIG));
+    let claim = engineer_core::instance::claim_instance_with(0, None);
+    let Claim::Held(guard) = claim else {
+        panic!("{claim:?}")
+    };
+    let hooks = Hooks {
+        port: guard.port(),
+        ..Default::default()
+    };
+    let run = |args: &[&str], secret: &str| {
+        let args: Vec<String> = ["settings", "game"]
+            .iter()
+            .chain(args)
+            .map(|s| s.to_string())
+            .collect();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let out = rt.block_on(run_with(
+            &args,
+            &fx.opts,
+            &mut |_| Some(secret.into()),
+            &hooks,
+        ));
+        assert!(!out.text.contains("TEST-pw"), "{}", out.text);
+        out
+    };
+    // (The private file isn't allowed from the console: the harness's store takes the password.)
+    let added = run(&["add", "Late", "127.0.0.1", "34197"], "TEST-pw");
+    assert_eq!(added.code, 0, "{}", added.text);
+    assert!(added.text.ends_with(&line), "{}", added.text);
+    let marker = crate::games::turn_marker(&fx.opts);
+    crate::games::mark_turn(marker.as_deref(), true);
+    let cut = "The turn under way was stopped.";
+    // Choosing the one in use moves nothing.
+    assert!(!run(&["use", "This PC"], "").text.contains(cut));
+    let moved = run(&["use", "Late"], "").text;
+    assert!(moved.ends_with(cut), "{moved}");
+    crate::games::mark_turn(marker.as_deref(), false);
+    assert!(!run(&["use", "This PC"], "").text.contains(cut));
+    run(&["use", "Late"], "");
+    let check = fx.run(&["rcon", "check"], &hooks);
+    assert!(
+        check.code == 1 && check.text.ends_with(&line),
+        "{}",
+        check.text
+    );
+}

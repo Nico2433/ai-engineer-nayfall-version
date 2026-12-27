@@ -136,6 +136,8 @@ fn a_wrong_rcon_password_ends_the_run_and_says_so() {
             .unwrap()
             .unwrap();
         assert!(why.contains("rejected the RCON password"), "{why}");
+        let said = format!("{why}{:?}", rig.said.lock().unwrap());
+        assert!(!said.contains("not the password"), "{said}");
         rig.game.with(|g| assert_eq!(g.logins, 0));
     });
 }
@@ -323,13 +325,17 @@ fn the_sessions_model_list_includes_what_the_detection_found() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Two saved games: choosing the other leaves the one played on alone, and nothing said in one is told in the other.
+/// Two saved games: choosing the other leaves the one played on alone, and nothing said in one is told in the other. The
+/// pairing and an engineer's own model stay with their game.
 #[test]
 fn choosing_another_saved_game_moves_there_and_each_keeps_its_own_conversation() {
     run(async {
         let rig = rig(FakeGame::start(), PASSWORD);
         let other = FakeGame::start();
-        other.with(|g| g.session = "save2".into());
+        other.with(|g| {
+            g.session = "save2".into();
+            g.paired = false;
+        });
         let mut saved = rig.shell.profiles.config.borrow().clone();
         engineer_core::config::save_config(
             &mut saved,
@@ -355,28 +361,48 @@ fn choosing_another_saved_game_moves_there_and_each_keeps_its_own_conversation()
         )
         .unwrap();
         let _run = rig.start();
+        // (The rig's settings take the saved password's binding at their first look, and connect anew with it.)
+        rig.game.until("connected with it", |g| g.logins == 2).await;
+        rig.game.with(|g| g.requests.clear());
         rig.polled().await;
         let say = async |game: &FakeGame, text: &str| {
             game.push(11, "message", json!({"text": text}));
             game.until("answered", |g| !g.asked("say").is_empty()).await;
             rig.model.seen(text)
         };
-        say(&rig.game, "words for the first").await;
+        rig.shell.command("model set --engineer 11 =second");
+        rig.game
+            .until("the game is told its own model", |g| {
+                g.asked("model").iter().any(|m| m["active"] == "second")
+            })
+            .await;
+        let asked = say(&rig.game, "words for the first").await;
+        assert_eq!(asked[0]["model"], "second");
 
         crate::games::choose(&rig.options, "Other", None, false).unwrap();
+        // Not paired there: a code of its own, and nothing is played until it is typed.
+        other.until("a code", |g| g.codes.len() == 1).await;
+        assert!(other.with(|g| g.asked("poll").is_empty()));
+        other.with(|g| g.paired = true);
         other
             .until("played in", |g| !g.asked("poll").is_empty())
             .await;
         let polls = rig.game.with(|g| g.asked("poll").len());
         let asked = say(&other, "words for the other").await;
         assert!(!asked[0].to_string().contains("words for the first"));
+        assert_eq!(asked[0]["model"], "first");
         assert_eq!(rig.game.with(|g| g.asked("poll").len()), polls);
 
         // Back: its own conversation is there, without the other's.
         rig.game.with(|g| g.requests.clear());
         crate::games::choose(&rig.options, "This PC", None, false).unwrap();
         let asked = say(&rig.game, "back again").await;
+        assert_eq!(asked[0]["model"], "second");
+        // (Still paired there: no code is asked for again.)
+        assert!(rig.game.with(|g| g.codes.is_empty()));
         let told = asked[0].to_string();
         assert!(told.contains("words for the first") && !told.contains("words for the other"));
+        let said = format!("{:?}", rig.said.lock().unwrap());
+        assert!(!said.contains(PASSWORD), "a password in what the app says");
     });
 }

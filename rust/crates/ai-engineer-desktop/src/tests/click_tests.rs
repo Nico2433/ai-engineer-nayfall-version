@@ -293,6 +293,17 @@ fn one_saved_game_shows_no_list_and_several_are_chosen_added_and_removed() {
     let form = w.st.add_game.as_mut().unwrap();
     (form.name, form.host, form.password) = ("Ana".into(), "10.0.0.12".into(), "typed".into());
     assert_eq!(w.click("Add"), add);
+    // The password is never drawn, and the players' port is said to be the wrong one while it is typed.
+    let line = engineer_core::connections::port_warning(34197).unwrap();
+    assert!(
+        !w.texts
+            .iter()
+            .any(|(t, _)| t.contains("typed") || *t == line)
+    );
+    w.st.add_game.as_mut().unwrap().port = "34197".into();
+    w.settle();
+    assert!(w.texts.iter().any(|(t, _)| *t == line));
+    assert!(!format!("{:?}", add).contains("typed"));
     assert_eq!(w.click("Cancel"), []);
     assert!(w.st.add_game.is_none());
 

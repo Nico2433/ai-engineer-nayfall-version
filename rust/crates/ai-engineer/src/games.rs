@@ -5,13 +5,33 @@ use crate::commands::load_plain;
 use engineer_core::config::*;
 use engineer_core::connections;
 use engineer_core::credentials::Slot;
+use engineer_core::fsx;
+use engineer_core::instance;
 use engineer_core::secret::Secret;
 use engineer_core::setup::{factorio_config_path_default, read_rcon};
+use std::path::{Path, PathBuf};
 
 /// Factorio's RCON settings in this computer's config.ini, if it has them.
 pub fn factorio_here() -> Option<RconSettings> {
     let ini = std::fs::read_to_string(factorio_config_path_default()?).ok()?;
     read_rcon(&ini)
+}
+
+/// The file the running app keeps while an engineer is in a turn.
+pub fn turn_marker(opts: &ConfigOptions) -> Option<PathBuf> {
+    opts.dir(false).ok().map(|d| d.join("turn-under-way"))
+}
+
+pub fn mark_turn(marker: Option<&Path>, busy: bool) {
+    let Some(marker) = marker else { return };
+    if busy != marker.exists() {
+        // (Only what the console says of a switch depends on it: a failure to write is no one's trouble.)
+        if busy {
+            let _ = fsx::write_atomic(marker, b"", fsx::Mode::Private);
+        } else {
+            let _ = std::fs::remove_file(marker);
+        }
+    }
 }
 
 /// Loads, changes and saves the settings; `f` says what to report and which passwords go with the change.
@@ -59,7 +79,8 @@ pub fn add(
         let password = given(password).ok_or("Give its RCON password.")?;
         let name = connections::add(config, name, host, port)?;
         set_password(config, save, &name, password);
-        Ok(format!("Saved \"{name}\" ({}:{port}).", host.trim()))
+        let said = format!("Saved \"{name}\" ({}:{port}).", host.trim());
+        Ok(connections::with_port_warning(said, port))
     })
 }
 
@@ -100,7 +121,8 @@ pub fn change_chosen(
                 }
             }
         }
-        Ok(format!("Game connection saved ({host}:{port})."))
+        let said = format!("Game connection saved ({host}:{port}).");
+        Ok(connections::with_port_warning(said, port))
     })
 }
 
@@ -176,6 +198,8 @@ pub fn follow_factorio(opts: &ConfigOptions, ini: &RconSettings) -> Result<bool,
 pub fn console(
     args: &[&str],
     opts: &ConfigOptions,
+    // Where a running copy of the app answers.
+    port: u16,
     read_secret: &mut dyn FnMut(&str) -> Option<String>,
 ) -> Out {
     let outcome = match args {
@@ -194,7 +218,23 @@ pub fn console(
                 .collect::<Vec<_>>()
                 .join("\n")
         }),
-        ["use", name] => choose(opts, name, factorio_here(), false),
+        ["use", name] => {
+            // (Looked at before the change: the app cuts the turn within a moment of it.)
+            let moves = load_plain(opts)
+                .ok()
+                .flatten()
+                .is_some_and(|c| connections::chosen(&c).is_none_or(|x| x.name != *name));
+            let cut = moves
+                && turn_marker(opts).is_some_and(|m| m.exists())
+                && instance::running(port);
+            choose(opts, name, factorio_here(), false).map(|said| {
+                if cut {
+                    format!("{said} The turn under way was stopped.")
+                } else {
+                    said
+                }
+            })
+        }
         ["add", name, host, port] => match port.parse::<i64>() {
             Ok(port) => {
                 // (For somebody else's computer, said before the password is asked.)
