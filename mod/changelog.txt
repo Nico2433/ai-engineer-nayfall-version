@@ -253,6 +253,9 @@ Date: 26. 12. 2026
     - With no room in its pack for the equipment, it keeps the armor it wears instead of putting it away with the shields inside.
     - With less than two stacks of its best ammo, arming makes up the rest with the next best, instead of giving back what it held.
     - With a full pack, arming fetches into the room its building items leave, and says what stayed in the chests for want of room.
+    - Bitten in a clear while it makes what it needs or walks to its vehicle, it now gets away or fights back, not just standing.
+    - Stop, a new order or a death in the middle of a clear now says how many turrets it leaves standing, and where.
+    - Falling back from a nest with more work waiting, it now gets away first, not walking on and running off much later.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

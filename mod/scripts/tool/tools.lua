@@ -189,6 +189,10 @@ function M.run(id, name, args)
   local before = rec and rec.job
   local result = dispatch(id, name, args)
   say_started(id, before, result)
+  -- (A Stop or a new order that cut a clear says what it leaves standing, whichever handler made the reply.)
+  local owned = engineer.rec(id)
+  local _, turrets = jobs.cut_turrets(owned or {})
+  if turrets and type(result) == "table" and result[1] == nil then result.left_behind = turrets end
   if game.tick_paused and type(result) == "table" and result[1] == nil then
     result.game_paused = PAUSED
     -- (Once per pause: the tick stands still while it lasts.)

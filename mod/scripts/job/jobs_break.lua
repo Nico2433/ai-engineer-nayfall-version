@@ -19,11 +19,13 @@
 --                  better_ammo, repairs, kit and kit_pass. Among these no order but the clocks: keep-busy and the turrets' upkeep take
 --                  turns (defense.upkeep_turn), upkeep, repairs and kit share a clock and go in that order (events_ticks, defense.tick)
 -- Without walk or job, so in no order: rod (a lightning rod beside it), armour, leave_seat (its own work may get it out of a vehicle).
--- fall_back: getting away from what it can't meet, at once.
+-- fall_back: getting away from what it can't meet, at once: over any job but one that gets away already.
 -- A new claimant that holds others back counts as due only while its own look will take the engineer, or put it off: whatever its
 -- look passes over would hold those below it for good.
 local locate = require("scripts.core.where")
 local job_chain = require("scripts.core.job_chain")
+local enemies = require("scripts.core.enemies")
+local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 local deaths = require("scripts.crew.deaths")
 local memory = require("scripts.crew.memory")
@@ -47,6 +49,27 @@ local SPARED = {
   arming = {reload = true, sally = true},
   reload = {reload = true},
 }
+
+-- The stages of a clear that are its fight: a hit there is part of the plan, and the stage sees to its health itself. In any other a
+-- bite has it react like any engineer, and the clear goes on after. (An enemy only in reach doesn't: near a nest its units are in reach
+-- on the way in by plan, and a reaction would put down the turrets the plan counts on. The reflex shoots them. `muster` and
+-- `siege_muster`, the walk to the safe spot, count too: after a retreat from there an assault went in on a roused nest and lost its turrets.)
+local CLEAR_FIGHT = {guard = true, muster = true, approach = true, wait = true, reload = true, advance = true, fight = true, flee = true, hunt = true,
+  siege_muster = true, siege_approach = true, siege_fire = true, atomic_go = true, atomic_fire = true, atomic_flee = true}
+
+-- Whether the clear `job` is in its fight: one of those stages, or in a vehicle's seat. A clear that is over and only waits to fetch
+-- its turrets isn't. (Going back for turrets under a worm of the group is as much the plan as the way in was.)
+local function fighting(rec, job)
+  if job.over then return false end
+  if rec.entity.vehicle or CLEAR_FIGHT[job.stage] then return true end
+  if job.stage == "recover" then
+    local at = job.stand or rec.entity.position
+    for _, t in ipairs(job.group or {}) do
+      if t.valid and enemies.is_gun(t.type) and util.distance(t.position, at) <= enemies.reach(t, 2) then return true end
+    end
+  end
+  return false
+end
 
 -- Nothing under way: no job, no order held for a refuelling trip, none waiting for its drills.
 local function idle(rec) return not (rec.job or rec.starter or rec.held_order) end
@@ -127,18 +150,25 @@ function M.may_break(rec, why, other)
     return job and "keep" or "free"
   end
   if why == "armour" then return not job and "free" or nil end
-  if why == "fall_back" then return not (job or vehicle) and "free" or nil end
+  if why == "fall_back" then
+    -- (A job that went on would walk it back into what it falls back from: it waits.)
+    if vehicle or (job and (job.kind == "evade" or job.kind == "shelter")) then return nil end
+    return job and "keep" or "free"
+  end
   if why == "leave_seat" then return (not vehicle or rec.starter or engineer.may_get_out(rec)) and "free" or nil end
-  if why == "hit" and job and job.kind == "clear" and not (job.fleet or job.over) then return nil, "fighting" end
+  local clearing = job and job.kind == "clear" and not job.fleet
+  local between = clearing and not fighting(rec, job) -- (a clear between its fights: a bite gets through)
+  if why == "hit" and clearing and not between then return nil, "fighting" end
   if why == "sally" and (locate.aboard(rec) or kit_off(rec) or crafts.held(rec) or (other and not idle(rec))) then return nil end
   -- (In a vehicle's seat nothing is done on foot: only a hit on the vehicle itself has it drive off.)
   if vehicle and why ~= "vehicle_hit" then return nil end
   if not job then return "free" end
-  -- (Spidertrons sent to fight are not its own fight: bitten where it stayed, it gets away, and the clear goes on after.)
-  if job.fleet and (why == "hit" or why == "near") then return "keep" end
+  -- (Spidertrons sent to fight are not its own fight: bitten where it stayed, it gets away; it loads a turret under attack and goes
+  -- for a bite it can win; the clear waits, and goes on after.)
+  if job.fleet and (why == "hit" or why == "near" or why == "reload" or why == "sally") then return "keep" end
   local spared = SPARED[KINDS[job.kind] or TAGS[job.defense]]
-  -- (A clear that is over and only waits to fetch its turrets fights nothing of its own: bitten, or crowded, it reacts.)
-  if spared and spared[why] and not (job.over and (why == "hit" or why == "near")) then return nil end
+  -- (A clear that is over and only waits to fetch its turrets fights nothing of its own: an enemy in reach has it too.)
+  if spared and spared[why] and not (between and (why == "hit" or (why == "near" and job.over))) then return nil end
   return "keep"
 end
 
