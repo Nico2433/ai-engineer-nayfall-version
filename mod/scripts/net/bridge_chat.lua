@@ -113,6 +113,8 @@ local function stop_all(id, player, how)
   if rec and not (rec.entity and rec.entity.valid) then tasks.stopped_while_dead(id) end
   if M.keep_busy(id) then M.switch_busy(id, false) end
   gui.said(id, player, "stop")
+  local cut = rec and jobs.cut_turrets(rec)
+  if cut then gui.log(id, "AI Engineer", {"ai-engineer-chat.turrets-left", cut.n, "[gps=" .. cut.at.x .. "," .. cut.at.y .. "," .. cut.surface .. "]"}) end
   util.emit(id, "stop", {by = player.name, how = how}) -- (the app logs it)
   local owned = storage.engineers[id]
   if owned.owner ~= player.index then memory.told(owned, player.name, "stopped me: my job, queue, goals and autopilot are paused") end

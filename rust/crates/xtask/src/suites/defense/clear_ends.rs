@@ -1,5 +1,5 @@
 //! How a `clear` ends or reacts: bitten outside its fight, a fall back under a job set aside, one measure for setting out and calling
-//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearfallback,clearmeasure`.
+//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearfallback,clearmeasure,clearleft`.
 
 use super::siege_guns::gear;
 use super::*;
@@ -19,6 +19,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("clearmeasure") {
         session.server(options(), one_measure).await?;
+    }
+    if wanted("clearleft") {
+        session.server(options(), left_turrets).await?;
     }
     Ok(())
 }
@@ -173,6 +176,74 @@ async fn one_measure(server: &Server) -> R<()> {
         feed.count("job_failed") == failed && left == "0",
         "set out, then not called off ({n} a crowd, {left} left): {:?}",
         feed.of("job_failed").last()
+    );
+    Ok(())
+}
+
+/// A siege under way, its turrets standing; how many.
+async fn at_the_guns(server: &Server, feed: &Feed) -> R<String> {
+    gear(server, 60, 100).await?;
+    modl(server, &format!("{NEST} e.insert{{name='gun-turret',count=14}} e.insert{{name='piercing-rounds-magazine',count=400}} rcon.print(1)")).await?;
+    tool(feed, "clear", json!({"x": 80, "y": 0})).await?;
+    server.lua("game.speed=4 rcon.print(1)").await?;
+    let begin = std::time::Instant::now();
+    loop {
+        // (The turrets silent: the nest mustn't fall before it is cut.)
+        let n = say(server, "local r=storage.engineers[0] local j=r.job if not (j and j.stage=='siege_fire') then rcon.print('') return end \
+            local up=0 for _,t in pairs(r.entity.surface.find_entities_filtered{name='gun-turret'}) do t.disabled_by_script=true up=up+1 end \
+            game.speed=1 rcon.print(up)").await?;
+        if !n.is_empty() {
+            return Ok(n);
+        }
+        check!(
+            "defense/clearleft",
+            begin.elapsed().as_secs() < 90,
+            "it never fires: {}",
+            say(server, JOB).await?
+        );
+    }
+}
+
+async fn left_turrets(server: &Server) -> R<()> {
+    let case = "defense/clearleft";
+    let mut feed = kitnext::world(server).await?;
+    let n = at_the_guns(server, &feed).await?;
+    let said = tool(&feed, "stop", json!({})).await?;
+    let told = |v: &Value, n: &str| {
+        v.as_str()
+            .is_some_and(|t| t.starts_with(&format!("{n} of my turrets")) && t.contains('('))
+    };
+    check!(
+        case,
+        told(&said["left_behind"], &n),
+        "Stop says the {n} turrets it leaves: {said}"
+    );
+    let n = at_the_guns(server, &feed).await?;
+    let said = tool(&feed, "walk_to", json!({"x": -20, "y": 0})).await?;
+    check!(
+        case,
+        told(&said["left_behind"], &n),
+        "a new order's reply says the {n} turrets left: {said}"
+    );
+    let n = at_the_guns(server, &feed).await?;
+    feed.poll().await?;
+    let failed = feed.count("job_failed");
+    modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
+    feed.until(server, "the death is told", 60.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let reason = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e["data"]["reason"].clone())
+        .unwrap_or_default();
+    check!(
+        case,
+        reason
+            .as_str()
+            .is_some_and(|t| t.contains(&format!("{n} of my turrets"))),
+        "the death says the {n} turrets left: {reason}"
     );
     Ok(())
 }

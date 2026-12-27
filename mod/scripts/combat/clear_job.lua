@@ -426,6 +426,13 @@ jobs.kinds.clear = {
     if job.volley then volley.release(job.volley) end
   end,
   ended = function(job) if job.fleet then fleet.release(job) end end,
+  put_down = function(job)
+    local all = {}
+    for _, list in ipairs({job.turrets or {}, job.guard_turrets or {}}) do
+      for _, t in ipairs(list) do all[#all + 1] = t end
+    end
+    return all
+  end,
   waiting = function(rec, job) if job.fleet then fleet.waiting(rec, job) end end,
   tick = function(rec, job)
     local done, result

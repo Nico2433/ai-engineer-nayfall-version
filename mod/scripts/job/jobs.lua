@@ -192,12 +192,34 @@ local function give_back(rec, job)
   end
 end
 
+-- A clear cut short leaves the turrets it put down standing: a Stop leaves everything as it is, and no order of the mod's goes for them.
+-- They are counted as it is cut (a kind names what it put down: `put_down`), for whoever cut it to say in that tick (`M.cut_turrets`).
+local function note_turrets(rec, all)
+  local clearing, n, first = false, 0, nil
+  for _, job in ipairs(all) do
+    clearing = clearing or job.kind == "clear"
+    local put = kinds[job.kind].put_down
+    for _, t in ipairs(put and put(job) or {}) do
+      if t.valid then n, first = n + 1, first or t end
+    end
+  end
+  if clearing and first then rec.cut_turrets = {tick = game.tick, n = n, at = util.pos(first.position), surface = first.surface.name} end
+end
+-- What was cut this tick (nil: no turrets left), and the sentence that says it to the model.
+function M.cut_turrets(rec)
+  local cut = rec.cut_turrets
+  if not (cut and cut.tick == game.tick) then return nil end
+  return cut, cut.n .. " of my turrets stay by " .. geometry.short_text(cut.at) .. " with their ammo, where the clear was cut: I don't fetch them by myself."
+end
+
 -- The one way everything the engineer is at ends (the job, what waits under or behind it, the held order unless `keep_held`): what each set
 -- on the world goes back, and a queued task goes back to the front of its queue, the queue paused when `stopped`.
 local function end_all(rec, stopped, keep_held)
   local held = keep_held and rec.held_order or nil
   if held then rec.held_order = nil end
-  for _, job in ipairs(chain.jobs(rec)) do
+  local all = chain.jobs(rec)
+  note_turrets(rec, all)
+  for _, job in ipairs(all) do
     M.release(job)
     if not stopped then give_back(rec, job) end
     -- (A hung block's job that didn't run to its end: the block reads it, and doesn't count the try.)
