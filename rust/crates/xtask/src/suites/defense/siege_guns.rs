@@ -83,6 +83,19 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
         "reserved, spare, and to save its life"
     );
 
+    // A siege called off while it fires: the trigger is let go of, not held on the old spot until the rounds are gone.
+    gear(server, 40, 50).await?;
+    let trigger = "e.shooting_state.state==defines.shooting.not_shooting and 'free' or 'pulled'";
+    let pulled = modl(server, &format!("local r=storage.engineers[0] local e={E} mod('engineer').aim(r,{{slot=2,at={{x=60,y=0}}}}) mod('jobs').cancel(r) rcon.print({trigger})")).await?;
+    wait_ticks(server, 60).await?;
+    let after = modl(server, &format!("local e={E} rcon.print({trigger})")).await?;
+    check_eq!(
+        case,
+        format!("{} {}", pulled.trim(), after.trim()),
+        "pulled free",
+        "called off, a second later the trigger is free"
+    );
+
     // A siege: small biters stand behind it, beyond the submachine gun's reach, while it fires at the nest. No rocket goes to
     // them, and nothing takes the gun from the siege.
     gear(server, 60, 100).await?;
