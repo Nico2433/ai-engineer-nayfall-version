@@ -101,54 +101,6 @@ local function arm_lag(rec, m, held)
   return choice.ARM_LAG
 end
 
--- Where an order looks for `item`: the engineer's own buildings near it with some ready or being made and those a drill feeds it to
--- (the nearest MOST), so "give me 10 plates" collects them like a player would instead of handing over what's in hand; then the chests
--- given to it that hold some (jobs_chests' given_chests) and the machines pinged for this order. What others built is never on it: with the map setting on that is taken by
--- errands, never waited on. `exclude`: a unit number left out (an insert's destination). `need`: a given chest farther off than
--- SUPPLY_RADIUS only when what it gives of that many is worth the walk.
-local MOST, LOOKS = 5, 24
-local function machines_with(rec, item, exclude, need)
-  local pos, view = rec.entity.position, kept_view(rec)
-  -- (The answer per item is kept with the own view: `making` and `fed_by_drill` look at recipes and drills, which a few hundred own
-  -- buildings make costly to ask every decision. Each source is checked again when it's reached.)
-  local key = item .. "|" .. tostring(exclude)
-  local found = view.items[key]
-  if not found then
-    found = {}
-    for _, m in ipairs(view.list) do
-      if m.valid and m.unit_number ~= exclude and not base_supply.kit(rec, m)
-        and (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) then
-        found[#found + 1] = m
-      end
-    end
-    table.sort(found, geometry.nearer(pos))
-    -- (Asked of the nearest LOOKS, until MOST of them have no lag: none after those comes before them.)
-    local lags, plain = {}, 0
-    for i, m in ipairs(found) do
-      if i > LOOKS or plain >= MOST then
-        found[i] = nil
-      else
-        lags[m.unit_number] = arm_lag(rec, m)
-        if lags[m.unit_number] == 0 then plain = plain + 1 end
-      end
-    end
-    table.sort(found, geometry.nearer(pos, lags))
-    for i = #found, MOST + 1, -1 do found[i] = nil end
-    view.items[key] = found
-  end
-  -- (A copy: callers take entries off the list they get.)
-  local out, have = {}, {}
-  for _, m in ipairs(found) do
-    if m.valid then out[#out + 1], have[m.unit_number] = m, true end
-  end
-  for _, list in ipairs({M.given_chests(rec, item, exclude), M.given_machines(rec, item, exclude)}) do
-    for _, c in ipairs(list) do
-      if not have[c.unit_number] and (not need or base_supply.going(rec, c, item, need, takeable(c, item))) then out[#out + 1] = c end
-    end
-  end
-  return out
-end
-
 -- What the engineer's own buildings hold of `item` ready to take now, within SUPPLY_RADIUS.
 local function own_ready(rec, item, exclude)
   local view = kept_view(rec)
@@ -257,7 +209,7 @@ local kind_collect = {
   start = function(rec, args)
     local held = rec.entity.get_item_count(args.item)
     -- (`from`: a source supply.lua chose, that one and no other: what it doesn't bring, kind_steps asks for again.)
-    local list = args.from and {} or machines_with(rec, args.item, args.exclude, args.count)
+    local list = args.from and {} or M.machines_with(rec, args.item, args.exclude, args.count)
     return {item = args.item, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
       collect = #list > 0 and list or nil, no_wait = not args.wait, comes = args.comes, own_limit = args.comes and true or nil,
       supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true}) or nil,
@@ -278,7 +230,7 @@ local kind_collect = {
 
 P.base_ready = base_ready
 P.collected = collected
-P.machines_with = machines_with
+P.kept_view = kept_view
 P.arm_lag = arm_lag
 P.own_ok, P.own_sources = own_ok, own_sources -- (job/supply.lua's tier 1)
 P.stocked = stocked

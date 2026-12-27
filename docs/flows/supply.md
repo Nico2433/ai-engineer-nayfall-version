@@ -114,7 +114,7 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `collect`, `own` | `job/jobs_own_stock.lua` `start`, `tick`, `collected`, `machines_with` | `game/base`, `game/orders` |
+| `collect`, `own` | `job/jobs_own_stock.lua` `start`, `tick`, `collected`; `job/supply.lua` `machines_with` | `game/base`, `game/orders` |
 | `making` | `job/jobs_own_stock.lua` `collected`; `job/jobs_machines.lua` `keep_waiting` | `game/base` |
 | `errand`, `enough`, `done` | `job/jobs_supply.lua` `start`, `tick`, `supply_done`, `supply_report` | `far-stock/coal`, `far-stock/half-way` |
 | `walk`, `take` | `job/jobs_supply.lua` `supply_done`; `job/base_supply.lua` `withdraw` | `far-stock/coal` |

@@ -157,7 +157,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         "{}",
         format!("own and shared counted once ({})", once.to_string())
     );
-    let copies = parse(&cmd(r###"rec.own_view = nil local W = mod("jobs_own_stock").machines_with local a = W(rec, "iron-gear-wheel") local n1 = #a while #a > 0 do table.remove(a) end rcon.print(helpers.table_to_json({first = n1, second = #W(rec, "iron-gear-wheel")}))"###).await?)?;
+    let copies = parse(&cmd(r###"rec.own_view = nil local W = mod("supply").machines_with local a = W(rec, "iron-gear-wheel") local n1 = #a while #a > 0 do table.remove(a) end rcon.print(helpers.table_to_json({first = n1, second = #W(rec, "iron-gear-wheel")}))"###).await?)?;
     check!(
         "game/base",
         (num(&copies["first"]) > 0.) && (copies["second"] == copies["first"]),
@@ -335,7 +335,8 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     let decide = |item: &str, n: i64| {
         format!(
             r#"{}J.make_steps(rec, "{item}", e.get_item_count("{item}") + {n}) p.stop() rcon.print({{"", p}})"#,
-            r###"local p = helpers.create_profiler() if not B.around(rec) then p.stop() rcon.print("scanning") return end J.stock_stage(rec, {}, "copper-plate", e.get_item_count("copper-plate") + 20) "###
+            // (The module is looked up before the clock starts: the lookup costs as much as the decision.)
+            r###"local O = mod("obtain") local p = helpers.create_profiler() if not B.around(rec) then p.stop() rcon.print("scanning") return end O.start(rec, {}, {item = "copper-plate", need = 20}) "###
         )
     };
 

@@ -10,6 +10,7 @@ mod named;
 mod orders;
 mod ore;
 mod quality;
+mod resumed;
 mod said;
 mod scenes;
 mod theirs;
@@ -146,6 +147,11 @@ async fn body(server: &Server) -> R<()> {
         return Ok(());
     }
 
+    if crate::case::selector("CASE").is_some_and(|c| c == "resumed") {
+        resumed::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: resumed only");
+        return Ok(());
+    }
     if crate::case::selector("CASE").is_some_and(|c| c == "gone") {
         gone::cases(server).await?;
         println!("FAR STOCK TEST PASSED: a chest gone only");
@@ -370,6 +376,7 @@ async fn body(server: &Server) -> R<()> {
         crate::case::skip("far-stock: quality", "needs TEST_SPACE_AGE=1");
     }
     gone::cases(server).await?;
+    resumed::cases(server).await?;
     println!("FAR STOCK TEST PASSED");
     Ok(())
 }

@@ -20,6 +20,7 @@ local CONTAINERS, check_drill_spot, chest_item, clear_nature, clear_spot, contai
 local jobs_policy = require("scripts.job.jobs_policy")
 local craft_one, by_build_order = jobs_policy.craft_one, jobs_policy.by_build_order
 local jobs_gather = require("scripts.job.jobs_gather")
+local obtain = require("scripts.job.obtain")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 
 local P = {}
@@ -77,15 +78,15 @@ end
 local function placing(item) return "placing " .. item end
 
 -- The chest that goes in with a drill (`output = "chest"`): one held, else one fetched as the piece itself is (`fetch`), else a wooden one
--- crafted. Returns its item and, when it is fetched, a fetch of its own (M.stock_stage's; `fetched`: that is over).
+-- crafted. Returns its item and, when it is fetched, a fetch of its own (job/obtain's; `fetched`: that is over).
 local function drill_chest(rec, fetched)
   local e = rec.entity
   local held = chest_item(function(name) return e.get_item_count(name) > 0 end)
   if held then return held end
-  local stored = not fetched and chest_item(function(name) return M.in_stock(rec, name, 1, nil, nil, true) end)
+  local stored = not fetched and chest_item(function(name) return obtain.some(rec, {item = name, need = 1, piece = true}) end)
   if stored then
     local fetch = {item = stored, describe = "taking a " .. stored .. " for the drill's output"}
-    M.stock_stage(rec, fetch, stored, 1)
+    obtain.start(rec, fetch, {item = stored, need = 1})
     return stored, fetch
   end
   if handcraft.count(e, "wooden-chest") == 0 then
@@ -109,10 +110,10 @@ local kind_place = {
       util.fail("A " .. existing.name .. " is already at " .. serpent.line(util.pos(existing.position)) ..
         ". Use that one (insert fuel or ingredients, take its output) or pick another spot")
     end
-    -- None on hand: fetched from where one is to be had, as an insert's things are (M.stock_stage), else one is made.
+    -- None on hand: fetched from where one is to be had, as an insert's things are (job/obtain), else one is made.
     local e = rec.entity
     local none, to_gather = e.get_item_count(args.item) == 0, nil
-    local fetch = none and M.in_stock(rec, args.item, 1, nil, nil, true)
+    local fetch = none and obtain.some(rec, {item = args.item, need = 1, piece = true})
     local craft_first = none and not fetch
     if craft_first then to_gather = to_make(rec, args.item) end
     if args.recipe ~= nil then
@@ -195,15 +196,15 @@ local kind_place = {
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or placing(args.item)) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
     if fetch then
-      M.stock_stage(rec, job, args.item, args.ahead or 1)
+      obtain.start(rec, job, {item = args.item, need = args.ahead or 1})
       job.describe = "taking " .. args.item .. " from the base to place it"
     end
     return job
   end,
   tick = function(rec, job)
     local e = rec.entity
-    if job.stock then
-      if not M.stock_done(rec, job) then return nil end
+    if job.obtain then
+      if not obtain.tick(rec, job) then return nil end
       job.describe = placing(job.item)
       if e.get_item_count(job.item) == 0 then
         job.to_gather = to_make(rec, job.item)
@@ -222,7 +223,7 @@ local kind_place = {
       craft_one(rec, job.item)
     end
     if job.chest_fetch then
-      if not M.stock_done(rec, job.chest_fetch) then return nil end
+      if not obtain.tick(rec, job.chest_fetch) then return nil end
       job.chest_fetch, job.out_chest = nil, (drill_chest(rec, true))
     end
     if job.step_aside then
