@@ -362,60 +362,87 @@ async fn rounds(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()
     again(server, feed, bad, args, &after, "armrounds").await
 }
 
-/// Sent to a nest with one uranium magazine for its turrets: each still gets its rounds, of the next best.
+/// Sent to a nest, the turrets' share is not what the guns take: with one uranium magazine for them, with the best only enough for the
+/// gun, and with the chest emptied by it. Each gets its rounds of the next best, and none of it goes back in this arming.
 async fn turrets(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
-    reset(server, feed).await?;
-    give(
-        server,
-        "{{'submachine-gun',1},{'piercing-rounds-magazine',10}}",
-    )
-    .await?;
-    chest(
-        server,
-        "lv",
-        10.5,
-        0.5,
-        "{{'gun-turret',12},{'uranium-rounds-magazine',1},{'piercing-rounds-magazine',600}}",
-    )
-    .await?;
-    role(server, 10.5, 0.5, "kit").await?;
-    server
-        .lua("local s=game.surfaces[1] for i=-3,3 do for j=0,1 do assert(s.create_entity{name='biter-spawner',position={i*8,90+j*8},force='enemy'}) end end \
-              for i=-3,3,2 do assert(s.create_entity{name='behemoth-worm-turret',position={i*8,106},force='enemy'}) end rcon.print(1)")
+    for (row, items) in [
+        (
+            "uranium",
+            "{'gun-turret',12},{'uranium-rounds-magazine',1},{'piercing-rounds-magazine',600}",
+        ),
+        (
+            "shared",
+            "{'gun-turret',12},{'piercing-rounds-magazine',210},{'firearm-magazine',600}",
+        ),
+        (
+            "emptied",
+            "{'gun-turret',5},{'piercing-rounds-magazine',210},{'firearm-magazine',100}",
+        ),
+    ] {
+        let case = format!("armturrets {row}");
+        reset(server, feed).await?;
+        give(
+            server,
+            "{{'submachine-gun',1},{'piercing-rounds-magazine',10}}",
+        )
         .await?;
-    // (Armed for that nest, as after a `clear` at it.)
-    modl(
-        server,
-        "storage.engineers[0].defense.clear_target={x=0,y=90,tick=game.tick} rcon.print(1)",
-    )
-    .await?;
-    let args = json!({"action": "arm"});
-    let (started, _, after) = arm(server, feed, args.clone(), "armturrets").await?;
-    // (How many and how much each, as the job sized them.)
-    let sized = started["fetched_for_the_job"].to_string();
-    let number = |from: &str| {
-        sized
-            .split(from)
-            .nth(1)
-            .and_then(|s| s.split(' ').next())
-            .and_then(|s| s.parse::<f64>().ok())
-    };
-    // (The gun's own, two stacks or what the job sized, and the turrets' on top; unsized they are the 12 with 10 each a nest asks for.)
-    let gun = sized
-        .split(" magazines with margin")
-        .next()
-        .and_then(|s| s.rsplit(' ').next())
-        .and_then(|s| s.parse::<f64>().ok())
-        .unwrap_or(0.0)
-        .max(200.0);
-    let turrets = number("gun-turret x").unwrap_or(12.0);
-    let each = number("uranium-rounds-magazine x").unwrap_or(10.0);
-    let magazines = n(&after, "mine", "uranium-rounds-magazine")
-        + n(&after, "mine", "piercing-rounds-magazine");
-    if n(&after, "mine", "gun-turret") < turrets || magazines < gun + turrets * each {
-        bad.push(format!("armturrets: wanted {gun} for the gun and {turrets} turrets of {each}: {magazines} magazines, {after}; {sized}"));
+        chest(server, "lv", 10.5, 0.5, &format!("{{{items}}}")).await?;
+        role(server, 10.5, 0.5, "kit").await?;
+        server
+            .lua("local s=game.surfaces[1] for i=-3,3 do for j=0,1 do assert(s.create_entity{name='biter-spawner',position={i*8,90+j*8},force='enemy'}) end end \
+                  for i=-3,3,2 do assert(s.create_entity{name='behemoth-worm-turret',position={i*8,106},force='enemy'}) end rcon.print(1)")
+            .await?;
+        // (Armed for that nest, as after a `clear` at it.)
+        modl(
+            server,
+            "storage.engineers[0].defense.clear_target={x=0,y=90,tick=game.tick} rcon.print(1)",
+        )
+        .await?;
+        let args = json!({"action": "arm"});
+        let (started, said, after) = arm(server, feed, args.clone(), &case).await?;
+        // (How many and how much each, as the job sized them.)
+        let sized = started["fetched_for_the_job"].to_string();
+        let number =
+            |s: Option<&str>| s.and_then(|s| s.trim_start_matches('x').parse::<f64>().ok());
+        let turrets = number(
+            sized
+                .split("gun-turret ")
+                .nth(1)
+                .and_then(|s| s.split(' ').next()),
+        );
+        let each = number(
+            sized
+                .split(" each:")
+                .next()
+                .and_then(|s| s.rsplit(' ').next()),
+        );
+        // (The gun's own, two stacks or what the job sized, and the turrets' on top.)
+        let gun = number(
+            sized
+                .split(" magazines with margin")
+                .next()
+                .and_then(|s| s.rsplit(' ').next()),
+        );
+        let magazines: f64 = [
+            "uranium-rounds-magazine",
+            "piercing-rounds-magazine",
+            "firearm-magazine",
+        ]
+        .iter()
+        .map(|m| n(&after, "mine", m))
+        .sum();
+        // (Emptied, what there is: all of it.)
+        let wanted = match (turrets, each) {
+            _ if row == "emptied" => 320.0,
+            (Some(t), Some(e)) => gun.unwrap_or(0.0).max(200.0) + t * e,
+            _ => f64::INFINITY,
+        };
+        if magazines < wanted || said.contains("returned_unused") {
+            bad.push(format!("{case}: wanted {wanted} magazines kept, none given back: {magazines} held, {after}; {sized} / {said}"));
+        }
+        again(server, feed, bad, args, &after, &case).await?;
     }
-    again(server, feed, bad, args, &after, "armturrets").await
+    Ok(())
 }
 
 /// A full pack: the building items' chest makes room for the gun; with no such chest, or a slot short, what stayed for want of room is said.

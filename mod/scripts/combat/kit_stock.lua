@@ -119,7 +119,7 @@ function M.vehicle_ammo(rec)
   end
   return out
 end
-local function surplus(rec)
+local function surplus(rec, feeds)
   local e = rec.entity
   local main = e.get_main_inventory()
   -- The ammo categories something it holds fires.
@@ -136,6 +136,7 @@ local function surplus(rec)
   -- The ammo the plan keeps: what is loaded in the guns, the best of each role's gun, what the vehicle arm equips fires, and the best for
   -- each turret held (arms.pick, the one choice): the rest of a kind a gun or turret fires - the weaker magazines left from before - goes back too.
   local keep_ammo = {}
+  for name in pairs(feeds or {}) do keep_ammo[name] = true end
   do
     local slots = e.get_inventory(defines.inventory.character_ammo)
     for i = 1, #slots do if slots[i].valid_for_read then keep_ammo[slots[i].name] = true end end
@@ -152,9 +153,8 @@ local function surplus(rec)
       local okp, ap = pcall(function() return placed and gunproto.attack(placed) end)
       if placed and okp and ap and ap.ammo_categories and placed.type == "ammo-turret" then
         local best = arms.pick{holder = e, cats = arms.categories(ap), force = e.force, ap = ap, turret = placed.name, enemies = {}, e = e, at = e.position}
-        -- (For every turret held: a job's are more than the standing kit's.)
         local t = M.targets(rec)
-        for _, k in ipairs(M.feed_turrets(e, placed, best, math.max(t.turrets, s.count) * t.turret_ammo)) do keep_ammo[k.ammo] = true end
+        for _, k in ipairs(M.feed_turrets(e, placed, best, t.turrets * t.turret_ammo)) do keep_ammo[k.ammo] = true end
       end
     end
   end
@@ -196,7 +196,7 @@ local function surplus(rec)
   end
   return steps
 end
-function M.surplus(rec) return handcraft.look(rec.entity, surplus, rec) end
+function M.surplus(rec, feeds) return handcraft.look(rec.entity, surplus, rec, feeds) end
 -- Where the pack's spare gear goes, as steps: {{item, count}} through memory.store_plan over the tiers (`args.kit`: the kit chests first),
 -- the owner's storage chests, the chests at a ping, else (none of those exist) the nearest chests of its own. Returns the steps, what no
 -- chest took, and who took it ("the kit chest", ...).
