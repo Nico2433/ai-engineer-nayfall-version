@@ -653,7 +653,7 @@ function M.tool(rec, args)
     end
     local job = clear_walk.hunt_job(center, #units)
     local started = jobs.start(rec, "clear", job)
-    started.units = #units
+    started.units, started.set_off = #units, clear_walk.announce(rec, job, {}, nil)
     started.automation = "I hunt them with my own gun, kiting; job_done says how many are left."
     return started
   end
@@ -720,6 +720,8 @@ function M.tool(rec, args)
         " nests and worms) can't be beaten with what I have: " .. why)
     end
   end
+  -- (What it says as it sets off is what `pick` will: the siege's load with it.)
+  if plan and plan.method == "siege" then clear_stages.load_up(rec, found[1], plan) end
   local started = jobs.start(rec, "clear", job)
   started.spawners, started.worms, started.groups = spawners, worms, #found
   if not plan then
@@ -730,6 +732,7 @@ function M.tool(rec, args)
   -- (Everything the group has to be beaten with one loadout: a nest of one family and a nest of another side by side are both named.)
   local against = {}
   for _, f in ipairs(foes(e, found[1])) do against[#against + 1] = f.proto.name .. " x" .. f.n end
+  started.set_off = clear_walk.announce(rec, job, plan, found[1])
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
     vehicle = plan.vehicle and route.name(plan.vehicle), why = plan.why, may_end_short = plan.may_end_short, against = against, estimate = plan.estimate, turret_choice = plan.choice,
     spacing = plan.gap and (plan.gap > 2.3 and ("spaced " .. string.format("%.1f", plan.gap) .. " tiles apart: the enemies splash") or "tight: no splash expected") or nil}

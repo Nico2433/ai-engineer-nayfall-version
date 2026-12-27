@@ -17,7 +17,6 @@ local clear_scan = require("scripts.combat.clear_scan")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
 local locate = require("scripts.core.where")
-local gui = require("scripts.ui.gui")
 local gunproto = require("scripts.core.gun_proto")
 local clear_shared = require("scripts.combat.clear_shared")
 local handcraft = require("scripts.core.handcraft")
@@ -131,14 +130,13 @@ function stages.pick(rec, job)
   if plan.method == "siege" then load_up(rec, group, plan) end
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
   local seat = rec.entity.vehicle
-  local owner = plan.may_end_short and locate.owner_player(rec) -- (said to them before it starts)
-  if owner and owner.connected then gui.log(rec.id, rec.name or "Engineer", plan.may_end_short, true) end
   if seat and seat.valid and plan.vehicle ~= seat then engineer.leave_vehicle(rec) end
   job.group, job.plan, job.since, job.loaded = group, plan, game.tick, nil
   job.site = job.site or {x = group[1].position.x, y = group[1].position.y}
   job.safe, job.stand = nil, nil
   if plan.method == "on foot" or plan.method == "vehicle" then job.rounds = stock(rec, job) end
   job.methods[plan.method] = true
+  clear_walk.announce(rec, job, plan, group)
   job.estimate = plan.estimate or job.estimate
   local d = util.pos(group[1].position)
   job.describe = "clearing the nests at " .. serpent.line(d) .. " with " .. plan.method
@@ -501,4 +499,4 @@ end
 ---------------------------------------------------------------------------
 -- Siege stages
 
-return {aim = aim, cease = cease, gather = gather, hurt = hurt, shoot = shoot}
+return {load_up = load_up, aim = aim, cease = cease, gather = gather, hurt = hurt, shoot = shoot}
