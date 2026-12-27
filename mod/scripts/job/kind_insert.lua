@@ -235,7 +235,7 @@ function M.refusal_why(target, item)
   end
   -- (Inventory numbers repeat between types: a furnace has one where a turret has its ammo.)
   local out = smelter.fuel_out(target, item)
-  if out then return ": its fuel slot holds " .. out.count .. " " .. out.item .. ": take that out first (take " .. out.item .. ")" end
+  if out then return ": " .. smelter.holds_words(out.item, out.count) end
   local ammo = AMMO_SLOTS[target.type]
   local okc, category = pcall(function() return prototypes.item[item].ammo_category end) -- (an item that isn't ammo may raise)
   if not okc then category = nil end
@@ -314,7 +314,7 @@ function M.insert_tick(rec, job)
     local into = job.target.type == "inserter" and job.target.get_fuel_inventory() or job.target
     if into ~= job.target and count > 0 and not into.can_insert({name = job.item, quality = job.quality, count = 1}) then
       local held = into.get_contents()[1]
-      util.fail(job.target.name .. " won't take " .. job.item .. (held and (": its fuel slot holds " .. held.name) or ": it isn't fuel it burns"))
+      util.fail(job.target.name .. " won't take " .. job.item .. (held and (": " .. smelter.holds_words(held.name, held.count)) or ": it isn't fuel it burns"))
     end
     -- (One rule for every furnace and recycler, smelter.ready: one finishing something else is waited for while it gets on with it.
     -- Unpowered, or still not done after a while, nothing is put in and that is no failure: the next decision looks again.)

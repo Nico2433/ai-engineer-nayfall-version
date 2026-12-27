@@ -14,7 +14,8 @@
 //! An `OLD_REF` from before the mod's rename is made loadable as the current mod (`adopt_current_name`): info.json name and title,
 //! and `__ai-engineer__` paths in its Lua, are rewritten to the current ones, so the save loads under the same mod name.
 //!
-//! Before all that, a save whose mod was removed (`gone.rs`; `CASE=gone` runs only it).
+//! Before all that, a save whose mod was removed (`gone.rs`; `CASE=gone` runs only it), and the migration run again on work under
+//! way (`again.rs`; `CASE=again`).
 //!
 //! `UPDATE_FIXTURES=1` rewrites the fixture: an explicit act, never a parity step. `KEEP_SAVES=1` keeps the two saves under `.local/` (their names end in the run's process id).
 //! An `OLD_REF` of a later release (its saves have engineer ids, several per player) is built and checked by `migration_recent.rs`.
@@ -32,6 +33,7 @@ use crate::{R, check, check_eq, check_match};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
+mod again;
 mod built;
 mod compare;
 pub(super) mod gone;
@@ -81,8 +83,15 @@ pub async fn run() -> R<()> {
     let built = std::cell::RefCell::new(None);
     let checked = std::cell::RefCell::new(None);
     with_session("migration", async |s: &Session| {
-        gone::run(s).await?;
-        if filter("CASE", &["gone"])?.names("gone") {
+        let only = filter("CASE", &["gone", "again"])?;
+        if !only.names("again") {
+            gone::run(s).await?;
+        }
+        if only.names("gone") {
+            return Ok(());
+        }
+        again::run(s).await?;
+        if only.names("again") {
             return Ok(());
         }
         // (Everything that touches disk or git is under the shared lock: the old mod's cache, the saves.)

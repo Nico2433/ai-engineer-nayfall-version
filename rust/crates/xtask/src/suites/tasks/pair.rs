@@ -35,7 +35,7 @@ struct Row {
     minutes: f64,
 }
 
-const ROWS: [Row; 6] = [
+const ROWS: [Row; 7] = [
     Row {
         name: "ore for a furnace",
         act: "pair() J.start(rec, 'insert', {item = 'iron-ore', count = 19, x = 0, y = 8}, 'auto')",
@@ -67,6 +67,13 @@ const ROWS: [Row; 6] = [
         act: "T.other.insert{name = 'wood', count = 1} T.box = own('wooden-chest', -3.5, 8.5) J.start(rec, 'insert', {item = 'iron-plate', count = 8, x = -3.5, y = 8.5}, 'auto')",
         want: "T.box.get_item_count('iron-plate') == 8 and e.get_item_count('wood') == 1 and T.other.get_fuel_inventory().get_item_count('wood') == 0",
         minutes: 4.0,
+    },
+    // (Set by recipe with none set, the inserter gets nothing in: the engineer's own is set when its plates are asked for.)
+    Row {
+        name: "a furnace an inserter feeds",
+        act: "local from = own('wooden-chest', -2.5, 8.5) from.insert{name = 'iron-ore', count = 5} own('burner-inserter', -1.5, 8.5, defines.direction.west).insert{name = 'coal', count = 2} T.other.insert{name = 'coal', count = 2} J.start(rec, 'take', {item = 'iron-plate', count = 1, x = 0, y = 8}, 'auto')",
+        want: "T.other.type == 'furnace' or T.other.get_recipe() ~= nil",
+        minutes: 2.0,
     },
     // (Its drill has nothing to burn: no ore ever comes.)
     Row {
@@ -123,6 +130,35 @@ pub(super) async fn pair(server: &Server, feed: &mut Feed) -> R<()> {
             wrong.push(format!("{}: {seen}", row.name));
         }
         modl(server, "local E = storage.engineers[891] if E then if E.entity and E.entity.valid then E.entity.destroy() end storage.engineers[891], storage.engineer_order = nil, nil end game.speed = 1 rcon.print(1)").await?;
+    }
+    // Somebody else's furnace with no recipe: said, neither set nor waited for. (Only where furnaces are set by recipe.)
+    server.lua(&flat(60, true)).await?;
+    let kind = modl(server, &format!("{SCENE} T.drill.insert{{name = 'coal', count = 20}} \
+        local m = s.create_entity{{name = 'stone-furnace', position = {{7, 1}}, force = f}} m.insert{{name = 'coal', count = 5}} rcon.print(m.type)")).await?;
+    if kind.trim() != "furnace" {
+        feed.poll().await?;
+        let failed = feed.count("job_failed");
+        let r = feed
+            .game
+            .tool(
+                "take",
+                json!({"item": "iron-plate", "count": 8, "x": 7, "y": 1}),
+            )
+            .await?;
+        let said = if r.ok {
+            feed.until(server, "the take to end", 60.0, |f| {
+                f.count("job_failed") > failed
+            })
+            .await?;
+            json!(feed.field("job_failed", "reason").pop()).to_string()
+        } else {
+            r.error.clone()
+        };
+        println!("pair, somebody's furnace with no recipe: {said}");
+        if !said.contains("has no recipe set: set it, or ping it") {
+            wrong.push(format!("somebody's furnace with no recipe: {said}"));
+        }
+        server.lua("game.speed = 1").await?;
     }
     check!("tasks/pair", wrong.is_empty(), "{wrong:#?}");
     Ok(())

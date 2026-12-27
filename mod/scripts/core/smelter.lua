@@ -4,6 +4,8 @@
 local proto_of = require("scripts.core.proto")
 local status = require("scripts.core.status")
 local inventory = require("scripts.core.inventory")
+local sorted = require("scripts.core.sorted")
+local staged = require("scripts.core.staged")
 local M = {}
 
 M.CATEGORY = "smelting"
@@ -59,23 +61,25 @@ function M.burner_items()
 end
 
 -- Smelting recipes by their first ingredient, names sorted: from prototypes only, once per load (the same on every peer; whether
--- a force has one enabled is read per call). A main product per recipe is not asked for here.
-local by_input
-function M.by_input(item)
-  if not by_input then
-    by_input = {}
-    local names = {}
-    for name in pairs(prototypes.recipe) do names[#names + 1] = name end
-    table.sort(names)
-    for _, name in ipairs(names) do
+-- a force has one enabled is read per call). A main product per recipe is not asked for here. A pass over every recipe, so it
+-- is made while the save loads or a slice a tick (knowledge/warm.lua), not in the tick that first asks.
+local SMELTS = {[M.CATEGORY] = true}
+local build = staged.new({
+  {list = function(_, budget) return staged.names("recipe", budget) end,
+    each = function(out, name)
       local r = prototypes.recipe[name]
       local first = r.ingredients[1]
-      if first and proto_of.crafted_by(r, {[M.CATEGORY] = true}) then
-        by_input[first.name] = by_input[first.name] or {}
-        table.insert(by_input[first.name], name)
-      end
-    end
-  end
+      if first and proto_of.crafted_by(r, SMELTS) then sorted.push(out, first.name, name) end
+    end},
+}, function() return {} end)
+local by_input
+-- A slice of about `budget` recipes (all when nil): whether it is complete.
+function M.warm(budget)
+  by_input = by_input or build(budget)
+  return by_input ~= nil
+end
+function M.by_input(item)
+  M.warm()
   return by_input[item] or {}
 end
 
@@ -168,6 +172,11 @@ local function later(rec, machine, why)
   return why .. " and has made no progress for 5 minutes" .. (cause and (": it " .. cause) or " (check its power and fuel)")
 end
 
+-- What to say of the fuel `name` x `count` in a slot that keeps another out.
+function M.holds_words(name, count)
+  return "its fuel slot holds " .. count .. " " .. name .. ": take that out first (take " .. name .. ")"
+end
+
 -- A fuel slot that holds one fuel takes no other: the step that takes it out before `item`, a fuel `machine` burns, is put in; nil when
 -- `item` goes in as it is (or isn't a fuel there). For the engineer's own machines: `step.item` and `step.count` are what is in the way.
 function M.fuel_out(machine, item)
@@ -243,7 +252,7 @@ function M.answer(rec, machine, item, recipe)
   local want = recipe or M.recipe_for(machine.force, machine.prototype, item)
   if not want then
     local out = M.fuel_out(machine, item)
-    if out then return "its fuel slot holds " .. out.count .. " " .. out.item .. ": take that out first (take " .. out.item .. ")" end
+    if out then return M.holds_words(out.item, out.count) end
     return "nothing it can make now uses " .. item .. " alone"
   end
   local e = rec.entity

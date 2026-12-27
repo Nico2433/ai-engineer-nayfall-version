@@ -30,13 +30,15 @@ fn walk(dir: &Path, base: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> R<()> {
 }
 
 /// Every member of the embedded zip is under `ai-engineer-nayfall_<version>/`, `info.json` carries that version, `LICENSE` is the
-/// repository's, and the files are exactly `mod/`'s (names and bytes) plus `LICENSE`.
+/// repository's, and the files are exactly `mod/`'s (names and bytes), the migration named after them and `LICENSE`.
 pub fn verify(zip: &[u8], tree: &Path) -> R<usize> {
     let folder = format!("ai-engineer-nayfall_{}", engineer_core::VERSION);
     let mut c = Cursor::new(zip);
     let all = zipread::entries(&mut c)?;
     let mut want = BTreeMap::new();
     walk(&tree.join("mod"), &tree.join("mod"), &mut want)?;
+    let (name, contents) = engineer_core::stamp::migration(&want);
+    want.insert(name, contents.to_vec());
     want.insert(
         "LICENSE".into(),
         std::fs::read(tree.join("LICENSE")).map_err(|e| format!("LICENSE: {e}"))?,
