@@ -99,6 +99,13 @@ local function finish(job, stopped, rec)
     util.emit(rec.id, "job_done", {job = job.describe,
       result = {units_killed = job.killed or 0, units_left = job.units_left, stopped = stopped, then_back_to = job.aside and job.aside.describe}})
   end
+  -- (A siege short of rounds: what is left and how many more, then its turrets, with why any stays.)
+  if job.siege and job.siege.short then
+    local n = 0
+    for _, t in ipairs(job.turrets or {}) do if t.valid then n = n + 1 end end
+    stopped = job.siege.short .. ". " .. (n == 0 and "My turrets are taken back" or (n .. " of my turrets stay there: " ..
+      (stopped == job.siege.why and "I couldn't pick them up" or tostring(stopped))))
+  end
   if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
   -- (A hunt has no nests to count: what it killed is what it got done.)
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end

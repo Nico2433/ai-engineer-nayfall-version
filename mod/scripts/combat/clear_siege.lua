@@ -181,7 +181,16 @@ function stages.siege_fire(rec, job)
     return
   end
   if #standing(job) == 0 then siege_end(rec, job) return finish(job, "the waves took every turret of the siege", rec) end
-  if not defense.kit.hold(rec, job, plan.gun, plan.ammo) then siege_end(rec, job) return finish(job, "I ran out of " .. plan.ammo, rec) end
+  if not defense.kit.hold(rec, job, plan.gun, plan.ammo) then
+    siege_end(rec, job)
+    job.siege.short = e.get_item_count(plan.ammo) == 0 and clear_estimate.siege_short(e, plan, left) or nil
+    if not job.siege.short then return finish(job, "I ran out of " .. plan.ammo, rec) end
+    -- (Its turrets are taken back first; what it says is put together as it ends.)
+    job.siege.why = "I ran out of " .. plan.ammo
+    next_stage(job, "recover")
+    job.after_recover = "siege_over"
+    return
+  end
   local target = siege_target(rec, job, plan)
   if not target then
     -- (The stand as reached can be short of the gun's reach - moved off an obstacle, the walk stops short: the last tiles first.)

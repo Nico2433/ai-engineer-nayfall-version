@@ -68,11 +68,14 @@ return function(e, to, back, list)
       local notice = fixed and range + 1 or math.max(okv and vision or SIGHT, range + 1)
       local tiles, begins, len = within(from, to, f.position, notice)
       local here = geometry.distance(from, f.position)
-      -- (It is on it already and the way leads no nearer: it is on it either way. What stands still, or can't be read, is left only
-      -- by a way no tile of which is nearer than here; a unit that follows, by a way that ends farther.)
-      local still = fixed or not bite or bite.unread
-      local leaving = here <= notice and (still and geometry.along(from, to, f.position) <= 0
-        or not still and geometry.distance(to, f.position) > here)
+      -- (Walked away from, met and never refused. A unit on it already, within its own reach or a second's run, hurts it whether it
+      -- goes or stays: any way that ends farther from it. Anything else in sight: only a way no tile of which is nearer than here,
+      -- leading off behind it or beside; one that goes by it isn't leaving, however far past it ends.)
+      local oks, moves = pcall(function() return proto.speed end)
+      local theirs = oks and moves and moves * 60 or 0
+      local on = not (fixed or not bite or bite.unread) and here <= range + theirs
+      local leaving = here <= notice and (on and geometry.distance(to, f.position) > here
+        or not on and geometry.along(from, to, f.position) <= 0)
       if not tiles then
       elseif fixed and (not bite or bite.unread) then
         out.guns = out.guns + 1 -- (its harm is its ammunition's: enemy guns have their own rule, core/enemies)
@@ -82,13 +85,13 @@ return function(e, to, back, list)
         if fixed then out.guns = out.guns + 1 else out.units = out.units + 1 end
       else
         local ends_in = geometry.distance(to, f.position) <= notice
-        local oks, moves = pcall(function() return proto.speed end)
-        local theirs = oks and moves and moves * 60 or 0
         local seconds
         if not fixed and theirs > speed then
-          -- (Faster than it: once on it, it stays on it to the end of the way, and on the way out until it is out of sight.)
+          -- (Faster than it: once on it, it stays on it to the end of the way, and on the way out until it is out of sight. One ahead,
+          -- by where the way comes into its sight, runs at it as it runs at them; one beside or behind has to catch it up.)
           local start = {x = from.x + (to.x - from.x) * (len > 0 and begins / len or 0), y = from.y + (to.y - from.y) * (len > 0 and begins / len or 0)}
-          local caught = math.max(0, geometry.distance(f.position, start) - range) / (theirs - speed)
+          local closing = geometry.along(start, to, f.position) > 0 and theirs + speed or theirs - speed
+          local caught = math.max(0, geometry.distance(f.position, start) - range) / closing
           seconds = math.max(0, (len - begins + (back and ends_in and notice or 0)) / speed - caught)
           -- (It gives the chase up past its pursuit.)
           local okp, pursue = pcall(function() return proto.max_pursue_distance end)
