@@ -4,6 +4,7 @@
 -- searches go round. `base`: the place a person means by "the base", found from what stands there; whoever is sent to "the base" or
 -- told where it is asks that.
 local geometry = require("scripts.core.geometry")
+local group = require("scripts.core.group")
 local sorted = require("scripts.core.sorted")
 
 local M = {}
@@ -51,14 +52,6 @@ local function begin(surface, force)
     pass = 1, region = 1, list = {}, at = 1, cells = {}, order = {}, up = {}}
 end
 
-local function top(up, key)
-  while up[key] ~= key do
-    up[key] = up[up[key]]
-    key = up[key]
-  end
-  return key
-end
-
 -- One building into its cell; a new cell joins the groups of the cells round it.
 local function add(read, entity)
   if entity.name:find("^crash%-site") then return end
@@ -68,14 +61,15 @@ local function add(read, entity)
   local key = cx .. "," .. cy
   local c = read.cells[key]
   if not c then
-    c = {n = 0, sx = 0, sy = 0, left = x, top = y, right = x, bottom = y, by = {}, x = x, y = y}
+    c = {n = 0, sx = 0, sy = 0, left = x, top = y, right = x, bottom = y, by = {}, x = x, y = y,
+      middle = {x = (cx + 0.5) * CELL, y = (cy + 0.5) * CELL}}
     read.cells[key], read.up[key] = c, key
     read.order[#read.order + 1] = key
     for dx = -1, 1 do
       for dy = -1, 1 do
         local near = (cx + dx) .. "," .. (cy + dy)
         if near ~= key and read.cells[near] then
-          local a, b = top(read.up, near), top(read.up, key)
+          local a, b = group.root(read.up, near), group.root(read.up, key)
           if a ~= b then read.up[b] = a end
         end
       end
@@ -87,15 +81,14 @@ local function add(read, entity)
   local by = M.builder(entity)
   if by then c.by[by] = (c.by[by] or 0) + 1 end
   -- (The building nearest the cell's middle stands for it.)
-  local mx, my = (cx + 0.5) * CELL, (cy + 0.5) * CELL
-  if (x - mx) ^ 2 + (y - my) ^ 2 < (c.x - mx) ^ 2 + (c.y - my) ^ 2 then c.x, c.y = x, y end
+  if geometry.distance(p, c.middle) < geometry.distance(c, c.middle) then c.x, c.y = x, y end
 end
 
 -- The groups of the cells read: {x, y (a building near the middle), left, top, right, bottom, n, by = {[player index] = how many}}.
 local function joined(read)
   local out, of = {}, {}
   for _, key in ipairs(read.order) do
-    local c, root = read.cells[key], top(read.up, key)
+    local c, root = read.cells[key], group.root(read.up, key)
     local g = of[root]
     if not g then
       g = {n = 0, sx = 0, sy = 0, left = c.left, top = c.top, right = c.right, bottom = c.bottom, by = {}, spots = {}}
