@@ -4,8 +4,22 @@ use super::{Installed, MOD_NAME, MOD_ZIP, factorio_running, ours, zip_name};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-fn version_key(v: &str) -> Vec<u64> {
+pub(super) fn version_key(v: &str) -> Vec<u64> {
     v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
+}
+
+/// The version of our entry `name` at `path`: in its name, or in a plain folder's info.json ("unknown" when unreadable).
+pub(super) fn version_of(name: &str, path: &Path) -> String {
+    if name == MOD_NAME {
+        let info = std::fs::read_to_string(path.join("info.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        return info
+            .and_then(|i| i["version"].as_str().map(String::from))
+            .unwrap_or_else(|| "unknown".into());
+    }
+    let rest = name.strip_prefix(&format!("{MOD_NAME}_")).unwrap_or(name);
+    rest.strip_suffix(".zip").unwrap_or(rest).to_string()
 }
 
 /// What the mods folder holds of this mod.
@@ -21,6 +35,8 @@ pub struct Status {
     pub app: String,
     /// The installed zip of the app's version has other bytes than the app's (another build of it).
     pub other_build: bool,
+    /// Another version than the app's that mod-list.json pins the mod to.
+    pub pinned: Option<String>,
     /// A Factorio game is running here.
     pub running: bool,
     /// Files an older app's failed installation left, which this one couldn't remove: the game doesn't start with them.
@@ -37,6 +53,7 @@ impl Status {
         self.installed_version().is_some_and(|v| v != self.app)
             || self.installed.len() > 1
             || self.other_build
+            || (self.pinned.is_some() && !self.installed.is_empty())
     }
 
     /// Why it has to be installed again, when it has to.
@@ -45,16 +62,25 @@ impl Status {
             return None;
         }
         let v = self.installed_version().unwrap_or("unknown");
-        Some(if v != self.app {
-            format!(
-                "The installed mod is {v} and this app is {}: protocol mismatch likely.",
-                self.app
-            )
-        } else if self.installed.len() > 1 {
-            "More than one copy of the mod is installed: update it.".into()
-        } else {
-            format!("The installed mod is {v}, but another build than this app's: update it.")
-        })
+        Some(
+            if version_key(v) > version_key(&self.app) && v != "unknown" {
+                format!(
+                    "Mod {v} is installed, a higher number than this app's {} (a test build, or a newer release): Factorio would load it instead. Installing replaces it with {}.",
+                    self.app, self.app
+                )
+            } else if v != self.app {
+                format!(
+                    "The installed mod is {v} and this app is {}: protocol mismatch likely.",
+                    self.app
+                )
+            } else if self.installed.len() > 1 {
+                "More than one copy of the mod is installed: update it.".into()
+            } else if let Some(p) = &self.pinned {
+                format!("mod-list.json pins the mod to version {p}: install again to load {v}.")
+            } else {
+                format!("The installed mod is {v}, but another build than this app's: update it.")
+            },
+        )
     }
 
     /// What keeps the game from starting, when something of ours does.
@@ -104,21 +130,10 @@ pub fn status(dir: &Path) -> Status {
     let leftover = mend(dir);
     let mut installed = Vec::new();
     for (name, path) in ours(dir).unwrap_or_default() {
-        if name == MOD_NAME {
-            let info = std::fs::read_to_string(path.join("info.json"))
-                .ok()
-                .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-            installed.push(
-                info.and_then(|i| i["version"].as_str().map(String::from))
-                    .unwrap_or_else(|| "unknown".into()),
-            );
-        } else {
-            let rest = name.strip_prefix(&format!("{MOD_NAME}_")).unwrap_or(&name);
-            installed.push(rest.strip_suffix(".zip").unwrap_or(rest).to_string());
-        }
+        installed.push(version_of(&name, &path));
     }
     installed.sort_by_key(|v| std::cmp::Reverse(version_key(v)));
-    let enabled = std::fs::read_to_string(dir.join("mod-list.json"))
+    let entry = std::fs::read_to_string(dir.join("mod-list.json"))
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|l| {
@@ -126,12 +141,19 @@ pub fn status(dir: &Path) -> Status {
                 .as_array()?
                 .iter()
                 .find(|m| m["name"] == MOD_NAME)
-                .map(|m| m["enabled"].as_bool().unwrap_or(false))
+                .cloned()
         });
+    let enabled = entry
+        .as_ref()
+        .map(|m| m["enabled"].as_bool().unwrap_or(false));
+    let pinned = entry
+        .and_then(|m| m["version"].as_str().map(String::from))
+        .filter(|v| v != crate::VERSION);
     let other_build = installed.first().is_some_and(|v| v == crate::VERSION)
         && same_as_shipped(&dir.join(zip_name())) == Some(false);
     Status {
         other_build,
+        pinned,
         running: factorio_running(),
         leftover,
         dir: dir.to_path_buf(),
@@ -178,10 +200,22 @@ pub fn installed_words(i: &Installed, running: bool) -> String {
     } else {
         ""
     };
+    let replaced = replaced_words(i).map_or(String::new(), |w| format!(" {w}"));
     format!(
-        "Mod {} installed ({at}). Restart Factorio to load it.{warn}",
+        "Mod {} installed ({at}). Restart Factorio to load it.{warn}{replaced}",
         crate::VERSION
     )
+}
+
+/// "0.3.0 (...) is replaced by 0.2.80.", when a higher number than the app's was removed.
+fn replaced_words(i: &Installed) -> Option<String> {
+    (!i.replaced_newer.is_empty()).then(|| {
+        format!(
+            "{} (a higher number than this app's: a test build, or a newer release) is replaced by {}.",
+            i.replaced_newer.join(", "),
+            crate::VERSION
+        )
+    })
 }
 
 /// The console's `mod install` text.
@@ -191,6 +225,7 @@ pub fn install_text(i: &Installed) -> String {
         .iter()
         .map(|p| format!("Removed {}", p.display()))
         .collect();
+    lines.extend(replaced_words(i));
     if !i.already && factorio_running() {
         lines.push(
             "Warning: Factorio is running; it keeps the old mod until it is restarted.".into(),

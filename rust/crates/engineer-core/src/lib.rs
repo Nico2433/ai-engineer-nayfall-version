@@ -36,6 +36,7 @@ pub mod runner;
 pub mod secret;
 pub mod settings;
 pub mod setup;
+pub mod stamp;
 pub mod store;
 pub mod tips;
 pub mod tools;

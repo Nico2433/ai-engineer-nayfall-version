@@ -30,12 +30,6 @@ end
 
 M.film_engineer = film_engineer
 
--- Saves from before filming existed load without on_configuration_changed when the version is the same.
-local function ensure()
-  storage.cams = storage.cams or {}
-  storage.timelapses = storage.timelapses or {}
-end
-
 local function park(cam)
   if cam.body and cam.body.valid then cam.body.destructible = cam.destructible end
 end
@@ -78,7 +72,6 @@ end
 
 -- /ai-cam toggles the camera; /ai-cam <zoom> turns it on, or changes the zoom while it's on.
 function M.cam_command(player, parameter)
-  ensure()
   local text = parameter or ""
   local zoom = tonumber(text:match("^%s*([%d%.]+)%s*$") or "")
   if not zoom and not text:match("^%s*$") then return "Usage: /ai-cam [zoom], e.g. /ai-cam 0.6" end
@@ -95,7 +88,6 @@ end
 local USAGE = "Usage: /ai-timelapse [follow|wide|both] [seconds between frames] [wide shot zoom], e.g. /ai-timelapse both 3 0.25"
 local SHOTS = {follow = {follow = true}, wide = {wide = true}, both = {follow = true, wide = true}}
 function M.timelapse_command(player, parameter)
-  ensure()
   local text = parameter or ""
   local running = storage.timelapses[player.index]
   if running then
@@ -153,7 +145,6 @@ local function shoot(player, tl)
 end
 
 function M.tick(event)
-  ensure()
   for index, cam in pairs(storage.cams) do
     local player = game.get_player(index)
     if not (player and player.controller_type == defines.controllers.spectator) then
@@ -194,7 +185,6 @@ end
 -- there), and its timelapses end.
 function M.forget_engineer(rec)
   local id = rec.id
-  ensure()
   for index, cam in pairs(storage.cams) do
     if cam.engineer == id then
       local player = game.get_player(index)
@@ -213,7 +203,6 @@ end
 
 -- A player leaving while filming gets their character back, so they rejoin in it.
 function M.player_left(player)
-  ensure()
   cam_off(player)
 end
 
