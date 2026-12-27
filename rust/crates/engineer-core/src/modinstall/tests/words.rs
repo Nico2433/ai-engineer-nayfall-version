@@ -1,5 +1,21 @@
-//! A copy of the mod with a higher number than this app's: replaced, said, and its pin taken out.
+//! What is said of the mod in the mods folder, and a copy with a higher number than this app's: replaced and said, its pin
+//! taken out.
 use super::*;
+
+#[test]
+fn the_words_follow_what_is_installed_and_whether_a_game_is_open() {
+    let mut s = status(Path::new("/nowhere"));
+    (s.running, s.installed) = (false, vec![crate::VERSION.into()]);
+    assert_eq!((s.warning(), s.running_note()), (None, None));
+    s.other_build = true;
+    assert!(
+        s.warning()
+            .unwrap()
+            .contains("another build than this app's")
+    );
+    s.running = true;
+    assert!(s.running_note().unwrap().starts_with("Factorio is open"));
+}
 
 #[test]
 fn a_copy_with_a_higher_number_is_replaced_and_said_and_its_pin_goes() {

@@ -1,7 +1,7 @@
 use super::*;
 use std::io::{Read, Write};
 
-mod higher;
+mod words;
 
 fn temp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("aie-modinstall-{}-{tag}", std::process::id()));
@@ -792,19 +792,4 @@ fn a_second_copy_of_the_zip_isnt_written_into_a_mods_folder() {
     assert!(write_zip(&d).unwrap_err().contains("mods folder"));
     the_game_would_start(&d);
     let _ = std::fs::remove_dir_all(&d);
-}
-
-#[test]
-fn the_words_follow_what_is_installed_and_whether_a_game_is_open() {
-    let mut s = status(Path::new("/nowhere"));
-    (s.running, s.installed) = (false, vec![crate::VERSION.into()]);
-    assert_eq!((s.warning(), s.running_note()), (None, None));
-    s.other_build = true;
-    assert!(
-        s.warning()
-            .unwrap()
-            .contains("another build than this app's")
-    );
-    s.running = true;
-    assert!(s.running_note().unwrap().starts_with("Factorio is open"));
 }
