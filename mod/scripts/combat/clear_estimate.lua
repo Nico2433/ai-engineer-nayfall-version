@@ -515,6 +515,31 @@ end
 -- Rounds over the whole shots: the units in the line take theirs (counted on two sieges of 6 and 8 nests: 21 of 78 rounds and
 -- 25 of 138 hit only a unit; 1 / (1 - 0.27) = 1.37).
 local SIEGE_SPARE = 1.4
+local SIEGE_UNITS = 1.5 -- with fewer rounds than this times the shots, a third lost on biters in the way ends it short
+-- Whole shots, target by target, by what each has left; nil and the one it can't hurt.
+local function siege_shots(group, ammo, rate, mult)
+  local shots = 0
+  for _, t in ipairs(group) do
+    local secs, why = fight({{proto = t.prototype, n = 1, health = t.health}}, ammo, rate, mult, {})
+    if not secs then return nil, why end
+    shots = shots + math.ceil(secs * rate - 0.001)
+  end
+  return shots
+end
+-- What a siege that ran out of rounds with `left` standing says: how many more, and what is left where.
+local function siege_short(e, plan, left)
+  local shots = plan.rate and siege_shots(left, plan.ammo, plan.rate, plan.mult)
+  if not shots then return nil end
+  local size = math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
+  local more = math.ceil(shots * SIEGE_SPARE / size) - e.get_item_count(plan.ammo)
+  local nests, worms, nest = 0, 0, nil
+  for _, t in ipairs(left) do
+    if t.type == "unit-spawner" then nests, nest = nests + 1, nest or t else worms = worms + 1 end
+  end
+  local function some(n, what) return n .. " " .. what .. (n == 1 and "" or "s") end
+  return "I ran out of " .. plan.ammo .. ": " .. some(nests, "nest") .. " and " .. some(worms, "worm") .. " left at " .. serpent.line(util.pos((nest or left[1]).position)) ..
+    ", about " .. shots .. " shots, so I need " .. math.max(more, 1) .. " more " .. plan.ammo
+end
 local function siege_plan(rec, group)
   local e = rec.entity
   local pos = siege_positions(e, group)
@@ -528,13 +553,8 @@ local function siege_plan(rec, group)
       (compat.keep_out() > 0 and "; this map's mods don't let me build within " .. compat.keep_out() .. " tiles of a nest" or "")
   end
   local list = foes(e, group)
-  -- Whole shots, target by target, by what each has left.
-  local shots = 0
-  for _, t in ipairs(group) do
-    local secs, why = fight({{proto = t.prototype, n = 1, health = t.health}}, gun.ammo, gun.rate, gun.mult, {})
-    if not secs then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(why) end
-    shots = shots + math.ceil(secs * gun.rate - 0.001)
-  end
+  local shots, cant = siege_shots(group, gun.ammo, gun.rate, gun.mult)
+  if not shots then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(cant) end
   local seconds = shots / gun.rate * 1.3
   -- Front turrets for the waves: the units the nests send over the siege (the units present now, the ones a spawn cooldown a nest brings,
   -- each by its damage and health), the same arithmetic as the assault's.
@@ -577,7 +597,11 @@ local function siege_plan(rec, group)
     return nil, "siege with " .. gun.name .. ": " .. short.said, short
   end
   local support = support_plan(e, gun.range, front.turret)
-  return {gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
+  local size = math.max(prototypes.item[gun.ammo].magazine_size or 1, 1)
+  local have = (e.get_item_count(gun.ammo) + craftable(e, gun.ammo)) * size
+  local may_end_short = have < shots * SIEGE_UNITS + spot.blocked and ("I have " .. have .. " rounds for about " .. shots ..
+    " shots, and biters in the way may take a third: I may end short of the last nest") or nil
+  return {may_end_short = may_end_short, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
     n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
 end
 -- An atomic rocket, for a cluster nothing else here beats: allowed counting the engineer's own legs. It fires at the point that kills the
@@ -742,4 +766,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {siege_short = siege_short, in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}

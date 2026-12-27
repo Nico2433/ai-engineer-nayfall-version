@@ -251,3 +251,70 @@ pub(super) async fn siege_rounds(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Rockets for the plan and no more than the biters may take: said before it starts. Run out, it takes its turrets back and says
+/// what is left, where, and how many more it needs.
+pub(super) async fn siege_ran_out(server: &Server) -> R<()> {
+    let case = "defense/siegeout";
+    let mut feed = kitnext::world(server).await?;
+    let nest = NEST.replace("{E}", E);
+    let stock = "e.insert{name='gun-turret',count=14} e.insert{name='piercing-rounds-magazine',count=400} rcon.print(1)";
+    // (How many the plan wants, as the refusal for too few says it.)
+    gear(server, 2, 100).await?;
+    modl(server, &format!("{nest} rcon.print(1)")).await?;
+    let refused = tool(&feed, "clear", json!({"x": 80, "y": 0})).await;
+    let said = match &refused {
+        Ok(v) => v.to_string(),
+        Err(e) => e.to_string(),
+    };
+    let wanted: i32 = said
+        .split(" wanted, 2 held")
+        .next()
+        .and_then(|t| t.rsplit([' ', '(']).next())
+        .and_then(|n| n.parse().ok())
+        .ok_or_else(|| format!("no count in the refusal: {said}"))?;
+
+    gear(server, wanted, 100).await?;
+    modl(server, &format!("{nest} {stock}")).await?;
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    let warned = started["first"]["may_end_short"].as_str().unwrap_or("");
+    check!(
+        case,
+        warned.contains(&format!("I have {wanted} rounds for about"))
+            && warned.contains("may end short"),
+        "said before it starts: {started}"
+    );
+    // (It runs out in the middle of its fire.)
+    server.lua("game.speed=4 rcon.print(1)").await?;
+    let cut = "local r=storage.engineers[0] local e=r.entity local j=r.job if not (j and j.stage=='siege_fire') then rcon.print('') return end \
+        local a=e.get_inventory(defines.inventory.character_ammo)[2] a.clear() e.remove_item{name='rocket',count=1000} rcon.print('cut')";
+    let begin = std::time::Instant::now();
+    while modl(server, cut).await?.trim() != "cut" {
+        check!(case, begin.elapsed().as_secs() < 90, "it never fires");
+    }
+    feed.until(server, "the siege to end", 120.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let end = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    let why = end["stopped"].as_str().unwrap_or("");
+    check!(
+        case,
+        why.contains("more rocket") && why.contains("left at {x = ") && why.contains("taken back"),
+        "what is left, where, how many more, and the turrets: {end} {:?}",
+        feed.of("job_failed").last()
+    );
+    let turrets = num(
+        server,
+        "rcon.print(game.surfaces[1].count_entities_filtered{name='gun-turret'})",
+    )
+    .await?;
+    check!(case, turrets == 0.0, "none is left standing: {turrets}");
+    Ok(())
+}
