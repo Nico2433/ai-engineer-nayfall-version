@@ -25,7 +25,7 @@ const SITED: &str = r#"local goal for _, g in ipairs(mod('goals').list(storage.w
     if b and b.site and b.block then local p = mod('frame').at(b.site.m, b.site.o, b.block.w / 2, b.block.h / 2) out.x, out.y = p.x, p.y end
     rcon.print(helpers.table_to_json(out))"#;
 
-async fn fresh(server: &Server, case: &Case) -> R<()> {
+pub(super) async fn fresh(server: &Server, case: &Case) -> R<()> {
     modj(server, "for _, g in ipairs(mod('goals').list(storage.who)) do if g.status ~= 'CANCELLED' then mod('tools').run(storage.who, 'goal', {action = 'cancel', id = g.id}) end end rcon.print('{}')").await?;
     later(server, 120).await?;
     modj(server, &world(case)).await?;
@@ -34,7 +34,7 @@ async fn fresh(server: &Server, case: &Case) -> R<()> {
 }
 
 /// `goal` with `args`: its result, or the error's words.
-async fn ask(server: &Server, args: Value) -> R<Result<Value, String>> {
+pub(super) async fn ask(server: &Server, args: Value) -> R<Result<Value, String>> {
     let r = server.game(APP).tool("goal", args).await?;
     Ok(if r.ok {
         Ok(r.result)

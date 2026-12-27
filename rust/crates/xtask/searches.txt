@@ -64,7 +64,7 @@
 5 G production/belt_line: ground of its belts and drills; its fuel chest
 2 G production/block_parts: does its part or ghost stand here
 1 G production/block_site: anything solid in its box
-6 G production/block_taps: the bus belt and its parts at a tile
+8 G production/block_taps: the bus belt and its parts at a tile
 1 G production/block_watch: its part at this tile
 1 G knowledge/parts: the building of one kind exactly on a planned spot
 1 G production/bus: the belts of its science row

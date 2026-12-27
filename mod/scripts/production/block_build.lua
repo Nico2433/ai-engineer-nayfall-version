@@ -2,8 +2,8 @@
 -- each, everything in the save: read the bus, what its lines have left (bus_budget), the block (block_plan, block_shape), a site
 -- (block_site), ghosts the engineer builds by hand (the job `ghosts`; robots take what they can), then the taps. A step a tick.
 --
--- The taps go in last and all in one tick: every line the block takes is tapped, or none is. So no death, save or failure can
--- leave a line half done. What each step undoes to is written to the block first, and run back when one of them fails.
+-- The taps go in last, in one tick or in groups that each leave every line whole (block_taps.lua). So no death, save or failure
+-- leaves a line cut. What each step undoes to is written to the block first, and run back when the laying breaks off.
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")

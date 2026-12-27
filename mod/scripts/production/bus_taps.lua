@@ -9,6 +9,8 @@
 --
 -- Worked out in the bus's frame, u across toward the side taken (u = j on the right, -j on the left), x along the flow.
 local frame = require("scripts.core.frame")
+local geometry = require("scripts.core.geometry")
+local util = require("scripts.core.util")
 local bus_read = require("scripts.production.bus_read")
 
 local M = {}
@@ -199,8 +201,10 @@ function M.plan(bus, opts, tile)
     if not l then return nil, "the bus has no line " .. tostring(y) .. " tiles across" end
     local x
     if type(opts.at) == "table" then x = opts.at[k] else x = opts.at + (k - 1) * STRIDE end
+    local before = #steps
     local branch, why = tap(ctx, l, x, steps)
     if not branch then return nil, why end
+    for n = before + 1, #steps do steps[n].branch = k end
     branches[#branches + 1] = branch
   end
   local items = {}
@@ -210,11 +214,77 @@ function M.plan(bus, opts, tile)
   return {steps = steps, branches = branches, items = items}
 end
 
+-- The spot to stand at so that every one of `steps` is within `reach`, or nil and how many tiles they spread over: the taps
+-- go in from one spot, so this decides whether they can at all (the site search asks, and the walk to them).
+function M.spot(steps, reach)
+  local lo, hi = {x = math.huge, y = math.huge}, {x = -math.huge, y = -math.huge}
+  for _, s in ipairs(steps) do
+    for _, k in ipairs({"x", "y"}) do lo[k], hi[k] = math.min(lo[k], s.position[k]), math.max(hi[k], s.position[k]) end
+  end
+  -- (The average first, where the walk has always gone; else the middle of what they spread over.)
+  for _, spot in ipairs({geometry.middle(steps), {x = (lo.x + hi.x) / 2, y = (lo.y + hi.y) / 2}}) do
+    local all = true
+    for _, s in ipairs(steps) do all = all and util.distance(spot, s.position) <= reach - 0.5 end
+    if all then return spot end
+  end
+  return nil, math.ceil(math.max(hi.x - lo.x, hi.y - lo.y)) + 1
+end
+
+-- A walk arrives this far short of where it was sent: a group is packed to be reached from there too.
+M.SHORT = 1.5
+
+-- `steps` in runs that each are reached from one spot, never splitting what is done in one tick (a dive). Nil and the
+-- spread of the one that can't be reached at all.
+local function pack(steps, reach)
+  local groups, group, n = {}, {}, 1
+  while n <= #steps do
+    local unit, last = {}, n
+    while last <= #steps and steps[last].step == steps[n].step do unit[#unit + 1], last = steps[last], last + 1 end
+    local with = {table.unpack(group)}
+    for _, s in ipairs(unit) do with[#with + 1] = s end
+    if M.spot(with, reach) then group, n = with, last
+    elseif group[1] then groups[#groups + 1], group = group, {}
+    else return nil, select(2, M.spot(unit, reach)) end
+  end
+  if group[1] then groups[#groups + 1] = group end
+  return groups
+end
+
+-- The steps of a plan as the engineer lays them: all from one spot as planned, or in groups that each leave every line
+-- whole. Then each branch's dives come first, its belts from the block toward the line, its splitter last: nothing flows
+-- into a branch that isn't finished.
+function M.groups(steps, reach)
+  if M.spot(steps, reach) then return {steps} end
+  local order, k = {}, 1
+  while steps[k] do
+    local branch, dives, belts, splitter = steps[k].branch, {}, {}, nil
+    while steps[k] and steps[k].branch == branch do
+      local s, dive = steps[k], false
+      for _, o in ipairs(steps) do dive = dive or o.step == s.step and o.op == "remove" end
+      if dive then dives[#dives + 1] = s elseif s.priority then splitter = s else belts[#belts + 1] = s end
+      k = k + 1
+    end
+    for _, s in ipairs(dives) do order[#order + 1] = s end
+    for i = #belts, 1, -1 do order[#order + 1] = belts[i] end
+    order[#order + 1] = splitter
+  end
+  return pack(order, reach - M.SHORT)
+end
+
+-- What to take back next of `undo` (in the order laid): the last laid that one spot reaches, in the order to take it.
+function M.back(undo, reach)
+  local reversed = {}
+  for i = #undo, 1, -1 do reversed[#reversed + 1] = undo[i] end
+  if M.spot(reversed, reach) then return reversed end
+  local groups = pack(reversed, reach - M.SHORT)
+  return groups and groups[1]
+end
+
 -- The step that takes `s` back.
 function M.inverse(s)
-  if s.op == "place" then return {op = "remove", name = s.name, position = s.position, dir = s.dir} end
-  if s.op == "remove" then return {op = "place", name = s.name, position = s.position, dir = s.dir} end
-  return {op = "replace", name = s.old.name, position = s.old.position or s.position, dir = s.old.dir,
+  if s.op == "place" then return {op = "remove", name = s.name, position = s.position, dir = s.dir, step = s.step} end
+  if s.op == "remove" then return {op = "place", name = s.name, position = s.position, dir = s.dir, step = s.step} end
+  return {op = "replace", name = s.old.name, position = s.old.position or s.position, dir = s.old.dir, step = s.step,
     old = {name = s.name, dir = s.dir, position = s.position}}
 end
 
