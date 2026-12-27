@@ -82,6 +82,31 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // Whether the robots' network has what it lacks made is asked for a build's ghosts together: a look round each chest once, not once a ghost.
+    case(
+        server,
+        "network_asked_once",
+        r#"local J, F = mod('jobs'), mod('core/feeders')
+        put('electric-energy-interface', 26, 0) put('substation', 5, 0)
+        local port = put('roboport', 0, 0) port.energy = port.electric_buffer_size port.insert{name = 'construction-robot', count = 5}
+        for x = 8, 17 do
+          put('passive-provider-chest', x + 0.5, 8.5) local arm = put('inserter', x + 0.5, 9.5) arm.direction = defines.direction.south put('steel-chest', x + 0.5, 10.5)
+        end
+        for i = 0, 39 do assert(s.create_entity{name = 'entity-ghost', inner_name = i % 2 == 0 and 'iron-chest' or 'wooden-chest', position = {-20.5 + i, 20.5}, force = f}) end
+        local looks, giving = 0, F.giving
+        F.giving = function(...) looks = looks + 1 return giving(...) end
+        rec.job = nil
+        local ok, err = pcall(J.start, rec, 'ghosts', {x = 0, y = 20, radius = 30, no_drills = true})
+        F.giving = giving
+        local lack = rec.job and table.concat(rec.job.robots_lack or {}, ',')
+        J.cancel(rec) rec.no_drills = nil
+        for _, x in ipairs(s.find_entities_filtered{area = {{-30, -10}, {30, 30}}, force = f}) do if x.type ~= 'character' then x.destroy() end end
+        assert(ok, tostring(err))
+        assert(lack == 'iron-chest,wooden-chest', "the robots lack " .. tostring(lack))
+        assert(looks > 0 and looks <= 12, looks .. " looks for 40 ghosts and 10 chests")"#,
+    )
+    .await?;
+
     // The same reason again waits longer; a change wakes it at once.
     case(
         server,
