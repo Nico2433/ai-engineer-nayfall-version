@@ -86,7 +86,7 @@ local function refused(rec, c, force, armed)
   local e, at = rec.entity, c.entity.position
   -- (Arming under way: judged again once armed, but what it reads now is said with the reply.)
   if M.arming(rec) and not armed then
-    local no, v, warning = refused(rec, c, force, true)
+    local no, _, warning = refused(rec, c, force, true)
     local now = no and ("As I am now: " .. no:gsub("^Not started: ", "")) or warning
     return nil, nil, now and ("I judge the trip again once I'm armed, and may refuse it then. " .. now) or nil
   end
