@@ -10,12 +10,14 @@ local W = {}
 local BACKED_UP = 3 -- items on a lane of a branch's last tile (it holds 4) that say more arrives than is taken
 W.GOOD = 0.9 -- of the planned rate, measured, that isn't called short
 -- A block that stands in for hand-fed machines is looked at every EVERY ticks. Under DRY of its measured rate for
--- WATCHED_FOR it gives the item back; at GOOD of it again for as long, it takes over again.
+-- WATCHED_FOR it gives the item back; at GOOD of it again for as long, it takes over again. Under GOOD for that long with a
+-- branch unfilled it only says so: half a line's supply gone leaves a block above DRY for ever.
 W.EVERY = 7200
 local WATCHED_FOR, DRY = 36000, 0.5
 
 -- The block's machines: what of its product they have made and what they have used of each bus item (b.takes); and, by item,
--- whether its branches into the block stand unfilled now. A full one means the item arrives and something else holds the
+-- whether its branches into the block stand unfilled now (dry[item] = the bus belt
+-- tapped for it). A full one means the item arrives and something else holds the
 -- block; what the machines use can't say that, since a block that stops for one item stops using the others.
 function W.look(b, rec)
   local made, used, dry, full = 0, {}, {}, {}
@@ -34,10 +36,15 @@ function W.look(b, rec)
       end
     end
   end
-  for _, branch in ipairs(b.site.taps.branches) do
+  -- (The splitters' steps, in the branches' order: what each replaced is the bus line's own belt.)
+  local taps = {}
+  for _, step in ipairs(b.site.taps.steps or {}) do
+    if step.priority then taps[#taps + 1] = step.old end
+  end
+  for k, branch in ipairs(b.site.taps.branches) do
     local belt = rec.entity.surface.find_entities_filtered{type = {"transport-belt", "underground-belt"}, position = branch.at}[1]
     for lane, item in ipairs({branch.lanes.left, branch.lanes.right}) do
-      if belt and belt.get_transport_line(lane).get_item_count(item) >= BACKED_UP then full[item] = true else dry[item] = true end
+      if belt and belt.get_transport_line(lane).get_item_count(item) >= BACKED_UP then full[item] = true else dry[item] = (taps[k] or branch).position or branch.at end
     end
   end
   for item in pairs(full) do dry[item] = nil end
@@ -70,7 +77,7 @@ function W.watch(b, goal_of, released, measured)
   local rec, goal = storage.engineers[b.engineer], goal_of(b)
   if not (goal and goal.status == "COMPLETE" and rec and rec.entity and rec.entity.valid
       and rec.entity.surface.index == b.bus.surface) then
-    w.tick, w.low, w.ok = nil, nil, nil
+    w.tick, w.low, w.slow, w.ok = nil, nil, nil, nil
     return
   end
   local made, _, dry = W.look(b, rec)
@@ -79,26 +86,36 @@ function W.watch(b, goal_of, released, measured)
   if not last then return end
   local per_s = (made - before) * 60 / (game.tick - last)
   local full = chest_full(b, rec.entity)
-  -- (Between the two thresholds neither clock runs.)
+  local short = sorted.keys(dry)
+  -- (Between the two thresholds neither `low` nor `ok` runs.)
   w.low = not full and per_s < DRY * w.measured and (w.low or last) or nil
+  w.slow = not full and short[1] and per_s < W.GOOD * w.measured and (w.slow or last) or nil
   w.ok = (full or per_s >= W.GOOD * w.measured) and (w.ok or last) or nil
-  if (w.alone or not w.given) and w.low and game.tick - w.low >= WATCHED_FOR then
-    w.given = true
-    if not w.alone then released(rec, goal.id) end
-    local short = sorted.keys(dry)
-    local why = short[1] and ("the bus no longer brings it enough " .. table.concat(short, " and ")) or "its machines stand still (power?)"
+  local stopped = (w.alone or not w.given) and w.low and game.tick - w.low >= WATCHED_FOR
+  if stopped or w.slow and game.tick - w.slow >= WATCHED_FOR then
+    local gives_back = stopped and not w.alone
+    if stopped then w.given = true else w.short = true end
+    if gives_back then released(rec, goal.id) end
+    local lines = {}
+    for k, item in ipairs(short) do
+      lines[k] = string.format("%s (the %s line at [gps=%g,%g,%s])", item, item, dry[item].x, dry[item].y, rec.entity.surface.name)
+    end
+    local why = short[1] and ("the bus no longer brings it enough " .. table.concat(lines, " and ")) or "its machines stand still (power?)"
     goal.hung.short = why
     if type(w.told) ~= "table" then w.told = {} end -- (an earlier build kept the last one alone)
-    if not w.told[why] then
-      w.told[why] = true
+    -- (One said as short, then given back, is said again: that changes what the engineer does.)
+    local key = why .. (gives_back and " again" or "")
+    if not w.told[key] then
+      w.told[key] = true
       gui.note(rec.id, string.format("The %s block on the bus gives %.2f/s of %.2f/s: %s.%s",
-        b.goal, per_s, w.measured, why, w.alone and "" or " I feed my own machines again."))
+        b.goal, per_s, w.measured, why, gives_back and " I feed my own machines again." or ""))
     end
-  elseif w.given and w.ok and game.tick - w.ok >= WATCHED_FOR then
-    w.given = nil
+  elseif (w.given or w.short) and w.ok and game.tick - w.ok >= WATCHED_FOR then
+    local given = w.given
+    w.given, w.short = nil, nil
     -- (What the block said when it was done still holds.)
     goal.hung.short = b.short
-    if not w.alone then measured(rec, goal) end
+    if given and not w.alone then measured(rec, goal) end
   end
 end
 

@@ -361,8 +361,10 @@ const BEING_BUILT: &str = r#"local s, f = game.surfaces[1], game.forces.player l
     local net = mod('pipe_net').read(pipe)
     local many = {totals = {['iron-plate'] = {made = 60, taken = 0, lines = 4, smelted = true}}, left = {['iron-plate'] = 15}}
     local one = {totals = {['iron-plate'] = {made = 15, taken = 0, lines = 1, smelted = true}}, left = {['iron-plate'] = 15}}
+    assert(s.create_entity{name = 'construction-robot', position = {10.5, 0.5}, force = f})
+    local under = R.world(s, f, bus)(R.tile_of(bus, {x = 10.5, y = 0.5}))
     rcon.print(helpers.table_to_json({lines = #bus.lines, said = R.further_text(bus, 'it takes coal'), ghosts = ghosts,
-      water = net and net.fluid, before = Site.lines_for(fake, block, 1, 0)[1], past = Site.lines_for(fake, block, 1, 40)[1], beyond = select(2, Site.lines_for(fake, block, 1, 80)),
+      water = net and net.fluid, under = under and under.kind, before = Site.lines_for(fake, block, 1, 0)[1], past = Site.lines_for(fake, block, 1, 40)[1], beyond = select(2, Site.lines_for(fake, block, 1, 80)),
       many = B.cure(many, 'iron-plate'), one = B.cure(one, 'iron-plate')}))"#;
 
 /// Coal comes off drills, which craft nothing: one that stands with its belt full is what the line can give.
@@ -399,6 +401,12 @@ pub(super) async fn being_built(server: &Server) -> R<()> {
         T,
         text("ghosts").contains("only ghost belts"),
         "a ping on ghosts says so: {got}"
+    );
+    // (A robot passing over a belt doesn't stand on the tile.)
+    check!(
+        T,
+        got["under"] == json!("transport-belt"),
+        "a robot over a belt: {got}"
     );
     check!(
         T,
@@ -629,6 +637,93 @@ pub(super) async fn too_much(server: &Server) -> R<()> {
                     && w.contains("1.2/s")
                     && w.contains("1.50/s")),
         "built for what fits, and said: {got} {at}"
+    );
+    Ok(())
+}
+
+/// The iron line fed by eight furnaces alone, each with its ore from a chest of its own.
+const EIGHT_FURNACES: &str = r#"local s, f = game.surfaces[1], game.forces.player
+    for _, x in ipairs({-41.5, -40.5}) do for _, e in ipairs(s.find_entities_filtered{position = {x, 0.5}}) do e.destroy() end end
+    local function make(name, x, y, extra) local t = {name = name, position = {x, y}, force = f} for k, v in pairs(extra or {}) do t[k] = v end return assert(s.create_entity(t), name .. ' ' .. x .. ' ' .. y) end
+    local function belt(x, y, dir) local b = make('transport-belt', x + 0.5, y + 0.5, {direction = dir})
+      for lane = 1, 2 do for k = 0, 3 do b.get_transport_line(lane).insert_at(0.125 + k / 4, {name = 'iron-plate'}) end end end
+    for x = -39, -16 do belt(x, -5, defines.direction.east) end
+    for y = -5, -1 do belt(-15, y, defines.direction.south) end
+    storage.ore = {}
+    for k = 1, 8 do
+      local x = -39 + 2 * k
+      local m = make('stone-furnace', x, -7) m.insert{name = 'coal', count = 50}
+      m.get_output_inventory().insert{name = 'iron-plate', count = 100}
+      make('burner-inserter', x - 0.5, -5.5, {direction = defines.direction.north}).insert{name = 'coal', count = 20}
+      make('burner-inserter', x - 0.5, -8.5, {direction = defines.direction.north}).insert{name = 'coal', count = 20}
+      local c = make('infinity-chest', x - 0.5, -9.5) c.set_infinity_container_filter(1, {name = 'iron-ore', count = 50, mode = 'at-least', index = 1})
+      storage.ore[k] = {chest = c, furnace = m}
+    end
+    rcon.print('{}')"#;
+
+/// What the engineer has said of a block falling short, and its chest emptied so that it never stands for a full one.
+const SHORT_SAID: &str = r#"for _, c in ipairs(game.surfaces[1].find_entities_filtered{name = 'wooden-chest'}) do c.clear_items_inside() end
+    local out = {said = {}} for _, l in ipairs(storage.chat_log[storage.who] or {}) do
+      if type(l.text) == 'string' and l.text:find('block on the bus gives', 1, true) then out.said[#out.said + 1] = l.text end end
+    out.tick = game.tick rcon.print(helpers.table_to_json(out))"#;
+
+/// A block built while its furnaces run, then half of them lose their ore: said once, naming the line and what is short.
+pub(super) async fn a_line_falls(server: &Server) -> R<()> {
+    let case = &CASES[4];
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(case)).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+    )
+    .await?;
+    modj(server, ITEMS).await?;
+    modj(server, EIGHT_FURNACES).await?;
+    modj(server, "game.speed = 30 rcon.print('{}')").await?;
+    later(server, 3600).await?;
+    let (x, y) = mark(case);
+    let added = goal(server, json!({"item": case.goal, "x": x, "y": y})).await?;
+    remember(server, &added["id"]).await?;
+    wait(server, "the block done", |s| s["phase"] == json!("done")).await?;
+    let told = goal(server, json!({"action": "status", "id": added["id"]})).await?;
+    println!("  done: {}", told["reason"]);
+    let at = modj(server, SHORT_SAID).await?["tick"]
+        .as_i64()
+        .unwrap_or(0);
+    modj(server, "for k = 1, 4 do local o = storage.ore[k] o.chest.destroy() o.furnace.get_inventory(defines.inventory.crafter_input).clear() end rcon.print('{}')").await?;
+    let said = server
+        .until("it to speak", 600.0, async || {
+            let v = modj(server, SHORT_SAID).await?;
+            let late = v["tick"].as_i64().unwrap_or(0) - at > 45 * 3600;
+            Ok((late || v["said"].as_array().is_some_and(|l| !l.is_empty())).then_some(v))
+        })
+        .await?;
+    let first = said["said"][0].as_str().unwrap_or("");
+    println!(
+        "  after {} game min: {first}",
+        (said["tick"].as_i64().unwrap_or(0) - at) / 3600
+    );
+    check!(
+        T,
+        first.contains("iron-plate")
+            && !first.contains("copper-plate")
+            && first.contains("line at [gps=")
+            && first.contains(",0.5,nauvis]"),
+        "it says which line falls short: {said}"
+    );
+    for _ in 0..8 {
+        later(server, 7200).await?;
+        modj(server, SHORT_SAID).await?;
+    }
+    let after = modj(server, SHORT_SAID).await?;
+    check!(
+        T,
+        after["said"].as_array().is_some_and(|l| l.len() == 1),
+        "said once: {after}"
     );
     Ok(())
 }

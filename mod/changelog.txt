@@ -5,7 +5,7 @@ Date: 26. 12. 2026
     - Ping your main bus and ask it to make an item. It sizes the block of machines from what the belts had to spare.
     - A bus block can feed its machines up to four items: from the bus, or made beside them.
     - A bus block with one final machine puts its product straight into the chest.
-    - It reports shortages on the bus. If you cancel, it leaves the machines and tries to undo its connections.
+    - It reports shortages on the bus, naming the line. If you cancel, it leaves the machines and undoes what it can.
     - A bus block counts only what feeds that bus, mining drills included, and says when it can't see the source.
     - Asked for more than the bus has to spare, it builds for what fits and says how much.
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
@@ -94,6 +94,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A robot flying over a belt or a building spot is no longer taken for something standing there.
     - Back to Claude Code, Codex or OpenCode after another model played, it now knows what happened and was said meanwhile.
     - A shortened chat, or one handed to another model, now says what finished for each request, without calling the request done.
     - A model that takes over from Claude Code, Codex or OpenCode is told what their actions changed.
