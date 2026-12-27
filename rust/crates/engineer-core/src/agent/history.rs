@@ -407,6 +407,7 @@ impl Agent {
         if s.stopped {
             all.push(HandoffEntry::new(STOP_KIND, String::new()));
         }
+        let all = thin(&all);
         s.handoff = all[all.len().saturating_sub(HANDOFF_ENTRIES)..].to_vec();
         s.messages.clear();
         s.spoken.clear();
@@ -437,13 +438,41 @@ impl Agent {
         if handoff.is_empty() {
             return String::new();
         }
-        let chars = match self.plain_model() {
+        handoff_text(&handoff, self.handoff_chars())
+    }
+
+    /// The most characters of a summary the model in use is given.
+    fn handoff_chars(&self) -> i64 {
+        match self.plain_model() {
             Some(local) => MIN_HANDOFF_CHARS.max(
                 LOCAL_HANDOFF_CHARS.min(self.local_room_with(&local, &self.world_text()) / 4 * 3),
             ),
             None => HANDOFF_CHARS,
+        }
+    }
+
+    /// What the calls of a coding CLI did that no input has said yet, for a model that reads the conversation: it holds
+    /// none of them. None while a CLI plays (each is told what it missed: `unheard`), or when there is nothing.
+    pub(super) fn unsaid_calls(&self, turn_start: usize) -> Option<String> {
+        if self.uses_cli() {
+            return None;
+        }
+        let (messages, _, done) = self.seen();
+        let said = |m: &Value| {
+            let of_app = |b: &Value| text_of(b).is_some_and(|t| t.contains(CALLS_HEADER));
+            is_user(m) && blocks_of(m).iter().any(of_app)
         };
-        handoff_text(&handoff, chars)
+        // (The newest input that said some: what was recorded before it is in the conversation.)
+        let from = messages.iter().rposition(said).unwrap_or(0);
+        let detail = Detail::CatchUp(&self.catalog.reads);
+        let entries: Vec<HandoffEntry> = done
+            .iter()
+            .filter(|d| d.at >= from && d.at < turn_start)
+            .filter(|d| d.text.starts_with(TOOL_DID) || d.text.starts_with(TOOL_FAILED))
+            .filter_map(|d| record_entry(&d.text, detail))
+            .collect();
+        let text = summary_text(&entries, self.handoff_chars(), Why::Calls);
+        (!text.is_empty()).then_some(text)
     }
 
     /// The history as sent: the handoff summary first, when there is one.

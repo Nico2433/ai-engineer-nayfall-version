@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 mod pins;
+mod taken;
 mod two;
 mod whose;
 mod windows;

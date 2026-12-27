@@ -4,6 +4,7 @@
 -- marked either (kind_pickup.kept_chests), unless it is named or `force` says so.
 local arms = require("scripts.knowledge.arms")
 local turret_posts = require("scripts.knowledge.turret_posts")
+local parts = require("scripts.knowledge.parts")
 local containers = require("scripts.core.containers")
 local common = require("scripts.tool.tools_common")
 local util = require("scripts.core.util")
@@ -102,6 +103,7 @@ tools.deconstruct = function(rec, args)
           left_total = left_total + 1
           if #left < LEFT_LISTED then left[#left + 1] = {name = t.name, position = util.pos(t.position), why = why} end
         elseif t.order_deconstruction(force, player) then
+          parts.ordered(t)
           if arms.DEFENDER_SET[kind] then turrets[#turrets + 1] = t end
           counts[t.name] = (counts[t.name] or 0) + 1
           total = total + 1

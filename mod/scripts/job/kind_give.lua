@@ -30,6 +30,7 @@ local kind_give = {
     local job = {item = args.item, count = args.count, player = player, label = label,
       describe = "giving " .. args.item .. " to " .. (label or "you")}
     -- In order: what machines and chests nearby have, mining what's mined by hand, else making it.
+    if jobs_making.no_drills(rec, {item = args.item, no_drills = args.no_drills}) then args.drills_ready = true end
     job.made, job.drills_ready = args.made, args.drills_ready
     -- The engineer's own buildings and the chests given to it, then the force's production (never waiting at
     -- its machines), then the rest is planned (M.stock_stage).
@@ -55,7 +56,7 @@ local kind_give = {
       end
     end
     local out = M.give_tick(rec, job)
-    if out then out.not_taken = job.not_taken end
+    if out then out.not_taken, out.lacks = job.not_taken, job.why end
     return out
   end,
 }

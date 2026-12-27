@@ -488,7 +488,7 @@ async fn boarded(server: &Server, feed: &mut Feed) -> R<()> {
 /// taking a place's last one is done and said.
 pub(super) async fn posts(server: &Server) -> R<()> {
     let case = "defense/posts";
-    let feed = Feed::new(server.game("defense-posts"));
+    let mut feed = Feed::new(server.game("defense-posts"));
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(200, true)).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
@@ -526,6 +526,91 @@ pub(super) async fn posts(server: &Server) -> R<()> {
             "no turret left guarding the assembling-machine-1"
         ) && v["last"].is_null(),
         "the last one of a place is said, one of two isn't: {v}"
+    );
+    // Asked about another kind of turret, none of it anywhere: the ones it has are still said (a mod pack has several).
+    let other = feed
+        .game
+        .tool("find", json!({"name": "laser-turret"}))
+        .await?;
+    check!(
+        case,
+        says(
+            &other.result["turrets"]["guarding"],
+            "by the assembling-machine-1"
+        ),
+        "any turret asked about: {} {}",
+        other.result,
+        other.error
+    );
+    // The same order by the other ways it is given: each says which place is left with none.
+    let guards = "local r=storage.engineers[0] local e=r.entity local s=e.surface local by=mod('built') mod('jobs').cancel(r) \
+        for _,t in pairs(s.find_entities_filtered{type='ammo-turret'}) do t.destroy() end e.teleport({0,0}) \
+        if not s.find_entity('assembling-machine-1',{40.5,0.5}) then by.add(r,s.create_entity{name='assembling-machine-1',position={40.5,0.5},force=e.force}) end \
+        for _,x in ipairs({45,36}) do local t=s.create_entity{name='gun-turret',position={x,0},force=e.force} by.add(r,t) t.insert{name='firearm-magazine',count=10} end rcon.print(1)";
+    let said = "no turret left guarding the assembling-machine-1";
+    let mut bad = Vec::new();
+    let picks =
+        json!([{"action": "pick_up", "x": 45, "y": 0}, {"action": "pick_up", "x": 36, "y": 0}]);
+    modl(server, guards).await?;
+    let before = ends(&feed);
+    let r = feed.game.tool("steps", json!({"steps": picks})).await?;
+    check!(case, r.ok, "steps: {}", r.error);
+    let end = ended(server, &mut feed, "the two pickups", before, 90.0).await?;
+    let results = &end["data"]["result"]["results"];
+    if says(&results[0]["left_bare"], said) || !says(&results[1]["left_bare"], said) {
+        bad.push(format!("steps: {end}"));
+    }
+    modl(server, guards).await?;
+    let done = feed.count("task_done");
+    for x in [45, 36] {
+        let r = feed
+            .game
+            .tool(
+                "queue",
+                json!({"action": "add", "tool": "pick_up", "args": {"x": x, "y": 0}}),
+            )
+            .await?;
+        check!(case, r.ok, "queued: {}", r.error);
+    }
+    feed.until(server, "the two queued pickups", 90.0, |f| {
+        f.count("task_done") >= done + 2
+    })
+    .await?;
+    let tasks = feed.of("task_done");
+    let last = &tasks[done + 1]["data"]["result"];
+    if !says(&last["left_bare"], said) {
+        bad.push(format!("queue: {last} of {tasks:?}"));
+    }
+    modl(server, guards).await?;
+    let r = feed
+        .game
+        .tool(
+            "deconstruct",
+            json!({"x": 40, "y": 0, "radius": 8, "name": "gun-turret"}),
+        )
+        .await?;
+    if !says(&r.result["left_bare"], said) {
+        bad.push(format!("deconstruct: {} {}", r.result, r.error));
+    }
+    let done = feed.count("job_done");
+    let r = feed
+        .game
+        .tool(
+            "deconstruct",
+            json!({"action": "clear", "x": 40, "y": 0, "radius": 8, "by_hand": true}),
+        )
+        .await?;
+    check!(case, r.ok, "clear: {}", r.error);
+    let end = ended(server, &mut feed, "the clear", done, 90.0).await?;
+    if !says(&end["data"]["result"]["left_bare"], said) {
+        bad.push(format!("deconstruct clear: {end}"));
+    }
+    check!(
+        case,
+        bad.is_empty(),
+        "{} ways say nothing:\n{}",
+        bad.len(),
+        bad.join("\n")
     );
     Ok(())
 }

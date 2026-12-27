@@ -167,6 +167,8 @@ Each question has one function that answers it. New code asks that one.
 | Question | Ask |
 |---|---|
 | Where is this item to be had? | `production/supply.lua` `plan`, `find` |
+| Fetch, wait, ask or build drills? | `production/supply.lua` `before_drills` |
+| Was it told not to take from this? | `crew/memory.lua` `told_no` |
 | Which of these places first? | `knowledge/supply_choice.lua` `pick` |
 | May the engineer take from this? | `job/base_supply_hand.lua` `may_take` |
 | Put it in the pack | `job/base_supply_hand.lua` `take_out` |
