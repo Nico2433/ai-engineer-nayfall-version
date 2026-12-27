@@ -119,7 +119,7 @@ function M.vehicle_ammo(rec)
   end
   return out
 end
-local function surplus(rec)
+local function surplus(rec, feeds)
   local e = rec.entity
   local main = e.get_main_inventory()
   -- The ammo categories something it holds fires.
@@ -136,12 +136,13 @@ local function surplus(rec)
   -- The ammo the plan keeps: what is loaded in the guns, the best of each role's gun, what the vehicle arm equips fires, and the best for
   -- each turret held (arms.pick, the one choice): the rest of a kind a gun or turret fires - the weaker magazines left from before - goes back too.
   local keep_ammo = {}
+  for name in pairs(feeds or {}) do keep_ammo[name] = true end
   do
     local slots = e.get_inventory(defines.inventory.character_ammo)
     for i = 1, #slots do if slots[i].valid_for_read then keep_ammo[slots[i].name] = true end end
     local r = roles(e)
     for _, key in ipairs(M.ROLE_KEYS) do
-      if r[key] and r[key].ammo then keep_ammo[r[key].ammo] = true end
+      for _, k in ipairs(r[key] and r[key].ammo and M.feed_gun(e, r[key]) or {}) do keep_ammo[k.ammo] = true end
     end
     for name in pairs(M.vehicle_ammo(rec)) do
       keep_ammo[name] = true
@@ -152,7 +153,8 @@ local function surplus(rec)
       local okp, ap = pcall(function() return placed and gunproto.attack(placed) end)
       if placed and okp and ap and ap.ammo_categories and placed.type == "ammo-turret" then
         local best = arms.pick{holder = e, cats = arms.categories(ap), force = e.force, ap = ap, turret = placed.name, enemies = {}, e = e, at = e.position}
-        if best then keep_ammo[best] = true end
+        local t = M.targets(rec)
+        for _, k in ipairs(M.feed_turrets(e, placed, best, t.turrets * t.turret_ammo)) do keep_ammo[k.ammo] = true end
       end
     end
   end
@@ -194,7 +196,7 @@ local function surplus(rec)
   end
   return steps
 end
-function M.surplus(rec) return handcraft.look(rec.entity, surplus, rec) end
+function M.surplus(rec, feeds) return handcraft.look(rec.entity, surplus, rec, feeds) end
 -- Where the pack's spare gear goes, as steps: {{item, count}} through memory.store_plan over the tiers (`args.kit`: the kit chests first),
 -- the owner's storage chests, the chests at a ping, else (none of those exist) the nearest chests of its own. Returns the steps, what no
 -- chest took, and who took it ("the kit chest", ...).
@@ -507,7 +509,7 @@ local function hoard(rec)
   local function keep_add(name, n) if name and n > 0 then keep[name] = (keep[name] or 0) + n end end
   local r = roles(e)
   for _, key in ipairs(M.ROLE_KEYS) do
-    if r[key] and r[key].ammo then keep_add(r[key].ammo, 2 * prototypes.item[r[key].ammo].stack_size) end
+    for _, k in ipairs(r[key] and r[key].ammo and M.feed_gun(e, r[key]) or {}) do keep_add(k.ammo, k.count) end
   end
   local turret = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
   if turret then
@@ -515,7 +517,7 @@ local function hoard(rec)
     local proto = prototypes.item[turret].place_result
     local ammo = proto and arms.pick{holder = e, cats = arms.categories(gunproto.attack(proto)), force = e.force, ap = gunproto.attack(proto),
       turret = proto.name, enemies = {}, e = e, at = e.position}
-    keep_add(ammo, t.turrets * t.turret_ammo)
+    for _, k in ipairs(proto and M.feed_turrets(e, proto, ammo, t.turrets * t.turret_ammo) or {}) do keep_add(k.ammo, k.count) end
   end
   keep_add(M.best_capsule(e), t.capsules)
   for name in pairs(M.vehicle_ammo(rec)) do keep_add(name, 2 * prototypes.item[name].stack_size) end

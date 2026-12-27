@@ -8,6 +8,7 @@ local core_proto = require("scripts.core.proto")
 local staged = require("scripts.core.staged")
 local geometry = require("scripts.core.geometry")
 local where = require("scripts.core.where")
+local copies = require("scripts.core.copy")
 local M = {}
 
 -- How far from a search center sources count, for planning (reach.makeable, autopilot) and for the mine
@@ -253,7 +254,8 @@ local function kept(surface, k, q, center)
   -- (Who can wait, a caller with a budget, takes no answer older than STALE_TICKS: it searches, a few a call.)
   if hit and not (budget and game.tick >= hit.till + STALE_TICKS) and not refresh_turn() then
     storage.sources_open = storage.sources_open or {}
-    storage.sources_open[k] = {surface = surface.index, x = center.x, y = center.y, names = q.names, tiles = q.tiles}
+    -- (Its own list: the index's lives as long as the process, and storage holds none of those.)
+    storage.sources_open[k] = {surface = surface.index, x = center.x, y = center.y, names = copies.shallow(q.names), tiles = q.tiles}
     return hit.found
   end
   if budget then

@@ -137,12 +137,12 @@ pub(super) async fn c79_grid(server: &Server, feed: &mut Feed) -> R<()> {
         "the reason names the generator and what the grid can take stays: spare {spare} {why}"
     );
 
-    // Old magazines go back to the kit chest.
+    // Old magazines go back to the kit chest: with the gun's two stacks of the better held (less, and the weaker make them up).
     tidy(server).await?;
     server
         .mod_lua(&format!(
             "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='piercing-rounds-magazine',count=40}} \
-             e.insert{{name='gun-turret',count=2}} e.insert{{name='firearm-magazine',count=30}} e.insert{{name='piercing-rounds-magazine',count=60}} e.insert{{name='iron-plate',count=50}} \
+             e.insert{{name='gun-turret',count=2}} e.insert{{name='firearm-magazine',count=30}} e.insert{{name='piercing-rounds-magazine',count=160}} e.insert{{name='iron-plate',count=50}} \
              local c=s.create_entity{{name='steel-chest',position={{30.5,0.5}},force='player'}} mod('memory').designate(r, c, 'kit') storage.c79_chest=c rcon.print(1)"
         ))
         .await?;

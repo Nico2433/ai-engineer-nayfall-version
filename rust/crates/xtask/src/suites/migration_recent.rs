@@ -128,7 +128,8 @@ fn no_errors(server: &Server) -> R<()> {
     Ok(())
 }
 
-async fn build(server: &Server, save: &Path) -> R<Value> {
+/// Builds the world with the old mod and saves it: what the save holds, and how many iron chests its build said it queued for Beta.
+async fn build(server: &Server, save: &Path) -> R<(Value, u64)> {
     let (a, b) = (server.game("mig-a"), server.game("mig-b"));
     server.lua("rcon.print(1)").await?;
     server
@@ -266,13 +267,21 @@ async fn build(server: &Server, save: &Path) -> R<Value> {
         json!({"item": "electronic-circuit", "per_minute": 15}),
     )
     .await?;
-    tool(
+    // (The gear goal has used a share of Beta's plates that differs from run to run and between releases.)
+    lua(
+        server,
+        "storage.engineers[3].entity.insert{name = 'iron-plate', count = 1500} rcon.print(1)",
+    )
+    .await?;
+    let craft = tool(
         &a,
         3,
         "craft",
         json!({"recipe": "iron-chest", "count": 150}),
     )
     .await?;
+    let queued = craft["crafting"].as_u64().unwrap_or(0);
+    check!(CASE, queued > 0, "Beta's hand-craft is queued: {craft}");
     for (x, y, title) in [
         (120, 0, "far east"),
         (120, 80, "south east"),
@@ -335,7 +344,7 @@ async fn build(server: &Server, save: &Path) -> R<Value> {
         "crafting, the trip back to the corpse and keep-busy are under way: {r}"
     );
     server.keep_save(save).await?;
-    Ok(before)
+    Ok((before, queued))
 }
 
 /// Keep-busy never plans a pack whose goal the owner cancelled, also when an older release (without the mark) did the cancelling.
@@ -353,7 +362,13 @@ async fn left_alone(server: &Server) -> R<()> {
     Ok(())
 }
 
-async fn check_loaded(server: &Server, before: &Value, save: &Path, older: bool) -> R<Value> {
+async fn check_loaded(
+    server: &Server,
+    before: &Value,
+    queued: u64,
+    save: &Path,
+    older: bool,
+) -> R<Value> {
     let (a, b) = (server.game("mig-a"), server.game("mig-b"));
     server.lua("rcon.print(1)").await?;
     server.lua("game.tick_paused=true rcon.print(1)").await?;
@@ -397,7 +412,7 @@ async fn check_loaded(server: &Server, before: &Value, save: &Path, older: bool)
                 "rcon.print(storage.engineers[3].entity.get_item_count('iron-chest'))",
             )
             .await?;
-            Ok((n.parse::<u32>().is_ok_and(|n| n >= 150)).then_some(()))
+            Ok((n.parse::<u64>().is_ok_and(|n| n >= queued)).then_some(()))
         })
         .await?;
     server
@@ -463,10 +478,10 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
     let older = !old_mod.join("scripts/production/goal_kit.lua").exists();
     let mut o = StartOptions::port(ports::MIGRATION);
     o.mod_dir = Some(old_mod);
-    let mut before = Value::Null;
+    let (mut before, mut queued) = (Value::Null, 0);
     session
         .server(o, async |server: &Server| {
-            before = build(server, &save1).await?;
+            (before, queued) = build(server, &save1).await?;
             Ok(())
         })
         .await?;
@@ -476,7 +491,7 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
     session
         .server(o, async |server: &Server| {
             // (A release before the mall chose its parts saved none.)
-            last = check_loaded(server, &before, &save2, older).await?;
+            last = check_loaded(server, &before, queued, &save2, older).await?;
             Ok(())
         })
         .await?;
