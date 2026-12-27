@@ -308,10 +308,12 @@ async fn way_out(server: &Server) -> R<()> {
     let mut feed = kitnext::world(server).await?;
     modl(server, BARE).await?;
     corpse_at(server, 60).await?;
-    sleepers(server, 68, 6).await?;
+    // (Far enough that, woken, they aren't on it when it takes the corpse; near enough to be about it.)
+    sleepers(server, 103, 0).await?;
     server.lua("game.speed=1 rcon.print(1)").await?;
     tool(&feed, "recover_corpse", json!({})).await?;
-    let (mut emptied, mut woke) = (None, false);
+    // Woken 3 s before it takes the corpse: its walk has 27 tiles to go to where a grab reaches.
+    let (mut emptied, mut woke) = (None, None);
     let at = server
         .until("the trip is done", 90.0, async || {
             feed.poll().await?;
@@ -324,19 +326,25 @@ async fn way_out(server: &Server) -> R<()> {
                 rcon.print(game.tick..' '..(full and 1 or 0)..' '..math.floor(math.sqrt((e.position.x-60)^2+e.position.y^2)))").await?;
             let n: Vec<i64> = now.split(' ').filter_map(|w| w.parse().ok()).collect();
             check!(case, n.len() == 3, "scene: {now}");
+            if woke.is_none() && n[2] <= 37 {
+                modl(server, "local e=storage.engineers[0].entity for _,u in ipairs(storage.asleep) do if u.valid then u.disabled_by_script=false \
+                    u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.by_enemy} end end rcon.print(1)").await?;
+                woke = Some(n[0]);
+            }
             if n[1] == 0 {
-                let since = *emptied.get_or_insert(n[0]);
-                if !woke && n[0] >= since + 180 {
-                    modl(server, "local e=storage.engineers[0].entity for _,u in ipairs(storage.asleep) do if u.valid then u.disabled_by_script=false \
-                        u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.by_enemy} end end rcon.print(1)").await?;
-                    woke = true;
-                }
+                emptied.get_or_insert(n[0]);
             }
             Ok((done && emptied.is_some()).then_some(n[2]))
         })
         .await?;
+    let before: Option<i64> = woke.zip(emptied).map(|(w, e): (i64, i64)| e - w);
+    check!(
+        case,
+        before.is_some_and(|t| t > 0),
+        "scene: it didn't take the corpse after they woke: {before:?}"
+    );
     println!(
-        "wayout: {at} tiles from the corpse's place when it says done (the biters woke: {woke})"
+        "wayout: {at} tiles from the corpse's place when it says done; they woke {before:?} ticks before it took it"
     );
     // (A grab is at reach, about 10 tiles; getting away is a walk of some forty.)
     verdict("wayout", if at < 15 { "beside it" } else { "away" }, "away")
