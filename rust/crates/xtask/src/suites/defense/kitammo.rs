@@ -276,3 +276,41 @@ pub(super) async fn trip_loads(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// An atomic bomb in the launcher's slot and three biters in a clump past its blast: the trigger doesn't spend it on them, alone in its
+/// hands or beside another gun.
+pub(super) async fn bomb_held(server: &Server) -> R<()> {
+    let case = "defense/bombheld";
+    let _feed = kitnext::world(server).await?;
+    for (beside, more) in [
+        ("alone", ""),
+        (
+            "beside a submachine gun",
+            "e.insert{name='submachine-gun'} e.insert{name='firearm-magazine',count=100}",
+        ),
+    ] {
+        modl(
+            server,
+            &format!(
+                "local e={E} local s=e.surface mod('jobs').cancel(storage.engineers[0]) for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+                 e.clear_items_inside() e.teleport({{0,0}}) e.insert{{name='rocket-launcher'}} e.insert{{name='atomic-bomb',count=5}} {more} \
+                 for _,p in ipairs({{{{45,0}},{{45,1.5}},{{46.5,0}}}}) do local u=s.create_entity{{name='small-biter',position=p,force='enemy'}} \
+                 u.commandable.set_command{{type=defines.command.stop,distraction=defines.distraction.none}} end rcon.print(1)"
+            ),
+        )
+        .await?;
+        wait_ticks(server, 600).await?;
+        let got = modj(
+            server,
+            &format!("local e={E} rcon.print(helpers.table_to_json({{bombs=e.get_item_count('atomic-bomb'),biters=e.surface.count_entities_filtered{{force='enemy',type='unit'}}}}))"),
+        )
+        .await?;
+        println!("bombheld, {beside}: {got}");
+        check!(
+            case,
+            got["bombs"] == 5 && got["biters"] == 3,
+            "{beside}: the bomb isn't fired at three biters: {got}"
+        );
+    }
+    Ok(())
+}
