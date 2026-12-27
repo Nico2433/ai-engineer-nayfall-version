@@ -2185,6 +2185,13 @@
     "priority_line": "function",
     "roles": "function"
   },
+  "gear_decide": {
+    "ENOUGH": "number",
+    "area_radius": "function",
+    "feed": "function",
+    "gun": "function",
+    "roles": "function"
+  },
   "gear_swap": {
     "ask": "function",
     "bad_moment": "function",

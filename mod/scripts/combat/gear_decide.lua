@@ -1,0 +1,226 @@
+-- The working-out of which guns the engineer carries, in which role, with which rounds and how many: from what it is handed. It reads
+-- no game, no storage, and calls nothing of an entity, an inventory, a force or a surface; it keeps nothing. combat/gear.lua gathers
+-- the facts and asks it. What prototypes say comes from knowledge/arms, knowledge/threat and core/gun_proto.
+--
+-- `roles`' facts:
+--   slots, worn[i] = {gun, hidden, ammo}   the gun slots and what is loaded in each
+--   guns               the guns a character can carry (arms.hand_guns)
+--   can_gun(g)         whether a gun can be had (held in the pack or makeable now; or in the count handed in)
+--   can(ammo)          whether an ammo can be had at all
+--   n(ammo)            how many there are of it (the more of held and makeable; or the count)
+--   sure(ammo)         what is certain: held only (or the count), 0 when it can't be had
+--   at_hand(g)         held, never makeable
+--   top                {name, entry}: the toughest enemy remembered, or nil
+--   force              handed to knowledge, never read here
+local arms = require("scripts.knowledge.arms")
+local threat = require("scripts.knowledge.threat")
+local gunproto = require("scripts.core.gun_proto")
+
+local D = {}
+
+-- A gun is only as good as the rounds it can shoot: ammo with fewer than this behind it is passed over for one that has them.
+D.ENOUGH = 30
+
+-- How wide `name` hits, 0 for one target. (Chain lightning has no blast of its own to keep clear of - safe area: it counts a width of a
+-- few targets.)
+function D.area_radius(name)
+  local radius = threat.blast(name)
+  if radius == 0 and threat.ammo(name).chain ~= nil then radius = 2.5 end
+  return radius
+end
+local area_radius = D.area_radius
+
+local function magazine(name)
+  local ok, mag = pcall(function() return prototypes.item[name].magazine_size end)
+  return ok and mag or 1
+end
+
+-- A gun's standing: its range, whether its best available ammo hits an area, and damage a second with that ammo. A gun with none
+-- enough ranks after the guns that do (`enough`).
+function D.gun(facts, g)
+  local ap = gunproto.attack(prototypes.item[g])
+  local cats = arms.categories(ap)
+  local function rounds_of(name) return facts.n(name) * magazine(name) end
+  local avail = function(name) return facts.can(name) and 1 or 0 end
+  -- (Ammo that has the rounds beats ammo that has not; then the damage.)
+  local tier = function(name) return rounds_of(name) >= D.ENOUGH and 1 or 0 end
+  -- The ammo the gun has loaded now: kept unless another is clearly better (15% more damage: arms.pick's rule, the one arm and the fill
+  -- use too) - the loadout doesn't flip between two near ammos as stock counts change.
+  local loaded
+  for i = 1, facts.slots do
+    local w = facts.worn[i]
+    if w and w.gun == g and w.ammo then loaded = w.ammo end
+  end
+  local best = arms.pick{cats = cats, count = avail, tier = tier, loaded = loaded, keep_held = true}
+  -- A gun that can fire ammo that hits an area is the area gun, and its ammo is picked by what the blast does to a group (damage times
+  -- how many stand inside it, a unit to every ~4 square tiles), not by what one hit does to one target: an explosive rocket over a
+  -- plain one that hits harder alone.
+  local area_best = arms.pick{cats = cats, count = avail, tier = tier, filter = function(name) return area_radius(name) > 0 end,
+    score = function(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end}
+  if area_best then best = area_best end
+  local best_rounds = best and rounds_of(best) or 0
+  return {name = g, range = arms.range_with(ap, best), area = best and (threat.blast(best) > 0 or threat.ammo(best).chain ~= nil) or false, ammo = best,
+    line = best and threat.ammo(best).line or false, enough = best_rounds >= D.ENOUGH,
+    dps = best and arms.gun_value(facts.force, g, nil, best) or 0}
+end
+
+-- What a gun or a turret is fed with and how much, {{ammo, count}}: `first` as far as `count(name)` has it, then the next best its
+-- categories take, until there are `want` in all. The one answer to what is fetched and what of it is kept: a few of the best never stand
+-- in for plenty of the good. `ctx`: what arms.pick weighs them by, and what it may take (`filter`).
+function D.feed(ctx, first, want, count)
+  local out, taken, name, of = {}, {}, first, {}
+  for k, v in pairs(ctx) do of[k] = v end
+  of.count, of.filter = count, function(a) return not taken[a] and (not ctx.filter or ctx.filter(a)) end
+  while name and want > 0 do
+    local n = math.min(count(name), want)
+    if n > 0 then out[#out + 1] = {ammo = name, count = n} end
+    taken[name], want = true, want - n
+    name = arms.pick(of)
+  end
+  return out
+end
+
+-- The roles over the guns it has or could make: a gun's standing (D.gun) or nil for each of general, area, priority, backup, spare.
+function D.roles(facts)
+  local names = {}
+  local seen = {}
+  local function add(g) if g and not seen[g] then seen[g] = true; names[#names + 1] = g end end
+  for i = 1, facts.slots do local w = facts.worn[i] if w and not w.hidden then add(w.gun) end end
+  for _, g in ipairs(facts.guns) do
+    if facts.can_gun(g) then add(g) end
+  end
+  -- The loadout is the best SET of up to three guns for the threat, not three fixed ranges:
+  --   general  - the gun for the bulk of what comes: sustained damage, weighed by its reach (short to mid range; a gun that covers short
+  --              range better than another makes the other redundant);
+  --   area     - the gun whose shot hits an area (explosive rockets, flame, chain lightning) for a dense group;
+  --   priority - the gun that kills the big enemy of the place armed for (damage a shot after its resistances, against its health): the
+  --              gun with the longest reach and the heaviest shot when no such enemy is known (a sniper rifle, a railgun).
+  --   backup   - a gun that out-reaches the general one, else one clearly stronger up close;
+  --   spare    - a slot still empty: the best other gun at hand, of another kind.
+  local plains, area = {}, nil
+  for _, g in ipairs(names) do
+    local info = D.gun(facts, g)
+    if info.ammo then
+      local st = threat.shot_stats(facts.force, gunproto.attack(prototypes.item[g]), info.ammo)
+      info.alpha, info.rate = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.rate
+      if info.area then
+        if not area or (info.enough and not area.enough) or (info.enough == area.enough and info.dps > area.dps) then area = info end
+      else
+        plains[#plains + 1] = info
+      end
+    end
+  end
+  -- A heavy gun - a shot several times heavier than any other's, fired slower - is no gun for the bulk: it is the priority gun's.
+  local heavy
+  do
+    local top, second_alpha, second_rate = nil, 0, 0
+    for _, p in ipairs(plains) do
+      if not top or p.alpha > top.alpha then
+        if top then second_alpha, second_rate = math.max(second_alpha, top.alpha), math.max(second_rate, top.rate) end
+        top = p
+      else
+        second_alpha, second_rate = math.max(second_alpha, p.alpha), math.max(second_rate, p.rate)
+      end
+    end
+    if top and #plains >= 2 and top.alpha >= 3 * second_alpha and top.rate < second_rate then heavy = top end
+  end
+  local widest = 0
+  for _, p in ipairs(plains) do if p ~= heavy then widest = math.max(widest, p.range) end end
+  -- (A gun whose shot scatters pellets lands them all only up close: half its sum counts for the bulk of what comes.)
+  local function coverage(p) return p.dps * (0.5 + 0.5 * p.range / math.max(widest, 1)) * (p.line and 0.5 or 1) end
+  local general
+  for _, p in ipairs(plains) do
+    if p ~= heavy and (not general or (p.enough and not general.enough) or (p.enough == general.enough and coverage(p) > coverage(general))) then general = p end
+  end
+  if not general then general = heavy; heavy = nil end
+  local notes = {}
+  local priority, backup
+  local top = facts.top
+  -- What a gun firing `ammo` is worth against the toughest: a shot's damage after its resistances, capped at its health, times the shots
+  -- a second, plus damage over time.
+  local function value_vs(g, ammo) return arms.gun_value(facts.force, g, {top.entry}, ammo) end
+  if top and general then
+    local best
+    for _, g in ipairs(names) do
+     if not (area and area.name == g) then -- (A gun fills one slot: the area gun is not the priority one too.)
+      local ap = gunproto.attack(prototypes.item[g])
+      -- (Plain ammo: the area gun has its own slot. At least ENOUGH behind it.)
+      local function rounds(name) return facts.sure(name) * magazine(name) end
+      local name, v, r = arms.pick{cats = arms.categories(ap), count = rounds, least = D.ENOUGH,
+        filter = function(n) return threat.blast(n) == 0 and threat.ammo(n).chain == nil end,
+        score = function(n) return value_vs(g, n) end}
+      if name and (not best or v > best.value) then best = {gun = g, ammo = name, value = v, rounds = r, ap = ap} end
+     end
+    end
+    local have = value_vs(general.name, general.ammo)
+    if best and best.value > have * 1.5 then
+      local info = {name = best.gun, range = arms.range_with(best.ap, best.ammo), ammo = best.ammo, enough = true, dps = best.value,
+        area = threat.blast(best.ammo) > 0 or threat.ammo(best.ammo).chain ~= nil, line = threat.ammo(best.ammo).line or false,
+        priority = top.name}
+      if info.area then area = info elseif info.name ~= general.name then priority = info end
+    end
+  elseif general then
+    -- No big enemy known: the long-reach, heavy-shot gun, when it clearly out-reaches and out-hits the general one.
+    for _, p in ipairs(plains) do
+      if p ~= general and p.enough and p.range >= general.range * 1.3 and p.alpha >= general.alpha * 1.5 and (not priority or p.range > priority.range) then priority = p end
+    end
+    if not priority and heavy and heavy ~= general and heavy.enough and heavy.range >= general.range then priority = heavy end
+  end
+  -- (A gun that out-reaches the general one is its backup at range, and comes before one that out-hits it at shorter reach, up close: the
+  -- sniper rifle a siege needs is never given up for a pistol. Its ammo need not be stocked yet - arm fetches it - only available.)
+  local function is_reach(p) return p.range > general.range * 1.1 and p.dps >= general.dps * 0.2 end
+  local function is_close(p) return p.enough and p.range < general.range and p.dps >= general.dps * 1.3 end
+  -- (Only where a slot is left for it: a fourth gun was fetched and taken back at every arming.)
+  local taken, open = {}, facts.slots
+  for _, p in ipairs({general or false, area or false, priority or false}) do
+    if p and not taken[p.name] then taken[p.name], open = true, open - 1 end
+  end
+  for _, p in ipairs(open > 0 and plains or {}) do
+    if p ~= general and p ~= priority and not (priority and priority.name == p.name) and not (area and area.name == p.name) and is_reach(p)
+        and (not backup or p.range > backup.range) then backup = p end
+  end
+  for _, p in ipairs(open > 0 and plains or {}) do
+    if p ~= general and p ~= priority and not (priority and priority.name == p.name) and not (area and area.name == p.name) and p ~= backup then
+      if not backup and is_close(p) then backup = p end
+    end
+  end
+  -- A slot still empty takes the best other gun at hand with enough ammo, of another kind than the ones chosen (no ammo in common): a player
+  -- doesn't leave a slot empty with a loaded gun in the chest. Never one that would have to be made for it.
+  local chosen, kinds, filled = {}, {}, 0
+  for _, p in ipairs({general or false, area or false, priority or false, backup or false}) do
+    if p and not chosen[p.name] then
+      chosen[p.name], filled = true, filled + 1
+      for c in pairs(arms.categories(gunproto.attack(prototypes.item[p.name]))) do kinds[c] = true end
+    end
+  end
+  local spare
+  if filled < facts.slots then
+    for _, p in ipairs(plains) do
+      local at_hand = not chosen[p.name] and p.enough and facts.at_hand(p.name)
+      if at_hand then
+        for c in pairs(arms.categories(gunproto.attack(prototypes.item[p.name]))) do at_hand = at_hand and not kinds[c] end
+      end
+      if at_hand and (not spare or coverage(p) > coverage(spare)) then spare = p end
+    end
+  end
+  for _, p in ipairs(plains) do
+    if not chosen[p.name] and p ~= spare then
+      notes[#notes + 1] = p.name .. " left out: " .. (open <= 0 and (is_reach(p) or is_close(p)) and "the gun slots are taken"
+        or (general.name .. " covers its job (" .. math.floor(general.dps + 0.5) .. " against its " .. math.floor(p.dps + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")"))
+    end
+  end
+  -- Every gun weighed and what it came to (the arm says it: why a gun in a chest wasn't taken is read from here, not guessed).
+  local considered = {}
+  local function weighed(p, why) considered[#considered + 1] = {gun = p.name, ammo = p.ammo, dps = math.floor(p.dps + 0.5), range = p.range, enough = p.enough, kept = why} end
+  for _, p in ipairs(plains) do
+    local why = (p == general and "general") or (priority and p.name == priority.name and "priority") or (backup and p.name == backup.name and "backup")
+      or (p == spare and "spare") or "left out"
+    weighed(p, why)
+  end
+  if area then weighed(area, "area") end
+  table.sort(considered, function(a, b) if a.dps ~= b.dps then return a.dps > b.dps end return a.gun < b.gun end)
+  return {general = general, area = area, priority = priority, backup = backup, spare = spare, notes = notes, considered = considered,
+    short = general, long = priority or general}
+end
+
+return D
