@@ -66,7 +66,7 @@ pub(super) fn key_row(
 }
 
 pub(super) fn confirm_remove(ui: &mut Ui, st: &mut UiState, actions: &mut Vec<Action>) {
-    let Some(Confirm::RemoveKey(slot)) = st.confirm else {
+    let Some(&Confirm::RemoveKey(slot)) = st.confirm.as_ref() else {
         return;
     };
     banner(ui, WARN, |ui| {
@@ -95,7 +95,8 @@ pub(super) fn model_page(
         ui,
         "Default model: new engineers start with it, and so does every engineer without a model of its own.",
     );
-    provider_model_pickers(ui, st, view, actions);
+    st.just_picked = None;
+    provider_model_pickers(ui, st, view, actions, true);
     engineer_models(ui, view, actions);
     ui.horizontal(|ui| {
         label_small(ui, "Detected on this computer:");
@@ -178,7 +179,7 @@ pub(super) fn model_page(
         section_title(ui, "Claude API");
         let mut open = st.claude_key_open;
         let mut input = std::mem::take(&mut st.claude_key);
-        let mut confirm = st.confirm;
+        let mut confirm = st.confirm.clone();
         key_row(
             ui,
             "API key",
@@ -402,17 +403,6 @@ pub(super) fn model_page(
                 )
                 .password(true),
             );
-            let mut think = server.think;
-            if toggle(
-                ui,
-                &mut think,
-                "Let the model think",
-                "Fewer mistakes, but each action can take a minute.",
-            )
-            .changed()
-            {
-                actions.push(Action::SetThink(think));
-            }
             cheats_toggle(
                 ui,
                 o.cheats.unwrap_or(false),

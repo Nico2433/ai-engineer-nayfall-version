@@ -1,5 +1,6 @@
 //! Before the engineer digs or fells anything by hand it asks the force's stock on the whole surface: a fed chest of wood a
 //! hundred tiles off is used instead of the trees beside it, a stock at a time; with the force's production off the trees are.
+mod asked;
 mod choice;
 mod coal;
 mod gate;
@@ -134,6 +135,14 @@ async fn body(server: &Server) -> R<()> {
     game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     server.lua("game.speed=10").await?;
     server.lua(KIT).await?;
+    // (CASE=asked: only what is asked before drills go up.)
+    if crate::case::selector("CASE").is_some_and(|c| c == "asked") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        asked::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: asked only");
+        return Ok(());
+    }
 
     // The chest, not the trees, and enough at once that five minutes later it hasn't been back.
     let first = until(server, 90, |v| {
@@ -342,6 +351,7 @@ async fn body(server: &Server) -> R<()> {
     choice::cases(server).await?;
     said::cases(server).await?;
     walks::cases(server).await?;
+    asked::cases(server).await?;
     working::cases(server).await?;
     coal::cases(server).await?;
     trips::cases(server).await?;

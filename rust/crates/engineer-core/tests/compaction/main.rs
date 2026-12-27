@@ -396,12 +396,12 @@ fn the_current_turn_is_never_cut_and_older_requests_are_never_live() {
     let text = rendered(&w);
     assert!(!text.contains("task number 1\"") || text.contains("Earlier requests (past"));
     // The summary lists them under "Earlier requests (past …)", never as open.
-    assert!(text.contains("Earlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):"));
+    assert!(text.contains("Earlier requests (past: all closed; only your owner's newest request, further down, is current; never do one again unless your owner asks again now):"));
     assert!(
         text.contains("- Your owner: task number 0")
             && text.contains("- Your owner: task number 1")
     );
-    assert!(!text.contains("may still be open"));
+    assert!(!text.contains("May still be open"));
     // The two live requests are turns of their own.
     let live_requests = w
         .iter()

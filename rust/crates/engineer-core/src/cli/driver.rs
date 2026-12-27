@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 
 mod activity;
+mod effort;
 mod homes;
 mod watch;
 pub use activity::*;
@@ -161,7 +162,6 @@ pub struct CliRun<'a> {
     pub conversation: String,
     /// The CLI's session for this conversation, if it has one.
     pub session: Option<String>,
-    pub effort: Option<String>,
     pub signal: &'a Signal,
     pub game: &'a dyn CliGame,
 }
@@ -178,7 +178,7 @@ pub struct CliOptions {
     pub model: Option<String>,
     /// The program to run: its absolute path (resolve_cli), or in tests a stand-in. Default: the CLI's usual name.
     pub command: Option<String>,
-    /// The profile's reasoning effort, where the CLI has a flag for it.
+    /// The profile's reasoning effort, where the CLI has a flag for it: sent if the model takes it (`effort::decide`).
     pub effort: Option<String>,
     /// OpenCode through a local OpenAI-compatible server: its address and, if it wants one, its key (memory only).
     pub local: Option<LocalServer>,
@@ -209,8 +209,10 @@ pub struct CliDriver {
     pub options: CliOptions,
     /// Times a lost session was started over with a summary (a healthy resume never counts).
     pub restarts: Cell<usize>,
-    /// OpenCode said the model has no such variant (the profile's effort): runs go without one from then on.
-    pub no_variant: Cell<bool>,
+    /// The CLI refused the profile's effort: runs go without one from then on.
+    pub effort_refused: Cell<bool>,
+    /// The last line said of the effort not being sent.
+    effort_said: std::cell::RefCell<Option<String>>,
 }
 
 impl CliDriver {
@@ -219,7 +221,8 @@ impl CliDriver {
             kind,
             options,
             restarts: Cell::new(0),
-            no_variant: Cell::new(false),
+            effort_refused: Cell::new(false),
+            effort_said: Default::default(),
         }
     }
 
@@ -264,22 +267,9 @@ impl CliDriver {
     /// Runs one turn. Resolves when the CLI is done (or was stopped); Err when it failed.
     pub async fn run(&self, run: CliRun<'_>) -> Result<CliOutcome, CliError> {
         let first = self.once(&run, run.session.clone()).await;
-        // OpenCode refuses a variant (`#low`) its model doesn't have: say so once, and go on without one.
+        // A CLI that refuses the effort: say so once, and go on without one.
         let first = match first {
-            Err(e)
-                if self.kind == CliKind::OpenCode
-                    && !self.no_variant.get()
-                    && e.message.contains("Variant unavailable")
-                    && (self.options.effort.is_some() || run.effort.is_some())
-                    && !run.signal.aborted() =>
-            {
-                self.no_variant.set(true);
-                if self.options.root.is_none() {
-                    crate::applog::append(
-                        &crate::config::ConfigOptions::default(),
-                        "OpenCode: its model has no such effort level (variant); it runs without one from now on.",
-                    );
-                }
+            Err(e) if !run.signal.aborted() && self.drop_refused_effort(&e.message) => {
                 self.once(&run, run.session.clone()).await
             }
             other => other,
@@ -382,11 +372,7 @@ impl CliDriver {
         let plan = launch(&RunSpec {
             kind: self.kind,
             model: self.options.model.clone(),
-            effort: if self.kind == CliKind::OpenCode && self.no_variant.get() {
-                None
-            } else {
-                self.options.effort.clone().or_else(|| run.effort.clone())
-            },
+            effort: self.effort(),
             system: run.system.clone(),
             prompt: run.prompt.clone(),
             session: session.clone(),
@@ -520,14 +506,7 @@ impl CliDriver {
             activity: activity.clone(),
             retrying: None,
         };
-        let silence = self
-            .options
-            .silence
-            .unwrap_or(if self.options.local.is_some() {
-                SILENCE_LOCAL
-            } else {
-                SILENCE
-            });
+        let silence = self.silence_allowed();
         let notice = self.options.notice.unwrap_or(NOTICE);
         let mut ticker = tokio::time::interval(
             (silence.min(notice) / 4).clamp(Duration::from_millis(10), Duration::from_secs(1)),

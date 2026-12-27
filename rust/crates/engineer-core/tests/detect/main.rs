@@ -19,6 +19,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 mod choices;
+mod levels;
 mod look;
 mod names;
 mod spellings;

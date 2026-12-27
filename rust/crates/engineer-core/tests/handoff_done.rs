@@ -45,7 +45,7 @@ fn a_days_jobs(requests: usize) -> (Vec<Value>, Vec<Spoken>, Vec<Spoken>) {
 }
 
 #[test]
-fn a_days_finished_jobs_reach_the_summaries_and_the_requests_read_as_done() {
+fn a_days_finished_jobs_reach_the_summaries_and_each_request_says_its_last_one() {
     use engineer_core::compaction::{Kept, shortened_summary};
     let (messages, spoken, done) = a_days_jobs(8);
     assert_eq!(done.len(), 64);
@@ -58,8 +58,8 @@ fn a_days_finished_jobs_reach_the_summaries_and_the_requests_read_as_done() {
     };
     let shown = shortened_summary(&messages, messages.len(), &kept, 32_000, 100_000);
     for part in [
-        "Your owner: request 0 [done]",
-        "Your owner: request 7 [done]",
+        "Your owner: request 0 [last job finished: waiting for gold-plate",
+        "Your owner: request 7 [last job finished: waiting for gold-plate",
         "Finished:",
         "- job_done: waiting for gold-plate from the stone-furnace 7-3",
     ] {
@@ -68,7 +68,9 @@ fn a_days_finished_jobs_reach_the_summaries_and_the_requests_read_as_done() {
     assert!(shown.matches("- job_done:").count() <= 12, "{shown}");
     // A small context keeps the latest of it.
     let small = shortened_summary(&messages, messages.len(), &kept, 8_000, 8_000);
-    assert!(small.len() <= 1500 && small.contains("7-3"), "{small}");
+    // (The limit is in characters; a clipped name's "…" is more than one byte.)
+    let long = small.encode_utf16().count();
+    assert!(long <= 1500 && small.contains("7-3"), "{long}: {small}");
 
     // The hand-off to another model: the jobs don't take the requests' places, none is left looking open, and a job done
     // twice is one line.
@@ -78,7 +80,12 @@ fn a_days_finished_jobs_reach_the_summaries_and_the_requests_read_as_done() {
         shown.contains("request 0") && shown.contains("request 7"),
         "{shown}"
     );
-    assert!(!shown.contains("may still be open"), "{shown}");
+    // Only the newest may still be open: a finished job isn't a finished request.
+    let open = &shown[shown.find("May still be open").expect(&shown)..];
+    assert!(
+        open.contains("request 7") && !open.contains("request 6"),
+        "{shown}"
+    );
     assert!(shown.contains("mining wood 7-3 (x2)"), "{shown}");
 }
 
@@ -110,7 +117,7 @@ fn a_job_that_failed_after_a_step_that_was_done_reads_as_failed() {
 }
 
 #[test]
-fn a_job_that_outlives_its_turn_is_done_for_the_request_that_started_it() {
+fn a_job_that_outlives_its_turn_counts_for_the_request_that_started_it() {
     use engineer_core::compaction::{Kept, shortened_summary};
     let messages = vec![
         user(vec![text("[Your owner says] get coal")]),
@@ -133,6 +140,62 @@ fn a_job_that_outlives_its_turn_is_done_for_the_request_that_started_it() {
         done: &done,
     };
     let shown = shortened_summary(&messages, messages.len(), &kept, 32_000, 100_000);
-    assert!(shown.contains("get coal [done]"), "{shown}");
+    assert!(
+        shown.contains("get coal [last job finished: mining coal]"),
+        "{shown}"
+    );
     assert!(shown.contains("hello [replaced]"), "{shown}");
+}
+
+#[test]
+fn a_request_cut_half_way_never_reads_as_done() {
+    use engineer_core::compaction::{Kept, shortened_summary};
+    let asked = "[Your owner says] place 4 furnaces, then feed them and make 100 plates";
+    let messages = vec![
+        user(vec![text(asked)]),
+        json!({"role": "assistant", "content": [{"type": "tool_use", "id": "p1", "name": "place", "input": {}}]}),
+        user(vec![text(
+            "[Game events]\njob_done: placing stone-furnace -> {}",
+        )]),
+        json!({"role": "assistant", "content": [{"type": "text", "text": "One furnace stands."}]}),
+    ];
+    let spoken = [Spoken {
+        at: 0,
+        text: asked.into(),
+    }];
+    let finished = |kind: &str, data: Value| {
+        [Spoken {
+            at: 2,
+            text: completion(kind, &data).unwrap(),
+        }]
+    };
+    let done = finished("job_done", json!({"job": "placing stone-furnace"}));
+    let line = "make 100 plates [last job finished: placing stone-furnace]";
+
+    let entries = handoff_entries(&messages, Some(&spoken), Some(0), &done);
+    let shown = handoff_text(&entries, 6000);
+    let open = &shown[shown.find("May still be open").expect(&shown)..];
+    assert!(open.contains(line), "{shown}");
+    assert!(!shown.contains("[done]"), "{shown}");
+
+    let kept = Kept {
+        handoff: &[],
+        spoken: &spoken,
+        spoken_from: 0,
+        done: &done,
+    };
+    let shown = shortened_summary(&messages, messages.len(), &kept, 8_000, 8_000);
+    assert!(shown.contains(line) && !shown.contains("[done]"), "{shown}");
+
+    // A goal that was reached says so of the goal.
+    let done = finished(
+        "goal_done",
+        json!({"goal": "produce", "item": "iron-plate"}),
+    );
+    let entries = handoff_entries(&messages, Some(&spoken), Some(0), &done);
+    let shown = handoff_text(&entries, 6000);
+    assert!(
+        shown.contains("[goal reached: produce (iron-plate)]"),
+        "{shown}"
+    );
 }

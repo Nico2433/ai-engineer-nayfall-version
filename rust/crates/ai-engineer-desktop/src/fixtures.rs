@@ -6,9 +6,11 @@ use crate::wizard::{BrainKind, Wizard};
 use ai_engineer::commands::{KeyState, ModelView, Overview, ProviderView, ServerView};
 use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
+use engineer_core::effort::Level;
+use engineer_core::settings::EffortChoice;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 27] = [
+pub const SCENARIOS: [&str; 31] = [
     "stopped",
     "running",
     "unpaired",
@@ -20,12 +22,16 @@ pub const SCENARIOS: [&str; 27] = [
     "model-openai-actions",
     "model-providers-open",
     "model-opencode",
+    "model-effort",
+    "model-effort-opencode",
     "engineers",
     "engineers-logs",
     "engineers-models",
     "wizard-openai",
     "claude-key",
     "settings",
+    "games",
+    "games-unreachable",
     "logs",
     "wizard1",
     "wizard2",
@@ -44,6 +50,7 @@ fn model(name: &str, model: &str, saved: bool) -> ModelView {
         model: model.into(),
         label: model.into(),
         saved,
+        effort: Default::default(),
     }
 }
 
@@ -100,6 +107,11 @@ fn overview() -> Overview {
             (Slot::Rcon, KeyState::Saved),
         ],
         game: Some(("127.0.0.1".into(), 27015)),
+        games: vec![ai_engineer::commands::SavedGame {
+            name: "This PC".into(),
+            address: "127.0.0.1:27015".into(),
+            chosen: true,
+        }],
         manner: engineer_core::config::Manner::new("medium", Some(2)),
         cheats: Some(false),
         think: Some(true),
@@ -246,6 +258,60 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 ui.scroll_to = Some("openai-actions".into());
             }
         }
+        // A coding CLI's model in use with a level of its own: Codex's Luna at High, DeepSeek through OpenCode.
+        "model-effort" | "model-effort-opencode" => {
+            ui.page = Page::Model;
+            let (id, label, name, of, levels, default) = if name == "model-effort" {
+                (
+                    "codex",
+                    "Codex",
+                    "codex-gpt-6-luna",
+                    "gpt-6-luna",
+                    &["low", "medium", "high", "xhigh", "max"][..],
+                    Some("medium"),
+                )
+            } else {
+                (
+                    "opencode",
+                    "OpenCode",
+                    "opencode-deepseek-v4-flash",
+                    "deepseek/deepseek-v4-flash",
+                    &["low", "medium", "high", "max"][..],
+                    None,
+                )
+            };
+            let mut picked = model(name, of, true);
+            picked.effort = EffortChoice {
+                levels: levels
+                    .iter()
+                    .map(|l| Level {
+                        id: (*l).into(),
+                        hint: None,
+                    })
+                    .collect(),
+                default: default.map(String::from),
+                own: Some("high".into()),
+                line: None,
+            };
+            let o = &mut v.overview;
+            o.active_profile = name.into();
+            o.active_provider_id = id.into();
+            o.active_provider = label.into();
+            o.active_model = of.into();
+            o.server = None;
+            o.think = None;
+            for f in &mut v.found {
+                f.present |= f.label == label;
+            }
+            o.providers.retain(|p| p.id != id);
+            o.providers.push(ProviderView {
+                id: id.into(),
+                label: label.into(),
+                models: vec![picked],
+                unavailable: None,
+            });
+            ui.provider = id.into();
+        }
         // The provider list open, with the greyed OpenAI-compatible entry (nothing set up for it yet).
         "model-providers-open" => {
             ui.page = Page::Model;
@@ -291,6 +357,35 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 port: 27015,
                 password: "fixture".into(),
             });
+        }
+        // Three saved games, the second in use: connected, or not to be reached.
+        "games" | "games-unreachable" => {
+            ui.page = Page::Settings;
+            let game = |name: &str, address: &str, chosen| ai_engineer::commands::SavedGame {
+                name: name.into(),
+                address: address.into(),
+                chosen,
+            };
+            v.overview.game = Some(("10.0.0.12".into(), 27015));
+            v.overview.games = vec![
+                game("This PC", "127.0.0.1:27015", false),
+                game("Ana's game", "10.0.0.12:27015", true),
+                game("Server", "factory.example.net:27015", false),
+            ];
+            // (Not connected: the Game connection section stands open.)
+            v.game = GameLink::Disconnected;
+            if name == "games-unreachable" {
+                ui.page = Page::Status;
+                v.run = RunState::Starting;
+                v.game = GameLink::Waiting;
+                v.paired = None;
+                v.doing = None;
+                v.waiting = Some((
+                    "\"Ana's game\" (10.0.0.12:27015)".into(),
+                    engineer_core::rcon::NOT_HOSTING.into(),
+                    None,
+                ));
+            }
         }
         "logs" => {
             ui.page = Page::Logs;

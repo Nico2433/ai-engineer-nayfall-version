@@ -1,11 +1,12 @@
 -- Defense equipment grids (armor and vehicles): the power model, the layout planner, grid fill and refuel, `equipment`.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local route = require("scripts.crew.vehicle_route")
-local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
 local proto = require("scripts.core.proto")
+local grids = require("scripts.core.grid")
+local quality_name, item_of, refuel, take_to, put_from = grids.quality_name, grids.item_of, grids.refuel, grids.take_to, grids.put_from
 
 -- What each equipment type does for the plan. Belt immunity and night vision don't stack: one of each at most.
 local KINDS = {["solar-panel-equipment"] = "power", ["generator-equipment"] = "power", ["battery-equipment"] = "battery",
@@ -411,7 +412,6 @@ local function pool_add(pool, item, quality, count, fitted)
   end
   pool[#pool + 1] = {item = item, quality = quality, eq = eq.name, count = count, fitted = fitted and count or nil}
 end
-local function quality_name(q) return type(q) == "string" and q or (q and q.name) or "normal" end
 -- What a grid really holds: counts by name, cells left, shield, battery and solar power (read from the grid, never assumed).
 local function grid_report(grid, robots)
   if not (grid and grid.valid) then return nil end
@@ -441,51 +441,9 @@ M.fuel_categories = fuel_categories
 function M.fuel_in(inv) return function(categories) return fuel_for(inv, categories) ~= nil end end
 M.fuel_for = fuel_for
 M.best_fuel = best_fuel
--- Burners in a grid (a portable generator that burns something) kept fuelled from `inv`.
-local function refuel(grid, inv)
-  local put = {}
-  for _, q in ipairs(grid.equipment) do
-    local b = read(q, "burner")
-    if b and b.inventory.is_empty() then
-      local name, quality = fuel_for(inv, b.fuel_categories)
-      if name then
-        local n = math.min(inv.get_item_count{name = name, quality = quality}, 10)
-        local got = util.move_items(inv, b.inventory, name, quality, n)
-        if got > 0 then put[#put + 1] = name .. " x" .. got end
-      end
-    end
-  end
-  return put
-end
 M.refuel = refuel
--- The item a fitted piece is, and the key everything about pieces is counted by: item and quality.
-local function item_of(q) return q.prototype.take_result and q.prototype.take_result.name or q.name end
+-- The key everything about pieces is counted by: item and quality.
 local function key_of(item, quality) return item .. "/" .. quality end
--- Takes piece `q` out of `grid` into `inv` (the caller has made room), with what its own burner holds. (LuaEquipmentGrid moves no stack:
--- take returns what came out and it is inserted; quality stays, the charge doesn't, which is why what stays is moved instead.)
-local function take_to(grid, q, inv)
-  local burner = read(q, "burner")
-  for _, held in ipairs(burner and {burner.inventory, burner.burnt_result_inventory} or {}) do
-    for i = 1, #held do
-      local st = held[i]
-      if st.valid_for_read then
-        local n = inv.insert(st)
-        if n >= st.count then st.clear() else st.count = st.count - n end
-      end
-    end
-  end
-  local got = grid.take{equipment = q}
-  if got then inv.insert{name = got.name, count = got.count or 1, quality = got.quality} end
-  return got
-end
--- Puts one `item` (equipment `eq`) of `quality` from `inv` into `grid`: out of the inventory first, so nothing is put that isn't there,
--- and back when the grid takes none. (put takes no stack: there is no transfer into a grid.) Returns the piece, or nil.
-local function put_from(grid, inv, item, eq, quality, position)
-  if inv.remove{name = item, count = 1, quality = quality} == 0 then return nil end
-  local q = grid.put{name = eq, quality = quality, position = position}
-  if not q then inv.insert{name = item, count = 1, quality = quality} end
-  return q
-end
 -- Lays the whole grid out as `plan` when what is missing didn't fit round what stays: each piece is moved to its place (grid.move keeps
 -- its charge); only one that stands in another's way comes out, and gets its charge written back when it goes in again (no call of the
 -- game's puts a charged piece in). Returns {[key] = how many of the plan couldn't be put}.

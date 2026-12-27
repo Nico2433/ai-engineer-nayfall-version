@@ -8,6 +8,7 @@ use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
 use engineer_core::config::{
     Binding, Config, ConfigError, ConfigOptions, RconSettings, config_path_text, resolve_credential,
 };
+use engineer_core::connections;
 use engineer_core::credentials::Slot;
 use engineer_core::detect::DetectionSource;
 use engineer_core::failure::Front;
@@ -110,20 +111,39 @@ impl Shell {
 
     /// The game to connect to from now on, its password read when it isn't in memory (another address was saved).
     async fn next_game(&self, options: &ConfigOptions) -> Result<RconSettings, Ended> {
+        // (A game that follows Factorio's own settings here takes them as they are now.)
+        let follows =
+            connections::chosen(&self.profiles.config.borrow()).is_some_and(|c| c.factorio);
+        if follows {
+            let options = options.clone();
+            let done = tokio::task::spawn_blocking(move || {
+                crate::games::factorio_here().map_or(Ok(false), |ini| {
+                    crate::games::follow_factorio(&options, &ini)
+                })
+            });
+            match done.await {
+                Ok(Ok(true)) => self.profiles.merge_saved(),
+                Ok(Err(e)) => log(&format!("Couldn't take Factorio's RCON settings: {e}")),
+                _ => {}
+            }
+        }
         *self.playing.borrow_mut() = self.game_at();
         let config = self.profiles.config.borrow().clone();
         let mut game = config.rcon.clone().expect("settings have RCON");
         if game.password.is_empty() {
-            let options = options.clone();
+            let (options, asked) = (options.clone(), config.clone());
             let found = tokio::task::spawn_blocking(move || {
-                resolve_credential(&config, Slot::Rcon, &options)
+                resolve_credential(&asked, Slot::Rcon, &options)
             });
             let found = found.await.unwrap_or_default();
             let Some(password) = found.value else {
                 let why = found.missing.unwrap_or_else(|| "none was given".into());
-                return Err(Ended::Fatal(
-                    ConfigError::credential(Slot::Rcon, &why).to_string(),
-                ));
+                let port = config.rcon.as_ref().map_or(0, |r| r.port);
+                let title = connections::title(&config, &game.host, port);
+                return Err(Ended::Fatal(format!(
+                    "{title}: {}",
+                    ConfigError::credential(Slot::Rcon, &why)
+                )));
             };
             game.password = password;
         }
@@ -333,7 +353,7 @@ impl Shell {
 }
 
 /// Connects to the game's RCON, waiting for it to open (`quiet`: trying again a game that has no mod, already said). Err: the password was rejected (nothing to wait for).
-async fn connect(r: &RconSettings, quiet: bool) -> Result<Rcon, Ended> {
+async fn connect(r: &RconSettings, title: &str, quiet: bool) -> Result<Rcon, Ended> {
     let mut warned = false;
     let mut told_stale = false;
     emit(Event::Connecting);
@@ -352,16 +372,23 @@ async fn connect(r: &RconSettings, quiet: bool) -> Result<Rcon, Ended> {
                 return Ok(rcon);
             }
             Err(e) => {
+                // (The port players join by is given by mistake: the reason says so.)
+                let why = connections::with_port_warning(e.to_string(), r.port);
                 if let RconError::Password = e {
                     return Err(Ended::Fatal(format!(
-                        "Factorio rejected the RCON password. Enter the right one {}.",
+                        "Factorio at {title} rejected the RCON password. Enter the right one {}.",
                         Front::current().key_settings(Slot::Rcon)
                     )));
                 }
                 if !warned {
+                    log(&format!(
+                        "Can't reach {title}: {}.",
+                        why.trim_end_matches('.')
+                    ));
                     log(&waiting_line(&r.host, r.port as u16));
                     emit(Event::Waiting {
-                        target: format!("{}:{}", r.host, r.port),
+                        target: title.to_string(),
+                        why: why.trim_end_matches('.').to_string(),
                         stale: None,
                     });
                 }
@@ -373,7 +400,8 @@ async fn connect(r: &RconSettings, quiet: bool) -> Result<Rcon, Ended> {
                         r.host, r.port
                     ));
                     emit(Event::Waiting {
-                        target: format!("{}:{}", r.host, r.port),
+                        target: title.to_string(),
+                        why: why.trim_end_matches('.').to_string(),
                         stale: Some(line),
                     });
                     told_stale = true;
@@ -477,6 +505,8 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     }
     *shell.supervisor.borrow_mut() = Some(supervisor.clone());
     shell.unpair_asked.set(false);
+    // (Left while a turn is under way, for the console: it can't ask a running app.)
+    let turn = crate::games::turn_marker(options);
     let rounds = async {
         loop {
             if shell.unpair_asked.take() {
@@ -492,12 +522,14 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
                     Ended::Lost(e)
                 });
             }
+            crate::games::mark_turn(turn.as_deref(), supervisor.busy());
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
     };
     let ended = shell.while_wanted(rounds).await;
     // (Before the session is opened again, and before Stop is said to be done. No engineer's call reaches the game from here on.)
     shell.let_go().await;
+    crate::games::mark_turn(turn.as_deref(), false);
     game.close().await;
     ended
 }
@@ -521,7 +553,11 @@ pub async fn run_until_fatal(
     let mut no_mod = false;
     loop {
         let connected = match shell.next_game(&options).await {
-            Ok(game) => shell.while_wanted(connect(&game, no_mod)).await,
+            Ok(game) => {
+                let title =
+                    connections::title(&shell.profiles.config.borrow(), &game.host, game.port);
+                shell.while_wanted(connect(&game, &title, no_mod)).await
+            }
             Err(e) => Err(e),
         };
         let ended = match connected {
@@ -534,7 +570,13 @@ pub async fn run_until_fatal(
             Err(Ended::Fatal(m)) => return Some(m),
             Err(Ended::Moved) => {
                 no_mod = false;
-                log("The game's address or password was changed: connecting again.");
+                let config = shell.profiles.config.borrow();
+                match connections::chosen(&config) {
+                    Some(c) if connections::list(&config).len() > 1 => {
+                        log(&format!("Now using the game \"{}\": connecting.", c.name))
+                    }
+                    _ => log("The game's address or password was changed: connecting again."),
+                }
             }
             Err(Ended::Unpaired) => {
                 log(

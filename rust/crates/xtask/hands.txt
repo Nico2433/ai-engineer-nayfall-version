@@ -4,13 +4,15 @@
 # Inside the engineer's own pack, guns, armor and grid, or its pack into a building or a player.
 1 move_stack knowledge/arms # area ammo out of its own gun, or of the vehicle it is loading
 3 move_stack combat/defense_arm
-5 swap_stack combat/defense_arm
-4 transfer_stack combat/defense_arm
+3 swap_stack combat/defense_arm
+2 transfer_stack combat/defense_arm
 1 move_items combat/defense_artillery
-1 move_items combat/defense_equipment
-1 remove combat/defense_equipment
-1 clear combat/defense_equipment # what a piece of the grid it fits (its armor's, its vehicle's) burns goes to the pack with the piece
-1 take combat/defense_equipment
+1 move_items core/grid
+1 remove core/grid
+1 clear core/grid # what a piece of the grid it fits (its armor's, its vehicle's) burns goes to the pack with the piece
+1 take core/grid
+1 swap_stack crew/gear_swap # an armor or a gun between the pack and its slot
+1 transfer_stack crew/gear_swap
 3 move_stack combat/kit_roles
 1 swap_stack combat/kit_roles
 2 transfer_stack combat/kit_roles

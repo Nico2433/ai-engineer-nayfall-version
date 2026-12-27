@@ -38,6 +38,9 @@ impl Watch<'_, '_> {
         if let Some(inspect) = &self.driver.options.inspect {
             inspect(line);
         }
+        if shows_life(self.driver.kind, line) {
+            self.activity.mark();
+        }
         for event in parse_line(self.driver.kind, line) {
             self.handle(event).await;
         }

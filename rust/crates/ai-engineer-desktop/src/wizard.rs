@@ -10,8 +10,10 @@ use ai_engineer::commands::{Brain, ServerInput, WizardInput};
 use eframe::egui::{self, Key, Margin, RichText, Stroke, Vec2};
 use engineer_core::config::{
     Backend, CLI_KINDS, CliKind, HUMOR_LABELS, HUMOR_NAMES, LOCAL_CONTEXT, LOCAL_CONTEXT_LABEL,
-    LOCAL_URL, LocalApi, MODEL_KEYS, RCON_HOST, RCON_PORT, anthropic_key_shape, url_problem,
+    LOCAL_URL, LocalApi, MODEL_KEYS, RCON_HOST, RCON_PORT, anthropic_key_shape, model_info,
+    url_problem,
 };
+use engineer_core::settings::EffortChoice;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BrainKind {
@@ -43,6 +45,8 @@ pub struct Wizard {
     pub openai: OpenaiForm,
     pub cli_kind: usize,
     pub cli_model: String,
+    /// The effort picked for the model being set up ("default": none); None: left as it is.
+    pub effort: Option<String>,
     pub humor: usize,
     /// What the core said to the last attempt to finish.
     pub error: Option<String>,
@@ -102,6 +106,7 @@ impl Wizard {
                 .unwrap_or_default(),
             cli_kind: 0,
             cli_model: String::new(),
+            effort: None,
             humor: o.manner.level(),
             error: None,
         }
@@ -185,6 +190,7 @@ impl Wizard {
             port: self.port.trim().parse().unwrap_or(0),
             password: self.password.trim().into(),
             humor: self.humor as i64,
+            effort: self.effort.clone(),
         })
     }
 }
@@ -476,6 +482,12 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
                 label_small(ui, "Server key (optional)");
                 ui.add(field(&mut w.local_key, "Empty keeps the saved key", width).password(true));
             });
+            toggle(
+                ui,
+                &mut w.think,
+                "Let the model think",
+                "Fewer mistakes, but each action can take a minute.",
+            );
             if ui
                 .add(
                     egui::Label::new(
@@ -497,12 +509,6 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
                 label_small(ui, LOCAL_CONTEXT_LABEL);
                 ui.add(field(&mut w.context, "", 100.0));
                 crate::widgets::context_note(ui, &w.context, w.think);
-                toggle(
-                    ui,
-                    &mut w.think,
-                    "Let the model think",
-                    "Fewer mistakes, but each action can take a minute.",
-                );
             }
         }
         BrainKind::Claude => {
@@ -513,10 +519,23 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
             ui.add(field(&mut w.claude_key, "sk-ant-...", 360.0).password(true));
             label_small(ui, "Model");
             let names = MODEL_KEYS.map(capitalized);
+            let before = w.claude_model;
             segmented(
                 ui,
                 &mut w.claude_model,
                 &names.each_ref().map(String::as_str),
+            );
+            if before != w.claude_model {
+                w.effort = None;
+            }
+            let key = MODEL_KEYS[w.claude_model];
+            wizard_effort(
+                ui,
+                w,
+                view,
+                engineer_core::effort::CLAUDE_API,
+                model_info(key).id,
+                &format!("claude-{key}"),
             );
         }
         BrainKind::Openai => {
@@ -550,6 +569,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
                             .clicked()
                         {
                             w.cli_kind = i;
+                            w.effort = None;
                         }
                     }
                 })
@@ -563,9 +583,59 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
                     "Model (empty: the program's own default)"
                 },
             );
-            ui.add(field(&mut w.cli_model, "", 260.0));
+            if ui.add(field(&mut w.cli_model, "", 260.0)).changed() {
+                w.effort = None;
+            }
+            let kind = CLI_KINDS[w.cli_kind];
+            let model = w.cli_model.trim().to_string();
+            let saved = view
+                .overview
+                .providers
+                .iter()
+                .filter(|p| p.id == kind.as_str())
+                .flat_map(|p| &p.models)
+                .find(|m| {
+                    if model.is_empty() {
+                        m.name == kind.as_str()
+                    } else {
+                        m.model == model
+                    }
+                })
+                .map(|m| m.name.clone())
+                .unwrap_or_default();
+            wizard_effort(ui, w, view, kind.as_str(), &model, &saved);
         }
     }
+}
+
+/// The effort choice of the model the wizard is setting up, where its program says one. `saved`: the name it already has.
+fn wizard_effort(
+    ui: &mut egui::Ui,
+    w: &mut Wizard,
+    view: &ViewState,
+    backend: &str,
+    model: &str,
+    saved: &str,
+) {
+    let listed = engineer_core::effort::levels(backend, model).unwrap_or_default();
+    let own = w.effort.clone().or_else(|| {
+        view.overview
+            .providers
+            .iter()
+            .flat_map(|p| &p.models)
+            .find(|m| m.name == saved)
+            .and_then(|m| m.effort.own.clone())
+    });
+    let choice = EffortChoice {
+        levels: listed.levels,
+        default: listed.default,
+        own: own.filter(|o| o != "default"),
+        line: None,
+    };
+    if let Some(value) = effort_picker(ui, "wizard", &choice) {
+        w.effort = Some(value);
+    }
+    effort_note(ui, &choice);
 }
 
 fn step_style(ui: &mut egui::Ui, w: &mut Wizard) {

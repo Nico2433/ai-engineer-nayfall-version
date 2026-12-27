@@ -15,6 +15,7 @@ core/kept.owners events/events_boot # (core can't require who has more to do whe
 crew/engineer_body.lost_job job/jobs # (took release_job's place: a body that is gone ends its job, and jobs requires the body)
 crew/marks.chests_at job/jobs_chests
 job/base_supply.source_near production/supply # (where the building goes for a ghost's part: supply's rule, asked by the job layer)
+job/base_supply.before_drills production/supply # (what an order lacks before drills go up for it: the same rule, asked by the job layer)
 job/jobs.corpse_grabbed events/events_wiring
 job/jobs.craft_coming tool/tools_recipes
 job/jobs.defense_result combat/defense_result

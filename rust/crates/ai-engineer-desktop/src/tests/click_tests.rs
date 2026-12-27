@@ -279,6 +279,57 @@ fn the_buttons_of_opencodes_card() {
 }
 
 #[test]
+fn one_saved_game_shows_no_list_and_several_are_chosen_added_and_removed() {
+    let add = [Action::Games(GameOp::Add {
+        name: "Ana".into(),
+        host: "10.0.0.12".into(),
+        port: 27015,
+        password: "typed".into(),
+    })];
+    let mut w = open("settings");
+    w.view.game = GameLink::Disconnected;
+    w.ctx = egui::Context::default();
+    assert_eq!(w.click("Add another game…"), []);
+    let form = w.st.add_game.as_mut().unwrap();
+    (form.name, form.host, form.password) = ("Ana".into(), "10.0.0.12".into(), "typed".into());
+    assert_eq!(w.click("Add"), add);
+    // The password is never drawn, and the players' port is said to be the wrong one while it is typed.
+    let line = engineer_core::connections::port_warning(34197).unwrap();
+    assert!(
+        !w.texts
+            .iter()
+            .any(|(t, _)| t.contains("typed") || *t == line)
+    );
+    w.st.add_game.as_mut().unwrap().port = "34197".into();
+    w.settle();
+    assert!(w.texts.iter().any(|(t, _)| *t == line));
+    assert!(!format!("{:?}", add).contains("typed"));
+    assert_eq!(w.click("Cancel"), []);
+    assert!(w.st.add_game.is_none());
+
+    let mut w = open("games");
+    assert_eq!(w.click("Remove…"), []);
+    assert_eq!(
+        w.click("Remove it and its password"),
+        [Action::Games(GameOp::Remove("This PC".into()))]
+    );
+    w.st.game.name = "Ana's".into();
+    let saved = w.click("Save connection");
+    assert_eq!(
+        saved[0],
+        Action::Games(GameOp::Rename {
+            name: "Ana's game".into(),
+            new: "Ana's".into()
+        })
+    );
+    w.st.confirm = Some(crate::ui::Confirm::SwitchGame("Server".into()));
+    assert_eq!(
+        w.click("Switch"),
+        [Action::Games(GameOp::Choose("Server".into()))]
+    );
+}
+
+#[test]
 fn the_buttons_of_the_settings_page() {
     let game = |port, password: Option<&str>| {
         vec![Action::SaveGame {
@@ -290,7 +341,14 @@ fn the_buttons_of_the_settings_page() {
     let mut w = open("settings");
     w.view.game = GameLink::Disconnected;
     w.ctx = egui::Context::default();
-    assert_eq!(w.click("Use these"), game(27015, Some("fixture")));
+    assert_eq!(
+        w.click("Use these"),
+        [Action::Games(GameOp::UseFactorio {
+            host: "127.0.0.1".into(),
+            port: 27015,
+            password: "fixture".into(),
+        })]
+    );
     assert_eq!(w.click("Detect again"), [Action::DetectGame]);
     w.st.game.port = "27016".into();
     assert_eq!(w.click("Save connection"), game(27016, None));
@@ -299,7 +357,7 @@ fn the_buttons_of_the_settings_page() {
     w.view.factorio = None;
     let detect = w.click("Detect Factorio's settings");
     assert_eq!(detect, [Action::DetectGame]);
-    let header = format!("Engineer   Humor: {} · Effort: medium", {
+    let header = format!("Engineer   Humor: {}", {
         let label = engineer_core::config::HUMOR_LABELS[2];
         label.split(':').next().unwrap()
     });
@@ -309,7 +367,6 @@ fn the_buttons_of_the_settings_page() {
     }
     let humor = w.click(engineer_core::config::HUMOR_NAMES[3]);
     assert_eq!(humor, [Action::SetHumor(3)]);
-    assert_eq!(w.click("High"), [Action::SetEffort("high".into())]);
     let cheats = w.switch("Offer cheats to the active model");
     assert_eq!(cheats, [Action::SetCheats(true)]);
     let think = w.switch("Let the active model think");

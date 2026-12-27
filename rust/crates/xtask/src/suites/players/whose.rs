@@ -545,6 +545,52 @@ async fn own_part_put_back(server: &Server, bob: i64, feed: &mut Feed, id: i64) 
     Ok(())
 }
 
+/// Before drills go up for an order, ann's engineer asks for bob's plates by name; a no covers all of bob's, a yes ends the no.
+async fn asked(server: &Server, id: i64) -> R<()> {
+    let out = modj(
+        server,
+        &tpl(
+            r#"local rec, s = storage.engineers[@id@], game.surfaces[1]
+local chest = s.find_entity('wooden-chest', {@cx@, @cy@})
+chest.insert{name = 'iron-plate', count = 700}
+rec.entity.teleport({10, 30})
+local base, memory = mod('base_supply'), mod('memory')
+local how, text = base.before_drills(rec, 'iron-plate', 600, nil, nil, '12 pumpjack')
+local p = memory.set_place(rec, 'plates', chest.position, s.name, 'ann', nil, true)
+local out = {how = how, text = text, no = base.before_drills(rec, 'iron-plate', 600) or 'drills',
+  all = memory.told_no(rec, s.find_entity('assembling-machine-1', {@ax@, @ay@}))}
+local yes = memory.set_place(rec, 'given', chest.position, s.name, 'ann')
+out.yes = memory.told_no(rec, chest)
+memory.forget(rec, yes.id)
+chest.remove_item{name = 'iron-plate', count = 700}
+rcon.print(helpers.table_to_json(out))"#,
+            &[
+                ("id", &id),
+                ("cx", &CHEST.0),
+                ("cy", &CHEST.1),
+                ("ax", &ASSEMBLER.0),
+                ("ay", &ASSEMBLER.1),
+            ],
+        ),
+    )
+    .await?;
+    let text = said(&out, "text");
+    check!(
+        "players/whose-asked",
+        out["how"] == "ask"
+            && text.contains("bob's chest")
+            && text.contains("700 iron-plate")
+            && text.contains("12 pumpjack"),
+        "ann's engineer asks for bob's plates by name: {out}"
+    );
+    check!(
+        "players/whose-asked",
+        out["no"] == "drills" && out["all"] == true && out["yes"] == false,
+        "a no covers what bob built, a yes ends it: {out}"
+    );
+    Ok(())
+}
+
 pub(super) async fn whose(
     server: &Server,
     bob: &mut Client,
@@ -561,6 +607,9 @@ pub(super) async fn whose(
         println!("players: whose, the force's production {}", on);
         setting(server, "ai-engineer-use-force-production", json!(on)).await?;
         rules(server, id, theirs).await?;
+        if !on {
+            asked(server, id).await?;
+        }
         allowed(server, id).await?;
         ground(server, bob.index, id, theirs).await?;
         ground(server, bob.index, theirs, id).await?;

@@ -49,6 +49,8 @@ fn agent_config(v: &Value) -> AgentConfig {
         local: v.get("local").filter(|l| l.is_object()).map(local_model),
         openai: v.get("openai").filter(|l| l.is_object()).map(local_model),
         cheats: v["cheats"].as_bool(),
+        // (As 0.2.79 sent it: the level in every Claude request.)
+        effort: Some(v["effort"].as_str().unwrap_or("medium").into()),
     }
 }
 
@@ -364,7 +366,7 @@ fn revise_done(name: &str, conversation: &mut Value) {
     *conversation = Value::String(wire::stringify(&file));
 }
 
-/// The same in what was sent: the summaries of the trace's shortened chat now say "get coal" was done, and list the jobs
+/// The same in what was sent: the summaries of the trace's shortened chat now name the last job that finished for "get coal", and list the jobs
 /// that finished (one by the first summary, two once "hello" is in it too). Returns how many summaries were revised.
 fn revise_summaries(value: &mut Value) -> usize {
     match value {
@@ -374,12 +376,41 @@ fn revise_summaries(value: &mut Value) -> usize {
             } else {
                 ""
             };
-            *s = s.replace("get coal [replaced]", "get coal [done]")
-                + &format!("\nFinished:\n- job_done: mining wood{twice}");
+            let header = s.replace(
+                "past: all closed, done, failed or replaced by a newer one;",
+                "past: all closed;",
+            );
+            *s = header.replace(
+                "get coal [replaced]",
+                "get coal [last job finished: mining wood]",
+            ) + &format!("\nFinished:\n- job_done: mining wood{twice}");
             1
         }
         Value::Array(a) => a.iter_mut().map(revise_summaries).sum(),
         Value::Object(o) => o.values_mut().map(revise_summaries).sum(),
+        _ => 0,
+    }
+}
+
+/// The same in the hand-off of the trace's model switch: the older request names its finished job, and the section of the
+/// newer ones has a shorter title. Returns how many summaries were revised.
+fn revise_handoffs(value: &mut Value) -> usize {
+    match value {
+        Value::String(s) if s.starts_with("[Prior conversation]") => {
+            let before = s.clone();
+            *s = s
+                .replace(
+                    "- Your owner: mine coal\n",
+                    "- Your owner: mine coal [last job finished: mine]\n",
+                )
+                .replace(
+                    "Asked after the last finished job (may still be open):",
+                    "May still be open:",
+                );
+            usize::from(*s != before)
+        }
+        Value::Array(a) => a.iter_mut().map(revise_handoffs).sum(),
+        Value::Object(o) => o.values_mut().map(revise_handoffs).sum(),
         _ => 0,
     }
 }
@@ -396,6 +427,10 @@ async fn check(name: &str) {
     revise_done(name, &mut fixture["expected"]["conversation"]);
     if name == "local_flow" {
         let revised = revise_summaries(&mut fixture["expected"]["requests"]);
+        assert!(revised > 0, "the revision no longer applies");
+    }
+    if name == "switch_handoff" {
+        let revised = revise_handoffs(&mut fixture["expected"]["requests"]);
         assert!(revised > 0, "the revision no longer applies");
     }
     let got = run(&fixture["scenario"]).await;

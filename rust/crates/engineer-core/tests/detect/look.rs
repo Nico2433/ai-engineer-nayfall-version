@@ -53,9 +53,12 @@ impl DetectDeps for Machine {
         Ok(self.programs.contains_key(c).then(|| format!("/bin/{c}")))
     }
     async fn run(&self, path: &str, args: &[&str], _: CliKind) -> Option<String> {
-        self.looks.set(self.looks.get() + 1);
-        if let Some(g) = &self.gate {
-            g.notified().await;
+        // (A look is counted, and held, at its version check: what else a program is asked follows from it.)
+        if args == ["--version"] {
+            self.looks.set(self.looks.get() + 1);
+            if let Some(g) = &self.gate {
+                g.notified().await;
+            }
         }
         let program = path.rsplit('/').next().unwrap();
         self.calls
@@ -439,7 +442,13 @@ async fn model_discovery_needs_a_version_that_succeeded_and_a_key_is_never_sent_
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     local(async {
         let home = TempDir::new("discover");
-        let deps = RealDeps { options: ConfigOptions::default(), opencode_env: None };
+        let deps = RealDeps {
+            options: ConfigOptions::default(),
+            opencode_env: None,
+            opencode_api: None,
+            opencode_asked: Default::default(),
+            claude_asked: Default::default(),
+        };
         // A program that prints a version on stderr and fails: no version.
         let script = home.join("fake-cli");
         std::fs::write(&script, "#!/bin/sh\necho '2.1.3' >&2\nexit 1\n").unwrap();

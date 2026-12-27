@@ -440,6 +440,19 @@ impl Server {
         Err("OpenCode hasn't loaded its providers yet; try again in a moment.".into())
     }
 
+    /// `/api/model`: every model and its variants, once OpenCode has loaded them.
+    pub fn models(&self) -> Result<Value, String> {
+        self.wait_catalog(None)?;
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            let list = self.request_data("/api/model")?;
+            if list["data"].as_array().is_some_and(|a| !a.is_empty()) || Instant::now() >= until {
+                return Ok(list);
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
     /// Every provider OpenCode offers.
     pub fn integrations(&self) -> Result<Vec<Integration>, String> {
         self.wait_catalog(None)?;
