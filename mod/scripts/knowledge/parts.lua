@@ -340,6 +340,12 @@ function M.served(surface, force, name, position, dir)
   return old ~= nil and not util.lower(old, name)
 end
 
+-- What was turned from the plan: the building that could be `name` at `position` were it facing `dir` (0-3), or nil.
+function M.turned(surface, force, name, position, dir)
+  if not dir or M.stands_at(surface, force, name, position, dir) then return nil end
+  return M.stands_at(surface, force, name, position)
+end
+
 -- The name and quality of the part `goal` has at `position` (what stands, or stood, there), or nil.
 function M.tier_at(goal, position)
   local part = goal.parts and goal.parts[tile_key(position)]

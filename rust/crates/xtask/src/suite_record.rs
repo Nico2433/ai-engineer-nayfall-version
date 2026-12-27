@@ -29,7 +29,7 @@ pub(crate) const VARIANTS: &[&str] = &[
     "autopilot USE_BASE=1",
     "game TEST_SPACE_AGE=1", "game-agent TEST_SPACE_AGE=1", "goals TEST_SPACE_AGE=1", "far-stock TEST_SPACE_AGE=1",
     "opening TEST_SPACE_AGE=1", "join TEST_SPACE_AGE=1", "audit TEST_SPACE_AGE=1",
-    "keep-fed TEST_SPACE_AGE=1", "where-is-it TEST_SPACE_AGE=1",
+    "keep-fed TEST_SPACE_AGE=1", "where-is-it TEST_SPACE_AGE=1", "building TEST_SPACE_AGE=1",
     "join JOIN_BUS=1",
     "bus-turned BUS_DIR=0", "bus-turned BUS_DIR=1", "bus-turned BUS_DIR=3", "bus-turned BUS_MIRROR=1",
     // The long runs name what their floors are for (suites/long_run/floor.rs): a long run without one isn't the release's.

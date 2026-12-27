@@ -30,6 +30,10 @@ mod tiers;
 mod waits;
 mod walks;
 
+// (Borrowed by the suite `building`: the same clean ground and the same robot network.)
+pub(super) use columns::RUN;
+pub(super) use robot_rebuild::NET;
+
 use super::util::{flat, modl};
 use crate::case::{Selection, select, skip};
 use crate::harness::with_server;
@@ -76,7 +80,7 @@ fn wanted(name: &str) -> bool {
 
 /// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals), `put` and `plan_out` (the plan an engineer's goals ask for is looked for to its
 /// end, as the ticks do; whether one was asked for).
-const HEAD: &str = "local G = mod('goals') local rec = storage.engineers[0] local e = rec.entity local s, f = e.surface, e.force \
+pub(super) const HEAD: &str = "local G = mod('goals') local rec = storage.engineers[0] local e = rec.entity local s, f = e.surface, e.force \
     local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f, raise_built = false} assert(m, n) return m end \
     local function plan_out(r) local job = G.plan_wanted(r) local any = job ~= nil while job do G.plan_step(r, job) job = G.plan_wanted(r) end return any end ";
 

@@ -384,6 +384,11 @@
     "init": "function",
     "power_load": "function"
   },
+  "autopilot_failed": {
+    "last": "function",
+    "over": "function",
+    "trip": "function"
+  },
   "autopilot_fields": {
     "GROW_ROWS": "number",
     "area_clear": "function",
@@ -3641,6 +3646,7 @@
     "tick": "function",
     "tier_at": "function",
     "tile_key": "function",
+    "turned": "function",
     "works_news": "function"
   },
   "pins": {
