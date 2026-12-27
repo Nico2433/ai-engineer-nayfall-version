@@ -47,6 +47,7 @@ local SIDES = ap_claims.SIDES
 local power_load = ap_electric.power_load
 local MAX_LOAD = ap_electric.MAX_LOAD
 local ap_belts = require("scripts.auto.autopilot_belts")
+local ap_footprint = require("scripts.auto.autopilot_footprint")
 local dir_index = ap_belts.dir_index
 local ap_fields = require("scripts.auto.autopilot_fields")
 local edrill_fits = ap_fields.edrill_fits
@@ -149,8 +150,9 @@ local function unclaimed(taken, item, position, direction)
 end
 
 -- A field's line one step longer upstream (where its belt starts): a drill either side that fits, each
--- with its pole, and the four belts past them. The places and the step, or nil.
-local function field_more(e, line, ore, taken)
+-- with its pole, and the four belts past them. The places and the step, or nil. `rec`: a small pole of the engineer's on those
+-- belt tiles doesn't stop it (the job moves it); third then, a pole that does, as words.
+local function field_more(e, line, ore, taken, rec)
   local k = line.fwd > 0 and line.kmin - 1 or line.kmax + 1
   local al, ac = line.along, line.across
   local function at(t, side) return {x = line.bx + t * al[1] + side * ac[1] + 0.5, y = line.by + t * al[2] + side * ac[2] + 0.5} end
@@ -175,7 +177,18 @@ local function field_more(e, line, ore, taken)
   local t0 = line.fwd > 0 and 4 * k - 1 or 4 * k + 1
   for i = 0, 3 do
     local p = at(t0 + line.fwd * i, 0)
-    if not (can_place(e.surface, e.force, BELT, p, dir) and unclaimed(taken, BELT, p, dir)) then return nil end
+    if not unclaimed(taken, BELT, p, dir) then return nil end
+    if not can_place(e.surface, e.force, BELT, p, dir) then
+      local fits, _, blockers = ap_footprint.part_fits(e.surface, e.force, {BELT, p, dir})
+      if not fits then
+        if not rec or #blockers == 0 then return nil end
+        for _, x in ipairs(blockers) do
+          if not ap_footprint.own_pole(rec, x) then
+            return nil, nil, x.type == "electric-pole" and "a " .. x.name .. " at " .. serpent.line(util.pos(x.position)) or nil
+          end
+        end
+      end
+    end
     places[#places + 1] = {BELT, {position = p, direction = dir}}
   end
   return places, k
@@ -309,11 +322,13 @@ local function field_job(rec, s, plan, ore)
     return {kind = "branch", ore = ore, line = x, places = places, describe = "running a side belt with drills into the " .. ore .. " line, over the ore beside it"}
   end
   local kept = ground(rec)
-  local places, k = field_more(e, line, ore, kept)
+  local places, k, pole = field_more(e, line, ore, kept, rec)
+  s.in_way = s.in_way or {}
+  s.in_way[ore] = pole
   for _, side in ipairs(plan.branches and plan.branches[ore] or {}) do
     if places then break end
     line = side
-    places, k = field_more(e, line, ore, kept)
+    places, k = field_more(e, line, ore, kept, rec)
   end
   if places then
     return {kind = "field", ore = ore, k = k, line = line, places = places, describe = "making the " .. ore .. " line longer: more drills"}
@@ -346,7 +361,9 @@ local function next_growth(rec, s, plan, have)
       if job or looking then return job end
       s.field_retry_at[ore] = game.tick + FIELD_RETRY
       s.grow_blocked[ore] = true
-      ap_core.tell_once(rec, "field:" .. ore, "The " .. ore .. " line to the smelting area has no room for more drills (its ore ends there, or something's in the way): more "
+      local pole = (s.in_way or {})[ore]
+      ap_core.tell_once(rec, "field:" .. ore, "The " .. ore .. " line to the smelting area has no room for more drills ("
+        .. (pole and pole .. " stands where its belt goes on" or "its ore ends there, or something's in the way") .. "): more "
         .. ore .. " needs a new field. Trying again every few minutes.")
     end
   end
@@ -410,6 +427,13 @@ function P.grow_smelting(rec, w, limited)
   local action, waiting, steps = place_all(rec, w, job.places, nil, "smelting area", s.works)
   if not steps then return action, waiting end
   if #steps > 0 then
+    -- (A pole of ours on the belt's tiles is moved first, and the pole that takes its place gathered.)
+    local moved = ap_footprint.clear_way(rec, steps, job.places)
+    if #moved > #steps then
+      local got, got_why, busy = ap_place.gather(rec, w, moved, "smelting area")
+      if busy then return got, got_why end
+      steps = moved
+    end
     local partial = steps_job.cap(steps)
     return {kind = "steps", args = {steps = steps}, describe = job.describe, fix = "grow", partial = partial}
   end

@@ -60,6 +60,7 @@ local ORE_LINES = {{ore = "iron-ore", drills = 4, furnaces = 6}, {ore = "copper-
 local LINE_COAL_DRILLS = 1
 
 local ap_belts = require("scripts.auto.autopilot_belts")
+local ap_footprint = require("scripts.auto.autopilot_footprint")
 local belt_route = ap_belts.belt_route
 P.belt_route = ap_belts.belt_route
 P.belt_world = ap_belts.belt_world
@@ -617,8 +618,19 @@ local function ore_lines(rec, w, limited)
   -- (Each ore's pairs only once the lines make its plates: iron reaching its column first left the base
   -- without copper.)
   local made = {["iron-ore"] = M.lines_make(w, "iron-plate"), ["copper-ore"] = M.lines_make(w, "copper-plate")}
+  -- (With each pair the poles that only served it, but for the lines' own.)
+  local gone, lines, full = {}, {}, false
+  for _, pl in ipairs(plan.places or {}) do lines[prototypes.item[pl[1]].place_result.name .. "@" .. ap_survey.key_of(pl[2].position)] = true end
+  local function lines_own(pole) return lines[pole.name .. "@" .. ap_survey.key_of(pole.position)] end
   local function out(pair)
-    if #steps > 18 or not made[pair.ore] then return end
+    if full or #steps > 18 or not made[pair.ore] then return end
+    local spent = ap_footprint.spent_poles(rec, pair.drill, gone, lines_own)
+    -- (A pair and its poles go in one job; only a first pair's long line is cut, its drill left for the next.)
+    if #steps > 0 and #steps + #spent + 2 > steps_job.MAX then full = true; return end
+    for _, pole in ipairs(spent) do
+      local px, py = xy(pole)
+      steps[#steps + 1] = {action = "pick_up", x = px, y = py}
+    end
     local x, y = xy(pair.drill)
     steps[#steps + 1] = {action = "pick_up", x = x, y = y}
     if pair.furnace and pair.furnace.valid then
@@ -629,7 +641,9 @@ local function ore_lines(rec, w, limited)
   for _, pair in ipairs(w.burner_pairs) do out(pair) end
   for _, pair in ipairs(w.electric_pairs) do out(pair) end
   if #steps == 0 then return nil end
-  return {kind = "steps", args = {steps = steps}, describe = "picking up the drill/furnace pairs: the ore lines make the plates now", fix = "ore_lines_cleanup"}
+  local partial = steps_job.cap(steps)
+  return {kind = "steps", args = {steps = steps}, describe = "picking up the drill/furnace pairs: the ore lines make the plates now", fix = "ore_lines_cleanup",
+    partial = partial}
 end
 
 function P.init(facade) M = facade; ap_belts.init(facade); ap_fields.init(facade); growth.init(facade, {LINE_COAL_DRILLS = LINE_COAL_DRILLS}) end
