@@ -247,5 +247,32 @@ pub(super) async fn trip_loads(server: &Server) -> R<()> {
         // (Once it is over the upkeep goes on filling them with what is to spare.)
         "and the trip ends well with them loaded: {end} {failed:?}"
     );
+    // Set out while its rounds are still being made: it waits for them at the turret.
+    feed.events.clear();
+    modl(
+        server,
+        &format!(
+            "local rec=storage.engineers[0] local e={E} mod('jobs').cancel(rec) e.clear_items_inside() e.insert{{name='submachine-gun'}} \
+             e.insert{{name='firearm-magazine',count=mod('inventory').GUN_PART}} e.insert{{name='iron-plate',count=16}} e.begin_crafting{{recipe='firearm-magazine',count=4}} \
+             local steps={{}} for i,t in ipairs(storage.t_pair) do t.get_inventory(defines.inventory.turret_ammo).clear() \
+             steps[i]={{action='insert',item='firearm-magazine',count=2,upto=true,x=t.position.x,y=t.position.y,tag='ammo'}} end \
+             mod('jobs').start(rec,'steps',{{steps=steps,describe='putting up turrets'}}) rcon.print(1)"
+        ),
+    )
+    .await?;
+    feed.until(
+        server,
+        "the end of the trip whose rounds were being made",
+        60.0,
+        |f| f.count("job_done") + f.count("job_failed") > 0,
+    )
+    .await?;
+    let late = feed.of("job_failed").last().cloned().cloned();
+    println!("triploads, rounds still being made: {late:?}");
+    check!(
+        case,
+        late.is_none(),
+        "rounds still in the hands are waited for: {late:?}"
+    );
     Ok(())
 }

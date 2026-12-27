@@ -301,7 +301,12 @@ function M.insert_tick(rec, job)
         or (proto.type == "gun" and containers.is_vehicle(job.target.type))) then
       return M.insert_equipment(rec, job)
     end
-    if job.upto then job.count, job.upto = job.upto - job.target.get_item_count(job.item), nil end
+    if job.upto then
+      local short = job.upto - job.target.get_item_count(job.item)
+      -- (A trip sets out with its rounds still being made by hand: they are waited for here.)
+      if util.turret_spare(e, job.item) < short and crafts.pending(rec, job.item) then return nil end
+      job.count, job.upto = short, nil
+    end
     local done = job.done or 0
     local have = job.gun_part and util.turret_spare(e, job.item) or e.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item)
     local count = math.min(job.count and (job.count - done) or have, have)
