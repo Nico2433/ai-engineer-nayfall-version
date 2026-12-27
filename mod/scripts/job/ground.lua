@@ -6,6 +6,7 @@ local smelter = require("scripts.core.smelter")
 local site = require("scripts.knowledge.site")
 local goals = require("scripts.production.goals")
 local ledger = require("scripts.knowledge.parts")
+local farms = require("scripts.knowledge.goals_ledger")
 local D = require("scripts.job.ground_decide")
 
 local M = {}
@@ -28,7 +29,10 @@ function M.box(name, p, dir)
   return {{p.x + l, p.y + t}, {p.x + r, p.y + bt}}
 end
 
-local function fact(rec, x, r)
+-- The parts of a farm's own: its crops are cleared for these (jobs_place_spot.next_in_the_way, which keeps the same list).
+local FARM_PARTS = {container = true, inserter = true, ["electric-pole"] = true}
+
+local function fact(rec, x, r, proto)
   local f = {entity = x, type = x.type, name = x.name, box = x.bounding_box, unit = x.unit_number ~= nil}
   -- (Only what it built is asked who touched it: the game has no last user for a tree.)
   if r.mine and (rec.built or {})[x.unit_number] then
@@ -36,6 +40,8 @@ local function fact(rec, x, r)
     f.touched = x.last_user ~= nil
     f.base = KEEP[x.type] == true and not smelter.is(x)
   end
+  -- (Asked without a record by a look at a spot alone: it has no farm.)
+  if proto and r.clears and x.type == "plant" and rec.id then f.crop = not FARM_PARTS[proto.type] and farms.in_farm_area(rec, x.position) end
   return f
 end
 
@@ -51,7 +57,7 @@ local function things(rec, part, proto, r)
   for _, x in ipairs(found) do
     local upgraded = r.upgrade and x.type == proto.type and math.abs(x.position.x - part.position.x) < 0.1
       and math.abs(x.position.y - part.position.y) < 0.1
-    if not (PASSABLE[x.type] or upgraded) then out[#out + 1] = fact(rec, x, r) end
+    if not (PASSABLE[x.type] or upgraded) then out[#out + 1] = fact(rec, x, r, proto) end
   end
   return out
 end

@@ -1,6 +1,6 @@
 -- What keeps a building from standing on a spot, from facts alone: no game, no storage, no require. job/ground gathers them.
 -- f: {goal = the goal's hold on the spot, tower = in a planting area, cold = it would freeze there, things = {{type, name, unit = it has a unit number, ours = this engineer built it, touched = a player did since, base = the base
--- runs on it}, ...} on the spot, water = water lies in it, refused = the game said no to it}
+-- runs on it, crop = a plant of a farm of this engineer's that isn't cleared for this part}, ...} on the spot, water = water lies in it, refused = the game said no to it}
 local D = {}
 -- What drives, walks or flies.
 local PASSES = {character = true, unit = true, ["spider-unit"] = true, ["segmented-unit"] = true, segment = true, car = true,
@@ -8,16 +8,17 @@ local PASSES = {character = true, unit = true, ["spider-unit"] = true, ["segment
 -- A row is what the building is for; a cell of it is where the askers differ.
 D.ROWS = {
   -- a goal's own part: what the building collides with, asked of the game alone; one of its kind on the very spot is an upgrade
-  goal = {find = "collides", gate = "engine", upgrade = true},
+  goal = {find = "collides", gate = "engine", upgrade = true, passes = true, clears = true},
   -- a ghosts order: a layout somebody drew; nothing there is looked at
   ghosts = {goal = true, tower = true, cold = true},
   -- keep-busy, putting back: anything in its box, asked of util.can_build
-  works = {find = "box", gate = "build", mine = true, passes = true, numbered = true},
+  works = {find = "box", gate = "build", mine = true, passes = true, numbered = true, clears = true},
   blueprint = {find = "collides", water = true}, -- words for a spot the game refused
 }
 -- Whether it is this engineer's to move: what it built and no player touched, but what the base runs on.
 function D.movable(t) return t.ours and not (t.touched or t.base) or false end
 local function kind(t, r)
+  if r.clears and t.type == "plant" and not t.crop then return "cleared" end
   if r.passes and PASSES[t.type] then return "passes" end
   if r.mine and D.movable(t) then return "moves" end
   return "stays"
