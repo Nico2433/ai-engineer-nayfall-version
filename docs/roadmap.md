@@ -48,6 +48,18 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 
 - **Scale and layout.** Grow a running line in place when the rate rises. Give a second maker of the same intermediate its own inserter onward instead of carrying its output by hand (`cell_tasks`, `links`). Size shared producers for combined demand, extend smelting at bottlenecks, and check lab use on Lignumis. Counting another goal's spare circuits isn't the same as extending that goal.
 - **Belts.** Tap an arbitrary input belt near a goal, not only a recognized [main bus](main-bus.md). Split ore and fuel when one lane is too slow.
+- **Bus budget: what a line really has to spare.** The figure is a ceiling today. Measured on a copy of the owner's north bus, each line drained for 40 game minutes until steady (per second):
+
+  | Line | Said to spare | Arrives |
+  |---|---|---|
+  | iron plate, 4 lines | 15 each | 4.05 each |
+  | copper plate, y -6 and -5 | 8.3 each | 1.65 each |
+  | copper plate, y -4 | 8.3 | 4.95 |
+  | copper plate, y -3 | 8.3 | 3.6 |
+  | glass, 2 lines | 15 each | 3.7 each |
+  | silicon | 3.1 | 2.2 |
+
+  Cause A, the larger one: `bus_budget.lua` counts a machine standing with its output full at full speed (iron counted 60/s against 16.2, copper 33 against 11.8). Tracing drills from each line's furnaces gave the drained figures exactly. Cause B: what all sources of an item give is split evenly over its backed-up lines, although no copper furnace reaches two lines (the four iron lines do share one field of 59 drills, so there a split is right). Mending one alone isn't enough: per line without the supply limit would say 15 for copper y -4; the supply limit without per line would say 2.96 for every copper line. It needs, in `bus_feed.lua` and `bus_budget.lua`: walking the sources per line; following each full machine's input upstream (glass takes several steps: sand, crushers, stone drills); splitting a shared source between the lines it reaches; saying which line can't be traced instead of guessing high. Case: lines whose sources differ, a block sized from the budget, built, and measured within a tenth of what it said. To measure again, `~/.cache/aie-runs/bus-three/engd`: `drain_pre.lua` with `drain.lua` (the drain) and `sources.lua` (the trace back to drills), run by `north.sh` with `ASK_NOASK=1` (the drain with `ASK_SETTLE=40`).
 - **Bus branches.** Reserve a side for new shared lines, choose intermediates from the recipes and consumers, and try the owner's four-belt balancer blueprints. Compare automatic blocks with hand feeding before enabling them again ([design and measurements](plans/bus-blocks.md)).
 - **Placement.** Recover abandoned ore-line buildings after discarding an overlapping plan. Check relocation when a bus, drill line or fluid line loses its site. Use the asker's point consistently when a goal omits coordinates, especially at an existing farm.
 - **Parts.** Check stuck inserters at drills, boilers and labs. Treat a heat exchanger on a planned boiler site as a different heat source, not a boiler to feed coal.

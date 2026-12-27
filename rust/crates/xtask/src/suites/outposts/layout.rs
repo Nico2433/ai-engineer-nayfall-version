@@ -1,4 +1,5 @@
 use super::*;
+use crate::suites::util::OwnSave;
 
 /// The planner's calls timed one by one on a copy of the goal (no search state shared with the real one).
 pub(super) async fn time_planner(case: &str, w: &World<'_>, id: &str) -> R<()> {
@@ -8,7 +9,7 @@ pub(super) async fn time_planner(case: &str, w: &World<'_>, id: &str) -> R<()> {
         &tpl(
             concat!(
                 r#"local goal for _, x in pairs(storage.goals[0].list) do if x.id == "@id@" then goal = x end end local O = goal.outpost local c = {} "#,
-                r#"for _, k in ipairs({"resource", "product", "at", "rate_s", "drills_asked", "whole", "home", "seed_from", "seed"}) do c[k] = O[k] end storage.test_copy = {outpost = c, tasks = {{}}, trace = {}} storage.test_calls = 0 rcon.print(1)"#,
+                r#"for _, k in ipairs({"resource", "product", "at", "rate_s", "drills_asked", "whole", "home", "seed_from", "seed"}) do c[k] = O[k] end storage.test_copy = {outpost = c, tasks = {{}}, trace = {}} storage.test_calls, storage.test_saved = 0, nil rcon.print(1)"#,
             ),
             &[("id", &id)],
         ),
@@ -21,19 +22,28 @@ pub(super) async fn time_planner(case: &str, w: &World<'_>, id: &str) -> R<()> {
     let mut slow: Vec<String> = vec![];
     let mut result = String::new();
     let mut batch = 0;
+    let saves = case == "outposts/electric";
+    let mut saved = false;
     while batch < 20 && result.is_empty() {
         let out = w
             .lua(&format!(
                 "{}{}",
                 lua_mod(r#"M.O = mod('outpost') M.C = mod('cells')"#),
-                concat!(
+                tpl(concat!(
                     r#"local rec = storage.engineers[0] local copy = storage.test_copy local done, code, why, n = false, nil, nil, 0 "#,
                     r#"while not done and not code and n < 40 and storage.test_calls < 600 do n = n + 1 storage.test_calls = storage.test_calls + 1 local Oc = copy.outpost local st = Oc.search and (Oc.search.stage .. tostring(Oc.search.phase or "")) or (Oc.mode and "mode" or (Oc.pre and (Oc.pre.mode and (Oc.kit_belt and "kit-final" or Oc.kit_tmp and "kit-belt" or Oc.kit_ins and "kit-tmp" or Oc.kit_names and "kit-ins" or Oc.kit_b and "kit-ins0" or "kit-cell") or "drill") or (Oc.seed and "pick" or "seed"))) "#,
-                    r#"local p = helpers.create_profiler() done, code, why = M.O.step(rec, copy, {}, M.C) p.stop() rcon.print({"", "call ", storage.test_calls, " ", st, ": ", p}) end "#,
+                    r#"local p = helpers.create_profiler() done, code, why = M.O.step(rec, copy, {}, M.C) p.stop() rcon.print({"", "call ", storage.test_calls, " ", st, ": ", p}) "#,
+                    r#"if Oc.search and Oc.search.chk and not storage.test_saved and @save@ then storage.test_saved = true rcon.print("SAVE") break end end "#,
                     r#"if done or code or storage.test_calls >= 600 then rcon.print("END done " .. tostring(done) .. " code " .. tostring(code) .. " calls " .. storage.test_calls .. " " .. tostring(why)) end"#,
-                )
+                ), &[("save", &saves)])
             ))
             .await?;
+        // (A save while the search holds a candidate between its calls, as an autosave may: a function kept there stops the game.)
+        if out.lines().any(|l| l.trim() == "SAVE") {
+            let save = OwnSave::new("outposts-mid-search")?;
+            w.server.keep_save(&save).await?;
+            saved = true;
+        }
         for m in call.captures_iter(&out) {
             let ms = number(&m[3]);
             times.push(ms);
@@ -57,6 +67,7 @@ pub(super) async fn time_planner(case: &str, w: &World<'_>, id: &str) -> R<()> {
         "the planner copy reached a layout: {result}"
     );
     check!(case, !times.is_empty(), "the planner's calls were timed");
+    check!(case, saved == saves, "saved in the middle of the search");
     let key = format!("{case} planner {id}");
     let mut sorted = timing::best(&key, &times);
     sorted.sort_by(f64::total_cmp);

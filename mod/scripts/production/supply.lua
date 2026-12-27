@@ -96,8 +96,9 @@ function P.plan(rec, item, quality, need, opts)
   local here, skip = rec.entity.position, skipped(opts.exclude)
   local at, on = opts.at or here, base_supply.on()
   local list, spare = {}, opts.spare and chest_spare.counter(rec)
-  -- (What of the `n` it holds may go: of a chest, less what it keeps for what it feeds.)
+  -- (What of the `n` it holds may go: of a chest, less what it keeps for what it feeds; none of one gone since it was looked at.)
   local function free(m, n)
+    if not m.valid then return 0 end
     return spare and n > 0 and containers.is_chest(m.type) and spare(m, item, true, true, quality) or n
   end
   -- (An own or given place; past NEAR only when it is worth the walk.)
