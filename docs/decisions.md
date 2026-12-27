@@ -71,6 +71,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 | A hung block's job | the same, another block's job, a queued step | a goal's job, decided again |
 | Keep-busy, the goals, upkeep, the kit | everything | nothing |
 
+  - Falling back from what a clear can't meet goes over whatever job comes next, which waits.
 - **Who gets the engineer when it is free** (2026-12-26): the same engine, in one order, whichever clock looks first. Nothing takes it while one above could, so before this a queued order sometimes waited behind a turret round that started a few ticks earlier.
 
 | Order | Who | Why there |

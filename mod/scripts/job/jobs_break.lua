@@ -19,7 +19,7 @@
 --                  better_ammo, repairs, kit and kit_pass. Among these no order but the clocks: keep-busy and the turrets' upkeep take
 --                  turns (defense.upkeep_turn), upkeep, repairs and kit share a clock and go in that order (events_ticks, defense.tick)
 -- Without walk or job, so in no order: rod (a lightning rod beside it), armour, leave_seat (its own work may get it out of a vehicle).
--- fall_back: getting away from what it can't meet, at once.
+-- fall_back: getting away from what it can't meet, at once: over any job but one that gets away already.
 -- A new claimant that holds others back counts as due only while its own look will take the engineer, or put it off: whatever its
 -- look passes over would hold those below it for good.
 local locate = require("scripts.core.where")
@@ -150,7 +150,11 @@ function M.may_break(rec, why, other)
     return job and "keep" or "free"
   end
   if why == "armour" then return not job and "free" or nil end
-  if why == "fall_back" then return not (job or vehicle) and "free" or nil end
+  if why == "fall_back" then
+    -- (A job that went on would walk it back into what it falls back from: it waits.)
+    if vehicle or (job and (job.kind == "evade" or job.kind == "shelter")) then return nil end
+    return job and "keep" or "free"
+  end
   if why == "leave_seat" then return (not vehicle or rec.starter or engineer.may_get_out(rec)) and "free" or nil end
   if why == "hit" and job and job.kind == "clear" and not (job.fleet or job.over) then return nil, "fighting" end
   if why == "sally" and (locate.aboard(rec) or kit_off(rec) or crafts.held(rec) or (other and not idle(rec))) then return nil end

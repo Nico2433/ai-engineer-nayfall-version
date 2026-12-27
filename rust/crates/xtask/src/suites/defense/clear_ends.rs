@@ -1,5 +1,5 @@
 //! How a `clear` ends or reacts: bitten outside its fight, a fall back under a job set aside, one measure for setting out and calling
-//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten`.
+//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearfallback`.
 
 use super::siege_guns::gear;
 use super::*;
@@ -13,6 +13,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     };
     if wanted("clearbitten") {
         session.server(options(), bitten).await?;
+    }
+    if wanted("clearfallback") {
+        session.server(options(), fall_back).await?;
     }
     Ok(())
 }
@@ -87,5 +90,47 @@ async fn bitten(server: &Server) -> R<()> {
         "pick prepare siege_prepare siege_muster artillery board drive sally_arm sally_fill sally_go recover worm:fighting",
         "the stages a bite (and no more) has it react in, and the walk back under a worm"
     );
+    Ok(())
+}
+
+async fn fall_back(server: &Server) -> R<()> {
+    let case = "defense/clearfallback";
+    let feed = kitnext::world(server).await?;
+    gun_only(server, 0).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity r.defense={kit_on=true} e.insert{name='firearm-magazine',count=100} \
+        e.surface.create_entity{name='transport-belt',position={40.5,0.5},force='player'} rcon.print(1)").await?;
+    tool(&feed, "walk_to", json!({"x": -100, "y": 0})).await?;
+    modl(server, "local s=game.surfaces[1] local b=s.find_entities_filtered{name='transport-belt'}[1] local first \
+        for i=1,3 do local u=s.create_entity{name='small-biter',position={42+i*0.6,0.5},force='enemy'} u.disabled_by_script=true first=first or u end \
+        b.damage(1,game.forces.enemy,'physical',first) rcon.print(1)").await?;
+    until(
+        server,
+        "it goes for them",
+        60.0,
+        "local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.sally~=nil))",
+    )
+    .await?;
+    // More than it can meet, beside its way: the sally is called off, and the walk under it must not be what goes on.
+    modl(server, "local e=storage.engineers[0].entity for i=1,8 do local u=e.surface.create_entity{name='behemoth-biter',position={e.position.x+i*2-8,e.position.y-35},force='enemy'} u.disabled_by_script=true end rcon.print(1)").await?;
+    until(
+        server,
+        "the sally is called off",
+        30.0,
+        "local j=storage.engineers[0].job rcon.print(tostring(j==nil or j.sally==nil))",
+    )
+    .await?;
+    wait_ticks(server, 10).await?;
+    let now = say(server, "local r=storage.engineers[0] local j=r.job rcon.print((j and j.kind or 'none')..' '..(j and j.aside and j.aside.kind or 'none')..' '..(r.fall_back and 'marked' or 'clear'))").await?;
+    check_eq!(
+        case,
+        now.as_str(),
+        "evade walk clear",
+        "it falls back first, the walk waiting, and no mark stays"
+    );
+    // A mark from long ago (a save, a death): dropped, not run from.
+    let old = say(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.fall_back={tick=game.tick-3600,why='long gone'} rcon.print(1)").await?;
+    wait_ticks(server, 10).await?;
+    let after = say(server, "local r=storage.engineers[0] rcon.print((r.job and r.job.kind or 'none')..' '..(r.fall_back and 'marked' or 'clear'))").await?;
+    check_eq!(case, after.as_str(), "none clear", "an old mark: {old}");
     Ok(())
 }
