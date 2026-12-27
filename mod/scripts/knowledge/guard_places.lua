@@ -30,6 +30,16 @@ local function all()
   storage.guard = storage.guard or {}
   return storage.guard
 end
+-- What defends and so is never what is defended: turrets of every kind and owner, and the walls, gates and mines a ring or a hand puts
+-- round them. The cloud's spot is measured from nothing of these (auto/pollution): the guard's own turret was the building nearest the
+-- nest, so each reading put the spot 10 tiles past the last one put up, all the way to the nest, and walls would walk the same way.
+M.DEFENCES = {"ammo-turret", "electric-turret", "fluid-turret", "artillery-turret", "turret", "wall", "gate", "land-mine"}
+-- What an earlier middle isn't kept for: turrets, and what only passes by or runs out to them. (A wall counts here: one bitten is a
+-- front, and no guard puts walls up.)
+local NOT_KEPT = {["ammo-turret"] = true, ["electric-turret"] = true, ["fluid-turret"] = true, ["artillery-turret"] = true,
+  turret = true, ["land-mine"] = true, ["electric-pole"] = true, character = true, car = true, ["spider-vehicle"] = true,
+  ["construction-robot"] = true, ["logistic-robot"] = true, ["combat-robot"] = true, ["entity-ghost"] = true}
+
 -- (Every key of the table: a place's by its cell, the rings' and the spending's by their names.)
 local function key_of(surface, force, what) return surface .. ":" .. force .. ":" .. what end
 local function cell_of(surface, force, cx, cy) return key_of(surface, force, cx .. ":" .. cy) end
@@ -62,14 +72,24 @@ end
 -- Whether what stands at `at` counts for `p`: within COVER of its middle, or of an earlier one it kept.
 function M.covers(p, at) return util.distance(p.position, at) <= M.COVER or within(p.also, at) end
 
--- `p`'s middle goes to `to`. Where that leaves turrets of the old one behind, the old one is kept and they count on: without it
--- as many again would go up.
+-- Whether anything but turrets and what passes by stands within COVER of `at`: a middle turrets alone stand round (one an older build
+-- walked out toward a nest) isn't kept, and they count for nothing.
+function M.kept(surface, force, at)
+  for _, x in ipairs(game.surfaces[surface].find_entities_filtered{position = at, radius = M.COVER, force = game.forces[force]}) do
+    if not NOT_KEPT[x.type] then return true end
+  end
+  return false
+end
+
+-- `p`'s middle goes to `to`. Where that leaves turrets of the old one behind, the old one is kept and they count on (M.kept): without
+-- it as many again would go up.
 local function move(p, to)
   if to.x == p.position.x and to.y == p.position.y then return end
   local there = game.surfaces[p.surface].find_entities_filtered{position = p.position, radius = M.COVER, force = game.forces[p.force],
     type = arms.DEFENDER_TYPES}
   for _, t in ipairs(there) do
     if util.distance(to, t.position) > M.COVER and not within(p.also, t.position) then
+      if not M.kept(p.surface, p.force, p.position) then break end
       p.also = p.also or {}
       p.also[#p.also + 1] = p.position
       if #p.also > EARLIER then table.remove(p.also, 1) end

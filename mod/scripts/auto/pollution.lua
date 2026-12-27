@@ -63,9 +63,16 @@ end
 
 -- Where the engineer's buildings here stand, poles left out: read once for all the nests of a reading.
 local function built_spots(rec)
-  local poles, out = by_type.of(rec, "electric-pole"), {}
+  local skipped, out = {by_type.of(rec, "electric-pole")}, {}
+  -- (Nor what defends: guard_places.DEFENCES says why.)
+  for _, t in ipairs(places.DEFENCES) do skipped[#skipped + 1] = by_type.of(rec, t) end
+  local function skip(unit)
+    for _, set in ipairs(skipped) do
+      if set[unit] then return true end
+    end
+  end
   for unit, entity in pairs(by_type.here(rec)) do
-    if not poles[unit] and entity.valid then
+    if not skip(unit) and entity.valid then
       local at = entity.position
       out[#out + 1] = {x = at.x, y = at.y, unit = unit}
     end
