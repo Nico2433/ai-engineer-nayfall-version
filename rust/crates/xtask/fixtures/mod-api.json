@@ -394,10 +394,12 @@
     "clear_way": "function",
     "cleared": "function",
     "footprint": "function",
+    "own_pole": "function",
     "part_fits": "function",
     "pole_bypass": "function",
     "pole_swap": "function",
     "snap": "function",
+    "spent_poles": "function",
     "taken": "function"
   },
   "autopilot_hand": {
@@ -1154,6 +1156,7 @@
     "roamers": "function",
     "run_speed": "function",
     "siege_positions": "function",
+    "siege_short": "function",
     "standoff": "function",
     "tune": "table",
     "wreck_limit": "table"
@@ -2532,6 +2535,7 @@
   },
   "guard_places": {
     "COVER": "number",
+    "DEFENCES": "table",
     "MEMORY": "number",
     "NEAR_HOME": "number",
     "URGENT": "number",
@@ -2552,6 +2556,7 @@
     "ghost_taken": "function",
     "held": "function",
     "holder": "function",
+    "kept": "function",
     "list": "function",
     "lost": "function",
     "mend": "function",
@@ -2588,6 +2593,8 @@
     "picked": "function",
     "robot_built": "function",
     "robots_turrets": "function",
+    "short": "function",
+    "supplied": "function",
     "taken": "function"
   },
   "guards_need": {
