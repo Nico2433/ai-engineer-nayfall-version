@@ -663,3 +663,33 @@ async fn a_stop_with_only_a_goal_under_way_is_said() {
         })
         .await;
 }
+
+/// The mod's build order works without any turn of the model: a Stop of it is said too, or the model goes on with its own plan.
+#[tokio::test(flavor = "current_thread")]
+async fn a_stop_of_the_mods_own_work_is_said() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let t = setup(vec![
+                end("I'll build the drills first."),
+                end("ok"),
+                end("ok"),
+            ]);
+            t.turn().await;
+            t.say("finish the ghosts").await;
+            t.game.s.borrow_mut().autopilot = true;
+            t.tick().await;
+            t.game.s.borrow_mut().autopilot = false;
+            t.game.push("stop", json!({}));
+            t.turn().await;
+            t.say("scout there").await;
+            let sent = t.req(t.api.request_count() - 1)["messages"].to_string();
+            assert_eq!(sent.matches("Your owner stopped you").count(), 1, "{sent}");
+            // (With nothing under way a Stop says nothing.)
+            t.game.push("stop", json!({}));
+            t.turn().await;
+            t.say("and gears?").await;
+            let sent = t.req(t.api.request_count() - 1)["messages"].to_string();
+            assert_eq!(sent.matches("Your owner stopped you").count(), 1, "{sent}");
+        })
+        .await;
+}

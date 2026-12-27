@@ -13,6 +13,8 @@
 1 disk-folder engineer-core/cli/driver/homes: a folder inside OpenCode's home, which ensure_private_dir has just made private
 1 disk-folder engineer-core/config: a data folder named by the caller; only tests name one
 1 disk-folder engineer-core/integration: the desktop's own launcher and icon folders, which are public
+1 disk-folder engineer-core/modinstall: the holder of set-aside copies, in the game's mods folder, not ours to make private
+1 disk-folder engineer-core/modinstall/aside: the holder a folder an older app left loose is moved into, in the game's mods folder
 1 disk-folder engineer-core/paths: the system folder above ours; ours is then made private
 1 disk-folder engineer-core/settings: the desktop's autostart folder, which is public
 1 disk-remove ai-engineer/supervisor/legacy: the conversation files of an engineer removed for good
@@ -23,11 +25,13 @@
 4 disk-remove engineer-core/cli/proc: its own run folders, at their end or left by a dead app
 1 disk-remove engineer-core/credentials: the key file, when no key is left in it
 2 disk-remove engineer-core/integration: the launcher and icons it wrote, and the opt-out mark
-7 disk-remove engineer-core/modinstall: its own temporary and lock files, and mods it replaces, never through a link
+8 disk-remove engineer-core/modinstall: its own temporary and lock files, its holder when empty, and mods it replaces, never through a link
+1 disk-remove engineer-core/modinstall/aside: its own holder, only when empty
 1 disk-remove engineer-core/settings: the autostart entry, when turned off
 3 disk-write ai-engineer/supervisor/legacy: moves the old conversation to the engineer's key, all or none; fsx has no move
 1 disk-write engineer-core/applog: turns the log over in its own folder; fsx has no move
-7 disk-write engineer-core/modinstall: installs into the game's mods folder, not ours to make private; a file it replaces is put aside first and put back if the install fails
+8 disk-write engineer-core/modinstall: installs into the game's mods folder, not ours to make private; a file it replaces is put aside first and put back if the install fails
+2 disk-write engineer-core/modinstall/aside: moves what an older app left loose into a holder, and opens a file only to ask whether it can be replaced
 1 disk-write engineer-core/updater_appimage: a mark made only if absent, so an update is tried once
 4 env ai-engineer-desktop/main: the window's own switches for scripted runs and tracing
 2 env ai-engineer/opencode: the owner's preferred terminal

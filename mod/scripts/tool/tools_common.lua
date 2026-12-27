@@ -53,9 +53,9 @@ end
 local function at_place(rec, args)
   if type(args.place) ~= "string" or args.x ~= nil or args.y ~= nil then return args end
   local c = copies.shallow(args)
-  local p = memory.resolve_place(rec, args.place)
+  local p, said = memory.resolve_place(rec, args.place)
   c.x, c.y, c.place = p.x, p.y, nil
-  return c
+  return c, said
 end
 
 M.number_arg = number_arg

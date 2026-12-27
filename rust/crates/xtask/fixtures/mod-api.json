@@ -4249,7 +4249,11 @@
     "seeded": "function"
   },
   "where": {
+    "FRESH": "number",
+    "KEPT": "number",
     "aboard": "function",
+    "base": "function",
+    "builder": "function",
     "home": "function",
     "home_or_spawn": "function",
     "owner_player": "function",

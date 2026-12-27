@@ -83,15 +83,14 @@ pub(super) fn status_page(
                 ui.end_row();
             });
     });
-    if let Some(m) = view.mod_status.as_ref().filter(|m| m.mismatch()) {
+    if let Some(blocker) = view.mod_status.as_ref().and_then(|m| m.blocker()) {
+        ui.add_space(8.0);
+        ui.label(RichText::new(blocker).color(WARN));
+    }
+    if let Some(warning) = view.mod_status.as_ref().and_then(|m| m.warning()) {
         ui.add_space(8.0);
         ui.label(
-            RichText::new(format!(
-                "The Factorio mod installed is {}, this app is {}: protocol mismatch likely. Install the matching mod in Settings > Factorio mod.",
-                m.installed_version().unwrap_or("unknown"),
-                m.app
-            ))
-            .color(WARN),
+            RichText::new(format!("{warning} Install it in Settings > Factorio mod.")).color(WARN),
         );
     }
     // Several engineers: each one's own state (busy, waiting for the model server's slot, idle), by number, name and id.

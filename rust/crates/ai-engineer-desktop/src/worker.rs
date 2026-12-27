@@ -86,6 +86,8 @@ pub struct Worker {
     saving: tokio::sync::Mutex<()>,
     /// The log as the window has it.
     logs: Cell<Option<applog::Stamp>>,
+    /// What the window was last told of the mods folder.
+    mods: RefCell<Option<modinstall::Status>>,
     /// What is being done now, the latest last (the window shows that one).
     doing: RefCell<Vec<Rc<str>>>,
     su: RefCell<crate::model::SelfUpdate>,
@@ -198,6 +200,7 @@ async fn run(
         stops: Cell::new(0),
         saving: Default::default(),
         logs: Cell::new(None),
+        mods: RefCell::new(None),
         doing: Default::default(),
         commands: RefCell::new(None),
         su: RefCell::new(Default::default()),
@@ -233,6 +236,8 @@ async fn run(
             },
             _ = tick.tick() => {
                 w.push_logs();
+                // (Factorio opened or closed, or the mod changed by hand: the page follows.)
+                w.push_mod();
                 // The next look is due (its time, or a sign-in made elsewhere): the window's pickers follow it.
                 if w.catalog.stale() {
                     w.refresh_models();
@@ -383,7 +388,10 @@ impl Worker {
     /// The mod in the mods folder, for Settings and the Status warning.
     fn push_mod(&self) {
         if let Ok(dir) = modinstall::mods_dir() {
-            self.send(Update::Mod(modinstall::status(&dir)));
+            let now = modinstall::status(&dir);
+            if self.mods.replace(Some(now.clone())).as_ref() != Some(&now) {
+                self.send(Update::Mod(now));
+            }
         }
     }
 
