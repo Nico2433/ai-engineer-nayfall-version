@@ -498,10 +498,10 @@ pub(super) async fn loadout(server: &Server) -> R<()> {
     // heavy gun isn't needed and the shotgun is left out because the SMG covers its job (said why).
     let set = |priority: bool, railgun: bool| {
         format!(
-            "local K=mod('kit') local e=game.surfaces[1].find_entities_filtered{{type='character'}}[1] e.teleport({{0,0}}) e.clear_items_inside() for _,c in ipairs({{'bullet','shotgun-shell'}}) do e.force.set_ammo_damage_modifier(c,0) e.force.set_gun_speed_modifier(c,0) end \
+            "local e=game.surfaces[1].find_entities_filtered{{type='character'}}[1] e.teleport({{0,0}}) e.clear_items_inside() for _,c in ipairs({{'bullet','shotgun-shell'}}) do e.force.set_ammo_damage_modifier(c,0) e.force.set_gun_speed_modifier(c,0) end \
              for _,i in ipairs({{{{'submachine-gun',1}},{{'shotgun',1}},{{'rocket-launcher',1}},{{'piercing-rounds-magazine',100}},{{'shotgun-shell',100}},{{'explosive-rocket',50}},{{'rocket',50}}}}) do e.insert{{name=i[1],count=i[2]}} end \
              {rail} storage.arm_priority=storage.arm_priority or {{}} storage.arm_priority[e.unit_number]={prio} \
-             local r=K.roles(e,function(n) return e.get_item_count(n)>0 end,function(n) return e.get_item_count(n) end) \
+             local r=mod('gear').roles_by(e,function(n) return e.get_item_count(n)>0 end,function(n) return e.get_item_count(n) end) \
              local function f(i) return i and (i.name..'+'..i.ammo) or 'none' end rcon.print(f(r.general)..' | '..f(r.area)..' | '..f(r.priority)..' | '..f(r.backup)..' | '..table.concat(r.notes,'; '))",
             rail = if railgun {
                 "e.insert{name='railgun',count=1} e.insert{name='railgun-ammo',count=50}"

@@ -67,7 +67,7 @@ local function damage_only(cap) return #cap.info.hits > 0 and not cap.sticker an
 -- Whether the area gun it carries, with its ammo to hand, does more than its best damage capsule: from then on damage grenades are
 -- not stocked, crafted or thrown (utility capsules are).
 function M.better_area(e)
-  local area = M.roles(e).area
+  local area = gear.roles(e).area
   if not (area and area.ammo and e.get_item_count(area.ammo) + (function()
     local n, ammo, guns = 0, e.get_inventory(defines.inventory.character_ammo), e.get_inventory(defines.inventory.character_guns)
     for i = 1, #guns do if ammo[i].valid_for_read and ammo[i].name == area.ammo then n = n + ammo[i].count end end
@@ -104,9 +104,6 @@ local function thrown_score(n, e)
   for _, d in ipairs(t.info.dot) do sum = sum + d.amount * 5 end
   return sum
 end
--- Which guns in which role, their rounds and the toughest enemy remembered are combat/gear's: these are its names on the kit's table.
-local roles = gear.roles
-M.feed_gun, M.feed_turrets, M.note_priority, M.priority_line, M.ROLE_KEYS = gear.feed_gun, gear.feed_turrets, gear.note_priority, gear.priority_line, gear.ROLE_KEYS
 -- What is in each gun slot, from the gun and the ammo loaded (never from a name). `area` of a gun with nothing loaded isn't said:
 -- what it could fire takes counting what can be made, and whoever shoots now (select, engage) only asks about the loaded ones.
 local function slots(e)
@@ -161,7 +158,6 @@ local function slot_roles(e)
   return list
 end
 M.slot_roles = slot_roles
-M.roles = roles
 -- Which gun is in hand: the long-range one while the nearest enemy is beyond the short one's reach, the short one when they are
 -- close (cornered), the area one only for a clump of them with nothing of ours in the blast. Never the area one near own buildings.
 function M.select(rec)
@@ -391,11 +387,11 @@ local function fill_guns(rec, e, t)
   t = t or defense.kit.targets(rec)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local r = roles(e)
+  local r = gear.roles(e)
   local want = {}
   local function add(info) if info then for _, w in ipairs(want) do if w.name == info.name then return end end want[#want + 1] = info end end
   -- (A gun is kept and equipped in a role only with its ammo in hand (fetched by arm, held, or makeable now). A gun whose ammo stayed in a chest is left.)
-  for _, key in ipairs(M.ROLE_KEYS) do
+  for _, key in ipairs(gear.ROLE_KEYS) do
     local info = r[key]
     if info and (e.get_item_count(info.ammo) > 0 or handcraft.count(e, info.ammo) > 0) then add(info) end
   end
@@ -496,4 +492,4 @@ local function is_kit(name)
 end
 
 local ROBOTS_MAX = 100 -- the most construction robots fetched for a roboport's limit (two stacks)
-return {ROBOTS_MAX = ROBOTS_MAX, fill_ammo = fill_ammo, fill_guns = fill_guns, heal_names = heal_names, is_kit = is_kit, pick = pick, roboport_items = roboport_items, robot_items = robot_items, roboport_score = roboport_score, robot_limit = robot_limit, robot_score = robot_score, roles = roles, slot_roles = slot_roles, thrown_score = thrown_score, usable_capsules = usable_capsules}
+return {ROBOTS_MAX = ROBOTS_MAX, fill_ammo = fill_ammo, fill_guns = fill_guns, heal_names = heal_names, is_kit = is_kit, pick = pick, roboport_items = roboport_items, robot_items = robot_items, roboport_score = roboport_score, robot_limit = robot_limit, robot_score = robot_score, slot_roles = slot_roles, thrown_score = thrown_score, usable_capsules = usable_capsules}

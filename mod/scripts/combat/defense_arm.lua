@@ -13,7 +13,7 @@ local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local crafts = require("scripts.crew.crafts")
-local gear = require("scripts.crew.gear_swap")
+local gear_swap = require("scripts.crew.gear_swap")
 local jobs = require("scripts.job.jobs")
 local defense_expect = require("scripts.combat.defense_expect")
 local route = require("scripts.crew.vehicle_route")
@@ -22,6 +22,7 @@ local item_of = require("scripts.core.grid").item_of
 local gunproto = require("scripts.core.gun_proto")
 local proto = require("scripts.core.proto")
 local how_near = require("scripts.knowledge.calm")
+local gear = require("scripts.combat.gear")
 local ammo_names = defense_ammo.ammo_names
 local categories_of = defense_ammo.categories_of
 local craft = defense_ammo.craft
@@ -62,7 +63,7 @@ end
 -- Whether `main` takes all that comes out of `grid`, pieces and what their burners hold: by item and quality, a stack for every stack
 -- size of them past what its part-filled stacks still take. Asked before worn armor is changed or stripped: a piece lifted with no room
 -- is lost, and an armor changed with pieces in it carries them off to a chest.
--- (No stack is spare for the armor coming off: it goes into the very stack the new one leaves, gear.exchange swaps them. A roboport
+-- (No stack is spare for the armor coming off: it goes into the very stack the new one leaves, gear_swap.exchange swaps them. A roboport
 -- holds no robots to make room for: `take` brings out the piece alone.)
 local function room_for_pieces(grid, main)
   local out = {}
@@ -125,7 +126,7 @@ function M.wear_best(rec)
   local name = best.name
   local carried = {robots = equipped and fleet(worn.grid, main) or 0}
   carried.pieces = strip_grid(worn, main)
-  gear.exchange(main, worn, best)
+  gear_swap.exchange(main, worn, best)
   if equipped and worn.grid then grid_fill(worn.grid, main, nil, carried) end
   local player = locate.owner_player(rec)
   if player and player.connected then gui.note(rec.id, "Put on " .. name .. ".") end
@@ -248,7 +249,7 @@ function M.arm(rec, args)
   local at, why_there = M.arm_target(rec, args)
   local enemies = threat.enemies(e.surface, e.force, at, threat.ARMING)
   local incoming = threat.incoming(enemies)
-  if M.kit then M.kit.note_priority(e, enemies) end
+  gear.note_priority(e, enemies)
 
   -- Gun: the most damage a second with what it can be fed (the pack's ammo and what is loaded), whatever slot or the pack it is in.
   local held_gun
@@ -262,7 +263,7 @@ function M.arm(rec, args)
   local function keeps_place(g)
     local i = slot_of[g] or 1
     if i == 1 then return false end
-    role = role or M.kit and M.kit.roles(e) or {}
+    role = role or gear.roles(e)
     if (role.area and role.area.name == g) or (role.priority and role.priority.name == g) then return true end
     local loaded = ammo[i]
     if not (role.general and role.general.name ~= g and loaded.valid_for_read) then return false end
@@ -320,14 +321,14 @@ function M.arm(rec, args)
   for _, g in ipairs(swapping and {} or arms.hand_guns()) do
     -- (Cheapest question first: unlocked, then what it is worth, then whether there is what it takes.)
     local v = handcraft.can(e, g) and worth(g)
-    if v and v > best_worth and gear.can(rec, g) then better, best_worth = g, v end
+    if v and v > best_worth and gear_swap.can(rec, g) then better, best_worth = g, v end
   end
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
   -- What would be better but for what it wears, and why that stays on (`craft` says the same).
   local function kept_on(names, beats)
     for _, name in ipairs(read and not swapping and names or {}) do
-      local a = handcraft.can(e, name) and beats(name) and gear.ask(rec, name, 1)
-      if a and a.why then missing[#missing + 1] = name .. ": " .. gear.said(a) return end
+      local a = handcraft.can(e, name) and beats(name) and gear_swap.ask(rec, name, 1)
+      if a and a.why then missing[#missing + 1] = name .. ": " .. gear_swap.said(a) return end
     end
   end
   if not better then kept_on(arms.hand_guns(), function(g) return worth(g) > have end) end
@@ -406,12 +407,12 @@ function M.arm(rec, args)
       -- (The equipment of the armor coming off goes into the new one's plan, its roboport with the robots it had.)
       carried = {robots = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0}
       carried.pieces = strip_grid(worn, main)
-      gear.exchange(main, worn, stack)
+      gear_swap.exchange(main, worn, stack)
     end
   end
   local better_armor
   for _, a in ipairs(swapping and {} or items_of_type("armor")) do
-    if armor_value(a, incoming) > best and (not better_armor or armor_value(a, incoming) > armor_value(better_armor, incoming)) and gear.can(rec, a) then better_armor = a end
+    if armor_value(a, incoming) > best and (not better_armor or armor_value(a, incoming) > armor_value(better_armor, incoming)) and gear_swap.can(rec, a) then better_armor = a end
   end
   if better_armor and make(better_armor, 1) > 0 then crafting[#crafting + 1] = better_armor end
   if not better_armor then kept_on(items_of_type("armor"), function(x) return armor_value(x, incoming) > best end) end
@@ -550,7 +551,7 @@ function M.arm(rec, args)
     long_shot = #long_shot > 0 and long_shot or nil,
     equipped = {weapons = weapons_text(e), armor = now and now.armor or nil},
     reasoning = reasoning(enemies, chosen, chosen_v or 0, alt, alt_v or 0, now and now.armor, kept_off,
-      M.kit and M.kit.priority_line(e, enemies, why_there) or nil),
+      gear.priority_line(e, enemies, why_there)),
     grids = #grids > 0 and grids or nil,
     vehicles = #vehicle_guns > 0 and vehicle_guns or nil,
     other_vehicles = others > 0 and (others .. " more vehicle(s) stand about, not armed; to arm one, get in it, ping it or call defense arm with vehicle=<name>") or nil,

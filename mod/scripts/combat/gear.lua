@@ -64,14 +64,19 @@ local function facts_of(e, has, count)
   }
 end
 
--- The roles over the guns it has or could make (with `has(item)`: over what can be fetched): see gear_decide.roles.
-function M.roles(e, has, count)
+-- The roles over the guns it has or could make (with `has(item)`: over what can be fetched): see gear_decide.roles. A view for
+-- tests, whose `has` and `count` don't agree: nothing in the mod calls it.
+function M.roles_by(e, has, count)
   return handcraft.look(e, function()
     local facts = facts_of(e, has, count)
     local proto = priority_of(e)
     facts.top = proto and {name = proto.name, entry = entry_of(e, proto)} or nil
     return D.roles(facts)
   end)
+end
+-- The same for whoever asks in the mod: with `count(item)`, how many there are of each in what can be fetched.
+function M.roles(e, count)
+  return M.roles_by(e, count and function(n) return count(n) > 0 end, count)
 end
 -- Whether what the gun `g` would be fed with, of what it holds or can make, hits an area.
 function M.hits_area(e, g) return D.gun(facts_of(e), g).area end

@@ -110,7 +110,7 @@ async fn main_gun(server: &Server, feed: &mut Feed) -> R<()> {
                     idle(server, feed, "armmain").await?;
                 }
                 let got = modj(server, "local r=storage.engineers[0] local g=r.entity.get_inventory(defines.inventory.character_guns)[1] \
-                     local gen=mod('kit').roles(r.entity).general \
+                     local gen=mod('gear').roles(r.entity).general \
                      rcon.print(helpers.table_to_json({slot=g.valid_for_read and g.name or 'none',planned=gen and gen.name or 'none'}))")
                     .await?;
                 let slot = got["slot"].as_str().unwrap_or("none");
