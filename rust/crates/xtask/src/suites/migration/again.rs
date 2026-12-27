@@ -122,7 +122,7 @@ pub(super) async fn run(s: &Session) -> R<()> {
         let ran = lua(server, "rcon.print(tostring(storage.jobs_from > game.tick))").await?;
         check!(CASE, ran == "true", "on_configuration_changed ran: {ran}");
         let after = lua(server, &format!("{LUA_OBJ}{SNAP}")).await?;
-        let before = before.borrow();
+        let before = before.borrow().clone();
         for (was, is) in before.lines().zip(after.lines()) {
             check!(CASE, was == is, "changed by the load:\nwas {was}\nis  {is}");
         }
