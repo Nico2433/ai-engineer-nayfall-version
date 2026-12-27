@@ -115,4 +115,9 @@ What is still outside an engine is counted, not guessed: the lists of [`check`](
   4. **The designer evaluates it**, then it is joined.
 - The engines move with the procedures that ask them: a step's decision goes into its engine when that step is done. The order is in the [roadmap](roadmap.md#next); getting an item comes first, because nearly every other procedure uses it.
 - An engine has moved when its row in `check`'s lists is empty, nothing in it is outside its one matter, its answers are the four above, and its decisions have cases that need no game played out.
+- **0.3.0 is done when** (owner, 2026-12-27: it is the last restructuring; 0.2.80 was meant to be it and still had repeated code and several places deciding the same thing):
+  1. every question with two answers found level by level has one, or stands written down with why both stay;
+  2. no line of `check`'s lists waits for a step: what is left says "stays, because";
+  3. somebody who designed and built none of it goes through the whole mod looking for a second decider or a copied rule, and what is found is mended before the release.
+- **After it**, a new feature names in its design the engine that decides each of its questions. A question that has an engine becomes a rule of that engine, never a second place; one that has none gets its engine first. A mend that needs a second place is a sign that the engine lacks a fact or a rule.
 - Folders stay as they are. They say what a file is about; the file's header says its layer where it isn't plain.
