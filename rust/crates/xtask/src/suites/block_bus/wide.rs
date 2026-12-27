@@ -57,7 +57,7 @@ const SINKS: &str = r#"local s, f, frame = game.surfaces[1], game.forces.player,
     end rcon.print('{}')"#;
 
 const LAYING: &str = "local b = storage.blocks.list[storage.block] local l = b and b.laying \
-    rcon.print(helpers.table_to_json({k = l and l.k, n = l and #l.groups, phase = b and b.phase, why = b and b.why, undo = b and b.undo and #b.undo or 0}))";
+    rcon.print(helpers.table_to_json({k = l and l.k, n = l and #l.groups, phase = b and b.phase, why = b and b.why, rounds = b and b.rounds, undo = b and b.undo and #b.undo or 0}))";
 
 async fn belts(server: &Server) -> R<Value> {
     Ok(modj(server, BELTS).await?["tiles"].clone())
@@ -119,6 +119,11 @@ async fn begin(server: &Server, dir: u8, far: &str) -> R<Start> {
 
 /// Runs slowly until some groups of the taps are in and the rest aren't.
 async fn between(server: &Server) -> R<()> {
+    between_at(server, 3).await
+}
+
+/// The same, once the group before the `k`th is in.
+async fn between_at(server: &Server, from: i64) -> R<()> {
     modj(server, "game.speed = 1 rcon.print('{}')").await?;
     let at = server
         .until_every(
@@ -127,7 +132,7 @@ async fn between(server: &Server) -> R<()> {
             Duration::from_millis(100),
             async || {
                 let v = modj(server, LAYING).await?;
-                let some = v["k"].as_i64().is_some_and(|k| k >= 3);
+                let some = v["k"].as_i64().is_some_and(|k| k >= from);
                 let over = v["phase"] == json!("measure") || v["phase"] == json!("blocked");
                 let got = if some {
                     Some(v)
@@ -245,11 +250,33 @@ pub(super) async fn far_side(server: &Server) -> R<()> {
 
     let start = begin(server, 1, "south").await?;
     between(server).await?;
-    modj(
-        server,
-        "mod('tools').run(storage.who, 'stop', {}) rcon.print('{}')",
-    )
-    .await?;
+    // (More stops than the rounds a closed way gets: a Stop isn't one.)
+    for n in 0..6 {
+        if n > 0 {
+            between(server).await?;
+        }
+        modj(
+            server,
+            "mod('tools').run(storage.who, 'stop', {}) game.tick_paused = false rcon.print('{}')",
+        )
+        .await?;
+        server
+            .until_every(
+                "what is in to be taken up",
+                120.0,
+                Duration::from_millis(100),
+                async || {
+                    let v = modj(server, LAYING).await?;
+                    check!(
+                        T,
+                        v["phase"] != json!("blocked") && v["rounds"].is_null(),
+                        "stop {n}: {v}"
+                    );
+                    Ok(v["k"].is_null().then_some(()))
+                },
+            )
+            .await?;
+    }
     run_on(server).await?;
     in_and_out(server, &start, "stopped between groups").await?;
     let said = modj(server, "local n = 0 for _, l in ipairs(storage.chat_log[storage.who] or {}) do if type(l.text) == 'string' and l.text:find('stopped on the way between the taps', 1, true) then n = n + 1 end end rcon.print(helpers.table_to_json({n = n}))").await?;
@@ -257,6 +284,49 @@ pub(super) async fn far_side(server: &Server) -> R<()> {
         T,
         said["n"].as_i64().is_some_and(|n| n > 0),
         "a stop takes what is in out first: {said}"
+    );
+
+    // The way to the second spot closed: a few rounds, then it says so, with the lines whole.
+    let start = begin(server, 1, "south").await?;
+    between_at(server, 2).await?;
+    modj(server, CAGE).await?;
+    run_on(server).await?;
+    let at = server
+        .until("the block to give up", 150.0, async || {
+            let v = modj(server, LAYING).await?;
+            Ok((v["phase"] == json!("blocked")).then_some(v))
+        })
+        .await?;
+    println!("  way closed: {}", at["why"]);
+    check!(
+        T,
+        at["rounds"] == json!(5)
+            && at["why"]
+                .as_str()
+                .is_some_and(|w| w.contains("I couldn't get to") && w.contains("5 times over")),
+        "a closed way: {at}"
+    );
+    as_it_was(server, &start, "way closed").await?;
+    modj(
+        server,
+        "settings.global['ai-engineer-teleport-when-stuck'] = {value = true} storage.engineers[storage.who].entity.character_running_speed_modifier = 0 rcon.print('{}')",
+    )
+    .await?;
+    ask(server, json!({"action": "resume", "id": start.id}))
+        .await?
+        .map_err(|e| format!("[{T}] resume: {e}"))?;
+    in_and_out(server, &start, "the way open again").await?;
+
+    // Cancelled where the taps can't be reached: what couldn't go back earlier is named too.
+    modj(server, "local b = storage.blocks.list[storage.block] local function at(x) return {op = 'place', name = 'transport-belt', position = {x = x, y = 500.5}, dir = 0, step = x} end \
+        b.undo, b.stays, b.tries, b.phase = {at(500.5)}, {at(600.5)}, 3, 'cancel' rcon.print('{}')").await?;
+    let at = reaches(server, &["cancelled"]).await?;
+    check!(
+        T,
+        at["why"]
+            .as_str()
+            .is_some_and(|w| w.contains("500.5") && w.contains("600.5")),
+        "both are named: {at}"
     );
 
     let start = begin(server, 1, "south").await?;
@@ -334,6 +404,8 @@ pub(super) async fn far_side(server: &Server) -> R<()> {
         .await?
         .map_err(|e| format!("[{T}] resume: {e}"))?;
     in_and_out(server, &start, "after dying, with parts again").await?;
+    // (Last: what it starts to build takes materials the cases above need.)
+    older_budget(server).await?;
     Ok(())
 }
 
@@ -343,6 +415,37 @@ const DEAD: &str = "local rec = storage.engineers[storage.who] local b = storage
 
 /// Everything the taps of the wide bus take, for an engineer back with nothing.
 const KIT: &str = "local e = storage.engineers[storage.who].entity for _, n in pairs({'transport-belt', 'underground-belt', 'splitter'}) do e.insert{name = n, count = 100} end rcon.print('{}')";
+
+/// The engineer's legs stopped and no teleport when stuck: every walk fails, as over a way that is closed, with no tile
+/// of the taps touched.
+const CAGE: &str = "settings.global['ai-engineer-teleport-when-stuck'] = {value = false} storage.engineers[storage.who].entity.character_running_speed_modifier = -1 rcon.print('{}')";
+
+/// A search of the lines saved in its middle by an earlier build: started again, not an error.
+async fn older_budget(server: &Server) -> R<()> {
+    let case = wide(1);
+    fresh(server, &case).await?;
+    modj(server, "game.speed = 1 rcon.print('{}')").await?;
+    let (x, y) = mark(&case);
+    let added = ask(
+        server,
+        json!({"item": RED, "x": x, "y": y, "side": "south"}),
+    )
+    .await?
+    .map_err(|e| format!("[{T}] {e}"))?;
+    remember(server, &added["id"]).await?;
+    wait(server, "the lines being watched", |s| {
+        s["phase"] == json!("budget")
+    })
+    .await?;
+    modj(server, "local q = storage.blocks.list[storage.block].budget q.feed, q.unknown, q.pass, q.at = nil, nil, 1, 1 q.machines = {storage.engineers[storage.who].entity} game.speed = 30 rcon.print('{}')").await?;
+    let at = reaches(server, &["build", "taps", "measure", "blocked"]).await?;
+    check!(
+        T,
+        at["phase"] != json!("blocked"),
+        "an older build's search: {at}"
+    );
+    Ok(())
+}
 
 /// Saved between two groups and loaded again: the laying goes on from where it was.
 pub(super) async fn over_a_load(s: &Session) -> R<()> {
