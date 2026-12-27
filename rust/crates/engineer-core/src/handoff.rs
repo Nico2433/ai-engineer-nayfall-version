@@ -605,7 +605,7 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>, cut: bool) -> Str
     }
     lines.extend(section(
         if past {
-            "Earlier requests (past: all closed, done, failed or replaced by a newer one; only your owner's newest request, further down, is current; never do one again unless your owner asks again now)"
+            "Earlier requests (past: all closed; only your owner's newest request, further down, is current; never do one again unless your owner asks again now)"
         } else {
             "Requests"
         },

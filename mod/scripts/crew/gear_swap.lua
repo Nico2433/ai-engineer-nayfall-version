@@ -34,6 +34,15 @@ local function worn(e)
   return out, other
 end
 
+-- Whether items `a` and `b` are worn alike: two armors, two guns, or two pieces of one kind of equipment.
+local function alike(a, b)
+  local x, y = prototypes.item[a], prototypes.item[b]
+  if not (x and y) then return false end
+  local p, q = x.place_as_equipment_result, y.place_as_equipment_result
+  if p or q then return p ~= nil and q ~= nil and p.type == q.type end
+  return x.type == y.type
+end
+
 -- Whether `product` is better for it than `name`, which it wears: read off the prototypes. An armor that is as good in every
 -- resistance and in grid cells; a gun that does more; a grid piece of the same kind made out of this one (a later mark).
 local function better(e, product, name, kind)
@@ -41,8 +50,7 @@ local function better(e, product, name, kind)
   if not p then return false end
   if kind == "armor" then return p.type == "armor" and threat.outclasses(product, name) end
   if kind == "gun" then return p.type == "gun" and arms.gun_value(e.force, product) > arms.gun_value(e.force, name) end
-  local new, old = p.place_as_equipment_result, prototypes.item[name].place_as_equipment_result
-  return new ~= nil and old ~= nil and new.type == old.type
+  return alike(product, name)
 end
 
 -- Why it can't do without what it wears just now, or nil.
@@ -119,7 +127,12 @@ function M.ask(rec, recipe, want, say)
     end
   end
   why = why or M.bad_moment(rec) or (not room(e, takes, on) and "your inventory has no room for what comes off") or nil
-  return {n = why and 0 or want, takes = takes, product = product, why = why}
+  local mid = {} -- (what is made on the way, in the order it is made)
+  for _, c in ipairs(plan.crafts) do
+    local made = handcraft.product(prototypes.recipe[c[1]])
+    if made ~= product then mid[#mid + 1] = made end
+  end
+  return {n = why and 0 or want, takes = takes, product = product, why = why, mid = mid}
 end
 
 local function named(takes)
@@ -147,7 +160,7 @@ function M.take(rec, order)
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local guns = e.get_inventory(defines.inventory.character_guns)
   local on = worn(e)
-  local swap = {takes = a.takes, product = a.product, had = a.product and e.get_item_count(a.product) or 0, pieces = {}, guns = {}}
+  local swap = {takes = a.takes, product = a.product, mid = a.mid, had = a.product and e.get_item_count(a.product) or 0, pieces = {}, guns = {}}
   rec.swap = swap
   local function lift(q)
     local piece = {name = q.name, item = grids.item_of(q), quality = grids.quality_name(q.quality), position = {x = q.position.x, y = q.position.y}}
@@ -185,6 +198,23 @@ function M.take(rec, order)
   end
 end
 
+-- The pieces it lifted out of the grid, {[item] = n}: they go back, so they aren't spare gear.
+function M.lifted(rec)
+  local out = {}
+  for _, p in ipairs(rec.swap and rec.swap.pieces or {}) do out[p.item] = (out[p.item] or 0) + 1 end
+  return out
+end
+
+-- `name` while the pack has one, else the furthest along of what was made of it on the way to the product (a craft cut
+-- short left it turned into that). nil: neither, or the game has no such item any more.
+local function at_hand(main, swap, name)
+  if prototypes.item[name] and main.get_item_count(name) > 0 then return name end
+  for i = #(swap.mid or {}), 1, -1 do
+    local made = swap.mid[i]
+    if alike(made, name) and main.get_item_count(made) > 0 then return made end
+  end
+end
+
 -- The order it was taken off for is out of the game's queue, made or not: the new one goes on where it was made, else the old
 -- one goes back, and the grid's pieces to their places.
 function M.finish(rec)
@@ -196,23 +226,26 @@ function M.finish(rec)
   local main = e.get_main_inventory()
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local guns = e.get_inventory(defines.inventory.character_guns)
+  -- (A mod can have gone since it was taken off, with the thing it was for.)
   local product = swap.product
-  local made = product ~= nil and e.get_item_count(product) > swap.had
-  local proto = made and prototypes.item[product] or nil
+  local proto = product and prototypes.item[product] or nil
+  if proto and e.get_item_count(product) <= swap.had then proto = nil end
   if swap.armor then
     local name = (proto and proto.type == "armor") and product or swap.armor
     if not (armor.valid_for_read and armor.name == name) then
-      local stack = main.find_item_stack(name)
+      local found = at_hand(main, swap, name)
+      local stack = found and main.find_item_stack(found)
       if stack then M.exchange(main, armor, stack) end
     end
     if armor.valid_for_read then
-      gui.note(rec.id, name == swap.armor and ("Put the " .. armor.name .. " back on.") or ("Put on " .. armor.name .. "."))
+      gui.note(rec.id, armor.name == swap.armor and ("Put the " .. armor.name .. " back on.") or ("Put on " .. armor.name .. "."))
     end
   end
   for _, g in ipairs(swap.guns) do
     local name = (proto and proto.type == "gun") and product or g.name
     if not (guns[g.slot].valid_for_read and guns[g.slot].name == name) then
-      local stack = main.find_item_stack(name)
+      local found = at_hand(main, swap, name)
+      local stack = found and main.find_item_stack(found)
       if stack then M.exchange(main, guns[g.slot], stack) end
     end
   end
@@ -222,16 +255,19 @@ function M.finish(rec)
   local piece = proto and proto.place_as_equipment_result
   local used, at = {}, nil
   for name, n in pairs(piece and swap.takes or {}) do used[name] = n end
+  local function put(item, eq, quality, position)
+    return grids.put_from(grid, main, item, eq, quality, position) or grids.put_from(grid, main, item, eq, quality)
+  end
   for _, p in ipairs(swap.pieces) do
     if (used[p.item] or 0) > 0 then
       used[p.item], at = used[p.item] - 1, at or p.position
-    elseif not grids.put_from(grid, main, p.item, p.name, p.quality, p.position) then
-      grids.put_from(grid, main, p.item, p.name, p.quality)
+    else
+      local found = at_hand(main, swap, p.item)
+      if found == p.item then put(p.item, p.name, p.quality, p.position)
+      elseif found then put(found, prototypes.item[found].place_as_equipment_result.name, "normal", p.position) end
     end
   end
-  if piece and not grids.put_from(grid, main, product, piece.name, "normal", at) then
-    grids.put_from(grid, main, product, piece.name, "normal")
-  end
+  if piece then put(product, piece.name, "normal", at) end
   grids.refuel(grid, main)
 end
 

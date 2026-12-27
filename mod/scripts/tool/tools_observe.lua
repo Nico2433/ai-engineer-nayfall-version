@@ -538,7 +538,7 @@ local function turrets_said(rec, name)
     for _, t in pairs(built.of(rec, kind)) do if t.valid then mine[#mine + 1] = t end end
   end
   table.sort(mine, function(a, b) return a.unit_number < b.unit_number end)
-  local words = turret_posts.words(mine)
+  local words = turret_posts.words(mine, rec.entity)
   return next(words) and words or nil
 end
 

@@ -56,6 +56,26 @@ pub fn parse_line(kind: CliKind, line: &str) -> Vec<CliEvent> {
     }
 }
 
+/// Whether a line proves the run is at work though it says nothing: reasoning, a step, a piece of a reply under way.
+/// (A retry and an error aren't: the CLI is then waiting, not working.)
+pub fn shows_life(kind: CliKind, line: &str) -> bool {
+    let Ok(e) = wire::parse(line) else {
+        return false;
+    };
+    let is = e["type"].as_str().unwrap_or("");
+    match kind {
+        CliKind::ClaudeCode => {
+            is == "stream_event"
+                || (is == "system" && e["subtype"] == "thinking_tokens")
+                || (is == "assistant" && !e["error"].is_string())
+        }
+        CliKind::Codex => {
+            is == "turn.started" || (is.starts_with("item.") && e["item"]["type"] != "error")
+        }
+        CliKind::OpenCode => matches!(is, "step_start" | "step_finish" | "reasoning"),
+    }
+}
+
 fn claude_events(e: &Value) -> Vec<CliEvent> {
     let mut out = vec![];
     if e["type"] == "system"

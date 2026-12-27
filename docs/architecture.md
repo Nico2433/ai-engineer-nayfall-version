@@ -100,7 +100,12 @@ What is still outside an engine is counted, not guessed: the lists of [`check`](
 ## Moving to it
 
 - **One designs, another builds, the first evaluates** (owner). Each engine or procedure starts as a written design: what it decides or orders, its steps, the four answers, what it gives back when it stops, the cases that prove it. Whoever builds it says where they left the design and why. The designer then reads the code against it, and only then is it joined. A small mend with its failing case needs none of this.
-- **0.3.0:** written down. What is built new follows it, the turrets sized to the attack first (`combat/guard`).
-- **After it, one engine at a time**, each with its cases before and after, and no change a player didn't ask for. The order is in the [roadmap](roadmap.md#next), starting with where an item is had. Not all at once: that would break what works.
+- **0.2.80:** written down. What is built new follows it, the turrets sized to the attack first (`combat/guards`).
+- **0.3.0 is this move and nothing else** (owner, 2026-12-27), one procedure at a time, each with its cases before and after, and no change a player didn't ask for. Not all at once: that would break what works. For each:
+  1. **Go down level by level** and write what it does today: the steps, what each asks for, what it decides by itself, what it writes to the game, down to the last function. Until that is clear, nothing is designed.
+  2. **Design it**: its steps as actions, the engine each one asks, what moves into those engines, the answers, how it stops.
+  3. **Build it** by the design, by someone else.
+  4. **The designer evaluates it**, then it is joined.
+- The engines move with the procedures that ask them: a step's decision goes into its engine when that step is done. The order is in the [roadmap](roadmap.md#next); getting an item comes first, because nearly every other procedure uses it.
 - An engine has moved when its row in `check`'s lists is empty, its answers are the four above, and its decisions have cases that need no game played out.
 - Folders stay as they are. They say what a file is about; the file's header says its layer where it isn't plain.

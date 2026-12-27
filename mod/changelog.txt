@@ -1,5 +1,5 @@
 ---------------------------------------------------------------------------------------------------
-Version: 0.3.0
+Version: 0.2.80
 Date: 26. 12. 2026
   Features:
     - Ping your main bus and ask it to make an item. It sizes the block of machines from what the belts had to spare.
@@ -29,6 +29,7 @@ Date: 26. 12. 2026
     - /ai color red or /ai color 0 128 255 changes your engineer's color in the world, on the map and in chat.
     - It can upgrade what it wears: the old armor, gun or grid piece comes off for the craft and the new one goes on.
     - Choose each model's reasoning effort where you choose the model, from the levels that model says it takes.
+    - The app saves several games' RCON connections: add yours and a friend's once, then pick one in Settings.
   Optimizations:
     - Faster goal planning in large mod packs. Rechecking research for each recipe once froze the game for 16 seconds.
     - Autopilot spreads planning over time, reducing pauses after loading and late in the game.
@@ -95,6 +96,10 @@ Date: 26. 12. 2026
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
     - A robot flying over a belt or a building spot is no longer taken for something standing there.
+    - A siege takes the other gun to the biters that spit at it from a distance, instead of standing in their acid.
+    - A siege shoots the nest or worm standing in front first, not at one its rounds can't reach.
+    - The artillery counts the shells a nest really takes as the enemy evolves.
+    - A clear counts the health nests really have (more than their prototype's as the enemy evolves), so it says it lacks rounds before starting instead of running out half-way.
     - Back to Claude Code, Codex or OpenCode after another model played, it now knows what happened and was said meanwhile.
     - A shortened chat, or one handed to another model, now says what finished for each request, without calling the request done.
     - A model that takes over from Claude Code, Codex or OpenCode is told what their actions changed.

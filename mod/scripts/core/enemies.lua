@@ -45,6 +45,15 @@ end
 -- How many units a spawner keeps out at once (7 when its prototype doesn't say): what it can send at whoever attacks it.
 function M.sends(proto) return proto.max_count_of_owned_units or 7 end
 
+-- What one of `proto` has whole: the one standing (`entity`) says it itself; for one not there yet, the prototype's, a nest's raised
+-- by the evolution on `surface` as the game raises it (nests only: worms and units keep their prototype's).
+function M.max_health(proto, surface, entity)
+  if entity then return entity.max_health end
+  local health = proto.get_max_health()
+  if proto.type ~= "unit-spawner" then return health end
+  return health * prototypes.utility_constants.spawner_evolution_factor_health_modifier ^ game.forces.enemy.get_evolution_factor(surface)
+end
+
 -- The unit a spawner is most likely to send at this evolution: the one of its result units with the most weight there.
 function M.spawned(proto, evolution)
   local best, best_w

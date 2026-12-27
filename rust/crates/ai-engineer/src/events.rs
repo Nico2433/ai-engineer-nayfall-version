@@ -12,6 +12,8 @@ pub enum Event {
     /// The game can't be reached at `target` (host:port) yet; `stale`: Factorio still listens on 127.0.0.1, not there.
     Waiting {
         target: String,
+        /// What was found there.
+        why: String,
         stale: Option<String>,
     },
     Connected {

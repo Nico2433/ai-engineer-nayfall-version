@@ -1,6 +1,6 @@
 //! Reasoning effort: the levels are the ones each backend says for each of its models, and `decide` is the one place that
 //! says what is sent. The driver, the API requests, the window and the console all ask it.
-use crate::config::{CliKind, EFFORTS, is_effort};
+use crate::config::EFFORTS;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -81,15 +81,13 @@ pub fn decide(backend: &str, model: &str, own: Option<&str>) -> Sent {
     };
     let takes = match levels(backend, model) {
         Some(l) => l.levels.iter().any(|x| x.id == own),
-        // (Not listed: only a value the CLI's help takes, else one of those every release took. OpenCode's variants are
-        // by model only; the driver goes without one when OpenCode refuses it.)
-        None => {
-            backend == CliKind::OpenCode.as_str()
-                || board(|b| match b.accepted.get(backend) {
-                    Some(values) => values.iter().any(|v| v == own),
-                    None => is_effort(own),
-                })
-        }
+        // (Not listed, right after the start or offline: what was saved goes, as it was picked from this model's own
+        // list; a backend that refuses it gets the turn without. Only a CLI whose help says otherwise is believed.)
+        None => board(|b| {
+            b.accepted
+                .get(backend)
+                .is_none_or(|values| values.iter().any(|v| v == own))
+        }),
     };
     let name = if model.is_empty() {
         "The default model"
@@ -101,6 +99,42 @@ pub fn decide(backend: &str, model: &str, own: Option<&str>) -> Sent {
         line: (!takes)
             .then(|| format!("{name} doesn't take the effort \"{own}\": it runs at its default.")),
     }
+}
+
+/// Whether `level` makes a model think long: above the middle of its own list, by place. With no list to place it in,
+/// anything but the two every list starts with.
+pub fn runs_long(backend: &str, model: &str, level: &str) -> bool {
+    let listed = levels(backend, model).and_then(|l| {
+        let at = l.levels.iter().position(|x| x.id == level)?;
+        Some(at * 2 > l.levels.len() - 1)
+    });
+    listed.unwrap_or_else(|| !EFFORTS[..2].contains(&level))
+}
+
+/// Whether a backend's error is its refusal of the effort it was sent (OpenCode calls it a variant).
+pub fn refuses(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    m.contains("variant unavailable")
+        || (m.contains("effort")
+            && [
+                "invalid",
+                "unsupported",
+                "not support",
+                "unknown",
+                "not allowed",
+            ]
+            .iter()
+            .any(|w| m.contains(w)))
+}
+
+/// The line said when it did.
+pub fn refused_line(model: &str, level: &str) -> String {
+    let name = if model.is_empty() {
+        "The default model"
+    } else {
+        model
+    };
+    format!("{name} refused the effort \"{level}\": it runs at its default.")
 }
 
 /// A level's name as a setting may hold it.

@@ -234,6 +234,8 @@ function M.refusal_why(target, item)
     end
   end
   -- (Inventory numbers repeat between types: a furnace has one where a turret has its ammo.)
+  local out = smelter.fuel_out(target, item)
+  if out then return ": its fuel slot holds " .. out.count .. " " .. out.item .. ": take that out first (take " .. out.item .. ")" end
   local ammo = AMMO_SLOTS[target.type]
   local okc, category = pcall(function() return prototypes.item[item].ammo_category end) -- (an item that isn't ammo may raise)
   if not okc then category = nil end
