@@ -10,6 +10,7 @@ use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 
 mod engine;
+mod read;
 mod round;
 
 const T: &str = "keep-fed";
@@ -19,6 +20,7 @@ const WINDOW: i64 = 2400;
 pub async fn run() -> R<()> {
     let o = StartOptions {
         space_age: space_age(),
+        fixture_mods: vec![read::burner_lab()],
         ..StartOptions::port(ports::KEEP_FED)
     };
     with_server(T, o, body).await
@@ -333,6 +335,7 @@ async fn body(server: &Server) -> R<()> {
     check!(T, starved(&v), "the revoked order feeds nothing: {v}");
     engine::cases(server).await?;
     round::cases(server).await?;
+    read::cases(server).await?;
     println!("KEEP FED TEST PASSED");
     Ok(())
 }
