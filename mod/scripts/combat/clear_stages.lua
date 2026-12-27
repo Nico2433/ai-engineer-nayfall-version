@@ -344,9 +344,16 @@ function stages.reload(rec, job)
   local put = defense.load_turret(rec, job, target, plan.ammo, plan.each)
   job.reloaded = (job.reloaded or 0) + put
 end
+-- How long a job that is over waits to fetch its turrets, and how fit it is to go for them.
+local OVER_WAIT, FIT = 90 * 60, 0.7
+-- (Units only: a nest or worm left standing by its turrets would hold them for good.)
+local function fit_to_fetch(e) return e.health >= e.max_health * FIT and not how_near.at(e, "turret", enemies.ROAMING_TYPES) end
 function stages.recover(rec, job)
   job.walked_off = nil
-  if hurt(rec, job) then return end
+  -- (Going back for the turrets of a job that is over: only while it is calm, and there is nothing to flee to from a job that ended.)
+  if job.over then
+    if not fit_to_fetch(rec.entity) then next_stage(job, "over") return end
+  elseif hurt(rec, job) then return end
   local there, why = walk(rec, job, job.stand, true, true)
   if why then return finish(job, why) end
   if not there then return end
@@ -373,17 +380,13 @@ local function cease(rec)
   e.walking_state = {walking = false}
 end
 -- The job is ending with turrets of its own standing: once it is fit to go back and nothing is on it, they are picked up
--- (`recover`); after OVER_WAIT, or when the way is no way, the report says how many stay and where.
-local OVER_WAIT, FIT = 90 * 60, 0.7
+-- (`recover`); after OVER_WAIT, or when the way is no way, the report says how many stay and where. Meanwhile it is an engineer like
+-- any other: the reflex shoots, and a hit or a crowd has it react (job/jobs_break).
 function stages.over(rec, job)
   local e = rec.entity
   job.over_since = job.over_since or game.tick
   if game.tick - job.over_since > OVER_WAIT then return finish(job, job.over_why, rec) end
-  -- (Units only: a nest or worm left standing by its turrets would hold them for good.)
-  if e.health < e.max_health * FIT or how_near.at(e, "turret", enemies.ROAMING_TYPES) then
-    cease(rec)
-    return
-  end
+  if not fit_to_fetch(e) then engineer.halt(rec) return end
   local turrets = standing(job)
   if #turrets == 0 then return finish(job, job.over_why, rec) end
   job.stand, job.after_recover, job.stalled = ground(e, turrets[1].position), "done", nil

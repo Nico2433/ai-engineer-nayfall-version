@@ -4,6 +4,9 @@ local util = require("scripts.core.util")
 local body = require("scripts.crew.engineer_body")
 local built = require("scripts.core.built")
 local places = require("scripts.knowledge.guard_places")
+local job_chain = require("scripts.core.job_chain")
+local threat = require("scripts.knowledge.threat")
+local gunproto = require("scripts.core.gun_proto")
 local M = {}
 
 -- Saves: `storage.schema` 2 is this layout (one record per engineer under its own id, `rec.number`, events addressed by
@@ -54,6 +57,21 @@ function M.mend_homes()
     mend_home(rec, rec.auto, rec.auto_at or (rec.entity and rec.entity.valid and rec.entity.surface.name) or rec.died_on)
     for name, state in pairs(rec.auto_by_surface or {}) do mend_home(rec, state, name) end
   end
+end
+
+-- A siege under way from 0.2.79 has none of the figures its plan carries now: no rounds held back for it (it held none), and the
+-- shots a second and damage of its gun as they are read today, for what a retreat or a run-out says.
+local function mend_sieges(rec)
+  job_chain.find(rec, function(job)
+    local plan = job.plan
+    if not (plan and plan.method == "siege" and not plan.mags) then return end -- (only a clear plans a siege)
+    plan.mags = 0
+    local gun, e = prototypes.item[plan.gun_name or ""], rec.entity
+    if gun and prototypes.item[plan.ammo] and e and e.valid then
+      local stats = threat.shot_stats(e.force, gunproto.attack(gun), plan.ammo)
+      plan.rate, plan.mult = stats.rate, stats.mult
+    end
+  end)
 end
 
 -- The one-time migration (on_configuration_changed, before the GUI and goal migrations), deterministic and idempotent: run
@@ -111,6 +129,7 @@ function M.migrate()
   storage.options = nil
   M.tag_plans()
   M.mend_homes()
+  for _, rec in pairs(storage.engineers) do mend_sieges(rec) end
   -- (Until 0.2.80 each engineer kept its own lists of what was attacked and damaged.)
   for _, id in ipairs(body.ids()) do places.take_in(storage.engineers[id]) end
   -- (`died_on` is for one without a body. A save from before still has an old death's on a living engineer.)

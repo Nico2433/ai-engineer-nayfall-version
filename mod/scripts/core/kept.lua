@@ -139,6 +139,7 @@ M.KEYS = {
   slot_roles = {"combat/kit_roles", mods = true}, -- (0.2.80's: nothing reads it any more)
   sources_counts = {"knowledge/sources", "surface_name|*"},
   sources_open = {"knowledge/sources", mods = true}, -- (old answers to ask again; a surface gone by then is passed over)
+  sources_order = {"knowledge/sources", mods = true}, -- (the keys of sources_open, in the order to ask them)
   sources_refresh = {"knowledge/sources"},
   sources_seen = {"knowledge/sources", "surface_name|*"},
   sources_sets = {"knowledge/sources", mods = true}, -- (an older version's)
