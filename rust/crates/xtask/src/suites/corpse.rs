@@ -283,7 +283,7 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     server
-        .lua("storage.test_worm=game.surfaces[1].create_entity{name='medium-worm-turret', position={125,0}, force='enemy'} rcon.print(1)")
+        .lua("storage.test_worm=game.surfaces[1].create_entity{name='behemoth-worm-turret', position={125,0}, force='enemy'} rcon.print(1)")
         .await?;
     let walk = feed.game.tool("walk_to", json!({"x": 121, "y": 0})).await?;
     check!(

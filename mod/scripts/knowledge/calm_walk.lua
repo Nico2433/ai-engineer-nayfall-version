@@ -71,6 +71,8 @@ return function(e, to, back, list)
       -- (It is on it already and the way leads no nearer: it is on it either way.)
       local leaving = here <= notice and geometry.distance(to, f.position) > here
       if not tiles then
+      elseif fixed and (not bite or bite.unread) then
+        out.guns = out.guns + 1 -- (its harm is its ammunition's: enemy guns have their own rule, core/enemies)
       elseif not bite or bite.unread then
         out.unknown, out.deadly = out.unknown + 1, out.deadly or not leaving
       elseif leaving then

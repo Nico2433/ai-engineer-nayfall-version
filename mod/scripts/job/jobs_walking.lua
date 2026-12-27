@@ -348,10 +348,11 @@ end
 -- An order to go to `position` (knowledge/calm.ordered): where it goes and the warning; raises when it is sure death. What the
 -- player or the model asks for is one; what a job of the mod needs on the way isn't (check_spot).
 local function check_safe(rec, position, short)
-  local spot, line = how_near.ordered(rec.entity, position, short)
-  if spot then return spot, line end
+  -- (Short of its own corpse is of no use: that order is refused, with what does go in for it.)
   local c = deaths.at(rec, position, CORPSE_NEAR, rec.entity.surface)
   local near = c and c.entity.surface == rec.entity.surface
+  local spot, line = how_near.ordered(rec.entity, position, short and not near)
+  if spot then return spot, line end
   util.fail(line .. (near and ". That's where your corpse is: recover_corpse goes in and out for it" or ""))
 end
 
