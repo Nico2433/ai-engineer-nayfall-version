@@ -395,7 +395,7 @@ function M.arm(rec, args)
 
   -- Grids: the worn armor's, and the grid of a vehicle standing close.
   local notes = {}
-  if worn.valid_for_read and worn.grid then
+  if worn.valid_for_read and worn.grid and not swapping then
     local fitted, nofit, removed, plan = grid_fill(worn.grid, main, nil, carried)
     if read then
       local why = grid_why(plan)

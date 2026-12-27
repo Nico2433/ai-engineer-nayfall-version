@@ -2,20 +2,29 @@
 //! engineer removed, a saved game loaded half-way (with the mods it had and without), another planet, its ship; and a worn
 //! piece used deep in a longer recipe.
 use super::game::wear::{LOOK, WORN, dress};
-use super::util::{OwnSave, modj, wait_ticks};
+use super::util::{OwnSave, modj, modl, wait_ticks};
 use crate::case::{Selection, select};
-use crate::harness::with_session;
+use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const CASES: &[&str] = &["death", "removed", "loaded", "travel", "deep"];
+pub(super) const CASES: &[&str] = &[
+    "death", "removed", "loaded", "travel", "deep", "kit", "owner",
+];
 const T: &str = "wear-ends";
 
 pub async fn run() -> R<()> {
     let asked = select("CASE", CASES)?;
     with_session(T, async |s| {
+        // (`owner` alone needs no made-up world.)
+        if ["death", "removed", "loaded", "travel", "deep", "kit"]
+            .iter()
+            .all(|c| !asked.picks(c))
+        {
+            return owner(s).await;
+        }
         let mut o = options();
         o.fixture_mods.push(gone_mod());
         let (mech, gone) = (OwnSave::new("wear-mech")?, OwnSave::new("wear-gone")?);
@@ -36,9 +45,109 @@ pub async fn run() -> R<()> {
             })
             .await?;
         }
+        if asked.names("owner") {
+            owner(s).await?;
+        }
         Ok(())
     })
     .await
+}
+
+/// A real save with its mods, by name only: OWNER_SAVE (a copy) and OWNER_MODS.
+async fn owner(s: &Session) -> R<()> {
+    let (Some(save), Some(mods)) = (
+        std::env::var_os("OWNER_SAVE"),
+        std::env::var_os("OWNER_MODS"),
+    ) else {
+        crate::case::skip("wear-ends owner", "OWNER_SAVE and OWNER_MODS aren't set");
+        return Ok(());
+    };
+    crate::case::ran("owner");
+    let mut o = StartOptions::port(ports::WEAR_ENDS);
+    o.save = Some(save.into());
+    o.mods_from = Some(mods.into());
+    o.ready_timeout = Some(std::time::Duration::from_secs(600));
+    s.server(o, async |server: &Server| {
+        server.lua("rcon.print(1)").await?;
+        server.lua("rcon.print(1)").await?;
+        owner_case(server).await?;
+        Ok(())
+    })
+    .await
+}
+
+/// What the owner's engineer wears, holds of what the armors take, and has been saying since the last look.
+const OWNER_LOOK: &str = "local rec = storage.engineers[1] local e = rec.entity local a = e.get_inventory(defines.inventory.character_armor)[1] local grid = {} \
+    for _, q in ipairs(a.valid_for_read and a.grid and a.grid.equipment or {}) do grid[#grid + 1] = q.name end local pack = {} \
+    for _, name in ipairs({'light-armor', 'heavy-armor', 'modular-armor', 'power-armor', 'steel-plate'}) do local n = e.get_main_inventory().get_item_count(name) if n > 0 then pack[#pack + 1] = name .. ' x' .. n end end \
+    local said = storage.said or {} storage.said = {} \
+    rcon.print(helpers.table_to_json({armor = a.valid_for_read and a.name or '', grid = grid, pack = pack, crafting = e.crafting_queue_size, job = rec.job and rec.job.describe or '', said = said, \
+    ground = e.surface.count_entities_filtered{type = 'item-entity', position = e.position, radius = 20}, \
+    enemies = e.surface.count_entities_filtered{force = 'enemy', position = e.position, radius = 45, type = {'unit', 'unit-spawner', 'turret'}}}))";
+
+/// One step of the owner's case: a tool call, what it answers, and the engineer a while after.
+async fn step(server: &Server, what: &str, tool: &str, args: Value) -> R<Value> {
+    // (By the call the app's tool ends in: a real save takes no test pairing.)
+    let answer = modl(
+        server,
+        &format!("local ok, out = pcall(mod('tools').run, 1, '{tool}', helpers.json_to_table('{args}')) \
+            rcon.print(ok and helpers.table_to_json(out) or ('refused: ' .. (type(out) == 'table' and out.message or tostring(out))))"),
+    )
+    .await?;
+    println!("owner step {what}: {tool} {args} -> {answer}");
+    // Until whatever it started is over, or two game minutes (and the events it sent meanwhile).
+    let mut got = json!(null);
+    for _ in 0..24 {
+        wait_ticks(server, 300).await?;
+        got = modj(server, OWNER_LOOK).await?;
+        println!("owner step {what}: then {got}");
+        if got["job"] == json!("") && got["crafting"] == json!(0) {
+            break;
+        }
+    }
+    let events = modl(server, "local out = {} for _, ev in ipairs(storage.events or {}) do if ev.engineer == 1 and ev.tick > (storage.seen or 0) then \
+        out[#out + 1] = ev.kind .. ' ' .. serpent.line(ev.data):sub(1, 300) end end storage.seen = game.tick rcon.print(table.concat(out, ' || ') .. ';')")
+    .await?;
+    println!("owner step {what}: events {events}");
+    Ok(got)
+}
+
+async fn owner_case(server: &Server) -> R<()> {
+    modl(server, "local rec = storage.engineers[1] mod('jobs').cancel(rec) mod('crafts').cancel(rec, 'all') mod('crafts').resume(rec) \
+        local gui = mod('gui') local note = gui.note gui.note = function(id, text, ...) storage.said = storage.said or {} table.insert(storage.said, serpent.line(text)) return note(id, text, ...) end \
+        local g = mod('gear_swap') for _, fn in ipairs({'take', 'finish'}) do local was = g[fn] g[fn] = function(rec, a) local e = rec.entity \
+        local function seen() local m = e.get_main_inventory() local arm = e.get_inventory(defines.inventory.character_armor)[1] \
+        return 'pack light ' .. m.get_item_count('light-armor') .. ' heavy ' .. m.get_item_count('heavy-armor') .. ' on ' .. (arm.valid_for_read and arm.name or '-') .. ' queue ' .. e.crafting_queue_size end \
+        local had = rec.swap ~= nil local before = seen() if fn == 'take' then local q = g.ask(rec, a.recipe, a.count, a.worn) local e2 = rec.entity before = before .. ' ask=' .. (q and serpent.line(q) or 'nil') .. ' count=' .. e2.get_craftable_count(a.recipe) .. ' plates=' .. e2.get_item_count('iron-plate') end local r = was(rec, a) if fn == 'take' or had or rec.swap then table.insert(storage.said, 'DBG t' .. game.tick .. ' ' .. fn .. (a and (' ' .. a.recipe) or '') .. ': ' .. before .. ' => ' .. seen()) end return r end end \
+        storage.seen = game.tick game.speed = 10 rcon.print(1)").await?;
+    println!("owner start: {}", modj(server, OWNER_LOOK).await?);
+    // As saved: ten of the fifty steel plates it takes.
+    step(server, "short", "craft", json!({"recipe": "heavy-armor"})).await?;
+    modl(server, "local rec = storage.engineers[1] mod('jobs').cancel(rec) mod('crafts').cancel(rec, 'all') mod('crafts').resume(rec) \
+        local e = rec.entity e.insert{name = 'steel-plate', count = 50 - e.get_item_count('steel-plate')} e.character_crafting_speed_modifier = 20 rcon.print(1)").await?;
+    let got = step(server, "held", "craft", json!({"recipe": "heavy-armor"})).await?;
+    check!(
+        T,
+        got["armor"] == json!("heavy-armor") && got["ground"] == json!(0),
+        "{got}"
+    );
+    // Heavy armor has no grid: on up the same chain to those that do.
+    modl(server, "local e = storage.engineers[1].entity e.insert{name = 'advanced-circuit', count = 30} rcon.print(1)").await?;
+    let got = step(server, "modular", "defense", json!({"action": "arm"})).await?;
+    check!(T, got["armor"] == json!("modular-armor"), "{got}");
+    modl(server, "local e = storage.engineers[1].entity local a = e.get_inventory(defines.inventory.character_armor)[1] \
+        a.grid.clear() for _, name in ipairs({'solar-panel-equipment', 'solar-panel-equipment', 'personal-roboport-equipment', 'battery-equipment'}) do a.grid.put{name = name} end \
+        e.force.recipes['power-armor'].enabled = true e.insert{name = 'processing-unit', count = 40} e.insert{name = 'electric-engine-unit', count = 20} rcon.print(1)").await?;
+    println!("owner grid put: {}", modj(server, OWNER_LOOK).await?);
+    let got = step(server, "power", "craft", json!({"recipe": "power-armor"})).await?;
+    check!(
+        T,
+        got["armor"] == json!("power-armor")
+            && got["grid"].as_array().is_some_and(|g| g.len() == 4)
+            && got["ground"] == json!(0),
+        "{got}"
+    );
+    Ok(())
 }
 
 fn options() -> StartOptions {
@@ -79,6 +188,9 @@ async fn first(server: &Server, asked: &Selection, mech: &OwnSave, gone: &OwnSav
     }
     if asked.take("removed") {
         removed(server).await?;
+    }
+    if asked.take("kit") {
+        kit(server).await?;
     }
     if asked.take("deep") {
         deep(server).await?;
@@ -262,6 +374,44 @@ async fn removed(server: &Server) -> R<()> {
         "{got}"
     );
     modj(server, "for _, x in ipairs(game.surfaces.nauvis.find_entities_filtered{type = 'item-entity'}) do x.destroy() end rcon.print('{}')")
+        .await?;
+    Ok(())
+}
+
+/// `arm` and `stow` called while the armor is off for a craft.
+async fn kit(server: &Server) -> R<()> {
+    modj(server, &dress("mech-armor", WORN)).await?;
+    modj(server, "local e = storage.engineers[0].entity local c = e.surface.create_entity{name = 'steel-chest', position = {e.position.x + 3, e.position.y}, force = e.force} \
+        c.insert{name = 'modular-armor', count = 1} mod('memory').designate(storage.engineers[0], c, 'kit') storage.chest = c game.speed = 5 rcon.print('{}')")
+    .await?;
+    order(server, "mech-armor").await?;
+    for action in ["arm", "stow"] {
+        let out = server
+            .game(T)
+            .tool("defense", json!({"action": action}))
+            .await?;
+        println!("kit, {action}: {} {}", out.result, out.error);
+        wait_ticks(server, 600).await?;
+        let got = modj(server, LOOK).await?;
+        let held = modj(server, "local out = {} for _, s in ipairs(storage.chest.get_inventory(defines.inventory.chest).get_contents()) do out[s.name] = s.count end rcon.print(helpers.table_to_json(out))").await?;
+        println!("kit, after {action}: {got} chest {held}");
+    }
+    modj(
+        server,
+        "storage.engineers[0].entity.character_crafting_speed_modifier = 1000 rcon.print('{}')",
+    )
+    .await?;
+    wait_ticks(server, 900).await?;
+    let got = modj(server, LOOK).await?;
+    println!("kit, made: {got}");
+    check!(
+        T,
+        got["armor"] == json!("mech-armor")
+            && got["grid"]["exoskeleton-equipment"] == json!(2)
+            && got["grid"]["personal-roboport-equipment"] == json!(1),
+        "{got}"
+    );
+    modj(server, "storage.chest.destroy() storage.engineers[0].entity.character_crafting_speed_modifier = 0 rcon.print('{}')")
         .await?;
     Ok(())
 }

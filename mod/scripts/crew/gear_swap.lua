@@ -198,6 +198,13 @@ function M.take(rec, order)
   end
 end
 
+-- The pieces it lifted out of the grid, {[item] = n}: they go back, so they aren't spare gear.
+function M.lifted(rec)
+  local out = {}
+  for _, p in ipairs(rec.swap and rec.swap.pieces or {}) do out[p.item] = (out[p.item] or 0) + 1 end
+  return out
+end
+
 -- `name` while the pack has one, else the furthest along of what was made of it on the way to the product (a craft cut
 -- short left it turned into that). nil: neither, or the game has no such item any more.
 local function at_hand(main, swap, name)
