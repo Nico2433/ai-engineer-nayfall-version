@@ -670,7 +670,7 @@ function M.tune_vehicle_ammo(rec, v, center)
   return {swapped = swapped, notes = notes}
 end
 
--- One line when a vehicle's gun could fire an area kind of ammo that nothing at hand holds (not the slots, trunk, pack or an allowed chest): the
+-- One line when a vehicle's gun could fire an area kind of ammo that nothing at hand holds (not the slots, trunk, pack or where arm takes from): the
 -- plain one is used, and how much more the area one would do (against `foes` when given). Nil when there is none to wish for or it is held.
 function M.area_gap(rec, v, foes)
   local e = rec.entity
@@ -678,12 +678,8 @@ function M.area_gap(rec, v, foes)
   local gun = ok and guns and guns[1]
   if not gun then return nil end
   local cats = categories_of(gunproto.attack(gun))
-  local chests = M.kit and M.kit.chests_near and M.kit.chests_near(rec) or {}
-  local function held(n)
-    local total = M.held_for(rec, v, n)
-    for _, c in ipairs(chests) do if c.valid then total = total + c.get_item_count(n) end end
-    return total
-  end
+  local hand = M.kit.at_hand(rec)
+  local function held(n) return M.held_for(rec, v, n) + hand.count(n) end
   local best
   for _, a in ipairs(arms.ammo_list()) do
     if cats[a.category] and threat.blast(a.name) > 0 and not threat.too_big(a.name) then

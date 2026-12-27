@@ -178,7 +178,7 @@ flowchart TD
 | `foot`, `walk` | `combat/clear_estimate.lua` `foot_plan`; `combat/clear_stages.lua` `advance`, `fight` | `defense/clear` |
 | `rocket`, `boom` | `combat/clear_estimate.lua` `atomic_plan`; `combat/clear_siege.lua` `atomic_go`, `atomic_fire`, `atomic_flee` | `defense/atomic` |
 
-While a fight runs, the gun it planned with keeps its ammo (`defense/holdammo`) and its turrets are filled to the number it planned, not the upkeep's (`defense/holdturret`). On a map where a mod removes what is built near an enemy, nothing is built there: a site search starts outside, a spot asked for inside is refused with the reason, and no turret is counted as a way out (`defense/keepout`, `defense/keepcopy`, `defense/keepitem`).
+While a fight runs, the gun it planned with keeps its ammo (`defense/holdammo`) and its turrets are filled to the number it planned, not the upkeep's (`defense/holdturret`). Once the planned rounds are gone, a fight set aside under an evade gets the usual pick (`defense/holdrunout`). Area ammo is held while something of ours is within its blast of the target or of any nest or worm in reach; a foot fight held so for 5 s ends and says why (`defense/holdblast`). On a map where a mod removes what is built near an enemy, nothing is built there: a site search starts outside, a spot asked for inside is refused with the reason, and no turret is counted as a way out (`defense/keepout`, `defense/keepcopy`, `defense/keepitem`).
 
 A vehicle needs fuel for the way and the fight. It is filled from the pack, and left when it runs low (`defense/reading-fuel`, `defense/reading-refuel`). The atomic rocket waits while something of its own is in the blast, and then isn't fired at all (`defense/lateblast`).
 

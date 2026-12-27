@@ -203,7 +203,11 @@ local function external_step(rec, step, i)
   return check and check(rec, step, "Step " .. i .. ": ") or step
 end
 
-tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", external_pick_up(rec, args)) end
+tools.pick_up = function(rec, args)
+  local result = jobs.start(rec, "pickup", external_pick_up(rec, args))
+  if rec.job and rec.job.left_bare and type(result) == "table" then result.left_bare = rec.job.left_bare end
+  return result
+end
 tools.insert = function(rec, args)
   local result = jobs.start(rec, "insert", external_insert(rec, args))
   local advisory = lab_advisory(rec, args)

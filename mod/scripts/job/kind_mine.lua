@@ -11,6 +11,7 @@ local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
+local how_near = require("scripts.knowledge.calm")
 local smelts_into = jobs_find.smelts_into
 
 local P = {}
@@ -19,7 +20,7 @@ local P = {}
 local SAME_SPOT, UNREACHED = 12, 5 -- (12: a patch ten tiles by ten across water is one spot)
 local MINE_STALL_TICKS = 90 -- no mining progress for this long: try another target
 
-local BITER_RADIUS = 24 -- biters this close stop a mine job
+local BITER_RADIUS = how_near.mine
 
 local ROAMING = enemies.ROAMING_TYPES
 local AVOID_UNITS = 50 -- the nearest roaming units kept clear of
@@ -199,9 +200,9 @@ local kind_mine = {
         end
         -- An item this planet never gives (Lignumis's iron ore): who can bring it.
         local away = job.item and imports.away_text(e.force, e.surface, job.home, job.item, nil, job.wanted)
-        if away then util.fail(away .. (M.far_note and M.far_note(rec, job.item) or "")) end
+        if away then util.fail(away .. (M.far_note and M.far_note(rec, job.item, math.max(1, job.wanted - progress)) or "")) end
         util.fail("None found within " .. sources.REACH .. " tiles" ..
-          (#job.bases > 0 and (" that isn't within " .. util.NEST_CLEARANCE .. " tiles of an enemy nest") or "") .. (job.item and M.far_note and M.far_note(rec, job.item) or ""))
+          (#job.bases > 0 and (" that isn't within " .. util.NEST_CLEARANCE .. " tiles of an enemy nest") or "") .. (job.item and M.far_note and M.far_note(rec, job.item, math.max(1, job.wanted - progress)) or ""))
       end
     end
     -- (Out of reach, with teleporting off: passed over like a ghost out of reach, the rest is still mined.)

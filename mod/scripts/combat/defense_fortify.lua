@@ -5,7 +5,6 @@ local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
-local jobs_chests = require("scripts.job.jobs_chests")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
@@ -311,19 +310,20 @@ function M.fortify(rec, args)
   local radius = math.floor(math.min(math.max(args.radius or args.default_radius or 8, 3), RADIUS_MAX))
   local want = args.turrets and math.floor(math.min(math.max(args.turrets, 1), TURRET_CAP)) or nil -- (nil: sized by the wave, below)
   local main = e.get_main_inventory()
-  -- What is held, and what the kit chests (and the ones the owner pointed at) hold: the turrets and their ammo are taken from them first
-  -- when the pack lacks them, so none stands empty (`take` steps ahead of the places).
-  local chests = (M.kit and M.kit.chests_near) and M.kit.chests_near(rec) or {}
+  -- What is held, and what the gear chests hold and supply brings: the turrets and their ammo are taken from there first when the pack lacks
+  -- them, so none stands empty (`take` steps ahead of the places).
+  local hand = M.kit.at_hand(rec)
   local packed = function(n) return math.min(main.get_item_count(n), util.turret_spare(e, n)) end
-  local held = function(n) return packed(n) + arms.count_in(chests, n) end
+  local held = function(n) return packed(n) + hand.count(n) end
   local takes, taken = {}, {}
   -- Take steps for `need` of an item beyond what the pack holds, from the chests in turn; counts what is already asked.
   local function take_for(item, need)
     local want = math.max(need - packed(item) - (taken[item] or 0), 0)
-    for _, st in ipairs(jobs_chests.take_from(chests, item, want, "fortify-take")) do
-      st.bundle = "take-" .. item .. "-" .. #takes
-      takes[#takes + 1] = st
-      taken[item] = (taken[item] or 0) + st.count
+    local n = #takes
+    M.kit.take(rec, hand, item, want, takes, "fortify-take")
+    for i = n + 1, #takes do
+      takes[i].bundle = "take-" .. item .. "-" .. i - 1
+      taken[item] = (taken[item] or 0) + takes[i].count
     end
   end
 
@@ -432,7 +432,7 @@ function M.fortify(rec, args)
   for _, k in ipairs(kinds) do can = can + k.count end
   local notes = {}
 
-  local ctx = {e = e, args = args, center = center, theta = theta, shape_name = shape_name, held = held, can_have = can_have, chests = chests, joins = joins,
+  local ctx = {e = e, args = args, center = center, theta = theta, shape_name = shape_name, held = held, can_have = can_have, chests = hand.chests, joins = joins,
     enemies = enemies, expected = expected, existing = existing, can = can, notes = notes, want = want, radius = radius, turret = turret, turret_entity = turret_entity}
   local size = size_shape(ctx)
   local chosen, to_place = size.chosen, size.to_place

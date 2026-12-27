@@ -9,8 +9,8 @@
 --    tested), a few thrown capsules (grenades; capsule.lua throws them), healing items, a few turrets with ammo, and the raw
 --    materials an emergency craft of turret, ammo, repair pack and wall needs.
 -- Targets are small and grow with the share of technologies researched. Crafting uses spare materials only (defense.surplus_ok:
--- no goal saving plates, no turret short of ammo, and two sets held so the last stays), and a missing raw material is first taken
--- from the engineer's own chests.
+-- no goal saving plates, no turret short of ammo, and two sets held so the last stays), and what is missing, or its
+-- raw materials, is first taken from where production/supply.lua finds it.
 require("scripts.core.util")
 require("scripts.core.enemies")
 require("scripts.core.containers")

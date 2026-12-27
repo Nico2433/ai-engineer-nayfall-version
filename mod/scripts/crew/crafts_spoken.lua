@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local handcraft = require("scripts.core.handcraft")
+local how_near = require("scripts.knowledge.calm")
 
 local M = {}
 local HOLD = 3 * 60 * 60
@@ -323,7 +324,7 @@ end
 
 -- Whether a part of `count` crafts of `name` that it carries is set aside for something else than `task`. From the "kit" nothing is
 -- kept with enemies near, nor what the gun's own part takes: it is alive first.
-M.NEAR = 45
+M.NEAR = how_near.gear
 local function spoken_for(rec, name, count, task)
   local kit = task == "kit"
   if not (live(rec) or set_aside(rec) or next(on_the_way(rec)) or kit and trip(rec)) then return false end

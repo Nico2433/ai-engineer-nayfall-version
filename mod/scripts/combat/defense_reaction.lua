@@ -15,6 +15,7 @@ local geometry = require("scripts.core.geometry")
 local route = require("scripts.crew.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local gunproto = require("scripts.core.gun_proto")
+local how_near = require("scripts.knowledge.calm")
 local ammo_for = defense_ammo.ammo_for
 local ammo_inventory = defense_ammo.ammo_inventory
 
@@ -327,7 +328,7 @@ engineer.engaged = M.engaged
 -- from them, and what was being done goes on after. Halting would leave it standing where it turned.
 function M.withdraw(rec)
   local e = rec.entity
-  if not (jobs.may_break(rec, "near") and any_hostile(e, 60)) then return end
+  if not (jobs.may_break(rec, "near") and any_hostile(e, how_near.withdraw)) then return end
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
     describe = "they are too much at those turrets: getting away"})
 end
