@@ -409,6 +409,28 @@ local function move(rec, job)
     return true
   end
 end
+-- The stages of a clear that are its fight: a hit there is part of the plan, and the stage sees to its health itself. In any other a
+-- bite has it react like any engineer, and the clear goes on after. (An enemy only in reach doesn't: near a nest its units are in reach
+-- on the way in by plan, and a reaction would put down the turrets the plan counts on. The reflex shoots them. `muster` and
+-- `siege_muster`, the walk to the safe spot, count too: after a retreat from there an assault went in on a roused nest and lost its turrets.)
+local CLEAR_FIGHT = {guard = true, muster = true, approach = true, wait = true, reload = true, advance = true, fight = true, flee = true, hunt = true,
+  siege_muster = true, siege_approach = true, siege_fire = true, atomic_go = true, atomic_fire = true, atomic_flee = true}
+
+-- Where the clear `job` stands in its fight, asked by whoever wants the engineer (job/jobs_break): "watching" (spidertrons sent
+-- ahead), "over" (only its turrets are left to fetch), "fighting" (one of those stages, or in a vehicle's seat; going back for turrets
+-- under a worm of the group is as much the plan as the way in was) or "between".
+local function fighting(rec, job)
+  if job.fleet then return "watching" end
+  if job.over then return "over" end
+  if rec.entity.vehicle or CLEAR_FIGHT[job.stage] then return "fighting" end
+  if job.stage == "recover" then
+    local at = job.stand or rec.entity.position
+    for _, t in ipairs(job.group or {}) do
+      if t.valid and enemies.is_gun(t.type) and util.distance(t.position, at) <= enemies.reach(t, 2) then return "fighting" end
+    end
+  end
+  return "between"
+end
 local stages = {}
 
-return {announce = announce, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {announce = announce, fighting = fighting, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

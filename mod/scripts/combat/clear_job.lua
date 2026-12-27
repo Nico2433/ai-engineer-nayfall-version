@@ -434,6 +434,7 @@ jobs.kinds.clear = {
     return all
   end,
   waiting = function(rec, job) if job.fleet then fleet.waiting(rec, job) end end,
+  fighting = clear_walk.fighting,
   tick = function(rec, job)
     local done, result
     if not job.over then done, result = stalled(rec, job) end -- (ending: stages.over has its own patience)
