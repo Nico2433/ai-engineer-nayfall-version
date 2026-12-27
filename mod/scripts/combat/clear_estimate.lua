@@ -211,7 +211,7 @@ local function foot_plan(rec, group, explicit)
         end
         local t = table.remove(left, k)
         local own = figures(t.prototype)
-        local secs, mine, mine_raw = own.secs, own.res, own.raw
+        local secs, mine, mine_raw = own.secs and own.secs * t.health / t.prototype.get_max_health(), own.res, own.raw
         if not secs then bad = mine .. " resists " .. slot.name
         else
           -- Where it stands for this one: stand_d out from it on the side it came from.
@@ -517,6 +517,9 @@ local function support_plan(e, reach, front)
   return best
 end
 -- The siege plan, or nil and why not. `waves`: the front turrets are sized for what the nests send over the whole siege.
+-- Rounds over the whole shots: the units in the line take theirs (counted on two sieges of 6 and 8 nests: 21 of 78 rounds and
+-- 25 of 138 hit only a unit; 1 / (1 - 0.27) = 1.37).
+local SIEGE_SPARE = 1.4
 local function siege_plan(rec, group)
   local e = rec.entity
   local pos = siege_positions(e, group)
@@ -530,10 +533,14 @@ local function siege_plan(rec, group)
       (compat.keep_out() > 0 and "; this map's mods don't let me build within " .. compat.keep_out() .. " tiles of a nest" or "")
   end
   local list = foes(e, group)
-  local mine = structures(list)
-  local seconds, why = fight(mine, gun.ammo, gun.rate, gun.mult, {})
-  if not seconds then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(why) end
-  seconds = seconds * 1.3
+  -- Whole shots, target by target, by what each has left.
+  local shots = 0
+  for _, t in ipairs(group) do
+    local secs, why = fight({{proto = t.prototype, n = 1, health = t.health}}, gun.ammo, gun.rate, gun.mult, {})
+    if not secs then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(why) end
+    shots = shots + math.ceil(secs * gun.rate - 0.001)
+  end
+  local seconds = shots / gun.rate * 1.3
   -- Front turrets for the waves: the units the nests send over the siege (the units present now, the ones a spawn cooldown a nest brings,
   -- each by its damage and health), the same arithmetic as the assault's.
   local short, own = {}, ""
@@ -565,7 +572,7 @@ local function siege_plan(rec, group)
   if not spot then
     return nil, "siege: no turret can stand on the ground at " .. math.floor(pos.depth) .. " tiles from the nest, whichever side"
   end
-  local rounds = seconds * gun.rate * 1.5 + spot.blocked
+  local rounds = shots * SIEGE_SPARE + spot.blocked
   seconds = seconds + spot.blocked / gun.rate
   -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
   local mags = math.ceil(rounds / math.max(prototypes.item[gun.ammo].magazine_size or 1, 1))

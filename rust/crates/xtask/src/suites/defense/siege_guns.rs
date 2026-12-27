@@ -150,3 +150,59 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Where the siege's nest stands, the same for every part of `siegerounds`: a worm and four spawners.
+const NEST: &str = "local e={E} local s=e.surface game.forces.enemy.set_evolution_factor(0.6,s) \
+    e.force.set_ammo_damage_modifier('rocket',0) e.force.set_gun_speed_modifier('rocket',0) storage.nest={} \
+    for _,n in ipairs({{'small-worm-turret',80,0},{'biter-spawner',84,6},{'biter-spawner',84,-6},{'biter-spawner',90,0},{'biter-spawner',83,0}}) do \
+    storage.nest[#storage.nest+1]=s.create_entity{name=n[1],position={n[2],n[3]},force='enemy'} end";
+
+pub(super) async fn siege_rounds(server: &Server) -> R<()> {
+    let case = "defense/siegerounds";
+    let mut feed = kitnext::world(server).await?;
+    let nest = NEST.replace("{E}", E);
+    let stock = "e.insert{name='gun-turret',count=14} e.insert{name='piercing-rounds-magazine',count=400} rcon.print(1)";
+
+    // With enough rockets: the plan's shots cover what is really fired, and aren't twice it.
+    gear(server, 80, 100).await?;
+    modl(server, &format!("{nest} {stock}")).await?;
+    // (The game raises a spawner's health with evolution: the premise of the case.)
+    let raised = modl(server, "local t=storage.nest[2] rcon.print(tostring(t.max_health>t.prototype.get_max_health()))").await?;
+    check_eq!(case, raised.trim(), "true", "spawners carry more than their prototype's health");
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    check_eq!(case, started["first"]["method"], json!("siege"), "a siege: {started}");
+    server.lua("game.speed=4 rcon.print(1)").await?;
+    let mut planned = 0.0;
+    let begin = std::time::Instant::now();
+    while feed.count("job_done") == done && feed.count("job_failed") == failed && begin.elapsed().as_secs() < 150 {
+        let now = modl(server, "local j=storage.engineers[0].job rcon.print(j and j.plan and j.plan.rounds or 0)").await?;
+        planned = now.trim().parse::<f64>().unwrap_or(0.0).max(planned);
+        feed.poll().await?;
+    }
+    let fired = 80.0 - rockets(server).await?;
+    let standing = modl(server, "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)").await?;
+    check!(
+        case,
+        standing.trim() == "0" && fired <= planned && fired * 2.0 >= planned,
+        "the nest falls within the shots planned: {planned} planned, {fired} fired, {} standing",
+        standing.trim()
+    );
+
+    // With too few: said before it starts, with the number; nothing is fired.
+    // (No turrets carried, so no other way is open either.)
+    gear(server, 22, 100).await?;
+    modl(server, &format!("{nest} rcon.print(1)")).await?;
+    let refused = tool(&feed, "clear", json!({"x": 80, "y": 0})).await;
+    let said = match &refused {
+        Ok(v) => v.to_string(),
+        Err(e) => e.to_string(),
+    };
+    check!(
+        case,
+        said.contains("rocket") && said.contains("wanted, 22 held"),
+        "too few rockets are said with their number before it starts: {said}"
+    );
+    Ok(())
+}

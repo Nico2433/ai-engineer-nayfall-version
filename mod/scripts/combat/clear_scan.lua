@@ -121,13 +121,16 @@ local spawned = enemies.spawned
 -- What has to be fought: {proto, n} per spawner, worm and the units the spawners keep.
 local function foes(e, group)
   local by, list = {}, {}
-  local function add(proto, n)
-    if not by[proto.name] then by[proto.name] = {proto = proto, n = 0}; list[#list + 1] = by[proto.name] end
-    by[proto.name].n = by[proto.name].n + n
+  -- (`health`: what stands there, all of them - a nest holds more than its prototype says, the more the enemy has evolved; for
+  -- units still to come, the prototype's.)
+  local function add(proto, n, health)
+    if not by[proto.name] then by[proto.name] = {proto = proto, n = 0, health = 0}; list[#list + 1] = by[proto.name] end
+    local f = by[proto.name]
+    f.n, f.health = f.n + n, f.health + (health or n * proto.get_max_health())
   end
   local evolution = game.forces.enemy.get_evolution_factor(e.surface)
   for _, t in ipairs(group) do
-    add(t.prototype, 1)
+    add(t.prototype, 1, t.health)
     if t.type == "unit-spawner" then
       local unit = spawned(t.prototype, evolution)
       if unit then add(unit, enemies.sends(t.prototype)) end
@@ -237,7 +240,7 @@ local function fight(list, ammo, per_second, mult, resist, moving)
     -- (What it heals back while shot at comes off.)
     local dps = threat.per_shot(info, theirs, mult) * per_second + threat.over_time(info, theirs, mult) - (f.proto.healing_per_tick or 0) * 60
     if dps < 0.5 * per_second then return nil, f.proto.name end
-    seconds = seconds + f.n * f.proto.get_max_health() / dps
+    seconds = seconds + (f.health or f.n * f.proto.get_max_health()) / dps
     incoming = incoming + f.n * damage_per_second(f.proto, resist, moving)
     -- (Only what bites is right by it when it dies.)
     local ok, ap = pcall(function() return gunproto.attack(f.proto) end)

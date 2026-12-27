@@ -453,9 +453,9 @@ function M.sizer(rec, list)
   local hp, units = 0, 0
   for _, g in ipairs(found) do
     for _, f in ipairs(foes(e, g)) do
-      if not by[f.proto.name] then by[f.proto.name] = {proto = f.proto, n = 0}; all[#all + 1] = by[f.proto.name] end
-      by[f.proto.name].n = by[f.proto.name].n + f.n
-      hp = hp + f.n * f.proto.get_max_health()
+      if not by[f.proto.name] then by[f.proto.name] = {proto = f.proto, n = 0, health = 0}; all[#all + 1] = by[f.proto.name] end
+      by[f.proto.name].n, by[f.proto.name].health = by[f.proto.name].n + f.n, by[f.proto.name].health + f.health
+      hp = hp + f.health
       if f.proto.type ~= "unit-spawner" then units = units + f.n end
     end
   end

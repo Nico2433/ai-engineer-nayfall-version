@@ -408,6 +408,7 @@ function M.enemies(surface, force, center, radius)
     local entry = by[e.name]
     if not entry then
       entry = M.entry(e.prototype, 0)
+      entry.health = e.max_health -- (a nest's grows with evolution past its prototype's)
       by[e.name] = entry
       list[#list + 1] = entry
     end
