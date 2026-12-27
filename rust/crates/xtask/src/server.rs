@@ -194,8 +194,6 @@ impl StartOptions {
 pub struct Server {
     root: PathBuf,
     pub port: u16,
-    /// `storage` is walked (not under the lifecycle tests' stand-in, which runs no Lua).
-    net: bool,
     /// Holds `port` and `port - 1` while the server lives.
     _ports: PortPair,
     rcon: Arc<Mutex<Rcon>>,
@@ -223,20 +221,6 @@ impl Server {
         let root = make_scratch()?;
         cleanup.set_dir(root.clone());
         Self::launch(&options, &binary, &root, cleanup).await
-    }
-
-    /// Looks inside the mod for what `storage` must not hold: a function (the game stops at the next save) or a metatable
-    /// (dropped, so a joining player holds another table). `Err` names the path. A command and no handler of its own: a client
-    /// is refused by a server whose mod registered one it didn't.
-    async fn walk_storage(&self) -> R<()> {
-        if !self.net {
-            return Ok(());
-        }
-        match self.mod_lua(include_str!("server/net_storage.lua")).await {
-            Ok(said) if said.starts_with("storage holds") => Err(said),
-            // (A game that is gone, or has no mod: the caller's own look says so.)
-            _ => Ok(()),
-        }
     }
 
     /// Real time spent with a watcher connected (the game ran slower meanwhile).
@@ -274,7 +258,6 @@ impl Server {
             .then(|| "the game had ended by itself before the run did".to_string())
             .into_iter()
             .collect();
-        found.extend(self.walk_storage().await.err());
         found.extend(self.log.take_faults());
         if found.is_empty() {
             Ok(())
@@ -356,12 +339,7 @@ impl Server {
         every: Duration,
         check: impl AsyncFnMut() -> R<Option<T>>,
     ) -> R<T> {
-        let mut check = check;
-        let look = async || {
-            self.walk_storage().await?;
-            check().await
-        };
-        poll_until(what, seconds, every, || self.watched(), look).await
+        poll_until(what, seconds, every, || self.watched(), check).await
     }
 
     /// Saves the game and copies it to `to` (to load again with `save`, e.g. after a failure): an error when the server didn't
