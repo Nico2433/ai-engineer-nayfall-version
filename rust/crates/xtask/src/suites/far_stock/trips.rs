@@ -15,7 +15,7 @@ const FAR: &str = concat!(
     "for _,x in pairs(s.find_entities_filtered{area={{-FAR-6,-6},{-FAR+6,6}}}) do if x.type~='character' then x.destroy() end end CHEST ",
     "local ap=mod('autopilot') rec.auto=nil local A=mod('auto/autopilot_actions') ap.deciding=rec local a ",
     // (The look at the base round it ends first: nothing there has any.)
-    "local src=mod('production/supply').find(rec,'ITEM','normal',10) a=A.mine('ITEM',10,'mining') ap.deciding=nil ",
+    "local src=mod('job/supply').find(rec,'ITEM','normal',10) a=A.mine('ITEM',10,'mining') ap.deciding=nil ",
     // (A moment set for the question only.)
     "rec.job=nil if rec.defense then rec.defense.hit=nil end ",
     "local o={found=type(src)=='table' and {tier=src.tier,avail=src.avail,own=src.own} or src or 'nothing',kind=a and a.kind,count=a and a.args.count,first=a and a.args.steps and a.args.steps[1].action} rcon.print(helpers.table_to_json(o))",

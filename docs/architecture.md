@@ -90,10 +90,10 @@ PROCEDURE  arm (for: attack a nest · asked by: a player)
 
 | Layer | Today |
 |---|---|
-| Engine | There: who has the engineer (`job/jobs_break`), hand crafts (`crew/crafts`), machines switched off (`production/machine_off`), whether something can be built (`core/util` `can_build`). Half there: where an item is had (`production/supply`), walking and driving, the fights |
+| Engine | There: who has the engineer (`job/jobs_break`), hand crafts (`crew/crafts`), machines switched off (`production/machine_off`), whether something can be built (`core/util` `can_build`). Half there: where an item is had (`job/supply`), walking and driving, the fights |
 | Action | The job kinds (`job/kind_*`) and the tools. Many still choose and write to the game themselves |
 | Procedure | Goals (`production/goals*`), autopilot's plans (`auto/`), `clear` and `arm` (`combat/`). They still decide much of what an engine should |
-| Knowledge | `knowledge/`, `core/proto`, `core/enemies`, `production/index`, `compat/` |
+| Knowledge | `knowledge/`, `core/proto`, `core/enemies`, `compat/` |
 
 What is still outside an engine is counted, not guessed: the lists of [`check`](../CLAUDE.md#what-check-refuses-outside-the-owner) (`changes.txt`, `beside.txt`, `engines.txt`, `engines_several.txt`) name each file, and may only shrink.
 

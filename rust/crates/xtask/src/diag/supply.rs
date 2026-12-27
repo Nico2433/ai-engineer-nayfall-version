@@ -11,7 +11,7 @@ const TIMES: usize = 50;
 const AWAY: i32 = 4000;
 
 const REC: &str = "local rec for _,id in ipairs(mod('util').engineer_order()) do local r=storage.engineers[id] if not rec and r.entity and r.entity.valid then rec=r end end \
-    assert(rec,'no engineer in the save') local e,s,f=rec.entity,rec.entity.surface,rec.entity.force local S,B=mod('production/supply'),mod('base_supply') ";
+    assert(rec,'no engineer in the save') local e,s,f=rec.entity,rec.entity.surface,rec.entity.force local S,B=mod('job/supply'),mod('base_supply') ";
 
 const HOLD: &str = "mod('jobs').cancel(rec) storage.keep_busy={} e.destructible=false \
     local was=settings.global['ai-engineer-use-force-production'].value settings.global['ai-engineer-use-force-production']={value=true} \
@@ -20,7 +20,7 @@ const HOLD: &str = "mod('jobs').cancel(rec) storage.keep_busy={} e.destructible=
 const COUNTS: &str = "rcon.print('the force there: '..s.count_entities_filtered{force=f,type={'container','logistic-container'}}..' chests, '..\
     s.count_entities_filtered{force=f,type={'furnace','assembling-machine'}}..' machines, '..s.count_entities_filtered{force=f}..' entities in all; its own of them '..table_size(rec.built or {}))";
 
-const READY: &str = "rcon.print(tostring(B.ready(rec) and mod('production/index').get(s,f)~=nil))";
+const READY: &str = "rcon.print(tostring(B.ready(rec) and mod('knowledge/index').get(s,f)~=nil))";
 
 /// Times `$f` TIMES times in one tick, each after `$before`; a line each.
 fn timed(name: &str, set: &str, before: &str, f: &str) -> String {
@@ -85,7 +85,7 @@ async fn round(server: &Server, where_: &str) -> R<()> {
         }
     }
     // (Twenty items of what the force's chests and machines hold, spread over the list.)
-    const ITEMS: &str = "local held=mod('production/index').get(s,f) local all={} for k in pairs(held and held.stores or {}) do all[#all+1]=k end table.sort(all) \
+    const ITEMS: &str = "local held=mod('knowledge/index').get(s,f) local all={} for k in pairs(held and held.stores or {}) do all[#all+1]=k end table.sort(all) \
         local items={} local step=math.max(1,math.floor(#all/20)) for i=1,#all,step do if #items<20 then items[#items+1]=all[i] end end";
     let items = server
         .mod_lua(&format!(

@@ -24,7 +24,7 @@ const LINE: &str = concat!(
 
 const LOOK: &str = concat!(
     "__ai-engineer-nayfall__ local rec=storage.engineers[0] local s=rec.entity.surface local o={held=rec.entity.get_item_count('coal'),busy=rec.job~=nil,least=LEAST} ",
-    "local src,why=mod('production/supply').find(rec,'coal','normal',40) if type(src)=='table' then o.kind=src.kind o.avail=src.avail else o.kind=src or 'none' end ",
+    "local src,why=mod('job/supply').find(rec,'coal','normal',40) if type(src)=='table' then o.kind=src.kind o.avail=src.avail else o.kind=src or 'none' end ",
     "o.fuel={} for _,d in ipairs(s.find_entities_filtered{type='mining-drill',force='player'}) do if d.burner then o.fuel[#o.fuel+1]=d.get_fuel_inventory().get_item_count('coal') end if d.status==defines.entity_status.waiting_for_space_in_destination then o.waiting=(o.waiting or 0)+1 end end ",
     "o.belt=0 for _,b in ipairs(s.find_entities_filtered{type='transport-belt',force='player'}) do o.belt=o.belt+b.get_item_count('coal') end rcon.print(helpers.table_to_json(o))",
 );

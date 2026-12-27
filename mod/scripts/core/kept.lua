@@ -64,7 +64,7 @@ M.KEYS = {
   ["engineers.*.left_by_surface"] = {"crew/by_planet", "surface_name"},
   event_lost = {"core/event_queue", "engineer"},
   events = {"core/event_queue", "#engineer=engineer", always = true},
-  find_index = {"production/index", "surface|force", mods = true},
+  find_index = {"knowledge/index", "surface|force", mods = true},
   fuel_for = {"knowledge/reach", "surface|force|*", mods = true, research = true},
   fuel_items = {"production/goals_capabilities", "surface_name", mods = true},
   goal_plans = {"production/goals_planning", "engineer", mods = true, research = true}, -- a goal's plan being looked for
@@ -72,7 +72,7 @@ M.KEYS = {
   grants = {"crew/roster", "engineer", "player"},
   guard = {"knowledge/guard_places", "surface:force:*"}, -- the places guarded, and their rings and spending
   guard_gathered = {"knowledge/guard_places", "surface"}, -- where the last groups of the enemy's gathered, and where to
-  ground = {"production/index", "surface"},
+  ground = {"knowledge/index", "surface"},
   had_budget = {"knowledge/reach"},
   had_here = {"knowledge/reach", "force|surface|*", mods = true},
   had_open = {"knowledge/reach", "force|surface|*", mods = true},

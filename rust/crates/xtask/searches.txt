@@ -90,7 +90,7 @@
 1 G production/piped_column: its pipe or its ghost
 6 N production/salvage: to route: a furnace, a recycler (core/built); its cells
 2 G production/salvage_sort: ore under its cell and drill
-1 G production/supply: its own question: what machines it may not take from hold near it, for the reply
+1 G job/supply: its own question: what machines it may not take from hold near it, for the reply
 1 G tool/tools_action: is the point a seed loop's part
 1 N tool/tools_common: to route: what lies ready to take (supply, jobs_chests)
 1 G tool/tools_deconstruct: what the order's area holds

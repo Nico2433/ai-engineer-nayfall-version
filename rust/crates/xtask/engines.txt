@@ -49,7 +49,7 @@
 1 driving crew/ship: the engineer as a cargo pod's passenger
 1 driving job/travel_ride: leaves the pod on arrival
 1 enemy combat/clear_estimate: is_enemy is the engine's answer, cease-fire and friends included
-2 first-product core/group: names a standing group by one product; who makes what is production/index's, by handcraft.gives
+2 first-product core/group: names a standing group by one product; who makes what is knowledge/index's, by handcraft.gives
 2 first-product core/smelter: only a tie-break, the recipe named as its main product first
 1 first-product job/kind_mine: what an entity drops when mined, not a recipe's
 2 first-product knowledge/plan: only a score bonus on top of the named recipe's
@@ -58,7 +58,7 @@
 1 first-product production/goals_balance: every product is a fluid the plan holds; the first only labels the entry
 2 first-product production/goals_farms: a plant's mined products, not a recipe's
 1 first-product production/goals_rank: asks that there is one product only
-1 first-product production/index: main_product tells the recipe's own product from what comes beside it
+1 first-product knowledge/index: main_product tells the recipe's own product from what comes beside it
 2 first-product production/outpost_search: a resource's mined products; several are refused by name
 1 first-product tool/tools_action: a hint about plates waiting in furnaces; none without a main product
 1 first-product tool/tools_recipes: a hint about imports after a failed craft; none without a main product

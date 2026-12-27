@@ -72,7 +72,7 @@ pub(super) async fn byname(server: &Server) -> R<()> {
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     let dug = modl(
         server,
-        "local name,rate=mod('production.index').mined(storage.drill) storage.drill.destroy() storage.drill=nil \
+        "local name,rate=mod('knowledge.index').mined(storage.drill) storage.drill.destroy() storage.drill=nil \
          rcon.print(tostring(name)..' '..string.format('%.3f',rate or 0))",
     )
     .await?;

@@ -1,12 +1,12 @@
 -- A standing "keep it fed" order (memory.lua's order with `keep`): the labs and burning machines of the force round a point (its x, y, within
 -- r tiles) are kept supplied with the packs of the current research and with fuel, whoever built them, autopilot on or off. It reuses
 -- autopilot's own steps: the refuelling is `autopilot_upkeep.maintenance` (given the machines found instead of the engineer's own),
--- the packs are taken where production/supply.lua finds them (own, given, then the force's production) and put into every lab that is low.
+-- the packs are taken where job/supply.lua finds them (own, given, then the force's production) and put into every lab that is low.
 local util = require("scripts.core.util")
 local core_labs = require("scripts.core.labs")
 local jobs = require("scripts.job.jobs")
 local memory = require("scripts.crew.memory")
-local supply = require("scripts.production.supply")
+local supply = require("scripts.job.supply")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_survey = require("scripts.auto.autopilot_survey")

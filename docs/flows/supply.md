@@ -1,6 +1,6 @@
 # Supply: where an item comes from
 
-Every order, build, goal and refuelling that lacks an item asks the same two questions: where is it to be had, and may it be taken there. `production/supply.lua` answers the first, `job/base_supply_hand.lua` the second.
+Every order, build, goal and refuelling that lacks an item asks the same two questions: where is it to be had, and may it be taken there. `job/supply.lua` answers the first, `job/base_supply_hand.lua` the second.
 
 | Starts here | Box |
 |---|---|
@@ -34,13 +34,13 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `need` | `production/supply.lua` `plan`, `find`, `take_steps` | `far-stock/orders` |
-| `gather` | `production/supply.lua` `plan`; `job/jobs_own_stock.lua` `own_sources`; `job/jobs_chests.lua` `allowed_chests` | `far-stock/place`, `far-stock/orders` |
+| `need` | `job/supply.lua` `plan`, `find`, `take_steps` | `far-stock/orders` |
+| `gather` | `job/supply.lua` `plan`; `job/jobs_own_stock.lua` `own_sources`; `job/jobs_chests.lua` `allowed_chests` | `far-stock/place`, `far-stock/orders` |
 | `on`, `base` | `job/base_supply.lua` `on`, `classify`; `job/base_supply_view.lua` `holders` | `far-stock/off`, `far-stock/coal` |
 | `pick`, `all`, `go` | `knowledge/supply_choice.lua` `pick`, `route` | `far-stock/choice` |
 | `looked`, `wait` | `job/jobs_supply.lua` `supply_done`; `job/jobs_own_stock.lua` `base_ready` | `far-stock/craft` |
-| `far`, `again` | `production/supply.lua` `plan`; `job/base_supply_view.lua` `far` | `far-stock/trips`, `far-stock/chest` |
-| `part` | `production/supply.lua` `take_steps` | `far-stock/choice` |
+| `far`, `again` | `job/supply.lua` `plan`; `job/base_supply_view.lua` `far` | `far-stock/trips`, `far-stock/chest` |
+| `part` | `job/supply.lua` `take_steps` | `far-stock/choice` |
 
 How far each place is decides, not whose it is; whose it is only decides between about equal ones. One of its own machines that an arm empties counts as 30 tiles farther off, unless a player pinged it: something else lives on what it makes (`far-stock/choice`). More than 100 tiles off, a place counts only when what it gives is worth the walk; a fight on, a hit just taken or a full pack change how many it takes there, not whether it goes (`far-stock/trips`).
 
@@ -153,7 +153,7 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `parts`, `held`, `ok` | `auto/autopilot_acquire.lua` `get_items` | `far-stock/ingredients` |
-| `chests`, `fetch` | `auto/autopilot_acquire.lua` `item_sources`, `get_items`; `production/supply.lua` `plan` | `far-stock/place`, `far-stock/walks` |
+| `chests`, `fetch` | `auto/autopilot_acquire.lua` `item_sources`, `get_items`; `job/supply.lua` `plan` | `far-stock/place`, `far-stock/walks` |
 | `made` | `auto/autopilot_acquire.lua` `get_items`; `core/handcraft.lua` `expand` | `far-stock/ingredients`, `far-stock/ore` |
 | `base`, `trip` | `auto/autopilot_acquire.lua` `from_base` | `far-stock/chest`, `far-stock/quality` |
 | `raw`, `gather` | `auto/autopilot_acquire.lua` `acquire`, `bootstrap` | `far-stock/trips`, `autopilot/base` |
@@ -168,15 +168,15 @@ Each question has one function that answers it. New code asks that one.
 
 | Question | Ask |
 |---|---|
-| Where is this item to be had? | `production/supply.lua` `plan`, `find` |
-| Fetch, wait, ask or build drills? | `production/supply.lua` `before_drills` |
+| Where is this item to be had? | `job/supply.lua` `plan`, `find` |
+| Fetch, wait, ask or build drills? | `job/supply.lua` `before_drills` |
 | Was it told not to take from this? | `crew/memory.lua` `told_no` |
 | Which of these places first? | `knowledge/supply_choice.lua` `pick` |
 | May the engineer take from this? | `job/base_supply_hand.lua` `may_take` |
 | Put it in the pack | `job/base_supply_hand.lua` `take_out` |
 | Why was this left alone? | `job/base_supply_hand.lua` `left_alone` |
-| Which chests were given? | `production/supply_given.lua` `list` |
-| How much may a chest give and still feed what it feeds? | `production/chest_spare.lua` `counter` |
+| Which chests were given? | `job/supply_given.lua` `list` |
+| How much may a chest give and still feed what it feeds? | `job/chest_spare.lua` `counter` |
 | Can this be had at all on this planet? | `knowledge/reach.lua` `makeable` |
 | What does a craft take, down to its raw materials? | `core/handcraft.lua` `expand` |
 | How far away is a source of ore, wood or stone, in effort? | `knowledge/sources.lua` `effort` |

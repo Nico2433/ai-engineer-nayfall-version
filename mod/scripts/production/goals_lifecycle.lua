@@ -14,7 +14,7 @@ local sources = require("scripts.knowledge.sources")
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local mined_out = require("scripts.production.mined_out")
-local index = require("scripts.production.index")
+local index = require("scripts.knowledge.index")
 local parts = require("scripts.knowledge.parts")
 
 local P = {}

@@ -37,4 +37,4 @@
 1 whose-built production/goals_farms: asks rec.built itself whether a building is its own
 2 whose-built production/index_view: names the owner in a list, gates nothing
 1 whose-built production/salvage: asks rec.built itself whether a building is its own
-1 whose-built production/supply: asks rec.built itself whether a building is its own
+1 whose-built job/supply: asks rec.built itself whether a building is its own

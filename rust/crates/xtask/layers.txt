@@ -3,7 +3,6 @@ order core compat ui knowledge crew job production combat auto tool net events
 # The requires that go the other way: <file> <file it requires>. It may only shrink.
 crew/corpse job/jobs
 crew/roster job/jobs
-job/craft_gather production/supply
 job/jobs_ghost_rules production/goals
 job/jobs_making production/goals
 job/jobs_policy production/goals

@@ -11,19 +11,19 @@ local sorted = require("scripts.core.sorted")
 local put_away = require("scripts.core.put_away")
 local shared = require("scripts.job.jobs_shared")
 local containers = require("scripts.core.containers")
-local goals = require("scripts.production.goals")
+local goals_ledger = require("scripts.knowledge.goals_ledger")
 local base_supply = require("scripts.job.base_supply")
-local supply_given = require("scripts.production.supply_given")
+local supply_given = require("scripts.job.supply_given")
 local by_type = require("scripts.core.built")
 local jobs_supply = require("scripts.job.jobs_supply")
 local working_stock = require("scripts.job.working_stock")
 local choice = require("scripts.knowledge.supply_choice")
-local chest_spare = require("scripts.production.chest_spare")
+local chest_spare = require("scripts.job.chest_spare")
 local jobs = require("scripts.job.jobs_shared").facade
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local making = require("scripts.job.jobs_machines").making
 local memory = require("scripts.crew.memory")
-local index = require("scripts.production.index")
+local index = require("scripts.knowledge.index")
 local feeders = require("scripts.core.feeders")
 local geometry = require("scripts.core.geometry")
 local rates = require("scripts.core.rates")
@@ -104,7 +104,7 @@ function P.plan(rec, item, quality, need, opts)
   local function add(tier, m, far)
     local n, inv = holding(m, id)
     n = free(m, n)
-    if n <= 0 or goals.fuel_chest(m) or opts.own_work and put_away.holds(rec, m, item) then return end
+    if n <= 0 or goals_ledger.fuel_chest(m) or opts.own_work and put_away.holds(rec, m, item) then return end
     if tier == 1 and jobs_supply.siblings(rec, m) then return end -- (marked for another engineer since the own list was made)
     if not base_supply.going(rec, m, item, need, n) then return end
     local p = m.position
@@ -336,7 +336,7 @@ function P.left(rec, item, need, exclude)
       local stay = not quality and c.stay or 0
       n = staying and stay or n - stay
       if n > 0 and not memory.told_no(rec, m) and (quality or not counted[m.unit_number]) and not base_supply.kit(rec, m) and not containers.hands_off(m)
-          and not goals.fuel_chest(m) and not base_supply.reserved(m, res) and (quality or VEHICLES[m.type]
+          and not goals_ledger.fuel_chest(m) and not base_supply.reserved(m, res) and (quality or VEHICLES[m.type]
             or staying or not (c.ok and c.far <= radius)) then
         holders, all = holders + 1, all + n
         local new = {n = n, quality = quality, entity = m, far = c.far, stays = staying and c.why or nil, enough = need and n >= need or false}
