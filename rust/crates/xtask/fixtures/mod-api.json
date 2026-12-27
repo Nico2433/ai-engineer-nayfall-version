@@ -2914,6 +2914,7 @@
     "line_at": "function",
     "log": "function",
     "lost": "function",
+    "machines_with": "function",
     "make_steps": "function",
     "marked_in": "function",
     "may_break": "function",
@@ -3039,8 +3040,8 @@
     "arm_lag": "function",
     "base_ready": "function",
     "collected": "function",
+    "kept_view": "function",
     "kind_collect": "table",
-    "machines_with": "function",
     "own_ok": "function",
     "own_sources": "function",
     "stocked": "function"
@@ -4082,6 +4083,7 @@
   "supply": {
     "find": "function",
     "left": "function",
+    "machines_with": "function",
     "plan": "function",
     "stock": "function",
     "take_steps": "function",
@@ -4105,6 +4107,9 @@
     "ROWS": "table",
     "choose": "function",
     "decide": "function",
+    "given": "function",
+    "long": "function",
+    "makers": "function",
     "row": "function"
   },
   "supply_given": {

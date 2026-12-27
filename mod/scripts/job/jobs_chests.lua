@@ -18,7 +18,7 @@ local entity_at = jobs_find.entity_at
 local jobs_supply = require("scripts.job.jobs_supply")
 local siblings, supply_done, supply_errand, supply_report = jobs_supply.siblings, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
-local base_ready, collected, machines_with, stocked = jobs_own_stock.base_ready, jobs_own_stock.collected, jobs_own_stock.machines_with, jobs_own_stock.stocked
+local base_ready, collected, stocked = jobs_own_stock.base_ready, jobs_own_stock.collected, jobs_own_stock.stocked
 local jobs_policy = require("scripts.job.jobs_policy")
 local by_build_order, by_itself = jobs_policy.by_build_order, jobs_policy.by_itself
 local takeable = require("scripts.job.jobs_machines").takeable
@@ -366,7 +366,7 @@ function M.in_stock(rec, item, short, drills_ready, exclude, piece)
   if M.big_order(rec, item, short, drills_ready) then
     return stocked(rec, exclude, true)(item) > 0 or base_supply.available(rec, item, "normal") > 0
   end
-  return stocked(rec, exclude)(item) > 0 or #machines_with(rec, item, exclude) > 0
+  return stocked(rec, exclude)(item) > 0 or #M.machines_with(rec, item, exclude) > 0
 end
 
 -- An order's stock stage: what it is crafting of the item is waited for, then what's short of `target` held is collected from the engineer's own buildings and the chests given to it (only
@@ -419,7 +419,7 @@ function M.stock_done(rec, job)
     if all == nil then return false end
     st.new, st.since = nil, nil
     if not all then
-      local list = machines_with(rec, st.item, st.exclude, short)
+      local list = M.machines_with(rec, st.item, st.exclude, short)
       job.collect = #list > 0 and list or nil
     end
   end

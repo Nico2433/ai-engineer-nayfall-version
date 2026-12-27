@@ -157,7 +157,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         "{}",
         format!("own and shared counted once ({})", once.to_string())
     );
-    let copies = parse(&cmd(r###"rec.own_view = nil local W = mod("jobs_own_stock").machines_with local a = W(rec, "iron-gear-wheel") local n1 = #a while #a > 0 do table.remove(a) end rcon.print(helpers.table_to_json({first = n1, second = #W(rec, "iron-gear-wheel")}))"###).await?)?;
+    let copies = parse(&cmd(r###"rec.own_view = nil local W = mod("supply").machines_with local a = W(rec, "iron-gear-wheel") local n1 = #a while #a > 0 do table.remove(a) end rcon.print(helpers.table_to_json({first = n1, second = #W(rec, "iron-gear-wheel")}))"###).await?)?;
     check!(
         "game/base",
         (num(&copies["first"]) > 0.) && (copies["second"] == copies["first"]),
