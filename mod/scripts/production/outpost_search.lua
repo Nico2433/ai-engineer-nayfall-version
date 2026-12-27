@@ -448,11 +448,14 @@ function P.init(M, shared)
   -- The parts of one candidate as {entity, position, direction}, in the order they go up, plus `drills`,
   -- `chest`, `fuel_chests`, the poles' sites to choose among and the layout's core box. Pure geometry: nothing is
   -- read from the map here.
+  -- A spot in a candidate's terms (its corner `o`, its frame `m`), on the map.
+  local function map_at(o, m, lx, ly) return {x = o.x + m[1] * lx + m[2] * ly, y = o.y + m[3] * lx + m[4] * ly} end
+
   local function assemble(O, cand)
     local m = frame.all()[cand.f]
     local o = {x = cand.x, y = cand.y}
     local w = O.w
-    local function at(lx, ly) return {x = o.x + m[1] * lx + m[2] * ly, y = o.y + m[3] * lx + m[4] * ly} end
+    local function at(lx, ly) return map_at(o, m, lx, ly) end
     local function dir(d) return frame.dir(m, d) end
     local ins = kits.of(O).inserter
     local L = {parts = {}, taken = {}, drills = {}, fuel_chests = {}, core = nil}
@@ -522,7 +525,7 @@ function P.init(M, shared)
       x0, y0, x1, y1 = math.min(x0 or tx, tx), math.min(y0 or ty, ty), math.max(x1 or tx, tx), math.max(y1 or ty, ty)
     end
     L.core = geometry.box(x0, y0, x1 + 1, y1 + 1)
-    L.at, L.sides, L.tx0, L.tx1 = at, sides, tx0, tx1
+    L.o, L.sides, L.tx0, L.tx1 = o, sides, tx0, tx1
     return L
   end
 
@@ -540,7 +543,7 @@ function P.init(M, shared)
     -- Site candidates (map tile centers), nearest-the-row first.
     local sites, seen = {}, {}
     local function site(lx, ly)
-      local p = L.at(lx, ly)
+      local p = map_at(L.o, frame.all()[L.f], lx, ly)
       local kx = math.floor(p.x) .. "," .. math.floor(p.y)
       if not seen[kx] and not L.taken[key(math.floor(p.x), math.floor(p.y))] then
         seen[kx] = true
