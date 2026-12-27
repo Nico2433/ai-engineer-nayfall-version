@@ -137,11 +137,11 @@ local function report(job, stopped)
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
       "; fortify (urgent) if more reach the base.") or "Shelling draws the biters that are left to the guns: none reached me.") or nil}
 end
-local function finish(job, stopped, rec)
-  if rec then settle(rec, job) end
+local function finish(rec, job, stopped)
+  settle(rec, job)
   -- (Its turrets first: every way of ending with some standing picks them up, once, and reports after (stages.over). One
   -- falling back doesn't wait for them: they are said as left.)
-  if not job.over and not (rec and rec.fall_back) then
+  if not job.over and not rec.fall_back then
     for _, t in ipairs(job.turrets or {}) do
       if t.valid then
         job.over, job.over_why, job.stage, job.current = true, stopped, "over", nil
@@ -150,11 +150,13 @@ local function finish(job, stopped, rec)
     end
   end
   stopped = job.over_why or stopped
+  -- (A reaction that puts turrets down right after it takes them back: defense_reaction.)
+  rec.clear_ended = game.tick
   count_dead(job)
   -- (A sally says what it did itself, once: its end is otherwise quiet, as a fight that resumes what was set aside is.)
   local place = job.sally and storage.sally and storage.sally[job.sally]
   if place then place.done = game.tick end
-  if job.sally and rec then
+  if job.sally then
     util.emit(rec.id, "job_done", {job = job.describe,
       result = {units_killed = job.killed or 0, units_left = job.units_left, stopped = stopped, then_back_to = job.aside and job.aside.describe}})
   end

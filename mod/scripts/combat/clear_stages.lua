@@ -126,7 +126,7 @@ function stages.pick(rec, job)
       job.fled_to = {at = util.pos(group[1].position), nests = #group, why = why}
       why = "a survivor ran to the nest at " .. serpent.line(util.pos(group[1].position)) .. " that I can't take on: " .. why
     end
-    return finish(job, why)
+    return finish(rec, job, why)
   end
   if plan.method == "siege" then load_up(rec, group, plan) end
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
@@ -223,7 +223,7 @@ end
 -- Out of every reach on the side it will go in from.
 function stages.muster(rec, job)
   local there, why = walk(rec, job, job.safe, true)
-  if why then return finish(job, why) end
+  if why then return finish(rec, job, why) end
   if there then next_stage(job, "approach") end
 end
 -- Badly hurt on the way in: back out, then say so.
@@ -255,14 +255,14 @@ local function hurt(rec, job)
   return true
 end
 function stages.flee(rec, job)
-  if walk(rec, job, job.safe) then return finish(job, job.flee_why) end
+  if walk(rec, job, job.safe) then return finish(rec, job, job.flee_why) end
 end
 function stages.approach(rec, job)
   if hurt(rec, job) then return end
   local there, why = walk(rec, job, job.stand, true, true)
-  if why then return finish(job, why) end
+  if why then return finish(rec, job, why) end
   if not there then return end
-  if place(rec, job, job.plan) == 0 then return finish(job, job.taken and clear_walk.TAKEN or "no turret could be placed near the nests") end
+  if place(rec, job, job.plan) == 0 then return finish(rec, job, job.taken and clear_walk.TAKEN or "no turret could be placed near the nests") end
   job.progress, job.health = game.tick, nil
   next_stage(job, "wait")
 end
@@ -275,7 +275,7 @@ function stages.wait(rec, job)
   end
   if game.tick % 30 ~= 0 then return end
   local turrets = standing(job)
-  if #turrets == 0 then return finish(job, "all the turrets there were destroyed") end
+  if #turrets == 0 then return finish(rec, job, "all the turrets there were destroyed") end
   local health, in_range = 0, 0
   for _, t in ipairs(alive(job.group)) do
     for _, turret in ipairs(turrets) do
@@ -355,7 +355,7 @@ function stages.recover(rec, job)
     if not fit_to_fetch(rec.entity) then next_stage(job, "over") return end
   elseif hurt(rec, job) then return end
   local there, why = walk(rec, job, job.stand, true, true)
-  if why then return finish(job, why) end
+  if why then return finish(rec, job, why) end
   if not there then return end
   local e, plan = rec.entity, job.plan
   clear_walk.tally(job)
@@ -365,7 +365,7 @@ function stages.recover(rec, job)
   end
   standing(job) -- (the ones picked up are gone from the list)
   job.lost = job.placed - job.recovered - #job.turrets
-  if (job.stalled or 0) >= 2 then return finish(job, "the turrets stopped making headway with " .. plan.ammo) end
+  if (job.stalled or 0) >= 2 then return finish(rec, job, "the turrets stopped making headway with " .. plan.ammo) end
   if job.after_recover then
     local to = job.after_recover
     job.after_recover = nil
@@ -385,25 +385,25 @@ end
 function stages.over(rec, job)
   local e = rec.entity
   job.over_since = job.over_since or game.tick
-  if game.tick - job.over_since > OVER_WAIT then return finish(job, job.over_why, rec) end
+  if game.tick - job.over_since > OVER_WAIT then return finish(rec, job, job.over_why) end
   if not fit_to_fetch(e) then engineer.halt(rec) return end
   local turrets = standing(job)
-  if #turrets == 0 then return finish(job, job.over_why, rec) end
+  if #turrets == 0 then return finish(rec, job, job.over_why) end
   job.stand, job.after_recover, job.stalled = ground(e, turrets[1].position), "done", nil
   next_stage(job, "recover")
 end
-function stages.done(rec, job) return finish(job, job.over_why, rec) end
+function stages.done(rec, job) return finish(rec, job, job.over_why) end
 function stages.board(rec, job)
   local e, v = rec.entity, job.plan.vehicle
-  if not v.valid then return finish(job, "the spidertron is gone", rec) end
+  if not v.valid then return finish(rec, job, "the spidertron is gone") end
   if e.vehicle ~= v then
     if not walk(rec, job, v.position) then return end
     local busy = route.seated(rec, v)
-    if busy then return finish(job, busy, rec) end
+    if busy then return finish(rec, job, busy) end
     v = route.seat(rec, v)
     job.plan.vehicle = v
   end
-  if v.get_driver() ~= e then return finish(job, "couldn't get into the " .. route.name(v), rec) end
+  if v.get_driver() ~= e then return finish(rec, job, "couldn't get into the " .. route.name(v)) end
   board_load(rec, job)
   job.full = v.health
   job.home = job.home or util.pos(v.position)
@@ -460,7 +460,7 @@ function stages.advance(rec, job)
   job.safe = job.safe or ground(e, away(target.position, e.position, math.max(reach_of(target) + 12, util.NEST_CLEARANCE)))
   job.stand = job.stand or ground(e, away(target.position, e.position, job.plan.range - 3))
   local there, why = walk(rec, job, job.stand, true, true)
-  if why then return finish(job, why, rec) end
+  if why then return finish(rec, job, why) end
   if there or util.distance(e.position, target.position) <= job.plan.range - 2 then
     job.since = game.tick
     next_stage(job, "fight")
@@ -477,7 +477,7 @@ function stages.fight(rec, job)
     next_stage(job, "pick")
     return
   end
-  if game.tick - job.since > GROUP_TICKS then cease(rec) return finish(job, "I couldn't finish the nest on foot with " .. plan.ammo, rec) end
+  if game.tick - job.since > GROUP_TICKS then cease(rec) return finish(rec, job, "I couldn't finish the nest on foot with " .. plan.ammo) end
   -- (An area gun (explosive rockets) gives way to the one that blasts nothing when something comes close; and holds fire when its blast
   -- would reach something of ours: engineer.shoot_guard.)
   local gun, range = plan.gun, plan.range
@@ -496,7 +496,7 @@ function stages.fight(rec, job)
     end
   end
   engineer.aim(rec, {slot = gun})
-  if not defense.kit.hold(rec, job, plan.gun, plan.ammo) then cease(rec) return finish(job, "I ran out of " .. plan.ammo, rec) end
+  if not defense.kit.hold(rec, job, plan.gun, plan.ammo) then cease(rec) return finish(rec, job, "I ran out of " .. plan.ammo) end
   if game.tick % 5 == 0 then
     local near = {}
     for _, u in ipairs(defense.hostile_near(e, 14)) do if u.type ~= "unit-spawner" then near[#near + 1] = u end end
@@ -514,7 +514,7 @@ function stages.fight(rec, job)
       job.blocked_since = job.blocked_since or game.tick
       if game.tick - job.blocked_since > BLAST_WAIT then
         cease(rec)
-        return finish(job, "something of ours is within " .. area .. "'s blast: not fired", rec)
+        return finish(rec, job, "something of ours is within " .. area .. "'s blast: not fired")
       end
     end
   end
