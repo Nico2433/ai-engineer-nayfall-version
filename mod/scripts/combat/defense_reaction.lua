@@ -386,6 +386,7 @@ end
 
 jobs.kinds.evade = {
   start = function(_, args) return args end,
+  put_down = function(job) return job.put end, -- (a reaction in a clear's fight: those are the clear's)
   tick = function(rec, job)
     local e = rec.entity
     -- In a vehicle: off, away from whatever is hitting it (the driver's fire is engineer.defend's).

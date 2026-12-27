@@ -364,6 +364,7 @@ function M.finished(rec, job, ok, result)
   if not info.goal and not known and (ok or not tostring(result):find("still growing", 1, true)) then
     P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential)
   end
+  P_core.tally_stops(rec, job)
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
   if info.held_order then
     local held = jobs.take_back(rec)

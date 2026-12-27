@@ -41,6 +41,13 @@ local function worth(items, gear)
   return false
 end
 
+-- A corpse's worth: its items, plus a bonus for each gun or armor besides the pistol.
+local function value(c)
+  local v = c.items or 0
+  for _, g in ipairs(c.gear or {}) do if g ~= "pistol" then v = v + M.GEAR_BONUS end end
+  return v
+end
+
 -- The corpse the game left (on_post_entity_died): kept when it holds anything worth having. Returns the entry, or nil.
 function M.add_corpse(rec, c)
   local items, gear = inspect(c)
@@ -48,7 +55,17 @@ function M.add_corpse(rec, c)
   local entry = {entity = c, position = util.pos(c.position), surface = c.surface.name, tick = game.tick, items = items, gear = gear}
   rec.corpses = rec.corpses or {}
   table.insert(rec.corpses, entry)
-  while #rec.corpses > M.MAX_CORPSES do table.remove(rec.corpses, 1) end
+  -- (Full: the one worth least goes, the older of equals. It may be the one just left.)
+  if #rec.corpses > M.MAX_CORPSES then
+    local list = M.corpses(rec)
+    while #list > M.MAX_CORPSES do
+      local least = 1
+      for i = 2, #list do
+        if value(list[i]) < value(list[least]) then least = i end
+      end
+      if table.remove(list, least) == entry then return nil end
+    end
+  end
   rec.corpse_forgotten = nil -- (a new death: going back by itself is on again)
   return entry
 end
@@ -99,13 +116,6 @@ function M.any(rec)
   if rec.corpse then return true end
   for _, c in ipairs(rec.corpses or {}) do if c.entity and c.entity.valid then return true end end
   return false
-end
-
--- A corpse's worth: its items, plus a bonus for each gun or armor besides the pistol.
-local function value(c)
-  local v = c.items or 0
-  for _, g in ipairs(c.gear or {}) do if g ~= "pistol" then v = v + M.GEAR_BONUS end end
-  return v
 end
 
 -- `list` (from `corpses`) on `surface`, the most valuable first, then the nearest to `from`, then the newest.

@@ -192,12 +192,34 @@ local function give_back(rec, job)
   end
 end
 
+-- A clear cut short leaves the turrets it put down standing: a Stop leaves everything as it is, and no order of the mod's goes for them.
+-- They are counted as it is cut (a kind names what it put down: `put_down`), for whoever cut it to say in that tick (`M.cut_turrets`).
+local function note_turrets(rec, all)
+  local clearing, n, first = false, 0, nil
+  for _, job in ipairs(all) do
+    clearing = clearing or job.kind == "clear"
+    local put = kinds[job.kind].put_down
+    for _, t in ipairs(put and put(job) or {}) do
+      if t.valid then n, first = n + 1, first or t end
+    end
+  end
+  if clearing and first then rec.cut_turrets = {tick = game.tick, n = n, at = util.pos(first.position), surface = first.surface.name} end
+end
+-- What was cut this tick (nil: no turrets left), and the sentence that says it to the model.
+function M.cut_turrets(rec)
+  local cut = rec.cut_turrets
+  if not (cut and cut.tick == game.tick) then return nil end
+  return cut, cut.n .. " of my turrets stay by " .. geometry.short_text(cut.at) .. " with their ammo, where the clear was cut: I don't fetch them by myself."
+end
+
 -- The one way everything the engineer is at ends (the job, what waits under or behind it, the held order unless `keep_held`): what each set
 -- on the world goes back, and a queued task goes back to the front of its queue, the queue paused when `stopped`.
 local function end_all(rec, stopped, keep_held)
   local held = keep_held and rec.held_order or nil
   if held then rec.held_order = nil end
-  for _, job in ipairs(chain.jobs(rec)) do
+  local all = chain.jobs(rec)
+  note_turrets(rec, all)
+  for _, job in ipairs(all) do
     M.release(job)
     if not stopped then give_back(rec, job) end
     -- (A hung block's job that didn't run to its end: the block reads it, and doesn't count the try.)
@@ -251,6 +273,8 @@ end
 
 -- The arming under way, wherever it waits (nil: none): what an order waits behind.
 function M.arming(rec) return chain.find(rec, function(job) return job.defense == "arm" end) end
+-- Whether what it is at now is a clear: what goes up meanwhile is the clear's (combat/guards.placed).
+function M.clearing(rec) return rec.job ~= nil and rec.job.kind == "clear" end
 
 -- A job asked for while `defense arm` is still fetching the loadout (a job of its own, from the chests) doesn't replace it: it waits and
 -- goes on once armed (defense_fortify's finish resumes `then_job`, as `clear` does). Anything else starts at once, as `start`.
@@ -524,13 +548,18 @@ local function left_behind(job, surface)
     " now: nothing of it goes on from here"
 end
 
+local FALL_STALE = 5 * 60
 local function tick_one(rec, eid)
-  local job, e = rec.job, rec.entity
+  local e = rec.entity
   if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
     engineer.defend(rec)
     engineer.care(rec, not M.may_break(rec, "armour")) -- (after `defend`, which may have taken it)
   end
-  if rec.fall_back and not rec.job and e and e.valid and M.on_fall_back then M.on_fall_back(rec) end
+  -- (Fallen back from in the tick after it is marked, over whatever goes on by then. A mark left longer, a death between, is of
+  -- something long gone.)
+  if rec.fall_back and game.tick - rec.fall_back.tick > FALL_STALE then rec.fall_back = nil end
+  if rec.fall_back and e and e.valid and M.on_fall_back then M.on_fall_back(rec) end
+  local job = rec.job
   -- (What an escape took down stays behind with the surface it was on: shut_in.lost leaves a ghost there.)
   if rec.escape and e and e.valid and rec.escape.surface and rec.escape.surface ~= e.surface.index then
     local said = shut_in.lost(rec)

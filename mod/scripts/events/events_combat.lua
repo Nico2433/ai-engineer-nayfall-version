@@ -84,9 +84,11 @@ guard.on(defines.events.on_entity_died, function(event)
           for _, t in ipairs(dropped.all) do if t.valid then alive = alive + 1 end end
           left = alive .. " of " .. #dropped.all .. " nests and worms still stand"
         end
+        local _, turrets = jobs.cut_turrets(rec)
         util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The engineer died" .. (cause and (" (killed by " .. cause .. ")") or "") ..
           " at " .. serpent.line(util.pos(entity.position)) .. " and the job ended with it, unfinished: nothing it was doing is done" ..
           (left and (" (" .. left .. ")") or "") .. ". Do not report it as done." ..
+          (turrets and (" " .. turrets) or "") ..
           (dropped.task and " Its queued task waits at the front of the queue, which is paused." or
             dropped.queue_paused and " The queue is paused: the tasks in it wait." or "") .. (dropped.freed and (" " .. dropped.freed) or "")})
       end

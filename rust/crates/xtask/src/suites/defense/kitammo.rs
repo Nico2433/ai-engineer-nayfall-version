@@ -11,7 +11,7 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
             "local r=storage.engineers[0] local e={E} local s=e.surface e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).insert{{name='power-armor-mk2'}} \
              e.insert{{name='iron-plate',count=400}} e.insert{{name='copper-plate',count=200}} e.insert{{name='coal',count=20}} e.insert{{name='stone-furnace',count=2}} \
              storage.weak={{}} for i,p in ipairs({{{{-4,3}},{{-4,-3}}}}) do local t=s.create_entity{{name='gun-turret',position=p,force='player'}} t.insert{{name='firearm-magazine',count=11}} storage.weak[i]=t end \
-             r.auto=r.auto or {{}} r.defense=r.defense or {{}} rcon.print(1)"
+             r.auto=r.auto or {{fails={{}},skip={{}},skipped={{}}}} r.defense=r.defense or {{}} rcon.print(1)"
         ),
     )
     .await?;
@@ -22,7 +22,7 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
         modl(
             server,
             &format!(
-                "local r=storage.engineers[0] local e={E} local d=r.defense mod('jobs').cancel(r) \
+                "local r=storage.engineers[0] local e={E} local d=r.defense mod('jobs').cancel(r) while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end \
                  local up=mod('combat.ammo_upgrade') d.choice=nil d.smelting_till=nil d.next_better=0 up.upgrade(r,e,storage.weak) for _=1,2 do if d.choice then d.next_better=0 up.upgrade(r,e,storage.weak) end end \
                  local out=r.job and tostring(r.job.describe) or (e.crafting_queue_size>0 and 'crafting') or 'nothing' \
                  mod('jobs').cancel(r) while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end r.crafts=nil \
@@ -50,7 +50,7 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
     // A goal's belt is destroyed.
     modl(
         server,
-        "local r=storage.engineers[0] local s=r.entity.surface storage.goal={id='g999',status='COMPLETE',surface=s.name,item='x',origin='AUTONOMOUS'} \
+        "local r=storage.engineers[0] local s=r.entity.surface storage.goal={id='g999',status='COMPLETE',surface=s.name,item='x',origin='PLAYER',tasks={},trace={},evaluated=game.tick+1000000} \
          storage.goals=storage.goals or {} storage.goals[0]=storage.goals[0] or {list={}} table.insert(storage.goals[0].list,storage.goal) \
          local belt=s.create_entity{name='transport-belt',position={0.5,40.5},force='player'} mod('parts').bind(0,storage.goal,belt) belt.die('enemy') rcon.print(1)",
     )
@@ -61,6 +61,37 @@ pub(super) async fn upgrade_holds(server: &Server) -> R<()> {
         lost.trim(),
         "something destroyed is to be put back | nothing",
         "it waits for the rebuilding"
+    );
+    // What nobody will put back holds nothing: a paused goal's belt, and the works' belt with the autopilot off.
+    modl(server, "storage.goal.status='PAUSED' rcon.print(1)").await?;
+    let paused = look().await?;
+    modl(
+        server,
+        "local r=storage.engineers[0] local s=r.entity.surface storage.goal.status='CANCELLED' storage.goal.lost=nil \
+         r.auto.works={works=true,status='BUILT',owner=0,surface=s.name,parts={}} \
+         local belt=s.create_entity{name='transport-belt',position={2.5,40.5},force='player'} mod('parts').bind(0,r.auto.works,belt) belt.die('enemy') rcon.print(1)",
+    )
+    .await?;
+    let off = look().await?;
+    println!("upgradeholds, paused goal: {paused}; works with the autopilot off: {off}");
+    for (what, got) in [("a paused goal", &paused), ("the autopilot off", &off)] {
+        check!(
+            case,
+            got.starts_with("nil | ") && !got.ends_with("| nothing"),
+            "{what}: nothing is put back, so it doesn't wait: {got}"
+        );
+    }
+    // With the autopilot on it will be put back.
+    modl(
+        server,
+        "storage.keep_busy=storage.keep_busy or {} storage.keep_busy[0]=true rcon.print(1)",
+    )
+    .await?;
+    let on = look().await?;
+    check!(
+        case,
+        on.starts_with("something destroyed is to be put back | "),
+        "the autopilot on: it waits for the rebuilding: {on}"
     );
     // Put back; a guard turret is missing where the pollution reaches a nest.
     modl(

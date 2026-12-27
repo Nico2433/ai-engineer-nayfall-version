@@ -28,6 +28,9 @@ const NET: &str = r#"e.teleport({-18, -18}) storage.goals = {} storage.parts, st
     local function again() works.robots = nil return R.rebuild(rec, {}) end
     local function ghost(at) return s.find_entities_filtered{type = "entity-ghost", position = at}[1] end
     local waits = "something destroyed is to be put back"
+    -- (The works are put back only with keep-busy on: asked so, within this command.)
+    local function held_up() local kb = storage.keep_busy or {} storage.keep_busy = kb local was = kb[rec.id] kb[rec.id] = true
+      local why = U.ammo_waits(rec) kb[rec.id] = was return why end
     "#;
 
 pub(super) async fn cases(server: &Server) -> R<()> {
@@ -43,12 +46,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local key, at = lose("wooden-chest", 0.5, 0.5)
         local a = again()
         assert(a and a.kind == "steps" and not ghost(at), "the network has none: " .. serpent.line(a))
-        assert(U.ammo_waits(rec) == waits, "owed by hand: " .. tostring(U.ammo_waits(rec)))
+        assert(held_up() == waits, "owed by hand: " .. tostring(held_up()))
         store.insert{name = "wooden-chest", count = 1}
         a = again()
         assert(a == nil, "built by hand beside the robots: " .. serpent.line(a))
         assert(ghost(at), "no ghost for the robots")
-        assert(U.ammo_waits(rec) ~= waits, "what the robots have in hand holds other things up")
+        assert(held_up() ~= waits, "what the robots have in hand holds other things up")
         local status = mod('defense').status(rec).robots
         assert(status and status:find("^1 "), "not said: " .. tostring(status))
         local function later() works.robots.at = game.tick - 600 works.robots.since[key].last = game.tick - 4 * 3600 return R.rebuild(rec, {}) end

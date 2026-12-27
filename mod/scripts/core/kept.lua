@@ -38,6 +38,7 @@ M.KEYS = {
   bus_refused = {"production/block_goal", "force_name|surface_name|*"},
   built_revs = {"core/util", "force|surface"}, -- moves with every building put up or gone
   cams = {"ui/director", "player", always = true}, -- {body, ...} while /ai-cam follows an engineer
+  clear_turrets = {"knowledge/guard_places", "*"}, -- by unit: turrets a clear put down; gone ones leave as the next comes
   chat_follow = {"ui/gui_state", "player"},
   chat_guest = {"crew/roster", "player", "=engineer"}, -- the shared engineer a guest's window shows
   chat_guest_log = {"ui/gui_window"}, -- (0.2.1's)

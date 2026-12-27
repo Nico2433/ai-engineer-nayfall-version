@@ -196,8 +196,18 @@ pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
             truthy(&probe["made"]) && probe["code"] == "EDGE_SHARED",
             "a foreign pipe on a {what} is named: {probe}"
         );
+        // (By the mod's own next look, not by the clock: a busy host plays few ticks in a second and a half.)
         settle().await?;
-        let after = cx.json(l::ADVANCED_OIL_20).await?;
+        cx.speed(20).await?;
+        let mut after = Value::Null;
+        for _ in 0..120 {
+            after = cx.json(l::ADVANCED_OIL_20).await?;
+            if !truthy(&after["structural"]) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        cx.speed(1).await?;
         check!(
             &cx.id,
             !truthy(&after["structural"]),
@@ -231,7 +241,8 @@ pub(in super::super::super) async fn advanced_oil(cx: &Cx<'_>) -> R<String> {
     cx.speed(30).await?;
     const WINDOW_TICKS: f64 = 5.0 * 3600.0;
     let bal = cx
-        .wait("five game minutes of the chain", 400.0, 500, async || {
+        // (A look every tenth of a second: at two a second some twenty looks were a coin's toss over a quarter, at the same rate.)
+        .wait("five game minutes of the chain", 400.0, 100, async || {
             cx.nudge().await;
             let v = cx.json(l::ADVANCED_OIL_29).await?;
             Ok((num(&v["dt"]) >= WINDOW_TICKS).then_some(v))
