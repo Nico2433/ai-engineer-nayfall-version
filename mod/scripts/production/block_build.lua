@@ -336,10 +336,8 @@ function phases.read(b, rec)
   b.bus = bus
   bus.surface = e.surface.index
   -- (Before the game minute the budget takes: a side this bus doesn't have is refused at once.)
-  if b.side then
-    local ok, wrong = block_site.side_of(bus, b.side)
-    if not ok then return blocked(b, "WRONG_SIDE: " .. wrong) end
-  end
+  local wrong = b.side and select(2, block_site.side_of(bus, b.side))
+  if wrong then return blocked(b, "WRONG_SIDE: " .. wrong) end
   if not b.names.belt then
     -- (The slowest of the lines' belts: what the owner builds with.)
     local slowest
