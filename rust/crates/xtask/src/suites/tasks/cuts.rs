@@ -396,6 +396,52 @@ for _, whose in ipairs({"auto", "block"}) do
     return rec.job ~= before and rec.job.task ~= nil
   end)
 end
+-- Upkeep's trips ask knowledge/calm for the walk: none goes into sure death.
+local U = mod("auto.autopilot_upkeep")
+local function raid(x, y) for i = 0, 29 do biter(x + i % 10, y + math.floor(i / 10)) end end
+local function upkeep_visits(rec)
+  local a = U.maintenance(rec, A.survey(rec))
+  local out = {raided = 0, safe = 0}
+  for _, step in ipairs(a and a.args.steps or {}) do
+    local side = step.x > 0 and "raided" or "safe"
+    out[side] = out[side] + 1
+  end
+  return out.raided .. "+" .. out.safe
+end
+local function left_said(rec)
+  local n = 0
+  for _, x in ipairs(rec.auto and rec.auto.log or {}) do if x.text:find("sure death", 1, true) then n = n + 1 end end
+  return n
+end
+local function plates_at(rec, x, y)
+  local t = put(rec, "stone-furnace", x, y)
+  t.get_output_inventory().insert{name = "iron-plate", count = 50}
+  t.get_fuel_inventory().insert{name = "coal", count = 40}
+  return t
+end
+row("a raid stands by its furnaces: it takes from the others, and from those once the raid leaves", function(rec, e)
+  e.get_main_inventory().clear()
+  for i = 0, 5 do plates_at(rec, 40 + 2 * i, 6) end
+  local other = plates_at(rec, -44, 6)
+  raid(40, 10)
+  local first, again = upkeep_visits(rec), upkeep_visits(rec)
+  other.destroy()
+  local only = upkeep_visits(rec)
+  local said = left_said(rec)
+  for _, u in ipairs(s.find_entities_filtered{type = "unit"}) do u.destroy() end
+  local after = upkeep_visits(rec)
+  local got = table.concat({first, again, only, said, after}, " ")
+  return got == "0+1 0+1 0+0 1 6+0", got
+end)
+row("urgent refuelling neither walks into the raid nor saves coal for it", function(rec, e)
+  put(rec, "stone-furnace", 40, 6)
+  put(rec, "stone-furnace", -44, 6)
+  e.get_main_inventory().clear()
+  e.insert{name = "coal", count = 5}
+  raid(40, 10)
+  local got = upkeep_visits(rec)
+  return got == "0+1", got
+end)
 "#;
 
 const ROWS_END: &str = r#"
