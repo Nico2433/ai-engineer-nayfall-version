@@ -11,9 +11,8 @@ local jobs_policy = require("scripts.job.jobs_policy")
 local from_patch, person, person_arg, short_note = jobs_policy.from_patch, jobs_policy.person, jobs_policy.person_arg, jobs_policy.short_note
 local jobs_gather = require("scripts.job.jobs_gather")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
-local jobs_own_stock = require("scripts.job.jobs_own_stock")
-local collected = jobs_own_stock.collected
 local jobs_making = require("scripts.job.jobs_making")
+local obtain = require("scripts.job.obtain")
 local BIG_DRILLS, BIG_ORDER, drill_fed, smelted_from, start_making, wait_for_drills = jobs_making.BIG_DRILLS, jobs_making.BIG_ORDER, jobs_making.drill_fed, jobs_making.smelted_from, jobs_making.start_making, jobs_making.wait_for_drills
 local in_store = jobs_making.in_store
 
@@ -33,11 +32,12 @@ local kind_give = {
     if jobs_making.no_drills(rec, {item = args.item, no_drills = args.no_drills}) then args.drills_ready = true end
     job.made, job.drills_ready = args.made, args.drills_ready
     -- The engineer's own buildings and the chests given to it, then the force's production (never waiting at
-    -- its machines), then the rest is planned (M.stock_stage).
+    -- its machines), then the rest is planned (job/obtain).
     -- (Without a count, what it is crafting of it.)
     local want = args.count or have == 0 and math.ceil(crafts.queued(rec, args.item)) or 0
-    if have < want and not args.made and M.in_stock(rec, args.item, want - have, args.drills_ready) then
-      M.stock_stage(rec, job, args.item, want, args.drills_ready)
+    local ask = {item = args.item, need = want - have, drills_ready = args.drills_ready}
+    if have < want and not args.made and obtain.some(rec, ask) then
+      obtain.start(rec, job, ask)
       job.plan_args = {item = args.item, count = args.count, drills_ready = args.drills_ready}
       job.describe = "taking " .. args.item .. " from the base for " .. (label or "you")
       return job
@@ -47,8 +47,8 @@ local kind_give = {
   end,
   tick = function(rec, job)
     if job.direct and M.order_pickup(rec, job) then return nil end
-    if job.stock then
-      if not M.stock_done(rec, job) then return nil end
+    if job.obtain then
+      if not obtain.tick(rec, job) then return nil end
       job.describe = "giving " .. job.item .. " to " .. (job.label or "you")
       if rec.entity.get_item_count(job.item) < (job.count or 1) then
         M.give_plan(rec, job, job.plan_args)
@@ -111,8 +111,7 @@ function M.give_tick(rec, job)
       return result
     end
     if not gathered(rec, job) then return nil end
-    if not collected(rec, job) then return nil end
-    -- Collected what there was and still short: make the rest.
+    -- Gathered what there was and still short: make the rest.
     if job.count and e.get_item_count(job.item) < job.count and not job.made and not job.tried_making then
       job.tried_making = true
       if start_making(rec, job) then

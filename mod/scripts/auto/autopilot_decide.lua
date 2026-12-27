@@ -385,8 +385,8 @@ end
 
 function P.fuel_order(rec, s)
   local job = rec.job
-  -- (Not while it's taking from the base, jobs' stock stage: short trips, around where it stands.)
-  if not M.ORDER_KINDS[job.kind] or job.stock or job.direct or rec.crafting or game.tick < (s.order_check or 0)
+  -- (Not while it's taking from the base, job/obtain: short trips, around where it stands.)
+  if not M.ORDER_KINDS[job.kind] or job.obtain or job.direct or rec.crafting or game.tick < (s.order_check or 0)
       or not waits(rec, job) then return end
   -- (A survey of the whole base: one a tick across all engineers, under the shared budget; one that isn't served asks again.)
   if not util.turn(rec.id .. ":fuel", nil, util.budget_left() >= M.SURVEY_UNITS) then return end

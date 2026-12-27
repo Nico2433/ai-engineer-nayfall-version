@@ -25,7 +25,7 @@ local drill_gives, fed_by_drill, making = jobs_machines.drill_gives, jobs_machin
 local jobs_supply = require("scripts.job.jobs_supply")
 local SUPPLY_RADIUS, owned = jobs_supply.SUPPLY_RADIUS, jobs_supply.owned
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
-local machines_with, stocked = jobs_own_stock.machines_with, jobs_own_stock.stocked
+local stocked = jobs_own_stock.stocked
 
 local P = {}
 
@@ -99,7 +99,7 @@ local SMELT_BATCH = 50 -- ore per insert: a stone furnace's input slot holds one
 -- Whether more of `item` is on its way in the engineer's own buildings: one is making it or a drill feeds it (an order's starter drills),
 -- which the order waits on. (What's stocked was counted already: raw_for's `stock`.)
 local function supplied(rec, item, exclude)
-  for _, m in ipairs(machines_with(rec, item, exclude)) do
+  for _, m in ipairs(M.machines_with(rec, item, exclude)) do
     if making(m, item) or fed_by_drill(m, item) then return true end
   end
   return false

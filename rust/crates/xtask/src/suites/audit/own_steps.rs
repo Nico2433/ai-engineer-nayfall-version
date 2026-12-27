@@ -153,7 +153,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local function start(defense)
           rec.job, rec.starter = nil, nil
           local ok, err = pcall(J.start, rec, "insert", {item = "coal", count = 12, x = -14, y = -14, defense = defense})
-          if ok and rec.job and rec.job.stock then rec.job.stock = nil ok, err = pcall(J.insert_plan, rec, rec.job, rec.job.plan_args) end
+          if ok and rec.job and rec.job.obtain then rec.job.obtain = nil ok, err = pcall(J.insert_plan, rec, rec.job, rec.job.plan_args) end
           return ok, err
         end
         -- (The flat test map's own patches aren't seen as drillable: answered here.)
