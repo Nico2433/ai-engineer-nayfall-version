@@ -83,9 +83,9 @@ pub(super) async fn check_fresh_walk(w: &World<'_>) -> R<String> {
         near.contains("the basic-gun-turret research"),
         "pollution names this pack's turret research ({near})"
     );
-    // Attacked with no turret, the autopilot researches this pack's turret first.
+    // Attacked with no turret, the autopilot researches this pack's turret first. (An older save's attack, taken in as its loading does.)
     let first = w
-        .lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local f = rec.entity.force local had = {} for n, p in pairs(f.technologies['basic-gun-turret'].prerequisites) do had[n] = p.researched p.researched = true end local was, mine, queue = rec.auto, rec.own_research, {} for i, q in ipairs(f.research_queue) do queue[i] = q.name end f.research_queue = {} rec.auto = {fails = {}, skip = {}, skipped = {}, home = rec.entity.position, attacks = {{position = rec.entity.position, tick = game.tick}}} mod('autopilot_defend').turrets_first(rec) local got = f.current_research and f.current_research.name or 'nothing' f.research_queue = queue rec.auto, rec.own_research = was, mine for n, p in pairs(had) do f.technologies[n].researched = p end rcon.print(got)"##)
+        .lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local f = rec.entity.force local had = {} for n, p in pairs(f.technologies['basic-gun-turret'].prerequisites) do had[n] = p.researched p.researched = true end local was, mine, queue = rec.auto, rec.own_research, {} for i, q in ipairs(f.research_queue) do queue[i] = q.name end f.research_queue = {} rec.auto = {fails = {}, skip = {}, skipped = {}, home = rec.entity.position, attacks = {{position = rec.entity.position, tick = game.tick}}} local guard = storage.guard storage.guard = nil mod('guard_places').take_in(rec) mod('autopilot_defend').turrets_first(rec) storage.guard = guard local got = f.current_research and f.current_research.name or 'nothing' f.research_queue = queue rec.auto, rec.own_research = was, mine for n, p in pairs(had) do f.technologies[n].researched = p end rcon.print(got)"##)
         .await?;
     check_eq!(
         case,

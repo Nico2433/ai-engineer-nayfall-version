@@ -222,6 +222,8 @@ pub(super) async fn keep_busy(server: &Server) -> R<()> {
         s.create_entity{name = 'small-electric-pole', position = {5.5, -34.5}, force = f} storage.lab = s.create_entity{name = 'lab', position = {3.5, -34.5}, force = f} \
         mod('built').add(storage.engineers[storage.who], storage.lab) f.add_research('gun-turret') rcon.print('{}')").await?;
     later(server, 3600).await?;
+    // (The hand-fed goal left packs in its own chest beside it, which may as well be the nearer one: emptied.)
+    modj(server, "for _, c in ipairs(game.surfaces[1].find_entities_filtered{type = 'container'}) do if c ~= storage.chest then c.remove_item{name = 'automation-science-pack', count = 100000} end end rcon.print('{}')").await?;
     let before = modj(server, in_chest).await?["n"].as_i64().unwrap_or(0);
     check!(T, before >= 10, "packs in the block's chest: {before}");
     modj(server, "mod('bridge_chat').set_busy(storage.who, true) storage.engineers[storage.who].auto.past_opening = true rcon.print('{}')").await?;

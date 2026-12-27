@@ -16,6 +16,8 @@ const FAR: &str = concat!(
     "local ap=mod('autopilot') rec.auto=nil local A=mod('auto/autopilot_actions') ap.deciding=rec local a ",
     // (The look at the base round it ends first: nothing there has any.)
     "local src=mod('production/supply').find(rec,'ITEM','normal',10) a=A.mine('ITEM',10,'mining') ap.deciding=nil ",
+    // (A moment set for the question only.)
+    "rec.job=nil if rec.defense then rec.defense.hit=nil end ",
     "local o={found=type(src)=='table' and {tier=src.tier,avail=src.avail,own=src.own} or src or 'nothing',kind=a and a.kind,count=a and a.args.count,first=a and a.args.steps and a.args.steps[1].action} rcon.print(helpers.table_to_json(o))",
 );
 
@@ -47,6 +49,45 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "far-stock/trips",
         near["kind"] == "supply" && near["found"]["avail"] == json!(50),
         "200 tiles for a stack of coal beat digging it, and a stack is what it brings ({near})"
+    );
+    // (How far is worth going is no matter of the moment: a clear at its first look, a hit just taken or a full pack only change how many it takes.)
+    for (what, moment) in [
+        (
+            "hit just now",
+            "rec.defense=rec.defense or {} rec.defense.hit={tick=game.tick}",
+        ),
+        ("in a clear", "rec.job={kind='clear'}"),
+        (
+            "a full pack",
+            "for _=1,e.get_main_inventory().count_empty_stacks()-2 do e.insert{name='car',count=1} end",
+        ),
+    ] {
+        let seen = ask(server, "coal", 200, &format!("{base} {moment}"), true).await?;
+        println!("trips, 200 tiles, {what}: {seen}");
+        check!(
+            "far-stock/trips",
+            seen["found"]["tier"] == json!(4),
+            "{what}: the chest 200 tiles off is a source as before ({seen})"
+        );
+    }
+    // Too far for good: what a fight lacks is said with where it lies and how far that is.
+    let said = ask(
+        server,
+        "wood",
+        700,
+        &format!("{base} OUT=({{mod('jobs').plan_gather(rec,{{{{'wooden-chest',1}}}},true)}})[4]"),
+        true,
+    )
+    .await?;
+    let told = server
+        .lua("__ai-engineer-nayfall__ rcon.print(tostring(OUT)) OUT=nil")
+        .await?;
+    println!("trips, 700 tiles, a plan's refusal: {told}");
+    check!(
+        "far-stock/trips",
+        told.contains("1000 wood in the chest at (-699.5,0.5)")
+            && told.contains("tiles off, farther than I go by myself"),
+        "it says where the wood is and what keeps it ({told}; {said})"
     );
     let far = ask(server, "coal", 600, base, true).await?;
     println!("trips, 600 tiles: {far}");

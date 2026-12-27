@@ -5,17 +5,19 @@ Date: 26. 12. 2026
     - Ping your main bus and ask it to make an item. It sizes the block of machines from what the belts had to spare.
     - A bus block can feed its machines up to four items: from the bus, or made beside them.
     - A bus block with one final machine puts its product straight into the chest.
-    - It reports shortages on the bus. If you cancel, it leaves the machines and tries to undo its connections.
+    - Say which side of the bus a block goes on: north, south, east or west.
+    - It reports shortages on the bus, naming the line. If you cancel, it leaves the machines and undoes what it can.
     - A bus block counts only what feeds that bus, mining drills included, and says when it can't see the source.
-    - Asked for more than the bus has to spare, it builds for what fits and says how much.
+    - Asked for more than the bus has to spare, or than one block can do, it builds for what fits and says why.
     - On other planets and with mod packs it follows their own science, labs, power, fuels and recipes.
     - Multiplayer: guests can stop it, send it on trips, change its memory (you are told) and use /ai supply.
     - It fights biters attacking your buildings when it thinks it can win.
     - It puts up as many turrets as an attack or a nearby nest calls for, one engineer going, and says why if it can't.
     - Turrets it puts up leave it the magazines for its own guns; it makes more first.
     - It doesn't walk into an attack that two turrets can't hold: it says so and goes when the enemies leave.
-    - Every side the pollution reaches gets its first two turrets before any side gets more. When they wait for materials, it says so and keeps building.
+    - Every side the pollution reaches gets its first two turrets before any side gets more. When they wait for materials, or stand empty with no magazines to be made, it says so and keeps building.
     - Turrets you pick up, mark for deconstruction or have it take down aren't put back until something there is attacked.
+    - It doesn't walk to its machines to fuel them or collect from them where that is sure death: it says so and goes back once it's safe.
     - Against enemies no turret ammo of yours can harm, it says so instead of putting up turrets.
     - With autopilot on, belts, drills, poles and power machines lost to biters at its Nauvis base are put back, power first.
     - Ask what limits a line (red science, a mine, a row of furnaces) and what would lift it.
@@ -107,6 +109,7 @@ Date: 26. 12. 2026
     - An order to walk, take or build goes by a risky way and says so; only sure death is refused, with what would make it possible, and a walk out of danger never is.
     - It goes back for its corpse only armed from its chests when the way is risky, turns back if the way turns deadly, and doesn't repeat a trip it died on.
     - Big worms and long-reaching enemies count from where they can hit it, not from a fixed distance.
+    - A robot flying over a belt or a building spot is no longer taken for something standing there.
     - A siege takes the other gun to the biters that spit at it from a distance, instead of standing in their acid.
     - A siege shoots the nest or worm standing in front first, not at one its rounds can't reach.
     - The artillery counts the shells a nest really takes as the enemy evolves.
@@ -121,6 +124,8 @@ Date: 26. 12. 2026
     - With AAI Programmable Vehicles' turret-creep protection, a siege stands past its range instead of losing turrets.
     - With that protection it no longer builds anything where it would be removed, and says why when asked to.
     - Items lying where it builds go into its inventory.
+    - Told to clear a nest, it no longer says nothing has the wood or plates it lacks when a chest farther off holds plenty.
+    - When it can't make what a fight takes, it says where that lies and what keeps it from taking it.
     - A drill and its chest placed in one list of steps: the chest now goes to the drill's output instead of beside it, empty.
     - A blueprint or ghosts over water: the buildings are built once their landfill lies, no longer left out.
     - In a fight its gun keeps the ammo it planned with, even with stronger rounds in its pack.

@@ -2,6 +2,8 @@
 
 A goal with a place on a bus, or with one bus near home, becomes a block: machines beside the bus, fed by splitters on its lines. `production/block_goal.lua` keeps the goal and `production/block_build.lua` takes one step a tick. The reasons behind it are in [the plan](../plans/bus-blocks.md).
 
+`side` (north, south, east, west) names the side of the bus to build on; without it the ping's side, else where there is more room. A bus has only the two sides across its flow: another is refused (`WRONG_SIDE`). No room on the named side blocks the goal (`NO_ROOM`), never building on the other. `production/block_site.lua` decides.
+
 | Starts here | Box |
 |---|---|
 | goal `hung` | `ask` |
@@ -45,7 +47,7 @@ flowchart TD
 
 Autopilot doesn't hang blocks by itself: that is switched off in the code (`BY_ITSELF` in `production/block_goal.lua`).
 
-Asked for again, the block that is there answers, whatever place is named, and a paused one goes on; another recipe than it uses is refused. A blocked one goes on when something of it stands and no other place or recipe is named; else it is cancelled and a new one read (`try` in `production/block_goal.lua`, `audit/same_place`). With no place named or pinged and a usual goal for the item there already, nothing is hung.
+Asked for again, the block that is there answers, whatever place is named, and a paused one goes on; another recipe or side than it has is refused. A blocked one goes on when something of it stands and no other place, recipe or side is named; else it is cancelled and a new one read (`try` in `production/block_goal.lua`, `audit/same_place`). With no place named or pinged and a usual goal for the item there already, nothing is hung.
 
 ## Drawn, built and measured
 

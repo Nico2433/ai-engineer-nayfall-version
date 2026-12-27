@@ -93,7 +93,7 @@ function M.start(rec, args)
   local all = store()
   local id = all.next
   all.next = id + 1
-  all.list[id] = {id = id, engineer = rec.id, goal = args.item, recipe = args.recipe, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
+  all.list[id] = {id = id, engineer = rec.id, goal = args.item, recipe = args.recipe, side = args.side, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, rate = args.rate, room = args.room,
     names = {pole = args.pole or kit.pole, chest = args.chest or kit.chest, belt = args.belt},
     auto = args.auto, asked_belt = args.belt, force = rec.entity.force.name,
     phase = args.x and "read" or "find", started = game.tick, tries = 0}
@@ -179,7 +179,7 @@ function M.forget_missing()
       if goes_on then
         local belt = b.asked_belt and prototypes.entity[b.asked_belt] and b.asked_belt or nil
         local kit = kit_of(rec, game.forces[b.force])
-        list[id] = {id = id, engineer = b.engineer, goal = b.goal, goal_id = b.goal_id, mark = b.mark, rate = b.rate, force = b.force,
+        list[id] = {id = id, engineer = b.engineer, goal = b.goal, side = b.side, goal_id = b.goal_id, mark = b.mark, rate = b.rate, force = b.force,
           names = {pole = kit.pole, chest = kit.chest, belt = belt}, asked_belt = belt,
           phase = "blocked", started = game.tick, tries = 0}
         if goal.status ~= "BLOCKED" then
@@ -279,7 +279,7 @@ end
 
 local function site_search(b)
   local first = our_taps(b)[1]
-  return block_site.start(b.bus, b.block, b.names, b.mark, first and first.x)
+  return block_site.start(b.bus, b.block, b.names, b.mark, first and first.x, b.side)
 end
 
 local phases = {}
@@ -335,6 +335,9 @@ function phases.read(b, rec)
   if not bus then return blocked(b, "NO_BUS: " .. tostring(why)) end
   b.bus = bus
   bus.surface = e.surface.index
+  -- (Before the game minute the budget takes: a side this bus doesn't have is refused at once.)
+  local wrong = b.side and select(2, block_site.side_of(bus, b.side))
+  if wrong then return blocked(b, "WRONG_SIDE: " .. wrong) end
   if not b.names.belt then
     -- (The slowest of the lines' belts: what the owner builds with.)
     local slowest
@@ -399,7 +402,7 @@ function phases.plan(b, rec)
   local found
   found, b.tier_note = block_plan.had(b.found, e.force, e.surface, tier)
   local spec, why = block_plan.spec{item = b.goal, bus = b.left, force = e.force, surface = e.surface, center = b.mark,
-    belt = b.names.belt, rate = b.rate, found = found, can = function(name) return tier(name) == 0 end,
+    belt = b.names.belt, rate = b.rate, upto = b.lowered and b.lowered.asked, found = found, can = function(name) return tier(name) == 0 end,
     pole = poles.facts(pole, "normal")}
   if not spec then return M.no_shape(b, rec, why) end
   b.shape = block_shape.start(spec)
@@ -491,11 +494,30 @@ function phases.shape(b, rec)
       return blocked(b, "RATE_LIMIT: " .. (dead or search.why .. ". " .. short_text(b, item, b.left[item] or 0, needs) .. "; " ..
         cure(b, item) .. ". " .. lines_text(b)))
     end
+    -- (Refused as asked by the block's own size or check: planned again for what does fit, and said.)
+    if b.rate then
+      local many = search.short and search.short.limit == "machines"
+      b.lowered = {asked = b.rate, why = many and "more machines than one block takes" or search.why}
+      b.rate, b.shape, b.phase = nil, nil, "plan"
+      return
+    end
     return M.no_shape(b, rec, search.why)
   end
   b.block = search.block
-  local less = b.lowered and string.format("%s gives %.1f/s to spare, enough for %.2f of the %.2f/s of %s asked: built for that",
-    b.lowered.item, b.lowered.gives, b.block.rate, b.lowered.asked, b.goal)
+  local low, less = b.lowered, nil
+  if low and b.block.rate < low.asked - 1e-6 then
+    -- (What a smaller count was taken for comes first: the lines may have allowed more than the block itself holds.)
+    local own = b.block.instead_of and b.block.instead_of.why or low.why
+    -- (A check's figure is a bigger block's, not the one built.)
+    if own and own:find("holds it to", 1, true) then own = "a bigger one: " .. own end
+    if own then
+      less = string.format("one block beside this bus makes %.2f/s of the %.2f/s of %s asked at most (%s): built for that",
+        b.block.rate, low.asked, b.goal, own)
+    else
+      less = string.format("%s gives %.1f/s to spare, enough for %.2f of the %.2f/s of %s asked: built for that",
+        low.item, low.gives, b.block.rate, low.asked, b.goal)
+    end
+  end
   local _, takes = rates.counts(search.spec.plan, b.block.rate)
   b.product_recipe = search.spec.plan.steps[b.goal].recipe
   b.step_recipes = {} for _, step in pairs(search.spec.plan.steps) do b.step_recipes[step.recipe] = true end -- (a set)
@@ -529,6 +551,8 @@ function phases.site(b, rec)
     end
     if not b.siting.site then return blocked(b, b.siting.refusal) end
     b.site, b.siting, b.run = b.siting.site, nil, nil
+    local sited = goal_of(b)
+    if sited and sited.hung then sited.hung.stands = bus_read.side_name(b.bus, b.site.side) end
   end
   local run, why, looking = power(b, rec)
   if looking then return end
@@ -700,6 +724,7 @@ function phases.measure(b, rec)
     text = text .. ". " .. b.warning
   end
   text = text .. starved_above(b, s.above, secs)
+  if b.side then text = text .. ". It stands " .. b.side .. " of the bus" end
   if goal.hung then goal.hung.short = b.short end
   for _, t in ipairs(goal.tasks) do t.status = "COMPLETE" end
   b.phase = "done"
