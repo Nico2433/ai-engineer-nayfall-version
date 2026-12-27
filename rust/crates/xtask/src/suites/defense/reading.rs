@@ -554,6 +554,21 @@ pub(super) async fn posts(server: &Server) -> R<()> {
         w["covered"].is_null() && says(&w["bare"], "the assembling-machine-1 at (-53,0)"),
         "a player's loaded turret still guards, an empty one doesn't: {w}"
     );
+    // Asked about another kind of turret, none of it anywhere: the ones it has are still said (a mod pack has several).
+    let other = feed
+        .game
+        .tool("find", json!({"name": "laser-turret"}))
+        .await?;
+    check!(
+        case,
+        says(
+            &other.result["turrets"]["guarding"],
+            "by the assembling-machine-1"
+        ),
+        "any turret asked about: {} {}",
+        other.result,
+        other.error
+    );
     // Among what has no number (a tree, a rock, a thing on the ground), a turret is taken down as anywhere.
     modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface local by=mod('built') mod('jobs').cancel(r) \
         for _,t in pairs(s.find_entities_filtered{type='ammo-turret'}) do t.destroy() end e.teleport({0,0}) \
@@ -584,21 +599,6 @@ pub(super) async fn posts(server: &Server) -> R<()> {
             .is_some_and(|n| n >= 4)
             && says(&end["data"]["result"]["left_bare"], "steel-chest"),
         "all taken, the place left bare said: {end}"
-    );
-    // Asked about another kind of turret, none of it anywhere: the ones it has are still said (a mod pack has several).
-    let other = feed
-        .game
-        .tool("find", json!({"name": "laser-turret"}))
-        .await?;
-    check!(
-        case,
-        says(
-            &other.result["turrets"]["guarding"],
-            "by the assembling-machine-1"
-        ),
-        "any turret asked about: {} {}",
-        other.result,
-        other.error
     );
     // The same order by the other ways it is given: each says which place is left with none.
     let guards = "local r=storage.engineers[0] local e=r.entity local s=e.surface local by=mod('built') mod('jobs').cancel(r) \
