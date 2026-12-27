@@ -144,6 +144,7 @@ end
 local function row_of(more)
   return more.row or more.max_tier == 3 and "order" or more.spare and (more.own_work and "gear" or "craft_made") or "any"
 end
+M.row_of = row_of -- (for the `obtain` suite)
 
 -- What is still short is asked of supply.lua again from where the engineer stands now, with the takes of that item still to come, which make way for
 -- the new ones. "wait" while the base is being looked through, true when the list goes on with them, false when they can't bring it all.

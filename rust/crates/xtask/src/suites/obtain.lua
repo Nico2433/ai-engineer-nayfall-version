@@ -1,0 +1,118 @@
+-- Supply's working out, a case a row: facts, what is asked, and the answer in one line. No scene, no ticks. (Run by suites/obtain.rs.)
+local D, LAGS = mod("supply_decide"), mod("supply_choice").LAG
+local out, n = {}, 0
+
+-- A place: `whose` by its first letter, `n` of the item at `x` tiles east. `more`: what else is true of it.
+local WHOSE, LAG = {o = "own", g = "given", f = "force"}, {o = LAGS[1], g = LAGS[2], f = LAGS[3]}
+local function at(unit, whose, x, n_, more)
+  local p = {unit = unit, x = x, y = 0, n = n_, whose = WHOSE[whose], keeps = 0, lag = LAG[whose]}
+  for k, v in pairs(more or {}) do p[k] = v end
+  return p
+end
+local function far(p) p.far = true return p end
+
+-- What decide says, in one line: its state, "unit:how many" in order, what is short, and why.
+local function said(row, need, near, f)
+  f = f or {}
+  local a = D.decide({row = row, need = need, quality = f.quality or "normal", anyway = f.anyway}, {here = {x = 0, y = 0}, at = f.at or {x = 0, y = 0},
+    looking = f.looking or false, stack = f.stack or 50, raw = f.stack == nil, near = near, emptied = f.emptied or function() return false end,
+    now = f.now or function() return nil end, far = f.far and function() return f.far, f.why end or function() return {}, f.why end})
+  local t = {a.state}
+  for _, p in ipairs(a.lines) do t[#t + 1] = p.unit .. ":" .. p.avail end
+  if a.short then t[#t + 1] = "short " .. a.short end
+  if a.why then t[#t + 1] = "(" .. a.why .. ")" end
+  return table.concat(t, " "), a
+end
+local function is(name, got, want)
+  n = n + 1
+  if got ~= want then out[#out + 1] = name .. ": " .. got .. ", not " .. want end
+end
+
+-- 1. The table, read off its answers and written here a second time: a cell turned is a cell noticed. A letter a cell, y or n:
+-- own near, given near, the force's near, any of them far off, what a chest keeps, what an order put away.
+local TABLE = {any = "yyyyyy", order = "yyynyy", craft_made = "yyyyny", quality = "yynnyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
+  before_drills = "nnnyyy", gear = "yyyynn", gear_near = "yyynnn"}
+for name in pairs(D.ROWS) do if not TABLE[name] then out[#out + 1] = "the row " .. name .. " has no line here" end end -- (into a list of faults: the order is no matter)
+for name, cells in pairs(TABLE) do
+  local function gives(near, f) return said(name, 5, near, f):find("^done") and "y" or "n" end
+  -- (A place this row does go to, for the two cells that say what stays in it.)
+  local function its(more)
+    if cells:sub(1, 1) == "y" then return {at(1, "o", 10, 20, more)} end
+    return {}, {far = {far(at(1, "o", 150, 20, more))}, stack = 100}
+  end
+  is("row " .. name, gives({at(1, "o", 10, 20)}) .. gives({at(1, "g", 10, 20)}) .. gives({at(1, "f", 10, 20)}) .. gives({}, {far = {far(at(1, "o", 150, 20))}, stack = 100})
+    .. gives(its({keeps = 20})) .. gives(its({put_away = true})), cells)
+end
+is("a row there isn't", tostring(pcall(D.decide, {row = "anny", need = 1, quality = "normal"}, {})), "false")
+
+-- 2. Near and far.
+is("near and enough", said("any", 5, {at(1, "o", 10, 20)}), "done 1:20")
+is("near and enough: nothing farther is asked for", tostring(pcall(function()
+  D.decide({row = "any", need = 5, quality = "normal"}, {here = {x = 0, y = 0}, at = {x = 0, y = 0}, looking = false, near = {at(1, "o", 10, 20)}, stack = 50, raw = true,
+    emptied = function() return false end, now = function() return nil end, far = error})
+end)), "true")
+is("a long round near: what lies farther off is weighed too", said("any", 5, {at(1, "g", 95, 20)}, {far = {far(at(2, "f", 70, 20))}}), "done 2:20")
+is("a long round near, nothing better farther off", said("any", 5, {at(1, "g", 70, 20)}, {far = {far(at(2, "f", 90, 20))}}), "done 1:20")
+is("short near, enough far", said("any", 20, {at(1, "o", 10, 5)}, {far = {far(at(2, "f", 200, 50))}}), "done 2:50")
+is("short near, short far: the near ones, and why the far one was refused", said("any", 60, {at(1, "o", 10, 5), at(2, "g", 20, 9)}, {far = {far(at(3, "f", 200, 20))}, why = "not mine to take"}),
+  "no 2:9 1:5 short 46 (not mine to take)")
+is("nowhere", said("any", 7, {}, {why = "not mine to take"}), "no short 7 (not mine to take)")
+is("another quality isn't looked for far off", said("any", 5, {}, {quality = "uncommon", far = {far(at(1, "f", 200, 50))}}), "no short 5")
+is("a place both looks find counts once", said("any", 30, {at(1, "f", 60, 20)}, {far = {far(at(1, "f", 60, 20)), far(at(2, "f", 70, 5))}}), "no 1:20 short 10")
+
+-- 3. While the base is still being looked through.
+is("enough close by: no wait", said("any", 5, {at(1, "o", 10, 20)}, {looking = true}), "done 1:20")
+is("enough a long way off: waits", said("any", 5, {at(1, "g", 95, 20)}, {looking = true}), "wait 1:20")
+is("who never goes far waits for it too", said("order", 5, {at(1, "g", 95, 20)}, {looking = true}), "wait 1:20")
+is("the same once it has taken long enough", said("any", 5, {at(1, "g", 95, 20)}, {looking = true, anyway = true}), "done 1:20")
+is("short: waits", said("any", 30, {at(1, "o", 10, 20)}, {looking = true}), "wait 1:20 short 10")
+is("short, and it has taken long enough: waits still, its asker gives up", said("any", 30, {at(1, "o", 10, 20)}, {looking = true, anyway = true}), "wait 1:20 short 10")
+
+-- 4. The walk.
+is("its own past 100 tiles, a thing only machines make: a stack's worth of walk", said("any", 5, {at(1, "o", 120, 20)}, {stack = 100}), "done 1:20")
+is("its own past 100 tiles, something dug: the ten it may bring aren't worth it", said("any", 5, {at(1, "o", 120, 20)}), "no short 5")
+is("given, past 100 tiles, something dug: a stack of it is worth the walk", said("any", 5, {at(1, "g", 120, 200)}), "done 1:200")
+is("at 100 tiles nothing is weighed", said("any", 1, {at(1, "o", 100, 1)}), "done 1:1")
+is("the force's comes weighed", said("any", 1, {at(1, "f", 120, 1)}), "done 1:1")
+is("the round starts where the last stop left it", said("any", 5, {at(1, "o", 10, 20), at(2, "o", 60, 20)}, {at = {x = 60, y = 0}}), "done 2:20")
+
+-- 5. Whose, between about equal ones; the fewest stops; ties.
+is("its own before a given one a little nearer", said("any", 5, {at(1, "g", 10, 20), at(2, "o", 12, 20)}), "done 2:20")
+is("a given one that much nearer", said("any", 5, {at(1, "g", 10, 20), at(2, "o", 16, 20)}), "done 1:20")
+is("equal in all: the lower number", said("any", 5, {at(9, "o", 10, 20), at(4, "o", 10, 20)}), "done 4:20")
+is("two near ones or one a little farther: one stop", said("any", 20, {at(1, "o", 10, 10), at(2, "o", -10, 10), at(3, "o", 20, 20)}), "done 3:20")
+do
+  local many = {}
+  for i = 1, 30 do many[i] = at(i, "o", i, 1) end
+  local _, a = said("any", 30, many)
+  is("thirty places with one each: twenty-four stops", a.state .. " " .. #a.lines .. " short " .. tostring(a.short), "no 24 short 6")
+end
+
+-- 6. Its own machine that an arm empties.
+local function arm(...) local set = {} for _, u in ipairs({...}) do set[u] = true end return function(p, sure) return sure or set[p.unit] == true end end
+is("the one no arm empties, a little farther", said("any", 5, {at(1, "o", 10, 20), at(2, "o", 30, 20)}, {emptied = arm(1)}), "done 2:20")
+is("the one an arm empties when the other is a long way off", said("any", 5, {at(1, "o", 10, 20), at(2, "o", 60, 20)}, {emptied = arm(1)}), "done 1:20")
+do
+  local many, sure, unsure, others = {}, 0, 0, 0
+  for i = 1, 60 do many[i] = at(i, "o", i, 1) end
+  many[61], many[62] = at(61, "g", 5, 1), at(62, "f", 5, 1)
+  said("any", 60, many, {emptied = function(p, is_sure)
+    if p.whose ~= "own" then others = others + 1 end
+    if is_sure then sure = sure + 1 else unsure = unsure + 1 end
+    return true
+  end})
+  is("sixty emptied by arms: twenty-four are asked, the rest taken to be", (unsure <= 24 and "24 at most" or unsure) .. ", " .. (sure > 0 and "then sure" or "none sure") .. ", " .. others .. " not its own", "24 at most, then sure, 0 not its own")
+end
+
+-- 7. What it holds by now.
+is("less than when it was looked at: another", said("any", 10, {at(1, "f", 10, 20), at(2, "f", 30, 20)}, {now = function(p) return p.unit == 1 and 3 or 20 end}), "done 2:20")
+is("gone by now", said("any", 10, {at(1, "f", 10, 20)}, {now = function() return 0 end}), "no short 10")
+is("enough by now, less when it was looked at", said("order", 10, {at(1, "f", 10, 4)}, {now = function() return 12 end}), "done 1:12")
+
+-- 8. What stays.
+is("part of it is promised to somebody else", said("gear", 10, {at(1, "o", 10, 20, {keeps = 15})}), "no 1:5 short 5")
+is("the same to who takes it all", said("any", 10, {at(1, "o", 10, 20, {keeps = 15})}), "done 1:20")
+is("a machine's gears stay in its chest, there are others", said("craft_made", 5, {at(1, "o", 10, 20, {keeps = 20}), at(2, "g", 40, 9)}), "done 2:9")
+is("what an order put away stays, there is more", said("gear", 5, {at(1, "o", 10, 20, {put_away = true}), at(2, "f", 40, 9)}), "done 2:9")
+
+rcon.print(#out == 0 and "ok " .. n or table.concat(out, "\n"))
