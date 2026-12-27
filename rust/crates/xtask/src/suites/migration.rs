@@ -83,14 +83,14 @@ pub async fn run() -> R<()> {
     let built = std::cell::RefCell::new(None);
     let checked = std::cell::RefCell::new(None);
     with_session("migration", async |s: &Session| {
-        let only = filter("CASE", &["gone", "again", "fetch"])?;
-        if !only.names("again") && !only.names("fetch") {
+        let only = filter("CASE", &["gone", "again", "fetch", "mend"])?;
+        if !only.names("again") && !only.names("fetch") && !only.names("mend") {
             gone::run(s).await?;
         }
         if only.names("gone") {
             return Ok(());
         }
-        if !only.names("fetch") {
+        if !only.names("fetch") && !only.names("mend") {
             again::run(s).await?;
         }
         if only.names("again") {

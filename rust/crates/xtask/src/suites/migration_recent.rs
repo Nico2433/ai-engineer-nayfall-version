@@ -9,6 +9,7 @@
 //!    queue, craft, corpse trip and goals go on to their ends, and ten game minutes of keep-busy pass with no script error.
 //! 3. The result is saved and loaded under yet another version: nothing changes.
 mod fetch;
+mod mend;
 
 use super::util::{PRELUDE, errors_in, listy, num};
 use crate::game::Game;
@@ -474,9 +475,15 @@ async fn check_loaded(
 }
 
 pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
-    fetch::run(session, old_mod.clone()).await?;
-    if crate::case::selector("CASE").is_some_and(|c| c == "fetch") {
-        println!("Migration test passed: fetch only ({old_ref}).");
+    let only = crate::case::selector("CASE");
+    if only.as_deref() != Some("mend") {
+        fetch::run(session, old_mod.clone()).await?;
+    }
+    if only.as_deref() != Some("fetch") {
+        mend::run(session, old_mod.clone()).await?;
+    }
+    if let Some(name @ ("fetch" | "mend")) = only.as_deref() {
+        println!("Migration test passed: {name} only ({old_ref}).");
         return Ok(());
     }
     let keep = crate::case::selector("KEEP_SAVES").is_some();
