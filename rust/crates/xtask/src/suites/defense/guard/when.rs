@@ -147,5 +147,25 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
         got.as_i64() >= Some(7),
         &got,
     );
+
+    // An old save's lists are taken in for an engineer with no body, with no owner (0) or one whose player was removed (999: an
+    // index no player has). It runs as the save loads: a raise there and the save doesn't open.
+    fresh(server).await?;
+    let got = ask(
+        server,
+        "local G = mod('knowledge.guard_places') local out = {} \
+         for i, owner in ipairs({0, 999}) do local at = {x = 40 * i, y = 0} \
+           local rec = {owner = owner, died_on = s.name, auto = {attacks = {{position = at, tick = game.tick, want = 4}}}} \
+           local ok, err = pcall(G.take_in, rec) local p = G.at(s.index, game.forces.player.index, at) \
+           out[i] = {ok and 'ok' or err, p and p.stood or 0, rec.auto.attacks == nil} end \
+         says(out)",
+    )
+    .await?;
+    row(
+        wrong,
+        "an old save's engineer with no body and no owner, or a removed one, is taken in",
+        got == json!([["ok", 4, true], ["ok", 4, true]]),
+        &got,
+    );
     Ok(())
 }

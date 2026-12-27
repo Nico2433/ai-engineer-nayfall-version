@@ -470,7 +470,7 @@ end
 function M.take_in(rec)
   local force = rec.entity and rec.entity.valid and rec.entity.force
   if not force then
-    local player = game.get_player(rec.owner or 0)
+    local player = locate.player_of(rec.owner or 0) -- (this runs as a save loads: a raise here and it doesn't open)
     force = player and player.force or game.forces.player
   end
   local here = rec.entity and rec.entity.valid and rec.entity.surface.name or rec.died_on
