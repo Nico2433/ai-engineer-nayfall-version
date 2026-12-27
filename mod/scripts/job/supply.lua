@@ -143,6 +143,7 @@ local function long(rec, ask)
       return jobs_own_stock.stocked(rec, own, true)(item) > 0 or base_supply.available(rec, item, "normal") > 0
     end,
     round = function() return P.where(rec, {item = item, need = need, row = ask.row, exclude = ask.exclude}) end,
+    has = function() return jobs_own_stock.stocked(rec, own)(item) > 0 or #P.machines_with(rec, item, own) > 0 end,
     makers = function() return own_makers(rec, item, own) end,
     given = function(have) return given_after(rec, item, own, have, need) end,
     force = function()
@@ -417,6 +418,15 @@ function P.upto(rec, m, item)
   return math.floor(holding(m, {name = item, quality = "normal"}) / 2)
 end
 
+-- The step that takes `n` of the item from a line of P.where: a take at its place, or for the force's, whose errand reads it all again, a
+-- collect of it. `more`: what take_steps says of a take that falls short.
+function P.step(rec, src, item, n, more)
+  if src.whose == "force" then
+    return {action = "collect", item = item, count = n, more = more, from = {x = src.x, y = src.y, unit = src.unit}}
+  end
+  return {action = "take", item = item, count = n, more = more, x = src.x, y = src.y, expect_unit = src.unit, upto = P.upto(rec, src.entity, item)}
+end
+
 -- Appends to `steps` the takes that bring `left` more of `item`, planned from where the steps before them leave the engineer. Returns what no
 -- source has, how many the steps bring, whether the base is still being looked through (not a shortage yet), why the nearest chest holding it
 -- was refused, and from how many far chests together it comes (nil: not from several). `opts`: P.plan's.
@@ -436,13 +446,7 @@ function P.take_steps(rec, item, left, steps, opts)
   local more = {exclude = skipped(opts.exclude), row = decide.row(row).again or row}
   for _, src in ipairs(stops) do
     local n = math.min(src.avail, left)
-    if src.whose == "force" then
-      -- (The force's: withdrawn by an errand, which reads it all again.)
-      steps[#steps + 1] = {action = "collect", item = item, count = n, more = more, from = {x = src.x, y = src.y, unit = src.unit}}
-    else
-      steps[#steps + 1] = {action = "take", item = item, count = n, more = more, x = src.x, y = src.y, expect_unit = src.unit,
-        upto = P.upto(rec, src.entity, item)}
-    end
+    steps[#steps + 1] = P.step(rec, src, item, n, more)
     if src.far then far = far + 1 end
     left, fetched = left - n, fetched + n
   end

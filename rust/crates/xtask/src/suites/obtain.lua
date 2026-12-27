@@ -147,11 +147,12 @@ is("given: with no need all of them, but those already among the makers", given(
 -- The order of its ways.
 local function long(ask, f)
   ask.row, ask.need = ask.row or "order", ask.need or 5
-  local a = D.long(ask, {coming = function() return f.coming end, others = function() return f.others end,
+  local a = D.long(ask, {coming = function() return f.coming end, others = function() return f.others end, has = function() return f.has end,
     round = function() return f.round or {state = "no", lines = {}} end,
     makers = function() local l = {} for i, u in ipairs(f.makers or {}) do l[i] = {unit = u} end return l end,
     given = function() local l = {} for i, u in ipairs(f.given or {}) do l[i] = {unit = u} end return l end,
     force = function() return f.force and {unit = f.force}, f.looking end})
+  if ask.first then return a.any and "some" or "none" end
   local t = {a.state}
   for _, p in ipairs(a.lines) do t[#t + 1] = p.how .. (p.unit and (":" .. p.unit) or "") end
   if a.round then t[#t + 1] = "round" end
@@ -162,7 +163,12 @@ is("long: the hand queue first", long({}, {coming = true, round = round, makers 
 is("long: a round that brings it all", long({}, {round = round, makers = {1}}), "done take:7 round")
 is("long: its own then what was given, waited at", long({}, {makers = {1, 2}, given = {3}, force = 9}), "no wait:1 wait:2 wait:3")
 is("long: a big order takes what is ready, from its own too", long({row = "order_big"}, {others = true, makers = {1}, given = {3}}), "no take:1 take:3")
-is("long: a big order with only its own stock goes for nothing", long({row = "order_big", first = true}, {others = false, round = round, makers = {1}}), "no")
+is("long: a big order with only its own stock sets out for nothing", long({row = "order_big", first = true}, {others = false, has = true}), "none")
+is("long: a big order sets out when others have some", long({row = "order_big", first = true}, {others = true}), "some")
+is("long: any other sets out for what anybody has or makes", long({first = true}, {has = true}), "some")
+is("long: and not for nothing", long({first = true}, {}), "none")
+is("long: what the hand queue makes is worth setting out for", long({first = true}, {coming = true}), "some")
+is("long: a round that broke off: its makers", long({broke = true}, {round = round, makers = {1}}), "no wait:1")
 is("long: once it has set out, what others have is not asked again", long({row = "order_big"}, {others = false, makers = {1}}), "no take:1")
 is("long: the look isn't over: waits", long({}, {round = {state = "wait", lines = {}}, makers = {1}}), "wait")
 is("long: looked for long enough: no round, its makers", long({anyway = true}, {round = {state = "wait", lines = {{unit = 7}}}, makers = {1}}), "no wait:1")

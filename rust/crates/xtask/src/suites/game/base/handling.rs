@@ -335,7 +335,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     let decide = |item: &str, n: i64| {
         format!(
             r#"{}J.make_steps(rec, "{item}", e.get_item_count("{item}") + {n}) p.stop() rcon.print({{"", p}})"#,
-            r###"local p = helpers.create_profiler() if not B.around(rec) then p.stop() rcon.print("scanning") return end J.stock_stage(rec, {}, "copper-plate", e.get_item_count("copper-plate") + 20) "###
+            r###"local p = helpers.create_profiler() if not B.around(rec) then p.stop() rcon.print("scanning") return end mod("obtain").start(rec, {}, {item = "copper-plate", need = 20}) "###
         )
     };
 

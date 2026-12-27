@@ -377,7 +377,7 @@ end
 -- meanwhile (how old a look is, since when somebody is gone). `check` asks that every tick a job keeps is named here.
 local CLOCKS = {
   since = "again", scan_from = "again", scan_since = "again", stalled_since = "again", waiting_since = "again", wait_from = "again",
-  blocked_since = "again", hatch = "again", way_since = "again",
+  blocked_since = "again", hatch = "again", way_since = "again", planned = "again",
   progress_at = "now", gave_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
   last_shot = "now",
   started = "on", began = "on", collect_since = "on", round_at = "on",
@@ -425,7 +425,7 @@ function M.describe(rec)
     job = job.current or {}
   end
   -- (What it stands waiting for, however deep in it.)
-  local at = job
+  local at = job.obtain and job.obtain.collect and job.obtain or job
   while at.making or at.current do at = at.making or at.current end
   local m = at.wait_from and at.item and (at.collect and at.collect[1] or at.target)
   if m and m.valid then d.doing = d.doing .. ", waiting for " .. at.item .. " at the " .. m.name .. " at " .. geometry.short_text(m.position) end

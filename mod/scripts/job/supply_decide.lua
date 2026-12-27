@@ -147,18 +147,23 @@ function D.given(list, have, need, facts)
   return out
 end
 
--- The long way, for who waits for a whole order (supply.where's `long`): {state, lines, round}. In this order: what the hand queue is making of it
+-- The long way, for who waits for a whole order (supply.where's `long`): {state, lines, round, any (`first` alone)}. In this order: what the hand queue is making of it
 -- is waited for (a line `how = "coming"`); a round of near places that brings it all (`round`, each `how = "take"`); its own that have or make it,
--- then what was given (`how`: "wait" at each for its share, or "take" what is ready); the force's, one a trip. `ask`: row, need, first (nothing was
--- planned yet), after (a round or the makers have been gone to: the force's alone), anyway (looked for long enough), trips (the force's so far).
--- `facts`, read only when reached: coming(), others() (a given chest or the force has some), round() (D.decide's answer), makers() (D.makers),
+-- then what was given (`how`: "wait" at each for its share, or "take" what is ready); the force's, one a trip. `ask`: row, need, first (nothing is planned: only `any`), after (a round or the makers have been gone to: the force's alone), broke (a round broke off), anyway (looked for long enough), trips (the force's so far).
+-- `facts`, read only when reached: coming(), others() (a given chest or the force has some), has() (anybody's has some or makes it), round() (D.decide's answer), makers() (D.makers),
 -- given(have) (D.given), force() -> the next place of the force's or nil, and whether the base is still being looked through.
 function D.long(ask, facts)
   local row = D.row(ask.row)
-  if facts.coming() then return {state = "wait", lines = {{how = "coming"}}} end
-  if ask.first and row.beside and not facts.others() then return {state = "no", lines = {}} end
+  -- (Asked before an order's first step: whether there is anything to set out for, wherever it lies.)
+  if ask.first then
+    local any
+    if facts.coming() then any = true elseif row.beside then any = facts.others() else any = facts.has() end
+    return {state = "no", lines = {}, any = any and true or false}
+  end
   if not ask.after then
-    local a = facts.round()
+    if facts.coming() then return {state = "wait", lines = {{how = "coming"}}} end
+    -- (A round that broke off isn't tried again: its makers.)
+    local a = not ask.broke and facts.round() or {state = "no"}
     if a.state == "done" then
       for _, p in ipairs(a.lines) do p.how = "take" end
       return {state = "done", lines = a.lines, round = true}

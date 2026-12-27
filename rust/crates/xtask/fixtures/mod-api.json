@@ -2906,7 +2906,6 @@
     "hold_order": "function",
     "home_of": "function",
     "import_note": "function",
-    "in_stock": "function",
     "insert_equipment": "function",
     "insert_plan": "function",
     "insert_tick": "function",
@@ -2964,8 +2963,6 @@
     "start_after": "function",
     "starter_fuel": "function",
     "starter_set": "function",
-    "stock_done": "function",
-    "stock_stage": "function",
     "stop": "function",
     "stop_moving": "function",
     "take_back": "function",
@@ -3549,6 +3546,12 @@
     "tell": "function",
     "tell_once": "function"
   },
+  "obtain": {
+    "migrate": "function",
+    "some": "function",
+    "start": "function",
+    "tick": "function"
+  },
   "outpost": {
     "add": "function",
     "decide": "function",
@@ -4085,6 +4088,7 @@
     "left": "function",
     "machines_with": "function",
     "plan": "function",
+    "step": "function",
     "stock": "function",
     "take_steps": "function",
     "upto": "function",

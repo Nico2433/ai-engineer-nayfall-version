@@ -122,9 +122,6 @@
 5 where-from job/jobs_making: how it is had, from stock or made: goes in step 4
 1 where-from job/jobs_supply: the supply errand's next trip to the base: goes when the errand moves to obtain
 8 where-from job/kind_ghosts: a ghost's parts: go in step 7
-1 where-from job/kind_give: an order's own stock: goes in step 2
-1 where-from job/kind_insert: an order's own stock: goes in step 2
-2 where-from job/kind_place: an order's own stock: goes in step 2
 1 where-from job/kind_steps: an older step asks again when it got less: goes as its callers move, from step 2
 1 where-from job/kind_take: another chest to name when a take is short; the take itself names its place
 1 where-from job/kind_travel: lists the chests it may leave things in: it fetches nothing

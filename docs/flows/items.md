@@ -43,7 +43,7 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `give`, `there`, `no` | `job/kind_give.lua` `start`, `tick`; `job/jobs_policy.lua` `person` | `game/give`, `tasks/give-dead` |
-| `have`, `base` | `job/kind_give.lua` `start`, `tick`; `job/jobs_chests.lua` `in_stock`, `stock_stage`, `stock_done` | `far-stock/orders` |
+| `have`, `base` | `job/kind_give.lua` `start`, `tick`; `job/obtain.lua` `some`, `start`, `tick` | `far-stock/orders` |
 | `short`, `how`, `dig` | `job/kind_give.lua` `give_plan`; `job/jobs_gather.lua` `start_gathering`; `job/jobs_making.lua` `start_making` | `game/orders` |
 | `wait` | `job/jobs_making.lua` `wait_for_drills` | `order/waits-for-drills` |
 | `none` | `job/kind_give.lua` `give_plan`; `job/jobs_making.lua` `not_taken` | `far-stock/said`, `far-stock/theirs` |

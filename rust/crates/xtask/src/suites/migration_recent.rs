@@ -8,6 +8,8 @@
 //! 2. It is loaded by the mod under test, paused: what the owner's apps and the mod's records say is what they said. Then it runs:
 //!    queue, craft, corpse trip and goals go on to their ends, and ten game minutes of keep-busy pass with no script error.
 //! 3. The result is saved and loaded under yet another version: nothing changes.
+mod fetch;
+
 use super::util::{PRELUDE, errors_in, listy, num};
 use crate::game::Game;
 use crate::harness::Session;
@@ -472,6 +474,11 @@ async fn check_loaded(
 }
 
 pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
+    fetch::run(session, old_mod.clone()).await?;
+    if crate::case::selector("CASE").is_some_and(|c| c == "fetch") {
+        println!("Migration test passed: fetch only ({old_ref}).");
+        return Ok(());
+    }
     let keep = crate::case::selector("KEEP_SAVES").is_some();
     let save1 = OwnSave::new("migration-save-1")?.keep(keep);
     let save2 = OwnSave::new("migration-save-2")?.keep(keep);
