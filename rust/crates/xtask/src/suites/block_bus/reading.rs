@@ -362,7 +362,7 @@ const BEING_BUILT: &str = r#"local s, f = game.surfaces[1], game.forces.player l
     local many = {totals = {['iron-plate'] = {made = 60, taken = 0, lines = 4, smelted = true}}, left = {['iron-plate'] = 15}}
     local one = {totals = {['iron-plate'] = {made = 15, taken = 0, lines = 1, smelted = true}}, left = {['iron-plate'] = 15}}
     rcon.print(helpers.table_to_json({lines = #bus.lines, said = R.further_text(bus, 'it takes coal'), ghosts = ghosts,
-      water = net and net.fluid, before = Site.lines_for(fake, block, 1, 0)[1], past = Site.lines_for(fake, block, 1, 40)[1],
+      water = net and net.fluid, before = Site.lines_for(fake, block, 1, 0)[1], past = Site.lines_for(fake, block, 1, 40)[1], beyond = select(2, Site.lines_for(fake, block, 1, 80)),
       many = B.cure(many, 'iron-plate'), one = B.cure(one, 'iron-plate')}))"#;
 
 /// Coal comes off drills, which craft nothing: one that stands with its belt full is what the line can give.
@@ -407,6 +407,11 @@ pub(super) async fn being_built(server: &Server) -> R<()> {
     );
     check!(
         T,
+        text("beyond").contains("doesn't run that far"),
+        "no tap past a line's end: {got}"
+    );
+    check!(
+        T,
         got["before"] == json!(0) && got["past"] == json!(1),
         "the belt that runs where the tap is: {got}"
     );
@@ -429,6 +434,25 @@ pub(super) async fn being_built(server: &Server) -> R<()> {
         T,
         dug["made"].as_f64().unwrap_or(0.0) > 0.2 && dug["left"].as_f64().unwrap_or(0.0) > 0.2,
         "a drill's coal counts: {dug}"
+    );
+
+    modj(server, PAST_A_CHEST).await?;
+    later(server, 60).await?;
+    let past = modj(server, SAID_PAST).await?;
+    println!("  {past}");
+    let said = |k: &str| past[k].as_str().unwrap_or("").to_string();
+    check!(
+        T,
+        said("iron").contains("nothing feeds the iron-plate here")
+            && said("iron").contains("comes from the steel-chest")
+            && said("iron").contains("ping there"),
+        "where to point instead: {past}"
+    );
+    check!(
+        T,
+        said("copper").contains("nothing feeds the copper-plate here")
+            && !said("copper").contains("ping there"),
+        "only the first half: {past}"
     );
 
     // At one machine an inserter still short is said as what would help.
@@ -539,6 +563,26 @@ const FOUR_FURNACES: &str = r#"local s, f = game.surfaces[1], game.forces.player
       make('burner-inserter', x - 0.5, -5.5, {direction = defines.direction.north}).insert{name = 'coal', count = 5}
     end
     rcon.print('{}')"#;
+
+/// A line that ends into a chest and goes on out of it, a gap between: what has no source on the near side is said to come
+/// from the chest, and what doesn't go on isn't.
+const PAST_A_CHEST: &str = r#"local s, f = game.surfaces[1], game.forces.player
+    for _, e in ipairs(s.find_entities_filtered{area = {{-45, 6}, {60, 18}}}) do if e.type ~= 'character' then e.destroy() end end
+    local function make(name, x, y, extra) local t = {name = name, position = {x, y}, force = f} for k, v in pairs(extra or {}) do t[k] = v end return assert(s.create_entity(t), name .. ' ' .. x .. ' ' .. y) end
+    local function belt(x, y, item) local b = make('transport-belt', x + 0.5, y + 0.5, {direction = defines.direction.east})
+      for lane = 1, 2 do b.get_transport_line(lane).insert_at(0.5, {name = item}) end end
+    for x = -40, -11 do belt(x, 10, 'iron-plate') belt(x, 11, 'copper-plate') end
+    make('steel-chest', -5.5, 10.5).insert{name = 'iron-plate', count = 100}
+    make('loader-1x1', -4.5, 10.5, {direction = defines.direction.east, type = 'output'})
+    for x = -4, 9 do belt(x, 10, 'iron-plate') end
+    rcon.print('{}')"#;
+
+const SAID_PAST: &str = r#"local s, f = game.surfaces[1], game.forces.player
+    local bus = assert(mod('bus_read').read(s, f, {x = -20.5, y = 10.5}))
+    local none = {made = 0, makers = 0}
+    local F = mod('bus_feed')
+    rcon.print(helpers.table_to_json({iron = F.dead_text(s, bus, {['iron-plate'] = none}, {['iron-plate'] = 1}),
+      copper = F.dead_text(s, bus, {['copper-plate'] = none}, {['copper-plate'] = 1})}))"#;
 
 /// Asked for more than a line gives with something to spare: built for what fits, and the figure said.
 pub(super) async fn too_much(server: &Server) -> R<()> {

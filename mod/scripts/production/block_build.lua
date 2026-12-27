@@ -15,6 +15,7 @@ local geometry = require("scripts.core.geometry")
 local bus_read = require("scripts.production.bus_read")
 local bus_find = require("scripts.production.bus_find")
 local bus_budget = require("scripts.production.bus_budget")
+local bus_feed = require("scripts.production.bus_feed")
 local block_plan = require("scripts.production.block_plan")
 local block_shape = require("scripts.production.block_shape")
 local parts = require("scripts.knowledge.parts")
@@ -486,8 +487,9 @@ function phases.shape(b, rec)
         b.rate, b.shape, b.phase = nil, nil, "plan"
         return
       end
-      return blocked(b, "RATE_LIMIT: " .. search.why .. ". " .. short_text(b, item, b.left[item] or 0, needs) .. "; " ..
-        cure(b, item) .. ". " .. lines_text(b))
+      local dead = bus_feed.dead_text(rec.entity.surface, b.bus, b.totals, select(2, rates.counts(search.spec.plan, 1)))
+      return blocked(b, "RATE_LIMIT: " .. (dead or search.why .. ". " .. short_text(b, item, b.left[item] or 0, needs) .. "; " ..
+        cure(b, item) .. ". " .. lines_text(b)))
     end
     return M.no_shape(b, rec, search.why)
   end

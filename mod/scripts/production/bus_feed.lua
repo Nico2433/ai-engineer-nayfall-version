@@ -7,10 +7,12 @@ local index = require("scripts.production.index")
 local bus_read = require("scripts.production.bus_read")
 local group = require("scripts.core.group")
 local belts = require("scripts.knowledge.belts")
+local geometry = require("scripts.core.geometry")
 
 local M = {}
 
 local ENTITIES, NODES = 200, 100 -- looked at a step
+local SCREEN = 64 -- tiles past a line's end looked at for where its item goes on
 local BELTS = {"transport-belt", "underground-belt", "splitter", "lane-splitter", "loader", "loader-1x1", "linked-belt"}
 local IS_BELT = {} for _, t in ipairs(BELTS) do IS_BELT[t] = true end
 local CRAFTS = {["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true}
@@ -107,6 +109,45 @@ local function next_walk(f)
     push(walk, f.surface.find_entities_filtered{type = BELTS, position = bus_read.center(f.bus, l.to, l.y), limit = 1}[1], 2)
   end
   return walk
+end
+
+-- Where `item` goes on past the end of one of its lines: the first belt on the far side that carries it, and what holds
+-- what a loader there gives out (nil when that isn't seen).
+local function beyond(surface, bus, item)
+  for _, l in ipairs(bus.lines) do
+    if l.lanes.left == item or l.lanes.right == item then
+      local holds -- (of the last loader passed that gives onto the line)
+      for i = l.to + 1, l.to + SCREEN do
+        local e = surface.find_entities_filtered{type = BELTS, position = bus_read.center(bus, i, l.y), limit = 1}[1]
+        local loader = e and (e.type == "loader" or e.type == "loader-1x1")
+        -- (A loader that takes from the line is its end, not its going on.)
+        if e and e.direction == bus.dir * 4 and not (loader and e.loader_type == "input") then
+          if loader then holds = e.loader_container end
+          for k = 1, e.get_max_transport_line_index() do
+            if e.get_transport_line(k).get_item_count(item) > 0 then
+              return e.position, holds and not CRAFTS[holds.type] and holds or nil
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+-- The refusal for what the block takes that nothing feeds where the bus was read, with where to point instead if the item
+-- is seen to go on; nil when every item of `needs` ({item = any}) has a source. `totals`: the budget's.
+function M.dead_text(surface, bus, totals, needs)
+  local dead = {}
+  for _, item in ipairs(sorted.keys(needs)) do
+    local t = totals[item]
+    if t and t.made == 0 and t.makers == 0 and not t.unseen then dead[#dead + 1] = item end
+  end
+  if not dead[1] then return nil end
+  local text = "nothing feeds the " .. table.concat(dead, " and the ") .. " here: what lies on the belts is left over. Nothing was built."
+  local at, holds = beyond(surface, bus, dead[1])
+  if not at then return text end
+  local from = holds and " comes from the " .. holds.name .. " at " .. geometry.short_text(holds.position) or " goes on"
+  return text .. " Past " .. geometry.short_text(at) .. " " .. dead[1] .. from .. ": ping there."
 end
 
 -- True when done: f.list = {{e, gives = {item = true}, takes = {item = true}}} and f.unknown = {item = true}.

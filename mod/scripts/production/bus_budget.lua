@@ -127,6 +127,10 @@ end
 
 local function finish(search)
   local metered = bus_meter.result(search.meter)
+  local makers = {}
+  for _, m in ipairs(search.machines or {}) do
+    for item in pairs(m.gives) do makers[item] = (makers[item] or 0) + 1 end
+  end
   search.left, search.total = {}, {}
   for _, item in ipairs(sorted.keys(search.on)) do
     local on = search.on[item]
@@ -140,7 +144,7 @@ local function finish(search)
     local unseen = (search.unknown or {})[item]
     if unseen then made = math.max(made, full > 0 and on.capacity * full / #on.lines or math.min(on.capacity, passed)) end
     local left = math.max(0, made - taken - (search.promised[item] or 0))
-    search.total[item] = {made = made, taken = taken, asked = search.asked[item] or 0, smelted = search.smelted[item], full = full, lines = #on.lines, unseen = unseen}
+    search.total[item] = {made = made, taken = taken, asked = search.asked[item] or 0, smelted = search.smelted[item], full = full, lines = #on.lines, unseen = unseen, makers = makers[item] or 0}
     search.left[item] = full > 0 and left / full or 0
   end
   search.machines, search.watched, search.meter = nil, nil, nil

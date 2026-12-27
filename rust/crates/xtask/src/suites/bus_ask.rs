@@ -2,8 +2,8 @@
 //! what gets built, measured and said. ASK_KEEP=1 instead adds a hand-fed goal of keep-busy's for ASK_ITEM and turns
 //! keep-busy on. ASK_AT="x,y" is the ping (default 10,70); "none" pings nothing. ASK_MINUTES (30) game minutes at most.
 //! ASK_LUA=<file> prepares the copy first (run in the mod; what it writes to `ask_lua.txt` is printed), ASK_WARM game minutes
-//! run before the ask, ASK_RATE is the rate asked for, a minute; ASK_AFTER=<file> runs at
-//! the end (`ask_after.txt` is printed).
+//! run before the ask, ASK_RATE is the rate asked for, a minute; ASK_SETTLE=<n> runs n game minutes on once it has ended, ASK_AFTER=<file>
+//! runs at the end (`ask_after.txt` is printed).
 use super::slow_ticks;
 use super::util::{modj, modl};
 use crate::R;
@@ -158,6 +158,26 @@ async fn ask(server: &Server) -> R<()> {
         rcon.print(table.concat(out, '\\n'))").await?.trim());
     for l in server.script_output("ask_events.txt").lines() {
         println!("event: {}", l.chars().take(400).collect::<String>());
+    }
+    // ASK_SETTLE game minutes more, the lines and what the block says printed after each.
+    let settle = crate::case::selector("ASK_SETTLE")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0);
+    for minute in 1..=settle {
+        let now = "rcon.print(helpers.table_to_json({tick = game.tick}))";
+        let until = modj(server, now).await?["tick"].as_i64().unwrap_or(0) + 3600;
+        server
+            .until_every("a minute more", 900.0, Duration::from_secs(1), async || {
+                Ok((modj(server, now).await?["tick"].as_i64().unwrap_or(0) >= until).then_some(()))
+            })
+            .await?;
+        println!(
+            "after {minute} more min:\n{}",
+            modl(server, &lines).await?.trim()
+        );
+        println!("{}", modl(server, "local out = {} for _, g in ipairs(mod('goals').list(storage.who)) do if g.hung then local b = mod('block_build').get(g.hung.block) \
+            if b and b.todo then local rec = storage.engineers[storage.who] local made = mod('block_watch').look(b, rec) out[#out + 1] = 'made ' .. made .. ' at ' .. game.tick .. ', short: ' .. tostring(g.hung.short) end end end \
+            for _, l in ipairs(storage.chat_log[storage.who] or {}) do out[#out + 1] = 'chat: ' .. serpent.line(l.text) end rcon.print(table.concat(out, '\\n'))").await?.trim());
     }
     println!(
         "the bus at the end:\n{}",
