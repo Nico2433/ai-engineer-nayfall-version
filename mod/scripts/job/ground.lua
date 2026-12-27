@@ -89,8 +89,9 @@ function M.at(rec, part, row)
   local proto, dir = part.name and prototypes.entity[part.name], part.direction or 0
   local f = {}
   -- (In the order of the no's, and none is asked after one that holds.)
-  if r.goal then f.goal = M.reserved(rec, part.box or geometry.footprint(proto, part.position, dir), part.own) end
-  if proto and not f.goal then
+  if r.mod and part.name then f.mod = util.kept_out(surface, rec.entity.force, part.name, part.position) end
+  if r.goal and not f.mod then f.goal = M.reserved(rec, part.box or geometry.footprint(proto, part.position, dir), part.own) end
+  if proto and not (f.mod or f.goal) then
     if r.tower then f.tower = site.tower_refusal(surface, rec.entity.force, part.name, part.position, dir) ~= nil end
     if r.cold and not f.tower then f.cold = not site.stays_warm(surface, part.name, part.position, dir) end
   end
@@ -108,6 +109,7 @@ end
 -- An answer's no as a sentence, or nil.
 function M.said(answer)
   local no = answer.no
+  if no == "mod" then return answer.mod end
   if no == "goal" then return answer.goal.why end
   if no == "tower" then return "in an agricultural tower's planting area" end
   if no == "cold" then return "it would freeze there: no heat source reaches it" end

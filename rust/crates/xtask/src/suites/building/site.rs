@@ -166,3 +166,64 @@ pub(super) async fn cold_paste(server: &Server) -> R<String> {
         (u, _) => format!("towers and machines {u}: {ended}"),
     })
 }
+
+/// The order for the ghosts round x = 6, played to its end: how it ended.
+async fn ghosts_ordered(server: &Server) -> R<String> {
+    let sent = server
+        .game("test-app")
+        .tool("build_ghosts", js!({"x": 6, "y": 0, "radius": 4}))
+        .await?;
+    if !sent.ok {
+        return Ok(sent.error.clone());
+    }
+    order_over(server).await
+}
+
+/// A ghost by a nest on a map whose mods take what is built there (`util.keep_out` stood in for, with an enemy wall as the nest).
+pub(super) async fn nest_ghost(server: &Server) -> R<String> {
+    lua(
+        server,
+        "clean_scene() local U = mod('core.util') t_keep = U.keep_out U.keep_out = function() return 29, {'wall'} end \
+         local w = s.create_entity{name = 'stone-wall', position = {20.5, 0.5}, force = 'enemy'} assert(w) \
+         e.insert{name = 'stone-furnace', count = 1} s.create_entity{name = 'entity-ghost', inner_name = 'stone-furnace', position = {6, 0}, force = f} \
+         storage.events = {} rcon.print(1)",
+    )
+    .await?;
+    let ended = ghosts_ordered(server).await?;
+    let left = lua(
+        server,
+        "mod('core.util').keep_out = t_keep t_keep = nil \
+         rcon.print(s.count_entities_filtered{name = 'stone-furnace'} .. ' ' .. e.get_item_count('stone-furnace'))",
+    )
+    .await?;
+    println!("  nestghost: furnaces standing and in the pack: {left}; {ended}");
+    Ok(
+        match (left.as_str(), ended.contains("remove what I build")) {
+            ("0 1", true) => "refused".to_string(),
+            ("1 0", _) => "built".to_string(),
+            _ => format!("{left}: {ended}"),
+        },
+    )
+}
+
+/// A wall put on a ghost: whether the order names it.
+pub(super) async fn walled_ghost(server: &Server) -> R<String> {
+    lua(
+        server,
+        "clean_scene() e.insert{name = 'stone-furnace', count = 1} \
+         put('stone-wall', 6.5, 0.5) \
+         s.create_entity{name = 'entity-ghost', inner_name = 'stone-furnace', position = {6, 0}, force = f} storage.events = {} rcon.print(1)",
+    )
+    .await?;
+    let ended = ghosts_ordered(server).await?;
+    println!("  wallghost: {ended}");
+    Ok(
+        if ended.contains("in the way: stone-wall (x 6 to 7, y 0 to 1)") {
+            "named".to_string()
+        } else if ended.contains("something is in the way") {
+            "not named".to_string()
+        } else {
+            ended
+        },
+    )
+}

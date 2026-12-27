@@ -38,6 +38,7 @@ is('works: a crop of its farm', 'works', on(a('plant', {crop = true})), 'taken p
 is('works: what has no number', 'works', on(a('cliff', {unit = false})), 'refused - 0/0/0/1')
 is('works: the game says yes', 'works', {}, 'ok - 0/0/0/0')
 is('ghosts: free', 'ghosts', {}, 'ok - 0/0/0/0')
+is('ghosts: the mods before a goal', 'ghosts', {mod = 'x', goal = {why = 'y'}}, 'mod - 0/0/0/0')
 is('ghosts: a goal before a tower', 'ghosts', {goal = {why = 'x'}, tower = true}, 'goal - 0/0/0/0')
 is('ghosts: a planting area', 'ghosts', {tower = true}, 'tower - 0/0/0/0')
 is('ghosts: it would freeze', 'ghosts', {cold = true}, 'cold - 0/0/0/0')

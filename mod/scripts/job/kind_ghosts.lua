@@ -21,6 +21,7 @@ local jobs_making = require("scripts.job.jobs_making")
 local drill_fed, raw_for, raw_source, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.raw_source, jobs_making.supplied, jobs_making.wait_for_drills
 local in_store = jobs_making.in_store
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
+local ground = require("scripts.job.ground")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable
 local SOURCES = 6 -- sources one errand for a part goes round
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
@@ -665,7 +666,13 @@ local kind_ghosts = {
     local name = g.name
     local collided, entity, proxy = ghost.revive{raise_revive = true, overflow = e.get_main_inventory()}
     if collided == nil then
-      if g.again then return skip(g, "something is in the way") end
+      if g.again then
+        -- (The game has said no: GROUND names what stands there, a car that only passes by too.)
+        local entity = ghost.type == "entity-ghost"
+        local there = entity and ground.at(rec, {name = ghost.ghost_name, position = ghost.position,
+          direction = util.direction_index(ghost.direction) or 0}, "blueprint")
+        return skip(g, there and there.no == "taken" and "in the way: " .. ground.said(there) or "something is in the way")
+      end
       -- (The landfill under it may come later in the list, or a player or a car stands there for a moment: tried once more after the
       -- rest, but before what is left to the robots, which are handed theirs once nothing else is left.)
       g.again = true
