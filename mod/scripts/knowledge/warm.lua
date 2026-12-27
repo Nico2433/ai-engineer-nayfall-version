@@ -4,7 +4,6 @@
 -- needs an engineer's surface once there is an engineer (a new world has none at load). Only pure
 -- memos are touched and no game state is written, so peers may be at different slices (a new game has no load) and
 -- still compute the same: whatever a memo still lacks when it's needed, its owner builds then.
-local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local smelter = require("scripts.core.smelter")
 local labs = require("scripts.core.labs")
