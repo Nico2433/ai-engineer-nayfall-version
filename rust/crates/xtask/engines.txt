@@ -15,7 +15,6 @@
 1 can-place production/fluid_line_sites: a pump spot, then warmth checked
 1 can-place production/pipe_net: a pipe spot, then its neighbours
 1 coal job/jobs_making: a coal loop only where the starter fuel is coal
-1 coal job/kind_insert: coal stays allowed beside the world's fuel
 1 create combat/defense_artillery: the artillery remote's flare (a character needs the remote in the pack to throw it)
 4 create compat/lignumis: Lignumis's rocket ride: the copy silo and its fire
 1 create compat/obsidiax: that mod's heater, as its own script makes it

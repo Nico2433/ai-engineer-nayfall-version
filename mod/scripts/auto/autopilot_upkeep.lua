@@ -194,16 +194,15 @@ local function maintenance(rec, w, refuel_only, own_only)
     local spare = {[fuel_item] = math.max(0, coal - (M.coal_first(rec, w) and 1 or 0))}
     local quality = {} -- (of a fuel held only in a higher one)
     -- The best of what it carries, not spoken for, that `burner` takes beside the world's fuel: that before a trip for more.
-    local function carried(burner, drill)
+    local function carried(burner, b)
       local names = {}
       for _, s in ipairs(e.get_main_inventory().get_contents()) do
         local name = s.name
         if name ~= fuel_item and not spare[name] then
           spare[name] = math.min(crafts.free(rec, name, "kit"), e.get_item_count({name = name, quality = "normal"}))
         end
-        -- (Only what a hand gets from the ground: rocket fuel held for the silo isn't burnt. A drill takes no other fuel than
-        -- coal and the world's own: job/kind_insert.)
-        if name ~= fuel_item and spare[name] > 0 and #sources.hand(name) > 0 and (not drill or name == "coal") then names[#names + 1] = name end
+        -- (Only what a hand gets from the ground: rocket fuel held for the silo isn't burnt.)
+        if name ~= fuel_item and spare[name] > 0 and #sources.hand(name) > 0 and not goals.drill_refuses(b, name) then names[#names + 1] = name end
       end
       return core_proto.best_fuel(names, burner.fuel_categories)
     end
@@ -217,7 +216,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       end
       if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then
         -- (None of it left to give, but coal held: that before more is gathered: goals.work_fuel.)
-        local other = spare[fuel_item] <= 0 and burner and carried(burner, b.type == "mining-drill")
+        local other = spare[fuel_item] <= 0 and burner and carried(burner, b)
         if not other then return fuel_item end
         -- (A slot still holding another fuel burns out first: more isn't gathered with something to burn in the pack.)
         if not b.get_fuel_inventory().can_insert{name = other, count = 1} then return nil end
@@ -261,7 +260,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       for _, name in ipairs(f == fuel_item and extra or {}) do
         local slot = l.entity.get_fuel_inventory()
         spare[name] = spare[name] or e.get_item_count(name)
-        if spare[name] > 0 and slot.can_insert({name = name, count = 1}) then f = name; break end
+        if spare[name] > 0 and slot.can_insert({name = name, count = 1}) and not goals.drill_refuses(l.entity, name) then f = name; break end
       end
       -- (A fuel slot holding another fuel can't take it: a burner inserter fuels itself from what it carries,
       -- a farm's from the fruit, and the insert failed again every minute, stopping everything else.)

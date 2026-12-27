@@ -2281,6 +2281,7 @@
     "come_back": "function",
     "counted_chests": "function",
     "describe": "function",
+    "drill_refuses": "function",
     "drop_job": "function",
     "drop_plans": "function",
     "ensure_farm": "function",
