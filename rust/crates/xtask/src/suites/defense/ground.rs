@@ -115,7 +115,7 @@ pub(super) async fn ground(server: &Server, feed: &mut Feed) -> R<()> {
     for (claim, want) in [([1, -20, 20, 20], 0), (all, 2)] {
         cleared(server, "{'gun-turret',2},{'firearm-magazine',40}", claim).await?;
         server
-            .mod_lua("local r=storage.engineers[0] rcon.print(mod('defense').h.drop_turrets(r,{x=10,y=0}))")
+            .mod_lua("local r=storage.engineers[0] rcon.print((mod('defense').h.drop_turrets(r,{x=10,y=0})))")
             .await?;
         let turrets = standing(server, "'ammo-turret'", claim).await?;
         check_eq!(
