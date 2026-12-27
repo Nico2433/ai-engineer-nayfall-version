@@ -573,7 +573,9 @@ local kind_ghosts = {
       end
       job.tries[key] = (job.tries[key] or 0) + 1
       if job.tries[key] > GHOST_TRIES then
-        job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries"
+        local raw, short = raw_for(e, g.item, want - have, stocked(rec)), {}
+        for _, name in ipairs(sorted.keys(raw)) do short[#short + 1] = math.ceil(raw[name]) .. " more " .. name end
+        job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries" .. (short[1] and (": it still takes " .. table.concat(short, ", ")) or "")
         return nil
       end
       local ok, action, waiting = pcall(M.get_items, rec, {{g.item, want}}, "ghosts")
