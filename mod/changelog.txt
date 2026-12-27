@@ -101,7 +101,7 @@ Date: 26. 12. 2026
     - A siege shoots the nest or worm standing in front first, not at one its rounds can't reach.
     - The artillery counts the shells a nest really takes as the enemy evolves.
     - A clear counts the health nests really have (more than their prototype's as the enemy evolves), so it says it lacks rounds before starting instead of running out half-way.
-    - A clear no longer stops with an internal error when another nest gets in the way after one of its targets has died.
+    - A clear no longer stops with an internal error when a nest or worm it is after dies before the engineer reaches it.
     - Back to Claude Code, Codex or OpenCode after another model played, it now knows what happened and was said meanwhile.
     - A shortened chat, or one handed to another model, now says what finished for each request, without calling the request done.
     - A model that takes over from Claude Code, Codex or OpenCode is told what their actions changed.

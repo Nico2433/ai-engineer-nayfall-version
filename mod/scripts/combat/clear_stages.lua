@@ -190,6 +190,9 @@ function stages.prepare(rec, job)
     if short > 0 and (crafts.awaits(rec, job, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end
   job.at, job.stand, job.safe, job.first = nil, nil, nil, nil
+  -- (Kept since `pick`, a tick ago or all the crafting: some of it may have died since.)
+  job.group = alive(job.group)
+  if #job.group == 0 then next_stage(job, "pick") return end
   local at, stand, safe, first = positions(e, job.group, plan.range)
   job.at, job.stand, job.safe, job.first = at, ground(e, stand), ground(e, safe), {x = first.position.x, y = first.position.y}
   next_stage(job, "muster")
