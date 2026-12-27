@@ -314,7 +314,8 @@ function stages.hunt(rec, job)
           group.followed = true
           job.groups[#job.groups + 1] = group
           for _, t in ipairs(group) do job.all[#job.all + 1] = t end
-          job.total = job.total + #group
+          local spawners = counts(group)
+          job.total, job.spawners = job.total + #group, job.spawners + spawners
           job.followed = (job.followed or 0) + 1
           next_stage(job, "pick")
           return

@@ -641,6 +641,12 @@ pub(super) async fn clear(server: &Server) -> R<()> {
                 left == 0.0 && r["followed"] == json!(1) && r["units_left"] == json!(0),
                 "a survivor at a weak nest is followed and it is cleared: {r}"
             );
+            // (The nest it was sent at is a spawner and a worm, the one followed to a spawner.)
+            check!(
+                "defense/clear",
+                r["nests_destroyed"] == json!(2) && r["worms_destroyed"] == json!(1),
+                "the followed nest is counted as a nest, not a worm: {r}"
+            );
         }
     }
 
