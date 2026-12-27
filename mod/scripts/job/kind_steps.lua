@@ -39,6 +39,26 @@ local function advanced(rec, job)
   return false
 end
 
+-- Whether what `job` is at (`current`, the `index`th) has got nowhere for STEP_TICKS: looked at every tick.
+function P.stalled(rec, job)
+  local on = game.tick % 30 == 0 and advanced(rec, job)
+  if job.watched ~= job.index or on then
+    job.watched, job.watched_since = job.index, game.tick
+  elseif job.current and job.current.own_limit then
+    -- (It ends itself: take round a group of machines.)
+    job.watched_since = game.tick
+  elseif crafts.moving(rec) then
+    -- (Whatever the step: one that waits on the hand-crafting queue is not stuck while the queue advances.)
+    job.watched_since = game.tick
+  elseif job.current and job.current.progress_at and game.tick - job.current.progress_at < 600 then
+    -- Waiting on a machine that keeps finishing items (40 plates take a stone furnace over 2 minutes).
+    job.watched_since = game.tick
+  else
+    return game.tick - job.watched_since > STEP_TICKS
+  end
+  return false
+end
+
 local function text_of(result) return type(result) == "table" and result.message or tostring(result) end
 
 local function step_failure(job, result, describe)
@@ -179,19 +199,7 @@ local kind_steps = {
   end,
   tick = function(rec, job)
     local e = rec.entity
-    local on = game.tick % 30 == 0 and advanced(rec, job)
-    if job.watched ~= job.index or on then
-      job.watched, job.watched_since = job.index, game.tick
-    elseif job.current and job.current.own_limit then
-      -- (It ends itself: take round a group of machines.)
-      job.watched_since = game.tick
-    elseif crafts.moving(rec) then
-      -- (Whatever the step: one that waits on the hand-crafting queue is not stuck while the queue advances.)
-      job.watched_since = game.tick
-    elseif job.current and job.current.progress_at and game.tick - job.current.progress_at < 600 then
-      -- Waiting on a machine that keeps finishing items (40 plates take a stone furnace over 2 minutes).
-      job.watched_since = game.tick
-    elseif game.tick - job.watched_since > STEP_TICKS then
+    if P.stalled(rec, job) then
       local walk = job.current and (job.current.gather or job.current).walk
       local why = "it took over 3 minutes without getting anywhere (the engineer at " .. serpent.line(util.pos(e.position)) ..
         (walk and (", walking to " .. geometry.short_text(walk.target)) or "") ..

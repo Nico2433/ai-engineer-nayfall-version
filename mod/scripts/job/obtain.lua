@@ -11,6 +11,7 @@ local supply = require("scripts.job.supply")
 local jobs_supply = require("scripts.job.jobs_supply")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local jobs_policy = require("scripts.job.jobs_policy")
+local kind_steps = require("scripts.job.kind_steps")
 local shared = require("scripts.job.jobs_shared")
 local jobs = shared.facade
 
@@ -137,7 +138,14 @@ local function round(rec, st)
     st.had = rec.entity.get_item_count(step.item)
     local ok, sub = pcall(shared.kinds[step.action].start, rec, step)
     if not ok then return failed(rec, st, "step " .. step.action, sub) end
-    sub.kind, st.current = step.action, sub
+    sub.kind, st.current, st.index = step.action, sub, (st.index or 0) + 1
+  end
+  -- (A take that gets nowhere is stuck somewhere: a new plan.)
+  if kind_steps.stalled(rec, st) then
+    jobs.release(st.current)
+    st.steps, st.current, st.planned = nil, nil, nil
+    engineer.halt(rec)
+    return false
   end
   local ok, result = pcall(shared.kinds[st.current.kind].tick, rec, st.current)
   if not ok then return failed(rec, st, "step " .. st.current.kind, result) end

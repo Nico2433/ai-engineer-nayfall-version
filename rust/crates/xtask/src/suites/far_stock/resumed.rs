@@ -36,13 +36,24 @@ async fn until(server: &Server, what: &str, ready: &str) -> R<()> {
     Err(format!("[far-stock/resumed] {what}: {last}"))
 }
 
+// (At speed 1: a walk is still on when it is looked at, and a moment later.)
 pub(super) async fn cases(server: &Server) -> R<()> {
+    let speed = server.lua("rcon.print(game.speed)").await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let out = set_aside(server).await;
+    server
+        .lua(&format!("game.speed={} rcon.print(1)", speed.trim()))
+        .await?;
+    out
+}
+
+async fn set_aside(server: &Server) -> R<()> {
     server.lua(&format!("{FIELD}{TWO}")).await?;
     wait_ticks(server, 300).await?;
     server.lua(ORDER).await?;
     until(server, "it sets out east", "j and rec.entity.position.x>4").await?;
     server
-        .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] mod('jobs').hold_order(rec) rec.entity.teleport({-60,0}) mod('jobs').take_back(rec) rcon.print(1)")
+        .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] local j=rec.job rec.job=nil j.waits_from=game.tick mod('engineer').halt(rec) rec.entity.teleport({-60,0}) mod('jobs').resume(rec,j) rcon.print(1)")
         .await?;
     until(server, "the order ends", "not j").await?;
     let left = server
@@ -53,6 +64,33 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         left.trim() == "100 50",
         "set aside and taken up 80 tiles off, it takes from the chest that is near now: {left}"
     );
+
+    // (A take that has got nowhere for three minutes is given up, and planned anew.)
+    server.lua(&format!("{FIELD}{TWO}")).await?;
+    wait_ticks(server, 300).await?;
+    server
+        .lua("__ai-engineer-nayfall__ storage.engineers[0].entity.teleport({90,0}) rcon.print(1)")
+        .await?;
+    server.lua(ORDER).await?;
+    until(
+        server,
+        "it walks a round's take",
+        "j and j.obtain and j.obtain.current and j.obtain.watched_since",
+    )
+    .await?;
+    let planned = server
+        .lua("__ai-engineer-nayfall__ game.tick_paused=true local st=storage.engineers[0].job.obtain st.watched_since=game.tick-4*60*60 storage.resumed.planned=st.planned game.tick_paused=false rcon.print(st.planned)")
+        .await?;
+    wait_ticks(server, 20).await?;
+    let anew = server
+        .lua("__ai-engineer-nayfall__ local j=storage.engineers[0].job rcon.print(tostring(j and j.obtain and j.obtain.planned and j.obtain.planned>storage.resumed.planned)..(j and j.obtain and j.obtain.planned and j.obtain.planned>storage.resumed.planned and '' or ' '..serpent.line({tick=game.tick,speed=game.speed,at=storage.engineers[0].entity.position,doing=j and j.describe,planned=j and j.obtain and j.obtain.planned})))")
+        .await?;
+    check!(
+        "far-stock/resumed",
+        anew.trim() == "true",
+        "a take that gets nowhere is planned anew (planned at {planned}): {anew}"
+    );
+    until(server, "and the order still ends", "not j").await?;
 
     server.lua(&format!("{FIELD}{DRY}")).await?;
     wait_ticks(server, 300).await?;
@@ -69,12 +107,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         .await?;
     for _ in 0..2 {
         server
-            .lua("__ai-engineer-nayfall__ mod('jobs').hold_order(storage.engineers[0]) rcon.print(1)")
+            .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] storage.resumed={job=rec.job} rec.job.waits_from=game.tick rec.job=nil mod('engineer').halt(rec) rcon.print(1)")
             .await?;
         wait_ticks(server, 3600).await?;
         server
             .lua(
-                "__ai-engineer-nayfall__ mod('jobs').take_back(storage.engineers[0]) rcon.print(1)",
+                "__ai-engineer-nayfall__ mod('jobs').resume(storage.engineers[0],storage.resumed.job) rcon.print(1)",
             )
             .await?;
         wait_ticks(server, 60).await?;
