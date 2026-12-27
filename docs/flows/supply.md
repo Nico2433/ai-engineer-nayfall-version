@@ -35,11 +35,11 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `need` | `job/supply.lua` `plan`, `find`, `take_steps` | `far-stock/orders` |
-| `gather` | `job/supply.lua` `plan`; `job/jobs_own_stock.lua` `own_sources`; `job/jobs_chests.lua` `allowed_chests` | `far-stock/place`, `far-stock/orders` |
+| `gather` | `job/supply.lua` `where`; `job/jobs_own_stock.lua` `own_sources`; `job/jobs_chests.lua` `allowed_chests` | `far-stock/place`, `far-stock/orders` |
 | `on`, `base` | `job/base_supply.lua` `on`, `classify`; `job/base_supply_view.lua` `holders` | `far-stock/off`, `far-stock/coal` |
-| `pick`, `all`, `go` | `knowledge/supply_choice.lua` `pick`, `route` | `far-stock/choice` |
+| `pick`, `all`, `go` | `job/supply_decide.lua` `decide`; `knowledge/supply_choice.lua` `pick`, `route` | `far-stock/choice` |
 | `looked`, `wait` | `job/jobs_supply.lua` `supply_done`; `job/jobs_own_stock.lua` `base_ready` | `far-stock/craft` |
-| `far`, `again` | `job/supply.lua` `plan`; `job/base_supply_view.lua` `far` | `far-stock/trips`, `far-stock/chest` |
+| `far`, `again` | `job/supply.lua` `where`; `job/supply_decide.lua` `decide`; `job/base_supply_view.lua` `far` | `far-stock/trips`, `far-stock/chest` |
 | `part` | `job/supply.lua` `take_steps` | `far-stock/choice` |
 
 How far each place is decides, not whose it is; whose it is only decides between about equal ones. One of its own machines that an arm empties counts as 30 tiles farther off, unless a player pinged it: something else lives on what it makes (`far-stock/choice`). More than 100 tiles off, a place counts only when what it gives is worth the walk; a fight on, a hit just taken or a full pack change how many it takes there, not whether it goes (`far-stock/trips`).

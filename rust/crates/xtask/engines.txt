@@ -101,3 +101,39 @@
 2 teleport ui/director: the watcher's camera, not the engineer
 1 turret-ammo core/inventory: the move itself, from the pack or the gun; who and how many is the caller's
 1 turret-ammo job/kind_insert: puts in what an insert step says
+1 where-from auto/autopilot: the starter asks whether drills should bring it: goes with how it is had, step 4
+10 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
+2 where-from auto/autopilot_actions: its own works' stock from farther off: goes in step 6
+1 where-from auto/autopilot_hand: the first fuel and machine for smelting by hand: goes in step 8
+1 where-from auto/autopilot_keep: keeping labs fed: goes in step 5
+1 where-from auto/autopilot_routes: whether it holds an import already: goes in step 9
+1 where-from auto/autopilot_upkeep: whether there is coal for a round: goes in step 6
+1 where-from combat/ammo_upgrade: better rounds: goes in step 5
+5 where-from combat/clear_estimate: what a clear's estimate and its siege count: go in steps 5 and 9
+3 where-from combat/defense_artillery: artillery shells: go in step 5
+2 where-from combat/defense_status: arming looks whether there is any chest: goes in step 5
+2 where-from combat/defense_vehicle: what a chest has for the pack: goes in step 5
+7 where-from combat/kit_fetch: arming's own choice among kit, given and base: goes in step 5
+4 where-from combat/kit_stock: the kit's restock and the chests gear goes back to: go in step 5
+1 where-from combat/vehicle: a vehicle's fuel and ammo: go in step 5
+1 where-from job/blueprint_place: a blueprint's bill: goes in step 7
+1 where-from job/blueprint_source: what the chests hold for a blueprint: goes in step 7
+3 where-from job/craft_gather: a craft's ingredients and the gear chest: go in step 3
+5 where-from job/jobs_making: how it is had, from stock or made: goes in step 4
+1 where-from job/jobs_supply: the supply errand's next trip to the base: goes when the errand moves to obtain
+8 where-from job/kind_ghosts: a ghost's parts: go in step 7
+1 where-from job/kind_give: an order's own stock: goes in step 2
+1 where-from job/kind_insert: an order's own stock: goes in step 2
+2 where-from job/kind_place: an order's own stock: goes in step 2
+1 where-from job/kind_steps: an older step asks again when it got less: goes as its callers move, from step 2
+1 where-from job/kind_take: another chest to name when a take is short; the take itself names its place
+1 where-from job/kind_travel: lists the chests it may leave things in: it fetches nothing
+2 where-from production/block_parts: which quality a block is built in: not yet in a step
+3 where-from production/cells_build: a fluid line's fuel and input from supply chests: go in step 8
+3 where-from production/cells_feed: what a goal's machines are fed from: goes in step 8
+4 where-from production/farm_run: a farm's seeds and fuel from starter chests: go in step 8
+1 where-from production/goals_capabilities: whether there is coal to plan with: goes in step 9
+2 where-from production/goals_farms: defines starter_takes over take_from: goes in step 8
+4 where-from production/outside: what planning counts and watches: goes in step 9
+1 where-from production/research_own: whether there is a pack for a research: goes in step 8
+1 where-from tool/tools_observe: the ghosts observe says it can build: goes in step 7
