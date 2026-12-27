@@ -35,7 +35,9 @@ const RECORDS: &str = concat!(
     "out.engineers[tostring(id)] = {name = rec.name, owner = rec.owner, number = rec.number, unit = alive and e.unit_number or nil, ",
     "job = rec.job and rec.job.describe or '', crafting = alive and e.crafting_queue_size or 0, goals = goals, queue = queue, ",
     "keep_busy = (storage.keep_busy or {})[id] == true, chat = (storage.chat_log or {})[id] or {}, pings = #((storage.pings or {})[id] or {}), ",
-    "corpses = alive and #e.surface.find_entities_filtered{type = 'character-corpse'} or 0} end ",
+    "corpses = alive and #e.surface.find_entities_filtered{type = 'character-corpse'} or 0, ",
+    // (The app's cheats setting: by owner until 0.2.79, on the engineer since.)
+    "cheats = (rec.app_cheats or ((storage.options or {})[rec.owner] or {}).cheats) == true} end ",
     "for code, p in pairs(storage.pairing) do out.pairing[code] = p.app end rcon.print(helpers.table_to_json(out))",
 );
 
@@ -296,8 +298,17 @@ async fn build(server: &Server, save: &Path) -> R<Value> {
         })
         .await?;
     server.lua("game.tick_paused=true rcon.print(1)").await?;
+    // The owner's app offers cheats, last before the save: a release up to 0.2.79, and the first test builds of 0.3.0, keep that by
+    // player, and every poll says it anew.
+    let answer = a.poll_with(0, true, false).await?;
     no_errors(server)?;
     let before = seen(server).await?;
+    check_eq!(
+        CASE,
+        before["records"]["engineers"]["0"]["cheats"],
+        json!(true),
+        "the app's setting is in the save: {answer}"
+    );
     let r = &before["records"]["engineers"];
     println!("saved: {r}");
     let has = |id: &str, field: &str, text: &str| {
@@ -351,6 +362,16 @@ async fn check_loaded(server: &Server, before: &Value, save: &Path, older: bool)
         return Err(format!("[{CASE}] the loaded save says otherwise at {what}"));
     }
     left_alone(server).await?;
+    let moved = lua(
+        server,
+        "rcon.print(tostring(storage.options == nil and storage.engineers[0].app_cheats == true))",
+    )
+    .await?;
+    check!(
+        CASE,
+        moved == "true",
+        "the setting is on the engineer, as this build keeps it (on_configuration_changed ran, though the version may be the same): {moved}"
+    );
     let marked = lua(
         server,
         "rcon.print(tostring(storage.goals[11].list[1].old_plan))",

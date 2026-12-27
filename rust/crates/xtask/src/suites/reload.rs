@@ -3,7 +3,8 @@
 //!
 //! The save (made by the ref's `mod/`, taken from git as migration.rs does): an engineer in the middle of a queued walk, a goal in
 //! progress (its cells and columns still being searched for and placed), keep-busy on, a remembered chest and place, a ping, and a task
-//! queue. It is loaded with the same version number (no `on_configuration_changed`: this is the load of an unchanged release by new code).
+//! queue. It is loaded with the same version number, from the tree's `mod/` folder (no `on_configuration_changed`: new code over data nothing
+//! has moved).
 //!
 //! Compared (`snap` below, as serpent of each part, so a difference names its part): the engineers' identity (`id owner number name`),
 //! each one's `memory` (chests, vehicles, places, entries), `pings`, `keep_busy`, the goals' identity (`id item origin`) and the task
@@ -259,6 +260,8 @@ pub async fn run() -> R<()> {
         let saved = built.borrow().clone().expect("built");
         let mut o = StartOptions::port(ports::RELOAD_2);
         o.save = Some(save.to_path_buf());
+        // (The tree's folder: the app's zip has the migration that would call on_configuration_changed.)
+        o.mod_dir = Some(top.join("mod"));
         let result = s
             .server(o, async |server: &Server| {
                 check_load(server, &reference, &saved).await

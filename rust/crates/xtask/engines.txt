@@ -77,7 +77,7 @@
 5 guard knowledge/guard_places: an older save's per-engineer lists, taken in once
 1 item-recipe tool/tools_recipes: the last fallback, for a recipe's own name typed as an item
 2 job-chain combat/defense_upkeep: the escape alone cuts a reload: that one slot is read
-1 job-chain job/tasks: mends a save from before 0.2.81, whose chain had that shape
+1 job-chain job/tasks: mends a save from before 0.2.80, whose chain had that shape
 1 mods net/bridge_ops: its own version, told in the hello
 1 orders job/blueprint_place: takes back the marks this blueprint made, on undo
 1 platform compat/lignumis: that mod's ride

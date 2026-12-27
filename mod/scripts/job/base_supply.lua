@@ -5,12 +5,12 @@
 -- Sources, within RADIUS tiles of the engineer, on its surface and of its force (the engineer's own
 -- buildings, `rec.built`, are its own tier in jobs.lua; here they count like anyone's):
 -- - machines: a furnace's or assembler's output inventory, an agricultural tower's harvest inventory;
--- - chests: plain containers fed by an inserter from a same-force machine, tower or belt, or that a same-force
---   mining drill's drop position lands on (its `drop_position`; one that can't be read rules the chest out). An inserter picking up
---   from the chest (any force, even idle), a feeder taking from anything else, a loader beside it, or no
---   feeder at all rule it out. Logistic containers never count. Inserters are looked for as far as they
---   reach, and farther where a mod lets players move their ends (core/feeders.lua);
--- - belts: only a terminal belt tile unloaded by an inserter into a qualifying chest (the chest first).
+-- - chests: plain containers that are part of the works: an inserter or a loader fills them, a same-force mining drill's drop
+--   position lands on them (its `drop_position`; one that can't be read rules the chest out), or an inserter or a loader takes from
+--   them. One that something takes from keeps half for what draws on it (H.keep), and all of the ammo or fuel an inserter brings from
+--   it to a turret or a burner. One that nothing fills and nothing empties is somebody's storage. Logistic containers never count.
+--   Inserters are looked for as far as they reach, and farther where a mod lets players move their ends (core/feeders.lua);
+-- - belts: only a terminal belt tile unloaded by an inserter into a chest nothing takes from (the chest first).
 -- - burner drills that feed each other round a ring: the fuel in them past what keeps them running (kind "ring");
 -- - belts a drill feeds while they are backed up to it (the drill waits for room): half of what lies on the tiles by that drill
 --   (kind "line"), so that what comes down the belt thins out for a few seconds and never stops.
@@ -27,6 +27,7 @@
 -- "scanning" and asks for the scan; nothing here waits on production.
 local containers = require("scripts.core.containers")
 local feeders = require("scripts.core.feeders")
+local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
 local working_stock = require("scripts.job.working_stock")
 local ledger = require("scripts.knowledge.goals_ledger")
@@ -49,8 +50,6 @@ M.MAX_AGE = 600 -- a cell older than TTL is scanned again but still served meanw
 M.VIEW_TTL = 60 -- an engineer's view (its entries in range) is rebuilt after this long, or once it moves
 M.VIEW_CELLS = 40 -- cells (and a cell's worth per 4 entries) put into views a tick, in all
 
-local FEEDER_TYPES = {"furnace", "assembling-machine", "agricultural-tower", "transport-belt", "underground-belt", "splitter"}
-local LOADER_TYPES = {"loader", "loader-1x1", "linked-belt"}
 
 function M.on()
   return settings.global[M.SETTING].value == true
@@ -95,29 +94,40 @@ local function cell_of(p) return math.floor(p.x / M.CELL), math.floor(p.y / M.CE
 
 local tiles_of, on_tiles, inserters_around = feeders.tiles, feeders.on, feeders.around
 
--- Whether a plain chest qualifies as production output (see the top of the file); and the units it cost.
+-- What draws on a chest by the arms `taking` from it: {turret = it feeds one, burns = the fuel categories of the burners it feeds}. (What
+-- a loader or a belt carries on isn't followed.)
+local function drawn_by(taking)
+  local out = {}
+  for _, arm in ipairs(taking) do
+    for _, to in ipairs(feeders.into(arm)) do
+      if to.type == "ammo-turret" or to.type == "artillery-turret" then out.turret = true end
+      for cat in pairs(to.burner and to.burner.fuel_categories or {}) do
+        out.burns = out.burns or {}
+        out.burns[cat] = true
+      end
+    end
+  end
+  return out
+end
+
+-- Whether a plain chest is part of the base's works (see the top of the file); the units it cost; and, when something takes from it, what
+-- draws on it (drawn_by).
 local function chest_ok(chest)
   if chest.type ~= "container" or containers.hands_off(chest) then return false, 1 end
   local x0, y0, x1, y1 = tiles_of(chest)
   local surface = chest.surface
-  local cost = 2
-  if surface.count_entities_filtered{area = {{x0 - 1, y0 - 1}, {x1 + 2, y1 + 2}}, type = LOADER_TYPES, limit = 1} > 0 then return false, cost end
-  local fed = false
   -- (Searched around the chest, not its cell: a long inserter across a chunk edge counts.)
   local list, looked = inserters_around(surface, x0, y0, x1, y1)
-  cost = cost + looked
+  local fed, taking, cost = false, {}, 2 + looked + #list
   for _, ins in ipairs(list) do
-    cost = cost + 1
-    if on_tiles(ins.pickup_position, x0, y0, x1, y1) then return false, cost end
-    if on_tiles(ins.drop_position, x0, y0, x1, y1) then
-      cost = cost + 1
-      if ins.force ~= chest.force
-        or surface.count_entities_filtered{position = ins.pickup_position, type = FEEDER_TYPES, force = chest.force, limit = 1} == 0 then
-        return false, cost
-      end
-      fed = true
-    end
+    if on_tiles(ins.pickup_position, x0, y0, x1, y1) then taking[#taking + 1] = ins end
+    fed = fed or on_tiles(ins.drop_position, x0, y0, x1, y1)
   end
+  local drawn = #taking > 0
+  for _, loader in ipairs(feeders.loaders(chest)) do
+    if loader.loader_type == "output" then drawn = true else fed = true end
+  end
+  if drawn then return true, cost + #taking, drawn_by(taking) end
   if fed then return true, cost end
   -- A same-force mining drill dropping straight into the chest.
   local d = M.DRILL_REACH
@@ -132,9 +142,6 @@ local function chest_ok(chest)
   return false, cost
 end
 
--- Whether a chest is one the base's production fills (else somebody keeps it by hand).
-function M.fed(chest) return (chest_ok(chest)) end
-
 -- A terminal belt tile unloaded by an inserter into a qualifying chest: that chest (else nil), and the cost.
 local function belt_chest(belt)
   local n = belt.belt_neighbours
@@ -148,9 +155,9 @@ local function belt_chest(belt)
       local chest = belt.surface.find_entities_filtered{position = ins.drop_position, type = "container", force = belt.force}[1]
       cost = cost + 1
       if chest then
-        local ok, c = chest_ok(chest)
+        local ok, c, drawn = chest_ok(chest)
         cost = cost + c
-        if ok then return chest, cost end
+        if ok and not drawn then return chest, cost end
       end
     end
   end
@@ -281,8 +288,10 @@ local function classify(entity)
     return entry_of("pad", entity, entity.get_inventory(defines.inventory.cargo_landing_pad_main)), 1
   end
   if t == "container" then
-    local ok, cost = chest_ok(entity)
-    return ok and entry_of("chest", entity, entity.get_inventory(defines.inventory.chest)) or nil, cost
+    local ok, cost, drawn = chest_ok(entity)
+    local entry = ok and entry_of("chest", entity, entity.get_inventory(defines.inventory.chest)) or nil
+    if entry then entry.drawn = drawn end
+    return entry, cost
   end
   if t == "transport-belt" then
     local chest, cost = belt_chest(entity)
@@ -410,6 +419,37 @@ local function stock(entry, item, quality, id)
   return n
 end
 
+-- Whether an inserter brings item `name` out of the chest of `entry` to a turret as its ammo, or to a burner as its fuel.
+local function feeds(entry, name)
+  local drawn, proto = entry.drawn, prototypes.item[name]
+  return drawn ~= nil and (drawn.turret and proto.type == "ammo" or drawn.burns and core_proto.burns(proto, drawn.burns)) or false
+end
+
+-- How many of the `have` of `key` (item_key) in a source stay there: its floor; of a chest something takes from the half, and a stack at
+-- least. Half of what it held before the engineers began to take from it: takes within ORDER ticks of each other are one order's.
+local ORDER = 5 * 3600
+local function halved(unit, key)
+  local by = (data().halves or {})[unit]
+  local h = by and by[key]
+  return h and game.tick - h.tick < ORDER and h.had or 0
+end
+local function keep(entry, key, have)
+  if not entry.drawn then return M.FLOOR[entry.kind] end
+  local name = key:match("^[^/]+")
+  if feeds(entry, name) then return have end
+  return math.max(prototypes.item[name].stack_size, math.ceil(math.max(have, halved(entry.unit, key)) / 2))
+end
+
+-- Some of the `have` of `key` in a chest something takes from is taken now.
+local function drew(entry, key, have)
+  if not entry.drawn then return end
+  local d = data()
+  d.halves = d.halves or {}
+  local by = d.halves[entry.unit] or {}
+  d.halves[entry.unit] = by
+  by[key] = {had = math.max(have, halved(entry.unit, key)), tick = game.tick}
+end
+
 -- Changes a snapshot's count.
 function M.set_snapshot(st, key, n)
   st[key] = n
@@ -419,7 +459,7 @@ end
 -- Withdrawal
 
 local function describe(entry)
-  if entry.kind == "chest" then return "the output chest" end
+  if entry.kind == "chest" then return entry.drawn and "the chest" or "the output chest" end
   if entry.kind == "belt" then return "the end of the belt" end
   if entry.kind == "line" then return "the belt the drills fill" end
   if entry.kind == "pad" then return "the landing pad" end
@@ -457,7 +497,7 @@ function M.withdraw(rec, src, item, quality, need)
   if ent.force ~= e.force or ent.surface ~= e.surface then return nil, "the source changed hands" end
   local drill = src.entry and src.entry.drill
   if drill and not drill.valid then return nil, "the drill that filled the belt is gone" end
-  local entry, why = shared.source(rec, ent, drill)
+  local entry, why = shared.source(rec, ent, drill, nil, item)
   local which = "the " .. ent.name .. " at " .. serpent.line(util.pos(ent.position))
   if entry and entry.kind ~= src.kind or why == shared.NOT_FED then
     M.forget(ent)
@@ -468,7 +508,7 @@ function M.withdraw(rec, src, item, quality, need)
   -- (The cached entry's snapshot follows what's really there, so later decisions don't count it again.)
   local cached = src.entry and src.entry.stock
   if cached then M.set_snapshot(cached, item_key(item, quality), have) end
-  local floor = M.FLOOR[entry.kind]
+  local floor = shared.keep(entry, item_key(item, quality), have)
   if entry.kind == "pad" then floor = M.pad_keep(ent, item) end
   -- (Beside it anyway, it fills up with a raw material: out of the half of what lies there past the floor.)
   local load = quality == "normal" and working_stock.load(rec, item, need, math.floor((have - floor) / 2)) or need
@@ -478,9 +518,10 @@ function M.withdraw(rec, src, item, quality, need)
   if main then want = math.min(want, main.get_insertable_count(id)) end
   if want <= 0 then
     if have > floor then return nil, "no room in the inventory for " .. item end
-    return nil, "only " .. have .. " " .. item .. " left there"
+    return nil, entry.drawn and have .. " " .. item .. " left there: " .. shared.KEPT or "only " .. have .. " " .. item .. " left there"
   end
   -- (The source's own stacks, each item's state kept; what doesn't fit stays.)
+  drew(entry, item_key(item, quality), have)
   local kept = shared.draw(rec, entry, item, quality, want)
   local left = stock(entry, item, quality)
   if cached then M.set_snapshot(cached, item_key(item, quality), left) end
@@ -493,7 +534,7 @@ end
 -- The scan (base_supply_scan.lua) and the views and queries (base_supply_view.lua) add their functions to M,
 -- given the local helpers they share.
 shared = {lanes = lanes, inventory_of = inventory_of, data = data, key_of = key_of, cell_key = cell_key, cell_of = cell_of, classify = classify,
-  item_key = item_key, entry_reserved = entry_reserved, stock = stock}
+  item_key = item_key, entry_reserved = entry_reserved, stock = stock, feeds = feeds, keep = keep, drew = drew, ORDER = ORDER}
 require("scripts.job.base_supply_scan")(M, shared)
 require("scripts.job.base_supply_view")(M, shared)
 require("scripts.job.base_supply_pads")(M, shared)

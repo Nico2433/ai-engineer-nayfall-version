@@ -555,12 +555,12 @@ function P.init(M)
 
   -- A save from before this version: the index is dropped (made again, stepped), and a baseline of the old shape (a number) is dropped
   -- with the tanks marked as needing a new one. `from`: the version it was saved with. Until 0.2.79 keep-busy left alone what the owner had
-  -- cancelled a goal for, by who had asked for it: the mark it goes by since is put on those. Every build from 0.2.81 on writes the mark,
-  -- and so do some of 0.2.80: a save that carries one already is left as it is. A blocked goal saved with only the words of why gets the
+  -- cancelled a goal for, by who had asked for it: the mark it goes by since is put on those. Every release from 0.2.80 on writes the mark,
+  -- and so did the test builds numbered 0.3.0 before it: a save that carries one already is left as it is. A blocked goal saved with only the words of why gets the
   -- list of kinds (M.blocked) read off them, this once.
   function M.migrate(from)
     storage.layout_index = nil
-    local unmarked = from and helpers.compare_versions(from, "0.2.81") < 0
+    local unmarked = from and helpers.compare_versions(from, "0.2.80") < 0
     for goal in ledger.each(nil, true) do
       if goal.owner_cancelled then unmarked = false end
     end
@@ -572,7 +572,7 @@ function P.init(M)
       end
       local b = goal.block
       -- (A mall or column planned before it chose its parts for the planet: stuck with nothing of it up, it is planned anew, M.replan_tick.)
-      if from and helpers.compare_versions(from, "0.2.81") < 0 and b and not (b.placed or b.belt or b.direct or b.fluid or goal.hung)
+      if from and helpers.compare_versions(from, "0.2.80") < 0 and b and not (b.placed or b.belt or b.direct or b.fluid or goal.hung)
           and (goal.kind == "mall" or goal.kind == "automate") and goal.status ~= "CANCELLED" then goal.old_plan = true end
       -- (What has a plan of its own, a block, a line's or a fluid line's, was planned with them; so was an outpost.)
       if b then old_parts(goal) b.kit = b.kit or goal.kit end

@@ -1,6 +1,8 @@
 use super::*;
 use std::io::{Read, Write};
 
+mod words;
+
 fn temp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("aie-modinstall-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -198,12 +200,23 @@ fn the_embedded_zip_is_the_mod_in_package_mod_ts_layout() {
     assert_eq!(names, sorted, "entries sorted");
     let mut want: Vec<String> = Vec::new();
     tree(&repo.join("mod"), &repo.join("mod"), &mut want);
+    // And the one member that is no file of the tree: the migration named after them.
+    let files = want
+        .iter()
+        .map(|f| (f.clone(), std::fs::read(repo.join("mod").join(f)).unwrap()))
+        .collect();
+    let (stamp, empty) = crate::stamp::migration(&files);
+    want.push(stamp.clone());
     let mut want: Vec<String> = want.into_iter().map(|f| format!("{folder}/{f}")).collect();
     want.push(format!("{folder}/LICENSE"));
     want.sort();
     assert_eq!(names, want.iter().map(String::as_str).collect::<Vec<_>>());
     for (name, bytes) in &got {
         let rel = name.strip_prefix(&format!("{folder}/")).unwrap();
+        if rel == stamp {
+            assert_eq!(bytes, empty);
+            continue;
+        }
         let path = if rel == "LICENSE" {
             repo.join("LICENSE")
         } else {
@@ -779,19 +792,4 @@ fn a_second_copy_of_the_zip_isnt_written_into_a_mods_folder() {
     assert!(write_zip(&d).unwrap_err().contains("mods folder"));
     the_game_would_start(&d);
     let _ = std::fs::remove_dir_all(&d);
-}
-
-#[test]
-fn the_words_follow_what_is_installed_and_whether_a_game_is_open() {
-    let mut s = status(Path::new("/nowhere"));
-    (s.running, s.installed) = (false, vec![crate::VERSION.into()]);
-    assert_eq!((s.warning(), s.running_note()), (None, None));
-    s.other_build = true;
-    assert!(
-        s.warning()
-            .unwrap()
-            .contains("another build than this app's")
-    );
-    s.running = true;
-    assert!(s.running_note().unwrap().starts_with("Factorio is open"));
 }

@@ -119,9 +119,10 @@ fn orders() -> Vec<Order> {
             Nothing,
             Some,
         ),
+        // (Its kit is off: with the setting on, restocking that by itself takes the player's plates.)
         order(
             "arm",
-            "",
+            "rec.defense={kit_on=false}",
             Tool("defense", json!({"action": "arm"})),
             Nothing,
             Nothing,

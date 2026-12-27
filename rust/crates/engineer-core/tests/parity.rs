@@ -342,7 +342,7 @@ fn revise_expected(expected: &mut Value) {
 }
 
 /// Records of finished jobs the frozen traces don't have: a job's name is words with spaces, which `completion` refused
-/// until 0.3.0, so none was kept: (trace, the message the event came with, the record).
+/// until 0.2.80, so none was kept: (trace, the message the event came with, the record).
 const DONE_SINCE: [(&str, u64, &str); 4] = [
     ("restart_state", 2, "job_done: mining iron-ore"),
     ("claude_events", 2, "job_done: mining coal"),

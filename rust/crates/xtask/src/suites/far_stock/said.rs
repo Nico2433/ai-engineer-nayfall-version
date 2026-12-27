@@ -40,7 +40,11 @@ fn scenes() -> Vec<Scene> {
             beside!("made(12,0,'iron-plate',60)"),
             "tool('insert',{item='iron-plate',count=8,x=4.5,y=4.5}) T.first=SAID ping(12,0) tool('insert',{item='iron-plate',count=8,x=4.5,y=4.5})",
             "",
-            &["T.say('ping it')", "at(4.5,4.5)==8", "at(12,0)==52"],
+            &[
+                "T.say('not yours to take from yet')",
+                "at(4.5,4.5)==8",
+                "at(12,0)==52",
+            ],
         ),
         scene(
             "the same for a craft",
@@ -107,8 +111,8 @@ fn scenes() -> Vec<Scene> {
             "",
             &[
                 "T.say('300 iron-plate in the chest at (12.5,8.5)')",
-                "T.say(\"nothing of the base's fills it\")",
-                "T.say('ping it')",
+                "T.say('memory {')",
+                "T.say('not yours to take from yet')",
                 "not T.say('a stock')",
             ],
         ),
@@ -118,10 +122,7 @@ fn scenes() -> Vec<Scene> {
             hand,
             "tool('craft',{recipe='iron-chest',count=1}) T.first=SAID",
             "",
-            &[
-                "T.say(\"nothing of the base's fills it\")",
-                "T.say('ping it')",
-            ],
+            &["T.say('nothing fills or empties it')", "T.say('ping it')"],
         ),
         scene(
             "the same with it off: the setting wouldn't help",
@@ -129,7 +130,10 @@ fn scenes() -> Vec<Scene> {
             hand,
             put,
             "",
-            &["T.say('ping it')", "not T.say('map settings')"],
+            &[
+                "T.say('not yours to take from yet')",
+                "not T.say('map settings')",
+            ],
         ),
         scene(
             "a production chest too far for an insert",

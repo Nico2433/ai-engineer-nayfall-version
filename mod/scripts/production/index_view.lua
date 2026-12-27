@@ -36,9 +36,13 @@ local function most(members)
   return (#members == 1 and "" or n == #members and "all " or "most ") .. best
 end
 
--- Whether the engineer may take from `x` (the one named of its group), in the words of who decides it.
-local function may(rec, x)
-  return x.entity.valid and (base_supply.left_alone(rec, x.entity) or "you may take from it") or "gone since"
+-- Whether the engineer may take from `x` (the one named of its group), in the words of who decides it. What would let it goes to `ways`,
+-- each once, for the end of the answer: on every line, the same sentence was half the answer.
+local function may(rec, x, ways, item)
+  if not x.entity.valid then return "gone since" end
+  local _, why, way = base_supply.left_alone(rec, x.entity, nil, item)
+  if way and ways and not ways[way] then ways[way], ways[#ways + 1] = true, way end
+  return why or "you may take from it"
 end
 
 -- `groups` (core/group.lua's, with their boxes), nearest first, each written by `text(members, where, nearest)`; "and N more"
@@ -90,21 +94,21 @@ local function grouped(rec, data, tag, list, gap, text)
   return lines(rec, groups, text)
 end
 
-local function maker_lines(rec, data, name, beside)
+local function maker_lines(rec, data, name, beside, ways)
   local tag = beside and "beside " or "made "
   return grouped(rec, data, tag .. name, index.makers(data, name, beside), group.GAP, function(members, where, near)
     local verb = prototypes.entity[members[1].name].type == "mining-drill" and " mining " or beside and " giving " or " making "
     return #members .. " " .. members[1].name .. verb .. name .. (beside and " among other things" or "") .. ", " .. where ..
-      ", " .. most(members) .. (members.rate > 0 and (string.format(", %.3g/s", members.rate)) or "") .. ", " .. whose(rec, members) .. ": " .. may(rec, near)
+      ", " .. most(members) .. (members.rate > 0 and (string.format(", %.3g/s", members.rate)) or "") .. ", " .. whose(rec, members) .. ": " .. may(rec, near, ways, name)
   end)
 end
 
 -- Who of the base makes `name`, then who only gives it among other things.
-local function made_lines(rec, data, name)
-  local out, waiting = maker_lines(rec, data, name)
+local function made_lines(rec, data, name, ways)
+  local out, waiting = maker_lines(rec, data, name, false, ways)
   if waiting then return nil, waiting end
   local more
-  more, waiting = maker_lines(rec, data, name, true)
+  more, waiting = maker_lines(rec, data, name, true, ways)
   if waiting then return nil, waiting end
   if not (out and more) then return out or more end
   for _, line in ipairs(more) do out[#out + 1] = line end
@@ -127,7 +131,7 @@ function M.held(rec, name)
   return out[1] and table.concat(out, ", ") or nil
 end
 
--- {made, stored, ghosts, scanning} for `name` (an item, fluid or building), or nil when the base has nothing to say.
+-- {made, stored, to_take (what lets it take what it may not), ghosts, scanning} for `name` (an item, fluid or building), or nil when the base has nothing to say.
 function M.report(rec, name)
   if not (prototypes.item[name] or prototypes.fluid[name]) then return nil end
   local e = rec.entity
@@ -135,16 +139,23 @@ function M.report(rec, name)
   if not data then
     return {scanning = looking(progress, "looking through the base's buildings")}
   end
-  local out, making, storing, planned = {}, nil, nil, nil
-  out.made, making = made_lines(rec, data, name)
+  local out, ways, making, storing, planned = {}, {}, nil, nil, nil
+  out.made, making = made_lines(rec, data, name, ways)
   out.stored, storing = grouped(rec, data, "stored " .. name, data.chests[name], 0, function(members, where, near)
-    return members.count .. " " .. name .. " in " .. #members .. " " .. members[1].name .. ", " .. where .. ", " .. whose(rec, members) .. ": " .. may(rec, near)
+    return members.count .. " " .. name .. " in " .. #members .. " " .. members[1].name .. ", " .. where .. ", " .. whose(rec, members) .. ": " .. may(rec, near, ways, name)
   end)
   local item = prototypes.item[name]
   local built = item and item.place_result and item.place_result.name or name
   out.ghosts, planned = grouped(rec, data, "ghosts " .. built, data.ghosts[built], group.GAP, function(members, where)
     return #members .. " " .. built .. " ghosts, " .. where
   end)
+  -- (One that another begins with says nothing more: "ping it", beside "ping it, or turn on ...".)
+  for i = #ways, 1, -1 do
+    for _, other in ipairs(ways) do
+      if #other > #ways[i] and other:sub(1, #ways[i]) == ways[i] then table.remove(ways, i) break end
+    end
+  end
+  out.to_take = ways[1] and "for what isn't yours to take: " .. table.concat(ways, "; ") or nil
   local waiting = making or storing or planned
   if waiting then out.scanning = looking(waiting, "grouping what it found") end
   return next(out) and out or nil

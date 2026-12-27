@@ -1,10 +1,14 @@
 //! Zips ../../../mod (plus LICENSE) into OUT_DIR/ai-engineer-nayfall.zip, laid out as
 //! `ai-engineer-nayfall_<version>/...`, deflated and
-//! deterministically: sorted entries, fixed timestamps. The app embeds it to install the mod.
+//! deterministically: sorted entries, fixed timestamps. The app embeds it to install the mod. To `mod/`'s files it adds one
+//! migration (src/stamp.rs).
+#[path = "src/stamp.rs"]
+mod stamp;
 #[path = "src/zipwrite.rs"]
 #[allow(dead_code)] // `zip_stored` is for the tests
 mod zipwrite;
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -45,6 +49,7 @@ fn main() {
     let mod_dir = repo.join("mod");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/zipwrite.rs");
+    println!("cargo:rerun-if-changed=src/stamp.rs");
     println!("cargo:rerun-if-changed={}", repo.join("LICENSE").display());
     let info: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(mod_dir.join("info.json")).unwrap()).unwrap();
@@ -70,9 +75,15 @@ fn main() {
             .is_symlink(),
         "LICENSE is a symlink"
     );
-    let mut files: Vec<(String, Vec<u8>)> = found
+    let mut tree: BTreeMap<String, Vec<u8>> = found
         .into_iter()
-        .map(|(rel, path)| (format!("{folder}/{rel}"), std::fs::read(path).unwrap()))
+        .map(|(rel, path)| (rel, std::fs::read(path).unwrap()))
+        .collect();
+    let (name, contents) = stamp::migration(&tree);
+    tree.insert(name, contents.to_vec());
+    let mut files: Vec<(String, Vec<u8>)> = tree
+        .into_iter()
+        .map(|(rel, bytes)| (format!("{folder}/{rel}"), bytes))
         .collect();
     files.push((
         format!("{folder}/LICENSE"),
