@@ -79,7 +79,7 @@ async fn owner(s: &Session) -> R<()> {
 /// What the owner's engineer wears, holds of what the armors take, and has been saying since the last look.
 const OWNER_LOOK: &str = "local rec = storage.engineers[1] local e = rec.entity local a = e.get_inventory(defines.inventory.character_armor)[1] local grid = {} \
     for _, q in ipairs(a.valid_for_read and a.grid and a.grid.equipment or {}) do grid[#grid + 1] = q.name end local pack = {} \
-    for _, name in ipairs({'light-armor', 'heavy-armor', 'modular-armor', 'power-armor', 'steel-plate'}) do local n = e.get_main_inventory().get_item_count(name) if n > 0 then pack[#pack + 1] = name .. ' x' .. n end end \
+    for _, name in ipairs({'light-armor', 'heavy-armor', 'modular-armor', 'power-armor', 'steel-plate', 'iron-plate'}) do local n = e.get_main_inventory().get_item_count(name) if n > 0 then pack[#pack + 1] = name .. ' x' .. n end end \
     local said = storage.said or {} storage.said = {} \
     rcon.print(helpers.table_to_json({armor = a.valid_for_read and a.name or '', grid = grid, pack = pack, crafting = e.crafting_queue_size, job = rec.job and rec.job.describe or '', said = said, \
     ground = e.surface.count_entities_filtered{type = 'item-entity', position = e.position, radius = 20}, \
@@ -115,20 +115,23 @@ async fn step(server: &Server, what: &str, tool: &str, args: Value) -> R<Value> 
 async fn owner_case(server: &Server) -> R<()> {
     modl(server, "local rec = storage.engineers[1] mod('jobs').cancel(rec) mod('crafts').cancel(rec, 'all') mod('crafts').resume(rec) \
         local gui = mod('gui') local note = gui.note gui.note = function(id, text, ...) storage.said = storage.said or {} table.insert(storage.said, serpent.line(text)) return note(id, text, ...) end \
-        local g = mod('gear_swap') for _, fn in ipairs({'take', 'finish'}) do local was = g[fn] g[fn] = function(rec, a) local e = rec.entity \
-        local function seen() local m = e.get_main_inventory() local arm = e.get_inventory(defines.inventory.character_armor)[1] \
-        return 'pack light ' .. m.get_item_count('light-armor') .. ' heavy ' .. m.get_item_count('heavy-armor') .. ' on ' .. (arm.valid_for_read and arm.name or '-') .. ' queue ' .. e.crafting_queue_size end \
-        local had = rec.swap ~= nil local before = seen() if fn == 'take' then local q = g.ask(rec, a.recipe, a.count, a.worn) local e2 = rec.entity before = before .. ' ask=' .. (q and serpent.line(q) or 'nil') .. ' count=' .. e2.get_craftable_count(a.recipe) .. ' plates=' .. e2.get_item_count('iron-plate') end local r = was(rec, a) if fn == 'take' or had or rec.swap then table.insert(storage.said, 'DBG t' .. game.tick .. ' ' .. fn .. (a and (' ' .. a.recipe) or '') .. ': ' .. before .. ' => ' .. seen()) end return r end end \
         storage.seen = game.tick game.speed = 10 rcon.print(1)").await?;
     println!("owner start: {}", modj(server, OWNER_LOOK).await?);
     // As saved: ten of the fifty steel plates it takes.
     step(server, "short", "craft", json!({"recipe": "heavy-armor"})).await?;
     modl(server, "local rec = storage.engineers[1] mod('jobs').cancel(rec) mod('crafts').cancel(rec, 'all') mod('crafts').resume(rec) \
         local e = rec.entity e.insert{name = 'steel-plate', count = 50 - e.get_item_count('steel-plate')} e.character_crafting_speed_modifier = 20 rcon.print(1)").await?;
+    // With iron in the pack the game makes another light armor on the way and never needs the worn one: none here.
+    modl(server, "local e = storage.engineers[1].entity local n = e.get_item_count('iron-plate') if n > 0 then e.remove_item{name = 'iron-plate', count = n} end rcon.print(1)").await?;
     let got = step(server, "held", "craft", json!({"recipe": "heavy-armor"})).await?;
+    let spare = got["pack"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|p| p.as_str().is_some_and(|p| p.starts_with("light-armor")));
     check!(
         T,
-        got["armor"] == json!("heavy-armor") && got["ground"] == json!(0),
+        got["armor"] == json!("heavy-armor") && !spare && got["ground"] == json!(0),
         "{got}"
     );
     // Heavy armor has no grid: on up the same chain to those that do.
