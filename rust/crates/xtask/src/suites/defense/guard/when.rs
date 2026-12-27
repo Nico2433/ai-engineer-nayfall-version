@@ -248,7 +248,8 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
         ),
     );
 
-    // The place's middle goes to a loss 19 tiles off: the turrets of the old one still count, and read as guards.
+    // The place's middle goes to a loss 19 tiles off: the turrets of the old one count toward the number and read as guards, but the
+    // new middle gets its first pair (not the whole number again), and a side the cloud moves to is held till it has one.
     fresh(server).await?;
     ask(
         server,
@@ -271,8 +272,10 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
     .await?;
     row(
         wrong,
-        "a middle moved by a loss or by the cloud: the turrets left behind still count",
-        more.is_empty() && got == json!([true, 6, true, true, true]),
+        "a middle moved by a loss or by the cloud: a pair there, the turrets left behind counted for the rest",
+        more.len() == 2
+            && more.iter().all(|t| t["x"].as_f64() > Some(30.0))
+            && got == json!([true, 8, true, true, false]),
         format!("{} more went up, {got}", more.len()),
     );
 
