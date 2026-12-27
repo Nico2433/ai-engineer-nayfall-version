@@ -636,7 +636,13 @@ async fn busy_pad(w: &World<'_>) -> R<()> {
     check!(
         "imports/busy",
         free == "100" && busy == "30",
-        "all of it, then what's above the 70 asked for: {free} then {busy}"
+        "all of it, then what's above the 70 asked for: {free} then {busy}; {}",
+        w.lua(&format!(
+            "{PRE}{PADS}local a=mod('feeders').taking(pad,pad.force) local o={{tick=game.tick,arms=#a,kept=storage.pads and storage.pads.arms,held=e.get_item_count('iron-plate'),pad=pad.get_item_count('iron-plate'),near={{}}}} \
+             for _,i in ipairs(s.find_entities_filtered{{type='inserter',position=pad.position,radius=9}}) do o.near[#o.near+1]={{i.position,i.pickup_position,i.force.name}} end \
+             local q=pad.get_logistic_point(defines.logistic_member_index.cargo_landing_pad_requester) o.enabled=q.enabled o.filters=q.filters o.box=pad.bounding_box rcon.print(serpent.line(o))"
+        ))
+        .await?
     );
     Ok(())
 }

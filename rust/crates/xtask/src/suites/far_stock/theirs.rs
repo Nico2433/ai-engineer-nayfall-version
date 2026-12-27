@@ -34,7 +34,9 @@ async fn ask(server: &Server, setup: &str, tool: &str, args: Value) -> R<Asked> 
     let game = server.game("test-app");
     game.tool("stop", json!({})).await?;
     server
-        .lua(&format!("{FIELD}{THEIRS}{setup} rcon.print(1)"))
+        .lua(&format!(
+            "{FIELD}{THEIRS}storage.find_index=nil {setup} rcon.print(1)"
+        ))
         .await?;
     let r = game.tool(tool, args).await?;
     if !r.ok {

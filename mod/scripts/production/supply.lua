@@ -389,9 +389,14 @@ local function made_here(rec, item, enough, exclude)
     end
     return true
   end
-  local home, all = where.home_or_spawn(rec), round_here(e, sorted.keys(MACHINES))
-  if util.distance(home, e.position) > jobs_supply.SUPPLY_RADIUS then
-    for _, m in ipairs(round_here(e, sorted.keys(MACHINES), home)) do all[#all + 1] = m end
+  -- (By the index's reading; made now when there is none yet.)
+  local home, held, all = where.home_or_spawn(rec), index.get(e.surface, e.force), {}
+  for _, r in ipairs(held and held.machines[item] or {}) do
+    local near = util.distance(r, e.position) <= jobs_supply.SUPPLY_RADIUS or util.distance(r, home) <= jobs_supply.SUPPLY_RADIUS
+    if near and r.entity.valid and MACHINES[r.entity.type] then all[#all + 1] = r.entity end
+  end
+  for _, at in ipairs(held and {} or {e.position, home}) do
+    for _, m in ipairs(round_here(e, sorted.keys(MACHINES), at)) do all[#all + 1] = m end
   end
   local seen = {}
   for _, m in ipairs(all) do
