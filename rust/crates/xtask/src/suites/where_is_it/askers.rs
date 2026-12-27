@@ -95,7 +95,7 @@ pub(super) const ASKERS: &[(&str, &str, &str, &str, &str, &str)] = &[
     (
         "repair",
         "repair-pack",
-        "TGT=own(rec,put('stone-wall',4.5,-4.5)) TGT.health=100 rec.defense.repairs={[TGT.unit_number]=TGT} rec.defense.repairs_n=1 rec.defense.next_repair=game.tick+10000000",
+        "TGT=own(rec,put('stone-wall',4.5,-4.5)) TGT.health=100 mod('guard_places').damaged(TGT) rec.defense.next_repair=game.tick+10000000",
         "J.start(rec,'repair',{defense='repair'})",
         // (Why it gave up is the upkeep's note, not an event.)
         "if rec.job==nil then T.over=true local l=rec.defense.last_repair if l and l.why then SAID=l.why end end",
