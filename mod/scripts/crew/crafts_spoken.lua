@@ -2,7 +2,6 @@
 -- puts these on its own table): a request's reservations, the hold of a build's list, what an order's job has on the way, and what an
 -- order just fetched or the autopilot gathers for its step (`rec.crafts.trip`).
 local util = require("scripts.core.util")
-local enemies = require("scripts.core.enemies")
 local handcraft = require("scripts.core.handcraft")
 local how_near = require("scripts.knowledge.calm")
 

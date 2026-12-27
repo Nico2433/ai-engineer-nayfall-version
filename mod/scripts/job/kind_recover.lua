@@ -8,7 +8,6 @@ local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local jobs_walking = require("scripts.job.jobs_walking")
 local how_near = require("scripts.knowledge.calm")
-local job_chain = require("scripts.core.job_chain")
 local approach = jobs_walking.approach
 
 local P = {}
@@ -85,7 +84,7 @@ end
 -- again as it sets out (calm.turns).
 local function refused(rec, c, force)
   local e, at = rec.entity, c.entity.position
-  if job_chain.find(rec, function(job) return job.defense == "arm" end) then return nil end
+  if M.arming(rec) then return nil end
   local level, v = how_near.walk(e, at, true)
   local left = deaths.seconds_left(c)
   local lasts = left and (". The corpse lasts " .. math.ceil(left / 60) .. " more minutes") or ""

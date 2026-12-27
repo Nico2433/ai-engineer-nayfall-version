@@ -9,6 +9,7 @@ local geometry = require("scripts.core.geometry")
 local gunproto = require("scripts.core.gun_proto")
 local estimate = require("scripts.knowledge.calm_walk")
 local threat = require("scripts.knowledge.threat")
+local arms = require("scripts.knowledge.arms")
 
 local M = {}
 
@@ -75,7 +76,7 @@ function M.walk(e, to, back)
   -- (Cheap first: nobody within reach of any look along the way, no estimate.)
   local steps = math.max(1, math.ceil(geometry.distance(from, to) / radius))
   for i = 0, steps do
-    local at = {x = from.x + (to.x - from.x) * i / steps, y = from.y + (to.y - from.y) * i / steps}
+    local at = geometry.toward(from, to, geometry.distance(from, to) * i / steps)
     if enemies.any_near(e.surface, e.force, at, radius) then seen = true break end
   end
   if not seen then return "safe", {damage = 0, pool = e.health + threat.shield_of(e)} end
@@ -105,8 +106,7 @@ function M.short_of(e, to)
   local from = e.position
   local d = geometry.distance(from, to)
   for back = STEP_BACK, d, STEP_BACK do
-    local t = 1 - back / d
-    local at = {x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t}
+    local at = geometry.toward(from, to, d - back)
     if M.walk(e, at) ~= "death" then return at end
   end
 end
@@ -130,9 +130,9 @@ end
 local REFUGE = 100
 function M.refuge(e, from)
   local best, best_d
-  for _, t in ipairs(e.surface.find_entities_filtered{position = e.position, radius = REFUGE, force = e.force, type = "ammo-turret"}) do
+  for _, t in ipairs(arms.defenders(e.surface, e.force, e.position, REFUGE)) do
     local d = geometry.distance(t.position, e.position)
-    if (not best_d or d < best_d) and enemies.can_fire(t) and M.walk(e, t.position) ~= "death" then best, best_d = t.position, d end
+    if (not best_d or d < best_d) and M.walk(e, t.position) ~= "death" then best, best_d = t.position, d end
   end
   return best or from
 end

@@ -15,7 +15,6 @@ local engineer = require("scripts.crew.engineer")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
-local defense_reaction = require("scripts.combat.defense_reaction")
 local defense_vehicle = require("scripts.combat.defense_vehicle")
 local how_near = require("scripts.knowledge.calm")
 local AMMO_FILL = defense_ammo.AMMO_FILL
@@ -30,7 +29,6 @@ local ammo_count = defense_ammo.ammo_count
 local craft = defense_ammo.craft
 local owned = defense_ammo.owned
 local why_not = defense_ammo.why_not
-local any_hostile = defense_reaction.any_hostile
 local repairs = defense_vehicle.repairs
 
 -- The context for choosing a turret's ammo: by what it does against the enemies near it (threat.value_vs, their resistances per family),

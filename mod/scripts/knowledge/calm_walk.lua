@@ -12,14 +12,12 @@ local AT_NEST = 12 -- an end this near a nest wakes it, with units nobody can co
 
 -- Of the way from `a` to `b`: the tiles within `r` of `c`, how far along they begin, and the way's length; nil: none.
 local function within(a, b, c, r)
-  local dx, dy = b.x - a.x, b.y - a.y
-  local len = math.sqrt(dx * dx + dy * dy)
+  local len = geometry.distance(a, b)
   if len < 0.1 then
     if geometry.distance(a, c) > r then return nil end
     return 0, 0, 0
   end
-  local along = ((c.x - a.x) * dx + (c.y - a.y) * dy) / len
-  local off = math.abs((c.x - a.x) * dy - (c.y - a.y) * dx) / len
+  local along, off = geometry.along(a, b, c)
   if off > r then return nil end
   local half = math.sqrt(r * r - off * off)
   local lo, hi = math.max(0, along - half), math.min(len, along + half)
@@ -32,7 +30,7 @@ local function about(e, from, to, radius)
   local out, seen = {}, {}
   local steps = math.max(1, math.ceil(geometry.distance(from, to) / STEP))
   for i = 0, steps do
-    local at = {x = from.x + (to.x - from.x) * i / steps, y = from.y + (to.y - from.y) * i / steps}
+    local at = geometry.toward(from, to, geometry.distance(from, to) * i / steps)
     for _, f in ipairs(enemies.near(e.surface, e.force, at, radius)) do
       if not seen[f.unit_number] then
         seen[f.unit_number] = true

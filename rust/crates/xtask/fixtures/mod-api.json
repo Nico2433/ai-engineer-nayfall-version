@@ -983,18 +983,31 @@
     "unlisted": "function"
   },
   "calm": {
+    "WOULD_HELP": "string",
+    "at": "function",
+    "changed": "function",
     "chase": "number",
     "corpse": "number",
+    "foe": "function",
     "gear": "number",
     "give_back": "number",
     "mine": "number",
+    "ordered": "function",
+    "refuge": "function",
     "replace": "number",
+    "seen": "function",
     "shelter": "number",
+    "short_of": "function",
     "stuck": "number",
     "take": "number",
     "turn_back": "number",
+    "turns": "function",
     "turret": "number",
+    "walk": "function",
     "withdraw": "number"
+  },
+  "calm_walk": {
+    "<module>": "function"
   },
   "capsule": {
     "auto": "boolean",
@@ -1317,7 +1330,6 @@
     "waiting": "function"
   },
   "crafts_spoken": {
-    "NEAR": "number",
     "asked": "function",
     "feeds": "function",
     "for_builds": "function",
@@ -1362,6 +1374,7 @@
     "note": "function",
     "ranked": "function",
     "record": "function",
+    "seconds_left": "function",
     "ship_lost": "function",
     "summary": "function",
     "tick": "function"
@@ -2135,6 +2148,7 @@
   "geometry": {
     "DIRECTIONS": "table",
     "PASSABLE": "table",
+    "along": "function",
     "areas": "function",
     "body_radius": "function",
     "box": "function",
@@ -2720,6 +2734,7 @@
     "STEP_ACTIONS": "table",
     "abandon": "function",
     "allowed_chests": "function",
+    "arming": "function",
     "asked": "function",
     "at_fight": "function",
     "big_order": "function",
@@ -3994,6 +4009,7 @@
     "flight_ticks": "function",
     "heal": "function",
     "heal_items": "function",
+    "healing": "function",
     "incoming": "function",
     "over_time": "function",
     "per_shot": "function",
@@ -4003,6 +4019,7 @@
     "robot_context": "function",
     "robot_worth": "function",
     "rounds_to_kill": "function",
+    "shield_of": "function",
     "shot_stats": "function",
     "splash": "function",
     "thrown": "function",
