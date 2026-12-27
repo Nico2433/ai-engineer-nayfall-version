@@ -356,10 +356,11 @@ function M.any_near(surface, force, position, radius, types)
     type = types or M.HOSTILE_TYPES, limit = 1} > 0
 end
 
--- Hostile roaming units within `margin` of the straight line from `from` to `to`: how many, and the first found (in no order).
+-- Roaming units that would attack `force` (M.attackers) within `margin` of the straight line from `from` to `to`: how many, and the
+-- first found (in no order).
 -- The line is searched in segments of about 2 margins, each a circle, not the whole bounding box of a diagonal.
 function M.near_route(surface, force, from, to, margin)
-  local hostile = M.forces(force)
+  local hostile = M.attackers(surface, force)
   if #hostile == 0 then return 0 end
   local dx, dy = to.x - from.x, to.y - from.y
   local len = math.sqrt(dx * dx + dy * dy)
