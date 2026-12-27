@@ -984,6 +984,7 @@
     "mine": "number",
     "replace": "number",
     "shelter": "number",
+    "stand": "number",
     "stuck": "number",
     "take": "number",
     "turn_back": "number",
@@ -1333,6 +1334,7 @@
     "assess": "function",
     "assess_route": "function",
     "describe": "function",
+    "reach": "function",
     "record_death": "function",
     "way_round": "function"
   },
@@ -2456,7 +2458,8 @@
     "machines": "function",
     "nearest": "function",
     "product": "function",
-    "recipe_of": "function"
+    "recipe_of": "function",
+    "root": "function"
   },
   "group_judge": {
     "WINDOW": "number",
@@ -2500,6 +2503,7 @@
     "gathered": "function",
     "ghost_taken": "function",
     "held": "function",
+    "holding": "function",
     "list": "function",
     "lost": "function",
     "mend": "function",
@@ -2515,6 +2519,7 @@
   },
   "guards": {
     "any_lost": "function",
+    "barring": "function",
     "before": "function",
     "bitten": "function",
     "damaged": "function",
@@ -4316,16 +4321,16 @@
     "seeded": "function"
   },
   "where": {
-    "FRESH": "number",
-    "KEPT": "number",
     "aboard": "function",
     "base": "function",
     "builder": "function",
     "home": "function",
     "home_or_spawn": "function",
+    "no_base": "function",
     "owner_player": "function",
     "player_of": "function",
-    "seen_ground": "function"
+    "seen_ground": "function",
+    "tick": "function"
   },
   "working_stock": {
     "MIN_FREE": "number",

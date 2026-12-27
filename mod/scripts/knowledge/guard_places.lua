@@ -120,8 +120,9 @@ function M.gathered(group)
   if #list > 8 then table.remove(list, 1) end
 end
 
--- Something of ours was destroyed. A turret: as many as stood there are to stand again, and it is what the robots put back.
-function M.lost(entity)
+-- Something of ours was destroyed (by `cause`). A turret: as many as stood there are to stand again, and it is what the robots put
+-- back; its enemy is counted once for each time it took one that had been put back since (`p.put`).
+function M.lost(entity, cause)
   if not (entity and entity.valid and entity.force and somebody_near(entity)) then return end
   local surface, force, at = entity.surface, entity.force, {x = entity.position.x, y = entity.position.y}
   local p = make(surface.index, force.index, at)
@@ -136,6 +137,14 @@ function M.lost(entity)
     if t ~= entity then stood = stood + 1 end
   end
   if stood > (p.stood or 0) then p.stood, p.position = stood, at end
+  local unit = cause and cause.valid and cause.unit_number
+  if unit then
+    p.slain = p.slain or {}
+    local x = p.slain[unit] or {n = 0, enemy = cause}
+    if x.n == 0 or (p.put or 0) > x.tick then x.n = x.n + 1 end
+    x.tick, x.turret, x.beside = game.tick, entity.name, stood - 1
+    p.slain[unit] = x
+  end
   local key = parts.tile_key(entity.position)
   p.down = p.down or {surface = surface.name, parts = {}}
   local owner
@@ -275,7 +284,7 @@ function M.robot_built(entity)
   for _, p in ipairs(M.list(entity.surface.index, entity.force.index)) do
     local part = p.down and p.down.parts[key]
     if part and part.name == entity.name then
-      part.unit = entity.unit_number
+      part.unit, p.put = entity.unit_number, game.tick
       local rec = part.mine and storage.engineers[part.mine]
       if rec then built.add(rec, entity) end
     end

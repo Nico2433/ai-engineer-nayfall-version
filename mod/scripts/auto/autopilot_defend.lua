@@ -71,8 +71,10 @@ function P.attacked(entity)
 end
 
 -- Two turret spots near `near` for the turret `proto`, off claimed ground and off the tiles in `planned` ("x,y": the ore lines'
--- parts not built yet; turrets may stand between them, so the engineer's own planned boxes aren't kept out of as a whole).
-local function turret_spot(e, proto, near, planned, rec)
+-- parts not built yet; turrets may stand between them, so the engineer's own planned boxes aren't kept out of as a whole). With enemy
+-- guns about, the spots on the side the raiders come `from` first, and one alone will do. Nil, nil, and why and what would help when
+-- the guard bars the spots (guards.barring).
+local function turret_spot(e, proto, near, planned, rec, from)
   local box = proto.selection_box
   local wide = math.ceil(box.right_bottom.x - box.left_top.x)
   local half, shift = wide / 2, (wide % 2) / 2
@@ -80,19 +82,41 @@ local function turret_spot(e, proto, near, planned, rec)
   local round = geometry.box_around(near, 12 + wide)
   local taken = rec and claims.round(claims.keep_out(rec, {without_plan = true}), round) or {}
   for _, box in ipairs(rec and claims.waiting(e.surface.name) or {}) do taken[#taken + 1] = box end
+  local barred, guns = guards.barring(e.surface, e.force, proto, near)
+  local why, needs
   local function free(p)
-    if not claims.free(taken, geometry.box_around(p, half)) then return false end
+    local w, n = barred(p)
+    if w then why, needs = w, n end
+    if w or not claims.free(taken, geometry.box_around(p, half)) then return false end
     for x = math.floor(p.x - half), math.ceil(p.x + half) - 1 do
       for y = math.floor(p.y - half), math.ceil(p.y + half) - 1 do if planned[x .. "," .. y] then return false end end
     end
     return can_place(e.surface, e.force, proto.name, p, NORTH)
   end
-  for _, o in ipairs(offsets()) do
-    if math.abs(o[1]) <= 8 and math.abs(o[2]) <= 8 then
-      local a, b = {x = cx + o[1], y = cy + o[2]}, {x = cx + o[1] + wide + 1, y = cy + o[2]}
-      if free(a) and free(b) then return a, b end
+  local order = offsets()
+  if guns > 0 and from then
+    local dx, dy = from.x - near.x, from.y - near.y
+    local d = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+    local function off(o) return (o[1] - 6 * dx / d) ^ 2 + (o[2] - 6 * dy / d) ^ 2 end
+    order = {table.unpack(order)}
+    table.sort(order, function(x, y)
+      if off(x) ~= off(y) then return off(x) < off(y) end
+      if x[1] ~= y[1] then return x[1] < y[1] end
+      return x[2] < y[2]
+    end)
+  end
+  local function first(pair)
+    for _, o in ipairs(order) do
+      if math.abs(o[1]) <= 8 and math.abs(o[2]) <= 8 then
+        local a, b = {x = cx + o[1], y = cy + o[2]}, {x = cx + o[1] + wide + 1, y = cy + o[2]}
+        if free(a) and (not pair or free(b)) then return a, pair and b or nil end
+      end
     end
   end
+  local a, b = first(true)
+  if not a and guns > 0 then a = first(false) end
+  if a then return a, b end
+  return nil, nil, why, needs
 end
 
 -- The tiles of the planned parts still to be built (claims.unbuilt) ("x,y"). (On M: this file is at Lua's
@@ -192,8 +216,8 @@ local function defend(rec, w)
     out[lost and "turrets" or "guard_turrets"] = #spots
     return out
   end
-  local a, b = turret_spot(e, proto, place.position, M.planned_tiles(s), rec)
-  if not a then return guards.no_room(rec, place) end
+  local a, b, why, needs = turret_spot(e, proto, place.position, M.planned_tiles(s), rec, place.nest)
+  if not a then return guards.no_room(rec, place, why, needs) end
   if task.n == 1 then b = nil end
   return turrets_at(a, b)
 end

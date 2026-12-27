@@ -24,6 +24,10 @@ local jobs = require("scripts.job.jobs")
 local sally = require("scripts.combat.sally")
 local places = require("scripts.knowledge.guard_places")
 local need = require("scripts.combat.guards_need")
+local enemies = require("scripts.core.enemies")
+local sorted = require("scripts.core.sorted")
+local danger = require("scripts.knowledge.danger")
+local how_near = require("scripts.knowledge.calm")
 local M = {}
 
 local WORK = 200                  -- places this far from home are its turrets' to see to (the cloud's spots: wherever)
@@ -39,6 +43,7 @@ local PAID_FOR = 2 * 3600         -- a pair paid for and not up yet isn't paid a
 local WINDOW = 10 * 3600          -- the plates made are counted over this long, and a payment waits this long at the most
 local UNMEASURED = 5 * 3600       -- with no plates to measure, a pair this often
 local CORNERS = {{0, 0}, {-8, -8}, {8, -8}, {-8, 8}, {8, 8}} -- a place's middle and the corners of the turret spot search
+local ENEMY_GUNS = {"turret", "ammo-turret", "electric-turret", "fluid-turret"} -- (worms are "turret")
 
 ---------------------------------------------------------------------------
 -- The deciding part: facts in, an answer out.
@@ -48,13 +53,17 @@ local CORNERS = {{0, 0}, {-8, -8}, {8, -8}, {-8, 8}, {8, 8}} -- a place's middle
 -- ring it stands in), off_till (no room, or given up, until then), held (turrets the asker holds), made (iron plates made in the last
 -- ten minutes; nil: there is no such thing), spent and last_paid (on pairs, in that time), paid (this place's pair is paid for), lost
 -- (the tick something was lost there), claimed (another engineer on it), hunt (one is going there), who (the engineer to go), asker,
--- kept (why no turret may stand anywhere at it).
+-- barred (why no turret is to stand anywhere at it) and needs (what would let one), slain (the enemy that took what was put back).
 function M.decide(f)
   local want = math.max(f.want, f.stood or 0)
   local short = want - f.stand
   if short <= 0 then return {done = true} end
-  if f.kept then
-    return {no = "kept_out", why = "No turret can stand at " .. f.at .. ": " .. f.kept .. ".", needs = "Clearing the nest beside it would let one."}
+  if f.barred then
+    return {no = "barred", why = "No turret can stand at " .. f.at .. ": " .. f.barred .. ".", needs = f.needs}
+  end
+  if f.slain then
+    return {no = "lost_again", why = "Turrets at " .. f.at .. " were put back and lost again to the same enemy, " .. f.slain .. ".",
+      needs = "None more go up while it lives; a clear of it would do."}
   end
   if f.off_till and f.now < f.off_till then return {wait = "no_room", what = "open ground for turrets", till = f.off_till} end
   if f.ring then
@@ -236,15 +245,44 @@ local function free_for(p)
 end
 
 -- The facts of `p` as `rec` asks about it, from what was last seen there: nothing of the place is searched here.
--- Why nothing may be built anywhere at `p` (a mod takes away what stands near a hostile: util.kept_out): its middle and the far corners
--- of where a turret's spot is looked for all refused. Partly inside, the spots outside are found as any taken ground is gone round.
-local function kept(e, p, proto)
-  local why
+-- Why no turret of `proto` is to stand on a spot near `middle`, as a function of the spot (nil: one may; else why, and what would let
+-- one): a mod takes what stands that near a nest (util.kept_out), or an enemy's gun reaches it (knowledge/danger), so that it would be
+-- lost and put back over and over. Second: how many such guns are about. (A siege that creeps turrets under worms asks nothing here.)
+function M.barring(surface, force, proto, middle)
+  local guns = enemies.near(surface, force, middle, how_near.stand, ENEMY_GUNS)
+  return function(spot)
+    local why = util.kept_out(surface, force, proto.name, spot)
+    if why then return why, "Clearing the nest would let one." end
+    for _, gun in ipairs(guns) do
+      if enemies.can_fire(gun) and util.distance(gun.position, spot) <= danger.reach(gun) then
+        return "a " .. gun.name .. " at " .. serpent.line(util.pos(gun.position)) .. " reaches there", "A clear of it would do."
+      end
+    end
+  end, #guns
+end
+
+-- Why no turret is to stand anywhere at `p`: its middle and the far corners of where a turret's spot is looked for all barred. Partly
+-- so, the other spots are looked for.
+local function barred(e, p, proto)
+  local of, why, needs = M.barring(e.surface, e.force, proto, p.position), nil, nil
   for _, o in ipairs(CORNERS) do
-    why = util.kept_out(e.surface, e.force, proto.name, {x = p.position.x + o[1], y = p.position.y + o[2]})
+    why, needs = of({x = p.position.x + o[1], y = p.position.y + o[2]})
     if not why then return nil end
   end
-  return why
+  return why, needs
+end
+
+-- The enemy that has taken what was put back at `p` once already, if it lives and nothing there has changed for the turret to be put
+-- up: another kind, or more standing beside than when it was lost.
+local function slain_by(p, proto)
+  for _, unit in ipairs(sorted.keys(p.slain or {})) do
+    local x = p.slain[unit]
+    if not x.enemy.valid then
+      p.slain[unit] = nil
+    elseif x.n >= 2 and x.turret == proto.name and (p.stand or 0) <= x.beside then
+      return "a " .. x.enemy.name .. " at " .. serpent.line(util.pos(x.enemy.position))
+    end
+  end
 end
 
 local function facts(rec, p, kit)
@@ -253,10 +291,11 @@ local function facts(rec, p, kit)
     category = "input", precision_index = defines.flow_precision_index.ten_minutes, count = true}
   local spent, last_paid = places.spent(p.surface, p.force)
   local claimed = places.held(rec, p.by and {id = p.by, tick = p.claimed}, on(p)) and p.by or nil
+  local why, needs = barred(e, p, kit.proto)
   return {now = game.tick, at = at(p), stand = p.stand, want = p.want, stood = p.stood, asks = p.asks, wave = p.wave, ring = p.ring,
     off_till = p.off_till, held = e.get_item_count(kit.turret), made = made or nil, spent = spent, last_paid = last_paid,
     paid = p.paid_till ~= nil and game.tick < p.paid_till, lost = p.lost_at, claimed = claimed,
-    hunt = sally.holds(p.surface, p.force, p.position), who = M.picked(free_for(p), p.user), asker = rec.id, kept = kept(e, p, kit.proto)}
+    hunt = sally.holds(p.surface, p.force, p.position), who = M.picked(free_for(p), p.user), asker = rec.id, barred = why, needs = needs, slain = slain_by(p, kit.proto)}
 end
 
 local function answer_for(rec, p, kit) return M.decide(facts(rec, p, kit)) end
@@ -307,7 +346,7 @@ function M.next(rec, ask)
       end
       if goes(rec, answer) then
         local cost = answer.under_way.cost
-        p.by, p.claimed, p.answer, p.urgent_until = rec.id, game.tick, nil, nil
+        p.by, p.claimed, p.put, p.answer, p.urgent_until = rec.id, game.tick, game.tick, nil, nil
         if cost > 0 and not (p.paid_till and game.tick < p.paid_till) then
           places.spend(surface, force, cost)
           p.paid_till = game.tick + PAID_FOR
@@ -323,9 +362,10 @@ function M.next(rec, ask)
   return last
 end
 
--- No ground for turrets at `p`: said, and left a while.
-function M.no_room(rec, p)
+-- No spot for turrets at `p` (`why`, `needs`: they were barred, M.barring): said, and left a while.
+function M.no_room(rec, p, why, needs)
   p.off_till, p.urgent_until = game.tick + NO_GO, nil
+  if why then return tell(rec, p, {no = "barred", why = "No turret can stand at " .. at(p) .. ": " .. why .. ".", needs = needs}) end
   tell(rec, p, {wait = "no_room", why = "There's no room for turrets near " .. at(p) .. ": the ground there is taken or built on."})
 end
 

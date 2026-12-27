@@ -34,13 +34,52 @@ Requests go down only. An answer comes back up; a lower layer never calls a high
 
    | Answer | It carries |
    |---|---|
-   | done | what changed |
+   | done | what changed, or what was asked (a list of gear, where something is) |
    | under way | what is being done |
    | wait | for what, and until when at most |
    | no | why, and what would make it possible |
 
 5. **A procedure can be paused, taken up again and canceled.** What it has got to is in `storage`. When it stops, for whatever reason, it gives back what it held or changed: a machine switched off, a gun, reserved items, reserved ground.
 6. **Knowledge is shared.** A fact has one place, and every engine sees the same one. What only one mod does is read in its [compat pack](decisions.md#what-the-engineer-is) and comes out as a plain fact ("nothing of ours stands within 50 tiles of a nest"), without the mod's name.
+7. **Engines don't talk to each other** (owner). Actions talk to engines, and procedures are made of actions. When one engine's answer calls for another's work ("four are to be crafted", "they're in the chest at 12,40"), it only says so, and the procedure's next action asks the other engine. What an engine needs to know of another's matter it reads in Knowledge.
+8. **A procedure may use another.** What several need is written once: getting items is one procedure, used to arm, build, repair and fight.
+
+## An example: arming
+
+"Arm yourself, we're going for the nest to the east." The figures are made up.
+
+```
+WHO ASKS   a player (the AI, autopilot and danger come in the same way)
+│
+PROCEDURE  arm (for: attack a nest · asked by: a player)
+├─ 1. action: ask for the turn
+│     └─ engine TURN        does it go before what is being done?
+│                           → done: the iron goal is paused
+├─ 2. action: choose the gear
+│     └─ engine GEAR        reads the enemies, the weapons, what is worn
+│                           → done: armor, 10 magazines, 6 turrets
+├─ 3. PROCEDURE  obtain (the one everybody uses)
+│     ├─ action: where from
+│     │   └─ engine SUPPLY  gear chests → own → given → the base's
+│     │                     → armor and 6 magazines: chest A; 4 to craft
+│     │                     → 4 turrets: chest B; 2: no, there are no gears
+│     ├─ action: craft 4
+│     │   └─ engine CRAFTS  → under way
+│     ├─ action: go to chest A
+│     │   └─ engine MOVEMENT  on foot or driving, is it safe → done
+│     ├─ action: take
+│     │   └─ engine SUPPLY  → done
+│     └─ (the same with chest B)
+├─ 4. action: wear
+│     └─ engine GEAR        armor, grid, gun and ammo → done
+├─ 5. action: store the spare
+│     └─ engine SUPPLY      → done: into the gear chest
+└─ 6. gives the turn back and answers: "Ready. Two turrets short: there are no gears."
+```
+
+- The procedure holds the order and nothing else: it doesn't know why a chest was chosen, or whether the way is walked or driven.
+- **Attacked in step 3:** the hit goes to the turn's engine, which pauses `arm` and gives the turn to the defense. `arm` goes on from the same step, or gives back what it had reserved if it's canceled.
+- **A "no" doesn't end it by itself:** the procedure says which steps it can do without (two turrets short) and which it can't (no gun at all).
 
 ## What doesn't take the whole way
 

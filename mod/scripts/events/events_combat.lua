@@ -48,7 +48,7 @@ guard.on(defines.events.on_entity_died, function(event)
     memory.vehicle_died(entity) -- (only a destroyed one is replaced: auto/replace.lua)
     return
   end
-  if defense.real_attack(entity, event) then autopilot.attacked(entity); guards.lost(entity); defense.note_attack(entity, event.cause) end
+  if defense.real_attack(entity, event) then autopilot.attacked(entity); guards.lost(entity, event.cause); defense.note_attack(entity, event.cause) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   base_supply.pads_changed(entity)
   -- A chest the owner gave a role (kit, building items, ...) destroyed: told at once, in one line, with where it stood.

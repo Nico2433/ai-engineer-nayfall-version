@@ -77,6 +77,8 @@ pub enum Why {
     Shortened,
     /// A coding CLI's own session is resumed, and this is what it hasn't heard.
     Missed,
+    /// A model the app talks to reads the conversation, which holds no coding CLI's calls.
+    Calls,
 }
 
 fn clip_to(text: &str, max: usize) -> String {
@@ -122,7 +124,11 @@ pub fn completion(kind: &str, data: &Value) -> Option<String> {
             .then(|| s.to_string())
     };
     match kind {
-        "job_done" => name(&data["job"], 40).map(|j| format!("job_done: {j}")),
+        // (A job's name is the mod's words for it, "placing stone-furnace": one line, with none of the brackets a label or
+        // rich text is made of.)
+        "job_done" => (data["job"].as_str())
+            .filter(|j| rx!(r"^[^\[\]\p{C}]{1,120}$").is_match(j))
+            .map(|j| format!("job_done: {j}")),
         "goal_done" => {
             let goal = name(&data["goal"], 40)?;
             let item = name(&data["item"], 80)
@@ -197,12 +203,19 @@ fn tool_failure(name: &str, content: &Value) -> Option<HandoffEntry> {
 }
 
 /// The same line seen again is one line, "(x3)", at the place of its last sighting (so a request asked again later
-/// counts as open from then). Only what repeats by nature: requests, finished and failed.
+/// counts as open from then). Only what repeats by nature: requests and failures. (Finished jobs stay where they are: they
+/// say which request is done; the summary's own list of them counts them.)
 fn merge_repeats(list: Vec<HandoffEntry>) -> Vec<HandoffEntry> {
+    merge_same(list, &["reply", "done"])
+}
+
+/// Every line but those of the kinds in `apart`, the same one once.
+fn merge_same(list: Vec<HandoffEntry>, apart: &[&str]) -> Vec<HandoffEntry> {
+    let apart = |e: &HandoffEntry| apart.contains(&e.kind.as_str());
     let mut count: HashMap<(String, String), usize> = HashMap::new();
     let mut last: HashMap<(String, String), usize> = HashMap::new();
     for (i, e) in list.iter().enumerate() {
-        if e.kind != "reply" {
+        if !apart(e) {
             let key = (e.kind.clone(), e.text.clone());
             *count.entry(key.clone()).or_default() += 1;
             last.insert(key, i);
@@ -211,7 +224,7 @@ fn merge_repeats(list: Vec<HandoffEntry>) -> Vec<HandoffEntry> {
     list.into_iter()
         .enumerate()
         .filter_map(|(i, e)| {
-            if e.kind == "reply" {
+            if apart(&e) {
                 return Some(e);
             }
             let key = (e.kind.clone(), e.text.clone());
@@ -314,18 +327,39 @@ pub(crate) fn calls_made(
 }
 
 /// The line of one `done` record: a finished job or goal, or (of a coding CLI) a call the game refused or one that changed
-/// something. None: not told in this much detail.
+/// something. None: not told in this much detail: a shortened conversation's summary has no calls, a hand-off has them
+/// (the records are all it has of a CLI's).
 pub(crate) fn record_entry(text: &str, detail: Detail) -> Option<HandoffEntry> {
     if let Some(failed) = text.strip_prefix(TOOL_FAILED) {
         let (name, said) = failed.split_once(": ")?;
-        return (detail != Detail::Brief)
-            .then(|| tool_failure(name, &json!(said)))
-            .flatten();
+        return tool_failure(name, &json!(said));
     }
     if let Some(did) = text.strip_prefix(TOOL_DID) {
-        return matches!(detail, Detail::CatchUp(_)).then(|| HandoffEntry::new("did", clip(did)));
+        return (detail != Detail::Full).then(|| HandoffEntry::new("did", clip(did)));
     }
     Some(HandoffEntry::new("done", clip(text)))
+}
+
+/// Finished jobs come by the dozen and only the newest are shown: the others mustn't take the requests' places. Kept: the
+/// newest dozen, and of each request the one that says it was done.
+pub(crate) fn thin(list: &[HandoffEntry]) -> Vec<HandoffEntry> {
+    let (mut seen, mut closed) = (0, false);
+    let mut kept: Vec<HandoffEntry> = (list.iter().rev())
+        .filter(|e| match e.kind.as_str() {
+            "request" => {
+                closed = false;
+                true
+            }
+            "done" => {
+                seen += 1;
+                !std::mem::replace(&mut closed, true) || seen <= DONE_SHOWN
+            }
+            _ => true,
+        })
+        .cloned()
+        .collect();
+    kept.reverse();
+    kept
 }
 
 /// What the input after a stop begins with. (Not "[App]": the input it stands before is still a turn's first.)
@@ -352,6 +386,10 @@ pub fn handoff_entries_with(
     let mut out = vec![];
     // The tool each call id named and what it was called with, to say what its result was for.
     let mut tools: HashMap<String, (String, Value)> = HashMap::new();
+    // How many requests had been made when the latest tool call was: a job runs on past the turn that started it, so it
+    // is finished for the request that last started something, not for whatever was said meanwhile.
+    let mut started = 0;
+    let requests = |out: &[HandoffEntry]| out.iter().filter(|e| e.kind == "request").count();
     for (i, message) in messages.iter().enumerate() {
         if after_stop(message) {
             out.push(HandoffEntry::new(STOP_KIND, String::new()));
@@ -362,10 +400,24 @@ pub fn handoff_entries_with(
                     out.extend(request_entry(&s.text));
                 }
             }
-            let records = done.iter().filter(|d| d.at == i);
-            out.extend(records.filter_map(|d| record_entry(&d.text, detail)));
+            for d in done.iter().filter(|d| d.at == i) {
+                if d.text.starts_with(TOOL_DID) {
+                    started = requests(&out);
+                }
+                let Some(entry) = record_entry(&d.text, detail) else {
+                    continue;
+                };
+                let next = (entry.kind == "done").then(|| {
+                    let mut asked = out.iter().enumerate().filter(|(_, e)| e.kind == "request");
+                    asked.nth(started).map(|(p, _)| p)
+                });
+                out.insert(next.flatten().unwrap_or(out.len()), entry);
+            }
         }
         for block in blocks_of(message) {
+            if block["type"] == "tool_use" {
+                started = requests(&out);
+            }
             if detail != Detail::Brief {
                 if block["type"] == "tool_use" {
                     if let (Some(id), Some(name)) = (block["id"].as_str(), block["name"].as_str()) {
@@ -423,6 +475,10 @@ pub fn request_text(labelled: &str) -> Option<String> {
     request_entry(labelled.strip_prefix(CURRENT).unwrap_or(labelled)).map(|e| e.text)
 }
 
+/// What begins the lines of a coding CLI's calls in an input. Not "[Prior conversation]": the input it stands before is read
+/// as any other. (The newest input that has it says how far the calls have been told: `Agent::unsaid_calls`.)
+pub(crate) const CALLS_HEADER: &str = "[Before this] A coding CLI played you in part of this conversation. What its tool calls did, which the messages don't show (not requests; the game may have changed since):";
+
 fn header(why: Why) -> &'static str {
     match why {
         Why::Switched => {
@@ -431,6 +487,7 @@ fn header(why: Why) -> &'static str {
         Why::Shortened => {
             "[Prior conversation] The app shortened this conversation to fit your context. This is its summary of the part left out, not new requests; the game may have changed since, so check it before relying on this."
         }
+        Why::Calls => CALLS_HEADER,
         Why::Missed => {
             "[Prior conversation] Other AI models may have played you since your last turn. This is the app's summary of what happened meanwhile (what they said and did counts as yours), not new requests; the game may have changed since, so check it before relying on this."
         }
@@ -488,10 +545,10 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>, cut: bool) -> Str
             .iter()
             .position(|e| e.kind == "request")
             .unwrap_or(rest.len())];
-        if mine.iter().any(|e| e.kind == "done") {
-            "done"
-        } else if mine.iter().any(|e| e.kind == "failed") {
-            "failed"
+        // (The last word on it: a step that was done and a later one that failed is a request that failed.)
+        let outcome = (mine.iter().rev()).find(|e| e.kind == "done" || e.kind == "failed");
+        if let Some(e) = outcome {
+            if e.kind == "done" { "done" } else { "failed" }
         } else if stopped(i) {
             "stopped"
         } else {
@@ -543,15 +600,24 @@ fn render(list: &[HandoffEntry], why: Why, live: Option<&str>, cut: bool) -> Str
         "What you said",
         list.iter().filter(|e| e.kind == "reply").collect(),
     ));
-    let finished: Vec<&HandoffEntry> = list.iter().filter(|e| e.kind == "done").collect();
+    // (The same one again is one line, counted.)
+    let of = |kind: &str| {
+        merge_same(
+            list.iter().filter(|e| e.kind == kind).cloned().collect(),
+            &[],
+        )
+    };
+    let finished = of("done");
     lines.extend(section(
         "Finished",
-        finished[finished.len().saturating_sub(DONE_SHOWN)..].to_vec(),
+        finished[finished.len().saturating_sub(DONE_SHOWN)..]
+            .iter()
+            .collect(),
     ));
-    let did: Vec<&HandoffEntry> = list.iter().filter(|e| e.kind == "did").collect();
+    let did = of("did");
     lines.extend(section(
         "Changed with tools (a job among them was started, not surely finished)",
-        did[did.len().saturating_sub(DID_SHOWN)..].to_vec(),
+        did[did.len().saturating_sub(DID_SHOWN)..].iter().collect(),
     ));
     let failed: Vec<&HandoffEntry> = if past {
         kept_failures
@@ -596,6 +662,7 @@ pub fn summary_text_for(
     } else {
         HANDOFF_ENTRIES
     };
+    let entries = thin(entries);
     let mut list: Vec<HandoffEntry> = entries[entries.len().saturating_sub(keep)..].to_vec();
     let cut = |list: &[HandoffEntry]| list.len() < entries.len();
     let mut text = render(&list, why, live, cut(&list));

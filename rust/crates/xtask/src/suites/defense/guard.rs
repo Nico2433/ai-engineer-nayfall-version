@@ -386,18 +386,49 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
         format!("{before} then {after}"),
     );
 
-    // A mod that takes away what is built within 29 tiles of a nest (compat's keep_out, stood in for): a place all inside it gets
-    // no turret and says why; one partly inside gets them outside it.
-    for (name, nest, inside) in [
-        ("kept out altogether: no, with the reason", 40, true),
-        ("partly kept out: the turrets just outside", 56, false),
+    // Where no turret is to stand: within 29 tiles of a nest under a mod that takes it (compat's keep_out, stood in for), or within
+    // a worm's reach (knowledge/danger: a small worm's 25 and 8, a behemoth's 48 and 8). A place all so gets no turret and says why,
+    // once; partly so, its turrets go on the other spots.
+    const KEPT: &str = "local U = mod('core.util') storage.t_keep = U.keep_out U.keep_out = function() return 29, {'unit-spawner'} end ";
+    for (name, stub, enemy, x, barred, inside) in [
+        (
+            "kept out altogether: no, with the reason",
+            KEPT,
+            "biter-spawner",
+            40,
+            29.0,
+            true,
+        ),
+        (
+            "partly kept out: the turrets just outside",
+            KEPT,
+            "biter-spawner",
+            56,
+            29.0,
+            false,
+        ),
+        (
+            "under a worm's reach altogether: no turret, and which worm",
+            "",
+            "behemoth-worm-turret",
+            59,
+            56.0,
+            true,
+        ),
+        (
+            "partly under a worm's reach: the turrets outside it",
+            "",
+            "small-worm-turret",
+            50,
+            33.0,
+            false,
+        ),
     ] {
         fresh(server).await?;
         ask(
             server,
             &format!(
-                "local U = mod('core.util') storage.t_keep = U.keep_out U.keep_out = function() return 29, {{'unit-spawner'}} end \
-                 eng(900, -20, 0) plates(20000) local x = s.create_entity{{name = 'biter-spawner', position = {{{nest}, 0}}, force = 'enemy'}} x.disabled_by_script = true \
+                "{stub}eng(900, -20, 0) plates(20000) local x = s.create_entity{{name = '{enemy}', position = {{{x}, 1}}, force = 'enemy'}} x.disabled_by_script = true \
                  local w = put('stone-furnace', 21, 1) w.die('enemy', biter(24, 0)) says(1)"
             ),
         )
@@ -405,13 +436,15 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
         let placed = looks(server, 900, 3).await?;
         let said = ask(
             server,
-            "mod('core.util').keep_out = storage.t_keep storage.t_keep = nil local n = 0 for _, p in pairs(storage.guard or {}) do if p.answer == 'kept_out' then n = n + 1 end end says(n)",
+            "if storage.t_keep then mod('core.util').keep_out = storage.t_keep storage.t_keep = nil end local n = 0 \
+             for _, x in ipairs(storage.engineers[900].auto.log or {}) do if x.text:find('No turret can stand at', 1, true) then n = n + 1 end end says(n)",
         )
         .await?;
-        let nest_at = f64::from(nest);
+        modl(server, "for _,x in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do x.destroy() end rcon.print(1)").await?;
         let outside = each(placed.iter(), |p| {
-            (p["x"].as_f64().unwrap_or(nest_at) - nest_at).hypot(p["y"].as_f64().unwrap_or(0.0))
-                > 29.0
+            let d = (p["x"].as_f64().unwrap_or(0.0) - f64::from(x))
+                .hypot(p["y"].as_f64().unwrap_or(0.0) - 1.0);
+            d > barred
         });
         let right = if inside {
             placed.is_empty() && said == json!(1)
@@ -425,6 +458,40 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
             format!("{}, said {said}", json!(placed)),
         );
     }
+
+    // The net under it: the turret an enemy took is put back once; taken again by the same one, not a third time while that lives.
+    fresh(server).await?;
+    ask(
+        server,
+        "eng(900, -20, 0) plates(20000) storage.t_x = biter(40, 1) put('gun-turret', 21, 1).die('enemy', storage.t_x) says(1)",
+    )
+    .await?;
+    let back = looks(server, 900, 1).await?;
+    wait_ticks(server, 3).await?;
+    ask(
+        server,
+        "for _, t in ipairs(s.find_entities_filtered{type = 'ammo-turret', force = f}) do t.die('enemy', storage.t_x) end says(1)",
+    )
+    .await?;
+    let not = looks(server, 900, 4).await?;
+    let told = ask(
+        server,
+        "local n = 0 for _, x in ipairs(storage.engineers[900].auto.log or {}) do if x.text:find('lost again to the same enemy', 1, true) then n = n + 1 end end \
+         storage.t_x.destroy() says(n)",
+    )
+    .await?;
+    let gone = looks(server, 900, 2).await?;
+    row(
+        &mut wrong,
+        "lost again to the same enemy: no third while it lives, said once",
+        !back.is_empty() && not.is_empty() && told == json!(1) && !gone.is_empty(),
+        format!(
+            "back {}, then {}, said {told}, once it is gone {}",
+            back.len(),
+            not.len(),
+            gone.len()
+        ),
+    );
 
     // What the engineer says of turrets (turret_posts): with the furnace they stood by gone, they still guard that place.
     fresh(server).await?;
@@ -464,7 +531,7 @@ says({
   d{stand = 7}, d{}, d{want = 2, stand = 1}, d{stand = 2}, d{stand = 2, made = 2000}, d{stand = 2, held = 2},
   d{stand = 2, made = 1000, spent = 180}, d{stand = 2, made = 1000, spent = 180, lost = 99000},
   d{stand = 2, made = 600, want = 20, asks = 20, stood = false}, d{stand = 4, made = 500, want = 20, asks = 20},
-  d{stand = 3, stood = 6}, d{stand = 1, off_till = 100100}, d{ring = 4}, d{claimed = 2}, d{hunt = true}, d{who = false}, d{kept = "kept"},
+  d{stand = 3, stood = 6}, d{stand = 1, off_till = 100100}, d{ring = 4}, d{claimed = 2}, d{hunt = true}, d{who = false}, d{barred = "barred"}, d{slain = "a worm"},
   G.before({key = "a", stand = 0, stood = 2}, {key = "b", stand = 0, lost_at = 9}),
   G.before({key = "a", stand = 0, lost_at = 9}, {key = "b", stand = 2, want = 9}),
   G.before({key = "a", stand = 4, want = 5}, {key = "b", stand = 2, want = 9}),
@@ -491,7 +558,8 @@ says({
         "by 2 nil",
         "hunt",
         "wait nobody_free",
-        "no kept_out",
+        "no barred",
+        "no lost_again",
         true,
         true,
         false,
