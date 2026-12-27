@@ -508,6 +508,9 @@ function M.tiles_present(surface, key, names, center)
   return seen_near(surface, key, center, {names = names, tiles = true})
 end
 
+-- Forgets every answer kept, with what waits to be asked again.
+function M.forget_all() storage.sources_seen, storage.sources_counts, storage.sources_open = nil, nil, nil end
+
 -- Forgets what was seen of `item`'s hand sources on `surface` (every center), as a group and each on its own: a mine job
 -- found none left, so the next decision looks again instead of trusting a "present" for up to PRESENT_TICKS.
 function M.forget(surface, item)

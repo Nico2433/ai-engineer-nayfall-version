@@ -575,6 +575,7 @@ pub async fn run() -> R<()> {
         }
         keepout::cases(session).await?;
         holds::cases(session).await?;
+        armlevels::cases(session).await?;
         if wanted("bystanders") {
             session
                 .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)
@@ -589,15 +590,6 @@ pub async fn run() -> R<()> {
             session
                 .server(StartOptions::port(ports::DEFENSE_ARMCHESTS), armchests)
                 .await?;
-        }
-        if ["armshort", "armslots", "armkeep", "armcut", "armoff"]
-            .iter()
-            .any(|c| wanted(c))
-        {
-            // (Space Age for the railgun.)
-            let mut o = StartOptions::port(ports::DEFENSE_ARMCHESTS);
-            o.space_age = true;
-            session.server(o, armlevels::levels).await?;
         }
         if wanted("discharge") {
             session

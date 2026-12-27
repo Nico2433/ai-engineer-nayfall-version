@@ -235,37 +235,74 @@ async fn cut(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     Ok(())
 }
 
-/// A pack with no room for the pieces in the worn armor's grid: they don't leave it inside an armor in the pack.
+/// A nearly full pack and a better armor held: with one stack free the three shields fit it (one kind, one stack), so the armor is changed
+/// and they move over; three kinds don't, so what is worn stays on and that is said. No piece is ever left inside an armor in the pack.
 async fn off(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
-    reset(server, feed).await?;
-    server
-        .lua(&format!(
-            "local e={E} e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
-             local g=e.get_inventory(defines.inventory.character_armor)[1].grid for _=1,3 do assert(g.put{{name='energy-shield-equipment'}}) end \
-             local main=e.get_main_inventory() main.insert{{name='power-armor'}} \
-             while main.count_empty_stacks()>1 do main.insert{{name='stone',count=50}} end rcon.print(1)"
+    let shields = "'energy-shield-equipment','energy-shield-equipment','energy-shield-equipment'";
+    let kinds = "'energy-shield-equipment','battery-equipment','solar-panel-equipment'";
+    for (row, pieces, worn, changes) in [
+        ("shields", shields, "power-armor", true),
+        ("kinds", kinds, "modular-armor", false),
+    ] {
+        reset(server, feed).await?;
+        server
+            .lua(&format!(
+                "local e={E} e.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} \
+                 local g=e.get_inventory(defines.inventory.character_armor)[1].grid for _,p in ipairs({{{pieces}}}) do assert(g.put{{name=p}}) end \
+                 local main=e.get_main_inventory() main.insert{{name='power-armor'}} \
+                 while main.count_empty_stacks()>1 do main.insert{{name='stone',count=50}} end rcon.print(1)"
+            ))
+            .await?;
+        // (The idle put-on asks the same of the pack as `arm`.)
+        if !changes {
+            let put_on = modl(
+                server,
+                "rcon.print(tostring(mod('defense').wear_best(storage.engineers[0])))",
+            )
+            .await?;
+            if put_on.trim() != "nil" {
+                bad.push(format!("armoff {row}: put on by itself: {put_on}"));
+            }
+        }
+        let done = tool(feed, "defense", json!({"action": "arm"})).await?;
+        idle(server, feed, "armoff").await?;
+        let state = modj(server, &format!(
+            "local e={E} local worn=e.get_inventory(defines.inventory.character_armor)[1] local packed=0 local main=e.get_main_inventory() \
+             for i=1,#main do local st=main[i] if st.valid_for_read and st.is_armor and st.grid then packed=packed+#st.grid.equipment end end \
+             rcon.print(helpers.table_to_json({{worn=worn.name,in_worn=#worn.grid.equipment,packed=packed}}))"
         ))
         .await?;
-    let done = tool(feed, "defense", json!({"action": "arm"})).await?;
-    idle(server, feed, "armoff").await?;
-    println!("armoff: {done}");
-    let state = modj(server, &format!(
-        "local e={E} local worn=e.get_inventory(defines.inventory.character_armor)[1] local packed=0 local main=e.get_main_inventory() \
-         for i=1,#main do local st=main[i] if st.valid_for_read and st.is_armor and st.grid then packed=packed+#st.grid.equipment end end \
-         rcon.print(helpers.table_to_json({{worn=worn.name,in_worn=#worn.grid.equipment,packed=packed}}))"
-    ))
-    .await?;
-    println!("armoff: {state}");
-    if state["packed"] != json!(0) {
-        bad.push(format!(
-            "armoff: equipment left inside an armor in the pack: {state}"
-        ));
+        println!("armoff {row}: {state} / {done}");
+        if state["worn"] != json!(worn)
+            || state["in_worn"] != json!(3)
+            || state["packed"] != json!(0)
+        {
+            bad.push(format!(
+                "armoff {row}: wanted {worn} with its 3 pieces: {state}"
+            ));
+        }
+        if !changes && !done["missing"].to_string().contains("stays in my pack") {
+            bad.push(format!("armoff {row}: doesn't say why: {done}"));
+        }
+    }
+    Ok(())
+}
+
+/// The server of arming's cases, when the run asks for one of them (Space Age for the railgun).
+pub(super) async fn cases(session: &Session) -> R<()> {
+    if ["armshort", "armslots", "armkeep", "armcut", "armoff"]
+        .iter()
+        .any(|c| wanted(c))
+    {
+        let mut o = StartOptions::port(ports::DEFENSE_ARMCHESTS);
+        o.space_age = true;
+        session.server(o, levels).await?;
     }
     Ok(())
 }
 
 /// Arming's faults (`.local/clean-030/arm-levels.md`, section 7), one small case each on one world.
-pub(super) async fn levels(server: &Server) -> R<()> {
+async fn levels(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-levels"));
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(200, true)).await?;
