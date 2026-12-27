@@ -117,6 +117,7 @@ async fn others(server: &Server, ticks: i64) -> R<Value> {
         "cable_crafts_per_s": (rate(&last["made"][1]) - rate(&first["made"][1])),
         "iron_at_end": last["ends"][0],
         "copper_at_end": last["ends"][1],
+        "one_craft": 1.0 / seconds,
     }))
 }
 
@@ -228,9 +229,11 @@ pub async fn run() -> R<()> {
                 // (Against nothing made before, "not starved" would say nothing.)
                 check!(T, was[key].as_f64().unwrap_or(0.0) > 0.0, "{key} ran before: {was}");
                 for (when, got) in [("while it was built", &during), ("after", &after)] {
+                    // (A craft more or less falls in the window: of the 13 in half a minute, one is 8%.)
+                    let one = got["one_craft"].as_f64().unwrap_or(0.0);
                     check!(
                         T,
-                        got[key].as_f64().unwrap_or(0.0) >= was[key].as_f64().unwrap_or(0.0) * 0.95,
+                        got[key].as_f64().unwrap_or(0.0) + one >= was[key].as_f64().unwrap_or(0.0) * 0.95,
                         "{key} dropped {when}: {got} from {was}"
                     );
                 }
