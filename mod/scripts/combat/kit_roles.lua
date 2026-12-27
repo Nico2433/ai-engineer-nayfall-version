@@ -103,6 +103,13 @@ local function thrown_score(n, e)
   for _, d in ipairs(t.info.dot) do sum = sum + d.amount * 5 end
   return sum
 end
+-- How wide `name` hits, 0 for one target. (Chain lightning has no blast of its own to keep clear of - safe area: it counts a width of a
+-- few targets.)
+local function area_radius(name)
+  local radius = threat.blast(name)
+  if radius == 0 and threat.ammo(name).chain ~= nil then radius = 2.5 end
+  return radius
+end
 -- A gun's standing: its range, whether its best available ammo hits an area, and damage a second with that ammo.
 -- `has(ammo name)`: whether that ammo can be had; default: held or makeable.
 -- `count(ammo name)`: how many can be had (default: held, plus what is makeable now). A gun is only as good as the rounds it can
@@ -138,12 +145,6 @@ local function gun_info(e, g, has, count)
   -- A gun that can fire ammo that hits an area is the area gun, and its ammo is picked by what the blast does to a group (damage times
   -- how many stand inside it, a unit to every ~4 square tiles), not by what one hit does to one target: an explosive rocket over a
   -- plain one that hits harder alone.
-  -- (Chain lightning has no blast of its own to keep clear of - safe area: it counts a width of a few targets.)
-  local function area_radius(name)
-    local radius = threat.blast(name)
-    if radius == 0 and threat.ammo(name).chain ~= nil then radius = 2.5 end
-    return radius
-  end
   local area_best = arms.pick{cats = cats, count = avail, tier = tier, filter = function(name) return area_radius(name) > 0 end,
     score = function(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end}
   if area_best then best = area_best end
@@ -155,11 +156,11 @@ end
 
 -- What a gun or a turret is fed with and how much, {{ammo, count}}: `first` as far as `count(name)` has it, then the next best its
 -- categories take, until there are `want` in all. The one answer to what is fetched and what of it is kept: a few of the best never stand
--- in for plenty of the good. `ctx`: what arms.pick weighs them by.
+-- in for plenty of the good. `ctx`: what arms.pick weighs them by, and what it may take (`filter`).
 local function feed(ctx, first, want, count)
   local out, taken, name, of = {}, {}, first, {}
   for k, v in pairs(ctx) do of[k] = v end
-  of.count, of.filter = count, function(a) return not taken[a] end
+  of.count, of.filter = count, function(a) return not taken[a] and (not ctx.filter or ctx.filter(a)) end
   while name and want > 0 do
     local n = math.min(count(name), want)
     if n > 0 then out[#out + 1] = {ammo = name, count = n} end
@@ -173,7 +174,9 @@ end
 function M.feed_gun(e, info, count, least)
   local item = prototypes.item[info.ammo]
   local want = math.max(2 * item.stack_size, math.ceil(ENOUGH_ROUNDS / math.max(item.magazine_size or 1, 1)), least or 0)
-  return feed({cats = arms.categories(gunproto.attack(prototypes.item[info.name]))}, info.ammo, want,
+  -- (The area gun's is made up with area ammo alone: a plain rocket is no next best for a group.)
+  local hits_an_area = info.area and function(name) return area_radius(name) > 0 end or nil
+  return feed({cats = arms.categories(gunproto.attack(prototypes.item[info.name])), filter = hits_an_area}, info.ammo, want,
     count or function(n) return e.get_item_count(n) end)
 end
 -- Turrets (entity prototype `proto`) with `want` rounds between them: `first` is the ammo picked for them, against `against` (nil: nobody).
