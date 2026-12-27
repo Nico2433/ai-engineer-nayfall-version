@@ -338,6 +338,20 @@ async fn few(server: &Server) -> R<()> {
         went.ok && !said.contains("sure death") && said.contains("risky way"),
         "it goes, warned: {said}"
     );
+    // The same rounds in the pack and none in the gun: as good a gun, and nobody unarmed. No rounds at all: unarmed.
+    let told: Value = serde_json::from_str(&modl(server, &format!(
+        "local e={E} local C=mod('knowledge.calm') local to={{x=e.position.x+60,y=e.position.y}} local slot=e.get_inventory(defines.inventory.character_ammo)[1] \
+         local function look() local _,v=C.walk(e,to) return {{v and v.damage or -1, C.outrun(e,to) or ''}} end local out={{}} \
+         slot.set_stack{{name='firearm-magazine',count=10}} out[1]=look() slot.clear() e.get_main_inventory().insert{{name='firearm-magazine',count=10}} out[2]=look() \
+         e.get_main_inventory().remove{{name='firearm-magazine',count=10}} out[3]=look() rcon.print(helpers.table_to_json(out))"
+    ))
+    .await?)
+    .map_err(|e| e.to_string())?;
+    check!(
+        case,
+        told[0] == told[1] && told[1][1] == json!("") && told[2][1] != json!(""),
+        "in the gun, in the pack, none at all: {told}"
+    );
     Ok(())
 }
 

@@ -5,6 +5,7 @@ local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
+local arms = require("scripts.knowledge.arms")
 
 local SIGHT = 30 -- how far a unit comes from when its prototype doesn't say
 local AT_NEST = 12 -- an end this near a nest wakes it, with units nobody can count yet
@@ -24,20 +25,28 @@ local function within(a, b, c, r)
   return hi - lo, lo, len
 end
 
--- The damage a second of its best loaded gun against `proto`'s resistances, and all the damage what it carries for its guns holds.
+-- The damage a second of its best gun against `proto`'s resistances, and all the damage what it carries for its guns holds. (A gun
+-- with nothing in it counts with what the pack holds for it: that goes in when it is needed.)
 local function arms_of(e, proto)
   local resist = threat.resistances(proto)
   local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local best, all, counted = 0, 0, {}
+  local function count(ap, name)
+    local stats = threat.shot_stats(e.force, ap, name)
+    local shot = threat.per_shot(threat.ammo(name), resist, stats.mult)
+    best = math.max(best, shot * stats.rate)
+    if not counted[name] then
+      counted[name] = true
+      all = all + shot * e.get_item_count(name) * (prototypes.item[name].magazine_size or 1)
+    end
+  end
   for i = 1, #guns do
-    if guns[i].valid_for_read and slots[i].valid_for_read then
-      local name = slots[i].name
-      local stats = threat.shot_stats(e.force, gunproto.attack(guns[i].prototype), name)
-      local shot = threat.per_shot(threat.ammo(name), resist, stats.mult)
-      best = math.max(best, shot * stats.rate)
-      if not counted[name] then
-        counted[name] = true
-        all = all + shot * e.get_item_count(name) * (prototypes.item[name].magazine_size or 1)
+    if guns[i].valid_for_read then
+      local ap = gunproto.attack(guns[i].prototype)
+      if slots[i].valid_for_read then
+        count(ap, slots[i].name)
+      else
+        for _, name in ipairs(arms.held_for(e, ap)) do count(ap, name) end
       end
     end
   end

@@ -204,13 +204,13 @@ function M.refuge(e, from)
   return best or from
 end
 
--- No gun of the body's has ammo.
+-- No gun of the body's has ammo, in it or in the pack: the pack's goes in when it is needed.
 local function unarmed(e)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #guns do
     if guns[i].valid_for_read and ammo[i].valid_for_read then return false end
   end
-  return true
+  return not arms.slot_unloaded(e)
 end
 -- Tiles a second of `f`, when it moves faster than `e` runs; else nil.
 local function faster_than(e, f)
