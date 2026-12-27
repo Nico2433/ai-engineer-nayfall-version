@@ -118,6 +118,8 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
             r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
         mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() e.teleport({-8, 0})
         storage.t_was, storage.t_built = rec.auto, rec.built
+        -- (The kit off: after other cases it wants plates of its own and takes them from the furnace before the next look.)
+        rec.defense = rec.defense or {} storage.t_kit, rec.defense.kit_on = rec.defense.kit_on, false
         rec.auto, rec.built, storage.goals = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}, {}
         local function own(n, x, y) local m = put(n, x, y) rec.built[m.unit_number] = m return m end
         put("small-electric-pole", 2.5, 2.5) put("electric-energy-interface", 5, 2)
@@ -219,7 +221,7 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
         assert(put_in == 3 and made == 0, "a machine only just short is given what its maker holds: " .. put_in .. ", " .. made)
         put_in, made = ask(3600)
         assert(put_in == 3 and made >= 10, "one short for a while, its maker full at three gears: the rest is made from the plates carried: " .. put_in .. ", " .. made)
-        rec.auto, rec.built, storage.goals, storage.t_goal = storage.t_was, storage.t_built, {}, nil
+        rec.auto, rec.built, storage.goals, storage.t_goal = storage.t_was, storage.t_built, {}, nil rec.defense.kit_on, storage.t_kit = storage.t_kit, nil
         mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()"#,
     )
     .await

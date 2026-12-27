@@ -1,6 +1,6 @@
 //! The owner's ask on a copy of their save and mods. Their map ping, then `goal add` as the model calls it, and
 //! what gets built, measured and said. ASK_KEEP=1 instead adds a hand-fed goal of keep-busy's for ASK_ITEM and turns
-//! keep-busy on. ASK_AT="x,y" is the ping (default 10,70); "none" pings nothing. ASK_MINUTES (30) game minutes at most.
+//! keep-busy on. ASK_ITEM=a,b asks for b once a has ended. ASK_AT="x,y" is the ping (default 10,70); "none" pings nothing. ASK_MINUTES (30) game minutes at most.
 //! ASK_LUA=<file> prepares the copy first (run in the mod; what it writes to `ask_lua.txt` is printed), ASK_WARM game minutes
 //! run before the ask, ASK_RATE is the rate asked for, a minute; ASK_SETTLE=<n> runs n game minutes on once it has ended, ASK_AFTER=<file>
 //! runs at the end (`ask_after.txt` is printed).
@@ -86,34 +86,39 @@ async fn ask(server: &Server) -> R<()> {
             for _, g in ipairs(mod('goals').list(storage.who)) do if g.item == '{item}' and g.status ~= 'CANCELLED' then g.status = 'CANCELLED' rcon.print('cancelled in the copy: ' .. g.id .. ' of ' .. g.origin) end end \
             local g = mod('goals').add(rec, '{item}', 60, 'AUTONOMOUS') \
             mod('bridge_chat').set_busy(storage.who, true) rcon.print('keep-busy on, hand-fed goal ' .. g.id)")).await?.trim());
-    } else if crate::case::selector("ASK_NOASK").is_none() {
-        let rate = crate::case::selector("ASK_RATE")
-            .map_or_else(String::new, |r| format!(", per_minute = {r}"));
-        let said = modj(server, &format!("rcon.print(helpers.table_to_json(mod('tools').run(storage.who, 'goal', {{action = 'add', item = '{item}'{rate}}})))")).await?;
-        println!("goal add answered: {said}");
     }
-    modj(
-        server,
-        "game.tick_paused = false game.speed = 30 rcon.print('{}')",
-    )
-    .await?;
+    // Several items (comma between them) are asked for one after the other, each once the one before has ended.
+    let mut jobs: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut began = 0;
+    for item in item.split(',') {
+        if !keep && crate::case::selector("ASK_NOASK").is_none() {
+            let rate = crate::case::selector("ASK_RATE")
+                .map_or_else(String::new, |r| format!(", per_minute = {r}"));
+            let said = modj(server, &format!("rcon.print(helpers.table_to_json(mod('tools').run(storage.who, 'goal', {{action = 'add', item = '{item}'{rate}}})))")).await?;
+            println!("goal add answered: {said}");
+        }
+        modj(
+            server,
+            "game.tick_paused = false game.speed = 30 rcon.print('{}')",
+        )
+        .await?;
 
-    const STATE: &str = "local rec = storage.engineers[storage.who] local goal for _, g in ipairs(mod('goals').list(storage.who)) do if g.hung then goal = g end end \
+        const STATE: &str = "local rec = storage.engineers[storage.who] local goal for _, g in ipairs(mod('goals').list(storage.who)) do if g.hung then goal = g end end \
         local b = goal and mod('block_build').get(goal.hung.block) local j = rec.job \
         rcon.print(helpers.table_to_json({tick = game.tick, id = goal and goal.id, status = goal and goal.status, reason = goal and goal.reason, doing = goal and goal.hung.doing, \
         phase = b and b.phase, why = b and b.why, waiting = b and b.waiting, news = rec.auto and rec.auto.news, \
         job = j and (tostring(j.kind) .. ' ' .. tostring(j.info and j.info.label or j.describe or '')) or nil}))";
-    let start = modj(
-        server,
-        "rcon.print(helpers.table_to_json({tick = game.tick}))",
-    )
-    .await?["tick"]
-        .as_i64()
-        .unwrap_or(0);
-    let mut last = String::new();
-    let mut resumes = 0;
-    let mut jobs: std::collections::BTreeMap<String, usize> = Default::default();
-    server
+        let start = modj(
+            server,
+            "rcon.print(helpers.table_to_json({tick = game.tick}))",
+        )
+        .await?["tick"]
+            .as_i64()
+            .unwrap_or(0);
+        let mut last = String::new();
+        let mut resumes = 0;
+        began = if began == 0 { start } else { began };
+        server
         .until_every("the block", 3000.0, Duration::from_secs(2), async || {
             let s = modj(server, STATE).await?;
             let gm = (s["tick"].as_i64().unwrap_or(0) - start) as f64 / 3600.0;
@@ -148,6 +153,7 @@ async fn ask(server: &Server) -> R<()> {
             Ok((ended || gm >= minutes).then_some(()))
         })
         .await?;
+    }
     println!("{}", modl(server, "local rec = storage.engineers[storage.who] local out = {} \
         for _, g in ipairs(mod('goals').list(storage.who)) do if g.status ~= 'CANCELLED' or g.hung then out[#out + 1] = 'goal ' .. g.id .. ' ' .. tostring(g.item) .. ' ' .. g.origin .. (g.hung and ' hung ' or ' ') .. g.status .. ': ' .. tostring(g.reason) \
             if g.hung then for _, x in ipairs(g.trace or {}) do out[#out + 1] = '  trace: ' .. tostring(x) end local b = mod('block_build').get(g.hung.block) \
@@ -196,7 +202,7 @@ async fn ask(server: &Server) -> R<()> {
         .collect();
     slow.sort_by(|a, b| b.0.total_cmp(&a.0));
     println!(
-        "slowest ticks (ms, game tick; the run began at {start}): {:?}",
+        "slowest ticks (ms, game tick; the run began at {began}): {:?}",
         &slow[..slow.len().min(4)]
     );
     let mut jobs: Vec<_> = jobs.into_iter().collect();
