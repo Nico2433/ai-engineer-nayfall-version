@@ -223,6 +223,22 @@ impl Server {
         Self::launch(&options, &binary, &root, cleanup).await
     }
 
+    /// Every few ticks, inside the mod: nothing in `storage` that a save can't hold (a function: the game stops at the next
+    /// save) or drops (a metatable: a joining player holds another table). What it finds stops the game, naming the path.
+    /// (Registered from the console, so nothing of it ships; a world loaded from a save has it only from the server that
+    /// loaded it.)
+    async fn net_storage(&self) -> R<()> {
+        // (A save's first console command only warns about achievements.)
+        self.command_raw("/sc rcon.print(1)").await?;
+        self.command_raw("/sc rcon.print(1)").await?;
+        let said = self.mod_lua(include_str!("server/net_storage.lua")).await?;
+        if said.trim() == "net" {
+            Ok(())
+        } else {
+            Err(format!("the storage walk didn't register: {said}"))
+        }
+    }
+
     /// Real time spent with a watcher connected (the game ran slower meanwhile).
     pub fn watched(&self) -> Duration {
         let w = self.watch.lock().unwrap();

@@ -293,6 +293,10 @@ impl Server {
         }
         // (The connection that read the settings back is the one the suites use.)
         *server.rcon.lock().await = rcon;
+        // (Not the lifecycle tests' stand-in, which runs no Lua.)
+        if options.binary.is_none() {
+            server.net_storage().await?;
+        }
         if !options.unwatched {
             server.watch_in_background();
         }
