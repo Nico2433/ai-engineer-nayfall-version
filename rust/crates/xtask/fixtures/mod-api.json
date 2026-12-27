@@ -981,6 +981,9 @@
     "world": "function"
   },
   "bus_taps": {
+    "SHORT": "number",
+    "back": "function",
+    "groups": "function",
     "inverse": "function",
     "plan": "function",
     "spot": "function"
