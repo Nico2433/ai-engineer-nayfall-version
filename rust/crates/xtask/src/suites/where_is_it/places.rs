@@ -160,4 +160,29 @@ pub(super) const PLACES: &[(&str, &str, bool, &str)] = &[
         false,
         "local c=own(rec,chest(12.5,0.5,IT,N)) c.order_deconstruction(f) SRC=has(c)",
     ),
+    // (The next three are for some askers only: `may` in where_is_it.rs says who.)
+    (
+        "own chest an order filled",
+        "filled",
+        false,
+        "local c=own(rec,chest(12.5,0.5,IT,N)) mod('put_away').mark(rec,c,IT) SRC=has(c)",
+    ),
+    (
+        "own chest feeding a machine that uses it",
+        "feeds",
+        false,
+        "local c=own(rec,chest(12.5,0.5,IT,N)) if uses() then put('inserter',13.5,0.5,defines.direction.west) SRC=has(c) else NA=true end",
+    ),
+    (
+        "kit chest",
+        "kit",
+        false,
+        "local c=own(rec,chest(12.5,0.5,IT,N)) M.designate(rec,c,'kit') SRC=has(c)",
+    ),
+    (
+        "given chest 300 off",
+        "yes",
+        false,
+        "local c=chest(300.5,0.5,IT,N) M.designate(rec,c,'build') SRC=has(c)",
+    ),
 ];

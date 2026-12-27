@@ -3,6 +3,7 @@ craft	ground	not
 craft	own belt	not
 craft	own machine, making it	not
 craft	own car	told
+craft	own chest feeding a machine that uses it	not
 craft raw	ground	not
 craft raw	own belt	not
 craft raw	own machine, making it	not
@@ -25,12 +26,18 @@ ghosts	own belt	not
 ghosts	own chest 300 off	told
 ghosts	own machine, making it	not
 ghosts	own car	told
+ghosts	own chest an order filled	not
+ghosts	own chest feeding a machine that uses it	silent
+ghosts	kit chest	silent
 parts	hand queue	not
 parts	ground	not
 parts	own belt	not
 parts	own chest 300 off	told
 parts	own machine, making it	not
 parts	own car	told
+parts	own chest an order filled	silent
+parts	own chest feeding a machine that uses it	silent
+parts	kit chest	silent
 fuel	ground	dug
 fuel	own belt	dug
 fuel	own car	dug
@@ -45,3 +52,150 @@ find	own car	not
 find	cargo wagon	not
 observe	hand queue	not
 observe	ground	not
+repair	ground	not
+repair	own belt	not
+repair	own chest near	not
+repair	own chest 80 off	not
+repair	own chest 300 off	not
+repair	own chest near, and one 300 off	not
+repair	own machine, output ready	not
+repair	own machine, making it	not
+repair	own machine, stopped with 2	not
+repair	chest in a remembered place	not
+repair	player's chest, nothing said	silent
+repair	player's chest, production on	silent
+repair	fed chest, production off	silent
+repair	fed chest, production on	not
+repair	player's machine, production off	silent
+repair	player's machine, production on	not
+repair	landing pad, production off	silent
+repair	landing pad, production on	not
+repair	another engineer's chest	silent
+repair	own car	not
+repair	cargo wagon	silent
+repair	own chest, other quality	silent
+repair	own chest marked to be removed	not
+repair	own chest an order filled	silent
+shells	ground	not
+shells	own belt	not
+shells	own chest near	not
+shells	own chest 80 off	not
+shells	own chest 300 off	not
+shells	own chest near, and one 300 off	not
+shells	own machine, output ready	not
+shells	own machine, making it	not
+shells	own machine, stopped with 2	not
+shells	chest in a remembered place	not
+shells	player's chest, nothing said	silent
+shells	player's chest, production on	silent
+shells	fed chest, production off	silent
+shells	fed chest, production on	not
+shells	player's machine, production off	silent
+shells	player's machine, production on	not
+shells	landing pad, production off	silent
+shells	landing pad, production on	not
+shells	another engineer's chest	silent
+shells	own car	not
+shells	cargo wagon	silent
+shells	own chest, other quality	silent
+shells	own chest marked to be removed	not
+shells	own chest an order filled	silent
+vehicle	ground	not
+vehicle	own belt	not
+vehicle	own chest near	not
+vehicle	own chest 80 off	not
+vehicle	own chest 300 off	not
+vehicle	own chest near, and one 300 off	not
+vehicle	chest in a remembered place	not
+vehicle	player's chest, nothing said	silent
+vehicle	player's chest, production on	silent
+vehicle	fed chest, production off	silent
+vehicle	fed chest, production on	not
+vehicle	landing pad, production off	silent
+vehicle	landing pad, production on	not
+vehicle	another engineer's chest	silent
+vehicle	own car	not
+vehicle	cargo wagon	silent
+vehicle	own chest, other quality	silent
+vehicle	own chest marked to be removed	not
+vehicle	own chest an order filled	silent
+vehicle	own chest feeding a machine that uses it	silent
+rounds	ground	not
+rounds	own belt	not
+rounds	own chest 300 off	not
+rounds	player's chest, nothing said	silent
+rounds	player's chest, production on	silent
+rounds	fed chest, production off	silent
+rounds	player's machine, production off	silent
+rounds	landing pad, production off	silent
+rounds	another engineer's chest	silent
+rounds	own car	not
+rounds	cargo wagon	silent
+rounds	own chest, other quality	silent
+rounds	own chest an order filled	took
+rounds	own chest feeding a machine that uses it	took
+rounds	kit chest	not
+keep-fed	ground	not
+keep-fed	own belt	not
+keep-fed	own chest 300 off	not
+keep-fed	player's chest, nothing said	silent
+keep-fed	player's chest, production on	silent
+keep-fed	fed chest, production off	silent
+keep-fed	player's machine, production off	silent
+keep-fed	landing pad, production off	silent
+keep-fed	another engineer's chest	silent
+keep-fed	own car	not
+keep-fed	cargo wagon	silent
+keep-fed	own chest, other quality	silent
+keep-fed	own chest feeding a machine that uses it	took
+keep-fed	kit chest	silent
+goal parts	ground	not
+goal parts	own belt	not
+goal parts	own chest near	not
+goal parts	own chest 80 off	not
+goal parts	own car	not
+goal parts	own chest marked to be removed	not
+blueprint bill	ground	not
+blueprint bill	own belt	not
+blueprint bill	own chest near	not
+blueprint bill	own chest 80 off	not
+blueprint bill	own machine, output ready	not
+blueprint bill	chest in a remembered place	not
+blueprint bill	player's machine, production on	not
+blueprint bill	landing pad, production on	not
+blueprint bill	own car	not
+blueprint bill	own chest marked to be removed	not
+blueprint bill	own chest an order filled	not
+blueprint bill	kit chest	got
+ghosts counted	ground	not
+ghosts counted	own belt	not
+ghosts counted	own chest near	not
+ghosts counted	own chest 80 off	not
+ghosts counted	own chest 300 off	not
+ghosts counted	own chest near, and one 300 off	not
+ghosts counted	own machine, output ready	not
+ghosts counted	chest in a remembered place	not
+ghosts counted	fed chest, production on	not
+ghosts counted	player's machine, production on	not
+ghosts counted	landing pad, production on	not
+ghosts counted	own car	not
+ghosts counted	own chest marked to be removed	not
+ghosts counted	own chest an order filled	not
+ghosts counted	kit chest	got
+planning	ground	not
+planning	own belt	not
+planning	own chest 300 off	not
+planning	own car	not
+planning	own chest an order filled	got
+planning	own chest feeding a machine that uses it	got
+planning	kit chest	got
+labs there	ground	not
+labs there	own belt	not
+labs there	own machine, output ready	not
+labs there	own machine, stopped with 2	not
+labs there	fed chest, production on	not
+labs there	player's machine, production on	not
+labs there	landing pad, production on	not
+labs there	own car	not
+labs there	own chest an order filled	got
+labs there	own chest feeding a machine that uses it	got
