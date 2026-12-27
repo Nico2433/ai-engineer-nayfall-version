@@ -518,7 +518,11 @@ pub enum Action {
         password: Option<String>,
     },
     SetHumor(i64),
-    SetEffort(String),
+    /// A model's reasoning effort: a level it takes, or "default".
+    SetModelEffort {
+        name: String,
+        value: String,
+    },
     SetCheats(bool),
     SetThink(bool),
     SetStartWithOs(bool),

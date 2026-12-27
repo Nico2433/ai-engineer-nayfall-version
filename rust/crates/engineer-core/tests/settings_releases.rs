@@ -37,7 +37,15 @@ fn an_earlier_releases_settings_load_and_save_with_nothing_lost() {
         ..Default::default()
     };
     save_config(&mut config, &again).unwrap();
-    assert_eq!(fx.disk_json(), before);
+    let after = fx.disk_json();
+    // Nothing is lost; all that is new says the general effort went to the models it applied to.
+    let mut expected = before.clone();
+    expected["cliProfiles"][2]["effort"] = "high".into();
+    expected["profileEffort"] = serde_json::json!(
+        {"claude-sonnet": "high", "claude-haiku": "high", "claude-opus": "high"}
+    );
+    expected["effortPerModel"] = true.into();
+    assert_eq!(after, expected);
 }
 
 #[test]

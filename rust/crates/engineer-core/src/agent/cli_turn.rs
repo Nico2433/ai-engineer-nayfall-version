@@ -285,9 +285,6 @@ impl Agent {
             fresh_prompt: Some(fresh),
             conversation: self.key.clone(),
             session: known.as_ref().map(|c| c.id.clone()),
-            // (For a profile without an effort of its own. OpenCode's is a variant only some models have: its profile's only.)
-            effort: (kind != CliKind::OpenCode.as_str())
-                .then(|| self.st.borrow().config.manner.effort.clone()),
             signal,
             game: &game,
         };

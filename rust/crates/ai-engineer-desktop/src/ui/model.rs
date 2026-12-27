@@ -95,7 +95,8 @@ pub(super) fn model_page(
         ui,
         "Default model: new engineers start with it, and so does every engineer without a model of its own.",
     );
-    provider_model_pickers(ui, st, view, actions);
+    st.just_picked = None;
+    provider_model_pickers(ui, st, view, actions, true);
     engineer_models(ui, view, actions);
     ui.horizontal(|ui| {
         label_small(ui, "Detected on this computer:");
@@ -402,17 +403,6 @@ pub(super) fn model_page(
                 )
                 .password(true),
             );
-            let mut think = server.think;
-            if toggle(
-                ui,
-                &mut think,
-                "Let the model think",
-                "Fewer mistakes, but each action can take a minute.",
-            )
-            .changed()
-            {
-                actions.push(Action::SetThink(think));
-            }
             cheats_toggle(
                 ui,
                 o.cheats.unwrap_or(false),

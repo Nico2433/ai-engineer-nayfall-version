@@ -56,6 +56,7 @@
 1 secret-shown ai-engineer-desktop/worker: the RCON password found in Factorio, into the window's hidden password box
 1 secret-shown ai-engineer/commands: the saved key, only for the address it was saved for, to list models
 3 secret-shown engineer-core/catalog/backend: the key into the backend that sends it
+2 secret-shown engineer-core/detect/real: the saved Anthropic key, only to Anthropic's own address, to list its models' effort levels
 1 secret-shown engineer-core/cli/backends: the local server's key into the CLI's environment
 2 secret-shown engineer-core/cli/driver: the run's token into the CLI's environment, and into the list of what to redact
 1 secret-shown engineer-core/cli/mcp: compares the token a request carries

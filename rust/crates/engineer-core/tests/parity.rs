@@ -49,6 +49,8 @@ fn agent_config(v: &Value) -> AgentConfig {
         local: v.get("local").filter(|l| l.is_object()).map(local_model),
         openai: v.get("openai").filter(|l| l.is_object()).map(local_model),
         cheats: v["cheats"].as_bool(),
+        // (As 0.2.79 sent it: the level in every Claude request.)
+        effort: Some(v["effort"].as_str().unwrap_or("medium").into()),
     }
 }
 

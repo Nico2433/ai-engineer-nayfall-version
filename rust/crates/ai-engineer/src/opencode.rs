@@ -70,9 +70,18 @@ pub fn detection_env(root: Option<&Path>) -> Option<(BTreeMap<String, String>, P
 /// are offered beside the free ones.
 pub fn real_deps(options: engineer_core::config::ConfigOptions) -> RealDeps {
     let root = root_of(&options);
+    let served = root.clone();
     RealDeps {
         options,
         opencode_env: Some(Box::new(move || detection_env(root.as_deref()))),
+        opencode_api: Some(std::sync::Arc::new(move |path| {
+            let home = home(served.as_deref()).ok()?;
+            crate::opencode_api::Server::start(path, &home)
+                .and_then(|s| s.models())
+                .ok()
+        })),
+        opencode_asked: Default::default(),
+        claude_asked: Default::default(),
     }
 }
 
