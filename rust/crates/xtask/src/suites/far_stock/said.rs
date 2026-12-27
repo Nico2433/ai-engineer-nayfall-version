@@ -135,17 +135,22 @@ fn scenes() -> Vec<Scene> {
                 "not T.say('map settings')",
             ],
         ),
+        // (An order goes far when nothing near has it and the walk is worth it, to the force's chests too.)
         scene(
-            "a production chest too far for an insert",
+            "the same with it off: a production chest farther off stays",
+            false,
+            beside!("fed(110.5,0.5,'iron-plate',800)"),
+            put,
+            "",
+            &["at(110.5,0.5)==800"],
+        ),
+        scene(
+            "a production chest farther off is gone to for an insert",
             true,
             beside!("fed(110.5,0.5,'iron-plate',800)"),
             put,
             "",
-            &[
-                "T.say('800 iron-plate in the chest at (110.5,0.5)')",
-                "T.say('tiles off')",
-                "not T.say('a stock')",
-            ],
+            &["at(110.5,0.5)==700", "not T.say('a stock')"],
         ),
         scene(
             "another engineer's line, production off",

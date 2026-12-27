@@ -19,6 +19,7 @@ local by_type = require("scripts.core.built")
 local jobs_supply = require("scripts.job.jobs_supply")
 local working_stock = require("scripts.job.working_stock")
 local choice = require("scripts.knowledge.supply_choice")
+local how_near = require("scripts.knowledge.calm")
 local decide = require("scripts.job.supply_decide")
 local chest_spare = require("scripts.job.chest_spare")
 local jobs = shared.facade
@@ -142,7 +143,8 @@ local function long(rec, ask)
     others = function()
       return jobs_own_stock.stocked(rec, own, true)(item) > 0 or base_supply.available(rec, item, "normal") > 0
     end,
-    round = function() return P.where(rec, {item = item, need = need, row = ask.row, exclude = ask.exclude}) end,
+    round = function() return P.where(rec, {item = item, need = need, row = ask.row, exclude = ask.exclude, near = true}) end,
+    far_round = function() return P.where(rec, {item = item, need = need, row = ask.row, exclude = ask.been or ask.exclude}) end,
     has = function() return jobs_own_stock.stocked(rec, own)(item) > 0 or #P.machines_with(rec, item, own) > 0 end,
     makers = function() return own_makers(rec, item, own) end,
     given = function(have) return given_after(rec, item, own, have, need) end,
@@ -154,7 +156,7 @@ end
 
 -- Where `ask.need` (default 1) of `ask.item` is had, for `ask.row` (supply_decide.ROWS: who asks): supply_decide's answer, each line {entity, unit, x, y, avail,
 -- whose, far, kind and entry (the force's: base_supply's)}. The rest of `ask`: quality (default normal), exclude (a unit number or a set: never taken
--- from), at (where the round starts; default: where it stands), anyway (the base has been looked through for long enough).
+-- from), near (no farther than what is near), at (where the round starts; default: where it stands), anyway (the base has been looked through for long enough).
 -- Read here in this order, each only when the row asks for it: its own near it, what was given, the force's round it; farther off only when decide asks.
 function P.where(rec, ask)
   if ask.long then return long(rec, ask) end
@@ -200,13 +202,21 @@ function P.where(rec, ask)
     for _, p in ipairs(forces(held)) do near[#near + 1] = p end
   end
 
-  return decide.decide({row = ask.row, need = need, quality = quality, anyway = ask.anyway}, {
+  return decide.decide({row = ask.row, need = need, quality = quality, anyway = ask.anyway, near = ask.near}, {
     here = here, at = ask.at or here, looking = looking, near = near,
     stack = prototypes.item[item].stack_size, raw = working_stock.raw(item),
     emptied = function(p, sure) return jobs_own_stock.arm_lag(rec, p.entity, sure) > 0 end,
     now = function(p) return p.entry and base_supply.now(p.entry, item, quality) end,
-    far = function()
+    deadly = function(p) return how_near.walk(rec.entity, {x = p.x, y = p.y}) == "death" end,
+    far = function(gone) -- (`gone`: places left out since it was last asked, or nil)
       local out, res = {}, base_supply.reservations(rec.entity.surface)
+      local away = skip
+      if gone then
+        away = {}
+        for _, set in ipairs({skip, gone}) do
+          for unit in pairs(set) do away[unit] = true end -- (into a set: the order is no decision)
+        end
+      end
       for _, type in ipairs(containers.CHEST_TYPES) do
         for unit, c in pairs(by_type.of(rec, type)) do -- (the choice breaks ties by unit number: the order is no decision)
           if c.valid and not own_far[unit] and c.get_item_count(id) > 0 and jobs_own_stock.own_ok(rec, c, res) and not base_supply.kit(rec, c) then
@@ -214,7 +224,7 @@ function P.where(rec, ask)
           end
         end
       end
-      local far, why = base_supply.far(rec, item, need, skip, chests_with)
+      local far, why = base_supply.far(rec, item, need, away, chests_with, gone and "|calm")
       for _, p in ipairs(forces(far, true)) do out[#out + 1] = p end
       return out, why
     end})

@@ -3,6 +3,7 @@
 mod asked;
 mod choice;
 mod coal;
+mod farther;
 mod gate;
 mod gone;
 mod ingredients;
@@ -147,6 +148,18 @@ async fn body(server: &Server) -> R<()> {
         return Ok(());
     }
 
+    if crate::case::selector("CASE").is_some_and(|c| c == "said") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        said::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: said only");
+        return Ok(());
+    }
+    if crate::case::selector("CASE").is_some_and(|c| c == "farther") {
+        farther::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: farther only");
+        return Ok(());
+    }
     if crate::case::selector("CASE").is_some_and(|c| c == "resumed") {
         resumed::cases(server).await?;
         println!("FAR STOCK TEST PASSED: resumed only");
@@ -377,6 +390,7 @@ async fn body(server: &Server) -> R<()> {
     }
     gone::cases(server).await?;
     resumed::cases(server).await?;
+    farther::cases(server).await?;
     println!("FAR STOCK TEST PASSED");
     Ok(())
 }

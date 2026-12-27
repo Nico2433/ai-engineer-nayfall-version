@@ -1,0 +1,102 @@
+//! An order goes far when it is worth it: after everything near, and it says where before it leaves.
+use super::super::util::wait_ticks;
+use super::working::FIELD;
+use crate::server::Server;
+use crate::{R, check};
+use std::time::Duration;
+
+// (Its own chest 300 tiles west with `n` belts, and another engineer of its owner's to hand them to.)
+pub(super) fn far_belts(n: u32) -> String {
+    format!(
+        "{FIELD}s.request_to_generate_chunks({{-300,0}},2) s.force_generate_chunk_requests() \
+         if not storage.engineers[771] then mod('engineer').create(0,s,f,{{x=2,y=20}},{{1,1,1}},'Listed',771) end \
+         storage.engineers[771].entity.clear_items_inside() \
+         local c=put('steel-chest',-300.5,0.5) c.insert{{name='transport-belt',count={n}}} mod('built').add(rec,c) storage.farther=c rcon.print(1)"
+    )
+}
+
+/// Gives `n` belts to the other engineer: every sentence the job had, and how it ended (what the other holds, what the chest still has).
+pub(super) async fn give(server: &Server, n: u32) -> R<(Vec<String>, String)> {
+    server
+        .lua(&format!("__ai-engineer-nayfall__ local ok,err=pcall(mod('jobs').start,storage.engineers[0],'give',{{item='transport-belt',count={n},engineer=771}}) rcon.print(ok and 1 or tostring(err))"))
+        .await?;
+    let mut said: Vec<String> = vec![];
+    for _ in 0..600 {
+        let now = server
+            .lua("__ai-engineer-nayfall__ local j=storage.engineers[0].job rcon.print(j and j.describe or 'over')")
+            .await?
+            .trim()
+            .to_string();
+        if now == "over" {
+            let left = server
+                .lua("__ai-engineer-nayfall__ rcon.print(storage.engineers[771].entity.get_item_count('transport-belt')..' '..storage.farther.get_item_count('transport-belt'))")
+                .await?;
+            return Ok((said, left.trim().to_string()));
+        }
+        if said.last() != Some(&now) {
+            said.push(now);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Err(format!(
+        "[far-stock/farther] the order doesn't end: {said:?}"
+    ))
+}
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    server.lua(&far_belts(20)).await?;
+    wait_ticks(server, 300).await?;
+    let (said, left) = give(server, 5).await?;
+    check!(
+        "far-stock/farther",
+        said.iter()
+            .any(|s| s.contains("tiles to (-30") && s.contains("transport-belt")),
+        "it says where it goes and how far: {said:?}"
+    );
+    check!(
+        "far-stock/farther",
+        left == "5 15",
+        "it goes to its chest 300 off and hands over five: {left} {said:?}"
+    );
+    // (A far chest whose way is sure death isn't walked to: its own, and the force's.)
+    for (label, chest) in [
+        (
+            "its own",
+            "local c=put('steel-chest',-300.5,0.5) c.insert{name='transport-belt',count=20} mod('built').add(rec,c) storage.farther=c",
+        ),
+        (
+            "the force's",
+            "storage.farther=fed(-300.5,0.5,'transport-belt',20)",
+        ),
+    ] {
+        server
+            .lua(&format!(
+                "{FIELD}storage.engineers[771].entity.clear_items_inside() s.request_to_generate_chunks({{-300,0}},2) s.force_generate_chunk_requests() s.peaceful_mode=false \
+                 {chest} for i=0,29 do s.create_entity{{name='behemoth-biter',position={{-280+(i%6)*2,-8+math.floor(i/6)*4}},force='enemy'}} end rcon.print(1)"
+            ))
+            .await?;
+        wait_ticks(server, 300).await?;
+        let (said, left) = give(server, 5).await?;
+        let at = server
+            .lua("__ai-engineer-nayfall__ local e=storage.engineers[0].entity rcon.print(e and e.valid and e.position.x or 'dead')")
+            .await?;
+        server
+            .lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do u.destroy() end game.surfaces[1].peaceful_mode=true rcon.print(1)")
+            .await?;
+        println!("farther death, {label}: {left} at {} {said:?}", at.trim());
+        check!(
+            "far-stock/farther",
+            left == "0 20" && !said.iter().any(|s| s.contains("tiles to")),
+            "{label} far chest behind sure death isn't walked to: {left} {said:?}"
+        );
+        // (It is the biters that keep it: with them gone the same chest is gone to.)
+        wait_ticks(server, 300).await?;
+        let (said, left) = give(server, 5).await?;
+        check!(
+            "far-stock/farther",
+            left == "5 15" && said.iter().any(|s| s.contains("tiles to (-30")),
+            "{label} far chest is gone to with the biters gone: {left} {said:?}"
+        );
+    }
+    Ok(())
+}

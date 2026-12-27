@@ -3,6 +3,8 @@
 -- makers and what was given are gone round by jobs_own_stock.collected; the force's one an errand. What it is at is in `job.obtain`; the job walks,
 -- and its kind ticks it. Nothing of a plan outlives a cut (`planned`, job/jobs CLOCKS): a resumed job plans anew.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
+local choice = require("scripts.knowledge.supply_choice")
 local job_chain = require("scripts.core.job_chain")
 local crafts = require("scripts.crew.crafts")
 local engineer = require("scripts.crew.engineer")
@@ -39,32 +41,32 @@ end
 -- `job` fetches `ask.need` more of `ask.item` than it holds now: tick it (O.tick) until it says it is over.
 function O.start(rec, job, ask)
   job.obtain = {item = ask.item, target = rec.entity.get_item_count(ask.item) + ask.need, exclude = ask.exclude, row = row(rec, ask),
-    since = game.tick, out = set(ask.exclude), visited = set(ask.exclude), asks = 0, trips = 0, taken = 0, base_taken = 0, receipts = {}}
+    since = game.tick, out = set(ask.exclude), visited = set(ask.exclude), been = set(ask.exclude), asks = 0, trips = 0, taken = 0, base_taken = 0, receipts = {}}
 end
 
 -- The takes of a round's lines, `n` of the item in all.
-local function takes(rec, item, lines, n)
+local function takes(rec, st, lines, n)
   local out = {}
   for _, line in ipairs(lines) do
     local count = math.min(line.avail, n)
-    out[#out + 1], n = supply.step(rec, line, item, count), n - count
+    out[#out + 1], n, st.been[line.unit] = supply.step(rec, line, st.item, count), n - count, true
   end
   return out
 end
 
 -- Asks where, for what is `short`, and sets out on it. False while the base is still being looked through.
 local function plan(rec, st, short)
-  st.steps, st.current, st.asking, st.collect, st.again, st.errand, st.walk = nil, nil, nil, nil, nil, nil, nil
+  st.steps, st.current, st.asking, st.collect, st.again, st.errand, st.walk, st.far = nil, nil, nil, nil, nil, nil, nil, nil
   if not st.after and short > 0 then
     st.since = st.since or game.tick
     local anyway = jobs_own_stock.base_ready(rec, st.since)
     local a = supply.where(rec, {item = st.item, need = short, row = st.row, exclude = st.exclude, long = true, broke = st.broke, anyway = anyway})
     if a.state == "wait" and (not anyway or a.lines[1]) then return false end
     if a.round then
-      st.steps = takes(rec, st.item, a.lines, short)
+      st.steps = takes(rec, st, a.lines, short)
     elseif a.lines[1] and a.lines[1].whose ~= "force" then
       local list = {}
-      for i, line in ipairs(a.lines) do list[i] = line.entity end
+      for i, line in ipairs(a.lines) do list[i], st.been[line.unit] = line.entity, true end
       st.collect, st.no_wait = list, a.lines[1].how == "take" or nil
     else
       st.after = true
@@ -91,12 +93,18 @@ local function ask_again(rec, st)
   local asking, n = st.asking, st.asking.short
   for _, step in ipairs(st.steps) do n = n + step.count end
   local long = game.tick - asking.since > jobs_supply.SUPPLY_SCAN_TICKS
-  local a = st.asks < ASKS and supply.where(rec, {item = st.item, need = n, row = "order", exclude = st.out, anyway = long})
+  local a = st.asks < ASKS and supply.where(rec, {item = st.item, need = n, row = st.row, exclude = st.out, near = not st.far, anyway = long})
   if a and a.state == "wait" and not long then return "wait" end
   st.asking = nil
   if not a or a.state ~= "done" then return false end
-  st.asks, st.steps = st.asks + 1, takes(rec, st.item, a.lines, n)
+  st.asks, st.steps = st.asks + 1, takes(rec, st, a.lines, n)
   return true
+end
+
+-- The place of the take that is on, kept out of what is chosen from now.
+local function leave_out(st)
+  local step = st.steps[1]
+  st.out[step.expect_unit or step.from.unit] = true
 end
 
 local function drop(rec, st)
@@ -110,6 +118,7 @@ local function failed(rec, st, what, err)
   util.unexpected(what, err)
   if type(err) == "table" and err.pending then error(err, 0) end
   if st.current then jobs.release(st.current) end
+  leave_out(st)
   if came_short(rec, st, true) then
     drop(rec, st)
   else
@@ -119,7 +128,7 @@ local function failed(rec, st, what, err)
 end
 
 -- Advances the round, a job a take; true once it is over.
-local function round(rec, st)
+local function round(rec, job, st)
   if st.asking then
     local broken = st.asking.failed
     local how = ask_again(rec, st)
@@ -132,10 +141,18 @@ local function round(rec, st)
   if not st.current then
     local step = st.steps[1]
     if not step then
-      st.steps, st.after = nil, true
+      -- (After the far round the fetch is over.)
+      if st.far then st.steps, st.far, st.after = nil, nil, nil else st.steps, st.after = nil, true end
       return true
     end
     st.had = rec.entity.get_item_count(step.item)
+    -- (Before it leaves for a far place it says where.)
+    local at = step.from or step
+    local d = util.distance(rec.entity.position, at)
+    if st.far and d > choice.WALK then
+      st.said = st.said or job.describe
+      job.describe = "going " .. math.floor(d) .. " tiles to " .. geometry.short_text(at) .. " for " .. step.item
+    end
     local ok, sub = pcall(shared.kinds[step.action].start, rec, step)
     if not ok then return failed(rec, st, "step " .. step.action, sub) end
     sub.kind, st.current, st.index = step.action, sub, (st.index or 0) + 1
@@ -143,6 +160,7 @@ local function round(rec, st)
   -- (A take that gets nowhere is stuck somewhere: a new plan.)
   if kind_steps.stalled(rec, st) then
     jobs.release(st.current)
+    leave_out(st)
     st.steps, st.current, st.broke, st.planned = nil, nil, true, nil
     engineer.halt(rec)
     return false
@@ -167,6 +185,15 @@ local function saying(job, st, fn, ...)
   return done
 end
 
+-- Where it has been, and what failed it: not gone to again for what is farther off.
+local function been(st)
+  local out = {}
+  for _, set_ in ipairs({st.visited, st.out, st.been}) do
+    for unit in pairs(set_) do out[unit] = true end -- (into a set: the order is no decision)
+  end
+  return out
+end
+
 -- Goes to the force's, a place an errand, until it has it all or supply has no other; true once it is over.
 local function errands(rec, job, st)
   local e = rec.entity
@@ -182,7 +209,7 @@ local function errands(rec, job, st)
     st.changed = "no room in the inventory for " .. st.item
     return true
   end
-  local a = supply.where(rec, {item = st.item, need = short, row = st.row, exclude = st.visited, long = true, after = true, trips = st.trips})
+  local a = supply.where(rec, {item = st.item, need = short, row = st.row, exclude = st.visited, been = been(st), long = true, after = true, trips = st.trips})
   if a.state == "wait" then
     -- (Each look gets SUPPLY_SCAN_TICKS from when its scan started.)
     st.scan_from = st.scan_from or game.tick
@@ -192,6 +219,11 @@ local function errands(rec, job, st)
   end
   st.scan_from = nil
   if not a.lines[1] then return true end
+  -- (What is farther off comes as a round of takes.)
+  if a.round then
+    st.steps, st.far = takes(rec, st, a.lines, short), true
+    return false
+  end
   local ph = jobs_supply.supply_errand(rec, st.item, st.target, {exclude = st.exclude, one = true})
   ph.trip, ph.skip, ph.taken, ph.receipts = a.lines[1], st.visited, st.taken, st.receipts
   st.errand, st.walk = ph, nil
@@ -202,6 +234,7 @@ end
 -- and given places; `from_base` {taken, receipts, changed}: all that was fetched, each batch added to the last) and job.obtain gone.
 function O.tick(rec, job)
   local st = job.obtain
+  if st.said and not st.current then job.describe, st.said = st.said, nil end
   local short = st.target - rec.entity.get_item_count(st.item)
   -- (What it is crafting of the item is waited for first.)
   if not st.planned and short > 0 and crafts.awaits(rec, job, st.item) then
@@ -211,7 +244,7 @@ function O.tick(rec, job)
   end
   if st.words then job.describe, st.words, st.since = st.words, nil, game.tick end
   if not st.planned and not plan(rec, st, short) then return nil end
-  if st.steps and not round(rec, st) then return nil end
+  if st.steps and not round(rec, job, st) then return nil end
   if st.collect then
     if not saying(job, st, jobs_own_stock.collected, rec, st, st.target) then return nil end
     st.after = true
@@ -226,6 +259,7 @@ function O.tick(rec, job)
   job.collected = st.collected and (job.collected or 0) + st.collected or job.collected
   job.from_base = {taken = st.taken + st.base_taken + (st.collected or 0) + (job.from_base and job.from_base.taken or 0),
     receipts = st.receipts[1] and st.receipts or nil, changed = st.changed}
+  job.describe = st.said or job.describe
   job.obtain, job.walk = nil, nil
   engineer.halt(rec)
   return true
@@ -244,7 +278,7 @@ local function move(job)
     end
     local had = s.had or job.collected or 0
     job.obtain = {item = s.item, target = s.target, exclude = s.exclude, row = job.no_wait and "order_big" or "order", since = game.tick,
-      out = set(s.exclude), visited = done.skip or set(s.exclude), asks = 0, trips = done.trips or 0, after = s.supply and true or nil,
+      out = set(s.exclude), visited = done.skip or set(s.exclude), been = set(s.exclude), asks = 0, trips = done.trips or 0, after = s.supply and true or nil,
       taken = done.taken or 0, base_taken = base.taken or 0, receipts = receipts, changed = done.changed or base.changed,
       collected = job.collected and job.collected - had, collect_since = job.collect_since}
     job.collected = job.collected and had
