@@ -545,6 +545,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         "armrounds",
         "armturrets",
         "armroom",
+        "armwaits",
+        "armurgent",
+        "armmade",
+        "armtwo",
+        "armalone",
     ]
     .iter()
     .any(|c| wanted(c))
@@ -597,6 +602,7 @@ async fn levels(server: &Server) -> R<()> {
     if wanted("armroom") {
         room(server, &mut feed, &mut bad).await?;
     }
+    read::scenes(server, &mut feed, &mut bad).await?;
     check!("defense/armlevels", bad.is_empty(), "{}", bad.join("\n"));
     Ok(())
 }

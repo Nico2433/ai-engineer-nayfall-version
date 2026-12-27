@@ -1,4 +1,4 @@
-//! Tables that play what was only read in the code (`.local/clean-030/arm-build-0-2.md`, step 0). They print what came out,
+//! Scenes that play what was only read in the code (`.local/clean-030/arm-build-0-2.md`, step 0). They print what came out,
 //! tab-separated after `read`, and fail only when a scene can't be made; the step that mends a fault makes its case assert.
 use super::*;
 
@@ -292,6 +292,214 @@ async fn turret_kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) ->
             show(&back),
             if gone { "differ" } else { "same" }
         );
+    }
+    Ok(())
+}
+
+/// An order waits for a refuelling trip and "arm yourself" comes: what it says of the chests it never looked at.
+async fn waits(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    chest(
+        server,
+        "lv",
+        10.5,
+        0.5,
+        "{{'submachine-gun',1},{'firearm-magazine',200}}",
+    )
+    .await?;
+    role(server, 10.5, 0.5, "kit").await?;
+    let walk = tool(feed, "walk_to", json!({"x": 150, "y": 0})).await?;
+    let held_order = modl(server, "local r=storage.engineers[0] local ok=r.job and r.job.kind if ok then mod('jobs').hold_order(r) end rcon.print(tostring(ok))").await?;
+    if held_order.trim() == "nil" {
+        bad.push(format!("armwaits: no walk to set aside: {walk}"));
+        return Ok(());
+    }
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let after = stock(server).await?;
+    println!(
+        "read\tarmwaits\tchests_looked_at {}\tfetching {}\tmine {}\tchest {}",
+        answer["chests_looked_at"], answer["fetching"], after["mine"], after["chest"]
+    );
+    modl(
+        server,
+        "mod('jobs').take_back(storage.engineers[0]) rcon.print(1)",
+    )
+    .await?;
+    feed.game.tool("stop", json!({})).await?;
+    Ok(())
+}
+
+/// What is in the three gun slots, as `gun(ammo)`.
+const SLOTS: &str = "local e=storage.engineers[0].entity local g,a=e.get_inventory(defines.inventory.character_guns),e.get_inventory(defines.inventory.character_ammo) \
+    local out={} for i=1,#g do out[i]=g[i].valid_for_read and (g[i].name..'('..(a[i].valid_for_read and a[i].name or 'empty')..')') or 'empty' end rcon.print(table.concat(out,' '))";
+
+/// `fortify urgent` with a launcher and turrets in the pack: which gun slots are filled as soon as the tool answers.
+async fn urgent(server: &Server, feed: &mut Feed) -> R<()> {
+    reset(server, feed).await?;
+    give(server, "{{'submachine-gun',1},{'firearm-magazine',100}}").await?;
+    server
+        .lua(&format!(
+            "local m={E}.get_main_inventory() for _,i in ipairs({{{{'rocket-launcher',1}},{{'rocket',20}},{{'gun-turret',4}},{{'firearm-magazine',200}}}}) do \
+             assert(m.insert{{name=i[1],count=i[2]}}==i[2]) end rcon.print(1)"
+        ))
+        .await?;
+    let answer = tool(feed, "fortify", json!({"x": 20, "y": 0, "urgent": true})).await?;
+    let slots = modl(server, SLOTS).await?;
+    println!(
+        "read\tarmurgent\tslots {}\tarmed {}\tarm_missing {}",
+        slots.trim(),
+        answer["armed"],
+        answer["arm_missing"]
+    );
+    feed.game.tool("stop", json!({})).await?;
+    Ok(())
+}
+
+/// No gun, the parts for one in the pack, the kit off: where the made gun ends up.
+async fn made(server: &Server, feed: &mut Feed) -> R<()> {
+    reset(server, feed).await?;
+    give(server, "{{'iron-plate',30},{'copper-plate',5}}").await?;
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    let empty = server
+        .until("armmade: the craft done", 60.0, async || {
+            let n = num(server, &format!("rcon.print({E}.crafting_queue_size)")).await?;
+            Ok((n == 0.0).then_some(()))
+        })
+        .await;
+    wait_ticks(server, 600).await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let slots = modl(server, SLOTS).await?;
+    let packed = num(
+        server,
+        &format!("rcon.print({E}.get_main_inventory().get_item_count('submachine-gun'))"),
+    )
+    .await?;
+    println!(
+        "read\tarmmade\tnote {}\tqueue_empty {}\tslots {}\tgun_in_pack {packed}",
+        answer["note"],
+        empty.is_ok(),
+        slots.trim()
+    );
+    Ok(())
+}
+
+/// Two tanks, one grid's worth of pieces, none named: what arming does with them, and then a clear.
+async fn two(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    server
+        .lua("local s=game.surfaces[1] for k,y in pairs{lv_t1=-3.5,lv_t2=3.5} do local t=assert(s.create_entity{name='tank',position={4,y},force='player'}) \
+              t.insert{name='solid-fuel',count=50} t.insert{name='cannon-shell',count=50} t.insert{name='firearm-magazine',count=100} storage[k]=t end rcon.print(1)")
+        .await?;
+    let grid = num(
+        server,
+        "rcon.print(storage.lv_t1.grid and storage.lv_t1.grid.width or 0)",
+    )
+    .await?;
+    if grid == 0.0 {
+        bad.push("armtwo: the tank has no grid".to_string());
+        return Ok(());
+    }
+    server
+        .lua(&format!(
+            "local m={E}.get_main_inventory() for _,i in ipairs({{{{'fission-reactor-equipment',1}},{{'energy-shield-mk2-equipment',2}},\
+             {{'battery-mk2-equipment',1}},{{'personal-laser-defense-equipment',1}}}}) do assert(m.insert{{name=i[1],count=i[2]}}==i[2]) end rcon.print(1)"
+        ))
+        .await?;
+    let grids = "rcon.print(#storage.lv_t1.grid.equipment..' and '..#storage.lv_t2.grid.equipment)";
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    idle(server, feed, "armtwo arm").await?;
+    let after_arm = server.lua(grids).await?;
+    println!(
+        "read\tarmtwo\tarm\tgrid pieces {}\tanswer {answer}",
+        after_arm.trim()
+    );
+    server
+        .lua("assert(game.surfaces[1].create_entity{name='biter-spawner',position={0,90},force='enemy'}) rcon.print(1)")
+        .await?;
+    let cleared = feed.game.tool("clear", json!({"x": 0, "y": 90})).await?;
+    server.lua("game.speed=3 rcon.print(1)").await?;
+    // (The handles are the scenario's: the mod is asked for the unit number.)
+    let first = num(server, "rcon.print(storage.lv_t1.unit_number)").await?;
+    let sat = server
+        .until("armtwo: in a tank", 60.0, async || {
+            let n = modl(
+                server,
+                "local v=storage.engineers[0].entity.vehicle rcon.print(v and v.unit_number or 0)",
+            )
+            .await?;
+            let n: f64 = n.trim().parse().map_err(|e| format!("armtwo: {e}: {n}"))?;
+            Ok((n > 0.0).then_some(if n == first {
+                "the first tank"
+            } else {
+                "the second tank"
+            }))
+        })
+        .await;
+    let after = server.lua(grids).await?;
+    println!(
+        "read\tarmtwo\tclear\tin {}\tgrid pieces {}\tok {}\tanswer {}",
+        sat.unwrap_or("none"),
+        after.trim(),
+        cleared.ok,
+        if cleared.ok {
+            cleared.result.to_string()
+        } else {
+            cleared.error
+        }
+    );
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    feed.game.tool("stop", json!({})).await?;
+    server
+        .lua("for _,k in ipairs({'lv_t1','lv_t2'}) do if storage[k].valid then storage[k].set_driver(nil) storage[k].destroy() end end rcon.print(1)")
+        .await?;
+    Ok(())
+}
+
+/// The kit on and nothing to do, a gun, ammo and armor 20 tiles away: two minutes later.
+async fn alone(server: &Server, feed: &mut Feed) -> R<()> {
+    reset(server, feed).await?;
+    chest(
+        server,
+        "lv",
+        20.5,
+        0.5,
+        "{{'submachine-gun',1},{'firearm-magazine',200},{'heavy-armor',1}}",
+    )
+    .await?;
+    role(server, 20.5, 0.5, "kit").await?;
+    set_kit(server, true).await?;
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    wait_ticks(server, 2 * 3600).await?;
+    set_kit(server, false).await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let after = stock(server).await?;
+    let worn = modl(server, "local a=storage.engineers[0].entity.get_inventory(defines.inventory.character_armor)[1] rcon.print(a.valid_for_read and a.name or 'none')").await?;
+    println!(
+        "read\tarmalone\tmine {}\tworn {}\tchest {}",
+        after["mine"],
+        worn.trim(),
+        after["chest"]
+    );
+    Ok(())
+}
+
+/// The five scenes, run with the other cases of `armlevels`.
+pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    if wanted("armwaits") {
+        waits(server, feed, bad).await?;
+    }
+    if wanted("armurgent") {
+        urgent(server, feed).await?;
+    }
+    if wanted("armmade") {
+        made(server, feed).await?;
+    }
+    if wanted("armtwo") {
+        two(server, feed, bad).await?;
+    }
+    if wanted("armalone") {
+        alone(server, feed).await?;
     }
     Ok(())
 }
