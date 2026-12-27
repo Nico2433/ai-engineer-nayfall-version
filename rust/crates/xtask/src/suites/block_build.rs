@@ -290,7 +290,7 @@ pub async fn run() -> R<()> {
                 })
                 .await?;
             println!("short: {}", ended["reason"]);
-            check!(T, ended["status"] == json!("COMPLETE") && ended["reason"].as_str().is_some_and(|w| w.contains("iron-plate gives") && !w.contains("copper-plate gives") && w.contains("to spare, the block needs") && w.contains("smelter block fills it")), "a short block says what to add: {ended}");
+            check!(T, ended["status"] == json!("COMPLETE") && ended["reason"].as_str().is_some_and(|w| w.contains("the iron-plate line at [gps=") && w.contains("gives less than it looked") && !w.contains("the copper-plate line") && w.contains("/s the block needs") && w.contains("smelter block fills it")), "a short block says what to add: {ended}");
             check!(T, after["iron_at_end"].as_f64().unwrap_or(0.0) > 0.0, "iron still gets past: {after}");
             println!("Block build test passed.");
             Ok(())

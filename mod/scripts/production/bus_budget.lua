@@ -3,7 +3,7 @@
 -- with a source that can't be seen counts as full) less what the takers hanging from it took over a game minute (products_finished), less what our blocks not built yet will take, shared over the lines that stood backed up
 -- at the mark (bus_meter): a line that isn't full has nothing to spare. A maker counts at what it really made over that
 -- minute; only one that waited with its output full, was never short of anything and whose line is backed up counts at full
--- speed, so made is then "at least". What the takers could ask for at full speed is only told. The block's size comes from
+-- speed whatever feeds it, so made, and what is left, is a ceiling (docs/roadmap.md). What the takers could ask for at full speed is only told. The block's size comes from
 -- this; its taps can't slow anyone whatever it says (bus_taps.lua). Stepped: a base has thousands of machines.
 local rates = require("scripts.core.rates")
 local sorted = require("scripts.core.sorted")
