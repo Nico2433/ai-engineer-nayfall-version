@@ -527,6 +527,21 @@ pub(super) async fn posts(server: &Server) -> R<()> {
         ) && v["last"].is_null(),
         "the last one of a place is said, one of two isn't: {v}"
     );
+    // Asked about another kind of turret, none of it anywhere: the ones it has are still said (a mod pack has several).
+    let other = feed
+        .game
+        .tool("find", json!({"name": "laser-turret"}))
+        .await?;
+    check!(
+        case,
+        says(
+            &other.result["turrets"]["guarding"],
+            "by the assembling-machine-1"
+        ),
+        "any turret asked about: {} {}",
+        other.result,
+        other.error
+    );
     // The same order by the other ways it is given: each says which place is left with none.
     let guards = "local r=storage.engineers[0] local e=r.entity local s=e.surface local by=mod('built') mod('jobs').cancel(r) \
         for _,t in pairs(s.find_entities_filtered{type='ammo-turret'}) do t.destroy() end e.teleport({0,0}) \

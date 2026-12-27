@@ -1,8 +1,6 @@
 //! Two real players at once: a guest beside an owner (refused, let in by the whitelist, shut out by the blacklist, their window, their
 //! stop, what is given to them) and then two owners with an engineer each.
-use super::{
-    APP, got, job, modl, pixel, place, same_world, started, step, toggle_window, value, wait,
-};
+use super::{APP, got, job, place, same_world, started, step, toggle_window, value, wait};
 use crate::server::{Client, Server};
 use crate::suites::roster::setting;
 use crate::suites::util::Feed;

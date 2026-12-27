@@ -528,6 +528,20 @@ local function in_starter(rec, name)
   end
 end
 
+-- Asked about a turret: which of all its own guard what, and which were left out in the open. (Any kind of turret asked
+-- about: a mod pack has several, and the question is rarely about one.)
+local function turrets_said(rec, name)
+  local placed = prototypes.item[name] and prototypes.item[name].place_result or prototypes.entity[name]
+  if not (placed and arms.DEFENDER_SET[placed.type]) then return nil end
+  local mine = {}
+  for _, kind in ipairs(arms.DEFENDER_TYPES) do
+    for _, t in pairs(built.of(rec, kind)) do if t.valid then mine[#mine + 1] = t end end
+  end
+  table.sort(mine, function(a, b) return a.unit_number < b.unit_number end)
+  local words = turret_posts.words(mine)
+  return next(words) and words or nil
+end
+
 tools.find = function(rec, args)
   local e = rec.entity
   -- Water, or another fluid that some tile holds (lava): only tiles holding that fluid. Anything else
@@ -549,6 +563,7 @@ tools.find = function(rec, args)
   end
   -- What it has itself, then the base's own makers, stores and ghosts; an item the ground never gives may still be answered by them.
   local held, base = index_view.held(rec, args.name), index_view.report(rec, args.name)
+  local turrets = turrets_said(rec, args.name)
   local ok, result = pcall(natural, rec, args)
   if not ok then
     if not (base and type(result) == "table" and result.expected) then
@@ -558,25 +573,16 @@ tools.find = function(rec, args)
       if failed and not how and not launch then how = not off_world(rec, args.name) and how_made(rec, args.name) end
       local text = launch and (args.name .. ": " .. launch)
         or how and ("No " .. args.name .. " around, and nothing of the base's makes or stores it: " .. how)
-      if held and failed then return {held = held, note = text or result.message} end
+      if (held or turrets) and failed then return {held = held, note = text or result.message, turrets = turrets} end
       if text then util.fail(text) end
       error(result, 0)
     end
-    base.held = held
+    base.held, base.turrets = held, turrets
     return base
   end
   for k, v in pairs(base or {}) do result[k] = v end
   result.held = held
-  -- A turret: which of mine guard what, and which were left out in the open.
-  local placed = prototypes.item[args.name] and prototypes.item[args.name].place_result or prototypes.entity[args.name]
-  if placed and arms.DEFENDER_SET[placed.type] then
-    local mine = {}
-    for _, t in pairs(built.of(rec, placed.type)) do
-      if t.valid and t.name == placed.name then mine[#mine + 1] = t end
-    end
-    table.sort(mine, function(a, b) return a.unit_number < b.unit_number end)
-    result.turrets = turret_posts.words(mine)
-  end
+  result.turrets = turrets
   return result
 end
 
