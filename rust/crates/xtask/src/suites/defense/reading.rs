@@ -554,6 +554,37 @@ pub(super) async fn posts(server: &Server) -> R<()> {
         w["covered"].is_null() && says(&w["bare"], "the assembling-machine-1 at (-53,0)"),
         "a player's loaded turret still guards, an empty one doesn't: {w}"
     );
+    // Among what has no number (a tree, a rock, a thing on the ground), a turret is taken down as anywhere.
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface local by=mod('built') mod('jobs').cancel(r) \
+        for _,t in pairs(s.find_entities_filtered{type='ammo-turret'}) do t.destroy() end e.teleport({0,0}) \
+        by.add(r,s.create_entity{name='steel-chest',position={20.5,20.5},force=e.force}) \
+        local t=s.create_entity{name='gun-turret',position={24,20},force=e.force} by.add(r,t) \
+        for _,x in ipairs({t, s.create_entity{name='tree-01',position={22.5,23.5}}, s.create_entity{name='big-rock',position={27,23}}, \
+          s.create_entity{name='item-on-ground',position={21.5,23.5},stack={name='iron-plate'}}}) do x.order_deconstruction(e.force) end rcon.print(1)").await?;
+    let done = feed.count("job_done");
+    let r = feed
+        .game
+        .tool(
+            "deconstruct",
+            json!({"action": "clear", "x": 24, "y": 22, "radius": 6, "by_hand": true}),
+        )
+        .await?;
+    check!(
+        case,
+        r.ok,
+        "clearing trees, a rock, a thing on the ground and a turret: {} {}",
+        r.result,
+        r.error
+    );
+    let end = ended(server, &mut feed, "the mixed clear", done, 120.0).await?;
+    check!(
+        case,
+        end["data"]["result"]["total"]
+            .as_i64()
+            .is_some_and(|n| n >= 4)
+            && says(&end["data"]["result"]["left_bare"], "steel-chest"),
+        "all taken, the place left bare said: {end}"
+    );
     // Asked about another kind of turret, none of it anywhere: the ones it has are still said (a mod pack has several).
     let other = feed
         .game
