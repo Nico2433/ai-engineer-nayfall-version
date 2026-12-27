@@ -319,7 +319,6 @@
     "DRILL": "string",
     "EAST": "number",
     "FILL": "number",
-    "FUEL_STOP": "string",
     "FURNACE": "string",
     "GEAR": "string",
     "GEAR_BATCH": "number",

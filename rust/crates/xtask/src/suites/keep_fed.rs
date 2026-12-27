@@ -10,6 +10,7 @@ use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 
 mod engine;
+mod feed;
 mod read;
 mod round;
 
@@ -336,6 +337,7 @@ async fn body(server: &Server) -> R<()> {
     engine::cases(server).await?;
     round::cases(server).await?;
     read::cases(server).await?;
+    feed::cases(server).await?;
     println!("KEEP FED TEST PASSED");
     Ok(())
 }

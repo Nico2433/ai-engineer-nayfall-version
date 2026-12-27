@@ -127,7 +127,7 @@ end
 -- A stop of the fuel round. `rank`: how urgent, for the round's cut (boilers first, then what is about to go out).
 local function fuelling(entity, item, count, rank)
   local visit = insert(entity, item, count)
-  visit.rank, visit.step.tag = rank, ap_core.FUEL_STOP
+  visit.rank = rank
   return visit
 end
 
@@ -324,8 +324,7 @@ local function maintenance(rec, w, refuel_only, own_only)
     end
   end
   if #todo == 0 then return nil end
-  -- (A stop that refuses is passed over and the rest are fuelled: autopilot_core.tally_stops counts each by itself.)
-  return round(rec, todo, fuels and "refueling machines" or "collecting plates", {may = may_visit, tolerant = fuels})
+  return round(rec, todo, fuels and "refueling machines" or "collecting plates", {may = may_visit})
 end
 
 -- Whether power or fuel is down: a boiler or burner drill of its own with nothing to burn, or a machine of its own short of power.

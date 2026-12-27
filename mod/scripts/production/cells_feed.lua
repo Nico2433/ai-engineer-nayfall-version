@@ -409,7 +409,7 @@ function P.init(M, shared)
       return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"
     end
     for _, x in ipairs(inserts) do crafts_queue.feeds(rec, goal.item .. " machines", x.step.item, x.step.count) end
-    return h.round(rec, inserts, "feeding the " .. goal.item .. " machines", {takes = takes, cut = true})
+    return h.round(rec, inserts, "feeding the " .. goal.item .. " machines", {takes = takes})
   end
 
   -- The engineer's own and given chests holding `item` (science packs collect in goals' chests).

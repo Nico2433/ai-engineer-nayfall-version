@@ -32,15 +32,20 @@ end
 
 -- Whether a visit to what stands at `entity.position` may be made: not where the walk is sure death (knowledge/calm). Asked once for
 -- those of `places` (lists of what a round may go to) in one 32-tile square, of the walk to their middle, and only where a visit is
--- wanted. What is left is asked again the next pass; said once while it lasts (again only after LEFT_SAID with nothing left). Nor to
+-- wanted. (Of what a round may go to, not of its stops: the fuel round asks before it has chosen them, to share out its fuel.)
+-- What is left is asked again the next pass; said once while it lasts (again only after LEFT_SAID with nothing left). Nor to
 -- one that kept refusing, or that a gun keeps it from.
 local LEFT_SAID = 5 * 60 * 60
+-- Whether the stop at `at` is left out whoever asks: it kept refusing (then the sentence that says so), or a gun keeps it from us.
+local function kept_from(rec, at)
+  return ap_core.stop_rests(rec, at.x, at.y) or enemies.left_out(rec, at.x, at.y)
+end
 local function visits_to(rec, places)
   local function square(p) return math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
   local middles, asked = nil, {}
   return function(entity)
     local at = entity.position
-    if ap_core.stop_rests(rec, at.x, at.y) or enemies.left_out(rec, at.x, at.y) then return false end
+    if kept_from(rec, at) then return false end
     if not middles then
       middles = {}
       for _, list in ipairs(places) do
@@ -95,30 +100,36 @@ local function walk(rec, visits)
   return out
 end
 
--- The round: one way to walk a list of machines, as one steps job. `stops` are its visits. opts:
---   first     steps that go in front as they are (supply's takes)
---   takes     visits that go in front, nearest first
---   cut       the whole list is one job's (core/steps.lua): what is in front stays, the stops fill what is left
---   may       whether a stop may be gone to (visits_to); what it says no to is left out
---   tolerant  it goes on past a step that fails
--- Nil when `may` left no stop.
+-- The round: one way to walk a list of machines, as one steps job. `stops` are its visits. A stop that puts something in and
+-- refuses is passed over and counted by its place (autopilot_core.tally_stops). One job's length (core/steps.lua): the takes in
+-- front are kept, the stops fill what is left, the rest is for the next trip. opts:
+--   first   steps that go in front as they are (supply's takes)
+--   takes   visits that go in front, nearest first
+--   may     whether a stop may be gone to (visits_to); what it says no to is left out
+-- A take in front is no stop: it must work, or the trip ends there as any job does. Nil when no stop is left, and why when one
+-- of them rests.
 local function round(rec, stops, describe, opts)
   opts = opts or {}
-  if opts.may then
-    local kept = {}
+  local puts = false
+  for _, visit in ipairs(stops) do puts = puts or visit.step.action == "insert" end
+  if puts or opts.may then
+    local kept, why = {}, nil
     for _, visit in ipairs(stops) do
-      if opts.may({position = visit.pos}) then kept[#kept + 1] = visit end
+      local from = kept_from(rec, visit.pos)
+      if from then why = why or type(from) == "string" and from or nil
+      elseif not opts.may or opts.may({position = visit.pos}) then kept[#kept + 1] = visit end
     end
-    if #kept == 0 and #stops > 0 then return nil end
+    if #kept == 0 and #stops > 0 then return nil, why end
     stops = kept
   end
   local steps = {table.unpack(opts.first or {})}
   for _, step in ipairs(walk(rec, opts.takes or {})) do steps[#steps + 1] = step end
+  for _, step in ipairs(steps) do step.must = true end
   for _, step in ipairs(walk(rec, stops)) do
-    if opts.cut and #steps >= steps_job.MAX then break end
+    if #steps >= steps_job.MAX then break end
     steps[#steps + 1] = step
   end
-  return {kind = "steps", args = {steps = steps, tolerant = opts.tolerant or nil}, describe = describe}
+  return {kind = "steps", args = {steps = steps, tolerant = puts or nil}, describe = describe}
 end
 
 -- Whether digging `count` of `name` where a mine job would (jobs.nearest) is less effort than fetching what `src` gives.

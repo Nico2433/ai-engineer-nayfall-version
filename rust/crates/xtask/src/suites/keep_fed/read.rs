@@ -23,12 +23,12 @@ data:extend{lab}
     )
 }
 
-const PRELUDE: &str = "local s, rec = game.surfaces[1], storage.engineers[0] local e, f = rec.entity, rec.entity.force \
+pub(super) const PRELUDE: &str = "local s, rec = game.surfaces[1], storage.engineers[0] local e, f = rec.entity, rec.entity.force \
     local function own(name, x, y) local m = assert(s.create_entity{name = name, position = {x, y}, force = f}, name) \
       mod('core.built').add(rec, m) rec.built = rec.built or {} rec.built[m.unit_number] = m return m end ";
 
 /// Nothing left of the cases before: no machines, no goals, no orders' jobs, an empty pack.
-const WIPE: &str = "mod('jobs').cancel(rec) rec.held_order = nil e.teleport({0, 0}) e.clear_items_inside() \
+pub(super) const WIPE: &str = "mod('jobs').cancel(rec) rec.held_order = nil e.teleport({0, 0}) e.clear_items_inside() \
     for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x ~= e then x.destroy() end end \
     rec.built, rec.own_view, storage.goals, storage.sources_seen = {}, nil, {}, nil \
     rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true} rcon.print(1)";
@@ -43,12 +43,13 @@ const SKIP_SET: &str = "for _, n in ipairs({'automation'}) do f.technologies[n].
       tasks = {{id = 't1', kind = 'BUILD', status = 'COMPLETE', target = 'iron-gear-wheel', item = 'iron-gear-wheel', rate = 30, count = 3, machine = 'assembling-machine-1'}, \
         {id = 't2', kind = 'VERIFY', status = 'PENDING', target = 'iron-gear-wheel', rate = 30, recipe = 'iron-gear-wheel'}}, block = {placed = true, kit = kit, m = {1, 0, 0, 1}, \
       cells = {{x = 0.5, y = 0.5}, {x = 4.5, y = 0.5}, {x = 8.5, y = 0.5}}, machines = {'assembling-machine-1', 'assembling-machine-1', 'assembling-machine-1'}, \
-      recipes = {'iron-gear-wheel', 'iron-gear-wheel', 'iron-gear-wheel'}, outputs = {}}} \
+      recipes = {'iron-gear-wheel', 'iron-gear-wheel', 'iron-gear-wheel'}, outputs = {}, poles = {{x = 0.5, y = 2.5}, {x = 4.5, y = 2.5}, {x = 8.5, y = 2.5}}}} \
+    for _, p in ipairs(goal.block.poles) do own('small-electric-pole', p.x, p.y) end \
     storage.goals = {[0] = {next = 2, list = {goal}}} e.insert{name = 'iron-plate', count = 300} rcon.print(1)";
 
 /// The goal asked as keep-busy asks it and its job started with keep-busy's note of it; then the first machine is given another
 /// recipe, as a player would while the engineer walks.
-const SKIP_TRIP: &str = "local goals = mod('goals') local goal = goals.get(0, 'g1') mod('jobs').cancel(rec) e.teleport({-8, 0}) \
+const SKIP_TRIP: &str = "local goals = mod('goals') local goal = goals.get(0, 'g1') mod('jobs').cancel(rec) e.teleport({-8, 0}) e.clear_items_inside() e.insert{name = 'iron-plate', count = 300} \
     for _, m in ipairs(storage.m) do m.set_recipe('iron-gear-wheel') m.get_inventory(defines.inventory.crafter_input).clear() end \
     local a, why = mod('cells').decide(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H) \
     local plan = {} for _, st in ipairs(a and a.args.steps or {}) do plan[#plan + 1] = st.action .. ' ' .. tostring(st.item) .. ' x' .. tostring(st.count) .. ' at ' .. st.x end \
@@ -59,6 +60,13 @@ const SKIP_AFTER: &str = "local goal = mod('goals').get(0, 'g1') local o = {plat
     for i, m in ipairs(storage.m) do o.plates[i] = m.get_inventory(defines.inventory.crafter_input).get_item_count('iron-plate') + m.get_output_inventory().get_item_count('iron-gear-wheel') * 2 + m.products_finished * 2 end \
     local said = {} for _, l in ipairs(rec.auto.log or {}) do said[#said + 1] = l.text end o.said = said \
     rcon.print(helpers.table_to_json(o))";
+
+/// The other two hold plates: only the one that rests is short.
+const SKIP_WAITS: &str = "local goal = mod('goals').get(0, 'g1') mod('jobs').cancel(rec) storage.m[1].set_recipe('iron-gear-wheel') \
+    for i = 2, 3 do storage.m[i].get_inventory(defines.inventory.crafter_input).insert{name = 'iron-plate', count = 60} end \
+    mod('cells').decide(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H) \
+    local told = 0 for _, l in ipairs(rec.auto.log or {}) do if l.text:find('into the machine at', 1, true) then told = told + 1 end end \
+    rcon.print(helpers.table_to_json{status = goal.status, waiting = goal.waiting and goal.waiting.text, told = told})";
 
 /// A lab far off with no pack, the packs held, spitters about it: all in one tick, so nothing moves. The plan is read, not started.
 const SAFE: &str = "f.technologies['logistic-science-pack'].researched = false local tech = f.technologies['logistic-science-pack'] \
@@ -143,6 +151,7 @@ async fn idle(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Red before the round was tolerant: every trip ended at the first machine, and after three the goal was blocked.
 async fn feedskip(server: &Server) -> R<()> {
     scene(server, SKIP_SET).await?;
     for trip in 1..=3 {
@@ -151,7 +160,41 @@ async fn feedskip(server: &Server) -> R<()> {
         idle(server).await?;
         let after = modj(server, &format!("{PRELUDE}{SKIP_AFTER}")).await?;
         println!("read\tfeedskip\ttrip {trip}\tafter\t{after}");
+        if trip == 1 {
+            check!(
+                T,
+                after["plates"][0] == json!(0) && (1..3).all(|i| int(&after["plates"][i]) > 0),
+                "feedskip: the two after the one that refuses are fed in the first trip: {after}"
+            );
+        }
+        check!(
+            T,
+            after["status"] == "ACTIVE",
+            "feedskip: one machine that refuses doesn't block the goal: {after}"
+        );
     }
+    let plan = modj(server, &format!("{PRELUDE}{SKIP_TRIP}")).await?;
+    idle(server).await?;
+    let steps = plan["plan"].to_string();
+    check!(
+        T,
+        !steps.contains("at 0.5") && steps.contains("at 4.5"),
+        "feedskip: after three refusals the machine rests and the others are fed: {plan}"
+    );
+    let v = modj(server, &format!("{PRELUDE}{SKIP_WAITS}")).await?;
+    println!("read\tfeedskip\trests\t{v}");
+    check!(
+        T,
+        int(&v["told"]) == 1 && v["status"] == "ACTIVE",
+        "feedskip: said once, and the goal runs: {v}"
+    );
+    check!(
+        T,
+        v["waiting"]
+            .as_str()
+            .is_some_and(|w| w.contains("into the machine at") && w.contains("failed 3 times")),
+        "feedskip: with only that one left the goal says which and why: {v}"
+    );
     Ok(())
 }
 
