@@ -51,6 +51,62 @@ fn records(t: &[Token]) -> BTreeSet<&str> {
     out
 }
 
+/// The names a file gives `rec.defense` (`local d = rec.defense`).
+fn aliases(t: &[Token]) -> BTreeSet<&str> {
+    (0..t.len())
+        .filter(|&i| is(t, i, "local") && is(t, i + 2, "=") && is(t, i + 4, "."))
+        .filter(|&i| is(t, i + 5, "defense") && !is(t, i + 6, ".") && !is(t, i + 6, "("))
+        .filter_map(|i| name(t, i + 1))
+        .collect()
+}
+
+/// Every write of a field of `rec.defense` in a file, or of something in it (`d.taken[item] = `): (field, line). (A field
+/// named by a variable, or a table handed to a function, isn't seen.)
+pub fn defense_writes(src: &str) -> Vec<(String, usize)> {
+    let t = tokens(src);
+    let (records, aliases) = (records(&t), aliases(&t));
+    let mut out = vec![];
+    for i in 0..t.len() {
+        if i > 0 && (is(&t, i - 1, ".") || is(&t, i - 1, ":")) || !is(&t, i + 1, ".") {
+            continue;
+        }
+        let at = if name(&t, i).is_some_and(|n| records.contains(n))
+            && is(&t, i + 2, "defense")
+            && is(&t, i + 3, ".")
+        {
+            i + 4
+        } else if name(&t, i).is_some_and(|n| aliases.contains(n)) {
+            i + 2
+        } else {
+            continue;
+        };
+        let mut end = at + 1;
+        loop {
+            if is(&t, end, ".") {
+                end += 2;
+            } else if is(&t, end, "[") {
+                let mut depth = 0;
+                while end < t.len() {
+                    depth += i32::from(is(&t, end, "[")) - i32::from(is(&t, end, "]"));
+                    end += 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+        if let Some(field) = name(&t, at)
+            && starts(&t, i)
+            && assigned(&t, end)
+        {
+            out.push((field.to_string(), t[i].line));
+        }
+    }
+    out
+}
+
 /// Every assignment to a field of an engineer's record (`rec.x`), or of its `rec.defense` (also through the name a file gives it,
 /// `local d = rec.defense`), that is on no list of `by_planet`: nobody has said whether it stays with the planet. (A record handed to a
 /// function under another name isn't seen here: the two-planets suite looks at a real record too.)
@@ -63,11 +119,7 @@ pub fn unlisted(mod_files: &[(String, String)]) -> Vec<String> {
     let mut out = Vec::new();
     for (module, src) in mod_files.iter().filter(|(m, _)| m != PLANET_LISTS) {
         let t = tokens(src);
-        let aliases: BTreeSet<&str> = (0..t.len())
-            .filter(|&i| is(&t, i, "local") && is(&t, i + 2, "=") && is(&t, i + 4, "."))
-            .filter(|&i| is(&t, i + 5, "defense") && !is(&t, i + 6, ".") && !is(&t, i + 6, "("))
-            .filter_map(|i| name(&t, i + 1))
-            .collect();
+        let aliases = aliases(&t);
         let records = records(&t);
         for i in 0..t.len() {
             if i > 0 && (is(&t, i - 1, ".") || is(&t, i - 1, ":")) || !is(&t, i + 1, ".") {

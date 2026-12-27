@@ -2,12 +2,14 @@
 //! the one file that writes it, and what it is kept by; a key that isn't there fails, and so does a write from another file. The writes
 //! outside that stand already are in `writers.txt`, which may only shrink. The engineers' goals are only read through their owner too.
 //! A key made of a surface's index has to be on the list as one: the index is given again, and what it names goes with the surface.
-//! And an engineer's job, with the order held back for a refuelling trip, is set in `job/jobs.lua` alone.
+//! And an engineer's job, with the order held back for a refuelling trip, is set in `job/jobs.lua` alone. A field of
+//! `rec.defense` has one file that writes it: `defense_writers.txt` names the others, and may only shrink.
 use crate::{R, server::root};
 use std::collections::BTreeMap;
 
 const KEPT: &str = "core/kept";
 const LIST: &str = "rust/crates/xtask/writers.txt";
+const DEFENSE_LIST: &str = "rust/crates/xtask/defense_writers.txt";
 /// The key whose reads count as writes do.
 const OWN_READS: &str = "goals";
 
@@ -304,6 +306,63 @@ fn problems(
     bad
 }
 
+/// `rec.defense` is one record of many engines: a field of it has one file that writes it, and `list` names the writers
+/// beside that one (`<field> <file>: <why>`). `files` as in `problems`.
+fn defense_problems(files: &[(String, String)], list: &str) -> Vec<String> {
+    let mut bad = vec![];
+    let mut writers: BTreeMap<String, BTreeMap<&str, Vec<usize>>> = BTreeMap::new();
+    for (file, text) in files {
+        for (field, line) in crate::lua_fields::defense_writes(text) {
+            let by = writers.entry(field).or_default();
+            by.entry(file).or_default().push(line);
+        }
+    }
+    let mut listed: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let lines = list
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'));
+    for line in lines {
+        let Some(c) = crate::js_regex!(r"^(\w+) ([\w/]+): [^?\s].*$").captures(line) else {
+            bad.push(format!(
+                "{DEFENSE_LIST}: not `<field> <file>: <why>`: {line}"
+            ));
+            continue;
+        };
+        let (field, file) = (
+            c.get(1).map_or("", |m| m.as_str()),
+            c.get(2).map_or("", |m| m.as_str()),
+        );
+        if !writers.get(field).is_some_and(|by| by.contains_key(file)) {
+            bad.push(format!(
+                "{DEFENSE_LIST}: {file} doesn't write {field} any more: take it out"
+            ));
+        }
+        listed.entry(field).or_default().push(file);
+    }
+    for (field, by) in &writers {
+        let listed = listed.get(field.as_str());
+        let others: Vec<_> = by
+            .iter()
+            .filter(|(f, _)| !listed.is_some_and(|l| l.contains(f)))
+            .collect();
+        if others.len() > 1 {
+            let named: Vec<String> = others
+                .iter()
+                .map(|(f, lines)| format!("mod/scripts/{f}.lua, lines {lines:?}"))
+                .collect();
+            bad.push(format!(
+                "rec.defense.{field} has several writers ({}): one file writes it, call a function of that one",
+                named.join("; ")
+            ));
+        } else if others.is_empty() {
+            bad.push(format!(
+                "{DEFENSE_LIST}: every writer of {field} is listed: one of them is its owner, take its line out"
+            ));
+        }
+    }
+    bad
+}
+
 pub fn check() -> R<()> {
     println!("==> who writes what is saved");
     let repo = root();
@@ -314,6 +373,9 @@ pub fn check() -> R<()> {
     let text = crate::disk::text(&repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
     let mut bad = problems(&files, &keys, &listed(&text)?);
     bad.extend(unlisted_surfaces(&files, &levels(list)));
+    let defense =
+        crate::disk::text(&repo.join(DEFENSE_LIST)).map_err(|e| format!("{DEFENSE_LIST}: {e}"))?;
+    bad.extend(defense_problems(&files, &defense));
     if !bad.is_empty() {
         return Err(format!(
             "who writes what is saved: {} problem(s)\n  {}",
@@ -476,6 +538,29 @@ mod tests {
             let bad = found(&files, "");
             assert!(!bad.is_empty(), "{line}");
         }
+    }
+
+    #[test]
+    fn a_second_writer_of_a_field_of_defense_is_told() {
+        let owner = file("combat/a", "local d = rec.defense or {}\nd.last = 1\n");
+        let second = file(
+            "combat/b",
+            "if rec.defense.last == 1 then end\nrec.defense.last.tick = 2\nx[rec.defense.last] = 1\n",
+        );
+        assert!(defense_problems(std::slice::from_ref(&owner), "").is_empty());
+        let both = [owner, second];
+        let bad = defense_problems(&both, "");
+        assert!(
+            bad.len() == 1 && bad[0].contains("combat/b.lua, lines [2]"),
+            "{bad:?}"
+        );
+        assert!(defense_problems(&both, "last combat/b: its own\n").is_empty());
+        assert!(defense_problems(&both, "last combat/b: ?\n")[0].contains("not `<field>"));
+        assert!(
+            defense_problems(&both, "last combat/a: x\nlast combat/b: y\n")[0]
+                .contains("its owner")
+        );
+        assert!(defense_problems(&both[..1], "last combat/b: y\n")[0].contains("take it out"));
     }
 
     #[test]
