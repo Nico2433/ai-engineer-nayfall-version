@@ -180,7 +180,7 @@ function M.forget_missing()
       if goes_on then
         local belt = b.asked_belt and prototypes.entity[b.asked_belt] and b.asked_belt or nil
         local kit = kit_of(rec, game.forces[b.force])
-        list[id] = {id = id, engineer = b.engineer, goal = b.goal, side = b.side, goal_id = b.goal_id, mark = b.mark, rate = b.rate, force = b.force,
+        list[id] = {id = id, engineer = b.engineer, goal = b.goal, side = b.side, goal_id = b.goal_id, mark = b.mark, rate = b.rate or (b.lowered and b.lowered.asked), force = b.force,
           names = {pole = kit.pole, chest = kit.chest, belt = belt}, asked_belt = belt,
           phase = "blocked", started = game.tick, tries = 0}
         if goal.status ~= "BLOCKED" then
@@ -222,6 +222,7 @@ function M.resume(goal)
   if not b then return false end
   local from = b.from
   b.tries, b.tried, b.why, b.job_error, b.resited, b.short, b.lacks, b.getting = 0, nil, nil, nil, nil, nil, nil, nil
+  b.rounds = nil
   if from == "taps" or from == "measure" then b.phase = from
   elseif b.todo then b.phase, b.made, b.ghosts = "ghosts", 0, {}
   else b.phase = b.mark and "read" or "find" end
@@ -386,7 +387,12 @@ function phases.recipes(b, rec)
   doing(b, "watching what the lines carry and what takes from them, for a game minute")
 end
 
-function phases.budget(b)
+function phases.budget(b, rec)
+  -- (Saved in mid-search by an earlier build of this version, which kept it otherwise: watched anew.)
+  if not (b.budget.feed or b.budget.unknown) then
+    b.budget = bus_budget.start(rec.entity.surface, rec.entity.force, b.bus, promised(b))
+    return
+  end
   if not bus_budget.step(b.budget) then return end
   b.left, b.totals, b.budget = b.room or b.budget.left, b.budget.total, nil
   b.phase = "plan"
