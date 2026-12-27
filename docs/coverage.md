@@ -123,6 +123,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Coal carried or in its chests goes before wood is gathered, for drills too; coal put away by order stays | Fuel choice | `production/goals_capabilities.lua`, `auto/autopilot_upkeep.lua` | `keep-fed`: patches gone, coal in the pack, in a far chest, and in a chest it was ordered to fill | tested |
 | Uses carried wood instead of fetching coal for a furnace, not a drill | Refuelling | `auto/autopilot_upkeep.lua` | `planets/wood-base`: checks the planned inserts and that rocket fuel isn't substituted | tested |
 | Never offers a drill a fuel `insert` keeps out of it, on whatever map | Refuelling | `production/goals_capabilities.lua` (`drill_refuses`) | `keep-fed` → [round.rs](../rust/crates/xtask/src/suites/keep_fed/round.rs) `BESIDE` | tested |
+| Passes over a machine that refuses its fuel, fuels the rest, and leaves only that one a while | Refuelling | `auto/autopilot_upkeep.lua`, `auto/autopilot_core.lua` | `keep-fed` → round.rs `REFUSER`: three rounds, then one without it | tested |
 | Warns when a machine placed on Aquilo is out of reach of heat | `place` | `knowledge/site.lua`, `job/kind_place.lua` | `cold/aquilo`, `cold/aquilo/place` | tested |
 | Lays a heat network to reach cold sites | Site planning | `knowledge/site.lua` | [Roadmap](roadmap.md#production): needs existing heat | not there |
 

@@ -162,6 +162,7 @@ Date: 26. 12. 2026
     - With mod packs it researches what a mod puts first, and sets furnace recipes right (Krastorio 2).
     - With big mod packs, fewer goals are refused as too many steps away or fail on recipes it can't chain.
     - Where there is no coal, or coal is no fuel (Gleba, some mods), it burns what can be had there, such as wood.
+    - One machine that won't take its fuel no longer keeps the rest from being refuelled: it is passed over and said.
     - Modded labs, science packs and turrets are now used, and heat labs no longer ask for electricity.
     - Solar, fusion and lightning power now count, so it no longer waits for ever for spare power.
     - It no longer says to research what can't be researched, and only queues research it has science packs for.

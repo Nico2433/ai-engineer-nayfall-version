@@ -2,6 +2,7 @@
 
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
 local core_proto = require("scripts.core.proto")
 local crafts = require("scripts.crew.crafts")
 local put_away = require("scripts.core.put_away")
@@ -126,12 +127,14 @@ end
 
 -- Whether a visit to `entity` may be made: not where the walk is sure death (knowledge/calm). Asked once for the buildings of one
 -- 32-tile square, of the walk to their middle, and only where a visit is wanted. What is left is asked again the next pass; said once
--- while it lasts (again only after LEFT_SAID with nothing left).
+-- while it lasts (again only after LEFT_SAID with nothing left). Nor to one that kept refusing, or that a gun keeps it from.
 local LEFT_SAID = 5 * 60 * 60
 local function visits_to(rec, w)
   local function square(p) return math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
   local middles, asked = nil, {}
   return function(entity)
+    local at = entity.position
+    if ap_core.stop_rests(rec, at.x, at.y) or enemies.left_out(rec, at.x, at.y) then return false end
     if not middles then
       middles = {}
       for _, list in ipairs({w.burners, w.furnaces, w.plate_chests}) do
@@ -160,6 +163,13 @@ local function visits_to(rec, w)
     end
     return asked[key]
   end
+end
+
+-- A stop of the fuel round.
+local function fuelling(entity, item, count)
+  local visit = insert(entity, item, count)
+  visit.step.tag = ap_core.FUEL_STOP
+  return visit
 end
 
 -- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
@@ -234,7 +244,7 @@ local function maintenance(rec, w, refuel_only, own_only)
     for _, drill in ipairs(dead) do
       local f = may_visit(drill) and fuel_of(drill) or nil
       if f == fuel_item then world_dead = true end
-      if f and spare[f] > 0 then todo[#todo + 1] = insert(drill, f, 1); spare[f] = spare[f] - 1 end
+      if f and spare[f] > 0 then todo[#todo + 1] = fuelling(drill, f, 1); spare[f] = spare[f] - 1 end
     end
     local low = {}
     for _, b in ipairs(w.burners) do
@@ -276,7 +286,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       end
       local n = f and math.min(fill - l.fuel, available) or 0
       if n > 0 then
-        local visit = insert(l.entity, f, n)
+        local visit = fuelling(l.entity, f, n)
         visit.step.quality = quality[f]
         todo[#todo + 1] = visit
         spare[f] = spare[f] - n
@@ -334,6 +344,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       end
     end
   end
+  local fuels = #todo > 0
   -- Plates the engineer already holds plenty of stay in the furnaces (taken when something needs them):
   -- a full inventory can't take coal, and then nothing gets refueled.
   if not refuel_only and e.get_main_inventory().count_empty_stacks() >= 3 then
@@ -354,7 +365,10 @@ local function maintenance(rec, w, refuel_only, own_only)
     end
   end
   if #todo == 0 then return nil end
-  return route(rec, todo, urgent and "refueling machines" or "collecting plates")
+  local action = route(rec, todo, fuels and "refueling machines" or "collecting plates")
+  -- (A stop that refuses is passed over and the rest are fuelled: autopilot_core.tally_stops counts each by itself.)
+  action.args.tolerant = fuels or nil
+  return action
 end
 
 -- Whether power or fuel is down: a boiler or burner drill of its own with nothing to burn, or a machine of its own short of power.
