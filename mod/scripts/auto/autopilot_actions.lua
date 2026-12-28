@@ -104,7 +104,8 @@ end
 --   first   steps that go in front as they are (supply's takes)
 --   takes   visits that go in front, nearest first
 --   may     visits_to's function, when the caller has asked it already (the fuel round)
--- A take in front is no stop: it must work, or the trip ends there as any job does. Nil when no stop is left, and why.
+-- A take in front is no stop: it must work, or the trip ends there as any job does. Nil when no stop is left or a step in front
+-- can't be gone to (its insert would fetch for itself, from that very place as like as not), and why.
 local function round(rec, stops, describe, opts)
   opts = opts or {}
   local places, puts = {}, false
@@ -121,8 +122,17 @@ local function round(rec, stops, describe, opts)
     end
     return kept, why
   end
-  local takes, all = open(opts.takes or {}), #stops
-  local why
+  local takes, why = open(opts.takes or {})
+  local barred = #takes < #(opts.takes or {})
+  for _, step in ipairs(opts.first or {}) do
+    local at = step.from or step
+    if at.x then
+      local ok, said = may({position = {x = at.x, y = at.y}})
+      barred, why = barred or not ok, why or said
+    end
+  end
+  if barred then return nil, why end
+  local all = #stops
   stops, why = open(stops)
   if #stops == 0 and all > 0 then return nil, why end
   local steps = {table.unpack(opts.first or {})}
