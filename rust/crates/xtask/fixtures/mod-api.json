@@ -678,6 +678,7 @@
   "base_supply_view": {
     "<module>": "function"
   },
+  "base_types": {},
   "belt_line": {
     "TRIES": "number",
     "fuel_chest": "function",
