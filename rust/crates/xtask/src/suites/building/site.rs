@@ -167,6 +167,35 @@ pub(super) async fn cold_paste(server: &Server) -> R<String> {
     })
 }
 
+/// 200 machines built on a cold floor, the job at its end, at the end of its ghosts and out of time: how often `stays_warm` is asked
+/// in one tick (counted, not timed).
+pub(super) async fn cold_many(server: &Server) -> R<String> {
+    let v = json(
+        server,
+        "local a = game.planets.aquilo.surface or game.planets.aquilo.create_surface() a.request_to_generate_chunks({0, 0}, 3) a.force_generate_chunk_requests() \
+         local t = {} for x = -45, 45 do for y = -45, 45 do t[#t + 1] = {name = 'ice-platform', position = {x, y}} end end a.set_tiles(t) \
+         for _, v in ipairs(t) do v.name = 'concrete' end a.set_tiles(t) \
+         for _, x in pairs(a.find_entities_filtered{area = {{-45, -45}, {45, 45}}}) do if x.type ~= 'character' then x.destroy() end end \
+         local made = {} for i = 0, 199 do local m = a.create_entity{name = 'assembling-machine-1', position = {-38.5 + (i % 20) * 4, -18.5 + math.floor(i / 20) * 4}, force = f} assert(m) made[#made + 1] = m end \
+         local S = mod('knowledge.site') local asked, warm = 0, S.stays_warm S.stays_warm = function(...) asked = asked + 1 return warm(...) end \
+         local out = {} for _, started in ipairs({game.tick, -100000000}) do \
+           local job = {kind = 'ghosts', todo = {}, index = 1, built = {['assembling-machine-1'] = 200}, skipped = {}, cant = {}, tries = {}, requests = {}, mined = {}, made = made, started = started, by_hand = true} \
+           local most, ticks, result = 0, 0, nil repeat asked = 0 result = J.kinds.ghosts.tick(rec, job) ticks = ticks + 1 most = math.max(most, asked) until result or ticks > 100 \
+           out[#out + 1] = {most = most, said = helpers.table_to_json(result or {}):find('and 199 more', 1, true) ~= nil} end \
+         S.stays_warm = warm for _, m in ipairs(made) do m.destroy() end rcon.print(helpers.table_to_json(out))",
+    )
+    .await?;
+    println!("  coldmany, at the end of the ghosts and out of time: {v}");
+    let fine = |x: &serde_json::Value| {
+        x["most"].as_u64().is_some_and(|m| m > 0 && m <= 20) && x["said"] == true
+    };
+    Ok(if fine(&v[0]) && fine(&v[1]) {
+        "20 a tick".to_string()
+    } else {
+        format!("{v}")
+    })
+}
+
 /// The order for the ghosts round x = 6, played to its end: how it ended.
 async fn ghosts_ordered(server: &Server) -> R<String> {
     let sent = server
@@ -202,6 +231,40 @@ pub(super) async fn nest_ghost(server: &Server) -> R<String> {
             ("0 1", true) => "refused".to_string(),
             ("1 0", _) => "built".to_string(),
             _ => format!("{left}: {ended}"),
+        },
+    )
+}
+
+/// Unarmed, a faster biter ahead and a loaded turret behind, a row of ghosts: the order ends once, turned back, as one that failed.
+pub(super) async fn turned_back(server: &Server) -> R<String> {
+    lua(
+        server,
+        "clean_scene() e.insert{name = 'wooden-chest', count = 50} e.get_inventory(defines.inventory.character_guns).clear() \
+         e.get_inventory(defines.inventory.character_ammo).clear() put('gun-turret', -20, 0).insert{name = 'firearm-magazine', count = 20} \
+         for i = 0, 39 do s.create_entity{name = 'entity-ghost', inner_name = 'wooden-chest', position = {4.5 + i * 2, 0.5}, force = f} end \
+         local biter = s.create_entity{name = 'medium-biter', position = {90, 0}, force = 'enemy'} biter.disabled_by_script = true \
+         storage.events = {} rcon.print(1)",
+    )
+    .await?;
+    let sent = server
+        .game("test-app")
+        .tool("build_ghosts", js!({"x": 44, "y": 0, "radius": 50}))
+        .await?;
+    let ended = if sent.ok {
+        order_over(server).await?
+    } else {
+        sent.error.clone()
+    };
+    println!("  turnedback: {ended}");
+    lua(server, "for _, x in pairs(s.find_entities_filtered{force = 'enemy'}) do x.destroy() end rcon.print(1)").await?;
+    Ok(
+        match (
+            ended.contains("Turned back") && ended.contains("ghosts left"),
+            ended.matches("job_").count(),
+        ) {
+            (true, 1) if ended.contains("job_failed") => "failed once".to_string(),
+            _ if ended.contains("job_done") => "done".to_string(),
+            _ => ended,
         },
     )
 }

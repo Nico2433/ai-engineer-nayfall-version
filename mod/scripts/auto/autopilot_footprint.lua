@@ -285,6 +285,7 @@ P.UNIT = UNIT
 P.snap = snap
 P.footprint = footprint
 P.ground = ground_at
+P.movable = ground.movable
 P.pole_swap = pole_swap
 P.pole_bypass = pole_bypass
 return P

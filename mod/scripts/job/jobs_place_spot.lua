@@ -23,8 +23,6 @@ local function in_the_way(e, job)
 end
 
 -- Trees and rocks (and grown plants) where a building is about to go, and picks up items lying there (into the inventory, with their state).
--- (A farm's own inserter, chest and poles stand among its crops: a plant on their spot is harvested like any other.)
-local FARM_PARTS = {container = true, inserter = true, ["electric-pole"] = true}
 
 -- The next minable thing in the footprint, or nil when the spot is clear.
 -- (Not geometry.in_the_way: this picks what to clear by hand, plants and items included whether or not the building collides with them.)
@@ -36,8 +34,8 @@ local function next_in_the_way(e, job, rec)
   for _, thing in ipairs(e.surface.find_entities_filtered{area = {{p.x - w, p.y - h}, {p.x + w, p.y + h}},
       type = {"tree", "simple-entity", "item-entity", "plant"}}) do
     -- (A grown rock plant (Obsidiax's) in the way is harvested like a tree, but never a crop of one of the engineer's own farms' towers.)
-    if thing.valid and thing.type == "plant" and not job.own_tower and not FARM_PARTS[prototypes.entity[job.entity].type]
-        and rec and ledger.in_farm_area(rec, thing.position) then
+    if thing.valid and thing.type == "plant" and not job.own_tower
+        and rec and ledger.crop_kept(rec, prototypes.entity[job.entity].type, thing.position) then
       -- (left standing)
     elseif thing.valid and thing.type == "item-entity" then
       -- (What fits, with its state; the rest stays on the ground. By script, as the game itself hands a builder what lies where it

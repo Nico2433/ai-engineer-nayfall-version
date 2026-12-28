@@ -1,5 +1,5 @@
 -- GROUND's working-out from made-up facts, a row a case: the no, the first thing that stays, and how many things are cleared, pass,
--- move and stay. No scene, no ticks. (Run by the case `groundrows`.)
+-- move and stay; after them the cells job/ground itself reads, a spot each. No ticks. (Run by the case `groundrows`.)
 local D = mod('ground_decide')
 local out = {}
 -- A thing on the spot; `x`: its other facts. It has a unit number unless `x.unit` is false.
@@ -45,5 +45,47 @@ is('ghosts: the mods before a goal', 'ghosts', {mod = 'x', goal = {why = 'y'}}, 
 is('ghosts: a goal before a tower', 'ghosts', {goal = {why = 'x'}, tower = true}, 'goal - 0/0/0/0')
 is('ghosts: a planting area', 'ghosts', {tower = true}, 'tower - 0/0/0/0')
 if not D.movable{ours = true} or D.movable{ours = true, touched = true} or D.movable{} then out[#out + 1] = 'movable' end
+
+-- What drives, walks or flies, each type by name: none is in a building's way.
+for _, type in ipairs({'character', 'unit', 'spider-unit', 'segmented-unit', 'segment', 'car', 'spider-vehicle', 'combat-robot',
+    'construction-robot', 'logistic-robot'}) do
+  is('goal: passes, ' .. type, 'goal', on(a(type)), 'refused - 0/1/0/0')
+end
+
+-- What GROUND gathers and ROWS only says to gather: asked of job/ground in the game, a spot a cell. Turn a cell off and its row is red.
+local ground = mod('job.ground')
+clean_scene()
+local function at(name, row, x, y, item, want)
+  local r = ground.at(rec, {name = item, position = {x = x, y = y}, direction = 0}, row)
+  local got = (r.no or 'ok') .. ' ' .. (r.by and r.by.name or '-')
+  if got ~= want then out[#out + 1] = name .. ': ' .. got .. ', not ' .. want end
+end
+put('stone-wall', 6.5, 0.5)
+at('goal.find', 'goal', 6.5, 0.5, 'wooden-chest', 'taken stone-wall')
+at('works.find', 'works', 6.5, 0.5, 'wooden-chest', 'taken stone-wall')
+at('blueprint.find', 'blueprint', 6.5, 0.5, 'wooden-chest', 'taken stone-wall')
+at('goal.gate', 'goal', 10.5, 0.5, 'wooden-chest', 'ok -')
+at('works.gate', 'works', 10.5, 0.5, 'wooden-chest', 'ok -')
+put('chemical-plant', 15.5, 0.5)
+at('goal.upgrade', 'goal', 15.5, 0.5, 'assembling-machine-1', 'refused -')
+local chest = put('wooden-chest', 20.5, 0.5)
+rec.built[chest.unit_number] = chest
+local goal = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER')
+goal.status = 'PAUSED'
+mod('parts').bind(rec.id, goal, chest)
+at('works.keeps', 'works', 20.5, 0.5, 'transport-belt', 'taken wooden-chest')
+storage.goals = {}
+s.set_tiles({{name = 'water', position = {25, 0}}})
+at('blueprint.water', 'blueprint', 25.5, 0.5, 'wooden-chest', 'water -')
+-- (Stood in for, one at a time: whether the row asks at all.)
+local function asked(name, where, field, fake, want)
+  local was = where[field]
+  where[field] = fake
+  at(name, 'ghosts', 30.5, 0.5, 'wooden-chest', want)
+  where[field] = was
+end
+asked('ghosts.mod', mod('core.util'), 'kept_out', function() return 'x' end, 'mod -')
+asked('ghosts.goal', mod('goals'), 'reservation', function() return {why = 'x'} end, 'goal -')
+asked('ghosts.tower', mod('knowledge.site'), 'tower_refusal', function() return 'x' end, 'tower -')
 
 rcon.print(#out == 0 and 'ok' or table.concat(out, '; '))

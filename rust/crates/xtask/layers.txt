@@ -9,6 +9,5 @@ job/jobs_making production/goals
 job/jobs_policy production/goals
 job/kind_insert production/goals
 job/kind_place production/goals
-job/shut_in production/goals
 knowledge/warm combat/kit
 ui/director crew/engineer
