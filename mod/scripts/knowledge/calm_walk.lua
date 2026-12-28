@@ -25,6 +25,21 @@ local function within(a, b, c, r)
   return hi - lo, lo, len
 end
 
+-- The tiles of the path through `points` within `r` of `c`; nil: none.
+local function along_path(points, c, r)
+  local sum, x, y, a = nil, c.x, c.y, points[1]
+  for i = 2, #points do
+    local b = points[i]
+    -- (Most legs are nowhere near it, which is seen without the sum: both ends past `r` on the same side.)
+    if (a.x - x <= r or b.x - x <= r) and (x - a.x <= r or x - b.x <= r) and (a.y - y <= r or b.y - y <= r) and (y - a.y <= r or y - b.y <= r) then
+      local tiles = within(a, b, c, r)
+      if tiles then sum = (sum or 0) + tiles end
+    end
+    a = b
+  end
+  return sum
+end
+
 -- The damage a second of its best gun against `proto`'s resistances, and all the damage what it carries for its guns holds. (A gun
 -- with nothing in it counts with what the pack holds for it: that goes in when it is needed.)
 local function arms_of(e, proto)
@@ -56,10 +71,11 @@ local function arms_of(e, proto)
 end
 
 -- The walk of `e` from where it stands to `to`; `back`: and out again the way it came. `list`: the enemies about (calm reads them).
+-- Units are met on the straight way; worms and turrets on `path`, when the points of the path walked are given.
 -- Returns {damage, pool, units, guns, nests, unknown, deadly, nearest = {name, away}, nest = {name, sends}}. Kind where the harm is known; one whose harm
 -- can't be read is deadly alone where the way comes within its sight. What is on it already and is walked away from is met
 -- (`units`, `guns`) and never refused.
-return function(e, to, back, list)
+return function(e, to, back, list, path)
   local from = e.position
   local speed = math.max(e.character_running_speed * 60, 1)
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
@@ -82,6 +98,7 @@ return function(e, to, back, list)
       local okv, vision = pcall(function() return proto.vision_distance end)
       local notice = fixed and range + 1 or math.max(okv and vision or SIGHT, range + 1)
       local tiles, begins, len = within(from, to, f.position, notice)
+      if fixed and path then tiles = along_path(path, f.position, notice) end
       local here = geometry.distance(from, f.position)
       -- (Walked away from, met and never refused. A unit on it already, within its own reach or a second's run, hurts it whether it
       -- goes or stays: any way that ends farther from it. Anything else in sight: only a way no tile of which is nearer than here,

@@ -32,6 +32,8 @@ local STEP_BACK = 8 -- tiles between the spots tried short of a deadly one
 local AROUND = 8 -- tiles past an enemy's own reach: the engineer's next steps, not the enemy's
 -- (An artillery turret's reach is no matter of standing near: it would make every look a look at half the map.)
 local ARMS = {"unit", "turret", "ammo-turret", "electric-turret", "fluid-turret"}
+local GUNS = {table.unpack(ARMS, 2)}
+local THIN = 3 -- tiles between the points of a path that are judged: a path has one a tile, and each is a look at every gun
 
 local function range_of(proto)
   local ok, ap = pcall(gunproto.attack, proto)
@@ -89,10 +91,10 @@ function M.foe(surface, force, at, purpose, types, attacking)
 end
 
 -- The enemies about the way from where `e` stands to `to`, each once, of the forces that would attack it: read once for every
--- question about that way. Nil: nobody.
-local function about(e, to)
-  local attackers = {}
-  for _, name in ipairs(enemies.attackers(e.surface, e.force)) do attackers[name] = true end
+-- question about that way. `path`: the points of the path walked there, when it is judged; those about it too. Nil: nobody.
+local function about(e, to, path)
+  local hostile, attackers = enemies.attackers(e.surface, e.force), {}
+  for _, name in ipairs(hostile) do attackers[name] = true end
   if not next(attackers) then return nil end
   local from = e.position
   local radius = math.max(M.corpse, far().units, far().guns)
@@ -101,31 +103,52 @@ local function about(e, to)
   -- (Circles `radius` apart and this wide cover everything within `radius` of the way, halfway between two of them too.)
   local band = radius * 1.12
   local list, seen = {}, {}
-  for i = 0, steps do
-    local at = geometry.toward(from, to, d * i / steps)
-    if enemies.any_near(e.surface, e.force, at, band) then
-      for _, f in ipairs(enemies.near(e.surface, e.force, at, band)) do
-        if not seen[f.unit_number] and attackers[f.force.name] then
-          seen[f.unit_number], list[#list + 1] = true, f
-        end
+  local function take(found)
+    for _, f in ipairs(found) do
+      if not seen[f.unit_number] and attackers[f.force.name] then
+        seen[f.unit_number], list[#list + 1] = true, f
       end
     end
+  end
+  for i = 0, steps do
+    local at = geometry.toward(from, to, d * i / steps)
+    if enemies.any_near(e.surface, e.force, at, band) then take(enemies.near(e.surface, e.force, at, band)) end
+  end
+  -- (And the guns that reach the path walked, where it leaves that way: guns alone are judged along it.)
+  if path then
+    local reach, since = far().guns, 0
+    local function read(at) take(e.surface.find_entities_filtered{position = at, radius = reach * 1.12, type = GUNS, force = hostile}) end
+    for i = 2, #path do
+      local a, b = path[i - 1], path[i]
+      local leg = geometry.distance(a, b)
+      for along = reach - since, leg, reach do read(geometry.toward(a, b, along)) end
+      since = (since + leg) % reach
+    end
+    read(path[#path])
   end
   return list[1] and list or nil
 end
 
-local function judged(e, to, back, list)
+local function judged(e, to, back, list, path)
   if not list then return "safe", {damage = 0, pool = e.health + threat.shield_of(e)} end
-  local v = estimate(e, to, back, list)
+  local v = estimate(e, to, back, list, path)
   if v.deadly or v.damage > v.pool then return "death", v end
   if v.units + v.guns + v.nests + v.unknown > 0 then return "risky", v end
   return "safe", v
 end
 
 -- "safe", "risky" (something reaches it on the way) or "death" (it passes all it has, on the kindest assumptions) for a walk of the
--- body `e` to `to` as it is now; `back`: and out again. With the figures (calm_walk) when it isn't safe.
-function M.walk(e, to, back)
-  return judged(e, to, back, about(e, to))
+-- body `e` to `to` as it is now; `back`: and out again; `path`: its worms and turrets along these points, not the straight way.
+-- With the figures (calm_walk) when it isn't safe.
+function M.walk(e, to, back, path)
+  if path then
+    local points = {path[1]}
+    for i = 2, #path do
+      if i == #path or geometry.distance(points[#points], path[i]) >= THIN then points[#points + 1] = path[i] end
+    end
+    path = points
+  end
+  return judged(e, to, back, about(e, to, path), path)
 end
 
 -- How many of the units in `list` are within `margin` of the straight way from `from` to `to`.
@@ -291,9 +314,11 @@ end
 
 -- On the way of a walk that set out from `set_out`, asked at every look: what is about comes closer, and its health goes.
 -- `back`: it comes back the same way. `own`: a trip the mod started by itself, which doesn't go near anybody that would attack.
+-- `path`: gives the points of the path it walks, for a walk whose worms and turrets are judged along it.
 -- Nil: go on; else where to get back to, and why.
 local LOOK = 30
-function M.turns(e, set_out, to, back, own)
+local PATH_LOOK = 4 * LOOK -- a walk judged along its path: a long one takes several times as long to judge, so less often
+function M.turns(e, set_out, to, back, own, path)
   if game.tick % LOOK ~= 0 then return nil end
   if own then
     if M.foe(e.surface, e.force, e.position, "turn_back", enemies.ROAMING_TYPES, true) then
@@ -303,7 +328,13 @@ function M.turns(e, set_out, to, back, own)
     local turret, why = outrun_back(e, to)
     if turret then return turret, why end
   end
-  local level, v = M.walk(e, to, back)
+  if path and game.tick % PATH_LOOK ~= 0 then return nil end
+  local points = path and path()
+  local level, v = M.walk(e, to, back, points)
+  -- (Its own trip was begun with nothing that reaches the way: a worm or turret that reaches the path ends that.)
+  if own and points and level == "risky" and v.guns > 0 then
+    return M.refuge(e, set_out), "Turned back: a worm or turret reaches the way there (" .. M.seen(v) .. ")"
+  end
   if level ~= "death" then return nil end
   return M.refuge(e, set_out), "Turned back: going on is sure death (" .. M.seen(v) .. ")"
 end

@@ -320,8 +320,15 @@ local function approach(rec, job, position, radius, strict)
   -- (A walk judged on the way, `job.set_out` set: what comes into it turns it back, and it ends where it got back to. An ordered
   -- walk and a trip to a corpse are; a trip the mod started by itself turns back sooner.)
   if job.set_out and not job.turned then
-    local trip = job.kind == "recover"
-    local spot, why = how_near.turns(rec.entity, job.set_out, position, trip, trip and job.quiet)
+    local trip, walk = job.kind == "recover", job.walk
+    -- (A trip's worms and turrets are judged along the path it walks, once that has been looked at for a way round them; a leg
+    -- round one has the target behind it. Made only when asked for: it is a list as long as the way.)
+    local path = trip and walk and walk.path and walk.looked and function()
+      local points = walked(rec.entity.position, walk)
+      if walk.by then points[#points + 1] = position end
+      return points
+    end or nil
+    local spot, why = how_near.turns(rec.entity, job.set_out, position, trip, trip and job.quiet, path)
     if why then turn_back(job, spot, why) end
   end
   if job.turned then position, radius, strict = job.turned, 3, false end

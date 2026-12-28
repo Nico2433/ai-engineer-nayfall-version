@@ -1,5 +1,5 @@
-//! The way of a trip to a corpse as it is walked: under another force's guns.
-//! `CASE=tripguns`.
+//! The way of a trip to a corpse as it is walked: under another force's guns, and round a lake.
+//! `CASE=tripguns,tripshore`.
 
 use super::clear_ends::say;
 use super::*;
@@ -13,6 +13,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     };
     if wanted("tripguns") {
         session.server(options(), guns).await?;
+    }
+    if wanted("tripshore") {
+        session.server(options(), shore).await?;
     }
     Ok(())
 }
@@ -80,5 +83,37 @@ async fn guns(server: &Server) -> R<()> {
         ended["kind"] == "job_failed" && why.contains("gun-turret at ("),
         "it fails, naming the gun: {ended}"
     );
+    Ok(())
+}
+
+/// Its own trip round a lake with a worm on the shore it walks: the straight line is out of the worm's reach, the path isn't, so it
+/// turns back before the worm has it. A medium worm, and a small one it finds no way round.
+async fn shore(server: &Server) -> R<()> {
+    let case = "defense/tripshore";
+    let mut feed = kitnext::world(server).await?;
+    // (A stuck walk that teleported would hide where the path goes.)
+    modl(
+        server,
+        "settings.global['ai-engineer-teleport-when-stuck']={value=false} rcon.print(1)",
+    )
+    .await?;
+    let mut wrong = Vec::new();
+    for (worm, y) in [("medium-worm-turret", 58), ("small-worm-turret", 52)] {
+        clean(server).await?;
+        modl(server, &format!(
+            "local s=game.surfaces[1] local t={{}} for x=20,40 do for y=-150,32 do t[#t+1]={{name='water',position={{x,y}}}} end end s.set_tiles(t) \
+             s.create_entity{{name='{worm}',position={{30,{y}}},force='enemy'}} rcon.print(1)"
+        ))
+        .await?;
+        wait_ticks(server, 300).await?;
+        feed.poll().await?;
+        feed.events.clear();
+        corpse(server, true).await?;
+        let ended = end_of(server, &mut feed, case).await?;
+        if ended["kind"] == "hurt" || ended["kind"] == "engineer_died" {
+            wrong.push(format!("{worm}: {ended}"));
+        }
+    }
+    check!(case, wrong.is_empty(), "{}", wrong.join("; "));
     Ok(())
 }
