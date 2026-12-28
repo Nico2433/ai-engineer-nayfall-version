@@ -152,6 +152,9 @@ is("sure death on the way: not gone to", said("order", 5, {}, {far = {far(at(1, 
 is("sure death on the way: the next one instead", said("order", 5, {}, {far = two, stack = 100, deadly = dead(1)}), "done 2:20")
 is("one judged when the first will do", said("order", 5, {}, {far = two, stack = 100, deadly = dead()}) .. " judged " .. judged, "done 1:20 judged 1")
 is("none judged when none would be gone to", said("order", 10, {}, {far = {far(at(1, "o", 300, 5))}, deadly = dead()}) .. " judged " .. judged, "no short 10 judged 0")
+for _, row in ipairs({"any", "craft_made", "far", "can_gather", "before_drills", "gear"}) do
+  is("sure death on the way, row " .. row, said(row, 5, {}, {far = {far(at(1, "o", 300, 20))}, stack = 100, deadly = dead(1)}), "no short 5")
+end
 -- What was given: after them, one far off only when worth it.
 local function given(list, have, need)
   local t = {}

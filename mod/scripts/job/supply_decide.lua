@@ -10,16 +10,16 @@ local D = {}
 -- `calm`: a far place whose way is sure death isn't gone to.
 -- For the long way alone (D.long): `waits`: it stands at a maker for its share. `beside`: it goes at all only when a given chest or the force has some.
 D.ROWS = {
-  any = {own = true, given = true, force = true, far = true}, -- keep-fed, better rounds, a clear's ammo, a craft's raw parts
+  any = {own = true, given = true, force = true, far = true, calm = true}, -- keep-fed, better rounds, a clear's ammo, a craft's raw parts
   order = {own = true, given = true, force = true, far = "part", waits = true, calm = true}, -- give, insert, place
   order_big = {own = true, given = true, force = true, beside = true}, -- the same, a big order that drills should make
-  craft_made = {own = true, given = true, force = true, far = true, keeps = "left"}, -- a craft's made parts
+  craft_made = {own = true, given = true, force = true, far = true, keeps = "left", calm = true}, -- a craft's made parts
   quality = {own = true, given = true}, -- a ghost's part, at its quality
   own_parts = {own = true}, -- a goal's parts, out of its own buildings
-  far = {force = true, far = true, put_away = "left"}, -- the same past what it holds and was given, before it digs
-  can_gather = {far = true, put_away = "left"}, -- whether those can be had
-  before_drills = {far = true, again = "any"}, -- what an order lacks, before drills go up for it
-  gear = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left"}, -- arming, the kit
+  far = {force = true, far = true, put_away = "left", calm = true}, -- the same past what it holds and was given, before it digs
+  can_gather = {far = true, put_away = "left", calm = true}, -- whether those can be had
+  before_drills = {far = true, again = "any", calm = true}, -- what an order lacks, before drills go up for it
+  gear = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true}, -- arming, the kit
   gear_near = {own = true, given = true, force = true, keeps = "left", put_away = "left"}, -- the same: how much is about
 }
 
