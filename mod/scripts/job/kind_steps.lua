@@ -139,13 +139,31 @@ local function left_for_guns(rec, job, result)
   return true
 end
 
+-- A round that put nothing in, with nothing brought to any stop it passed over (so none is counted against a machine), is no
+-- success either: it would be planned again for ever.
+local function fail_unbrought(job)
+  local first
+  for _, s in ipairs(job.skipped) do
+    if s.action == "insert" then
+      if not s.unbrought then return end
+      first = first or s
+    end
+  end
+  if not first then return end
+  for _, done in ipairs(job.done_steps) do
+    if (done.result.inserted or 0) > 0 then return end
+  end
+  util.fail("Nothing went into any machine: " .. first.why)
+end
+
 -- A tolerant job (defense.lua: fortify, ammo upkeep) goes on past a failing step: the step is recorded in `skipped` with
 -- its reason, and so is every later step of the same `bundle` (a turret's ammo when the turret didn't go up). The job's
 -- result then comes from `defense_result` (set by defense.lua), so a partly done batch says exactly what was done.
-local function skip_step(job, step, result)
+local function skip_step(rec, job, step, result)
   local message = type(result) == "table" and result.message or tostring(result)
   job.skipped[#job.skipped + 1] = {step = job.index, action = step.action, tag = step.tag, item = step.item,
-    x = step.x, y = step.y, why = message}
+    x = step.x, y = step.y, why = message,
+    unbrought = step.action == "insert" and rec.entity.get_item_count(step.item) == 0 or nil}
   if step.bundle then job.dead[step.bundle] = true end
   M.release(job.current) -- (a ride still calling its vehicle by remote lets it go)
   job.current = nil
@@ -193,8 +211,8 @@ local function ask_again(rec, job)
   job.asks = (job.asks or 0) + 1
   for i = last, job.index + 1, -1 do table.remove(job.steps, i) end
   -- (Still the list's own takes: without the tag, arm's gear counted as taken on purpose and was never given back.)
-  local tag = job.steps[job.index].tag
-  for i, s in ipairs(fresh) do s.tag = tag table.insert(job.steps, job.index + i, s) end
+  local tag, must = job.steps[job.index].tag, job.steps[job.index].must
+  for i, s in ipairs(fresh) do s.tag, s.must = tag, must table.insert(job.steps, job.index + i, s) end
   return true
 end
 
@@ -212,9 +230,9 @@ local kind_steps = {
       local why = "it took over 3 minutes without getting anywhere (the engineer at " .. serpent.line(util.pos(e.position)) ..
         (walk and (", walking to " .. geometry.short_text(walk.target)) or "") ..
         (crafts.busy(rec) and (", " .. crafts.size(rec) .. " crafts queued: " .. crafts.stands(rec)) or "") .. ")"
-      if job.tolerant and job.current then
+      if job.tolerant and job.current and not job.steps[job.index].must then
         -- (A tolerant job - a long ride or walk to far chests - skips what is stuck, halts, and goes on with the next step.)
-        skip_step(job, job.steps[job.index], why)
+        skip_step(rec, job, job.steps[job.index], why)
         engineer.halt(rec)
       else
         step_failure(job, why)
@@ -225,8 +243,8 @@ local kind_steps = {
       local how = ask_again(rec, job)
       if how == "wait" then return nil end
       if again.why and not how then
-        if not job.tolerant then step_failure(job, again.why, again.describe) end
-        skip_step(job, job.steps[job.index], again.why)
+        if not job.tolerant or job.steps[job.index].must then step_failure(job, again.why, again.describe) end
+        skip_step(rec, job, job.steps[job.index], again.why)
         return nil
       end
       job.results[#job.results + 1] = again.why and {gone_elsewhere = again.why} or nil
@@ -237,10 +255,11 @@ local kind_steps = {
       while step and job.tolerant and step.bundle and job.dead[step.bundle] do
         job.index = job.index + 1
         job.skipped[#job.skipped + 1] = {step = job.index, action = step.action, tag = step.tag, item = step.item,
-          x = step.x, y = step.y, why = "its " .. (job.steps[step.bundle] and job.steps[step.bundle].action or "first step") .. " failed"}
+          x = step.x, y = step.y, unbrought = true, why = "its " .. (job.steps[step.bundle] and job.steps[step.bundle].action or "first step") .. " failed"}
         step = job.steps[job.index + 1]
       end
       if not step then
+        if job.tolerant and not job.defense then fail_unbrought(job) end
         if job.tolerant and M.defense_result then return M.defense_result(rec, job) end
         local empty, note = job.empty, nil
         if empty then
@@ -274,7 +293,7 @@ local kind_steps = {
       if not ok then util.unexpected("step " .. kind, sub) end
       if not ok and type(sub) == "table" and sub.pending then error(sub, 0) end
       if not ok and step.optional or not ok and came_short(rec, job, sub) then pass_over(rec, job); return nil end
-      if not ok and job.tolerant then skip_step(job, step, sub); return nil end
+      if not ok and job.tolerant and not step.must then skip_step(rec, job, step, sub); return nil end
       if not ok then step_failure(job, sub) end
       sub.kind, sub.listed = kind, true
       if kind == "take" and step.item then sub.round = in_round(job.steps, step.item, step) or nil end
@@ -292,8 +311,8 @@ local kind_steps = {
       pass_over(rec, job)
       return nil
     end
-    if not ok and job.tolerant then
-      skip_step(job, job.steps[job.index], result)
+    if not ok and job.tolerant and not job.steps[job.index].must then
+      skip_step(rec, job, job.steps[job.index], result)
       engineer.halt(rec)
       return nil
     end

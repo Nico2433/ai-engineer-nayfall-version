@@ -48,6 +48,8 @@ pub(super) const ROWS: &[Row] = &[
     // Where an item is had: one choice, supply's. What still asks a chooser beside it goes a step at a time.
     ("where-from", r"\bsupply\.(?:plan|find|take_steps|stock|left|upto)\(|\b(?:base|base_supply)\.(?:find|available|chests_holding|holders|source_near|before_drills|far|going|worth|pads)\(|\b(?:allowed_chests|given_chests|given_machines|machines_with|take_from|starter_takes|in_stock|fetch_steps|stocked)\(|\bsupply_given\.(?:list|holdings)\(|\bchest_spare\.(?:counter|half)\(|\bchoice\.pick\(|\bown_sources\(", "supply.find(rec,item,q,n,o)", "job/supply* job/base_supply* job/jobs_own_stock job/jobs_chests job/chest_spare knowledge/supply_choice core/containers", "where an item is had is supply's to say: ask supply"),
     ("supply-table", r#""scripts\.job\.supply_decide"|\.ROWS\b"#, "local row=d.ROWS.order", "job/supply* job/base_supply_view", "who takes from where is supply's table: ask supply"),
+    // A trip that feeds machines: the round's. What makes such a list beside it is counted, and may only shrink.
+    ("feed-trip", r#"\baction\s*=\s*"insert""#, r#"{action="insert",item=i}"#, "auto/autopilot_actions", "a list of machines to feed is walked by the round (auto/autopilot_actions.round): give it the visits"),
     // The body.
     ("walking", r"\.walking_state=[^=]*walking=true", "e.walking_state={walking=true}", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction combat/capsule", "walking is job/jobs_walking's; only a fight or a box it can't path out of steps by itself"),
     ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "the trigger has one writer: ask engineer.aim"),

@@ -252,8 +252,9 @@
     "init": "function",
     "insert": "function",
     "mine": "function",
-    "route": "function",
+    "round": "function",
     "take": "function",
+    "visits_to": "function",
     "xy": "function"
   },
   "autopilot_again": {
@@ -319,7 +320,6 @@
     "DRILL": "string",
     "EAST": "number",
     "FILL": "number",
-    "FUEL_STOP": "string",
     "FURNACE": "string",
     "GEAR": "string",
     "GEAR_BATCH": "number",
