@@ -34,12 +34,16 @@ end
 -- where the walk is sure death (knowledge/calm). Asked once for
 -- those of `places` (lists of what a round may go to) in one 32-tile square, of the walk to their middle, and only where a visit is
 -- wanted. (Of what a round may go to, not of its stops: the fuel round asks before it has chosen them, to share out its fuel.)
--- What is left is asked again the next pass; said once while it lasts (again only after LEFT_SAID with nothing left). Nor to
+-- That answer is the engineer's for the tick: every round planned in it takes it, whoever's middle it was asked of (a round comes
+-- back empty when its walks are death, and the next is planned at once). What is left is asked again the next pass; said once while it lasts (again only after LEFT_SAID with nothing left). Nor to
 -- one that kept refusing, or that a gun keeps it from.
 local LEFT_SAID = 5 * 60 * 60
+-- What calm.walk said of a square, for an engineer in one tick: true, or the sentence. A module local: it holds nothing past the
+-- tick, and every machine of a multiplayer game works the tick out the same.
+local walked = {tick = -1, of = {}}
 local function visits_to(rec, places)
   local function square(p) return math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
-  local middles, asked = nil, {}
+  local middles
   return function(entity)
     local at = entity.position
     local rests = ap_core.stop_rests(rec, at.x, at.y)
@@ -56,21 +60,25 @@ local function visits_to(rec, places)
       end
     end
     local key = square(at)
-    if asked[key] == nil then
+    if walked.tick ~= game.tick then walked = {tick = game.tick, of = {}} end
+    local whose = rec.id .. ":" .. rec.entity.surface.index .. ":" .. key -- (no key of the save)
+    local said = walked.of[whose]
+    if said == nil then
       local m = middles[key]
       local spot = m and {x = m.x / m.n, y = m.y / m.n} or at
       local level, v = how_near.walk(rec.entity, spot)
-      asked[key] = true
+      said = true
       if level == "death" then
-        asked[key] = "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: walking there is sure death (" ..
+        said = "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: walking there is sure death (" ..
           (v.units + v.guns + v.unknown) .. " enemies). I go back once it's safe."
         local s = state(rec)
-        if game.tick - (s.left_for_death or -LEFT_SAID) >= LEFT_SAID then tell(rec, asked[key]) end
+        if game.tick - (s.left_for_death or -LEFT_SAID) >= LEFT_SAID then tell(rec, said) end
         s.left_for_death = game.tick
       end
+      walked.of[whose] = said
     end
-    if asked[key] == true then return true end
-    return false, asked[key]
+    if said == true then return true end
+    return false, said
   end
 end
 
