@@ -157,7 +157,7 @@ local kind_recover = {
   start = function(rec, args)
     if not args.quiet then rec.corpse_held = nil end -- (asked for: what a stop held is let go)
     local e = rec.entity
-    local job = {force = args.force or nil, quiet = args.quiet or nil}
+    local job = {force = args.force or nil, quiet = args.quiet or nil, odds = args.odds} -- (the mod's own is judged before it starts)
     local c
     if args.quiet then
       c = args.corpse and deaths.find(rec, args.corpse)

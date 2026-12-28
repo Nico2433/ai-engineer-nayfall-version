@@ -389,7 +389,27 @@ async fn sent_again(server: &Server) -> R<()> {
         );
         "refused"
     };
-    verdict("again", word, "refused")
+    verdict("again", word, "refused")?;
+
+    // The trip it starts by itself too: what it was judged by stays with that corpse.
+    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil for _,u in ipairs(storage.asleep) do u.destroy() end \
+        storage.body.destroy() r.corpses={} r.entity.teleport({0,0}) rcon.print(1)").await?;
+    corpse_at(server, 60).await?;
+    modl(
+        server,
+        "storage.engineers[0].corpses[1].next_check=0 rcon.print(1)",
+    )
+    .await?;
+    until(server, "it goes by itself", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
+    modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    let kept = say(server, "local c=mod('deaths').find(storage.engineers[0],storage.body) rcon.print(tostring(c~=nil and c.tried~=nil))").await?;
+    check!(
+        case,
+        kept == "true",
+        "a trip by itself it died on isn't remembered: {kept}"
+    );
+    Ok(())
 }
 
 /// Nothing but the engineer at `x`, whole, in its armor or none, with no job.

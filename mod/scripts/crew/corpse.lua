@@ -10,6 +10,7 @@ local gui = require("scripts.ui.gui")
 local danger = require("scripts.knowledge.danger")
 local deaths = require("scripts.crew.deaths")
 local lightning = require("scripts.core.lightning")
+local job_chain = require("scripts.core.job_chain")
 local how_near = require("scripts.knowledge.calm")
 local M = {}
 
@@ -22,13 +23,17 @@ local function tell(rec, text)
   if player and player.connected then gui.log(rec.id, rec.name or "Engineer", text, true) end
 end
 
+-- The trip to a corpse it is on, ordered or its own, under way or set aside; nil: none.
+function M.trip(rec)
+  return job_chain.find(rec, function(job) return job.kind == "recover" end)
+end
+
 -- on_entity_died: where it died, for danger.lua and to find the corpse in on_post_entity_died.
--- `dropped`: the order the death cut, when there was one.
-function M.died(rec, entity, cause, dropped)
+-- `trip`: the one it was on (M.trip, read before the death ended its jobs), when there was one.
+function M.died(rec, entity, cause, trip)
   danger.record_death(entity.surface, entity.position, cause)
-  -- (A forced trip it died on: what it was judged by is kept with that corpse.)
-  local trip = dropped and dropped.kind == "recover" and dropped.force and dropped.corpse and dropped or nil
-  local going = trip and trip.corpse.valid and deaths.find(rec, trip.corpse)
+  -- (A trip it died on: what it was judged by is kept with that corpse.)
+  local going = trip and trip.odds and trip.corpse and trip.corpse.valid and deaths.find(rec, trip.corpse)
   if going then going.tried = trip.odds end
   rec.dying = entity.unit_number
 end
@@ -96,9 +101,9 @@ function M.tick()
             end
             break
           end
-          local stop, _, why = how_near.trip(e, c.entity.position)
+          local stop, odds, why = how_near.trip(e, c.entity.position)
           if not stop then
-            local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity})
+            local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity, odds = odds})
             if not ok then util.unexpected("job recover", err) end
             if ok then
               tell(rec, "Going back for my corpse at " .. geometry.short_text(c.position) .. " (" .. c.items .. " items) to get my things back.")
