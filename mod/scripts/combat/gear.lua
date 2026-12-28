@@ -145,14 +145,18 @@ end
 -- the area ammo kept off for its blast. (The plan is only worked out when two answers differ: it costs about a millisecond.)
 function M.load(e, gun, ctx)
   local loaded = ctx.loaded
-  local function tier(name, n)
+  local function rounds(name, n)
     if name == loaded then n = n + (ctx.slot_count or 0) end
-    return n * (prototypes.item[name].magazine_size or 1) >= D.ENOUGH and 1 or 0
+    return n * (prototypes.item[name].magazine_size or 1)
   end
-  local function of(area, score)
+  local ap = gunproto.attack(prototypes.item[gun])
+  local function tier(name, n) return D.tier(e.force, ap, name, rounds(name, n)) end
+  -- (The priority gun against the toughest is fired from afar: what flies past near counts there.)
+  local function afar(name, n) return rounds(name, n) >= D.ENOUGH and 1 or 0 end
+  local function of(area, score, rank)
     local c = {}
     for k, v in pairs(ctx) do c[k] = v end
-    c.tier, c.score = tier, score
+    c.tier, c.score = rank or tier, score
     c.filter = function(name) return threat.hits_area(name) == area end
     return arms.pick(c)
   end
@@ -171,7 +175,7 @@ function M.load(e, gun, ctx)
   if area and (not plain or is("area")) then return area, off end
   local top = plain and priority_of(e)
   if top then
-    local one = of(false, function(name) return arms.gun_value(e.force, gun, {entry_of(e, top)}, name) end)
+    local one = of(false, function(name) return arms.gun_value(e.force, gun, {entry_of(e, top)}, name) end, afar)
     if one and one ~= plain and is("priority") then return one, off end
   end
   return plain, off

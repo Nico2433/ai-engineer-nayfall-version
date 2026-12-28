@@ -40,6 +40,13 @@ end
 -- tiles), not by what one hit does to one target: an explosive rocket over a plain one that hits harder alone.
 function D.group_score(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end
 
+-- How a gun's plain rounds rank before what they do, the general gun's order: `rounds` enough of them, then those that hit what is
+-- near. (`dead` hangs on the gun as well as on the round: `ap`.) The plan and the hand both ask it. Not for the priority gun's choice
+-- against the toughest: that one is fired from afar.
+function D.tier(force, ap, name, rounds)
+  return (rounds >= D.ENOUGH and 2 or 0) + (threat.shot_stats(force, ap, name).dead == nil and 1 or 0)
+end
+
 -- A gun's standing with an ammo: its range, whether it hits an area, and damage a second with it. A gun with less than enough of it ranks
 -- after the guns that have it (`enough`). Returns two: as a plain gun (its best ammo without a blast, against those it is armed for)
 -- and as an area gun (its best by what the blast does to a group); nil where it has no such ammo.
@@ -48,8 +55,7 @@ function D.gun(facts, g)
   local cats = arms.categories(ap)
   local function rounds_of(name) return facts.n(name) * magazine(name) end
   local avail = function(name) return facts.can(name) and 1 or 0 end
-  -- (Ammo that has the rounds beats ammo that has not; then the damage.)
-  local tier = function(name) return rounds_of(name) >= D.ENOUGH and 1 or 0 end
+  local tier = function(name) return D.tier(facts.force, ap, name, rounds_of(name)) end
   -- The ammo the gun has loaded now: kept unless another is clearly better (15% more damage: arms.pick's rule, the one arm and the fill
   -- use too) - the loadout doesn't flip between two near ammos as stock counts change.
   local loaded

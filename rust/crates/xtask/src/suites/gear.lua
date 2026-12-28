@@ -213,6 +213,23 @@ do
   b.destroy()
 end
 
+-- Rounds that fly past what is near give way to weaker ones that hit it, with enough of those: in the plan and in the hand.
+local PAST = "fx-past-magazine"
+row("rounds that hit what is near come before stronger ones that fly past", {hold = {SMG}, ammo = {[PAST] = 100, [YELLOW] = 100}},
+  "general=submachine-gun(firearm)")
+row("a handful of the near ones is not enough", {hold = {SMG}, ammo = {[PAST] = 100, [YELLOW] = 2}}, "general=submachine-gun(fx-past)")
+for _, x in ipairs({{"the hand loads the near ones", 20, nil, YELLOW}, {"the hand changes to the near ones", 20, PAST, YELLOW},
+    {"the hand keeps the others over a handful", 2, PAST, PAST}, {"the hand loads the others over a handful", 2, nil, PAST}}) do
+  local b = game.surfaces[1].create_entity{name = "character", position = {0, 0}, force = with()}
+  b.insert{name = YELLOW, count = x[2]}
+  b.insert{name = PAST, count = 10}
+  local function load() return tostring(G.load(b, SMG, {holder = b.get_main_inventory(), hand = true, e = b, at = b.position, enemies = {},
+    cats = mod("arms").categories(mod("gun_proto").attack(prototypes.item[SMG])), loaded = x[3], slot_count = x[3] and 10 or 0})) end
+  local first = load()
+  is(x[1], first .. " " .. load(), x[4] .. " " .. x[4])
+  b.destroy()
+end
+
 -- 9. Every gun weighed, the best first.
 do
   local _, r = said(plain)
