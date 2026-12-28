@@ -18,7 +18,7 @@ local REPATHS = 2         -- path requests before giving up / teleporting
 local DETOURS = 4         -- points to go round worms by, a walk
 local LOOK_AGAIN = 24     -- tiles walked before the way is looked at again
 -- Jobs that weigh enemies on their way by their own rules: no way round is added to their walks.
-local OWN_WAY = {clear = true, recover = true, drive = true, evade = true}
+local OWN_WAY = {clear = true, drive = true, evade = true}
 
 ---------------------------------------------------------------------------
 -- Its own robots: a careful player lets the personal construction robots dock before going far, or they chase it and run dry.
