@@ -11,6 +11,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         o.space_age = true;
         o
     };
+    // (With FACTORIO_MODS these two are played with the owner's modpack: what is heard is read from its prototypes.)
+    let packed = || match std::env::var_os("FACTORIO_MODS") {
+        Some(_) => super::super::combat_dump::combat_options("nauvis", ports::DEFENSE_LOADOUT),
+        None => Ok(options()),
+    };
     if wanted("mendheld") {
         session.server(options(), mend_held).await?;
     }
@@ -24,10 +29,38 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(options(), read::own_pack).await?;
     }
     if wanted("bittensilo") {
-        session.server(options(), read::bitten_silo).await?;
+        let mut o = packed()?;
+        o.fixture_mods = vec![read::loader_fixture_mod()];
+        // (The filters are built from the prototypes: a second machine loading the save, as a player who joins does, has to
+        // register the same ones.)
+        let save = crate::suites::util::OwnSave::new("bittensilo-save")?;
+        let first = std::cell::RefCell::new(String::new());
+        session
+            .server(o.clone(), async |server: &Server| {
+                read::bitten_silo(server).await?;
+                *first.borrow_mut() = modl(server, read::FILTERS).await?;
+                server.keep_save(&save).await
+            })
+            .await?;
+        o.save = Some(save.to_path_buf());
+        session
+            .server(o, async |server: &Server| {
+                let joined = modl(server, read::FILTERS).await?;
+                let first = first.borrow();
+                check!(
+                    "defense/bittensilo",
+                    joined == *first
+                        && joined.contains("fusion-reactor")
+                        && joined.contains("loader"),
+                    "a loading registers the same filters: {first} / {joined}"
+                );
+                println!("read\tbittensilo\tfilters after a loading, the same\t{joined}");
+                Ok(())
+            })
+            .await?;
     }
     if wanted("stopmend") {
-        session.server(options(), read::stop_mend).await?;
+        session.server(packed()?, read::stop_mend).await?;
     }
     if wanted("robotsask") {
         session.server(options(), read::robots_ask).await?;

@@ -168,15 +168,40 @@ pub(super) async fn own_pack(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// A rocket silo, a logistic chest, a tank and (to show the bite is heard) a wall of its own, each bitten by a biter, packs held.
+/// What the damage, death and after-death events are filtered by.
+pub(super) const FILTERS: &str = "local f,d=script.get_event_filter,defines.events \
+    rcon.print(serpent.line({f(d.on_entity_damaged),f(d.on_entity_died),f(d.on_post_entity_died)},{comment=false}))";
+
+/// A loader a mod lets be built (the base game's is hidden, with no item that can be had).
+pub(super) fn loader_fixture_mod() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"types-fixture","version":"0.0.1","title":"a loader that can be built","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local loader = table.deepcopy(data.raw.loader.loader)
+loader.name, loader.hidden, loader.minable = "aie-loader", false, {mining_time = 0.1, result = "aie-loader"}
+loader.flags = {"placeable-neutral", "player-creation"}
+data:extend{loader, {type = "item", name = "aie-loader", icon = "__base__/graphics/icons/loader.png", stack_size = 50, place_result = "aie-loader"}}
+"#;
+    (
+        "types-fixture".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data.lua".to_string(), data.to_string()),
+        ],
+    )
+}
+
+/// A rocket silo, a logistic chest, a tank, a fusion reactor, a mod's loader and (to show the bite is heard) a wall of its own, each
+/// bitten by a biter, packs held.
 pub(super) async fn bitten_silo(server: &Server) -> R<()> {
     let case = "bittensilo";
     let _feed = kitnext::world(server).await?;
+    let mut left = Vec::new();
     for (name, x) in [
         ("stone-wall", 8),
         ("rocket-silo", 14),
         ("storage-chest", 8),
         ("storage-tank", 8),
+        ("fusion-reactor", 8),
+        ("aie-loader", 8),
     ] {
         fresh(server, &format!(
             "e.insert{{name='repair-pack',count=5}} local t=put('{name}',{x}.5,0.5) storage.t_wall=t local b=s.create_entity{{name='small-biter',position=s.find_non_colliding_position('small-biter',{{{x},12}},10,0.5),force='enemy'}} \
@@ -194,12 +219,15 @@ pub(super) async fn bitten_silo(server: &Server) -> R<()> {
         wait_ticks(server, 900).await?;
         let later = ask(server, now).await?;
         read(case, &format!("{name}, 15 s later"), &later);
-        check!(
-            "defense/bittensilo",
-            later["health"] == later["max"] && later["listed"] == false,
-            "{name}: a bite on it is mended: {later}"
-        );
+        if later["health"] != later["max"] || later["listed"] != false {
+            left.push(format!("{name}: {later}"));
+        }
     }
+    check!(
+        "defense/bittensilo",
+        left.is_empty(),
+        "a bite on each is mended: {left:?}"
+    );
     Ok(())
 }
 
