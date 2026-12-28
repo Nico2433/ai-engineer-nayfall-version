@@ -1,4 +1,6 @@
 -- Job part, job kind ghosts (building blueprint ghosts), preflight and results.
+local access = require("scripts.core.access")
+local core_proto = require("scripts.core.proto")
 local shared = require("scripts.job.jobs_shared")
 local crafts = require("scripts.crew.crafts")
 local M = shared.facade
@@ -185,7 +187,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
     -- An entry with no `ghost` is a plain need.)
     local ghost = g.ghost
     -- (Ghosts left to the robots take nothing of the engineer's.)
-    if g.item and not g.robots and (not ghost or (ghost.valid and M.ghost_allowed(rec, ghost, by_player) and not M.ghost_reserved(rec, ghost, keep and keep.goal))) then
+    if g.item and not g.robots and (not ghost or (ghost.valid and access.ghost_allowed(rec, ghost, by_player) and not M.ghost_reserved(rec, ghost, keep and keep.goal))) then
       buildable = buildable + 1
       if g.quality == "normal" then need[g.item] = (need[g.item] or 0) + g.per end
     end
@@ -246,7 +248,7 @@ function M.ghosts_in(rec, args, center, radius)
   if not args.name then return found end
   local out = {}
   for _, ghost in ipairs(found) do
-    if ghost.ghost_name == args.name or M.ghost_item(ghost) == args.name then out[#out + 1] = ghost end
+    if ghost.ghost_name == args.name or core_proto.ghost_item(ghost) == args.name then out[#out + 1] = ghost end
   end
   return out
 end
@@ -278,7 +280,7 @@ local kind_ghosts = {
     local found = M.ghosts_in(rec, args, center, radius)
     local list = {}
     for _, ghost in ipairs(found) do
-      local item, per = M.ghost_item(ghost)
+      local item, per = core_proto.ghost_item(ghost)
       list[#list + 1] = {ghost = ghost, name = ghost.ghost_name, item = item, per = per or 1, quality = ghost.quality.name,
         d = util.distance(center, ghost.position), x = ghost.position.x, y = ghost.position.y,
         pos = {x = ghost.position.x, y = ghost.position.y}, tile = ghost.type == "tile-ghost" or nil}

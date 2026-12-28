@@ -1,5 +1,6 @@
 -- Tools that look: observe (with its machine and ghost summaries), find, marks, memory, inventory.
 local access = require("scripts.core.access")
+local core_proto = require("scripts.core.proto")
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local route = require("scripts.crew.vehicle_route")
@@ -116,7 +117,7 @@ local function ghost_summary(rec, found)
       k.count = k.count + 1
       local d = util.distance(e.position, g.position)
       if not k.d or d < k.d then k.d, k.nearest = d, util.pos(g.position) end
-      local item, n = jobs.ghost_item(g)
+      local item, n = core_proto.ghost_item(g)
       local reserved = jobs.ghost_reserved(rec, g)
       if reserved then
         local b = blocked[reserved.key]

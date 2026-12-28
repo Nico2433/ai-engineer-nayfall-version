@@ -4,6 +4,7 @@ local geometry = require("scripts.core.geometry")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
+local access = require("scripts.core.access")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
@@ -51,24 +52,6 @@ local GHOST_RETRY = 60             -- waiting (smelting, drills): look again thi
 
 local GHOST_CHECKS = 20            -- ghosts checked (and skipped) at most a tick
 
--- Whether the engineer may build `ghost` for its owner: last_user nil (a script or planner mod's ghost, or
--- a player no longer in the save), the owner, or a player allowed to talk to this engineer (access.may_talk).
-function M.ghost_allowed(rec, ghost, by_player)
-  local user = ghost.last_user
-  if not user then return true end
-  if not by_player then return util.may_use(rec, user) end
-  local index = user.index
-  if by_player[index] == nil then by_player[index] = not not util.may_use(rec, user) end
-  return by_player[index]
-end
-
--- The item (name, count) that places a ghost, or nil.
-function M.ghost_item(ghost)
-  local place = ghost.ghost_prototype.items_to_place_this
-  local first = place and place[1]
-  return first and first.name, first and (first.count or 1)
-end
-
 local function ghost_foot(ghost)
   local p = ghost.position
   if ghost.type == "entity-ghost" then
@@ -114,8 +97,8 @@ end
 -- Why a ghost can't be built whatever the engineer holds, or nil: whose it is, its item, and what GROUND says of its ground. Not
 -- whether it is dangerous there: unsafe_spot, asked after this.
 local function ghost_refusal(rec, job, ghost)
-  if not M.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
-  if not M.ghost_item(ghost) then return "no item places it" end
+  if not access.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
+  if not core_proto.ghost_item(ghost) then return "no item places it" end
   local entity = ghost.type == "entity-ghost"
   return ground.said(ground.at(rec, {name = entity and ghost.ghost_name or nil, position = ghost.position,
     direction = entity and util.direction_index(ghost.direction) or 0, own = job.goal, box = not entity and ghost_foot(ghost) or nil}, "ghosts"))
@@ -256,7 +239,7 @@ function M.robots_share(rec, things, all)
       local item, per, quality, mend
       local spot = g.type == "spot"
       if g.type == "entity-ghost" or g.type == "tile-ghost" then
-        item, per = M.ghost_item(g)
+        item, per = core_proto.ghost_item(g)
         quality = g.quality.name
       elseif spot then
         item, per, quality = g.item, g.per, g.quality
