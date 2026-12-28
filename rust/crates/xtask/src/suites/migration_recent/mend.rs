@@ -13,8 +13,10 @@ const WORLD: &str = concat!(
     "local s=game.surfaces[1] s.peaceful_mode=true for _,x in pairs(s.find_entities_filtered{area={{-60,-60},{60,60}}}) do if x.type~='character' then x.destroy() end end ",
     "local t={} for x=-60,59 do for y=-60,59 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) ",
     "local rec=storage.engineers[0] rec.defense=rec.defense or {} rec.defense.kit_on=false rec.entity.teleport({0,0}) rec.entity.insert{name='repair-pack',count=10} ",
+    // (A release before guard_places, 0.2.79, keeps them in a list of its own, which the loading turns into places.)
+    "local has,P=pcall(mod,'guard_places') ",
     "storage.walls={} for i,p in ipairs({{10.5,0.5},{-10.5,0.5},{0.5,12.5}}) do ",
-    "local w=assert(s.create_entity{name='stone-wall',position=p,force=rec.entity.force}) w.health=10 storage.walls[i]=w mod('guard_places').damaged(w) end ",
+    "local w=assert(s.create_entity{name='stone-wall',position=p,force=rec.entity.force}) w.health=10 storage.walls[i]=w if has then P.damaged(w) else rec.defense.repairs=rec.defense.repairs or {} rec.defense.repairs[w.unit_number]=w end end ",
     "mod('jobs').start(rec,'repair',{defense='repair'}) rcon.print('ok')",
 );
 
