@@ -20,6 +20,7 @@ local by_type = require("scripts.core.built")
 local feeders = require("scripts.core.feeders")
 local choice = require("scripts.knowledge.supply_choice")
 local marks = require("scripts.crew.marks")
+local chest_spare = require("scripts.job.chest_spare")
 local SUPPLY_RADIUS, SUPPLY_SCAN_TICKS, owned, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.SUPPLY_SCAN_TICKS, jobs_supply.owned, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 
 local P = {}
@@ -183,7 +184,10 @@ local function collected(rec, job, target)
       if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then return false end
       local got = base_supply.take_out(rec, m, job.item, math.min(need, takeable(m, job.item)))
       job.collected = (job.collected or 0) + got
-      if got > 0 then job.gave_at = game.tick end
+      if got > 0 then
+        job.gave_at = game.tick
+        chest_spare.emptied(job.emptied, m, job.item)
+      end
       local short = target > e.get_item_count(job.item)
       -- (What a furnace is short of says more than its status, as in kind_take.)
       local lacks = short and short_input(m, job.item)

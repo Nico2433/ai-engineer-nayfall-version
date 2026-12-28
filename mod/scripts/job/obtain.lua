@@ -10,6 +10,8 @@ local crafts = require("scripts.crew.crafts")
 local engineer = require("scripts.crew.engineer")
 local base_supply = require("scripts.job.base_supply")
 local supply = require("scripts.job.supply")
+local chest_spare = require("scripts.job.chest_spare")
+local sorted = require("scripts.core.sorted")
 local jobs_supply = require("scripts.job.jobs_supply")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local jobs_policy = require("scripts.job.jobs_policy")
@@ -41,7 +43,8 @@ end
 -- `job` fetches `ask.need` more of `ask.item` than it holds now: tick it (O.tick) until it says it is over.
 function O.start(rec, job, ask)
   job.obtain = {item = ask.item, target = rec.entity.get_item_count(ask.item) + ask.need, exclude = ask.exclude, row = row(rec, ask),
-    since = game.tick, out = set(ask.exclude), visited = set(ask.exclude), been = set(ask.exclude), asks = 0, trips = 0, taken = 0, base_taken = 0, receipts = {}}
+    since = game.tick, out = set(ask.exclude), visited = set(ask.exclude), been = set(ask.exclude), asks = 0, trips = 0, taken = 0, base_taken = 0, receipts = {},
+    chests = {}, emptied = {}}
 end
 
 -- The takes of a round's lines, `n` of the item in all.
@@ -50,6 +53,7 @@ local function takes(rec, st, lines, n)
   for _, line in ipairs(lines) do
     local count = math.min(line.avail, n)
     out[#out + 1], n, st.been[line.unit] = supply.step(rec, line, st.item, count), n - count, true
+    if st.chests then st.chests[line.unit] = line.entity end
   end
   return out
 end
@@ -171,6 +175,10 @@ local function round(rec, job, st)
     if result.taken then st.collected = (st.collected or 0) + (result.taken[1] and result.taken[1].count or 0) end
     st.base_taken, st.changed = st.base_taken + (result.from_base or 0), result.changed or st.changed
     for _, line in ipairs(result.receipts or {}) do st.receipts[#st.receipts + 1] = line end
+    local step = st.steps[1]
+    if st.chests and rec.entity.get_item_count(step.item) > st.had then
+      chest_spare.emptied(st.emptied, st.chests[step.expect_unit or step.from.unit], step.item)
+    end
     came_short(rec, st)
     drop(rec, st)
   end
@@ -259,6 +267,12 @@ function O.tick(rec, job)
   job.collected = st.collected and (job.collected or 0) + st.collected or job.collected
   job.from_base = {taken = st.taken + st.base_taken + (st.collected or 0) + (job.from_base and job.from_base.taken or 0),
     receipts = st.receipts[1] and st.receipts or nil, changed = st.changed}
+  local without = {}
+  for _, unit in ipairs(sorted.keys(st.emptied or {})) do without[#without + 1] = st.emptied[unit] end
+  if without[1] then
+    local said = "taking the " .. st.item .. " left " .. table.concat(without, " and ") .. " without"
+    job.leaves_without = job.leaves_without and (job.leaves_without .. "; " .. said) or said
+  end
   job.describe = st.said or job.describe
   job.obtain, job.walk = nil, nil
   engineer.halt(rec)

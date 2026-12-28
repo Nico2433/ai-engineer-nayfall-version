@@ -137,6 +137,47 @@ fn scenes() -> Vec<Scene> {
         ),
         // (An order goes far when nothing near has it and the walk is worth it, to the force's chests too.)
         scene(
+            "a take that leaves a fed machine's chest empty names the machine",
+            false,
+            beside!(
+                "local c=chest(6.5,4.5,'iron-plate',8) M.designate(rec,c,'build') put('burner-inserter',7.5,4.5,defines.direction.west).disabled_by_script=true put('assembling-machine-1',9.5,4.5).set_recipe('iron-gear-wheel')"
+            ),
+            put,
+            "",
+            &[
+                "at(4.5,4.5)==8",
+                "said:find('left the assembling-machine-1 at',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "one that leaves some in it names nothing",
+            false,
+            beside!(
+                "local c=chest(6.5,4.5,'iron-plate',2000) M.designate(rec,c,'build') put('burner-inserter',7.5,4.5,defines.direction.west).disabled_by_script=true put('assembling-machine-1',9.5,4.5).set_recipe('iron-gear-wheel')"
+            ),
+            put,
+            "",
+            &["at(4.5,4.5)==8", "not said:find('without',1,true)"],
+        ),
+        scene(
+            "a chest that feeds a belt: nothing to name",
+            false,
+            beside!(
+                "local c=chest(6.5,4.5,'iron-plate',8) M.designate(rec,c,'build') put('burner-inserter',7.5,4.5,defines.direction.west).disabled_by_script=true put('transport-belt',8.5,4.5)"
+            ),
+            put,
+            "",
+            &["at(4.5,4.5)==8", "not said:find('without',1,true)"],
+        ),
+        scene(
+            "a chest that feeds nothing: nothing to name",
+            false,
+            beside!("local c=chest(6.5,4.5,'iron-plate',8) M.designate(rec,c,'build') "),
+            put,
+            "",
+            &["at(4.5,4.5)==8", "not said:find('without',1,true)"],
+        ),
+        scene(
             "the same with it off: a production chest farther off stays",
             false,
             beside!("fed(110.5,0.5,'iron-plate',800)"),
