@@ -51,13 +51,14 @@ flowchart TD
   held -->|yes| stays([Stays until a message, autopilot or recover_corpse]):::good
   held -->|no| night{Lightning, and no rod?}:::ask
   night -->|yes| dawn([Waits for dawn, said once]):::good
-  night -->|no| near{Enemies near the body or the way?}:::ask
+  night -->|no| near{Enemies near the way or the body?}:::ask
   near -->|yes| later([Left for a minute; the owner and the AI are told once]):::good
-  near -->|no| go[Walks to the most valuable body]:::act
+  near -->|no| safe{A safe way, there and back?}:::ask
+  safe -->|no| later
+  safe -->|yes| go[Walks to the most valuable body]:::act
   order([recover_corpse]):::start --> deadly{Sure death, or a trip it died on unchanged?}:::ask
   deadly -->|"yes"| no([Refused, with what would make it possible]):::bad
-  deadly -->|"a deadly way, not forced"| no
-  deadly -->|"else: arms from its chests if the way is risky"| go
+  deadly -->|"no: arms from its chests if the way isn't safe, says so if it is risky"| go
   go --> meet{Enemies on the way?}:::ask
   meet -->|yes| back([Turns back and says why]):::bad
   meet -->|no| grab[Within reach: armor and guns first, put on; then the rest, as far as it fits]:::act
@@ -74,12 +75,12 @@ flowchart TD
 | `idle` | `crew/corpse.lua` `tick`; `crew/deaths.lua` `due`, `ranked` | `corpse/safe` |
 | `held`, `stays` | `job/jobs.lua` `stop`; `crew/corpse.lua` `tick` | `corpse/stopped` |
 | `night`, `dawn` | `core/lightning.lua` `waits_for_dawn` | `planets/night-corpse` |
-| `near`, `later` | `crew/corpse.lua` `unsafe` | `survive/near`, `corpse/unsafe` |
-| `order`, `deadly`, `no` | `tool/tools_combat.lua` `recover_corpse`; `job/kind_recover.lua` `next_corpse` | `corpse/tool`, `survive/list` |
+| `near`, `safe`, `later` | `crew/corpse.lua` `tick`; `knowledge/calm.lua` `trip` | `survive/near`, `corpse/unsafe`, `defense/judges` |
+| `order`, `deadly`, `no` | `tool/tools_combat.lua` `recover_corpse`; `job/kind_recover.lua` `next_corpse`; `knowledge/calm.lua` `trip` | `corpse/tool`, `survive/list`, `defense/again` |
 | `go` | `job/kind_recover.lua` `next_corpse` | `corpse/safe` |
-| `meet`, `back` | `job/kind_recover.lua` `tick`; `knowledge/calm.lua` `turns` | `defense/calmcloser` |
+| `meet`, `back` | `job/jobs_walking.lua` `approach`; `knowledge/calm.lua` `turns` | `defense/calmcloser`, `corpse/turn` |
 | `grab`, `done` | `job/kind_recover.lua` `grab_corpse`, `take_corpse` | `corpse/safe`, `full/recover`, `full/gear-first` |
 
 An order is what the player or the model asks for; a job's own walk or take isn't judged so (`defense/calmown`). A walk away from what is already on it is never refused, surrounded too (`defense/calmaway`, `defense/calmround`); enemies ahead that are not on it yet run at it as it runs at them, and it doesn't stop short within a second's run of them (`defense/calmahead`). The body's time left is said at the death and near its end, when a mod gives bodies one; the base game keeps them (`defense/calmlast`).
 
-An order minds only what is deadly on its way, and with force nothing. A trip of its own also turns back for any enemy that comes near. A body within reach is taken before it flees from a hit. One it had to leave things in waits until the pack has a free slot (`full/waits`). With `forget`, it stops going by itself until it dies again.
+An order goes by a risky way and says so; it turns back when going on becomes sure death, and `force` changes nothing. A trip of its own goes only a safe way, and turns back for any enemy that comes near. A body within reach is taken before it flees from a hit. One it had to leave things in waits until the pack has a free slot (`full/waits`). With `forget`, it stops going by itself until it dies again.
