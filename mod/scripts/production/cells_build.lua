@@ -564,7 +564,7 @@ function P.init(M, shared)
     local e = rec.entity
     local places = block_places(b, list)
     if not goal.moving then
-      local other = in_the_way(e, places)
+      local other = in_the_way(rec, places)
       if not other then return false end
       local why = other.name .. " at " .. geometry.short_text(other.position) .. " is where the " .. goal.item .. " machines go"
       if goals.stood(goal) or goal.was_complete then

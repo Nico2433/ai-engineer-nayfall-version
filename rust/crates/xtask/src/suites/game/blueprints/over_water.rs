@@ -2,7 +2,7 @@
 use super::super::Ctx;
 use super::super::tools::done;
 use super::{SITE, lua, setup};
-use crate::{R, check_eq};
+use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 
 /// Water of six by six tiles, and a pack with what goes on it.
@@ -51,13 +51,22 @@ pub(super) async fn run(c: &Ctx<'_>) -> R<()> {
     let r = &r["data"]["result"];
     check_eq!(
         case,
-        (&r["built"], &r["skipped"], site(c).await?),
+        (&r["built"], site(c).await?),
         (
             &json!([{"name":"stone-furnace","count":1}]),
-            &json!([{"name":"stone-furnace","count":1,"why":"something is in the way"}]),
             json!({"furnaces":1,"landfill":0,"ghosts":1})
         ),
-        "the one under the car is left, said once: {r}"
+        "the one under the car is left: {r}"
+    );
+    let skipped = &r["skipped"];
+    check!(
+        case,
+        skipped.as_array().is_some_and(|a| a.len() == 1)
+            && skipped[0]["count"] == 1
+            && skipped[0]["why"]
+                .as_str()
+                .is_some_and(|w| w.starts_with("in the way: car (")),
+        "said once, and the car named: {r}"
     );
     lua(c, r###"for _,o in pairs(s.find_entities_filtered{name="car",area={{130,100},{175,140}}}) do o.destroy() end rcon.print("{}")"###).await?;
     Ok(())

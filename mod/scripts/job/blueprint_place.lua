@@ -8,14 +8,15 @@ local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local source = require("scripts.job.blueprint_source")
+local ground = require("scripts.job.ground")
 
 local M = {}
 
 local BLOCKERS_SHOWN = 5
 
 -- What doesn't stand in a paste's way: nature that is chopped, the engineer, items, and ghosts.
-local IGNORED, PASSABLE = {"entity-ghost", "tile-ghost"}, {}
-for _, t in ipairs(geometry.PASSABLE) do IGNORED[#IGNORED + 1], PASSABLE[t] = t, true end
+local IGNORED = {"entity-ghost", "tile-ghost"}
+for _, t in ipairs(geometry.PASSABLE) do IGNORED[#IGNORED + 1] = t end
 
 -- What a blueprint costs against what the engineer holds and the chests it may use hold: `short` = [{item, quality, short}] (still to
 -- get: crafted, mined, taken from chests or the base by the job), `cannot` = those among them nothing here can make (with why: no
@@ -59,23 +60,6 @@ local function turn(k, x, y)
 end
 
 local function key(name, x, y) return string.format("%s@%.2f,%.2f", name, x, y) end
-
--- What stands where a blueprint entity should go (facing `dir`, 0-3), said briefly: what it collides with that a build doesn't clear,
--- else water, else the tile.
-local function in_the_way(surface, name, position, dir)
-  local proto = prototypes.entity[name]
-  local area = proto and geometry.footprint(proto, position, dir or 0)
-  if area then
-    local list = {}
-    for _, o in ipairs(geometry.in_the_way(surface, proto, position, dir or 0)) do
-      if not PASSABLE[o.type] then list[#list + 1] = {name = o.name, box = o.bounding_box} end
-    end
-    if #list > 0 then return geometry.areas(list) end
-    if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return "water" end
-  end
-  local tile = util.tile(surface, position.x, position.y)
-  return tile and ("ground it can't stand on (" .. tile.name .. ")") or "ground the game hasn't made yet"
-end
 
 -- Where a paste at `position` can land its entities: a box round the blueprint, wider by the grid when it snaps absolutely (it then lands on
 -- the grid, not where asked).
@@ -289,7 +273,7 @@ local function why_blocked(rec, entry, info, position, direction)
     local shown = {}
     for i = 1, math.min(#blockers, BLOCKERS_SHOWN) do
       local b = blockers[i]
-      b.blocked_by = in_the_way(surface, b.entity, b.at, b.dir) -- (only the ones shown are looked up)
+      b.blocked_by = ground.said(ground.at(rec, {name = b.entity, position = b.at, direction = b.dir}, "blueprint")) -- (only the ones shown are looked up)
       shown[i] = b.entity .. " at " .. geometry.short_text(b.at) .. " (" .. b.blocked_by .. ")"
     end
     return "doesn't fit there: " .. #blockers .. " of its " .. #expected .. " entities can't be placed: " .. table.concat(shown, "; ") ..
@@ -401,7 +385,7 @@ function M.ghost(rec, name, position, direction)
   if not proto or #(proto.items_to_place_this or {}) == 0 then return nil, "'" .. tostring(name) .. "' is not a building that can be placed" end
   local dir = geometry.direction_arg(direction or 0)
   if not util.can_build(e.surface, e.force, name, position, direction or 0) then
-    return nil, "can't be placed at " .. geometry.short_text(position) .. ": " .. in_the_way(e.surface, name, position, geometry.direction_index(dir))
+    return nil, "can't be placed at " .. geometry.short_text(position) .. ": " .. ground.said(ground.at(rec, {name = name, position = position, direction = geometry.direction_index(dir)}, "blueprint"))
   end
   local ghost = e.surface.create_entity{name = "entity-ghost", inner_name = name, force = e.force, position = position, direction = dir,
     raise_built = true}
