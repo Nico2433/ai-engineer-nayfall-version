@@ -32,7 +32,7 @@ local P = {}
 -- tools.lua), then the ghost is revived, which keeps its direction, quality and settings (recipe, filters).
 -- Only ghosts placed by the owner, a player who may talk to this engineer, or no player (last_user nil: a
 -- script's or planner's ghost, or one whose player was removed from the save); never in a tower's planting
--- area, a goal's area, or where it would freeze without heat: those are reported. Each ghost is checked when
+-- area or a goal's area: those are reported (what would freeze without heat is built, and said at the end). Each ghost is checked when
 -- its turn comes (at most GHOST_CHECKS a tick), so a big blueprint never stalls a tick.
 
 local GHOST_TYPES = {"entity-ghost", "tile-ghost"}
