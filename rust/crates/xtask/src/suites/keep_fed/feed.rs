@@ -22,10 +22,11 @@ const OLD: &str = "e.clear_items_inside() e.insert{name = 'coal', count = 20} st
 const LOOK: &str = "rcon.print(helpers.table_to_json{a = storage.m[1].get_fuel_inventory().get_item_count('coal'), b = storage.m[2].get_fuel_inventory().get_item_count('coal'), \
     held = e.get_item_count('coal'), rests = not not mod('autopilot_core').stop_rests(rec, storage.m[1].position.x, storage.m[1].position.y), busy = rec.job ~= nil})";
 
-/// Twelve empty labs, a chest of fifty packs for each: with the takes in front the list is longer than one job.
+/// Twelve empty labs, a chest of fifty packs for each: with the takes in front the list is longer than one job. The order's own
+/// clock is held off (`keep_at`): only the case asks, or the clock may make the second trip before it does.
 const CUT: &str = "f.technologies['logistic-science-pack'].researched = false f.research_queue = {} f.add_research('logistic-science-pack') \
-    for i = 0, 11 do own('lab', -14.5 + i % 6 * 4, -10.5 + math.floor(i / 6) * 5) own('wooden-chest', -14.5 + i, 6.5).insert{name = 'automation-science-pack', count = 50} end rcon.print(1)";
-const CUT_PLAN: &str = "mod('jobs').cancel(rec) rec.keep_at, rec.own_view, storage.sources_seen = nil, nil, nil local a = mod('autopilot_keep').action(rec) \
+    for i = 0, 11 do own('lab', -14.5 + i % 6 * 4, -10.5 + math.floor(i / 6) * 5) own('wooden-chest', -14.5 + i, 6.5).insert{name = 'automation-science-pack', count = 50} end rec.keep_at = game.tick + 1000000 rcon.print(1)";
+const CUT_PLAN: &str = "mod('jobs').cancel(rec) rec.keep_at, rec.own_view, storage.sources_seen = nil, nil, nil local a = mod('autopilot_keep').action(rec) rec.keep_at = game.tick + 1000000 \
     local takes, labs = 0, {} for _, st in ipairs(a and a.args.steps or {}) do if st.action == 'insert' then labs[#labs + 1] = st.x .. ',' .. st.y else takes = takes + 1 end end \
     if a then mod('jobs').start(rec, a.kind, a.args, {what = a.describe}) end rcon.print(helpers.table_to_json{steps = a and #a.args.steps or 0, takes = takes, labs = labs})";
 
