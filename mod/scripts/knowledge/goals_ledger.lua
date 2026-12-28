@@ -173,4 +173,10 @@ function M.in_farm_area(rec, p)
   return false
 end
 
+-- The parts of a farm's own stand among its crops: a plant on their spot is harvested like any other.
+local FARM_PARTS = {container = true, inserter = true, ["electric-pole"] = true}
+
+-- Whether a crop at `p` is kept from a part of type `part_type` (left standing, never cleared for it).
+function M.crop_kept(rec, part_type, p) return not FARM_PARTS[part_type] and M.in_farm_area(rec, p) end
+
 return M

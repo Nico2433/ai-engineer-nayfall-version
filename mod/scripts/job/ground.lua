@@ -30,9 +30,6 @@ function M.box(name, p, dir)
   return {{p.x + l, p.y + t}, {p.x + r, p.y + bt}}
 end
 
--- The parts of a farm's own: its crops are cleared for these (jobs_place_spot.next_in_the_way, which keeps the same list).
-local FARM_PARTS = {container = true, inserter = true, ["electric-pole"] = true}
-
 local function fact(rec, x, r, proto)
   local f = {entity = x, type = x.type, name = x.name, box = x.bounding_box, unit = x.unit_number ~= nil}
   -- (Only what it built is asked who touched it: the game has no last user for a tree.)
@@ -48,7 +45,7 @@ local function fact(rec, x, r, proto)
     end
   end
   -- (Asked without a record by a look at a spot alone: it has no farm.)
-  if proto and r.clears and x.type == "plant" and rec.id then f.crop = not FARM_PARTS[proto.type] and farms.in_farm_area(rec, x.position) end
+  if proto and r.clears and x.type == "plant" and rec.id then f.crop = farms.crop_kept(rec, proto.type, x.position) end
   return f
 end
 
