@@ -115,8 +115,8 @@ function M.tick()
             c.next_check = game.tick + RECHECK
             if not c.warned then
               c.warned = true
-              tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " has my things, but getting there is " ..
-                why .. ". I'll leave it for now; tell me if I should arm myself and try.")
+              tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " has my things, but " ..
+                (stop == "died" and "" or "getting there is ") .. why .. ". I'll leave it for now; tell me if I should arm myself and try.")
               -- (Told to the app for the best one only, and not at all in the middle of a fight: deaths.tick tells that once.)
               if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = why, seconds_left = deaths.seconds_left(c)}) end
             end

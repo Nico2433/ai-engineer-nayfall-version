@@ -180,7 +180,12 @@ function M.trip(e, to, own, died)
   if level == "safe" then return nil, v end
   -- (Stronger too: what it has on pays less on this way than what it had on then would.)
   if died and not M.changed(died, v) and not (died.had and v.damage < 0.9 * estimate(e, to, true, list, nil, died.had).damage) then
-    return "died", v, "I died on that very trip and nothing it goes by has changed (" .. M.seen(v) .. ")"
+    local so = "nothing it goes by has changed"
+    if v.damage * 0.9 > died.damage then
+      so = (died.damage > 0 and "it looked better then (about " .. math.ceil(died.damage) .. " damage)" or "it looked safe then") ..
+        " and looks worse now"
+    end
+    return "died", v, "I died on that very trip: " .. so .. " (" .. M.seen(v) .. ")"
   end
   if own then return level, v, "a risky way (" .. M.seen(v) .. ")" end
   return nil, v, "A risky way: " .. M.seen(v)

@@ -387,6 +387,12 @@ async fn sent_again(server: &Server) -> R<()> {
             "scene: refused for something else: {}",
             again.error
         );
+        check!(
+            case,
+            again.error.contains("nothing it goes by has changed"),
+            "nothing did: {}",
+            again.error
+        );
         "refused"
     };
     verdict("again", word, "refused")?;
@@ -415,7 +421,12 @@ async fn sent_again(server: &Server) -> R<()> {
     feed.poll().await?;
     modl(server, BARE).await?;
     sleepers(server, 28, 20).await?;
-    refused_as_died(&feed, "bare as it was").await?;
+    let why = refused_as_died(&feed, "bare as it was").await?;
+    check!(
+        case,
+        why.contains("it looked safe then and looks worse now (3 enemy units"),
+        "it says what changed: {why}"
+    );
     modl(
         server,
         "storage.engineers[0].entity.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} rcon.print(1)",
