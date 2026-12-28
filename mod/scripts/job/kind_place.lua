@@ -429,9 +429,7 @@ local kind_place = {
     if range then note = (note and (note .. ". ") or "") .. range end
     -- Where machines freeze (Obsidiax): said when no heat source reaches it.
     if not site.stays_warm(e.surface, placed.name, placed.position, util.direction_index(placed.direction) or 0) then
-      note = (note and (note .. ". ") or "") .. "It needs heat here and no heat source reaches it, so it will freeze" ..
-        site.heat_help(e.surface, placed.position) .. ". An ordinary furnace or boiler doesn't heat nearby buildings" ..
-        (#site.heaters() == 0 and "; build a heat source such as a heating tower" or "")
+      note = (note and (note .. ". ") or "") .. site.cold_note(e.surface, placed.position)
     end
     if replaced then
       local said = "it replaced the " .. replaced.name .. " that stood there" .. (replaced.worse and ", a better one than this" or "")
