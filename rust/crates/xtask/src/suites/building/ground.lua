@@ -88,4 +88,13 @@ asked('ghosts.mod', mod('core.util'), 'kept_out', function() return 'x' end, 'mo
 asked('ghosts.goal', mod('goals'), 'reservation', function() return {why = 'x'} end, 'goal -')
 asked('ghosts.tower', mod('knowledge.site'), 'tower_refusal', function() return 'x' end, 'tower -')
 
+-- One box for a building: what the base's parts take is geometry.footprint's, unshrunk, turned too (the offshore pump's isn't centred).
+for d = 0, 3 do
+  local mine = mod('autopilot_footprint').footprint('offshore-pump', {x = 0.5, y = 0.5}, d)
+  local its = mod('core.geometry').footprint(prototypes.entity['offshore-pump'], {x = 0.5, y = 0.5}, d, 0)
+  local same = math.abs(mine[1][1] - its.left_top.x) + math.abs(mine[1][2] - its.left_top.y)
+    + math.abs(mine[2][1] - its.right_bottom.x) + math.abs(mine[2][2] - its.right_bottom.y) < 0.001
+  if not same then out[#out + 1] = 'box, facing ' .. d end
+end
+
 rcon.print(#out == 0 and 'ok' or table.concat(out, '; '))
