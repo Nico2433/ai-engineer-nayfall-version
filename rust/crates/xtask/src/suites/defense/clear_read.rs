@@ -409,7 +409,59 @@ async fn sent_again(server: &Server) -> R<()> {
         kept == "true",
         "a trip by itself it died on isn't remembered: {kept}"
     );
+
+    // That way was safe when it died on it; three biters are beside it now. The same body isn't gone again, one in armor is.
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    modl(server, BARE).await?;
+    sleepers(server, 28, 20).await?;
+    refused_as_died(&feed, "bare as it was").await?;
+    modl(
+        server,
+        "storage.engineers[0].entity.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} rcon.print(1)",
+    )
+    .await?;
+    let armored = feed
+        .game
+        .tool("recover_corpse", json!({"x": 60, "y": 0}))
+        .await?;
+    check!(
+        case,
+        armored.ok,
+        "in heavy armor it goes: {}",
+        armored.error
+    );
+
+    // The same with a gun: what it had then is no more now.
+    const ARMED: &str = "local e=storage.engineers[0].entity e.clear_items_inside() e.insert{name='submachine-gun'} e.insert{name='firearm-magazine',count=30} rcon.print(1)";
+    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil for _,u in ipairs(storage.asleep) do u.destroy() end r.entity.teleport({0,0}) rcon.print(1)").await?;
+    modl(server, ARMED).await?;
+    modl(server, "local r=storage.engineers[0] r.corpses={} mod('deaths').add_corpse(r,storage.body).next_check=0 rcon.print(1)").await?;
+    until(server, "it goes by itself, armed", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
+    modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    modl(server, ARMED).await?;
+    sleepers(server, 28, 20).await?;
+    refused_as_died(&feed, "with the same gun").await?;
     Ok(())
+}
+
+/// The order for the corpse at (60, 0) is refused for the trip it died on; the reason.
+async fn refused_as_died(feed: &Feed, body: &str) -> R<String> {
+    let order = feed
+        .game
+        .tool("recover_corpse", json!({"x": 60, "y": 0}))
+        .await?;
+    check!(
+        "defense/again",
+        !order.ok && order.error.contains("died on that very trip"),
+        "{body}: it isn't gone again: {:?} {}",
+        order.result,
+        order.error
+    );
+    Ok(order.error)
 }
 
 /// Nothing but the engineer at `x`, whole, in its armor or none, with no job.

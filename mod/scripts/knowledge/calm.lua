@@ -7,7 +7,8 @@
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local gunproto = require("scripts.core.gun_proto")
-local estimate = require("scripts.knowledge.calm_walk")
+local way = require("scripts.knowledge.calm_walk")
+local estimate = way.estimate
 local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
 
@@ -170,13 +171,15 @@ end
 function M.trip(e, to, own, died)
   local list = about(e, to)
   local level, v = judged(e, to, true, list)
+  v.had = way.carries(e)
   local n = own and units_by(e.position, to, list, M.corpse) or 0
   if n > 0 then
     return "units", v, "deadly: " .. n .. " hostile units near the corpse or on the way (within " .. M.corpse .. " tiles)"
   end
   if level == "death" then return level, v, "sure death (" .. M.seen(v) .. ")" end
   if level == "safe" then return nil, v end
-  if died and not M.changed(died, v) then
+  -- (Stronger too: what it has on pays less on this way than what it had on then would.)
+  if died and not M.changed(died, v) and not (died.had and v.damage < 0.9 * estimate(e, to, true, list, nil, died.had).damage) then
     return "died", v, "I died on that very trip and nothing it goes by has changed (" .. M.seen(v) .. ")"
   end
   if own then return level, v, "a risky way (" .. M.seen(v) .. ")" end
