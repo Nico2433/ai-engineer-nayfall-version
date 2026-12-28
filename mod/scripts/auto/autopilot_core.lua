@@ -99,29 +99,33 @@ function P.tally(rec, what, ok, result, essential, key)
   s.aside[key] = entry
   entry.rounds, entry.why = entry.rounds + 1, tostring(result)
   entry.till = now + (essential and ASIDE_FOR or math.min(ASIDE_FOR * 2 ^ (entry.rounds - 1), ASIDE_MOST))
+  entry.said = what .. " failed " .. MAX_FAILS .. " times the same way, so I leave it a while and try again" ..
+    (essential and " every 5 minutes (it keeps the base running: have a look)" or " less and less often") .. ": " .. tostring(result)
   if entry.told[why] then return end
   entry.told[why] = true
-  P.tell(rec, what .. " failed " .. MAX_FAILS .. " times the same way, so I leave it a while and try again" ..
-    (essential and " every 5 minutes (it keeps the base running: have a look)" or " less and less often") .. ": " .. tostring(result))
+  P.tell(rec, entry.said)
 end
--- The stops of a fuel round that went on past those that refused, each counted by its place: what keeps refusing rests alone, and it is said.
-P.FUEL_STOP = "fuel"
-local function stop_key(x, y) return "fuel at " .. x .. "," .. y end
+-- The stops of a round that went on past those that refused, each counted by its place: what keeps refusing rests alone, and it is
+-- said. (Not the turrets' and arming's lists, which are no rounds. A stop whose item wasn't brought refused nothing.)
+local function stop_key(x, y) return "fuel at " .. x .. "," .. y end -- (saved under this name since 0.2.80)
 function P.tally_stops(rec, job)
+  if job.defense then return end
   for _, d in ipairs(job.done_steps or {}) do
     local s = job.steps[d.step]
-    if s.tag == P.FUEL_STOP then P.tally(rec, "", true, nil, true, stop_key(s.x, s.y)) end
+    if s.action == "insert" then P.tally(rec, "", true, nil, true, stop_key(s.x, s.y)) end
   end
   for _, s in ipairs(job.skipped or {}) do
-    if s.tag == P.FUEL_STOP then
+    if s.action == "insert" and not s.unbrought then
       P.tally(rec, "putting " .. s.item .. " into the machine at " .. geometry.short_text(s), false, s.why, true, stop_key(s.x, s.y))
     end
   end
 end
+-- Nil, or while the stop at (x, y) rests the sentence that says so.
 function P.stop_rests(rec, x, y)
   local aside = rec.auto and rec.auto.aside
   local entry = aside and aside[stop_key(x, y)]
-  return entry ~= nil and game.tick < entry.till
+  if not (entry and game.tick < entry.till) then return nil end
+  return entry.said or "a machine at " .. geometry.short_text({x = x, y = y}) .. " refused " .. MAX_FAILS .. " times: " .. entry.why
 end
 P.REFUEL = REFUEL
 P.LOW = LOW

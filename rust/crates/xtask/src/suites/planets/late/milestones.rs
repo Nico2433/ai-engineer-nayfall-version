@@ -380,6 +380,7 @@ async fn kept_from_kit(w: &World<'_>, case: &str, pre: &str) -> R<String> {
 // doesn't do says so.
 pub(in super::super::super) async fn check_trigger_exec(name: &str, w: &World<'_>) -> R<String> {
     let case = "planets/trigger-exec";
+    begin(w, case).await?;
     let pre = r##"__ai-engineer-nayfall__ local U, A, J = mod('unlock'), mod('autopilot'), mod('jobs') local rec = storage.engineers[0] local e = rec.entity local f = e.force "##;
     let count = |tech: &str| {
         format!(

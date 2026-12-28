@@ -167,6 +167,7 @@ pub(super) async fn concrete(cx: &Cx<'_>) -> R<String> {
         Ok((cx.number(l::CONCRETE_21).await? > 0.0).then_some(()))
     })
     .await?;
+    super::read::cases(cx).await?;
     // A chest full of something else can't take the item: INPUT_BLOCKED with its coordinates, and nothing is taken for it.
     cx.lua(l::CONCRETE_22).await?;
     let blocked = cx

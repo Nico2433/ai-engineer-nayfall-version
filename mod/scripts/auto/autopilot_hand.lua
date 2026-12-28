@@ -28,7 +28,7 @@ local state = ap_core.state
 local tell = ap_core.tell
 local fuel = ap_survey.fuel
 local take = ap_actions.take
-local route = ap_actions.route
+local round = ap_actions.round
 local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local offsets = ap_layout.offsets
@@ -497,7 +497,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
       local m = not switch and standing(s.hand_spots[name])
       if m and not m.is_crafting() and m.get_inventory(defines.inventory.crafter_input).is_empty() then
         if not m.get_output_inventory().is_empty() then
-          return route(rec, {take(m)}, "emptying the " .. machine .. " for " .. plate)
+          return round(rec, {take(m)}, "emptying the " .. machine .. " for " .. plate)
         end
         furnace, switch = m, name
       end

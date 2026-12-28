@@ -54,6 +54,21 @@ pub(crate) async fn tool(w: &World<'_>, name: &str, args: Value) -> R<Value> {
     Ok(tv(&w.game.tool(name, args).await?))
 }
 
+/// Where a case begins on a server another one has used: every goal cancelled and the job and the crafts stopped, in one tick. A `stop` alone
+/// leaves the goals, and the next job of one (a farm fetching its fuel) then runs into the case, or not, by how busy the PC is.
+pub(crate) async fn begin(w: &World<'_>, case: &str) -> R<()> {
+    let left = w
+        .lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local goals = mod("goals") for _, g in ipairs(storage.goals and storage.goals[0] and storage.goals[0].list or {}) do if g.status ~= "CANCELLED" then goals.cancel(rec.id, g) end end mod("jobs").stop(rec) mod("crafts").cancel(rec, "all") rcon.print(tostring(rec.job and rec.job.describe) .. ", " .. rec.entity.crafting_queue_size .. " crafts")"##)
+        .await?;
+    check_eq!(
+        case,
+        left.trim(),
+        "nil, 0 crafts",
+        "nothing of the case before is still on its way"
+    );
+    Ok(())
+}
+
 pub(crate) fn strs(v: &Value) -> Vec<String> {
     list(v)
         .iter()
