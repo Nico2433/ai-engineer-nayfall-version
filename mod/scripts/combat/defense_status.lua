@@ -14,6 +14,7 @@ local defense_equipment = require("scripts.combat.defense_equipment")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
+local defense_look = require("scripts.combat.defense_look")
 local AMMO_LOW = defense_ammo.AMMO_LOW
 local ammo_count = defense_ammo.ammo_count
 local owned = defense_ammo.owned
@@ -303,6 +304,9 @@ function M.fortify_tool(rec, args)
   local copy = copies.shallow(args)
   copy.x, copy.y = x, y
   if args.artillery then return M.fortified_gun(rec, copy) end
+  -- (Nothing is called missing while the base is still being looked through.)
+  local looking = defense_look.first(rec, copy)
+  if looking then return looking end
   if args.urgent then
     copy.default_radius, copy.walls = 6, args.walls == true
     local armed = M.arm(rec, {x = x, y = y})

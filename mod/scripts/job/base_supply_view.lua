@@ -50,14 +50,17 @@ M.enqueue = enqueue -- (tests queue a surface no engineer is on)
 -- Advances the view `v` being made (v.build) by up to `budget` cells (a cell per 4 entries counted too);
 -- what's left of the budget. A view is every cached entry in range of where the engineer stood (not
 -- reserved, with its squared distance), made across ticks; cells older than TTL are used (up to MAX_AGE)
--- and scanned again, missing or forgotten ones scanned and the view started again once they're there.
+-- and scanned again, missing or forgotten ones scanned and the view started again once they're there. One read since this look began
+-- (`v.began`) is never missing, however long the rest takes: with a base so dense that its cells took longer than MAX_AGE the first ones
+-- were too old by the time the last were read, and the look never ended.
 local floor = math.floor
 local function build_step(d, v, budget)
   local b = v.build
   local cache = d.cells[v.key] or {}
   d.cells[v.key] = cache
   local now = game.tick
-  local stale, oldest = now - M.TTL, now - M.MAX_AGE
+  v.began = v.began or now -- (a look begun by an older version)
+  local stale, oldest = now - M.TTL, math.min(now - M.MAX_AGE, v.began - 1)
   local C, R = M.CELL, M.RADIUS
   local r2 = R * R
   local px, py = v.x, v.y
@@ -128,6 +131,7 @@ function M.build_views(d)
   local units = {}
   for unit, v in pairs(d.views) do
     if not (game.surfaces[v.surface] and game.forces[v.force]) then d.views[unit] = nil
+    elseif v.build and game.tick - v.asked > M.ASKED_TICKS then v.build = nil -- (nobody waits for it: it took half of what the others' looks had)
     elseif v.build then units[#units + 1] = unit end
   end
   table.sort(units)
@@ -158,8 +162,8 @@ local function off(t, pos) return util.distance(t, pos) end
 -- The engineer's view {n, e = entries, d = squared distances} (unordered: callers order what they choose
 -- by distance, then unit number), or nil while the first one for where it stands is being made (then
 -- it's asked for: M.build_views). Kept while the engineer stays within NEAR tiles under the same reservations;
--- made again in the background (and served meanwhile) after VIEW_TTL ticks or once a cell in it changes,
--- up to MAX_AGE. So a decision only reads it. `loose`: the last view does up to OFF tiles away, with true as second value: it
+-- made again in the background (and served meanwhile) after VIEW_TTL ticks or once a cell in it changes; one that isn't being made
+-- again is served up to MAX_AGE. So a decision only reads it. `loose`: the last view does up to OFF tiles away, with true as second value: it
 -- can say what there is, not what there isn't. (An engineer feeding machines stops somewhere else every few seconds: waiting
 -- for a new view at each stop took an eighth of its time.)
 local function around(rec, loose)
@@ -178,11 +182,11 @@ local function around(rec, loose)
     cur = v.cur
     -- (A save from before views kept their own centre.)
     if cur and not cur.x then cur.x, cur.y = v.x, v.y end
-    if cur and (now - cur.built >= M.MAX_AGE or off(cur, pos) > M.OFF) then cur = nil end
+    if cur and (now - cur.built >= M.MAX_AGE and not v.build or off(cur, pos) > M.OFF) then cur = nil end
     local far = cur and off(cur, pos) > M.NEAR
     if cur and not far then
       if not v.build and (v.stale or now - cur.built >= M.VIEW_TTL) then
-        v.stale, v.build = nil, {cx = v.x0, cy = v.y0, n = 0, e = {}, d = {}, keys = {}}
+        v.stale, v.began, v.build = nil, now, {cx = v.x0, cy = v.y0, n = 0, e = {}, d = {}, keys = {}}
       end
       return cur
     end
@@ -206,7 +210,7 @@ local function around(rec, loose)
   res.none = #res.areas == 0 and #res.spots == 0
   local x0, y0 = floor((px - R) / C), floor((py - R) / C)
   d.views[unit] = {x = px, y = py, key = key, stamp = all.stamp, surface = ent.surface.index, force = ent.force.index, res = res,
-    asked = now, x0 = x0, x1 = floor((px + R) / C), y0 = y0, y1 = floor((py + R) / C), cur = cur,
+    asked = now, began = now, x0 = x0, x1 = floor((px + R) / C), y0 = y0, y1 = floor((py + R) / C), cur = cur,
     build = {cx = x0, cy = y0, n = 0, e = {}, d = {}, keys = {}}}
   if cur and loose then return cur, true end
   return nil

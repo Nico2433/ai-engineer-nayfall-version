@@ -222,7 +222,9 @@ function P.stock(rec, opts)
     local n = names[item] and known[item] or 0
     if names[item] and not known[item] then
       n = had(item, ALL, 3)
-      if n == 0 then n = had(item, 1) end -- (none near: what the first place farther off has)
+      -- (Less than a stack near: what the places farther off bring of one. Asked for one, a chest of hundreds there counted as one.)
+      local stack = prototypes.item[item].stack_size
+      if n < stack then n = math.max(n, had(item, stack)) end
       known[item] = n
     end
     return n

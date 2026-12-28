@@ -20,7 +20,7 @@ target table combat/clear_job combat/clear_walk combat/defense_artillery combat/
 fleet table combat/clear_fleet
 vehicle table combat/clear_job combat/vehicle combat/vehicle_remote
 remote flag combat/vehicle_remote
-defense text combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_reaction combat/defense_status combat/defense_upkeep combat/defense_vehicle combat/kit_stock combat/sally combat/storm job/kind_steps
+defense text combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_look combat/defense_reaction combat/defense_status combat/defense_upkeep combat/defense_vehicle combat/kit_stock combat/sally combat/storm job/kind_steps
 hold_gun flag crew/engineer_reflex
 siege table combat/clear_siege
 # Read by the engine of the jobs (job/jobs*.lua, core/job_chain.lua) for whatever it starts, cuts, resumes or ends.
@@ -30,7 +30,7 @@ auto table auto/autopilot auto/autopilot_keep job/jobs
 block any job/jobs
 task any job/jobs
 owed table combat/kit_stock
-steps table combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_status combat/defense_upkeep combat/kit_stock job/kind_fetch_craft job/kind_steps tool/tools_recipes
+steps table combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_look combat/defense_status combat/defense_upkeep combat/kit_stock job/kind_fetch_craft job/kind_steps tool/tools_recipes
 index number job/kind_ghosts job/kind_steps
 wait_from number job/jobs_machines job/jobs_own_stock
 collect table job/jobs_chests job/jobs_own_stock job/kind_insert
@@ -52,3 +52,4 @@ direct table job/jobs_chests
 reload table combat/defense_upkeep
 then_fire table combat/defense_artillery
 then_fortify table combat/defense_artillery
+looks_for table combat/defense_look

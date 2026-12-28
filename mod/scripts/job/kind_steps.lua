@@ -19,6 +19,8 @@ local KIND_NAMES = {walk_to = "walk", pick_up = "pickup"}
 local STEP_KINDS = {}
 for _, action in ipairs(catalog.STEP_ACTIONS) do STEP_KINDS[action] = KIND_NAMES[action] or action end
 M.STEP_ACTIONS = STEP_KINDS
+-- "craft" and "collect" come from give's and insert's plans (make_steps), "ride" and "equip" from arm's, "look" from fortify's.
+local OWN_STEPS = {craft = true, collect = true, equip = true, ride = true, look = true}
 
 local STEP_TICKS = crafts.PATIENCE -- a step that got nowhere for this long is stuck somewhere: end it, saying where
 
@@ -231,8 +233,8 @@ local kind_steps = {
         end
         return {steps_done = #job.steps, results = job.results, nothing_ready = empty and #empty or nil, note = job.note or note}
       end
-      -- "craft" and "collect" only come from give's and insert's own plans (make_steps), not the steps tool; "ride" and "equip" from arm's.
-      local kind = STEP_KINDS[step.action] or ((step.action == "craft" or step.action == "collect" or step.action == "equip" or step.action == "ride") and step.action)
+      -- (Those only the mod's own plans have, not the steps tool.)
+      local kind = STEP_KINDS[step.action] or OWN_STEPS[step.action] and step.action
       -- An item still being hand-crafted: wait for it instead of failing.
       if (kind == "place" or kind == "insert" or kind == "give") and type(step.item) == "string" and prototypes.item[step.item]
         and e.get_item_count(step.item) == 0 and crafts.pending(rec, step.item) then
