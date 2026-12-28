@@ -161,7 +161,8 @@ function P.rebuild(rec, w)
       end
       if to or not stays then
         local list = not (fits or to) and moving or (POWER[part.type] or part.fuel or coal[key]) and first or rest
-        list[#list + 1] = {item, {position = p, direction = dir, recipe = part.recipe, belt_type = part.belt_type}, d = util.distance(p, e.position), key = key,
+        list[#list + 1] = {item, {position = p, direction = dir, recipe = part.recipe, belt_type = part.belt_type,
+          back = not to and (part.quality or "normal") or nil}, d = util.distance(p, e.position), key = key,
           fails = s.fails[FAILS .. key] or 0}
         if to then parts.plan(rec.id, works, list[#list]) end
       end

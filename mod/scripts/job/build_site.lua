@@ -13,10 +13,17 @@ local geometry = require("scripts.core.geometry")
 local M = {}
 
 -- The stack the engineer would build from: a normal one first (what get_item_count counts), else any quality it holds.
-function M.held_stack(e, name, quality)
+function M.held_stack(e, name, quality, back)
   local inv = e.get_main_inventory()
   if not inv then return nil end
   if quality then return inv.find_item_stack({name = name, quality = quality}) end
+  -- (A lost part goes back as it was: the best held of the qualities up to `back`.)
+  local best, q = nil, back and prototypes.quality.normal
+  while q do
+    best = inv.find_item_stack({name = name, quality = q.name}) or best
+    q = q.name ~= back and q.next or nil
+  end
+  if best then return best end
   local normal = inv.find_item_stack({name = name, quality = "normal"})
   if normal then return normal end
   for i = 1, #inv do
@@ -70,7 +77,7 @@ local function lying(surface, where)
   return surface.find_entities_filtered(where)
 end
 -- Creates `spec` (create_entity's table, name/position/...) from the item `item` (default spec.name) the engineer holds. Returns the
--- entity and the quality used, or nil, nil and why not. `opts.quality`: only from a stack of that quality. `opts.fast_replace`: replaces what is there, its item to the engineer (never spilled).
+-- entity and the quality used, or nil, nil and why not. `opts.quality`: only from a stack of that quality. `opts.back`: a lost part's quality, to be given back (held_stack). `opts.fast_replace`: replaces what is there, its item to the engineer (never spilled).
 -- Never two of one fast-replace group on a spot: what stands there is replaced (third result nil, fourth what it was) or the call
 -- refused (in_place, which takes `opts.asked`, `opts.rec` and `opts.fast_replace`). `opts.keep_direction`: no direction was asked, the old one's stays.
 function M.create(e, spec, item, opts)
@@ -78,7 +85,7 @@ function M.create(e, spec, item, opts)
   spec.force = spec.force or e.force
   local kept = util.kept_out(e.surface, spec.force, spec.name, spec.position)
   if kept then return nil, nil, kept end
-  local stack = M.held_stack(e, item or spec.name, opts.quality)
+  local stack = M.held_stack(e, item or spec.name, opts.quality, opts.back)
   if stack then spec.item, spec.quality = stack, stack.quality.name end
   local old, why = in_place(e.surface, spec, stack and stack.quality.name or "normal", opts)
   if why then

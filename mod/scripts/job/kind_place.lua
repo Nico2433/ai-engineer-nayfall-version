@@ -214,7 +214,7 @@ local kind_place = {
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
     local job = {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, adjacent = adjacent, snap_drill = snap_drill and snap_drill.unit_number or nil,
-      direction = direction, no_direction = args.direction == nil, asked = args.snap or args.asked, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest, chest_fetch = chest_fetch,
+      direction = direction, no_direction = args.direction == nil, asked = args.snap or args.asked, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, back = args.back, out_chest = out_chest, chest_fetch = chest_fetch,
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or placing(args.item)) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
     if fetch then
@@ -350,7 +350,7 @@ local kind_place = {
     -- (Created at the held stack's quality, by the shared build_site: a script's build, there is no character build action.)
     local placed, quality, why, replaced = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
       force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}, job.item,
-      {rec = rec, asked = job.asked, keep_direction = job.no_direction})
+      {rec = rec, asked = job.asked, keep_direction = job.no_direction, back = job.back})
     if why then util.fail("Not placed: " .. why) end
     if not placed then
       -- (Allowed by the check but not created.)
