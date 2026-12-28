@@ -594,6 +594,7 @@
     "report_stuck_drills": "function"
   },
   "base_supply": {
+    "ASKED_TICKS": "number",
     "CELL": "number",
     "CELLS_PER_TICK": "number",
     "DRILL_REACH": "number",
@@ -1679,6 +1680,10 @@
     "terrain": "function",
     "wall_loop": "function"
   },
+  "defense_look": {
+    "first": "function",
+    "over": "function"
+  },
   "defense_reaction": {
     "HIT_TOLD": "number",
     "any_hostile": "function",
@@ -2098,6 +2103,7 @@
     "into": "function",
     "loaders": "function",
     "on": "function",
+    "span": "function",
     "stuck": "function",
     "taking": "function",
     "tiles": "function"

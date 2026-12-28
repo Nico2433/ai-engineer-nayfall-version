@@ -4,6 +4,7 @@
 |---|---|
 | tool `defense` | `arm`, `gun` |
 | tool `fortify` | `fortify` |
+| kind `look` | `looks` |
 | kind `equip` | `equip` |
 | kind `volley` | `volley` |
 | kind `repair` | `mend` |
@@ -88,7 +89,10 @@ One part of one engineer's kit is looked at each tick. Any job stops it.
 flowchart TD
   fortify([Fortify a place]):::start --> gun{With artillery in the middle?}:::ask
   gun -->|yes| place1[Puts the artillery up first]:::act
-  gun -->|no| size
+  gun -->|no| look{"Is the base looked through, or is it urgent with a turret in the pack?"}:::ask
+  look -->|no| looks[Waits for the look, ten seconds at most]:::act
+  look -->|yes| size
+  looks --> size
   place1 --> size["Counts the enemies to expect; picks turrets, ammo and a ring, a square or a line"]:::act
   size --> turret{Any turret it can have?}:::ask
   turret -->|no| no([Refused: what to research or bring]):::bad
@@ -108,6 +112,7 @@ flowchart TD
 |---|---|---|
 | `fortify` | `combat/defense_status.lua` `fortify_tool`; `combat/defense_fortify.lua` `fortify` | `defense/fortify`, `defense/ring` |
 | `gun`, `place1` | `combat/defense_artillery.lua` `fortified_gun` | `defense/guns` |
+| `look`, `looks` | `combat/defense_look.lua` `first`, `over` | `far-stock/look` |
 | `size` | `combat/defense_expect.lua` `wave`; `combat/defense_layout.lua` `choose`; `combat/defense_fortify.lua` `size_shape` | `defense/c79-layout`, `defense/choice`, `defense/layers` |
 | `turret`, `no` | `combat/defense_fortify.lua` `fortify` | `audit/fortify_bare` |
 | `spot`, `planned` | `combat/defense_fortify.lua` `find_spot`; `production/claims.lua` `claimed_in`, `say_taken` | `defense/ground` |

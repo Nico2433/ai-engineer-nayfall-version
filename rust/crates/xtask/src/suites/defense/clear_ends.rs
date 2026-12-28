@@ -1,5 +1,5 @@
 //! How a `clear` ends or reacts: bitten outside its fight, a fall back under a job set aside, one measure for setting out and calling
-//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearfallback,clearmeasure,clearleft,clearfleet`.
+//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearkeeps,clearfallback,clearmeasure,clearleft,clearfleet`.
 
 use super::siege_guns::gear;
 use super::*;
@@ -13,6 +13,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     };
     if wanted("clearbitten") {
         session.server(options(), bitten).await?;
+    }
+    if wanted("clearkeeps") {
+        session.server(options(), keeps_turrets).await?;
     }
     if wanted("clearfallback") {
         session.server(options(), fall_back).await?;
@@ -98,6 +101,45 @@ async fn bitten(server: &Server) -> R<()> {
         asked.as_str(),
         "pick prepare siege_prepare artillery board drive sally_arm sally_fill sally_go recover worm:fighting",
         "the stages a bite (and no more) has it react in, and the walk back under a worm"
+    );
+    Ok(())
+}
+
+/// Bitten while it still makes its things, it puts turrets down where it stands: they are in the pack again before it goes on.
+async fn keeps_turrets(server: &Server) -> R<()> {
+    let case = "defense/clearkeeps";
+    let feed = kitnext::world(server).await?;
+    gear(server, 60, 100).await?;
+    modl(server, &format!("{NEST} e.insert{{name='iron-plate',count=600}} e.insert{{name='copper-plate',count=300}} e.insert{{name='piercing-rounds-magazine',count=400}} rcon.print(1)")).await?;
+    tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    until(server, "it makes its turrets", 60.0, "local r=storage.engineers[0] local j=r.job rcon.print(tostring(j~=nil and j.stage=='siege_prepare' and r.entity.crafting_queue_size>0))").await?;
+    // Just the turrets its plan counts on, nothing to make another of, one of the clear's own standing far off, and biters on it
+    // that hit in the same tick (given all it needs, the next tick it would be on its way).
+    let n = say(server, "local r=storage.engineers[0] local e=r.entity local j=r.job mod('crafts').cancel(r,'all') \
+        for _,i in ipairs({'iron-plate','copper-plate','iron-gear-wheel','gun-turret'}) do local c=e.get_item_count(i) if c>0 then e.remove_item{name=i,count=c} end end \
+        e.insert{name='gun-turret',count=j.plan.n} \
+        local far=e.surface.create_entity{name='gun-turret',position={-90,0},force='player'} j.turrets={far} j.placed=1 \
+        for i=1,4 do local u=e.surface.create_entity{name='medium-biter',position={e.position.x-3,e.position.y+i-2},force='enemy'} u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.none} \
+          if i==1 then e.damage(1,game.forces.enemy,'physical',u) end end \
+        rcon.print(j.plan.n)").await?;
+    check!(
+        case,
+        n.parse::<i32>().unwrap_or(0) >= 2,
+        "a front of two or more: {n}"
+    );
+    until(server, "it puts two turrets down where it is bitten", 8.0, "local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.kind=='evade' and j.aside~=nil and j.put~=nil and #j.put==2))").await?;
+    let after = server
+        .until("the clear goes on", 90.0, async || {
+            let now = say(server, "local r=storage.engineers[0] local e=r.entity local j=r.job if not (j and j.kind=='clear') then rcon.print('') return end \
+                rcon.print(e.get_item_count('gun-turret')..' in the pack, '..j.placed..' placed, '..#j.turrets..' of its own, '..e.surface.count_entities_filtered{name='gun-turret'}..' standing')").await?;
+            Ok((!now.is_empty()).then_some(now))
+        })
+        .await?;
+    check_eq!(
+        case,
+        after,
+        format!("{n} in the pack, 1 placed, 1 of its own, 1 standing"),
+        "after the reaction the turrets it put down are back, and the clear's own count is as it was"
     );
     Ok(())
 }

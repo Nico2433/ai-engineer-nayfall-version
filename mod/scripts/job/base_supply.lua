@@ -48,6 +48,7 @@ M.DRILL_REACH = 5 -- a drill centre is within this many tiles of what it drops o
 -- (A line's half is kept by `on_belt`; five coal keep a burner drill going, as in the engineer's own loops.)
 M.FLOOR = {chest = 5, machine = 1, belt = 1, pad = 0, ring = 5, line = 0}
 M.MAX_AGE = 600 -- a cell older than TTL is scanned again but still served meanwhile, up to this age
+M.ASKED_TICKS = 600 -- a scan, or a view being made, that nobody asked about for this long is dropped
 M.VIEW_TTL = 60 -- an engineer's view (its entries in range) is rebuilt after this long, or once it moves
 M.VIEW_CELLS = 40 -- cells (and a cell's worth per 4 entries) put into views a tick, in all
 
