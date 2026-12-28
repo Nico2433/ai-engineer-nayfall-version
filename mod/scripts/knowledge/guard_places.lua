@@ -334,19 +334,6 @@ function M.mend(rec, list)
   end
 end
 
--- `list` isn't taken up again until it is hit again (a player stopped the repair).
-function M.forget_damage(rec, list)
-  local e = rec.entity
-  if not (e and e.valid) then return end
-  for _, ent in ipairs(list) do
-    if ent.valid then
-      for _, p in ipairs(M.list(e.surface.index, e.force.index)) do
-        if p.repairs then p.repairs[ent.unit_number] = nil strike(p) end
-      end
-    end
-  end
-end
-
 -- Whether `unit` is on a list within reach of `rec` and still damaged.
 function M.damaged_unit(rec, unit)
   local e = rec.entity

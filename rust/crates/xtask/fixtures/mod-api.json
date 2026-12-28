@@ -2635,7 +2635,6 @@
     "dry": "function",
     "due": "function",
     "fill": "function",
-    "forget_damage": "function",
     "gathered": "function",
     "ghost_taken": "function",
     "held": "function",
@@ -3027,6 +3026,7 @@
     "start_after": "function",
     "starter_fuel": "function",
     "starter_set": "function",
+    "still": "function",
     "stop": "function",
     "stop_moving": "function",
     "take_back": "function",
@@ -3540,7 +3540,7 @@
     "vehicle_by_id": "function"
   },
   "mend": {
-    "tick": "function"
+    "look": "function"
   },
   "milestones": {
     "CHECK_TICKS": "number",

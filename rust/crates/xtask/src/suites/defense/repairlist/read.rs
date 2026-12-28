@@ -137,7 +137,7 @@ async fn ask(server: &Server, code: &str) -> R<Value> {
 async fn fresh(server: &Server, code: &str) -> R<()> {
     modl(server, &format!(
         "{CLEAR} {AT} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
-         rec.memory,rec.built=nil,nil rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
+         rec.memory,rec.built,rec.corpses,rec.corpse=nil,nil,nil,nil mod('crafts').resume(rec) rec.keep_held,rec.corpse_held,rec.still=nil,nil,nil rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
     ))
     .await?;
     Ok(())
@@ -168,13 +168,43 @@ pub(super) async fn own_pack(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// A rocket silo, a logistic chest and (to show the bite is heard) a wall of its own, each bitten by a biter.
+/// What the damage, death and after-death events are filtered by.
+pub(super) const FILTERS: &str = "local f,d=script.get_event_filter,defines.events \
+    rcon.print(serpent.line({f(d.on_entity_damaged),f(d.on_entity_died),f(d.on_post_entity_died)},{comment=false}))";
+
+/// A loader a mod lets be built (the base game's is hidden, with no item that can be had).
+pub(super) fn loader_fixture_mod() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"types-fixture","version":"0.0.1","title":"a loader that can be built","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local loader = table.deepcopy(data.raw.loader.loader)
+loader.name, loader.hidden, loader.minable = "aie-loader", false, {mining_time = 0.1, result = "aie-loader"}
+loader.flags = {"placeable-neutral", "player-creation"}
+data:extend{loader, {type = "item", name = "aie-loader", icon = "__base__/graphics/icons/loader.png", stack_size = 50, place_result = "aie-loader"}}
+"#;
+    (
+        "types-fixture".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data.lua".to_string(), data.to_string()),
+        ],
+    )
+}
+
+/// A rocket silo, a logistic chest, a tank, a fusion reactor, a mod's loader and (to show the bite is heard) a wall of its own, each
+/// bitten by a biter, packs held.
 pub(super) async fn bitten_silo(server: &Server) -> R<()> {
     let case = "bittensilo";
     let _feed = kitnext::world(server).await?;
-    for (name, x) in [("stone-wall", 8), ("rocket-silo", 14), ("storage-chest", 8)] {
+    let mut left = Vec::new();
+    for (name, x) in [
+        ("stone-wall", 8),
+        ("rocket-silo", 14),
+        ("storage-chest", 8),
+        ("storage-tank", 8),
+        ("fusion-reactor", 8),
+        ("aie-loader", 8),
+    ] {
         fresh(server, &format!(
-            "local t=put('{name}',{x}.5,0.5) storage.t_wall=t local b=s.create_entity{{name='small-biter',position=s.find_non_colliding_position('small-biter',{{{x},12}},10,0.5),force='enemy'}} \
+            "e.insert{{name='repair-pack',count=5}} local t=put('{name}',{x}.5,0.5) storage.t_wall=t local b=s.create_entity{{name='small-biter',position=s.find_non_colliding_position('small-biter',{{{x},12}},10,0.5),force='enemy'}} \
              b.commandable.set_command{{type=defines.command.attack,target=t,distraction=defines.distraction.none}} storage.t_biter=b"
         ))
         .await?;
@@ -184,9 +214,20 @@ pub(super) async fn bitten_silo(server: &Server) -> R<()> {
                 Ok((hurt.trim() == "1").then_some(()))
             })
             .await?;
-        let got = ask(server, "local t=storage.t_wall rcon.print(helpers.table_to_json({health=t.health,max=t.max_health,listed=P.damaged_unit(rec,t.unit_number)}))").await?;
-        read(case, name, &got);
+        let now = "local t=storage.t_wall rcon.print(helpers.table_to_json({health=t.health,max=t.max_health,listed=P.damaged_unit(rec,t.unit_number)}))";
+        read(case, name, &ask(server, now).await?);
+        wait_ticks(server, 900).await?;
+        let later = ask(server, now).await?;
+        read(case, &format!("{name}, 15 s later"), &later);
+        if later["health"] != later["max"] || later["listed"] != false {
+            left.push(format!("{name}: {later}"));
+        }
     }
+    check!(
+        "defense/bittensilo",
+        left.is_empty(),
+        "a bite on each is mended: {left:?}"
+    );
     Ok(())
 }
 
@@ -194,43 +235,121 @@ pub(super) async fn bitten_silo(server: &Server) -> R<()> {
 const WALLS: &str = "e.insert{name='repair-pack',count=10} storage.walls={} for i,p in ipairs({{10.5,0.5},{-10.5,0.5},{0.5,12.5}}) do \
     local w=put('stone-wall',p[1],p[2]) w.health=10 storage.walls[i]=w P.damaged(w) end";
 const STAND: &str = "local h,n={},0 for i,w in ipairs(storage.walls) do h[i]=math.floor(w.health) if P.damaged_unit(rec,w.unit_number) then n=n+1 end end \
-    rcon.print(helpers.table_to_json({health=h,listed=n,job=rec.job and rec.job.kind,held=rec.keep_held}))";
+    rcon.print(helpers.table_to_json({health=h,listed=n,job=rec.job and rec.job.kind,crafts=mod('crafts').held(rec)~=nil,still=rec.still==true}))";
 
-/// A Stop by chat in the middle of the second wall, then a new message; and a Stop a moment before the job starts.
+/// (name, what stops it, what lets go of it, whether it holds mending). The autopilot is on only for the call that reads it.
+const SAID: &str = "say('carry on')";
+const STOPS: [(&str, &str, &str, bool); 6] = [
+    ("chat stop", "say('stop')", SAID, true),
+    (
+        "chat stop, let go by Autopilot",
+        "say('stop')",
+        "mod('bridge_chat').switch_busy(rec.id,true) mod('bridge_chat').switch_busy(rec.id,false)",
+        true,
+    ),
+    (
+        "tool stop, autopilot off",
+        "mod('tools').run(rec.id,'stop',{})",
+        SAID,
+        true,
+    ),
+    (
+        "tool stop, autopilot on",
+        "storage.keep_busy={[rec.id]=true} mod('tools').run(rec.id,'stop',{}) storage.keep_busy={}",
+        SAID,
+        false,
+    ),
+    ("stop crafting", "mod('crafts').stop(rec)", SAID, false),
+    // (A new chat is no Stop, also with a corpse on record, which it does hold the engineer back from.)
+    (
+        "a new chat, a death on record",
+        "local c=s.create_entity{name='character-corpse',position={30,30}} rec.corpses={{entity=c,position={x=30,y=30},surface=s.name,tick=game.tick,items=0,gear={}}} \
+         mod('bridge_chat').clear({index=0,print=function() end},rec.id)",
+        SAID,
+        false,
+    ),
+];
+
+/// Whether the walls left are all still listed and damaged (the first was whole before the Stop).
+fn kept(got: &Value) -> bool {
+    got["listed"] == 2 && got["job"].is_null() && got["health"][2] == 10
+}
+
+fn whole(got: &Value) -> bool {
+    got["listed"] == 0 && got["health"] == serde_json::json!([350, 350, 350])
+}
+
+/// Each of `STOPS` in the middle of the second wall, then what lets go; and a moment before the job starts. A Stop that holds keeps
+/// the walls left on the list, damaged, until it is let go; no other forgets them either.
 pub(super) async fn stop_mend(server: &Server) -> R<()> {
     let case = "stopmend";
     let _feed = kitnext::world(server).await?;
-    fresh(server, WALLS).await?;
-    modl(server, "game.speed=1 rcon.print(1)").await?;
-    server
-        .until_every("defense/stopmend", 120.0, Duration::from_millis(50), async || {
-            let got = modl(server, &format!(
-                "{AT} {SAY} local j=rec.job if j and j.kind=='repair' and j.fixed==1 and j.queue[1] and j.queue[1].health>40 then say('stop') rcon.print(1) end"
-            ))
+    for (how, stop, go, holds) in STOPS {
+        fresh(server, WALLS).await?;
+        modl(server, "game.speed=1 rcon.print(1)").await?;
+        server
+            .until_every("defense/stopmend", 120.0, Duration::from_millis(50), async || {
+                let got = modl(server, &format!(
+                    "{AT} {SAY} local j=rec.job if j and j.kind=='repair' and j.fixed==1 and j.queue[1] and j.queue[1].health>40 then {stop} rcon.print(1) end"
+                ))
+                .await?;
+                Ok((got.trim() == "1").then_some(()))
+            })
             .await?;
-            Ok((got.trim() == "1").then_some(()))
-        })
+        modl(server, "game.speed=5 rcon.print(1)").await?;
+        read(case, &format!("{how}: at it"), &ask(server, STAND).await?);
+        wait_ticks(server, 1800).await?;
+        let later = ask(server, STAND).await?;
+        read(case, &format!("{how}: 30 s later"), &later);
+        check!(
+            "defense/stopmend",
+            if holds { kept(&later) } else { whole(&later) },
+            "{how}: 30 s after it: {later}"
+        );
+        let told = modl(
+            server,
+            &format!("{AT} rcon.print(mod('tools').run(rec.id,'observe',{{}}).engineer.held or 'nothing')"),
+        )
         .await?;
-    modl(server, "game.speed=5 rcon.print(1)").await?;
-    read(case, "at the stop", &ask(server, STAND).await?);
-    wait_ticks(server, 1800).await?;
-    read(case, "30 s after the stop", &ask(server, STAND).await?);
-    ask(server, "say('carry on') rcon.print(1)").await?;
-    wait_ticks(server, 1800).await?;
-    read(case, "30 s after a new message", &ask(server, STAND).await?);
-    // Before it starts: nothing to take off the list.
-    modl(server, "game.tick_paused=true rcon.print(1)").await?;
-    fresh(server, &format!("{WALLS} {SAY} say('stop')")).await?;
-    read(case, "stopped before the job", &ask(server, STAND).await?);
-    for pass in 1..=2 {
-        slot(server).await?;
         read(
             case,
-            &format!("pass {pass} after it"),
+            &format!("{how}: observe's held"),
+            &Value::from(told.trim()),
+        );
+        check!(
+            "defense/stopmend",
+            told.contains("mending what is damaged") == holds,
+            "{how}: observe says mending is held, and only then: {told}"
+        );
+        ask(server, &format!("{go} rcon.print(1)")).await?;
+        wait_ticks(server, 1800).await?;
+        let after = ask(server, STAND).await?;
+        read(case, &format!("{how}: 30 s after it was let go"), &after);
+        check!(
+            "defense/stopmend",
+            whole(&after),
+            "{how}: let go, all three are mended: {after}"
+        );
+        // Before it starts: no job to end.
+        modl(server, "game.tick_paused=true rcon.print(1)").await?;
+        fresh(server, &format!("{WALLS} {SAY} {stop}")).await?;
+        read(
+            case,
+            &format!("{how}: before the job"),
             &ask(server, STAND).await?,
         );
+        for pass in 1..=2 {
+            slot(server).await?;
+            let got = ask(server, STAND).await?;
+            read(case, &format!("{how}: pass {pass} after it"), &got);
+            check!(
+                "defense/stopmend",
+                got["listed"].as_i64() >= Some(2) && (got["job"] == "repair") != holds,
+                "{how}: a Stop before the job, pass {pass}: {got}"
+            );
+        }
+        modl(server, "game.tick_paused=false rcon.print(1)").await?;
     }
-    modl(server, "game.tick_paused=false rcon.print(1)").await?;
     Ok(())
 }
 
