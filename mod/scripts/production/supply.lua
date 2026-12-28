@@ -87,7 +87,7 @@ end
 -- had: the fullest first, none far off. `opts`: exclude (a unit number or a set: never taken from), min_tier, max_tier (default 1 to 4). What is
 -- farther than base_supply's radius is looked for only when nothing nearer brings it, and not gone to while the base is still being looked through
 -- (`anyway`: that has taken long enough). `own_work`: not an explicit give, so what an order had it put in a chest stays there.
--- `spare`: what a chest keeps for what it feeds stays too (chest_spare).
+-- `spare`: what a chest keeps for what it feeds stays too (chest_spare). `part`: the far ones too when they don't bring it all.
 function P.plan(rec, item, quality, need, opts)
   opts = opts or {}
   quality = quality or "normal"
@@ -175,7 +175,7 @@ function P.plan(rec, item, quality, need, opts)
   end
   if #list > near then
     local farther, all = choose()
-    if all then return farther, true end
+    if all or opts.part then return farther, all end
     for i = #list, 1, -1 do if list[i].tier == 4 then table.remove(list, i) end end
   end
   return stops, covers, false, why
@@ -211,9 +211,9 @@ function P.stock(rec, opts)
     for name in pairs(held and held.stores or {}) do names[name] = true end -- (a set: no order in it)
     for _, s in ipairs(around or {}) do names[s.item] = true end
   end
-  local function had(item, need, max_tier)
+  local function had(item, need, max_tier, part)
     local n = 0
-    for _, s in ipairs((P.plan(rec, item, "normal", need, {exclude = opts.exclude, spare = opts.spare, own_work = opts.own_work, max_tier = max_tier}))) do
+    for _, s in ipairs((P.plan(rec, item, "normal", need, {exclude = opts.exclude, spare = opts.spare, own_work = opts.own_work, max_tier = max_tier, part = part}))) do
       n = n + s.avail
     end
     return n
@@ -222,10 +222,9 @@ function P.stock(rec, opts)
     local n = names[item] and known[item] or 0
     if names[item] and not known[item] then
       n = had(item, ALL, 3)
-      -- (Less than a stack near: what the places farther off bring of one. Asked for one, a chest of hundreds there counted as one.)
+      -- (Less than a stack near: what the places farther off bring of one, or of it. Asked for one, a chest of hundreds there counted as one.)
       local stack = prototypes.item[item].stack_size
-      if n < stack then n = math.max(n, had(item, stack)) end
-      if n == 0 then n = had(item, 1) end -- (no place far off has a stack: what the first of them has)
+      if n < stack then n = math.max(n, had(item, stack, nil, true)) end
       known[item] = n
     end
     return n

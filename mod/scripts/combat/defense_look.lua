@@ -1,4 +1,4 @@
--- Defense look: the look over the base a fortify waits for before it calls anything missing.
+-- Defense look: the look over the base a fortify or an arm waits for before it calls anything missing.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
@@ -31,6 +31,15 @@ function P.first(rec, args)
   rec.job.looks_for = copies.shallow(args)
   rec.job.looks_for.looked = true
   started.note = "Then I plan the turrets and walls round " .. at .. " and build them; job_done says what stands, job_failed what is missing."
+  return started
+end
+
+-- Starts the arm job with that look in front and says so; nil when the base is looked through already.
+function P.arm_first(rec, args)
+  if not M.kit.at_hand(rec).looking then return nil end
+  local started = jobs.start(rec, "steps", {steps = {{action = "look"}, {action = "equip", tag = "arm", args = args, plan = true}}, tolerant = true,
+    defense = "arm", describe = "looking over the base for what to arm myself with"})
+  started.note = "Then I take what it has for me and equip it; job_done says what's equipped and what is missing. Nothing is missing until then."
   return started
 end
 
