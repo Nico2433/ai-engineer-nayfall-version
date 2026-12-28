@@ -405,6 +405,7 @@
     "cleared": "function",
     "footprint": "function",
     "ground": "function",
+    "movable": "function",
     "pole_bypass": "function",
     "pole_swap": "function",
     "snap": "function",
@@ -550,6 +551,7 @@
   "autopilot_steam": {
     "belt_drill_spot": "function",
     "coal_mine": "function",
+    "drill_removable": "function",
     "feed_boilers": "function",
     "first_places": "function",
     "init": "function",
@@ -2490,6 +2492,7 @@
     "areas_on": "function",
     "book": "function",
     "boxes_of": "function",
+    "crop_kept": "function",
     "each": "function",
     "fuel_chest": "function",
     "get": "function",
@@ -2552,7 +2555,6 @@
   },
   "ground": {
     "at": "function",
-    "box": "function",
     "movable": "function",
     "reserved": "function",
     "said": "function"
@@ -3654,6 +3656,7 @@
     "moved": "function",
     "of_goal": "function",
     "of_other_goal": "function",
+    "of_works": "function",
     "on_spot": "function",
     "ordered": "function",
     "placed": "function",
