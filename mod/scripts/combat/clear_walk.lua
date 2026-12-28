@@ -182,6 +182,8 @@ local function finish(rec, job, stopped)
     stopped = job.siege.short .. ". " .. (n == 0 and "My turrets are taken back" or (n .. " of my turrets stay there: I couldn't get to them"))
   end
   unfilter(job)
+  -- (Its turrets went on while it got away: with nothing left standing it wasn't stopped.)
+  if job.over and job.total > 0 and #alive(job.all) == 0 then stopped = nil end
   -- (A hunt has no nests to count: what it killed is what it got done.)
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
   return report(job, stopped)
