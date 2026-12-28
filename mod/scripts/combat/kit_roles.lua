@@ -238,6 +238,7 @@ function M.engage(rec)
     -- (Rounds left: a gun nearly out is the priority target's, and loses the rest.)
     local rounds = s.count * (prototypes.item[s.ammo].magazine_size or 1)
     if rounds < 10 and target ~= best then value = value * rounds / 10 end
+    if d < (s.stats.dead or 0) then value = 0 end -- (its rounds fly past it)
     return value
   end
   for _, s in ipairs(guns) do

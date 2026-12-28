@@ -112,7 +112,7 @@ function D.roles(facts)
   local plains, areas = {}, {}
   local function add_to(list, info)
     local st = threat.shot_stats(facts.force, gunproto.attack(prototypes.item[info.name]), info.ammo)
-    info.alpha, info.rate = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.rate
+    info.alpha, info.rate, info.near = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.fired, st.dead == nil
     list[#list + 1] = info
   end
   for _, g in ipairs(names) do
@@ -156,7 +156,14 @@ function D.roles(facts)
   local function coverage(p) return p.dps * (0.5 + 0.5 * p.range / math.max(widest, 1)) * (p.line and 0.5 or 1) end
   local general
   for _, p in ipairs(plains) do
-    if p ~= heavy and (not general or (p.enough and not general.enough) or (p.enough == general.enough and coverage(p) > coverage(general))) then general = p end
+    -- (Enough rounds first, then one that hits what bites, then the most damage.)
+    local better = not general
+    if general then
+      if p.enough ~= general.enough then better = p.enough
+      elseif p.near ~= general.near then better = p.near
+      else better = coverage(p) > coverage(general) end
+    end
+    if p ~= heavy and better then general = p end
   end
   local notes = {}
   local priority, backup

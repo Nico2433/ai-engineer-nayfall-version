@@ -206,6 +206,7 @@ function M.ammo(name)
     -- Fired in a direction (a shotgun's pellets), not at the target: what stands in the way is hit, if it collides with one of `strikes`
     -- (nil: anything). Projectiles that spare the shooter's force (a modpack's rifle rounds) fly past what is ours.
     out.line = ammo_type.target_type == "direction" and (out.strikes ~= nil or not out.flies)
+    out.skips = ammo_type.target_type == "direction" and out.flies and #out.areas == 0 and M.skips(ammo_type.action) or nil
   end
   ammo_cache[name] = out
   return out
@@ -576,6 +577,26 @@ function M.flight(ammo_name)
   return thrown(at.action)
 end
 
+-- A round fired in a direction that hurts only what it meets where a tick's step ends (a hit that is no area; the game's own pellets
+-- ask to hit where they collide): one that flies further in a tick than what it meets is long goes past it at most distances, and never
+-- hurts anything nearer than its first step. Measured on a modpack's rifle rounds, 4.5 tiles a tick: nothing within 5.6 tiles, and
+-- about one in four beyond. A turret aims at the enemy itself and always hits. {step (tiles a tick), share (of the shots that hurt)}.
+local BODY = 0.3 -- half of a small enemy
+local BITE = 1.5 -- how near what bites stands
+function M.skips(action)
+  local f = thrown(action)
+  local proto = f and prototypes.entity[f.projectile]
+  if not proto or proto.hit_at_collision_position or (proto.piercing_damage or 0) > 0 then return nil end
+  local box = proto.collision_box
+  local long = math.max(box and box.right_bottom.y or 0, 0) + BODY
+  return {step = f.speed, share = math.min(1, long / f.speed)}
+end
+-- The rounds it takes for `hits` of them to hurt, from a gun in hand or a vehicle's.
+function M.rounds_for(ammo_name, hits)
+  local skips = M.ammo(ammo_name).skips
+  return skips and hits / skips.share or hits
+end
+
 function M.flight_ticks(f, d)
   local v0, a, vmax = f.speed or 0.3, f.acceleration or 0, f.max_speed or math.huge
   local x, k = 0, 0
@@ -588,7 +609,7 @@ end
 
 -- What a shot of `ammo_name` from a weapon with `ap` (attack_parameters) is worth to `force`: the damage multiplier (the weapon's own
 -- modifier and the force's research on the ammo's category, plus the turret research when `turret_name` is a turret) and the shots a
--- second (cooldown and the gun-speed research), the reach. The one place the research bonuses are read: everything that estimates
+-- second that hurt (cooldown and the gun-speed research; M.skips), `fired`: all of them, the reach, `dead`: how near it hurts nothing (nil: it hits there too). The one place the research bonuses are read: everything that estimates
 -- a shot (kit roles, target priority, the nest estimate, turret ammo) uses it.
 -- (The force's research bonuses are read on every call: a script or a research can change them within a tick, and a memo would
 -- answer the old value for the rest of that tick.)
@@ -610,7 +631,10 @@ function M.shot_stats(force, ap, ammo_name, turret_name)
   local mult = (ap and ap.damage_modifier or 1) * (1 + b.damage)
   if turret_name then mult = mult * (1 + b.turret) end
   local rate = 60 / math.max(ap and ap.cooldown or 60, 1) * (1 + b.speed)
-  return {mult = mult, rate = rate, range = ap and ap.range or 0, category = category}
+  local skips = not turret_name and ammo_name and M.ammo(ammo_name).skips or nil
+  local dead = skips and skips.step + (ap and ap.projectile_creation_distance or 0) or 0
+  return {mult = mult, rate = rate * (skips and skips.share or 1), fired = rate, range = ap and ap.range or 0, category = category,
+    dead = dead > BITE and dead or nil}
 end
 
 -- A thrown capsule read whole: where it lands (the projectile), how far, how often, and what it does there, from the prototypes:
