@@ -188,5 +188,32 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             "{label}: cut on the way, it goes back for them: {left} {said:?} {result}"
         );
     }
+    // (What a hand makes now isn't walked far for, unless it is much of it.)
+    for (item, n, lies, plates, walks) in [
+        ("iron-gear-wheel", 1, 100, 30, false),
+        ("transport-belt", 200, 200, 400, true),
+    ] {
+        server
+            .lua(&format!(
+                "{FIELD}storage.engineers[771].entity.clear_items_inside() s.request_to_generate_chunks({{-300,0}},2) s.force_generate_chunk_requests() \
+                 local c=put('steel-chest',-300.5,0.5) c.insert{{name='{item}',count={lies}}} mod('built').add(rec,c) storage.farther=c e.insert{{name='iron-plate',count={plates}}} rcon.print(1)"
+            ))
+            .await?;
+        wait_ticks(server, 300).await?;
+        server
+            .lua(&format!("__ai-engineer-nayfall__ mod('jobs').start(storage.engineers[0],'give',{{item='{item}',count={n},engineer=771}}) rcon.print(1)"))
+            .await?;
+        let (said, _) = finish(server).await?;
+        let got = server
+            .lua(&format!("__ai-engineer-nayfall__ rcon.print(storage.engineers[771].entity.get_item_count('{item}')..' '..storage.farther.get_item_count('{item}'))"))
+            .await?;
+        let want = format!("{n} {}", if walks { lies - n } else { lies });
+        println!("farther by hand, {n} {item}: {} {said:?}", got.trim());
+        check!(
+            "far-stock/farther",
+            got.trim() == want && said.iter().any(|s| s.contains("tiles to")) == walks,
+            "{n} {item} with plates in the pack: walks {walks}: {got} {said:?}"
+        );
+    }
     Ok(())
 }

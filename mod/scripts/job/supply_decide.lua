@@ -55,7 +55,7 @@ end
 -- base is still being looked through (`lines`: what is known by now). "no": `short` are had nowhere, `lines` are what near ones bring, `why` the nearest far
 -- chest holding it was refused. `round`: the lines are in the order they are walked, else the fullest first. `ask.anyway`: it has been looked through for
 -- long enough.
--- `facts`: here, at (where the round starts), looking, stack (the item's stack size), raw (a hand digs or smelts it); near, the places by now, each {unit, x, y,
+-- `facts`: here, at (where the round starts), looking, stack (the item's stack size), raw (a hand digs or smelts it), made (a hand can make what is asked, now); near, the places by now, each {unit, x, y,
 -- n, whose = "own" | "given" | "force", keeps, put_away, lag, far}; and lookups, asked only of what is about to be chosen: far() (such places farther
 -- off, and `why`; asked again without the places it is handed), deadly(place) (whether the way to it is sure death, asked only of a far one it would
 -- go to), emptied(place, sure) (whether an arm empties its machine), now(place) (D.choose's).
@@ -67,9 +67,10 @@ function D.decide(ask, facts)
     local n = p.n - (row.keeps == "left" and p.keeps or 0)
     if seen[p.unit] or n <= 0 or not (p.far and row.far or not p.far and row[p.whose]) or row.put_away == "left" and p.put_away then return end
     -- (The force's came weighed: base_supply's holders and far.)
-    if p.whose ~= "force" then
+    -- (`made`: a hand makes it now, so it counts for what it is and not for a stack, the force's far places too.)
+    if p.whose ~= "force" or p.far and facts.made then
       local d = choice.between(p, facts.here)
-      if d > choice.WALK and not choice.worth(need, n, d, facts.stack, facts.raw) then return end
+      if d > choice.WALK and not choice.worth(need, n, d, facts.made and 1 or facts.stack, facts.raw) then return end
     end
     p.avail, seen[p.unit], list[#list + 1] = n, true, p
   end

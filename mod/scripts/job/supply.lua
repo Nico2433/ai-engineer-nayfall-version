@@ -27,6 +27,7 @@ local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local jobs_machines = require("scripts.job.jobs_machines")
 local making, fed_by_drill, takeable = jobs_machines.making, jobs_machines.fed_by_drill, jobs_machines.takeable
 local crafts = require("scripts.crew.crafts")
+local handcraft = require("scripts.core.handcraft")
 local memory = require("scripts.crew.memory")
 local index = require("scripts.knowledge.index")
 local feeders = require("scripts.core.feeders")
@@ -152,6 +153,15 @@ local function kit_places(rec, item, skip)
   return out
 end
 
+-- Whether a hand can make `need` more of `item` now, out of what it holds and what is near: none of it the item itself, or a kit chest's.
+local function by_hand(rec, item, need, exclude)
+  local e = rec.entity
+  if not handcraft.can(e, item) then return false end
+  local stock = jobs_own_stock.stocked(rec, exclude, false, true)
+  local x = handcraft.expand(e, {{item, e.get_item_count(item) + need}}, {stock = function(name) return name ~= item and stock(name) or 0 end})
+  return next(x.raw) == nil
+end
+
 -- P.where's long way: `ask.exclude` (a unit number or a set) is left out of the round and of the force's; a unit number, of the makers too.
 local function long(rec, ask)
   local item, need = ask.item, ask.need or 1
@@ -165,7 +175,9 @@ local function long(rec, ask)
       return jobs_own_stock.stocked(rec, own, true, kit)(item) > 0 or base_supply.available(rec, item, "normal") > 0
     end,
     round = function() return P.where(rec, {item = item, need = need, row = ask.row, exclude = ask.exclude, near = true}) end,
-    far_round = function() return P.where(rec, {item = item, need = need, row = ask.row, exclude = ask.been or ask.exclude}) end,
+    far_round = function()
+      return P.where(rec, {item = item, need = need, row = ask.row, exclude = ask.been or ask.exclude, made = by_hand(rec, item, need, own)})
+    end,
     has = function() return jobs_own_stock.stocked(rec, own, false, kit)(item) > 0 or #own_makers(rec, item, own) > 0 end,
     makers = function() return own_makers(rec, item, own) end,
     given = function(have) return given_after(rec, item, own, have, need) end,
@@ -225,7 +237,7 @@ function P.where(rec, ask)
 
   return decide.decide({row = ask.row, need = need, quality = quality, anyway = ask.anyway, near = ask.near}, {
     here = here, at = ask.at or here, looking = looking, near = near,
-    stack = prototypes.item[item].stack_size, raw = working_stock.raw(item),
+    stack = prototypes.item[item].stack_size, raw = working_stock.raw(item), made = ask.made,
     emptied = function(p, sure) return jobs_own_stock.arm_lag(rec, p.entity, sure) > 0 end,
     now = function(p) return p.entry and base_supply.now(p.entry, item, quality) end,
     deadly = function(p) return how_near.walk(rec.entity, {x = p.x, y = p.y}) == "death" end,

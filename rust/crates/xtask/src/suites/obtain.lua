@@ -16,7 +16,7 @@ local function said(row, need, near, f)
   f = f or {}
   local a = D.decide({row = row, need = need, quality = f.quality or "normal", anyway = f.anyway, near = f.near_only}, {here = {x = 0, y = 0}, at = f.at or {x = 0, y = 0},
     looking = f.looking or false, stack = f.stack or 50, raw = f.stack == nil, near = near, emptied = f.emptied or function() return false end,
-    now = f.now or function() return nil end, deadly = f.deadly or function() return false end, far = f.far and function() return f.far, f.why end or function() return {}, f.why end})
+    made = f.made, now = f.now or function() return nil end, deadly = f.deadly or function() return false end, far = f.far and function() return f.far, f.why end or function() return {}, f.why end})
   local t = {a.state}
   for _, p in ipairs(a.lines) do t[#t + 1] = p.unit .. ":" .. p.avail end
   if a.short then t[#t + 1] = "short " .. a.short end
@@ -155,6 +155,11 @@ is("none judged when none would be gone to", said("order", 10, {}, {far = {far(a
 for _, row in ipairs({"any", "craft_made", "far", "can_gather", "before_drills", "gear"}) do
   is("sure death on the way, row " .. row, said(row, 5, {}, {far = {far(at(1, "o", 300, 20))}, stack = 100, deadly = dead(1)}), "no short 5")
 end
+-- What a hand can make now counts by the piece, not for a stack.
+is("made by hand: one isn't worth 300 tiles", said("order", 1, {}, {far = {far(at(1, "o", 300, 100))}, stack = 100, made = true}), "no short 1")
+is("made by hand: two hundred are", said("order", 200, {}, {far = {far(at(1, "o", 300, 200))}, stack = 100, made = true}), "done 1:200")
+is("made by hand: the force's too, weighed as they come", said("order", 1, {}, {far = {far(at(1, "f", 300, 100))}, stack = 100, made = true}), "no short 1")
+is("not made by hand: one is worth a stack", said("order", 1, {}, {far = {far(at(1, "o", 300, 100))}, stack = 100}), "done 1:100")
 -- What was given: after them, one far off only when worth it.
 local function given(list, have, need)
   local t = {}
