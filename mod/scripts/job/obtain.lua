@@ -57,7 +57,7 @@ local function takes(rec, st, lines, n)
   local out = {}
   for _, line in ipairs(lines) do
     local count = math.min(line.avail, n)
-    out[#out + 1], n, st.been[line.unit] = supply.step(rec, line, st.item, count), n - count, true
+    out[#out + 1], n = supply.step(rec, line, st.item, count), n - count
     if st.chests then st.chests[line.unit] = line.entity end
     if line.kit then st.kits[line.unit] = true end
   end
@@ -182,6 +182,7 @@ local function round(rec, job, st)
     st.base_taken, st.changed = st.base_taken + (result.from_base or 0), result.changed or st.changed
     for _, line in ipairs(result.receipts or {}) do st.receipts[#st.receipts + 1] = line end
     local step = st.steps[1]
+    st.been[step.expect_unit or step.from.unit] = true -- (gone to, not planned: a cut on the way there forgets nothing)
     local got = rec.entity.get_item_count(step.item) - st.had
     if st.chests and got > 0 then
       local unit = step.expect_unit or step.from.unit

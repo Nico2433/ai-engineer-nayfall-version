@@ -20,6 +20,35 @@ pub(super) async fn give(server: &Server, n: u32) -> R<(Vec<String>, String)> {
     server
         .lua(&format!("__ai-engineer-nayfall__ local ok,err=pcall(mod('jobs').start,storage.engineers[0],'give',{{item='transport-belt',count={n},engineer=771}}) rcon.print(ok and 1 or tostring(err))"))
         .await?;
+    finish(server).await
+}
+
+/// The same, set aside once it is 60 tiles out and taken up again at once: a fight, an evade, an order in between.
+async fn give_cut(server: &Server, n: u32) -> R<(Vec<String>, String)> {
+    server
+        .lua(&format!("__ai-engineer-nayfall__ mod('jobs').start(storage.engineers[0],'give',{{item='transport-belt',count={n},engineer=771}}) rcon.print(1)"))
+        .await?;
+    let mut cut = String::new();
+    for _ in 0..600 {
+        cut = server
+            .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] local j=rec.job if j and rec.entity.position.x<-60 then rec.job=nil j.waits_from=game.tick mod('engineer').halt(rec) mod('jobs').resume(rec,j) rcon.print('cut') else rcon.print(j and j.describe or 'over') end")
+            .await?
+            .trim()
+            .to_string();
+        if cut == "cut" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    check!(
+        "far-stock/farther",
+        cut == "cut",
+        "it is cut on its way: {cut}"
+    );
+    finish(server).await
+}
+
+async fn finish(server: &Server) -> R<(Vec<String>, String)> {
     let mut said: Vec<String> = vec![];
     for _ in 0..600 {
         let now = server
@@ -124,6 +153,39 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             "far-stock/farther",
             left == "5 15" && said.iter().any(|s| s.contains("tiles to (-30")),
             "{label} far chest is gone to with the biters gone: {left} {said:?}"
+        );
+    }
+    // (Cut on its way to a far chest, it goes back to it: its own, the force's, and the kit chest.)
+    for (label, chest) in [
+        (
+            "its own",
+            "local c=put('steel-chest',-300.5,0.5) c.insert{name='transport-belt',count=20} mod('built').add(rec,c) storage.farther=c",
+        ),
+        (
+            "the force's",
+            "storage.farther=fed(-300.5,0.5,'transport-belt',20)",
+        ),
+        (
+            "the kit chest",
+            "local c=put('steel-chest',-300.5,0.5) c.insert{name='transport-belt',count=20} mod('memory').designate(rec,c,'kit') storage.farther=c",
+        ),
+    ] {
+        server
+            .lua(&format!(
+                "{FIELD}storage.engineers[771].entity.clear_items_inside() s.request_to_generate_chunks({{-300,0}},2) s.force_generate_chunk_requests() {chest} rcon.print(1)"
+            ))
+            .await?;
+        wait_ticks(server, 300).await?;
+        let (said, left) = give_cut(server, 5).await?;
+        let result = server
+            .lua("__ai-engineer-nayfall__ local r for _,v in ipairs(storage.events) do if v.kind=='job_done' or v.kind=='job_failed' then r=v.data end end rcon.print(helpers.table_to_json(r or {}))")
+            .await?;
+        println!("farther cut, {label}: {left} {}", result.trim());
+        check!(
+            "far-stock/farther",
+            left.starts_with("5 ")
+                && (label != "the kit chest" || result.contains("from the kit chest")),
+            "{label}: cut on the way, it goes back for them: {left} {said:?} {result}"
         );
     }
     Ok(())
