@@ -10,6 +10,7 @@ local smelter = require("scripts.core.smelter")
 local core_proto = require("scripts.core.proto")
 local build_site = require("scripts.job.build_site")
 local goals = require("scripts.production.goals")
+local ground = require("scripts.job.ground")
 local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -45,7 +46,7 @@ local function free_spot(rec, job)
     if e.surface.can_place_entity{name = job.entity, position = at, direction = job.direction, force = e.force,
           build_check_type = defines.build_check_type.manual}
         and util.can_build(e.surface, e.force, job.entity, at, dir, nil, job.adjacent, job.own_tower)
-        and not goals.reservation(rec, e.surface.name, geometry.footprint(proto, at, dir)) then
+        and not ground.reserved(rec, geometry.footprint(proto, at, dir)) then
       return at
     end
   end
@@ -101,8 +102,8 @@ local kind_place = {
     local item = prototypes.item[args.item]
     if not item then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
     if not item.place_result then util.fail("'" .. tostring(args.item) .. "' can't be placed") end
-    local kept = util.kept_out(rec.entity.surface, rec.entity.force, item.place_result.name, {x = args.x, y = args.y})
-    if kept then util.fail("Not placed: " .. kept) end
+    local barred = ground.at(rec, {name = item.place_result.name, position = {x = args.x, y = args.y}}, "order").mod
+    if barred then util.fail("Not placed: " .. barred) end
     -- The same building already there: say so first (before walking all the way), so it's used, not rebuilt.
     -- (At the tile the item snaps to: with whole-number coordinates the neighbouring tile's building is not "there".)
     local existing = util.standing(rec.entity.surface, nil, item.place_result.name, snapped(item.place_result, {x = args.x, y = args.y}, util.direction_arg(args.direction)), 0.5)
@@ -270,16 +271,16 @@ local kind_place = {
         return nil
       end
       local blockers, goal_note = {}, nil
-      for _, other in ipairs(geometry.in_the_way(e.surface, prototypes.entity[job.entity], job.position,
-          util.direction_index(job.direction) or 0)) do
-        -- Ore under it never blocks; naming it would only send the AI looking for another patch.
-        if other.type ~= "resource" and (other ~= e or in_the_way(e, job)) then
+      -- (Ore under it never blocks; naming it would only send the AI looking for another patch.)
+      for _, t in ipairs(ground.at(rec, {name = job.entity, position = job.position, direction = util.direction_index(job.direction)}, "order").things) do
+        local other = t.entity
+        if other ~= e or in_the_way(e, job) then
           local what = other == e and "you (the engineer is standing there)"
             or (other.type == "character" and other.player and ("player " .. other.player.name .. " standing there"))
             or (other.type == "item-entity" and "items on the ground") or other.name
           blockers[#blockers + 1] = {name = what, box = other.bounding_box}
           -- (A small model kept putting inserters and chests on the tower of a farm goal it had just started.)
-          local held = not goal_note and other.force == e.force and goals.reservation(rec, e.surface.name, other.bounding_box)
+          local held = not goal_note and other.force == e.force and ground.reserved(rec, other.bounding_box)
           -- (Not told to the goal's own job: a step of it carries no `auto` of its own.)
           local auto = job.auto or (rec.job and rec.job.auto)
           if held and held.goal and not (auto and auto.goal_id == held.goal) then

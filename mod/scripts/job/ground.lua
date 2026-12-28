@@ -63,7 +63,9 @@ local function things(rec, part, proto, r)
   for _, x in ipairs(found) do
     local upgraded = r.upgrade and x.type == proto.type and math.abs(x.position.x - part.position.x) < 0.1
       and math.abs(x.position.y - part.position.y) < 0.1
-    if not (PASSABLE[x.type] or upgraded) then out[#out + 1] = fact(rec, x, r, proto) end
+    local passed = PASSABLE[x.type]
+    if r.all then passed = x.type == "resource" end
+    if not (passed or upgraded) then out[#out + 1] = fact(rec, x, r, proto) end
   end
   return out
 end

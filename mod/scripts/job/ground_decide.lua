@@ -10,6 +10,8 @@ local PASSES = {character = true, unit = true, ["spider-unit"] = true, ["segment
 D.ROWS = {
   -- a goal's own part: what the building collides with, asked of the game alone; one of its kind on the very spot is an upgrade
   goal = {find = "collides", gate = "engine", upgrade = true, passes = true, clears = true},
+  -- one building somebody asked for: all it collides with but ore, the engineer and whoever stands there too
+  order = {find = "collides", all = true, mod = true},
   -- a ghosts order: a layout somebody drew; nothing there is looked at
   ghosts = {mod = true, goal = true, tower = true},
   -- keep-busy, putting back: anything in its box, asked of util.can_build
