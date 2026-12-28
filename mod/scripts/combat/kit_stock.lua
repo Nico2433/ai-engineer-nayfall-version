@@ -21,7 +21,6 @@ local supply = require("scripts.job.supply")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local marks = require("scripts.crew.marks")
 local left_pack = require("scripts.crew.left_pack")
-local corpse = require("scripts.crew.corpse")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
@@ -464,7 +463,7 @@ function M.fetch_left(rec)
   local steps, unsafe = {}, {}
   local function add(item, count, x, y, unit)
     local at = x .. "," .. y
-    if unsafe[at] == nil then unsafe[at] = corpse.unsafe(e, {x = x, y = y}) ~= nil end
+    if unsafe[at] == nil then unsafe[at] = how_near.trip(e, {x = x, y = y}) ~= nil end
     if not unsafe[at] then steps[#steps + 1] = {action = "take", item = item, count = count, x = x, y = y, tag = "kit", expect_unit = unit, bundle = #steps + 1} end
   end
   local wants = #chests > 0 and M.fetch_plan(rec, nil, nil, chests) or {}

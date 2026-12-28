@@ -98,11 +98,13 @@ local function about(e, to)
   local radius = math.max(M.corpse, far().units, far().guns)
   local d = geometry.distance(from, to)
   local steps = math.max(1, math.ceil(d / radius))
+  -- (Circles `radius` apart and this wide cover everything within `radius` of the way, halfway between two of them too.)
+  local band = radius * 1.12
   local list, seen = {}, {}
   for i = 0, steps do
     local at = geometry.toward(from, to, d * i / steps)
-    if enemies.any_near(e.surface, e.force, at, radius) then
-      for _, f in ipairs(enemies.near(e.surface, e.force, at, radius)) do
+    if enemies.any_near(e.surface, e.force, at, band) then
+      for _, f in ipairs(enemies.near(e.surface, e.force, at, band)) do
         if not seen[f.unit_number] and attackers[f.force.name] then
           seen[f.unit_number], list[#list + 1] = true, f
         end
@@ -124,6 +126,32 @@ end
 -- body `e` to `to` as it is now; `back`: and out again. With the figures (calm_walk) when it isn't safe.
 function M.walk(e, to, back)
   return judged(e, to, back, about(e, to))
+end
+
+-- How many of the units in `list` are within `margin` of the straight way from `from` to `to`.
+local function units_by(from, to, list, margin)
+  local n, length = 0, geometry.distance(from, to)
+  for _, f in ipairs(list or {}) do
+    if enemies.is_roaming(f.type) then
+      local along = math.max(0, math.min(length, (geometry.along(from, to, f.position))))
+      if geometry.distance(f.position, geometry.toward(from, to, along)) <= margin then n = n + 1 end
+    end
+  end
+  return n
+end
+
+-- A trip of the body `e` to `to` and out again, as it is now, that the mod starts by itself: it goes only a safe way, with nobody
+-- that would attack within `corpse` of it. Returns why it isn't begun (nil: it is), with the figures, and in words.
+function M.trip(e, to)
+  local list = about(e, to)
+  local level, v = judged(e, to, true, list)
+  local n = units_by(e.position, to, list, M.corpse)
+  if n > 0 then
+    return "units", v, "deadly: " .. n .. " hostile units near the corpse or on the way (within " .. M.corpse .. " tiles)"
+  end
+  if level == "death" then return level, v, "sure death (" .. M.seen(v) .. ")" end
+  if level == "risky" then return level, v, "a risky way (" .. M.seen(v) .. ")" end
+  return nil, v
 end
 
 -- Whether anything has changed since a trip with the figures `was` ended in death: what it would take or what it can.
