@@ -17,7 +17,7 @@ D.ROWS = {
   blueprint = {find = "collides", water = true}, -- words for a spot the game refused
 }
 -- Whether it is this engineer's to move: what it built and no player touched, but what the base runs on, a goal's part and a chest
--- that is somebody's or holds something.
+-- that is somebody's or holds something (keep-busy's own works' chest may hold what it likes).
 function D.movable(t) return t.ours and not (t.touched or t.base or t.goal or t.kept) or false end
 local function kind(t, r)
   if r.clears and t.type == "plant" and not t.crop then return "cleared" end

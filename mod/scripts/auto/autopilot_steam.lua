@@ -546,11 +546,6 @@ local function feed_boilers(rec, w, limited)
   local describe = "putting the boilers on the coal belt"
   -- Then a drill onto the belt per boiler it feeds.
   local wanted = math.max(2, math.ceil((w.belt_boilers or 0) * BELT_DRILLS_PER_BOILER))
-  -- (The coal mine's drills, chests and poles count as clear: a longer belt over the coal replaces them.
-  -- Tried again every 5 minutes: what's in the way may go.)
-  local removable = {}
-  for _, pole in ipairs(w.poles) do removable[pole.unit_number] = true end
-  for _, part in ipairs(w.mine_parts or {}) do if part.unit_number then removable[part.unit_number] = true end end
   -- A drill planned before and now built: its belts are the coal belt's start now.
   local plan = s.belt_drill
   if plan and plan.belts and ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) then
@@ -558,7 +553,9 @@ local function feed_boilers(rec, w, limited)
     plan.belts = nil
   end
   if #places == 0 and not limited and (w.belt_drills or 0) < wanted and game.tick >= (s.belt_drills_retry_at or 0) then
-    if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, plan.dir, removable))) then
+    local built = plan and ledger.stands_at(e.surface, e.force, EDRILL, plan.drill)
+    local removable = not built and P.drill_removable(rec, w) or nil
+    if not (built or plan and can_place(e.surface, e.force, EDRILL, plan.drill, plan.dir, removable)) then
       local looking
       plan, looking = M.belt_drill_spot(e, s.coal_line.belts, "coal", s.plant.room, 12, removable, rec)
       if looking then return nil, "looking for a clear spot for an electric drill on the coal belt" end
@@ -591,6 +588,18 @@ local function feed_boilers(rec, w, limited)
   if busy then return got, got_why end
   steps_job.cap(steps)
   return {kind = "steps", args = {steps = steps}, describe = describe, fix = "feed_boilers"}
+end
+
+-- What counts as clear for a drill on the coal belt: of the poles and the coal mine's drills, chests and poles (a longer belt over the
+-- coal replaces them; tried again every 5 minutes, what's in the way may go), those that may be moved (clear_way moves no other).
+function P.drill_removable(rec, w)
+  local removable = {}
+  for _, list in ipairs({w.poles, w.mine_parts or {}}) do
+    for _, part in ipairs(list) do
+      if part.unit_number and ap_footprint.movable(rec, part) then removable[part.unit_number] = true end
+    end
+  end
+  return removable
 end
 
 local MINE_DRILLS_PER_BOILER, MAX_MINE_DRILLS = 2, 8

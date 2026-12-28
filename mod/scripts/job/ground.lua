@@ -42,8 +42,9 @@ local function fact(rec, x, r, proto)
     f.base = KEEP[x.type] == true and not smelter.is(x)
     if r.keeps then
       f.goal = ledger.of_goal(x.unit_number)
+      -- (A chest of keep-busy's own works is full by its nature, and its own to move: a longer coal belt goes through the mine's.)
       f.kept = memory.role_of(rec, x) ~= nil
-        or (x.type == "container" or x.type == "logistic-container") and not x.get_inventory(defines.inventory.chest).is_empty()
+        or (x.type == "container" or x.type == "logistic-container") and not ledger.of_works(x.unit_number) and not x.get_inventory(defines.inventory.chest).is_empty()
     end
   end
   -- (Asked without a record by a look at a spot alone: it has no farm.)
