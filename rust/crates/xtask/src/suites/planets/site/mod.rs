@@ -1,6 +1,6 @@
 //! Obsidiax's site (towers, freezing foundries, lava heat, the seed goal) and Lignumis's tower soil.
 use super::advice::txt;
-use super::{parse, re, tool};
+use super::{begin, parse, re, tool};
 use crate::case::{falsy, number};
 use crate::planets::World;
 use crate::suites::util::{list, num, tpl};
@@ -326,6 +326,7 @@ pub(crate) async fn check_obsidiax_site(w: &World<'_>) -> R<String> {
 // it's planned as a fluid line (fluid_line.lua). Run last: it researches.
 pub(crate) async fn check_seed_goal(w: &World<'_>) -> R<String> {
     let case = "planets/seed-goal";
+    begin(w, case).await?;
     let s = q(&w.surface);
     let ai = "__ai-engineer-nayfall__ local b = storage.goals[0] ";
     w.lua(&tpl(
