@@ -7,6 +7,7 @@
     "default_model": "function",
     "find_engineer": "function",
     "find_player": "function",
+    "ghost_allowed": "function",
     "may_talk": "function",
     "may_use": "function",
     "may_work": "function",
@@ -920,7 +921,8 @@
     "held_stack": "function",
     "in_place": "function",
     "place": "function",
-    "registered": "function"
+    "registered": "function",
+    "revive": "function"
   },
   "built": {
     "add": "function",
@@ -2388,6 +2390,7 @@
     "output_spots": "function",
     "outside": "table",
     "over": "function",
+    "part_ahead": "function",
     "part_built": "function",
     "part_placed": "function",
     "part_rebuilt": "function",
@@ -2551,6 +2554,7 @@
     "at": "function",
     "box": "function",
     "movable": "function",
+    "reserved": "function",
     "said": "function"
   },
   "ground_decide": {
@@ -2933,8 +2937,6 @@
     "from_patch": "function",
     "fuel_note": "function",
     "get_items": "function",
-    "ghost_allowed": "function",
-    "ghost_item": "function",
     "ghost_preflight": "function",
     "ghost_reserved": "function",
     "ghosts_in": "function",
@@ -3049,7 +3051,8 @@
     "GHOST_TYPES": "table",
     "GHOST_WAIT": "number",
     "ghost_refusal": "function",
-    "ghost_unobtainable": "function"
+    "ghost_unobtainable": "function",
+    "unsafe_spot": "function"
   },
   "jobs_group": {},
   "jobs_machines": {
@@ -3808,6 +3811,7 @@
     "energy_kind": "function",
     "field": "function",
     "fluid_tiles": "function",
+    "ghost_item": "function",
     "gives_fluid": "function",
     "held_fuel": "function",
     "item_names": "function",
@@ -3986,6 +3990,7 @@
     "FARM_ADJACENT": "number",
     "blocking": "function",
     "cold": "function",
+    "cold_note": "function",
     "footprint": "function",
     "freezing": "function",
     "frozen_hint": "function",

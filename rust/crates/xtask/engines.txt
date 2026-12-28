@@ -93,7 +93,7 @@
 3 powered production/cells_labs: its own column's labs and poles; unconnected means nothing powers it
 1 research production/cells_feed: reads the queue to stock packs
 2 research tool/tools_research: the one asked for, past research_own on purpose (research_own.theirs first); the force refuses a disabled tech
-1 revive job/build_site: a lost part from the ghost it left, by the hand that builds it
+3 revive job/build_site: a lost part from the ghost it left, by the hand that builds it (the function, its call in create, the revive itself)
 1 robots combat/defense_equipment: the grid owner's network (note only: the robots set is jobs_ghost_rules')
 1 robots events/events_build: hands the job engine the network that built
 1 robots job/jobs_walking: walking's own view of the personal network (note only)
