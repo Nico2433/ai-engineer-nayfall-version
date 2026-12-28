@@ -145,8 +145,12 @@ function D.roles(facts)
   -- A heavy gun - a shot several times heavier than any other's, fired slower - is no gun for the bulk: it is the priority gun's.
   local heavy
   do
+    -- (Judged among those that hit what is near, when any does: a gun that can't is no other choice for the bulk.)
+    local near = {}
+    for _, p in ipairs(plains) do if p.near then near[#near + 1] = p end end
+    local among = #near > 0 and near or plains
     local top, second_alpha, second_rate = nil, 0, 0
-    for _, p in ipairs(plains) do
+    for _, p in ipairs(among) do
       if not top or p.alpha > top.alpha then
         if top then second_alpha, second_rate = math.max(second_alpha, top.alpha), math.max(second_rate, top.rate) end
         top = p
@@ -154,7 +158,7 @@ function D.roles(facts)
         second_alpha, second_rate = math.max(second_alpha, p.alpha), math.max(second_rate, p.rate)
       end
     end
-    if top and #plains >= 2 and top.alpha >= 3 * second_alpha and top.rate < second_rate then heavy = top end
+    if top and #among >= 2 and top.alpha >= 3 * second_alpha and top.rate < second_rate then heavy = top end
   end
   local widest = 0
   for _, p in ipairs(plains) do if p ~= heavy then widest = math.max(widest, p.range) end end

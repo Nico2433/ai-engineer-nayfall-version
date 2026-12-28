@@ -218,6 +218,9 @@ local PAST = "fx-past-magazine"
 row("rounds that hit what is near come before stronger ones that fly past", {hold = {SMG}, ammo = {[PAST] = 100, [YELLOW] = 100}},
   "general=submachine-gun(firearm)")
 row("a handful of the near ones is not enough", {hold = {SMG}, ammo = {[PAST] = 100, [YELLOW] = 2}}, "general=submachine-gun(fx-past)")
+row("a rifle whose every round flies past is not the gun for the bulk beside a shotgun", {hold = {SMG, SHOTGUN},
+  ammo = {[PAST] = 100, ["shotgun-shell"] = 100}}, "general=shotgun(shotgun-shell) backup=submachine-gun(fx-past)")
+row("with nothing else held it keeps those rounds and the role", {hold = {SMG}, ammo = {[PAST] = 100}}, "general=submachine-gun(fx-past)")
 for _, x in ipairs({{"the hand loads the near ones", 20, nil, YELLOW}, {"the hand changes to the near ones", 20, PAST, YELLOW},
     {"the hand keeps the others over a handful", 2, PAST, PAST}, {"the hand loads the others over a handful", 2, nil, PAST}}) do
   local b = game.surfaces[1].create_entity{name = "character", position = {0, 0}, force = with()}
