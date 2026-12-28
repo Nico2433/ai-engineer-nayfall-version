@@ -370,10 +370,9 @@ pub(super) async fn clear(server: &Server) -> R<()> {
                 ),
         )
         .await?;
+    // (A biter of the scene before may have bitten its artillery turret, watched now: not this scene's attack.)
     server
-        .lua(&format!(
-            "local e={E} e.get_inventory(defines.inventory.character_armor).clear() rcon.print(1)"
-        ))
+        .mod_lua("local r=storage.engineers[0] r.entity.get_inventory(defines.inventory.character_armor).clear() if r.defense then r.defense.last=nil end rcon.print(1)")
         .await?;
     let refused = feed.game.tool("clear", json!({"x": 60, "y": 0})).await?;
     println!("clear big refused: {}", refused.error);
