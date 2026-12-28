@@ -278,6 +278,21 @@ pub(super) async fn stop_mend(server: &Server) -> R<()> {
             if holds { kept(&later) } else { whole(&later) },
             "{how}: 30 s after it: {later}"
         );
+        let told = modl(
+            server,
+            &format!("{AT} rcon.print(mod('tools').run(rec.id,'observe',{{}}).engineer.held or 'nothing')"),
+        )
+        .await?;
+        read(
+            case,
+            &format!("{how}: observe's held"),
+            &Value::from(told.trim()),
+        );
+        check!(
+            "defense/stopmend",
+            told.contains("mending what is damaged") == holds,
+            "{how}: observe says mending is held, and only then: {told}"
+        );
         ask(server, &format!("{go} rcon.print(1)")).await?;
         wait_ticks(server, 1800).await?;
         let after = ask(server, STAND).await?;
