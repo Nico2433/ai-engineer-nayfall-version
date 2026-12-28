@@ -112,7 +112,7 @@ local TAKES = {
   -- (In a seat too: it loads what the seat reaches. Its crafting goes on while it walks: ammo goes first in the craft queue.)
   refill = function(rec) return idle(rec) and "free" or nil end,
   better_ammo = function(rec) return idle(rec) and not crafts.busy(rec) and "free" or nil end,
-  repairs = function(rec) return hands(rec) and "free" or nil end,
+  repairs = function(rec) return hands(rec) and not M.still(rec) and "free" or nil end,
   kit = function(rec) return hands(rec) and not (kit_off(rec) or locate.aboard(rec)) and "free" or nil end,
   -- (A pass under way, or gear to put back: it may be crafting for it.)
   kit_pass = function(rec) return idle(rec) and not (rec.entity.vehicle or kit_off(rec) or locate.aboard(rec)) and "free" or nil end,

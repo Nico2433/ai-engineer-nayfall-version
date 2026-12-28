@@ -69,8 +69,6 @@ end
 -- of durability for every that much health (a player's own rate couldn't be measured). Packs are crafted when none is held and the recipe allows. A vehicle that someone took
 -- or that moves is left alone, and the round lasts REPAIR_LONGEST at most.
 jobs.kinds.repair = {
-  -- (Stopped by a player: these aren't taken up again until they are hit again.)
-  stopped = function(rec, job) places.forget_damage(rec, job.queue) end,
   -- Repairs are quiet; what was done is in the status.
   finished = function(rec, job, ok, result)
     local d = rec.defense or {}
@@ -196,10 +194,10 @@ local function repairs(rec)
 end
 
 -- Its own entry on the turrets' clock (events_ticks has the order).
-local function tick()
+local function look()
   util.each_engineer("the mending", function(rec)
     local e = rec.entity
     if e and e.valid and not (locate.aboard(rec) or ship.traveling(rec)) then repairs(rec) end
   end)
 end
-return {tick = tick}
+return {look = look}

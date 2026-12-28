@@ -139,6 +139,8 @@ To add a job kind:
 | `job/travel_ride.lua` | `travel` by a compat pack's one-way ride |
 | `job/kind_travel.lua` | Stows cargo, rides a rocket to the hub, manages temporary stops and lands by pod |
 | `job/blueprint_source.lua` | Blueprints it may use: held, in chests, the game's library, the asker's |
+| `job/ground.lua` | GROUND: what keeps a building from standing on a spot, and its words |
+| `job/ground_decide.lua` | GROUND's working-out from facts alone: what becomes of what stands there, and the no |
 | `job/blueprint_place.lua` | Pastes one as ghosts; its bill and what blocks it |
 | `job/tasks.lua` | The queue of jobs and who asked for each, ahead of autopilot |
 | `job/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends, burner drills in a ring, the belt by a drill while it is backed up; reservations and withdrawal |
@@ -186,6 +188,7 @@ To add a job kind:
 | `knowledge/belts.lua` | Following standing belts: what is ahead of and behind one, and the walk along them |
 | `knowledge/tech.lua` | Which technology opens a recipe, the first to research on the way, how a trigger unlocks |
 | `knowledge/poles.lua` | Which electric pole for a use (powering machines, a long way), from prototype facts and what's at hand |
+| `knowledge/base_types.lua` | What a base is made of, by the game's types, read from its prototypes: what is watched for bites and losses |
 | `knowledge/guard_places.lua` | The places guarded (`storage.guard`): what was lost, bitten, damaged or has the cloud at it, ordered rings, what was spent |
 | `knowledge/raids.lua` | What there is of a raid: an attacker's group, what the spawners keep out, the nests of a reading that reach a spot |
 | `knowledge/reach.lua` | What the force can really make where it stands |
@@ -373,6 +376,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense.lua` | Facade: the `defense` and `fortify` tools |
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
+| `combat/defense_look.lua` | The look over the base a fortify waits for |
 | `combat/defense_arm.lua` | Arming itself |
 | `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
 | `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
@@ -445,6 +449,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `engineers[id]` | The engineer (`rec`): owner, number, entity, color, job, buildings, memory, trip, `turn_stamp` and current `auto` and `defense` state |
 | `engineers[id].speaker`, `speaker_next` | Guest asking now and the next batch's speaker, if a poll took messages mid-turn |
 | `engineers[id].crafts`, `keep_held` | Waiting and running craft orders, automatic craft hold and reservations; a separate hold on keep-fed orders |
+| `engineers[id].still` | A Stop holds it (`jobs.still`): mending doesn't have the engineer until a new message or Autopilot turned on. Set as `corpse_held` is by `jobs.stop` |
 | `engineers[id].corpse_held`, `corpse_forgotten` | No trip back to a corpse by itself: after a stop (`jobs.stop`: always for the player's, for the model's `stop` tool only with Autopilot off; let go by a message, Autopilot or `recover_corpse`), or after `recover_corpse forget` (until a new death) |
 | `engineers[id].auto_by_surface`, `defense_by_surface`, `left_by_surface` | By surface name, for the planets it left: its build order, what it remembers of fights there, and the rest of what `crew/by_planet.lua` lists as staying |
 | `ship_claims` | Who has a temporary stop on each ship |

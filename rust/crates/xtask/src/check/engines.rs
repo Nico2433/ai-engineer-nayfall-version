@@ -47,7 +47,7 @@ pub(super) const ROWS: &[Row] = &[
     ("guard", r"\.attacks\b|\b(?:d|defense)\.repairs\b|\bstorage\.sally\b|\bp\.guards\b", "s.attacks={}", "combat/guards*", "what was attacked and who sees to it is combat/guards': ask it (its record is knowledge/guard_places)"),
     // Where an item is had: one choice, supply's. What still asks a chooser beside it goes a step at a time.
     ("where-from", r"\bsupply\.(?:plan|find|take_steps|stock|left|upto)\(|\b(?:base|base_supply)\.(?:find|available|chests_holding|holders|source_near|before_drills|far|going|worth|pads)\(|\b(?:allowed_chests|given_chests|given_machines|machines_with|take_from|starter_takes|in_stock|fetch_steps|stocked)\(|\bsupply_given\.(?:list|holdings)\(|\bchest_spare\.(?:counter|half)\(|\bchoice\.pick\(|\bown_sources\(", "supply.find(rec,item,q,n,o)", "job/supply* job/base_supply* job/jobs_own_stock job/jobs_chests job/chest_spare knowledge/supply_choice core/containers", "where an item is had is supply's to say: ask supply"),
-    ("supply-table", r#""scripts\.job\.supply_decide"|\.ROWS\b"#, "local row=d.ROWS.order", "job/supply* job/base_supply_view", "who takes from where is supply's table: ask supply"),
+    ("supply-table", r#""scripts\.job\.supply_decide"|\bsupply(?:_decide)?\.ROWS\b"#, "local row=supply.ROWS.order", "job/supply* job/base_supply_view", "who takes from where is supply's table: ask supply"),
     // A trip that feeds machines: the round's. What makes such a list beside it is counted, and may only shrink.
     ("feed-trip", r#"\baction\s*=\s*"insert""#, r#"{action="insert",item=i}"#, "auto/autopilot_actions", "a list of machines to feed is walked by the round (auto/autopilot_actions.round): give it the visits"),
     // The body.
@@ -62,6 +62,7 @@ pub(super) const ROWS: &[Row] = &[
     ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle* crew/vehicle_route", "driving and boarding are the vehicle engine's (combat/vehicle*, crew/vehicle_route)"),
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
     // Building and taking down.
+    ("ground", r"\bgeometry\.in_the_way\(|\bgoals\.reservation\(", "goals.reservation(rec,s,box)", "job/ground", "what keeps a building from a spot is GROUND's to say: ask ground.at"),
     ("create", r"\bcreate_entity\b", "s.create_entity{}", "job/build_site", "a building is put down by job/build_site, with every hook a player's build has"),
     ("can-place", r"\bcan_place_entity\b", "s.can_place_entity{}", "core/util", "ask util.can_build"),
     ("set-recipe", r"[.:]set_recipe\b", "m.set_recipe(r)", "core/proto core/smelter", "set a recipe through core/proto's set_recipe"),

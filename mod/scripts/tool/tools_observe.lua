@@ -12,6 +12,7 @@ local turret_posts = require("scripts.knowledge.turret_posts")
 local hostility = require("scripts.core.enemies")
 require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
+local places = require("scripts.knowledge.guard_places")
 local autopilot = require("scripts.auto.autopilot")
 local crafts = require("scripts.crew.crafts")
 local power = require("scripts.knowledge.power")
@@ -223,11 +224,12 @@ local function people_near(rec, radius)
   return #out > 0 and out or nil
 end
 
--- What a Stop still holds back, in words, or nil: the standing orders, and the walk back to a corpse.
+-- What a Stop still holds back, in words, or nil: the standing orders, the walk back to a corpse, and mending.
 local function stop_holds(rec)
   local held = {}
   if rec.keep_held and (memory.keeping(rec)[1] or memory.replacing(rec)) then held[#held + 1] = "standing orders" end
   if rec.corpse_held and deaths.any(rec) then held[#held + 1] = "the walk back to your corpse" end
+  if jobs.still(rec) and places.broken(rec, true)[1] then held[#held + 1] = "mending what is damaged" end
   if held[1] then return table.concat(held, " and ") .. ": " .. deaths.HELD end
 end
 

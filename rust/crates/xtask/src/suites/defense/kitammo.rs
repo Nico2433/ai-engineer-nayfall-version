@@ -458,14 +458,30 @@ pub(super) async fn fly_past(server: &Server) -> R<()> {
     wait_ticks(server, 120).await?;
     let after = modj(
         server,
-        &format!("local e={E} local b=storage.beside rcon.print(helpers.table_to_json{{slot=e.selected_gun_index,hurt=not b.valid or b.health<b.max_health,health=e.health}})"),
+        &format!("local e={E} local b=storage.beside rcon.print(helpers.table_to_json{{slot=e.selected_gun_index,hurt=not b.valid or b.health<b.max_health,health=e.health,dead=not b.valid}})"),
     )
     .await?;
     println!("flypast, one of each held: {held}, two seconds later {after}");
+    // (Once the biter is dead the hand goes back to the long gun: only the near one can have hurt it.)
     check!(
         case,
-        held["general"] == held["near"][0] && after["slot"] == 2 && after["hurt"] == true,
+        after["hurt"] == true && (after["slot"] == 2 || after["dead"] == true),
         "the gun that hits what is beside it is the one used: {held}, {after}"
+    );
+    // The gun that fires both may well be the one for the bulk: then it is armed with the rounds that hit what is near.
+    let armed = modj(
+        server,
+        &format!(
+            "local threat,gp=mod('knowledge.threat'),mod('core.gun_proto') local r=storage.engineers[0] local e={E} mod('defense').arm(r,{{quiet=true}}) \
+             local out={{}} for _,x in ipairs(mod('combat.kit_roles').slot_roles(e)) do if x.role=='general' then out={{gun=x.gun,ammo=x.ammo,past=x.ammo and threat.shot_stats(e.force,gp.attack(prototypes.item[x.gun]),x.ammo).dead~=nil}} end end rcon.print(helpers.table_to_json(out))"
+        ),
+    )
+    .await?;
+    println!("flypast, armed: {armed}");
+    check!(
+        case,
+        armed["ammo"].is_string() && armed["past"] == false,
+        "the gun for the bulk is armed with rounds that hit what is near: {armed}"
     );
     Ok(())
 }

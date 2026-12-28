@@ -45,11 +45,14 @@ function M.post_died(event)
     local rec = storage.engineers[id]
     if rec.dying and rec.dying == event.unit_number then
       rec.dying = nil
-      local entry
+      local entry, full
       for _, c in ipairs(event.corpses or {}) do
-        if c.valid and c.type == "character-corpse" then entry = deaths.add_corpse(rec, c) or entry end
+        if c.valid and c.type == "character-corpse" then
+          local kept, no_room = deaths.add_corpse(rec, c)
+          entry, full = kept or entry, full or no_room
+        end
       end
-      local told, fate = rec.dying_told, deaths.fate(game.surfaces[event.surface_index].name, entry) -- (no key of the save)
+      local told, fate = rec.dying_told, deaths.fate(game.surfaces[event.surface_index].name, entry, full) -- (no key of the save)
       if told then
         rec.dying_told = nil
         util.emit(rec.id, "engineer_died", {position = told.position, surface = told.surface, cause = told.cause,

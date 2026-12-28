@@ -40,6 +40,13 @@ end
 -- tiles), not by what one hit does to one target: an explosive rocket over a plain one that hits harder alone.
 function D.group_score(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end
 
+-- How a gun's plain rounds rank before what they do, the general gun's order: `rounds` enough of them, then those that hit what is
+-- near. (`dead` hangs on the gun as well as on the round: `ap`.) The plan and the hand both ask it. Not for the priority gun's choice
+-- against the toughest: that one is fired from afar.
+function D.tier(force, ap, name, rounds)
+  return (rounds >= D.ENOUGH and 2 or 0) + (threat.shot_stats(force, ap, name).dead == nil and 1 or 0)
+end
+
 -- A gun's standing with an ammo: its range, whether it hits an area, and damage a second with it. A gun with less than enough of it ranks
 -- after the guns that have it (`enough`). Returns two: as a plain gun (its best ammo without a blast, against those it is armed for)
 -- and as an area gun (its best by what the blast does to a group); nil where it has no such ammo.
@@ -48,8 +55,7 @@ function D.gun(facts, g)
   local cats = arms.categories(ap)
   local function rounds_of(name) return facts.n(name) * magazine(name) end
   local avail = function(name) return facts.can(name) and 1 or 0 end
-  -- (Ammo that has the rounds beats ammo that has not; then the damage.)
-  local tier = function(name) return rounds_of(name) >= D.ENOUGH and 1 or 0 end
+  local tier = function(name) return D.tier(facts.force, ap, name, rounds_of(name)) end
   -- The ammo the gun has loaded now: kept unless another is clearly better (15% more damage: arms.pick's rule, the one arm and the fill
   -- use too) - the loadout doesn't flip between two near ammos as stock counts change.
   local loaded
@@ -139,8 +145,12 @@ function D.roles(facts)
   -- A heavy gun - a shot several times heavier than any other's, fired slower - is no gun for the bulk: it is the priority gun's.
   local heavy
   do
+    -- (Judged among those that hit what is near, when any does: a gun that can't is no other choice for the bulk.)
+    local near = {}
+    for _, p in ipairs(plains) do if p.near then near[#near + 1] = p end end
+    local among = #near > 0 and near or plains
     local top, second_alpha, second_rate = nil, 0, 0
-    for _, p in ipairs(plains) do
+    for _, p in ipairs(among) do
       if not top or p.alpha > top.alpha then
         if top then second_alpha, second_rate = math.max(second_alpha, top.alpha), math.max(second_rate, top.rate) end
         top = p
@@ -148,7 +158,7 @@ function D.roles(facts)
         second_alpha, second_rate = math.max(second_alpha, p.alpha), math.max(second_rate, p.rate)
       end
     end
-    if top and #plains >= 2 and top.alpha >= 3 * second_alpha and top.rate < second_rate then heavy = top end
+    if top and #among >= 2 and top.alpha >= 3 * second_alpha and top.rate < second_rate then heavy = top end
   end
   local widest = 0
   for _, p in ipairs(plains) do if p ~= heavy then widest = math.max(widest, p.range) end end

@@ -289,7 +289,8 @@ async fn kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> 
                     break;
                 }
             }
-            let same = first == loaded;
+            // (A gun with nothing but a bomb: the plan fetches none and the hand leaves it unloaded.)
+            let same = first == loaded || (first == "none" && loaded == "unloaded");
             rows += 1;
             differ += u32::from(!same);
             if !same {

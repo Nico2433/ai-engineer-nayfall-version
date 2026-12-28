@@ -47,9 +47,8 @@ local function adopt(rec)
   end
   -- Building on a spot clears what lay there: under a building of the engineer's own, no remains say nothing.
   local function built_over(part)
-    local _, _, blockers = ap_footprint.part_fits(e.surface, e.force, part)
-    for _, other in ipairs(blockers or {}) do
-      if (rec.built or {})[other.unit_number or 0] then return true end
+    for _, t in ipairs(ap_footprint.ground(rec, part).things) do
+      if (rec.built or {})[t.entity.unit_number or 0] then return true end
     end
     return false
   end
@@ -69,7 +68,7 @@ local function adopt(rec)
       if ent then
         up = up + 1
         if (rec.built or {})[ent.unit_number] then parts.bind(rec.id, works, ent) end
-      elseif not (ap_footprint.taken(rec, {pl[1], p, pl[2].direction}) or dry_at(e.surface, proto, p)) then
+      elseif not (ap_footprint.ground(rec, {pl[1], p, pl[2].direction}).by or dry_at(e.surface, proto, p)) then
         local out = not (remains(proto, p) or built_over({pl[1], p, pl[2].direction}))
         if out then gone = gone + 1 else up = up + 1 end
         down[#down + 1] = {pl, out}
@@ -153,8 +152,8 @@ function P.rebuild(rec, w)
       parts.drop(works, key)
     elseif robots[key] then -- (The base's robots are putting it back: nothing of the engineer's waits for it.)
     elseif not near[chunk] and (s.fails[FAILS .. key] or 0) < ap_core.MAX_FAILS then
-      local fits = ap_footprint.part_fits(surface, force, {item, p, dir})
-      local stays = not fits and ap_footprint.taken(rec, {item, p, dir})
+      local answer = ap_footprint.ground(rec, {item, p, dir})
+      local fits, stays = not answer.no, answer.by and answer.by.entity
       local to = stays and part.type == "electric-pole" and ap_footprint.pole_swap(e, {position = p}, {})
       if stays then
         parts.drop(works, key)

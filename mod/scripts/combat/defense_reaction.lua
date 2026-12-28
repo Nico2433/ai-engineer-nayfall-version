@@ -309,8 +309,8 @@ local function drop_turrets(rec, toward, taken_back)
   end
   return placed, put
 end
--- A reaction of a clear's fight - one that broke into it, or began within CLEARS of its end - takes its turrets for the clear: to the
--- job waiting under it (its end picks them up), else picked up here. Returns what it couldn't pick up.
+-- A reaction of a clear's fight - one that broke into it, or began within CLEARS of its end - picks its turrets up again as it ends:
+-- the clear counted on them. One it can't pick up goes to the job waiting under it (its end picks it up), else it is returned.
 local CLEARS = 60 * 60
 local function take_back(rec, job)
   local e, under = rec.entity, job.aside
@@ -318,12 +318,12 @@ local function take_back(rec, job)
   if not (under or game.tick - (rec.clear_ended or -CLEARS) < CLEARS) then return nil end
   local left
   for _, t in ipairs(job.put or {}) do
-    if t.valid then
+    if t.valid and not e.mine_entity(t) then
       if under then
         under.turrets = under.turrets or {}
         under.turrets[#under.turrets + 1] = t
         under.placed = under.placed + 1
-      elseif not e.mine_entity(t) then
+      else
         left = left or {}
         left[#left + 1] = util.pos(t.position)
       end
