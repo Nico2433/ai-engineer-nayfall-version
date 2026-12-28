@@ -1,7 +1,7 @@
 -- The engineer's corpses hold what it carried. After respawning it goes back for them by itself, the most valuable first, when the way
 -- is safe and nobody that would attack is near it (knowledge/calm), before the build order or anything else; one that isn't safe it
 -- leaves for later (and tells the owner once). The list of its own corpses is `crew/deaths.lua`; the owner decides from there
--- (the recover_corpse tool: all of them one by one, or the one at x, y; `force` accepts risky routes, never deadly ones).
+-- (the recover_corpse tool: all of them one by one, or the one at x, y; asked, it goes by a risky way, never into sure death).
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
@@ -101,7 +101,7 @@ function M.tick()
             end
             break
           end
-          local stop, odds, why = how_near.trip(e, c.entity.position)
+          local stop, odds, why = how_near.trip(e, c.entity.position, true, c.tried)
           if not stop then
             local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity, odds = odds})
             if not ok then util.unexpected("job recover", err) end

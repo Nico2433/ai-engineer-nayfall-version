@@ -95,7 +95,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **Falling back, unarmed, and the corpse** (owner, 2026-12-27, not built yet).
   - After falling back from a nest it goes back for its turrets: only healthy and with nothing hostile near, 90 seconds at most, then it says what stays. After a Stop they stay where they are.
   - With no gun that can fire it steps back before the first bite; joined only if the plays show no more deaths and no slower building.
-  - An order for the corpse by a risky way goes and says so, like any order to walk. A sure death is refused, and it turns back when the way becomes one.
+  - An order for the corpse by a risky way goes and says so, like any order to walk. A sure death is refused, and it turns back when the way becomes one (built: `knowledge/calm` `trip`; the rest of this list is not yet).
   - With its things in hand and enemies near, it gets away first and then says it is done.
 
 ## Memory and conversation

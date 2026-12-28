@@ -140,18 +140,24 @@ local function units_by(from, to, list, margin)
   return n
 end
 
--- A trip of the body `e` to `to` and out again, as it is now, that the mod starts by itself: it goes only a safe way, with nobody
--- that would attack within `corpse` of it. Returns why it isn't begun (nil: it is), with the figures, and in words.
-function M.trip(e, to)
+-- A trip of the body `e` to `to` and out again, as it is now, by who starts it: `own`, the mod by itself, which goes only a safe way
+-- with nobody that would attack within `corpse` of it; an order goes any way but a sure death. `died`: the figures a trip there that
+-- ended in death was judged by, or nil; the same way with the same body isn't gone twice. Returns why it isn't begun (nil: it is):
+-- "units", "death", "died" or "risky"; the figures; and that in words, which for an order begun by a risky way is the warning.
+function M.trip(e, to, own, died)
   local list = about(e, to)
   local level, v = judged(e, to, true, list)
-  local n = units_by(e.position, to, list, M.corpse)
+  local n = own and units_by(e.position, to, list, M.corpse) or 0
   if n > 0 then
     return "units", v, "deadly: " .. n .. " hostile units near the corpse or on the way (within " .. M.corpse .. " tiles)"
   end
   if level == "death" then return level, v, "sure death (" .. M.seen(v) .. ")" end
-  if level == "risky" then return level, v, "a risky way (" .. M.seen(v) .. ")" end
-  return nil, v
+  if level == "safe" then return nil, v end
+  if died and not M.changed(died, v) then
+    return "died", v, "I died on that very trip and nothing it goes by has changed (" .. M.seen(v) .. ")"
+  end
+  if own then return level, v, "a risky way (" .. M.seen(v) .. ")" end
+  return nil, v, "A risky way: " .. M.seen(v)
 end
 
 -- Whether anything has changed since a trip with the figures `was` ended in death: what it would take or what it can.
