@@ -32,6 +32,21 @@ async fn body(server: &Server) -> R<()> {
         "order craft_made gear any",
         "the row each old `more` is asked again by"
     );
+    // (The cell `again`: a take planned by `before_drills` that falls short is asked again as `any`. The answer is made up: only what
+    // `take_steps` writes on a step is read.)
+    let again = server
+        .mod_lua(
+            "local S=mod('supply') local was=S.where S.where=function() return {state='done',round=true,lines={{whose='force',unit=1,\
+             x=1,y=1,avail=5}}} end local steps={} local ok,err=pcall(S.take_steps,{},'iron-plate',5,steps,{row='before_drills'}) \
+             S.where=was assert(ok,err) rcon.print(steps[1].more.row)",
+        )
+        .await?;
+    check_eq!(
+        "obtain/again",
+        again.trim(),
+        "any",
+        "the row a short take before drills is asked again by"
+    );
     println!("OBTAIN TEST PASSED");
     Ok(())
 }

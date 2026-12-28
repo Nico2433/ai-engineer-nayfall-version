@@ -112,8 +112,9 @@ To add a job kind:
 | `job/jobs_gather.lua` | Mining what is missing before another job |
 | `job/jobs_making.lua` | The steps to make something: raw needs, smelting, drills |
 | `job/jobs_machines.lua` | What a machine makes, holds and is blocked by |
-| `job/jobs_own_stock.lua` | Where every order looks for an item: its own machines and chests, the chests given to it, the force's production (`machines_with`, `stocked`, `kind_collect`) |
+| `job/jobs_own_stock.lua` | Where every order looks for an item: its own machines and chests, the chests given to it, the force's production (`collected`, `stocked`, `kind_collect`) |
 | `job/jobs_supply.lua` | Trips to take from the base's production |
+| `job/obtain.lua` | An order's fetch (give, insert, place): walks what supply says, an action a line |
 | `job/working_stock.lua` | How many of a raw material it keeps on it, by its prototype: what it fills up to at a source it went to anyway, and past what `production/stash.lua` puts away |
 | `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
 | `job/jobs_ghost_rules.lua` | Which ghosts it may build, what construction robots can build or repair and how long to wait for them |
@@ -391,7 +392,8 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_attack.lua` | Records base attacks, marks repairs and checks trips away from the fight |
 | `combat/defense_reaction.lua` | What it does when attacked |
 | `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
-| `combat/defense_vehicle.lua` | Vehicle weapons and hits; repairs after collisions and attacks |
+| `combat/defense_vehicle.lua` | Vehicle weapons and hits; buildings a vehicle of ours ran into are noted |
+| `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |
 | `combat/vehicle_remote.lua` | Driving one with nobody in it |
 | `combat/clear.lua` | Facade: the `clear` tool, nests and worms |

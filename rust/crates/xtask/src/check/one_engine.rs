@@ -57,7 +57,7 @@ const LAST: &[(&str, &str)] = &[
     ("gunner", "crew/vehicle_route.seat"),
     ("stacks", "core/inventory.move_stack"),
     ("equipment", "combat/defense_equipment.equipment"),
-    ("repair", "combat/defense_vehicle.tick"),
+    ("repair", "combat/mend.tick"),
     ("capsules", "combat/capsule.throw"),
     ("schedule", "crew/ship.send"),
     ("blueprints", "job/blueprint_place.build"),
