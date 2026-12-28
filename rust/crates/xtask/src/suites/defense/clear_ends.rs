@@ -30,18 +30,18 @@ pub(super) async fn cases(session: &Session) -> R<()> {
 }
 
 /// `gear` with the gun alone: no second gun, no rocket.
-async fn gun_only(server: &Server, rounds: i32) -> R<()> {
+pub(super) async fn gun_only(server: &Server, rounds: i32) -> R<()> {
     gear(server, 1, rounds).await?;
     modl(server, "local e=storage.engineers[0].entity e.get_inventory(defines.inventory.character_guns)[2].clear() e.get_inventory(defines.inventory.character_ammo)[2].clear() rcon.print(1)").await?;
     Ok(())
 }
 
-async fn say(server: &Server, code: &str) -> R<String> {
+pub(super) async fn say(server: &Server, code: &str) -> R<String> {
     Ok(modl(server, code).await?.trim().to_string())
 }
 
 /// Waits until `code` prints "true".
-async fn until(server: &Server, what: &str, seconds: f64, code: &str) -> R<()> {
+pub(super) async fn until(server: &Server, what: &str, seconds: f64, code: &str) -> R<()> {
     server
         .until(what, seconds, async || {
             Ok((say(server, code).await? == "true").then_some(()))
