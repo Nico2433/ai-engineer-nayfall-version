@@ -203,6 +203,16 @@ force.set_ammo_damage_modifier("bullet", 1)
 is("asked anew after research", tostring(G.held(body) == before), "false")
 body.destroy()
 
+-- The area gun's loaded kind with enough rounds behind it stays, though the pack's few would score higher (the hand's own load).
+do
+  local b = game.surfaces[1].create_entity{name = "character", position = {0, 0}, force = with()}
+  b.insert{name = "fx-wide-rocket", count = 5}
+  local got = G.load(b, ROCKET, {holder = b.get_main_inventory(), hand = true, e = b, at = b.position, enemies = {},
+    cats = mod("arms").categories(mod("gun_proto").attack(prototypes.item[ROCKET])), loaded = "fx-narrow-rocket", slot_count = 40})
+  is("enough of the loaded area kind beats a few of a better one", tostring(got), "fx-narrow-rocket")
+  b.destroy()
+end
+
 -- 9. Every gun weighed, the best first.
 do
   local _, r = said(plain)

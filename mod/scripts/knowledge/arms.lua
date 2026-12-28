@@ -443,7 +443,8 @@ function M.pick(ctx)
       local tier = ctx.tier and ctx.tier(loaded, n) or 0
       if (not ctx.keep_held or n >= least) and tier >= best.tier and not M.blast_hit(ctx.e, loaded, ctx.at, ctx.ignore) and not too_wide(loaded, room) then
         local lv = M.value(loaded, ctx)
-        if best.v <= lv * M.KEEP then return loaded, lv, n, off end
+        -- (A higher tier wins whatever the values, for what is loaded too, though the pack has no more of it.)
+        if tier > best.tier or best.v <= lv * M.KEEP then return loaded, lv, n, off end
       end
     end
   end
