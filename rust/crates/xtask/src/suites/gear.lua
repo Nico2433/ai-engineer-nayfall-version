@@ -1,0 +1,176 @@
+-- GEAR's working-out, a case a row: facts, and what the roles or a feed come to. No scene, no ticks. (Run by suites/gear.rs.)
+-- The guns, the ammo and their numbers are the game's; a row shapes them by the research bonuses of a force of its own.
+local D, G = mod("gear_decide"), mod("gear")
+local threat = mod("threat")
+local out, n = {}, 0
+local function is(name, got, want)
+  n = n + 1
+  if got ~= want then out[#out + 1] = name .. ": " .. got .. ", not " .. want end
+end
+
+local SMG, PISTOL, SHOTGUN, ROCKET, FLAME, RAIL = "submachine-gun", "pistol", "shotgun", "rocket-launcher", "flamethrower", "railgun"
+local YELLOW, RED, GREEN = "firearm-magazine", "piercing-rounds-magazine", "uranium-rounds-magazine"
+local SHELL, AP_ROCKET, BOOM, RAIL_AMMO = "piercing-shotgun-shell", "rocket", "explosive-rocket", "railgun-ammo"
+
+local force = game.forces["gear-rows"] or game.create_force("gear-rows")
+-- `bonus`: {ammo category = {damage, speed}}, everything else none.
+local function with(bonus)
+  for _, c in ipairs({"bullet", "shotgun-shell", "rocket", "flamethrower", "railgun", "tesla"}) do
+    local b = bonus and bonus[c] or {}
+    force.set_ammo_damage_modifier(c, b[1] or 0)
+    force.set_gun_speed_modifier(c, b[2] or 0)
+  end
+  return force
+end
+
+-- `f`: slots, worn {{gun, ammo, hidden}}, hold {gun, ...}, make {gun, ...} (makeable, not held), ammo {name = n}, sure {name = n} (held only,
+-- `ammo` when not given), top (an entity name or {resist}), bonus.
+local function facts(f)
+  local set = function(list) local s = {} for _, x in ipairs(list or {}) do s[x] = true end return s end
+  local hold, make, ammo, worn = set(f.hold), set(f.make), f.ammo or {}, {}
+  for i, w in ipairs(f.worn or {}) do worn[i] = {gun = w[1], ammo = w[2], hidden = w[3]} if not w[3] then hold[w[1]] = true end end
+  local top
+  if type(f.top) == "string" then
+    local p = prototypes.entity[f.top]
+    top = {name = p.name, entry = threat.entry(p, 1, p.get_max_health())}
+  elseif f.top then top = {name = "made-up", entry = {name = "made-up", resist = f.top.resist, health = 3000, weight = 1}} end
+  return {slots = f.slots or 3, worn = worn, guns = mod("arms").hand_guns(), force = with(f.bonus), top = top,
+    can_gun = function(g) return hold[g] or make[g] or false end, can = function(a) return (ammo[a] or 0) > 0 end,
+    n = function(a) return ammo[a] or 0 end, sure = function(a) return (f.sure or ammo)[a] or 0 end, at_hand = function(g) return hold[g] or false end}
+end
+
+local function short(name) return name and name:gsub("%-rounds%-magazine", ""):gsub("%-magazine", "") end
+local function said(f)
+  local r, t = D.roles(facts(f)), {}
+  for _, k in ipairs(G.ROLE_KEYS) do if r[k] then t[#t + 1] = k .. "=" .. r[k].name .. "(" .. short(r[k].ammo) .. ")" end end
+  return table.concat(t, " "), r
+end
+local function note(f, gun)
+  local _, r = said(f)
+  for _, line in ipairs(r.notes) do if line:find(gun .. " left out", 1, true) then return (line:gsub("%d+", "N")) end end
+  return "no note"
+end
+
+local LAUNCH = {rocket = {0, 2}, bullet = {1.8}}
+
+-- 1. The general gun: damage and reach.
+local plain = {hold = {SMG, PISTOL}, ammo = {[YELLOW] = 200}}
+is("general by damage", said(plain), "general=submachine-gun(firearm)")
+is("its note", note(plain, PISTOL), "pistol left out: submachine-gun covers its job (N against its N damage a second, reach N against N)")
+local reach = {hold = {SMG, ROCKET}, bonus = LAUNCH, ammo = {[GREEN] = 100, [AP_ROCKET] = 100}}
+is("general by reach: half the reach needs more damage", said(reach), "general=rocket-launcher(rocket) spare=submachine-gun(uranium)")
+-- 2. Thirty rounds.
+is("a gun under 30 rounds is passed over", said({hold = {SMG, ROCKET}, bonus = LAUNCH, ammo = {[GREEN] = 100, [AP_ROCKET] = 10}}),
+  "general=submachine-gun(uranium) backup=rocket-launcher(rocket)")
+is("ammo under 30 rounds is passed over", said({hold = {SMG}, ammo = {[GREEN] = 2, [RED] = 100}}), "general=submachine-gun(piercing)")
+-- 3. A heavy gun: a shot three times heavier and slower.
+is("a shot three times heavier and slower is no general gun", said({hold = {SMG, ROCKET}, ammo = {[YELLOW] = 200, [AP_ROCKET] = 100}}),
+  "general=submachine-gun(firearm) priority=rocket-launcher(rocket)")
+is("heavy and no slower: a general gun", said({hold = {SMG, ROCKET}, bonus = {rocket = {0, 10}}, ammo = {[YELLOW] = 200, [AP_ROCKET] = 100}}),
+  "general=rocket-launcher(rocket) spare=submachine-gun(firearm)")
+-- 4. The area gun, and its ammo by the blast.
+is("the area gun and its ammo by the blast", said({hold = {SMG, ROCKET}, ammo = {[YELLOW] = 200, [AP_ROCKET] = 100, [BOOM] = 100}}),
+  "general=submachine-gun(firearm) area=rocket-launcher(explosive-rocket)")
+is("the area gun with 30 rounds first", said({hold = {ROCKET, FLAME}, ammo = {[BOOM] = 10, ["flamethrower-ammo"] = 100}}),
+  "area=flamethrower(flamethrower-ammo)")
+-- 5. The priority gun.
+local big = {hold = {SMG, RAIL}, ammo = {[GREEN] = 100, [RAIL_AMMO] = 30}, top = "behemoth-biter"}
+is("priority against a behemoth", said(big), "general=submachine-gun(uranium) priority=railgun(railgun-ammo)")
+local proof = {resist = {explosion = {decrease = 0, percent = 1}}}
+is("priority against what the general can't hurt", said({hold = {SMG, ROCKET}, bonus = LAUNCH, ammo = reach.ammo, top = proof}),
+  "general=rocket-launcher(rocket) priority=submachine-gun(uranium)")
+is("priority only with 30 rounds held", said({hold = {SMG, ROCKET}, bonus = LAUNCH, ammo = reach.ammo, sure = {[GREEN] = 2, [AP_ROCKET] = 100}, top = proof}),
+  "general=rocket-launcher(rocket) spare=submachine-gun(uranium)")
+-- 6. A backup only where a slot is open.
+is("up close, clearly stronger", said({hold = {SMG, ROCKET}, bonus = {rocket = {0, 2}, bullet = {2.28}}, ammo = reach.ammo}),
+  "general=rocket-launcher(rocket) backup=submachine-gun(uranium)")
+local one = {slots = 1, hold = {SMG, ROCKET}, bonus = LAUNCH, ammo = {[GREEN] = 100, [AP_ROCKET] = 10}}
+is("no backup where no slot is open", said(one), "general=submachine-gun(uranium)")
+is("its note says the slots", note(one, ROCKET), "rocket-launcher left out: the gun slots are taken")
+-- 7. The spare slot.
+-- (Bullets made strong, so that the shotgun is no backup up close: what takes it then is the spare slot.)
+local STRONG = {bullet = {4}}
+is("the spare slot takes another kind of gun", said({hold = {SMG, PISTOL, SHOTGUN}, bonus = STRONG, ammo = {[YELLOW] = 200, [SHELL] = 100}}),
+  "general=submachine-gun(firearm) spare=shotgun(piercing-shotgun-shell)")
+is("not one of the same kind", said({hold = {SMG, PISTOL}, ammo = {[YELLOW] = 200}}), "general=submachine-gun(firearm)")
+is("never one to be made", said({hold = {SMG}, make = {SHOTGUN}, bonus = STRONG, ammo = {[YELLOW] = 200, [SHELL] = 100}}), "general=submachine-gun(firearm)")
+is("nor one with few rounds", said({hold = {SMG, SHOTGUN}, bonus = STRONG, ammo = {[YELLOW] = 200, [SHELL] = 2}}), "general=submachine-gun(firearm)")
+-- 8. What is loaded. (The game's hand ammo of one kind is all more than 15% apart: the 15% itself is compare.lua's.)
+is("loaded gives way to a clearly better one", said({worn = {{SMG, YELLOW}}, ammo = {[YELLOW] = 100, [RED] = 100}}), "general=submachine-gun(piercing)")
+is("loaded and none of the better: it stays", said({worn = {{SMG, YELLOW}}, ammo = {[YELLOW] = 100}}), "general=submachine-gun(firearm)")
+local CS, TESLA, NUKE, PLAIN_SHELL, TESLA_AMMO, FUEL = "combat-shotgun", "teslagun", "atomic-bomb", "shotgun-shell", "tesla-ammo", "flamethrower-ammo"
+local function row(name, f, want) is(name, said(f), want) end
+-- 10. Rounds are items times the magazine; pellets count half for the bulk and never make a backup when they are few.
+row("ten items are enough rounds", {hold = {CS, ROCKET}, ammo = {[AP_ROCKET] = 10, [PLAIN_SHELL] = 10}},
+  "general=combat-shotgun(shotgun-shell) backup=rocket-launcher(rocket)")
+row("few of both: pellets count half, and few are no backup", {hold = {CS, ROCKET}, ammo = {[AP_ROCKET] = 29, [PLAIN_SHELL] = 2}},
+  "general=rocket-launcher(rocket)")
+-- 11. What is loaded, when it is the atomic bomb: kept while there is some, dropped when there is none.
+row("a loaded bomb stays", {worn = {{ROCKET, NUKE}}, ammo = {[NUKE] = 30, [AP_ROCKET] = 2}}, "area=rocket-launcher(atomic-bomb)")
+row("a loaded bomb with none left gives way", {worn = {{ROCKET, NUKE}}, ammo = {[AP_ROCKET] = 3}}, "general=rocket-launcher(rocket)")
+-- 12. Between two area guns.
+row("the area gun with enough rounds over the harder one", {hold = {ROCKET, TESLA}, ammo = {[BOOM] = 29, [TESLA_AMMO] = 29}},
+  "area=teslagun(tesla-ammo)")
+row("then the stronger one", {hold = {FLAME}, make = {ROCKET}, ammo = {[BOOM] = 100, [FUEL] = 1, [NUKE] = 3}},
+  "area=flamethrower(flamethrower-ammo)")
+is("chain lightning has a width", tostring(D.area_radius(TESLA_AMMO)), "2.5")
+-- 13. The priority gun, more.
+row("not heavy unless ten times says so", {hold = {SHOTGUN, SMG}, ammo = {[SHELL] = 29, [GREEN] = 2}},
+  "general=submachine-gun(uranium) backup=shotgun(piercing-shotgun-shell)")
+row("the area gun is not the priority one too", {hold = {PISTOL, ROCKET}, ammo = {[RED] = 30, [BOOM] = 10, [AP_ROCKET] = 200}, top = "behemoth-biter"},
+  "general=pistol(piercing) area=rocket-launcher(explosive-rocket)")
+row("the priority gun is fed plain ammo", {hold = {FLAME, PISTOL, ROCKET}, ammo = {[BOOM] = 100, [FUEL] = 2, [RED] = 5}, top = "big-biter"},
+  "general=pistol(piercing) area=flamethrower(flamethrower-ammo)")
+row("a little better is not enough", {hold = {SHOTGUN, SMG}, ammo = {[PLAIN_SHELL] = 200, [GREEN] = 3},
+  bonus = {bullet = {0.5, 1}, ["shotgun-shell"] = {9, 0}}, top = "big-biter"}, "general=submachine-gun(uranium) backup=shotgun(shotgun-shell)")
+row("clearly better is", {hold = {CS, PISTOL}, ammo = {[SHELL] = 100, [GREEN] = 200}, top = "behemoth-biter"},
+  "general=pistol(uranium) priority=combat-shotgun(piercing-shotgun-shell)")
+-- No enemy known: the gun that out-reaches and out-hits.
+local strong = {bullet = {4}}
+row("longer and harder is the priority gun", {hold = {SMG, ROCKET}, bonus = strong, ammo = {[GREEN] = 200, [AP_ROCKET] = 100}},
+  "general=submachine-gun(uranium) priority=rocket-launcher(rocket)")
+row("the longer of two", {hold = {SMG, ROCKET, RAIL}, bonus = strong, ammo = {[GREEN] = 200, [AP_ROCKET] = 100, [RAIL_AMMO] = 100}},
+  "general=submachine-gun(uranium) priority=railgun(railgun-ammo) spare=rocket-launcher(rocket)")
+row("not one that only out-reaches", {worn = {{SHOTGUN, SHELL}}, make = {PISTOL}, hold = {ROCKET}, bonus = {bullet = {2.28, 3}},
+  ammo = {[RED] = 10, [AP_ROCKET] = 3, [PLAIN_SHELL] = 100}},
+  "general=pistol(piercing) backup=rocket-launcher(rocket) spare=shotgun(shotgun-shell)")
+row("nor one that hits no harder", {hold = {CS, ROCKET}, bonus = {rocket = {2.28, 3}, ["shotgun-shell"] = {1, 10}},
+  ammo = {[SHELL] = 29, [AP_ROCKET] = 200}}, "general=combat-shotgun(piercing-shotgun-shell) spare=rocket-launcher(rocket)")
+row("the heavy gun when nothing else out-reaches", {hold = {PISTOL}, make = {CS}, ammo = {[PLAIN_SHELL] = 10, [GREEN] = 2}},
+  "general=pistol(uranium) priority=combat-shotgun(shotgun-shell)")
+is("long is the priority gun", ({said({hold = {PISTOL, RAIL}, ammo = {[GREEN] = 29, [RAIL_AMMO] = 100}})})[2].long.name, RAIL)
+-- 14. Backup and spare, more.
+local shells = {["shotgun-shell"] = {2.28, 10}}
+row("a much weaker gun is no backup at range", {hold = {SHOTGUN, SMG}, bonus = shells, ammo = {[SHELL] = 10, [GREEN] = 5}},
+  "general=shotgun(piercing-shotgun-shell) spare=submachine-gun(uranium)")
+row("the spare is the better of two", {hold = {PISTOL, SHOTGUN, SMG}, bonus = shells, ammo = {[SHELL] = 10, [GREEN] = 5}},
+  "general=shotgun(piercing-shotgun-shell) spare=submachine-gun(uranium)")
+row("up close means shorter", {hold = {PISTOL, SHOTGUN}, ammo = {[PLAIN_SHELL] = 200, [GREEN] = 10}, top = "big-biter"},
+  "general=pistol(uranium) spare=shotgun(shotgun-shell)")
+row("the longer backup", {hold = {RAIL, ROCKET, SHOTGUN}, ammo = {[RAIL_AMMO] = 29, [AP_ROCKET] = 29, [PLAIN_SHELL] = 5}},
+  "general=shotgun(shotgun-shell) backup=railgun(railgun-ammo)")
+row("no spare in a full loadout", {slots = 1, hold = {CS, PISTOL}, bonus = {["shotgun-shell"] = {2.28, 3}}, ammo = {[RED] = 30, [PLAIN_SHELL] = 200}},
+  "general=combat-shotgun(shotgun-shell)")
+is("a gun in a hidden slot is not weighed", note({worn = {{PISTOL, YELLOW, true}}, hold = {SMG}, ammo = {[YELLOW] = 200}}, PISTOL), "no note")
+-- 9. Every gun weighed, the best first.
+do
+  local _, r = said(plain)
+  local t = {}
+  for _, c in ipairs(r.considered) do t[#t + 1] = c.gun .. ":" .. c.kept end
+  is("considered, the best first", table.concat(t, " "), "submachine-gun:general pistol:left out")
+end
+
+-- The feeds: {{ammo, count}} as "ammo count, ...".
+local function list(t) local o = {} for _, k in ipairs(t) do o[#o + 1] = short(k.ammo) .. " " .. k.count end return table.concat(o, ", ") end
+local function count(has) return function(name) return has[name] or 0 end end
+local function gun(name, ammo, area, has, least) return list(G.feed_gun(nil, {name = name, ammo = ammo, area = area}, count(has), least)) end
+is("3 of the best and 400 of the next give 3 and 197", gun(SMG, GREEN, false, {[GREEN] = 3, [RED] = 400}), "uranium 3, piercing 197")
+is("the area gun is made up with area ammo alone", gun(ROCKET, BOOM, true, {[BOOM] = 3, [AP_ROCKET] = 100}), "explosive-rocket 3")
+is("a stack of 10 gives 30 rounds", gun(RAIL, RAIL_AMMO, false, {[RAIL_AMMO] = 100}), "railgun-ammo 30")
+is("more for a job", gun(SMG, YELLOW, false, {[YELLOW] = 900}, 350), "firearm 350")
+local turret = prototypes.item["gun-turret"].place_result
+is("turrets: the next best makes up the rest", list(G.feed_turrets({force = game.forces.player, position = {x = 0, y = 0}}, turret, GREEN, 120,
+  count({[GREEN] = 1, [RED] = 400}))), "uranium 1, piercing 119")
+
+with()
+rcon.print(#out == 0 and ("ok " .. n .. " rows") or table.concat(out, "\n"))

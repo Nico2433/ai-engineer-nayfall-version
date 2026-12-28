@@ -21,9 +21,11 @@ local working_stock = require("scripts.job.working_stock")
 local choice = require("scripts.knowledge.supply_choice")
 local decide = require("scripts.job.supply_decide")
 local chest_spare = require("scripts.job.chest_spare")
-local jobs = require("scripts.job.jobs_shared").facade
+local jobs = shared.facade
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
-local making = require("scripts.job.jobs_machines").making
+local jobs_machines = require("scripts.job.jobs_machines")
+local making, fed_by_drill, takeable = jobs_machines.making, jobs_machines.fed_by_drill, jobs_machines.takeable
+local crafts = require("scripts.crew.crafts")
 local memory = require("scripts.crew.memory")
 local index = require("scripts.knowledge.index")
 local feeders = require("scripts.core.feeders")
@@ -82,11 +84,80 @@ local function chests_with(surface, force, item)
   return out
 end
 
+-- Its own places for the long way (decide.makers), as machines: kept with the own view for its 30 ticks (`making` and `fed_by_drill` look at
+-- recipes and drills, which a few hundred own buildings make costly to ask every decision). Each is checked again when it's reached.
+local function own_makers(rec, item, exclude)
+  local view = jobs_own_stock.kept_view(rec)
+  local key = item .. "|" .. tostring(exclude)
+  local found = view.items[key]
+  if not found then
+    local list = {}
+    for _, m in ipairs(view.list) do
+      if m.valid and m.unit_number ~= exclude and not base_supply.kit(rec, m) then
+        local n, p = takeable(m, item), m.position
+        list[#list + 1] = {entity = m, unit = m.unit_number, x = p.x, y = p.y, n = n, makes = n <= 0 and (making(m, item) or fed_by_drill(m, item)) and true}
+      end
+    end
+    found = {}
+    for i, p in ipairs(decide.makers(list, rec.entity.position, function(p) return jobs_own_stock.arm_lag(rec, p.entity) > 0 end)) do
+      found[i] = p.entity
+    end
+    view.items[key] = found
+  end
+  local out = {}
+  for _, m in ipairs(found) do
+    if m.valid then out[#out + 1] = {entity = m, unit = m.unit_number} end
+  end
+  return out
+end
+
+-- The chests given to it that hold some and the machines pinged for this order, after `have` (a set of units) and, with a `need`, those worth it.
+local function given_after(rec, item, exclude, have, need)
+  local list = {}
+  for _, got in ipairs({jobs.given_chests(rec, item, exclude), jobs.given_machines(rec, item, exclude)}) do
+    for _, c in ipairs(got) do
+      local p = c.position
+      list[#list + 1] = {entity = c, unit = c.unit_number, x = p.x, y = p.y, n = takeable(c, item)}
+    end
+  end
+  return decide.given(list, have, need, {here = rec.entity.position, stack = prototypes.item[item].stack_size, raw = working_stock.raw(item)})
+end
+
+-- Where an order looks for `item`, the machines and chests alone (the long way's, decide.makers and decide.given), for who still goes round them
+-- itself. `exclude`: a unit number left out. `need`: a given chest far off only when what it gives of that many is worth the walk.
+function P.machines_with(rec, item, exclude, need)
+  local out, have = {}, {}
+  for _, p in ipairs(own_makers(rec, item, exclude)) do out[#out + 1], have[p.unit] = p.entity, true end
+  for _, p in ipairs(given_after(rec, item, exclude, have, need)) do out[#out + 1] = p.entity end
+  return out
+end
+jobs.machines_with = P.machines_with
+
+-- P.where's long way: `ask.exclude` (a unit number or a set) is left out of the round and of the force's; a unit number, of the makers too.
+local function long(rec, ask)
+  local item, need = ask.item, ask.need or 1
+  local own = type(ask.exclude) ~= "table" and ask.exclude or nil -- (a set: the force's alone, after them)
+  return decide.long(ask, {
+    coming = function() return crafts.pending(rec, item) end,
+    others = function()
+      return jobs_own_stock.stocked(rec, own, true)(item) > 0 or base_supply.available(rec, item, "normal") > 0
+    end,
+    round = function() return P.where(rec, {item = item, need = need, row = ask.row, exclude = ask.exclude}) end,
+    has = function() return jobs_own_stock.stocked(rec, own)(item) > 0 or #P.machines_with(rec, item, own) > 0 end,
+    makers = function() return own_makers(rec, item, own) end,
+    given = function(have) return given_after(rec, item, own, have, need) end,
+    force = function()
+      local src, status = base_supply.find(rec, item, "normal", need, skipped(ask.exclude))
+      return src, status == "scanning"
+    end})
+end
+
 -- Where `ask.need` (default 1) of `ask.item` is had, for `ask.row` (supply_decide.ROWS: who asks): supply_decide's answer, each line {entity, unit, x, y, avail,
 -- whose, far, kind and entry (the force's: base_supply's)}. The rest of `ask`: quality (default normal), exclude (a unit number or a set: never taken
 -- from), at (where the round starts; default: where it stands), anyway (the base has been looked through for long enough).
 -- Read here in this order, each only when the row asks for it: its own near it, what was given, the force's round it; farther off only when decide asks.
 function P.where(rec, ask)
+  if ask.long then return long(rec, ask) end
   local row = decide.row(ask.row)
   local item, need, quality = ask.item, ask.need or 1, ask.quality or "normal"
   local id, here, on = {name = item, quality = quality}, rec.entity.position, base_supply.on()
@@ -347,6 +418,15 @@ function P.upto(rec, m, item)
   return math.floor(holding(m, {name = item, quality = "normal"}) / 2)
 end
 
+-- The step that takes `n` of the item from a line of P.where: a take at its place, or for the force's, whose errand reads it all again, a
+-- collect of it. `more`: what take_steps says of a take that falls short.
+function P.step(rec, src, item, n, more)
+  if src.whose == "force" then
+    return {action = "collect", item = item, count = n, more = more, from = {x = src.x, y = src.y, unit = src.unit}}
+  end
+  return {action = "take", item = item, count = n, more = more, x = src.x, y = src.y, expect_unit = src.unit, upto = P.upto(rec, src.entity, item)}
+end
+
 -- Appends to `steps` the takes that bring `left` more of `item`, planned from where the steps before them leave the engineer. Returns what no
 -- source has, how many the steps bring, whether the base is still being looked through (not a shortage yet), why the nearest chest holding it
 -- was refused, and from how many far chests together it comes (nil: not from several). `opts`: P.plan's.
@@ -366,13 +446,7 @@ function P.take_steps(rec, item, left, steps, opts)
   local more = {exclude = skipped(opts.exclude), row = decide.row(row).again or row}
   for _, src in ipairs(stops) do
     local n = math.min(src.avail, left)
-    if src.whose == "force" then
-      -- (The force's: withdrawn by an errand, which reads it all again.)
-      steps[#steps + 1] = {action = "collect", item = item, count = n, more = more, from = {x = src.x, y = src.y, unit = src.unit}}
-    else
-      steps[#steps + 1] = {action = "take", item = item, count = n, more = more, x = src.x, y = src.y, expect_unit = src.unit,
-        upto = P.upto(rec, src.entity, item)}
-    end
+    steps[#steps + 1] = P.step(rec, src, item, n, more)
     if src.far then far = far + 1 end
     left, fetched = left - n, fetched + n
   end

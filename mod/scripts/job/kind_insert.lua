@@ -11,6 +11,7 @@ local smelter = require("scripts.core.smelter")
 local core_proto = require("scripts.core.proto")
 local inventory = require("scripts.core.inventory")
 local goals = require("scripts.production.goals")
+local arms = require("scripts.knowledge.arms")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local jobs_walking = require("scripts.job.jobs_walking")
@@ -23,6 +24,7 @@ local jobs_gather = require("scripts.job.jobs_gather")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 local jobs_chests = require("scripts.job.jobs_chests")
 local gunproto = require("scripts.core.gun_proto")
+local obtain = require("scripts.job.obtain")
 local container_at = jobs_chests.container_at
 
 local P = {}
@@ -39,6 +41,14 @@ local STORES = {container = "chest", ["logistic-container"] = "chest", ["linked-
   ["cargo-landing-pad"] = "cargo_landing_pad_main", ["space-platform-hub"] = "hub_main"}
 
 local AMMO_SLOTS = {["ammo-turret"] = true, ["artillery-turret"] = true, ["artillery-wagon"] = true}
+
+-- The end of an insert that found the machine with what it needs.
+local function has_it(job, held, why)
+  return {inserted = 0, item = job.item, into = job.target.name, full = true, from_base = job.from_base,
+    note = job.target.name .. " already holds " .. held .. " " .. job.item .. ": " .. why}
+end
+-- Whether an insert that only fills up to a number finds it there.
+local function up_to_it(job) return job.upto ~= nil and job.target.get_item_count(job.item) >= job.upto end
 
 local function store_of(target)
   local id = STORES[target.type]
@@ -94,9 +104,10 @@ local function fetch(rec, job, args)
   local want = args.count or have == 0 and math.ceil(crafts.queued(rec, args.item))
   want = want and math.min(want, INSERT_BATCH)
   -- The engineer's own buildings and the chests given to it, then the force's production (never the
-  -- building it's putting them into), then the rest is planned (M.stock_stage).
-  if want and have < want and M.in_stock(rec, args.item, want - have, args.drills_ready, target.unit_number) then
-    M.stock_stage(rec, job, args.item, want, args.drills_ready, target.unit_number)
+  -- building it's putting them into), then the rest is planned (job/obtain).
+  local ask = want and {item = args.item, need = want - have, drills_ready = args.drills_ready, exclude = target.unit_number}
+  if want and have < want and obtain.some(rec, ask) then
+    obtain.start(rec, job, ask)
     job.describe = "taking " .. args.item .. " from the base for the " .. target.name
   else
     M.insert_plan(rec, job, args)
@@ -110,7 +121,7 @@ local function carry_on(rec, job, fn, ...)
   if ok then return out end
   util.unexpected("insert batch", out)
   job.ran_out = type(out) == "table" and out.message or tostring(out)
-  job.stock, job.collect, job.gather, job.making = nil, nil, nil, nil
+  job.obtain, job.gather, job.making = nil, nil, nil
   return true
 end
 
@@ -121,7 +132,7 @@ local function next_batch(rec, job)
   job.plan_args = {x = at.x, y = at.y, item = job.item, count = job.count - job.done, drills_ready = true}
   job.walk = nil
   carry_on(rec, job, fetch, rec, job, job.plan_args)
-  return job.stock ~= nil or job.gather ~= nil or job.making ~= nil or rec.entity.get_item_count(job.item) > 0
+  return job.obtain ~= nil or job.gather ~= nil or job.making ~= nil or rec.entity.get_item_count(job.item) > 0
 end
 
 local kind_insert = {
@@ -163,6 +174,9 @@ local kind_insert = {
     -- (`gun_part`, a turret's load by the engineer's own doing (tag "ammo"): its own gun keeps its magazines.)
     local job = {target = target, item = args.item, count = args.count, recipe = args.recipe, swap = args.swap,
       gun_part = args.tag == "ammo" and target.type == "ammo-turret" or nil, describe = "putting " .. args.item .. " into " .. target.name}
+    -- (`upto`: until it holds that many; what the upkeep put in meanwhile counts, and with all of it in nothing is fetched.)
+    job.upto = args.upto and args.count or nil
+    if up_to_it(job) then return job end
     -- (A higher quality is only what is in the pack: nothing is fetched or made of it.)
     if args.quality and args.quality ~= "normal" then
       job.quality = args.quality
@@ -179,9 +193,10 @@ local kind_insert = {
   tick = function(rec, job)
     if not job.target.valid then util.fail("The building is gone") end
     if job.all then return store_tick(rec, job) end
+    if up_to_it(job) then return has_it(job, job.target.get_item_count(job.item), "it is loaded") end
     if job.direct and M.order_pickup(rec, job) then return nil end
-    if job.stock then
-      if not carry_on(rec, job, M.stock_done, rec, job) then return nil end
+    if job.obtain then
+      if not carry_on(rec, job, obtain.tick, rec, job) then return nil end
       if not job.ran_out then carry_on(rec, job, M.insert_plan, rec, job, job.plan_args) end
       return nil
     end
@@ -288,8 +303,14 @@ function M.insert_tick(rec, job)
         or (proto.type == "gun" and containers.is_vehicle(job.target.type))) then
       return M.insert_equipment(rec, job)
     end
+    if job.upto then
+      local short = job.upto - job.target.get_item_count(job.item)
+      -- (A trip sets out with its rounds still being made by hand: they are waited for here.)
+      if util.turret_spare(e, job.item) < short and crafts.pending(rec, job.item) then return nil end
+      job.count, job.upto = short, nil
+    end
     local done = job.done or 0
-    local have = e.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item)
+    local have = job.gun_part and util.turret_spare(e, job.item) or e.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item)
     local count = math.min(job.count and (job.count - done) or have, have)
     local slot = not job.count and SMALL_BURNERS[job.target.type] and job.target.get_fuel_inventory()
     local filled = false
@@ -343,15 +364,15 @@ function M.insert_tick(rec, job)
       job.done = done + inserted
       return nil
     end
-    -- Fuel into a burner whose fuel slot is already full of it: nothing to add, the machine has what it needs (not a failure a build
-    -- order would then repeat for good).
-    local fuel_slot = done + inserted == 0 and count > 0 and job.target.get_fuel_inventory()
-    if fuel_slot and fuel_slot.get_item_count(job.item) > 0 and not fuel_slot.can_insert({name = job.item, quality = job.quality, count = 1}) then
-      return {inserted = 0, item = job.item, into = job.target.name, full = true, from_base = job.from_base,
-        note = job.target.name .. " already holds " .. fuel_slot.get_item_count(job.item) .. " " .. job.item .. ": its fuel is full"}
+    -- Fuel into a burner whose fuel slot is already full of it, or rounds into a gun whose slots
+    -- hold no more: nothing to add, the machine has what it needs (not a failure a build order would then repeat for good).
+    local gun = AMMO_SLOTS[job.target.type]
+    local own = done + inserted == 0 and count > 0 and (gun and arms.ammo_inventory(job.target) or job.target.get_fuel_inventory())
+    if own and own.get_item_count(job.item) > 0 and not (gun and job.target or own).can_insert({name = job.item, quality = job.quality, count = 1}) then
+      return has_it(job, own.get_item_count(job.item), gun and "it is loaded" or "its fuel is full")
     end
     if done + inserted == 0 then
-      util.fail(count == 0 and ("No " .. job.item .. " in inventory") or (job.target.name .. " won't accept " .. job.item .. M.refusal_why(job.target, job.item)))
+      util.fail(count == 0 and ("No " .. job.item .. (job.gun_part and " to spare: my own gun keeps its part" or " in inventory")) or (job.target.name .. " won't accept " .. job.item .. M.refusal_why(job.target, job.item)))
     end
     job.done = done + inserted
     local full = not job.target.can_insert({name = job.item, quality = job.quality})

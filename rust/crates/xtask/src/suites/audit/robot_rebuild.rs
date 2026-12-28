@@ -7,7 +7,7 @@ use crate::suites::util::wait_ticks;
 
 /// A powered roboport with five construction robots and an empty storage chest, keep-busy's works with nothing in them, and `lose(name, x, y)`:
 /// a part of the works built there and destroyed.
-const NET: &str = r#"e.teleport({-18, -18}) storage.goals = {} storage.parts, storage.robot_progress = nil, nil rec.job, rec.defense = nil, nil
+pub(in crate::suites) const NET: &str = r#"e.teleport({-18, -18}) storage.goals = {} storage.parts, storage.robot_progress = nil, nil rec.job, rec.defense = nil, nil
     for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
     for _, x in pairs(s.find_entities_filtered{force = "enemy"}) do x.destroy() end
     e.clear_items_inside()

@@ -30,7 +30,7 @@ end
 
 -- 1. The table, read off its answers and written here a second time: a cell turned is a cell noticed. A letter a cell, y or n:
 -- own near, given near, the force's near, any of them far off, what a chest keeps, what an order put away.
-local TABLE = {any = "yyyyyy", order = "yyynyy", craft_made = "yyyyny", quality = "yynnyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
+local TABLE = {any = "yyyyyy", order = "yyynyy", order_big = "yyynyy", craft_made = "yyyyny", quality = "yynnyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
   before_drills = "nnnyyy", gear = "yyyynn", gear_near = "yyynnn"}
 for name in pairs(D.ROWS) do if not TABLE[name] then out[#out + 1] = "the row " .. name .. " has no line here" end end -- (into a list of faults: the order is no matter)
 for name, cells in pairs(TABLE) do
@@ -114,5 +114,68 @@ is("part of it is promised to somebody else", said("gear", 10, {at(1, "o", 10, 2
 is("the same to who takes it all", said("any", 10, {at(1, "o", 10, 20, {keeps = 15})}), "done 1:20")
 is("a machine's gears stay in its chest, there are others", said("craft_made", 5, {at(1, "o", 10, 20, {keeps = 20}), at(2, "g", 40, 9)}), "done 2:9")
 is("what an order put away stays, there is more", said("gear", 5, {at(1, "o", 10, 20, {put_away = true}), at(2, "f", 40, 9)}), "done 2:9")
+
+-- 9. The long way. Its own: those with some or making it, the nearest five, one an arm empties counted farther off.
+local function makers(list, emptied)
+  local t = {}
+  for _, p in ipairs(D.makers(list, {x = 0, y = 0}, emptied or function() return false end)) do t[#t + 1] = p.unit end
+  return table.concat(t, " ")
+end
+local function maker(unit, x, n_, makes) return {unit = unit, x = x, y = 0, n = n_, makes = makes} end
+is("makers: nearest first, ties by number, one with nothing that makes none left out",
+  makers({maker(3, 30, 1), maker(2, 10, 0, true), maker(5, 10, 4), maker(1, 20, 0)}), "2 5 3")
+is("one an arm empties after a farther one", makers({maker(1, 10, 5), maker(2, 30, 5)}, function(p) return p.unit == 1 end), "2 1")
+is("emptied, and yet nearer by more than that", makers({maker(1, 10, 5), maker(2, 60, 5)}, function(p) return p.unit == 1 end), "1 2")
+do
+  local six, asked, many = {}, 0, {}
+  for i = 1, 6 do six[i] = maker(i, i, 1) end
+  is("six makers give five", makers(six), "1 2 3 4 5")
+  for i = 1, 40 do many[i] = maker(i, i, 1) end
+  makers(many, function() asked = asked + 1 return true end)
+  is("forty emptied: twenty-four are asked", tostring(asked), "24")
+end
+
+-- What was given: after them, one far off only when worth it.
+local function given(list, have, need)
+  local t = {}
+  for _, p in ipairs(D.given(list, have or {}, need, {here = {x = 0, y = 0}, stack = 50, raw = true})) do t[#t + 1] = p.unit end
+  return table.concat(t, " ")
+end
+is("given: 150 off, a stack of it is worth it, five aren't", given({maker(1, 150, 200), maker(2, 150, 5)}, {}, 5), "1")
+is("given: with no need all of them, but those already among the makers", given({maker(1, 150, 5), maker(2, 10, 5)}, {[2] = true}), "1")
+
+-- The order of its ways.
+local function long(ask, f)
+  ask.row, ask.need = ask.row or "order", ask.need or 5
+  local a = D.long(ask, {coming = function() return f.coming end, others = function() return f.others end, has = function() return f.has end,
+    round = function() return f.round or {state = "no", lines = {}} end,
+    makers = function() local l = {} for i, u in ipairs(f.makers or {}) do l[i] = {unit = u} end return l end,
+    given = function() local l = {} for i, u in ipairs(f.given or {}) do l[i] = {unit = u} end return l end,
+    force = function() return f.force and {unit = f.force}, f.looking end})
+  if ask.first then return a.any and "some" or "none" end
+  local t = {a.state}
+  for _, p in ipairs(a.lines) do t[#t + 1] = p.how .. (p.unit and (":" .. p.unit) or "") end
+  if a.round then t[#t + 1] = "round" end
+  return table.concat(t, " ")
+end
+local round = {state = "done", lines = {{unit = 7}}}
+is("long: the hand queue first", long({}, {coming = true, round = round, makers = {1}}), "wait coming")
+is("long: a round that brings it all", long({}, {round = round, makers = {1}}), "done take:7 round")
+is("long: its own then what was given, waited at", long({}, {makers = {1, 2}, given = {3}, force = 9}), "no wait:1 wait:2 wait:3")
+is("long: a big order takes what is ready, from its own too", long({row = "order_big"}, {others = true, makers = {1}, given = {3}}), "no take:1 take:3")
+is("long: a big order with only its own stock sets out for nothing", long({row = "order_big", first = true}, {others = false, has = true}), "none")
+is("long: a big order sets out when others have some", long({row = "order_big", first = true}, {others = true}), "some")
+is("long: any other sets out for what anybody has or makes", long({first = true}, {has = true}), "some")
+is("long: and not for nothing", long({first = true}, {}), "none")
+is("long: what the hand queue makes is worth setting out for", long({first = true}, {coming = true}), "some")
+is("long: a round that broke off: its makers", long({broke = true}, {round = round, makers = {1}}), "no wait:1")
+is("long: once it has set out, what others have is not asked again", long({row = "order_big"}, {others = false, makers = {1}}), "no take:1")
+is("long: the look isn't over: waits", long({}, {round = {state = "wait", lines = {}}, makers = {1}}), "wait")
+is("long: looked for long enough: no round, its makers", long({anyway = true}, {round = {state = "wait", lines = {{unit = 7}}}, makers = {1}}), "no wait:1")
+is("long: the force's one at a time", long({}, {force = 9}), "no take:9")
+is("long: after a round or the makers, the force's alone", long({after = true}, {round = round, makers = {1}, force = 9}), "no take:9")
+is("long: the force's still looked through", long({after = true}, {looking = true}), "wait")
+is("long: the tenth of the force's", long({after = true, trips = 9}, {force = 9}), "no take:9")
+is("long: the tenth was the last", long({after = true, trips = 10}, {force = 9}), "no")
 
 rcon.print(#out == 0 and "ok " .. n or table.concat(out, "\n"))

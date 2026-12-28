@@ -18,12 +18,12 @@ local kit_roles = require("scripts.combat.kit_roles")
 local gunproto = require("scripts.core.gun_proto")
 local storm = require("scripts.combat.storm")
 local defense_equipment = require("scripts.combat.defense_equipment")
+local gear = require("scripts.combat.gear")
 local heal_names = kit_roles.heal_names
 local is_kit = kit_roles.is_kit
 local robot_items = kit_roles.robot_items
 local robot_limit = kit_roles.robot_limit
 local robot_score = kit_roles.robot_score
-local roles = kit_roles.roles
 local thrown_score = kit_roles.thrown_score
 local usable_capsules = kit_roles.usable_capsules
 local ROBOTS_MAX = kit_roles.ROBOTS_MAX
@@ -117,7 +117,7 @@ function M.fetch_plan(rec, more, named, from, away)
   -- Armed for where the enemies are, not where it stands: the enemy-side ping of this request, the nest it is sent to... (defense.arm_target).
   local at = defense.arm_target(rec)
   local seen = threat.enemies(e.surface, e.force, at, threat.ARMING)
-  M.note_priority(e, seen)
+  gear.note_priority(e, seen)
   -- (A nest there: turrets and their ammo come along, what the clear that will follow needs.)
   if not (more or from) and enemies.any_near(e.surface, e.force, at, 60, enemies.BASE_TYPES) then
     more = {turrets = 12, turret_ammo = 10, sizer = defense.job_sizer and defense.job_sizer(rec, at) or nil}
@@ -129,11 +129,11 @@ function M.fetch_plan(rec, more, named, from, away)
   -- (The guns' ammo first: it gets the room in the pack before the grid's equipment and the supplies do.)
   -- A gun of each role and its ammo.
   local function have(n) return e.get_item_count(n) + stock(n) end
-  local r = roles(e, has, have)
+  local r = gear.roles(e, have)
   local fed, feeds = {}, {}   -- what the guns take of each ammo, what is held of it included
   local function feed_gun(info, least)
     local grew = {}
-    for _, k in ipairs(M.feed_gun(e, info, have, least)) do
+    for _, k in ipairs(gear.feed_gun(e, info, have, least)) do
       local before = want[k.ammo] or 0
       fed[k.ammo], feeds[k.ammo] = math.max(fed[k.ammo] or 0, k.count), true
       need(k.ammo, k.count - e.get_item_count(k.ammo))
@@ -141,7 +141,7 @@ function M.fetch_plan(rec, more, named, from, away)
     end
     return grew
   end
-  for _, key in ipairs(M.ROLE_KEYS) do
+  for _, key in ipairs(gear.ROLE_KEYS) do
     local info = r[key]
     if info then
       if e.get_item_count(info.name) == 0 then need(info.name, 1) end
@@ -304,7 +304,7 @@ function M.fetch_plan(rec, more, named, from, away)
     need(turret, t.turrets - e.get_item_count(turret))
     -- (A job's turrets take theirs on top of what the guns take; standing by, the guns' stacks of a kind do for both.)
     local left = more and function(n) return have(n) - (fed[n] or 0) end or have
-    for _, k in ipairs(M.feed_turrets(e, tproto, turret_ammo, t.turrets * t.turret_ammo, left, sizer and sizer.expect and sizer.expect.enemies)) do
+    for _, k in ipairs(gear.feed_turrets(e, tproto, turret_ammo, t.turrets * t.turret_ammo, left, sizer and sizer.expect and sizer.expect.enemies)) do
       feeds[k.ammo] = true
       if more or not want[k.ammo] then need(k.ammo, (more and fed[k.ammo] or 0) + k.count - e.get_item_count(k.ammo)) end
     end

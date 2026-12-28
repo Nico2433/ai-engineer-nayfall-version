@@ -47,6 +47,7 @@ flowchart TD
 | `done`, `goes` | `combat/defense_fortify.lua` `on_defense_finished` | `tasks/chain` |
 
 Gun and ammo are chosen by what they do to the enemies near, read from the game's own numbers, so a mod's weapons count too (`knowledge/threat.lua`, `knowledge/arms.lua`).
+Which guns it carries, in which role and with how many rounds is `combat/gear.lua`'s to say, worked out in `combat/gear_decide.lua` (`gear/rows`).
 
 ## The kit, by itself
 
@@ -178,10 +179,10 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `hurt`, `note` | `knowledge/guard_places.lua` `damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/hit`, `defense/damagescope` |
-| `idle`, `wait` | `combat/defense_vehicle.lua` `repairs` | `defense/hit` |
-| `robots`, `theirs` | `combat/defense_vehicle.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
-| `held`, `said` | `combat/defense_vehicle.lua` `packs_to_be_had`, `repairs` | `defense/nopacks`, `defense/repair-list` |
-| `mend`, `done` | `combat/defense_vehicle.lua` `repair_pack` | `defense/hit` |
-| `pack`, `stop` | `combat/defense_vehicle.lua` `repair_pack`; `combat/defense_fortify.lua` `on_defense_finished` | `audit/packs_out`, `defense/repair-list` |
+| `idle`, `wait` | `combat/mend.lua` `repairs` | `defense/hit` |
+| `robots`, `theirs` | `combat/mend.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
+| `held`, `said` | `combat/mend.lua` `packs_to_be_had`, `repairs` | `defense/nopacks`, `defense/repair-list` |
+| `mend`, `done` | `combat/mend.lua` `repair_pack` | `defense/hit` |
+| `pack`, `stop` | `combat/mend.lua` `repair_pack`, `finished` | `audit/packs_out`, `defense/repair-list` |
 
 Only what an attack or its own vehicle damaged is remembered. Health is given by script at the repair pack's own speed, since the game does nothing for a character without a player.

@@ -152,7 +152,7 @@ pub(super) async fn relinked(server: &Server) -> R<()> {
           said = {a and a.describe, why, goal.block and goal.block.line}
           for _, st in ipairs(a and a.kind == "steps" and a.args.steps or {}) do
             if st.action == "place" then
-              s.create_entity{name = prototypes.item[st.item].place_result.name, position = {st.x, st.y}, direction = st.direction, force = f, recipe = st.recipe}
+              s.create_entity{name = prototypes.item[st.item].place_result.name, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe}
             end
           end
           if goal.block and not cut then

@@ -7,9 +7,11 @@ local D = {}
 -- Who asks, and what that lets it do. `own`, `given`, `force`: whose places near it are asked; `far`: what is farther off, when nothing nearer brings it
 -- all and the walk is worth it. `keeps`, `put_away` = "left": what a chest keeps for what it feeds, and what an order had it put there, stay.
 -- `again`: the row a take that fell short is asked again by, where it isn't its own. (One for each way it was asked before; they go with their askers.)
+-- For the long way alone (D.long): `waits`: it stands at a maker for its share. `beside`: it goes at all only when a given chest or the force has some.
 D.ROWS = {
   any = {own = true, given = true, force = true, far = true}, -- keep-fed, better rounds, a clear's ammo, a craft's raw parts
-  order = {own = true, given = true, force = true}, -- give, insert, place
+  order = {own = true, given = true, force = true, waits = true}, -- give, insert, place
+  order_big = {own = true, given = true, force = true, beside = true}, -- the same, a big order that drills should make
   craft_made = {own = true, given = true, force = true, far = true, keeps = "left"}, -- a craft's made parts
   quality = {own = true, given = true}, -- a ghost's part, at its quality
   own_parts = {own = true}, -- a goal's parts, out of its own buildings
@@ -25,6 +27,8 @@ function D.row(name)
 end
 
 local LOOKS = 24 -- its own machines asked for their arms, in one answer
+local MAKERS, MAKER_LOOKS = 5, 24 -- the long way: its own it goes round, and how many are asked for their arms to tell which
+local TRIPS = 10 -- the long way: the force's places it goes to, one a trip
 local ROUNDS = 4 -- choices read live at most
 
 -- The choice among `list` for `need` (choice.pick), its places read again: `now(place)`, how many it gives by now, nil when that is known. One that has
@@ -103,6 +107,85 @@ function D.decide(ask, facts)
     if all then return answer(false, round, true) end
   end
   return answer(false, lines, covers, why)
+end
+
+-- The long way's own places, of `list` {unit, x, y, n (ready), makes, ...}: those with some or making it, the nearest MAKERS; one an arm empties
+-- (`emptied`) counts as farther off.
+function D.makers(list, here, emptied)
+  local found, lags, plain = {}, {}, 0
+  for _, p in ipairs(list) do
+    if p.n > 0 or p.makes then p.d, found[#found + 1] = choice.between(p, here), p end
+  end
+  local function nearer(a, b)
+    local da, db = a.d + (lags[a.unit] or 0), b.d + (lags[b.unit] or 0)
+    if da ~= db then return da < db end
+    return a.unit < b.unit
+  end
+  table.sort(found, nearer)
+  -- (Asked of the nearest MAKER_LOOKS, until MAKERS of them have no lag: none after those comes before them.)
+  for i, p in ipairs(found) do
+    if i > MAKER_LOOKS or plain >= MAKERS then
+      found[i] = nil
+    elseif emptied(p, false) then
+      lags[p.unit] = choice.ARM_LAG
+    else
+      plain = plain + 1
+    end
+  end
+  table.sort(found, nearer)
+  for i = #found, MAKERS + 1, -1 do found[i] = nil end
+  return found
+end
+
+-- After them, of what was given: `list` {unit, x, y, n}, in its order, but those `have` has and, with a `need`, those not worth the walk.
+function D.given(list, have, need, facts)
+  local out = {}
+  for _, p in ipairs(list) do
+    local d = need and choice.between(p, facts.here)
+    if not have[p.unit] and (not need or d <= choice.WALK or choice.worth(need, p.n, d, facts.stack, facts.raw)) then out[#out + 1] = p end
+  end
+  return out
+end
+
+-- The long way, for who waits for a whole order (supply.where's `long`): {state, lines, round, any (`first` alone)}. In this order: what the hand queue is making of it
+-- is waited for (a line `how = "coming"`); a round of near places that brings it all (`round`, each `how = "take"`); its own that have or make it,
+-- then what was given (`how`: "wait" at each for its share, or "take" what is ready); the force's, one a trip. `ask`: row, need, first (nothing is planned: only `any`), after (a round or the makers have been gone to: the force's alone), broke (a round broke off), anyway (looked for long enough), trips (the force's so far).
+-- `facts`, read only when reached: coming(), others() (a given chest or the force has some), has() (anybody's has some or makes it), round() (D.decide's answer), makers() (D.makers),
+-- given(have) (D.given), force() -> the next place of the force's or nil, and whether the base is still being looked through.
+function D.long(ask, facts)
+  local row = D.row(ask.row)
+  -- (Asked before an order's first step: whether there is anything to set out for, wherever it lies.)
+  if ask.first then
+    local any
+    if facts.coming() then any = true elseif row.beside then any = facts.others() else any = facts.has() end
+    return {state = "no", lines = {}, any = any and true or false}
+  end
+  if not ask.after then
+    if facts.coming() then return {state = "wait", lines = {{how = "coming"}}} end
+    -- (A round that broke off isn't tried again: its makers.)
+    local a = not ask.broke and facts.round() or {state = "no"}
+    if a.state == "done" then
+      for _, p in ipairs(a.lines) do p.how = "take" end
+      return {state = "done", lines = a.lines, round = true}
+    end
+    if a.state == "wait" and not ask.anyway then return {state = "wait", lines = {}} end
+    local lines, have = facts.makers(), {}
+    for _, p in ipairs(lines) do have[p.unit] = true end
+    for _, p in ipairs(facts.given(have)) do lines[#lines + 1] = p end
+    if lines[1] then
+      for _, p in ipairs(lines) do p.how = row.waits and "wait" or "take" end
+      return {state = "no", lines = lines}
+    end
+  end
+  if (ask.trips or 0) < TRIPS then
+    local p, looking = facts.force()
+    if looking then return {state = "wait", lines = {}} end
+    if p then
+      p.how, p.whose = "take", "force"
+      return {state = "no", lines = {p}}
+    end
+  end
+  return {state = "no", lines = {}}
 end
 
 return D

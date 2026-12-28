@@ -198,7 +198,7 @@ local function note_turrets(rec, all)
   local clearing, n, first = false, 0, nil
   for _, job in ipairs(all) do
     clearing = clearing or job.kind == "clear"
-    local put = kinds[job.kind].put_down
+    local put = (kinds[job.kind or ""] or {}).put_down
     for _, t in ipairs(put and put(job) or {}) do
       if t.valid then n, first = n + 1, first or t end
     end
@@ -401,7 +401,7 @@ end
 -- meanwhile (how old a look is, since when somebody is gone). `check` asks that every tick a job keeps is named here.
 local CLOCKS = {
   since = "again", scan_from = "again", scan_since = "again", stalled_since = "again", waiting_since = "again", wait_from = "again",
-  blocked_since = "again", hatch = "again", way_since = "again",
+  blocked_since = "again", hatch = "again", way_since = "again", planned = "again",
   progress_at = "now", gave_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
   last_shot = "now",
   started = "on", began = "on", collect_since = "on", round_at = "on",
@@ -449,7 +449,7 @@ function M.describe(rec)
     job = job.current or {}
   end
   -- (What it stands waiting for, however deep in it.)
-  local at = job
+  local at = job.obtain and job.obtain.collect and job.obtain or job
   while at.making or at.current do at = at.making or at.current end
   local m = at.wait_from and at.item and (at.collect and at.collect[1] or at.target)
   if m and m.valid then d.doing = d.doing .. ", waiting for " .. at.item .. " at the " .. m.name .. " at " .. geometry.short_text(m.position) end
@@ -481,7 +481,9 @@ local function end_job(rec, job, ok, result)
   -- (A hung block's: no word to the model, its goal speaks for it; the block reads `last_end` at its next step.)
   if job.block then return end
   -- defense.lua's jobs (upkeep: no word to the AI; fortify: its own record and the result it built): true when it said it all.
-  if job.defense and M.on_defense_finished and M.on_defense_finished(rec, job, ok, result) then
+  local own = kinds[job.kind] and kinds[job.kind].finished -- (the kind's own end; true, as below: it said it all)
+  if (own and own(rec, job, ok, result))
+    or (job.defense and M.on_defense_finished and M.on_defense_finished(rec, job, ok, result)) then
     -- (A queued one: its task goes on with what it started next (the turrets round a gun), else ends with it.)
     if job.task and rec.job and not rec.job.auto then M.give_task(rec, job.task)
     elseif job.task and M.on_task_finished then M.on_task_finished(rec, job, ok, result) end

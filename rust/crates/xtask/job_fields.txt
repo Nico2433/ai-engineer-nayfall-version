@@ -3,11 +3,11 @@
 # job. A new writer is a file added by hand, after looking that it keeps the same thing there; `*`: every kind writes it, the
 # type alone is held. A function that reads a name of whatever job it is handed wants a line here.
 # Read at any depth by the answer to a path (jobs_walking.walk_waiting), and by what says, stops or gives up a job.
-walk table crew/vehicle_route job/jobs job/jobs_chests job/jobs_gather job/jobs_group job/jobs_making job/jobs_own_stock job/jobs_supply job/jobs_walking job/kind_ghosts job/kind_insert job/kind_mine job/kind_place job/kind_recover job/kind_walk
-current table combat/clear_job combat/clear_siege combat/clear_stages combat/clear_walk combat/defense_reaction combat/defense_status combat/defense_vehicle combat/defense_volley combat/storm combat/vehicle combat/vehicle_remote crew/vehicle_route job/kind_deconstruct job/kind_steps
+walk table crew/vehicle_route job/jobs job/jobs_chests job/jobs_gather job/jobs_group job/jobs_making job/jobs_own_stock job/jobs_supply job/jobs_walking job/kind_ghosts job/kind_insert job/kind_mine job/kind_place job/kind_recover job/kind_walk job/obtain
+current table combat/clear_job combat/clear_siege combat/clear_stages combat/clear_walk combat/defense_reaction combat/defense_status combat/defense_volley combat/mend combat/storm combat/vehicle combat/vehicle_remote crew/vehicle_route job/kind_deconstruct job/kind_steps
 making table job/jobs_chests job/jobs_making job/kind_ghosts job/kind_insert
 gather table job/jobs_chests job/jobs_gather job/kind_insert
-stock table job/jobs_chests job/kind_insert
+stock table job/obtain
 # Read of any waiting order or job: as a prototype's name after a change of mods (core/gone.lua), in the sum of what is on its
 # way (crafts_spoken, before it looks at the kind), in the check before a refuelling trip.
 item name combat/defense_artillery job/jobs_group job/jobs_own_stock job/kind_craft job/kind_ghosts job/kind_give job/kind_insert job/kind_mine job/kind_place job/kind_steps job/kind_take
@@ -20,7 +20,7 @@ target table combat/clear_job combat/clear_walk combat/defense_artillery combat/
 fleet table combat/clear_fleet
 vehicle table combat/clear_job combat/vehicle combat/vehicle_remote
 remote flag combat/vehicle_remote
-defense text combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_reaction combat/defense_status combat/defense_upkeep combat/defense_vehicle combat/kit_stock combat/sally combat/storm job/kind_steps
+defense text combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_reaction combat/defense_status combat/defense_upkeep combat/defense_vehicle combat/kit_stock combat/mend combat/sally combat/storm job/kind_steps
 hold_gun flag crew/engineer_reflex
 siege table combat/clear_siege
 # Read by the engine of the jobs (job/jobs*.lua, core/job_chain.lua) for whatever it starts, cuts, resumes or ends.
@@ -32,8 +32,8 @@ task any job/jobs
 owed table combat/kit_stock
 steps table combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_status combat/defense_upkeep combat/kit_stock job/kind_fetch_craft job/kind_steps tool/tools_recipes
 index number job/kind_ghosts job/kind_steps
-wait_from number job/jobs_machines job/jobs_own_stock
-collect table job/jobs_chests job/jobs_own_stock job/kind_insert
+wait_from number job/jobs_machines job/jobs_own_stock job/obtain
+collect table job/jobs_own_stock job/obtain
 urgent flag combat/clear_walk combat/defense_reaction combat/sally
 quiet flag job/kind_recover
 aside table

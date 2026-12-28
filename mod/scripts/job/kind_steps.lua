@@ -22,9 +22,16 @@ M.STEP_ACTIONS = STEP_KINDS
 
 local STEP_TICKS = crafts.PATIENCE -- a step that got nowhere for this long is stuck somewhere: end it, saying where
 
+-- What a step is at, for the walk and the marks the watchdog reads: a step's own fetch (job/obtain) keeps them on `obtain`, or on the
+-- take it runs.
+local function at_work(cur)
+  local o = cur and cur.obtain
+  return o and (o.current or o) or cur
+end
+
 -- Whether the step got somewhere since the last look: something came into the pack or left it, or its walk is nearer than it has been.
 local function advanced(rec, job)
-  local e, cur = rec.entity, job.current
+  local e, cur = rec.entity, at_work(job.current)
   local held, walk = e.get_item_count(), cur and (cur.gather or cur).walk
   local at = walk and walk.target
   local far = at and util.distance(e.position, at)
@@ -36,6 +43,26 @@ local function advanced(rec, job)
   -- (A new place to walk to starts its own measure: only coming nearer counts, so a walker going to and fro gets nowhere.)
   if at and not (mark.at and mark.at.x == at.x and mark.at.y == at.y) then mark.at, mark.far = {x = at.x, y = at.y}, far
   elseif at and far < mark.far - 1 then mark.far = far return true end
+  return false
+end
+
+-- Whether what `job` is at (`current`, the `index`th) has got nowhere for STEP_TICKS: looked at every tick.
+function P.stalled(rec, job)
+  local on = game.tick % 30 == 0 and advanced(rec, job)
+  if job.watched ~= job.index or on then
+    job.watched, job.watched_since = job.index, game.tick
+  elseif job.current and job.current.own_limit then
+    -- (It ends itself: take round a group of machines.)
+    job.watched_since = game.tick
+  elseif crafts.moving(rec) then
+    -- (Whatever the step: one that waits on the hand-crafting queue is not stuck while the queue advances.)
+    job.watched_since = game.tick
+  elseif job.current and at_work(job.current).progress_at and game.tick - at_work(job.current).progress_at < 600 then
+    -- Waiting on a machine that keeps finishing items (40 plates take a stone furnace over 2 minutes).
+    job.watched_since = game.tick
+  else
+    return game.tick - job.watched_since > STEP_TICKS
+  end
   return false
 end
 
@@ -197,20 +224,9 @@ local kind_steps = {
   end,
   tick = function(rec, job)
     local e = rec.entity
-    local on = game.tick % 30 == 0 and advanced(rec, job)
-    if job.watched ~= job.index or on then
-      job.watched, job.watched_since = job.index, game.tick
-    elseif job.current and job.current.own_limit then
-      -- (It ends itself: take round a group of machines.)
-      job.watched_since = game.tick
-    elseif crafts.moving(rec) then
-      -- (Whatever the step: one that waits on the hand-crafting queue is not stuck while the queue advances.)
-      job.watched_since = game.tick
-    elseif job.current and job.current.progress_at and game.tick - job.current.progress_at < 600 then
-      -- Waiting on a machine that keeps finishing items (40 plates take a stone furnace over 2 minutes).
-      job.watched_since = game.tick
-    elseif game.tick - job.watched_since > STEP_TICKS then
-      local walk = job.current and (job.current.gather or job.current).walk
+    if P.stalled(rec, job) then
+      local cur = at_work(job.current)
+      local walk = cur and (cur.gather or cur).walk
       local why = "it took over 3 minutes without getting anywhere (the engineer at " .. serpent.line(util.pos(e.position)) ..
         (walk and (", walking to " .. geometry.short_text(walk.target)) or "") ..
         (crafts.busy(rec) and (", " .. crafts.size(rec) .. " crafts queued: " .. crafts.stands(rec)) or "") .. ")"
