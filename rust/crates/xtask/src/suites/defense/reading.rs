@@ -80,7 +80,7 @@ pub(super) async fn reading(server: &Server) -> R<()> {
 /// A turret clear broken off: what stays is told, without a promise no clear keeps.
 async fn left_behind(server: &Server) -> R<()> {
     let out = modl(server, &format!("{} local W=mod('clear_walk') local t=s.create_entity{{name='gun-turret',position={{5,5}},force=e.force}} \
-        local left=W.finish({{groups={{}},all={{}},total=0,spawners=0,placed=1,recovered=0,lost=0,ammo_used=0,flares=0,methods={{}},turrets={{t}},over=true}},'x') \
+        local left=W.finish(storage.engineers[0],{{groups={{}},all={{}},total=0,spawners=0,placed=1,recovered=0,lost=0,ammo_used=0,flares=0,methods={{}},turrets={{t}},over=true}},'x') \
         rcon.print(left.left_behind)", stage(""))).await?;
     check!(
         "defense/reading-left",
@@ -92,7 +92,7 @@ async fn left_behind(server: &Server) -> R<()> {
 
 /// A hunt that killed some and was cut short is no failure with nothing done.
 async fn hunt_cut_short(server: &Server) -> R<()> {
-    let out = modl(server, &format!("{} local W=mod('clear_walk') local hunt=W.hunt_job({{x=0,y=0}},9) hunt.killed=5 local ok,got=pcall(W.finish,hunt,'falling back') \
+    let out = modl(server, &format!("{} local W=mod('clear_walk') local hunt=W.hunt_job({{x=0,y=0}},9) hunt.killed=5 local ok,got=pcall(W.finish,storage.engineers[0],hunt,'falling back') \
         rcon.print(ok and tostring(got.units_killed) or (type(got)=='table' and got.message or tostring(got)))", stage(""))).await?;
     check_eq!(
         "defense/reading-hunt",
