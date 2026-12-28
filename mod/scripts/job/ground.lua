@@ -92,7 +92,14 @@ function M.at(rec, part, row)
   local f = {}
   -- (In the order of the no's, and none is asked after one that holds.)
   if r.mod and part.name then f.mod = util.kept_out(surface, rec.entity.force, part.name, part.position) end
-  if r.goal and not f.mod then f.goal = M.reserved(rec, part.box or geometry.footprint(proto, part.position, dir), part.own) end
+  if r.goal and not f.mod then
+    local foot = part.box or geometry.footprint(proto, part.position, dir)
+    f.goal = M.reserved(rec, foot, part.own)
+    -- (Only where a goal holds the ground is its plan read; only an own goal's can be.)
+    if r.goal == "ahead" and f.goal and f.goal.goal then
+      f.goal.ahead = goals.part_ahead(rec, goals.get(rec.id, f.goal.goal), part.name, part.position, foot)
+    end
+  end
   if proto and not (f.mod or f.goal) then
     if r.tower then f.tower = site.tower_refusal(surface, rec.entity.force, part.name, part.position, dir) ~= nil end
   end

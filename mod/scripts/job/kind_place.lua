@@ -52,6 +52,11 @@ local function free_spot(rec, job)
   end
 end
 
+local function reserved_words(held)
+  return ". That spot is reserved by your goal " .. held.goal .. " (" .. tostring(held.item) .. "), which places and feeds its own parts: " ..
+    "build elsewhere, goal status says how it goes"
+end
+
 -- What the engineer may not take or is too far off, for a refusal.
 local function left_there(rec, item)
   local left = M.not_taken(rec, item, 1)
@@ -95,6 +100,18 @@ local function drill_chest(rec, fetched)
   end
   craft_one(rec, "wooden-chest")
   return "wooden-chest"
+end
+
+-- Why one somebody asked for may not go on a goal's ground (a part of a goal is still to go there), or nil. A step of a goal's own
+-- or of keep-busy's carries `auto` and isn't an order.
+local function ahead_refusal(rec, job)
+  if job.auto or (rec.job and rec.job.auto) then return nil end
+  local answer = ground.at(rec, {name = job.entity, position = job.position, direction = util.direction_index(job.direction)}, "order")
+  if answer.no ~= "goal" then return nil end
+  local free, at = free_spot(rec, job), job.position
+  return "Can't place " .. job.item .. " at " .. geometry.short_text(at) .. ", which takes the tiles " ..
+    geometry.tiles_text(geometry.footprint(prototypes.entity[job.entity], at, util.direction_index(job.direction) or 0, 0)) .. " (edge to edge)" ..
+    reserved_words(answer.goal) .. (free and (". The nearest free spot: " .. serpent.line(free)) or "")
 end
 
 local kind_place = {
@@ -190,6 +207,10 @@ local kind_place = {
         end
       end
     end
+    -- (Before anything is made or walked to for it.)
+    local refused = ahead_refusal(rec, {item = args.item, entity = item.place_result.name, position = at, direction = direction,
+      own_tower = own_tower, adjacent = adjacent})
+    if refused then util.fail(refused) end
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
     local job = {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, adjacent = adjacent, snap_drill = snap_drill and snap_drill.unit_number or nil,
@@ -256,6 +277,9 @@ local kind_place = {
       if crafts.awaits(rec, job, job.out_chest) then return nil end
       util.fail("No " .. job.out_chest .. " for the drill's output")
     end
+    -- (A goal may have been planned there since the order began.)
+    local refused = ahead_refusal(rec, job)
+    if refused then util.fail(refused) end
     local spec = {name = job.entity, position = job.position, direction = job.direction, force = e.force,
       build_check_type = defines.build_check_type.manual}
     if not e.surface.can_place_entity(spec) and not job.cleared then
@@ -284,8 +308,7 @@ local kind_place = {
           -- (Not told to the goal's own job: a step of it carries no `auto` of its own.)
           local auto = job.auto or (rec.job and rec.job.auto)
           if held and held.goal and not (auto and auto.goal_id == held.goal) then
-            goal_note = ". That spot is reserved by your goal " .. held.goal .. " (" .. tostring(held.item) .. "), which places and feeds its own parts: " ..
-              "build elsewhere, goal status says how it goes"
+            goal_note = reserved_words(held)
           end
         end
       end
