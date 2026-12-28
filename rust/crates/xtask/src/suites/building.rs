@@ -16,8 +16,9 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 16] = [
+pub(super) const CASES: [(&str, &str, bool); 17] = [
     ("groundrows", "ok", false),
+    ("givenback", "ok", false),
     ("lastone", "others up", false),
     ("linetaken", "NO_PLACEMENT at once", false),
     ("lostblock", "forgotten", false),
@@ -179,6 +180,7 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
                 }
             }
             "groundrows" => lua(server, include_str!("building/ground.lua")).await,
+            "givenback" => lua(server, include_str!("building/back.lua")).await,
             "lostblock" => goal::lost_block(server).await,
             "quality" => goal::quality(server).await,
             "settings" => goal::settings(server).await,

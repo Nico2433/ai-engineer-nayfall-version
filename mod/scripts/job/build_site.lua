@@ -4,6 +4,7 @@
 -- values go into the entity and the same quality comes out of the inventory, then M.registered (the game credits none of its hooks
 -- for a script's build).
 local util = require("scripts.core.util")
+local access = require("scripts.core.access")
 local triggers = require("scripts.crew.triggers")
 local compat = require("scripts.compat.loader")
 local shared = require("scripts.job.jobs_shared")
@@ -76,6 +77,21 @@ local function lying(surface, where)
   where.type = "item-entity"
   return surface.find_entities_filtered(where)
 end
+-- The entity a lost part's ghost becomes when the hand builds on it (a player who does that gets its settings too): a ghost of `spec`'s
+-- name, on its spot and facing its way, of the held stack's quality, that `rec` may build. Nil: none such, or the game didn't revive it.
+function M.revive(e, spec, rec, quality)
+  local x, y = spec.position.x or spec.position[1], spec.position.y or spec.position[2]
+  local facing = spec.direction or defines.direction.north
+  for _, ghost in ipairs(e.surface.find_entities_filtered{name = "entity-ghost", ghost_name = spec.name, position = spec.position, force = spec.force}) do
+    if math.abs(ghost.position.x - x) < 0.01 and math.abs(ghost.position.y - y) < 0.01 and ghost.direction == facing
+        and ghost.quality.name == quality and (ghost.ghost_type ~= "underground-belt" or ghost.belt_to_ground_type == spec.type)
+        and access.ghost_allowed(rec, ghost) then
+      local _, entity = ghost.revive{raise_revive = spec.raise_built and true or false, overflow = e.get_main_inventory()}
+      return entity
+    end
+  end
+end
+
 -- Creates `spec` (create_entity's table, name/position/...) from the item `item` (default spec.name) the engineer holds. Returns the
 -- entity and the quality used, or nil, nil and why not. `opts.quality`: only from a stack of that quality. `opts.back`: a lost part's quality, to be given back (held_stack). `opts.fast_replace`: replaces what is there, its item to the engineer (never spilled).
 -- Never two of one fast-replace group on a spot: what stands there is replaced (third result nil, fourth what it was) or the call
@@ -97,6 +113,16 @@ function M.create(e, spec, item, opts)
     -- (What doesn't fit the pack lies on the ground: with spill false the game deletes it.)
     spec.fast_replace, spec.character = true, e
     if opts.keep_direction then spec.direction = old.direction end
+  end
+  if opts.back and not old then
+    local used = stack and stack.quality.name or "normal"
+    local revived = M.revive(e, spec, opts.rec, used)
+    if revived then
+      spec.item = nil
+      -- (A mod may have taken it as it was revived.)
+      if not revived.valid then return nil, nil, "a mod on this map took it away as soon as I built it" end
+      return revived, used
+    end
   end
   local lay = lying(e.surface, {position = spec.position, radius = 3})
   local placed = e.surface.create_entity(spec)
