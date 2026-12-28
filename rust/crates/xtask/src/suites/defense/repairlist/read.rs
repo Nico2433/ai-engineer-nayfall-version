@@ -137,7 +137,7 @@ async fn ask(server: &Server, code: &str) -> R<Value> {
 async fn fresh(server: &Server, code: &str) -> R<()> {
     modl(server, &format!(
         "{CLEAR} {AT} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
-         rec.memory,rec.built=nil,nil mod('crafts').resume(rec) rec.keep_held,rec.corpse_held,rec.still=nil,nil,nil rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
+         rec.memory,rec.built,rec.corpses,rec.corpse=nil,nil,nil,nil mod('crafts').resume(rec) rec.keep_held,rec.corpse_held,rec.still=nil,nil,nil rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
     ))
     .await?;
     Ok(())
@@ -211,7 +211,7 @@ const STAND: &str = "local h,n={},0 for i,w in ipairs(storage.walls) do h[i]=mat
 
 /// (name, what stops it, what lets go of it, whether it holds mending). The autopilot is on only for the call that reads it.
 const SAID: &str = "say('carry on')";
-const STOPS: [(&str, &str, &str, bool); 5] = [
+const STOPS: [(&str, &str, &str, bool); 6] = [
     ("chat stop", "say('stop')", SAID, true),
     (
         "chat stop, let go by Autopilot",
@@ -232,6 +232,14 @@ const STOPS: [(&str, &str, &str, bool); 5] = [
         false,
     ),
     ("stop crafting", "mod('crafts').stop(rec)", SAID, false),
+    // (A new chat is no Stop, also with a corpse on record, which it does hold the engineer back from.)
+    (
+        "a new chat, a death on record",
+        "local c=s.create_entity{name='character-corpse',position={30,30}} rec.corpses={{entity=c,position={x=30,y=30},surface=s.name,tick=game.tick,items=0,gear={}}} \
+         mod('bridge_chat').clear({index=0,print=function() end},rec.id)",
+        SAID,
+        false,
+    ),
 ];
 
 /// Whether the walls left are all still listed and damaged (the first was whole before the Stop).

@@ -326,8 +326,9 @@ function M.still(rec) return rec.still == true end
 -- it (true: the player's own Stop; false: the model ending what is being done under the autopilot). Nil: only for one lying now, or left by
 -- the body it is without.
 function M.stop(rec, hold)
+  if hold then rec.still = true end -- (a Stop: a new chat and a removal hand no `hold`)
   if hold == nil then hold = deaths.any(rec) or not (rec.entity and rec.entity.valid) end
-  if hold then rec.corpse_held, rec.still = true, true end
+  if hold then rec.corpse_held = true end
   for _, job in ipairs(chain.jobs(rec)) do
     if kinds[job.kind].stopped then kinds[job.kind].stopped(rec, job) end
   end
