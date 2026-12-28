@@ -18,7 +18,7 @@ M.turret = 35 -- a turret is reloaded or upgraded, and the turrets that fight be
 M.gear = 45 -- crafting, fetching, loading its own gun: 10 past a turret's, so there is time to finish; short of a behemoth worm
 M.shelter = 40 -- (lightning) it goes for the rod's cover only with nothing this near
 M.replace = 40 -- a mined-out or worn machine is replaced
-M.turn_back = 40 -- a trip it started by itself turns back
+M.turn_back = 40 -- a trip it started by itself turns back from units this near
 M.chase = 40 -- enemies on it: a fetch or restock toward them is left off
 M.mine = 24 -- a mine job stops: biters that see it, two seconds off
 M.take = 48 -- it takes what it came for and goes on: nests too, and worms up to a behemoth's reach
@@ -283,16 +283,23 @@ local function outrun_back(e, to)
   end
 end
 
--- On the way of an ordered walk (`job.set_out`: where it set out), asked at every look: what is about comes closer, and its health
--- goes. Nil: go on; else where to get back to, and why.
+-- On the way of a walk that set out from `set_out`, asked at every look: what is about comes closer, and its health goes.
+-- `back`: it comes back the same way. `own`: a trip the mod started by itself, which doesn't go near anybody that would attack.
+-- Nil: go on; else where to get back to, and why.
 local LOOK = 30
-function M.turns(e, job, to, back)
+function M.turns(e, set_out, to, back, own)
   if game.tick % LOOK ~= 0 then return nil end
-  local turret, why = outrun_back(e, to)
-  if turret then return turret, why end
+  if own then
+    if M.foe(e.surface, e.force, e.position, "turn_back", enemies.ROAMING_TYPES, true) then
+      return M.refuge(e, set_out), "Turned back: hostile units came near"
+    end
+  else
+    local turret, why = outrun_back(e, to)
+    if turret then return turret, why end
+  end
   local level, v = M.walk(e, to, back)
   if level ~= "death" then return nil end
-  return M.refuge(e, job.set_out), "Turned back: going on is sure death (" .. M.seen(v) .. ")"
+  return M.refuge(e, set_out), "Turned back: going on is sure death (" .. M.seen(v) .. ")"
 end
 
 -- The same where `entity` stands, for its force: yes or no.

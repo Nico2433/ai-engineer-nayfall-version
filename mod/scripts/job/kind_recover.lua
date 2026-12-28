@@ -5,7 +5,6 @@ local util = require("scripts.core.util")
 local job_chain = require("scripts.core.job_chain")
 local geometry = require("scripts.core.geometry")
 local danger = require("scripts.knowledge.danger")
-local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local jobs_walking = require("scripts.job.jobs_walking")
 local how_near = require("scripts.knowledge.calm")
@@ -14,7 +13,7 @@ local approach = jobs_walking.approach
 -- The trip is over but for the way back (jobs_walking.turn_back). One with nowhere to go back to (begun before a load of an older
 -- version, with no turret near) ends on the spot.
 local function back(rec, job, why)
-  local spot = how_near.refuge(rec.entity, job.set_out or job.from)
+  local spot = how_near.refuge(rec.entity, job.set_out)
   if not spot then util.fail(why) end
   jobs_walking.turn_back(job, spot, why)
 end
@@ -96,8 +95,6 @@ function M.grab_under_fire(rec)
     end
   end)
 end
-
--- How near a hostile unit may be before a trip the mod started by itself turns back.
 
 -- Why an ordered trip to the corpse `c` isn't begun, or nil; with the figures it was judged by. Sure death is refused to anybody, and
 -- what a forced trip died of isn't gone for again until something changed. An arming under way is waited for: the way is asked
@@ -185,8 +182,8 @@ local kind_recover = {
       job.all, job.taken, job.recovered = true, 0, 0
     end
     job.corpse, job.target = c.entity, util.pos(c.entity.position)
-    -- (Where it goes back to with no turret near. `set_out`: an ordered walk, judged on the way too by calm.turns.)
-    job[args.quiet and "from" or "set_out"] = util.pos(e.position)
+    -- (Judged on the way too, by calm.turns, and where it goes back to with no turret near.)
+    job.set_out = util.pos(e.position)
     local more = job.all and (#deaths.corpses(rec) - 1) or 0
     job.describe = "recovering the engineer's corpse at " .. serpent.line(job.target) .. (c.items and (" (" .. c.items .. " items)") or "") ..
       (more > 0 and (", then " .. more .. " more of its own") or "")
@@ -194,6 +191,8 @@ local kind_recover = {
   end,
   tick = function(rec, job)
     local e = rec.entity
+    -- (A trip of its own saved by an older version kept that place under another name.)
+    job.set_out, job.from = job.set_out or job.from, nil
     -- (One that waited for the arming wasn't judged when asked: it is now, as it sets out.)
     local waited = not job.quiet and not job.odds and job.corpse and job.corpse.valid and deaths.find(rec, job.corpse)
     if waited then
@@ -215,13 +214,9 @@ local kind_recover = {
       end
       job.corpse, job.target, job.walk = c.entity, util.pos(c.entity.position), nil
     end
-    if not (job.force or job.turned) and game.tick % 60 == 0 then
+    if not (job.quiet or job.force or job.turned) and game.tick % 60 == 0 then
       local a = danger.assess(e.surface, e.position, e.force)
       if a.level == "deadly" then return back(rec, job, "Turned back on the way to the corpse: " .. danger.describe(a)) end
-    end
-    -- The mod's own trip turns back when hostile units come near (a fight started or a herd walked in): the owner or the model decides then.
-    if job.quiet and not job.turned and game.tick % 30 == 0 and how_near.at(e, "turn_back", enemies.ROAMING_TYPES, true) then
-      return back(rec, job, "Turned back on the way to the corpse: hostile units came near")
     end
     -- (Within reach is enough: grabbed and away, not walked up to and stood beside while the enemies come.)
     local got, which = M.grab_corpse(rec)

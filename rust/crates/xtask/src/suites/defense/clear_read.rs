@@ -457,8 +457,15 @@ async fn three_ways(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// A corpse of its own at the way's end, and what each door answers now: `itself`, whether the look that starts a trip started one.
+const DOORS: &str = "local c=s.create_entity{name='character-corpse',position=to,inventory_size=20} \
+    c.get_inventory(defines.inventory.character_corpse).insert{name='iron-plate',count=400} \
+    r.corpses,r.corpse_forgotten,r.corpse_held={},nil,nil mod('deaths').add_corpse(r,c) mod('corpse').tick() \
+    local itself=(r.job and r.job.kind=='recover') and 'goes' or 'stays' mod('jobs').cancel(r) r.job=nil";
+
 /// What `danger.assess_route` and `calm.walk` say of the same way, (0, 0) to (60, 0), with something beside it, for a bare body and
-/// an armored one.
+/// an armored one, and what each door to a corpse at its end answers: the trip it starts by itself goes a safe way with no unit
+/// within 50 of it.
 async fn judges(server: &Server) -> R<()> {
     kitnext::world(server).await?;
     let nest = "local n=s.create_entity{name='biter-spawner',position={30,20},force='enemy'} n.disabled_by_script=true ";
@@ -485,7 +492,8 @@ async fn judges(server: &Server) -> R<()> {
         ("12 biters at 30", biters(12, 30)),
         ("12 biters at 45", biters(12, 45)),
     ];
-    println!("table\tjudges\trow\tbody\tdanger\tcalm");
+    let mut wrong = Vec::new();
+    println!("table\tjudges\trow\tbody\tdanger\tcalm\titself");
     for (name, setup) in &rows {
         for (body, armor) in [("bare", false), ("armored", true)] {
             clean(server, 0, armor).await?;
@@ -493,11 +501,22 @@ async fn judges(server: &Server) -> R<()> {
                 "local r=storage.engineers[0] local e=r.entity local s=e.surface {setup}\
                  local to={{x=60,y=0}} local a=mod('danger').assess_route(s,e.position,to,e.force) \
                  local level,v=mod('knowledge.calm').walk(e,to) \
-                 rcon.print(a.level..'\\t'..level..(v and (' '..math.ceil(v.damage)..'/'..math.floor(v.pool)) or ''))"
+                 local back=mod('knowledge.calm').walk(e,to,true) \
+                 local units=s.count_entities_filtered{{force='enemy',type='unit',area={{{{-50,-50}},{{110,50}}}}}} {DOORS} \
+                 rcon.print(a.level..'\\t'..level..(v and (' '..math.ceil(v.damage)..'/'..math.floor(v.pool)) or '')..'\\t'..itself..'\\t'..((back=='safe' and units==0) and 'goes' or 'stays'))"
             ))
             .await?;
-            println!("table\tjudges\t{name}\t{body}\t{said}");
+            let cells: Vec<&str> = said.split('\t').collect();
+            check!("defense/judges", cells.len() == 4, "scene: {said}");
+            println!("table\tjudges\t{name}\t{body}\t{}", cells[..3].join("\t"));
+            if cells[2] != cells[3] {
+                wrong.push(format!(
+                    "{name}, {body}: by itself {}, not {}",
+                    cells[2], cells[3]
+                ));
+            }
         }
     }
+    check!("defense/judges", wrong.is_empty(), "{}", wrong.join("; "));
     Ok(())
 }

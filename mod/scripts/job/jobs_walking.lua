@@ -317,9 +317,11 @@ end
 -- Walk until within `radius` of `position`; true once there. Failures end the job.
 -- `strict` (walk_to): fail when the pathfinder finds no path, instead of walking straight at it.
 local function approach(rec, job, position, radius, strict)
-  -- (An ordered walk, `job.set_out` set: what comes into its way turns it back, and it ends where it got back to.)
+  -- (A walk judged on the way, `job.set_out` set: what comes into it turns it back, and it ends where it got back to. An ordered
+  -- walk and a trip to a corpse are; a trip the mod started by itself turns back sooner.)
   if job.set_out and not job.turned then
-    local spot, why = how_near.turns(rec.entity, job, position, job.kind == "recover")
+    local trip = job.kind == "recover"
+    local spot, why = how_near.turns(rec.entity, job.set_out, position, trip, trip and job.quiet)
     if why then turn_back(job, spot, why) end
   end
   if job.turned then position, radius, strict = job.turned, 3, false end

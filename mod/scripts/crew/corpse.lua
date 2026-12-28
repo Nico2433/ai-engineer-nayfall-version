@@ -1,5 +1,5 @@
 -- The engineer's corpses hold what it carried. After respawning it goes back for them by itself, the most valuable first, when the way
--- is safe (danger.lua) and no hostile unit is near the corpse or the way, before the build order or anything else; one that isn't safe it
+-- is safe and nobody that would attack is near it (knowledge/calm), before the build order or anything else; one that isn't safe it
 -- leaves for later (and tells the owner once). The list of its own corpses is `crew/deaths.lua`; the owner decides from there
 -- (the recover_corpse tool: all of them one by one, or the one at x, y; `force` accepts risky routes, never deadly ones).
 local geometry = require("scripts.core.geometry")
@@ -8,7 +8,6 @@ local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local danger = require("scripts.knowledge.danger")
-local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local lightning = require("scripts.core.lightning")
 local how_near = require("scripts.knowledge.calm")
@@ -16,7 +15,6 @@ local M = {}
 
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
 local DAWN_RECHECK = 10 * 60 -- ticks between looks while a trip waits for the lightning to stop
-local ENEMY_NEAR = how_near.corpse
 local LAST_CALL = 3 * 60 -- seconds
 
 local function tell(rec, text)
@@ -59,16 +57,6 @@ function M.post_died(event)
   end
 end
 
--- Why the way to its things at `position` (a corpse, a chest) isn't safe now, or nil: hostile units near them or the way first (short segments of the route), and only
--- when there are none danger's own assessment of the route.
-function M.unsafe(e, position)
-  local n = enemies.near_route(e.surface, e.force, e.position, position, ENEMY_NEAR)
-  -- (Danger's own count calls a few roaming units risky only, and looks 30 tiles; a herd 40 tiles off the corpse is no way in either.)
-  if n > 0 then return {level = "deadly", reasons = {n .. " hostile units near the corpse or on the way (within " .. ENEMY_NEAR .. " tiles)"}} end
-  local a = danger.assess_route(e.surface, e.position, position, e.force)
-  if a.level ~= "safe" then return a end
-end
-
 -- Every 30 ticks, before the build order picks a job: start the trip back when the engineer is idle and it's safe: the most valuable
 -- corpse that is due, one a pass (one route assessment at most); the others wait for the next time.
 -- Whether one is due its last call, by its age alone: reading what every corpse holds, every 30 ticks, is for a trip's look.
@@ -108,8 +96,8 @@ function M.tick()
             end
             break
           end
-          local a = M.unsafe(e, c.entity.position)
-          if not a then
+          local stop, _, why = how_near.trip(e, c.entity.position)
+          if not stop then
             local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity})
             if not ok then util.unexpected("job recover", err) end
             if ok then
@@ -123,9 +111,9 @@ function M.tick()
             if not c.warned then
               c.warned = true
               tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " has my things, but getting there is " ..
-                danger.describe(a) .. ". I'll leave it for now; tell me if I should arm myself and try.")
+                why .. ". I'll leave it for now; tell me if I should arm myself and try.")
               -- (Told to the app for the best one only, and not at all in the middle of a fight: deaths.tick tells that once.)
-              if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = danger.describe(a), seconds_left = deaths.seconds_left(c)}) end
+              if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = why, seconds_left = deaths.seconds_left(c)}) end
             end
           end
           break

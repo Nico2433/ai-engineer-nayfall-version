@@ -133,7 +133,7 @@ async fn body(server: &Server) -> R<()> {
     check_match!(
         "corpse/unsafe",
         unsafe_data["danger"].as_str().unwrap_or(""),
-        "^deadly: within reach of an enemy medium-worm-turret",
+        "^a risky way .*medium-worm-turret",
         "the danger is named"
     );
     tokio::time::sleep(Duration::from_secs(3)).await;
