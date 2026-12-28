@@ -94,8 +94,8 @@ end
 -- The enemies about the way from where `e` stands to `to`, each once, of the forces that would attack it: read once for every
 -- question about that way. `path`: the points of the path walked there, when it is judged; those about it too. Nil: nobody.
 local function about(e, to, path)
-  local hostile, attackers = enemies.attackers(e.surface, e.force), {}
-  for _, name in ipairs(hostile) do attackers[name] = true end
+  local attackers = {}
+  for _, name in ipairs(enemies.attackers(e.surface, e.force)) do attackers[name] = true end
   if not next(attackers) then return nil end
   local from = e.position
   local radius = math.max(M.corpse, far().units, far().guns)
@@ -118,7 +118,7 @@ local function about(e, to, path)
   -- (And the guns that reach the path walked, where it leaves that way: guns alone are judged along it.)
   if path then
     local reach, since = far().guns, 0
-    local function read(at) take(e.surface.find_entities_filtered{position = at, radius = reach * 1.12, type = GUNS, force = hostile}) end
+    local function read(at) take(enemies.near(e.surface, e.force, at, reach * 1.12, GUNS)) end
     for i = 2, #path do
       local a, b = path[i - 1], path[i]
       local leg = geometry.distance(a, b)
