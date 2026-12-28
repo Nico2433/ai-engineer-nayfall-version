@@ -31,20 +31,25 @@ local function row(rec, ask)
   return jobs.big_order(rec, ask.item, ask.need, ask.drills_ready) and "order_big" or "order"
 end
 
+-- The player whose order it is, when that is its owner: nil for a guest's. Kept on the job from its first fetch.
+local function by(rec, job)
+  return jobs_policy.owners_order(rec, job) and rec.owner or nil
+end
+
 -- Whether there is anything to fetch or coming, for `ask` {item, need, exclude (a unit number never taken from), drills_ready, piece (one piece to
 -- place: what the engineer builds by itself was gathered beforehand in one trip, so it goes for no piece of it)}.
 function O.some(rec, ask)
   if crafts.pending(rec, ask.item) then return true end
   if ask.piece and jobs_policy.by_itself(rec) then return false end
   if not base_supply.ready(rec) then return true end
-  return supply.where(rec, {item = ask.item, need = ask.need, row = row(rec, ask), exclude = ask.exclude, long = true, first = true}).any
+  return supply.where(rec, {item = ask.item, need = ask.need, row = row(rec, ask), exclude = ask.exclude, long = true, first = true, by = by(rec)}).any
 end
 
 -- `job` fetches `ask.need` more of `ask.item` than it holds now: tick it (O.tick) until it says it is over.
 function O.start(rec, job, ask)
-  job.obtain = {item = ask.item, target = rec.entity.get_item_count(ask.item) + ask.need, exclude = ask.exclude, row = row(rec, ask),
+  job.obtain = {by = by(rec, job), item = ask.item, target = rec.entity.get_item_count(ask.item) + ask.need, exclude = ask.exclude, row = row(rec, ask),
     since = game.tick, out = set(ask.exclude), visited = set(ask.exclude), been = set(ask.exclude), asks = 0, trips = 0, taken = 0, base_taken = 0, receipts = {},
-    chests = {}, emptied = {}}
+    chests = {}, emptied = {}, kits = {}}
 end
 
 -- The takes of a round's lines, `n` of the item in all.
@@ -54,6 +59,7 @@ local function takes(rec, st, lines, n)
     local count = math.min(line.avail, n)
     out[#out + 1], n, st.been[line.unit] = supply.step(rec, line, st.item, count), n - count, true
     if st.chests then st.chests[line.unit] = line.entity end
+    if line.kit then st.kits[line.unit] = true end
   end
   return out
 end
@@ -64,7 +70,7 @@ local function plan(rec, st, short)
   if not st.after and short > 0 then
     st.since = st.since or game.tick
     local anyway = jobs_own_stock.base_ready(rec, st.since)
-    local a = supply.where(rec, {item = st.item, need = short, row = st.row, exclude = st.exclude, long = true, broke = st.broke, anyway = anyway})
+    local a = supply.where(rec, {item = st.item, need = short, row = st.row, exclude = st.exclude, long = true, broke = st.broke, anyway = anyway, by = st.by})
     if a.state == "wait" and (not anyway or a.lines[1]) then return false end
     if a.round then
       st.steps = takes(rec, st, a.lines, short)
@@ -176,8 +182,11 @@ local function round(rec, job, st)
     st.base_taken, st.changed = st.base_taken + (result.from_base or 0), result.changed or st.changed
     for _, line in ipairs(result.receipts or {}) do st.receipts[#st.receipts + 1] = line end
     local step = st.steps[1]
-    if st.chests and rec.entity.get_item_count(step.item) > st.had then
-      chest_spare.emptied(st.emptied, st.chests[step.expect_unit or step.from.unit], step.item)
+    local got = rec.entity.get_item_count(step.item) - st.had
+    if st.chests and got > 0 then
+      local unit = step.expect_unit or step.from.unit
+      chest_spare.emptied(st.emptied, st.chests[unit], step.item)
+      if st.kits[unit] then st.from_kit = (st.from_kit or 0) + got end
     end
     came_short(rec, st)
     drop(rec, st)
@@ -217,7 +226,7 @@ local function errands(rec, job, st)
     st.changed = "no room in the inventory for " .. st.item
     return true
   end
-  local a = supply.where(rec, {item = st.item, need = short, row = st.row, exclude = st.visited, been = been(st), long = true, after = true, trips = st.trips})
+  local a = supply.where(rec, {item = st.item, need = short, row = st.row, exclude = st.visited, been = been(st), long = true, after = true, trips = st.trips, by = st.by})
   if a.state == "wait" then
     -- (Each look gets SUPPLY_SCAN_TICKS from when its scan started.)
     st.scan_from = st.scan_from or game.tick
@@ -272,6 +281,10 @@ function O.tick(rec, job)
   if without[1] then
     local said = "taking the " .. st.item .. " left " .. table.concat(without, " and ") .. " without"
     job.leaves_without = job.leaves_without and (job.leaves_without .. "; " .. said) or said
+  end
+  if st.from_kit then
+    job.kit_taken = (job.kit_taken or 0) + st.from_kit
+    job.from_kit = job.kit_taken .. " " .. st.item .. " from the kit chest."
   end
   job.describe = st.said or job.describe
   job.obtain, job.walk = nil, nil

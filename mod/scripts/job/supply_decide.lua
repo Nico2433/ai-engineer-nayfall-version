@@ -8,11 +8,11 @@ local D = {}
 -- all and the walk is worth it (`far = "part"`: also when it brings only a part of it). `keeps`, `put_away` = "left": what a chest keeps for what it feeds, and what an order had it put there, stay.
 -- `again`: the row a take that fell short is asked again by, where it isn't its own. (One for each way it was asked before; they go with their askers.)
 -- `calm`: a far place whose way is sure death isn't gone to.
--- For the long way alone (D.long): `waits`: it stands at a maker for its share. `beside`: it goes at all only when a given chest or the force has some.
+-- For the long way alone (D.long): `kit = "last"`: a kit chest comes after all else, from `kit()`, not among what was given. (No round has one: the gatherer lists none.) `waits`: it stands at a maker for its share. `beside`: it goes at all only when a given chest or the force has some.
 D.ROWS = {
   any = {own = true, given = true, force = true, far = true, calm = true}, -- keep-fed, better rounds, a clear's ammo, a craft's raw parts
-  order = {own = true, given = true, force = true, far = "part", waits = true, calm = true}, -- give, insert, place
-  order_big = {own = true, given = true, force = true, beside = true}, -- the same, a big order that drills should make
+  order = {own = true, given = true, force = true, far = "part", waits = true, calm = true, kit = "last"}, -- give, insert, place
+  order_big = {own = true, given = true, force = true, beside = true, kit = "last"}, -- the same, a big order that drills should make
   craft_made = {own = true, given = true, force = true, far = true, keeps = "left", calm = true}, -- a craft's made parts
   quality = {own = true, given = true}, -- a ghost's part, at its quality
   own_parts = {own = true}, -- a goal's parts, out of its own buildings
@@ -168,7 +168,7 @@ end
 -- then what was given (`how`: "wait" at each for its share, or "take" what is ready); the force's, one a trip; then what is farther off, for what is still short, as a round. `ask`: row, need, first (nothing is planned: only `any`), after (a round or the makers have been gone to: the force's alone), broke (a round broke off), anyway (looked for long enough), trips (the force's so far).
 -- `facts`, read only when reached: coming(), others() (a given chest or the force has some), has() (anybody's has some or makes it), round() (D.decide's answer), makers() (D.makers),
 -- given(have) (D.given), force() -> the next place of the force's or nil, and whether the base is still being looked through,
--- far_round() (D.decide's answer with the row's far places).
+-- far_round() (D.decide's answer with the row's far places), kit() (its kit chests that hold some, nearest first; only handed in for its owner's order).
 function D.long(ask, facts)
   local row = D.row(ask.row)
   -- (A round of far places for a row that goes far: all of it, or a part for a row that goes for one; nil without one.)
@@ -184,6 +184,7 @@ function D.long(ask, facts)
   if ask.first then
     local any
     if facts.coming() then any = true elseif row.beside then any = facts.others() else any = facts.has() or farther() end
+    any = any or row.kit and facts.kit and #facts.kit() > 0
     return {state = "no", lines = {}, any = any and true or false}
   end
   if not ask.after then
@@ -197,7 +198,9 @@ function D.long(ask, facts)
     if a.state == "wait" and not ask.anyway then return {state = "wait", lines = {}} end
     local lines, have = facts.makers(), {}
     for _, p in ipairs(lines) do have[p.unit] = true end
-    for _, p in ipairs(facts.given(have)) do lines[#lines + 1] = p end
+    for _, p in ipairs(facts.given(have)) do
+      if not (row.kit and p.kit) then lines[#lines + 1] = p end
+    end
     if lines[1] then
       for _, p in ipairs(lines) do p.how = row.waits and "wait" or "take" end
       return {state = "no", lines = lines}
@@ -212,11 +215,21 @@ function D.long(ask, facts)
     end
   end
   local a = ask.after and farther()
+  local lines, short = {}, ask.need or 1
   if a then
-    for _, p in ipairs(a.lines) do p.how = "take" end
-    return {state = a.state, lines = a.lines, round = true}
+    lines, short = a.lines, a.short or 0
+    for _, p in ipairs(lines) do p.how = "take" end
   end
-  return {state = "no", lines = {}}
+  -- (Then the kit chest, for what is still short.)
+  if ask.after and row.kit and facts.kit and short > 0 then
+    for _, p in ipairs(facts.kit()) do
+      if short <= 0 then break end
+      p.how, p.avail, short = "take", p.n, short - p.n
+      lines[#lines + 1] = p
+    end
+  end
+  if not lines[1] then return {state = "no", lines = lines} end
+  return {state = short <= 0 and "done" or "no", lines = lines, round = true}
 end
 
 return D

@@ -118,7 +118,7 @@ local function given_after(rec, item, exclude, have, need)
   for _, got in ipairs({jobs.given_chests(rec, item, exclude), jobs.given_machines(rec, item, exclude)}) do
     for _, c in ipairs(got) do
       local p = c.position
-      list[#list + 1] = {entity = c, unit = c.unit_number, x = p.x, y = p.y, n = takeable(c, item)}
+      list[#list + 1] = {entity = c, unit = c.unit_number, x = p.x, y = p.y, n = takeable(c, item), kit = base_supply.kit(rec, c) or nil}
     end
   end
   return decide.given(list, have, need, {here = rec.entity.position, stack = prototypes.item[item].stack_size, raw = working_stock.raw(item)})
@@ -134,18 +134,39 @@ function P.machines_with(rec, item, exclude, need)
 end
 jobs.machines_with = P.machines_with
 
+-- The engineer's kit chests that hold `item`, but those of `skip`, nearest first.
+local function kit_places(rec, item, skip)
+  local out, at = {}, rec.entity.position
+  -- (The given chests with the kit among them: supply_given's list leaves it out.)
+  for _, m in ipairs(jobs.given_chests(rec, item)) do
+    local n = not skip[m.unit_number] and base_supply.kit(rec, m) and takeable(m, item) or 0
+    if n > 0 then
+      local p = m.position
+      out[#out + 1] = {entity = m, unit = m.unit_number, x = p.x, y = p.y, n = n, whose = "given", kit = true, d = util.distance(p, at)}
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.d ~= b.d then return a.d < b.d end
+    return a.unit < b.unit
+  end)
+  return out
+end
+
 -- P.where's long way: `ask.exclude` (a unit number or a set) is left out of the round and of the force's; a unit number, of the makers too.
 local function long(rec, ask)
   local item, need = ask.item, ask.need or 1
   local own = type(ask.exclude) ~= "table" and ask.exclude or nil -- (a set: the force's alone, after them)
+  local kit = decide.row(ask.row).kit
   return decide.long(ask, {
+    -- (`ask.by`: the player whose order it is.)
+    kit = ask.by == rec.owner and function() return kit_places(rec, item, skipped(ask.been or ask.exclude)) end or nil,
     coming = function() return crafts.pending(rec, item) end,
     others = function()
-      return jobs_own_stock.stocked(rec, own, true)(item) > 0 or base_supply.available(rec, item, "normal") > 0
+      return jobs_own_stock.stocked(rec, own, true, kit)(item) > 0 or base_supply.available(rec, item, "normal") > 0
     end,
     round = function() return P.where(rec, {item = item, need = need, row = ask.row, exclude = ask.exclude, near = true}) end,
     far_round = function() return P.where(rec, {item = item, need = need, row = ask.row, exclude = ask.been or ask.exclude}) end,
-    has = function() return jobs_own_stock.stocked(rec, own)(item) > 0 or #P.machines_with(rec, item, own) > 0 end,
+    has = function() return jobs_own_stock.stocked(rec, own, false, kit)(item) > 0 or #own_makers(rec, item, own) > 0 end,
     makers = function() return own_makers(rec, item, own) end,
     given = function(have) return given_after(rec, item, own, have, need) end,
     force = function()
@@ -377,6 +398,8 @@ function P.left(rec, item, need, exclude)
     end
   end
   local res, radius = base_supply.reservations(e.surface), base_supply.on() and base_supply.RADIUS
+  -- (A kit chest is named only to an order (`need`) that may not take from it: not its owner's.)
+  local guest = need and select(2, util.asking(rec)) ~= "owner"
   local best, holders, all, normal = nil, 0, 0, {name = item, quality = "normal"}
   local function better(a, b)
     if a.enough ~= b.enough then return a.enough end
@@ -396,11 +419,13 @@ function P.left(rec, item, need, exclude)
       end
       local stay = not quality and c.stay or 0
       n = staying and stay or n - stay
-      if n > 0 and not memory.told_no(rec, m) and (quality or not counted[m.unit_number]) and not base_supply.kit(rec, m) and not containers.hands_off(m)
-          and not goals_ledger.fuel_chest(m) and not base_supply.reserved(m, res) and (quality or VEHICLES[m.type]
+      local kit = base_supply.kit(rec, m)
+      local kept = guest and kit
+      if n > 0 and not memory.told_no(rec, m) and (kept or not kit and (quality or not counted[m.unit_number])) and not containers.hands_off(m)
+          and not goals_ledger.fuel_chest(m) and not base_supply.reserved(m, res) and (kept or quality or VEHICLES[m.type]
             or staying or not (c.ok and c.far <= radius)) then
         holders, all = holders + 1, all + n
-        local new = {n = n, quality = quality, entity = m, far = c.far, stays = staying and c.why or nil, enough = need and n >= need or false}
+        local new = {n = n, quality = quality, kit = kept or nil, entity = m, far = c.far, stays = staying and c.why or nil, enough = need and n >= need or false}
         if not best or better(new, best) then best = new end
       end
     end
@@ -415,7 +440,7 @@ function P.left(rec, item, need, exclude)
   best.x, best.y, best.more, best.all = p.x, p.y, holders > 1, all
   best.who = user and user.index ~= rec.owner and user.name or nil
   best.name = containers.is_chest(m.type) and "chest" or m.type == "cargo-landing-pad" and "landing pad" or m.name
-  best.why = best.stays or base_supply.left_alone(rec, m, look, item)
+  best.why = best.kit and base_supply.KIT or best.stays or base_supply.left_alone(rec, m, look, item)
   best.off = not best.why and d > (base_supply.its_own(rec, m) and base_supply.WALK or base_supply.RADIUS) and math.floor(d) or nil
   return best
 end
@@ -522,6 +547,8 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
   local had, other, near = made_here(rec, item, enough, exclude)
   if had >= enough then return "wait", COMES end
   local left = P.left(rec, item, n, exclude)
+  -- (No yes is asked for the kit chest.)
+  if left and left.kit then left = nil end
   local stands = left and not left.quality and not left.stays and left.all >= n
   if not stands and had + other < enough then return nil end
   local text = "for " .. (what or "the order") .. " you lack " .. n .. " more " .. item .. " (you hold " .. rec.entity.get_item_count(item) .. "): "

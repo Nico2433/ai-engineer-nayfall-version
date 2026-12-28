@@ -172,6 +172,7 @@ local function long(ask, f)
     makers = function() local l = {} for i, u in ipairs(f.makers or {}) do l[i] = {unit = u} end return l end,
     given = function() local l = {} for i, u in ipairs(f.given or {}) do l[i] = {unit = u} end return l end,
     force = function() return f.force and {unit = f.force}, f.looking end,
+    kit = f.kit and function() return {{unit = f.kit, n = 10}} end,
     far_round = function() return f.far_round or {state = "no", lines = {}} end})
   if ask.first then return a.any and "some" or "none" end
   local t = {a.state}
@@ -182,9 +183,17 @@ end
 local round = {state = "done", lines = {{unit = 7}}}
 local function farther() return {state = "done", round = true, lines = {{unit = 8, far = true}}} end
 is("long: what is farther off, when the force's near are done", long({after = true}, {far_round = farther()}), "done take:8 round")
+is("long: the kit chest after all else", long({after = true}, {kit = 6}), "done take:6 round")
+is("long: the kit chest after what is farther off, for what that leaves", long({after = true, need = 9}, {kit = 6, far_round = {state = "no", short = 4, round = true, lines = {{unit = 8, far = true}}}}), "done take:8 take:6 round")
+is("long: no kit chest when what is farther off has it all", long({after = true}, {kit = 6, far_round = farther()}), "done take:8 round")
+is("long: the force's near before the kit chest", long({after = true}, {kit = 6, force = 9}), "no take:9")
+is("long: no kit chest while what was given has some", long({}, {kit = 6, given = {3}}), "no wait:3")
+is("long: an owner's order sets out for the kit chest alone", long({first = true}, {kit = 6}), "some")
+is("long: a guest's doesn't (no kit is handed in)", long({first = true}, {}), "none")
+is("long: a guest's takes nothing of it", long({after = true}, {}), "no")
 is("long: the force's near before what is farther off", long({after = true}, {force = 9, far_round = farther()}), "no take:9")
 is("long: nothing far before a round and the makers", long({}, {far_round = farther()}), "no")
-is("long: a far round that brings a part is gone, by the row that goes for one", long({after = true}, {far_round = {state = "no", round = true, lines = {{unit = 8, far = true}}}}), "no take:8 round")
+is("long: a far round that brings a part is gone, by the row that goes for one", long({after = true}, {far_round = {state = "no", short = 2, round = true, lines = {{unit = 8, far = true}}}}), "no take:8 round")
 is("long: worth setting out for what only lies far off", long({first = true}, {far_round = farther()}), "some")
 is("long: a big order doesn't", long({row = "order_big", first = true}, {far_round = farther()}), "none")
 is("long: the hand queue first", long({}, {coming = true, round = round, makers = {1}}), "wait coming")

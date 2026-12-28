@@ -107,7 +107,7 @@ function M.give_tick(rec, job)
       if not done then return nil end
       local result = done.results[#done.results]
       result.made_first = true
-      result.from_base, result.leaves_without = job.from_base, job.leaves_without
+      result.from_base, result.leaves_without, result.from_kit = job.from_base, job.leaves_without, job.from_kit
       return result
     end
     if not gathered(rec, job) then return nil end
@@ -135,7 +135,7 @@ function M.give_tick(rec, job)
     local given = util.move_from(e, character, job.item, nil, count)
     if given == 0 then util.fail((label and (label .. "'s") or "Your owner's") .. " inventory is full") end
     return {given = given, item = job.item, mined_first = job.mined, collected_first = job.collected, from_base = job.from_base,
-      leaves_without = job.leaves_without, note = short_note(given, job.count, job.item, given < have and "their inventory is full" or "that's all you had and all that was ready nearby")}
+      leaves_without = job.leaves_without, from_kit = job.from_kit, note = short_note(given, job.count, job.item, given < have and "their inventory is full" or "that's all you had and all that was ready nearby")}
   end
 end
 

@@ -178,6 +178,47 @@ fn scenes() -> Vec<Scene> {
             &["at(4.5,4.5)==8", "not said:find('without',1,true)"],
         ),
         scene(
+            "the kit chest isn't touched while another has enough",
+            false,
+            beside!(
+                "M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') M.designate(rec,chest(12.5,4.5,'iron-plate',8),'build') "
+            ),
+            put,
+            "",
+            &[
+                "at(4.5,4.5)==8",
+                "at(8.5,4.5)==8",
+                "at(12.5,4.5)==0",
+                "not said:find('kit chest',1,true)",
+            ],
+        ),
+        scene(
+            "the kit chest alone is taken from for its owner, and that is said",
+            false,
+            beside!("M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') "),
+            put,
+            "",
+            &[
+                "at(4.5,4.5)==8",
+                "at(8.5,4.5)==0",
+                "said:find('8 iron-plate from the kit chest.',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "a guest's order leaves the kit chest, and is told why",
+            false,
+            beside!(
+                "M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') rec.speaker={index=99,tick=game.tick} "
+            ),
+            put,
+            "",
+            &[
+                "at(4.5,4.5)==0",
+                "at(8.5,4.5)==8",
+                "said:find('the kit chest is kept for arming',1,true)~=nil",
+            ],
+        ),
+        scene(
             "the same with it off: a production chest farther off stays",
             false,
             beside!("fed(110.5,0.5,'iron-plate',800)"),

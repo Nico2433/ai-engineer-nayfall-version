@@ -415,7 +415,7 @@ local kind_place = {
     end
     return util.by_script({placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil,
       replaced = replaced and replaced.name or nil, from_base = job.from_base and job.from_base.taken > 0 and job.from_base or nil,
-      leaves_without = job.leaves_without, note = note},
+      leaves_without = job.leaves_without, from_kit = job.from_kit, note = note},
       "built at once by script (a character has no build action: no build time)")
   end,
 }

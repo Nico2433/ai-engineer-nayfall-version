@@ -323,10 +323,10 @@ local BY_HAND = ". There is no chest or machine of the base with that many for y
 -- them again: it collects from them, or ends. `exclude`: a unit number never taken from or smelted in (an
 -- insert's destination). What's stocked (the engineer's own buildings, the chests given to it, the force's
 -- production) of the item and its intermediates is collected first and only the rest planned.
--- `back` ({[item] = n}): counted as held too (crafts.give_way's question).
-local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
+-- `back` ({[item] = n}): counted as held too (crafts.give_way's question). `no_kit`: the order isn't the owner's, so the kit chest is left.
+local function plan_steps(rec, item, count, player, drills_ready, exclude, back, no_kit)
   local e = rec.entity
-  local stock = stocked(rec, exclude)
+  local stock = stocked(rec, exclude, false, no_kit)
   local raw, times, used, crafts = raw_for(e, item, count, stock, back)
   local steps, smelts, missing, starter, asks = {}, {}, {}, {}, {}
   local names = sorted.keys(used)
@@ -335,14 +335,14 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
   local function base_first(name, n, planned)
     local how, more = base_supply.before_drills(rec, name, n, not planned and steps or nil, exclude, name ~= item and (count .. " " .. item) or nil)
     if how == "wait" then
-      steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, wait = true, comes = more}
+      steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, no_kit = no_kit, wait = true, comes = more}
     elseif how == "ask" then
       asks[#asks + 1] = more
     end
     return how
   end
   for _, name in ipairs(names) do
-    steps[#steps + 1] = {action = "collect", item = name, count = used[name], exclude = exclude}
+    steps[#steps + 1] = {action = "collect", item = name, count = used[name], exclude = exclude, no_kit = no_kit}
   end
   for _, name in ipairs(sorted.keys(raw)) do
     local n = raw[name]
@@ -353,7 +353,7 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
     local drills = n > BIG_ORDER and from.dig > 0 and not by_itself(rec) and from_patch(ore, rec) and BIG_DRILLS or 1
     local short_of_drills = drills > 1 and not drills_ready and drill_fed(rec, name) < drills
     if supplied(rec, name, exclude) and not short_of_drills then
-      steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, wait = true}
+      steps[#steps + 1] = {action = "collect", item = name, count = n, exclude = exclude, no_kit = no_kit, wait = true}
     elseif (recipe or minable) and (short_of_drills or too_much_by_hand(rec, ore, from.dig)) then
       if not base_first(name, n) then
         -- Plates come from a drill feeding a furnace, raw ore (or coal, stone) from a drill filling a chest.
@@ -388,12 +388,12 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back)
   return steps
 end
 -- An order that can't be had while a craft of the kit or keep-busy holds what it lacks: that craft gives way, and it is planned again.
-local function make_steps(rec, item, count, player, drills_ready, exclude)
-  local steps, why, ores, ask = plan_steps(rec, item, count, player, drills_ready, exclude)
+local function make_steps(rec, item, count, player, drills_ready, exclude, no_kit)
+  local steps, why, ores, ask = plan_steps(rec, item, count, player, drills_ready, exclude, nil, no_kit)
   if not steps and not by_build_order(rec) and craft_queue.give_way(rec, function(back)
-    return plan_steps(rec, item, count, player, drills_ready, exclude, back) ~= nil
+    return plan_steps(rec, item, count, player, drills_ready, exclude, back, no_kit) ~= nil
   end) then
-    return plan_steps(rec, item, count, player, drills_ready, exclude)
+    return plan_steps(rec, item, count, player, drills_ready, exclude, nil, no_kit)
   end
   return steps, why, ores, ask
 end
@@ -437,7 +437,7 @@ M.wait_for_drills = wait_for_drills
 -- Starts making the rest of a give's items as a steps job inside it; false (and job.why, and job.ores when
 -- it needs drills first) when it can't.
 local function start_making(rec, job)
-  local steps, why, ores, ask = make_steps(rec, job.item, job.count, job.player, job.drills_ready)
+  local steps, why, ores, ask = make_steps(rec, job.item, job.count, job.player, job.drills_ready, nil, not jobs_policy.owners_order(rec, job))
   if ask then util.fail("Not started: " .. why) end
   if not steps then
     job.why, job.ores = why, ores

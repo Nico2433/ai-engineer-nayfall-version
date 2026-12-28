@@ -119,7 +119,7 @@ end
 -- What can be had of an item past what's held: its own buildings, the chests given to it and the force's production (each once: the
 -- shared sum leaves the others out), memoized for one decision; `stock(name, used)` counts `used` of it as spoken for (several items
 -- planned at once share it). `given_only`: of the chests given to it alone.
-local function stocked(rec, exclude, given_only)
+local function stocked(rec, exclude, given_only, no_kit)
   local built, known, given = rec.built or {}, {}, {}
   if not given_only then
     for _, m in ipairs(own_sources(rec)) do
@@ -139,7 +139,7 @@ local function stocked(rec, exclude, given_only)
     if n == nil then
       n = given_only and 0 or own_ready(rec, name, exclude) + base_supply.available(rec, name, "normal", skip)
       for _, c in ipairs(given) do
-        if c.valid then n = n + takeable(c, name) end
+        if c.valid and not (no_kit and base_supply.kit(rec, c)) then n = n + takeable(c, name) end
       end
     end
     if used then n = n - used end
@@ -214,6 +214,10 @@ local kind_collect = {
     local held = rec.entity.get_item_count(args.item)
     -- (`from`: a source supply.lua chose, that one and no other: what it doesn't bring, kind_steps asks for again.)
     local list = args.from and {} or M.machines_with(rec, args.item, args.exclude, args.count)
+    -- (`no_kit`: an order that isn't the owner's.)
+    for i = args.no_kit and #list or 0, 1, -1 do
+      if base_supply.kit(rec, list[i]) then table.remove(list, i) end
+    end
     return {item = args.item, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
       collect = #list > 0 and list or nil, no_wait = not args.wait, comes = args.comes, own_limit = args.comes and true or nil,
       supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true}) or nil,
