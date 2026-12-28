@@ -305,18 +305,22 @@ function M.arm(rec, args)
   -- (Without what a craft took off, nothing is chosen for that slot: it is coming back or giving way.)
   local swapping = rec.swap
   if swapping and swapping.product and crafts.pending(rec, swapping.product) then crafting[#crafting + 1] = swapping.product end
-  for _, g in ipairs(swapping and {} or arms.hand_guns()) do
-    -- (Cheapest question first: unlocked, then what it is worth, then whether there is what it takes.)
-    local v = handcraft.can(e, g) and worth(g)
-    if v and v > best_worth and gear_swap.can(rec, g) then better, best_worth = g, v end
-  end
+  handcraft.look(e, function()
+    for _, g in ipairs(swapping and {} or arms.hand_guns()) do
+      -- (Cheapest question first: unlocked, then what it is worth, then whether there is what it takes.)
+      local v = handcraft.can(e, g) and worth(g)
+      if v and v > best_worth and gear_swap.can(rec, g) then better, best_worth = g, v end
+    end
+  end)
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
   -- What would be better but for what it wears, and why that stays on (`craft` says the same).
   local function kept_on(names, beats)
-    for _, name in ipairs(read and not swapping and names or {}) do
-      local a = handcraft.can(e, name) and beats(name) and gear_swap.ask(rec, name, 1)
-      if a and a.why then missing[#missing + 1] = name .. ": " .. gear_swap.said(a) return end
-    end
+    handcraft.look(e, function()
+      for _, name in ipairs(read and not swapping and names or {}) do
+        local a = handcraft.can(e, name) and beats(name) and gear_swap.ask(rec, name, 1)
+        if a and a.why then missing[#missing + 1] = name .. ": " .. gear_swap.said(a) return end
+      end
+    end)
   end
   if not better then kept_on(arms.hand_guns(), function(g) return worth(g) > have end) end
   if read and not held_gun and not better then
@@ -404,9 +408,11 @@ function M.arm(rec, args)
     end
   end
   local better_armor
-  for _, a in ipairs(swapping and {} or items_of_type("armor")) do
-    if armor_value(a, incoming) > best and (not better_armor or armor_value(a, incoming) > armor_value(better_armor, incoming)) and gear_swap.can(rec, a) then better_armor = a end
-  end
+  handcraft.look(e, function()
+    for _, a in ipairs(swapping and {} or items_of_type("armor")) do
+      if armor_value(a, incoming) > best and (not better_armor or armor_value(a, incoming) > armor_value(better_armor, incoming)) and gear_swap.can(rec, a) then better_armor = a end
+    end
+  end)
   if better_armor and make(better_armor, 1) > 0 then crafting[#crafting + 1] = better_armor end
   if not better_armor then kept_on(items_of_type("armor"), function(x) return armor_value(x, incoming) > best end) end
   if read and not worn.valid_for_read and not better_armor then
