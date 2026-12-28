@@ -1,5 +1,5 @@
 //! How a `clear` ends or reacts: bitten outside its fight, a fall back under a job set aside, one measure for setting out and calling
-//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearkeeps,clearfallback,clearmeasure,clearleft,clearfleet`.
+//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearkeeps,clearfallback,clearmeasure,clearleft,clearresists,clearfleet`.
 
 use super::siege_guns::gear;
 use super::*;
@@ -25,6 +25,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("clearleft") {
         session.server(options(), left_turrets).await?;
+    }
+    if wanted("clearresists") {
+        session.server(options(), rounds_that_cannot).await?;
     }
     if wanted("clearfleet") {
         session.server(options(), fleet_home).await?;
@@ -101,6 +104,25 @@ async fn bitten(server: &Server) -> R<()> {
         asked.as_str(),
         "pick prepare siege_prepare artillery board drive sally_arm sally_fill sally_go recover worm:fighting",
         "the stages a bite (and no more) has it react in, and the walk back under a worm"
+    );
+    Ok(())
+}
+
+/// A nest whose biters its rounds can't hurt: the order is refused with their name, not with an error of the sum on foot.
+async fn rounds_that_cannot(server: &Server) -> R<()> {
+    let case = "defense/clearresists";
+    let feed = kitnext::world(server).await?;
+    gun_only(server, 100).await?;
+    modl(server, "local e=storage.engineers[0].entity local s=e.surface s.create_entity{name='biter-spawner',position={84,0},force='enemy'} \
+        game.forces.enemy.set_evolution_factor(0.7,s) \
+        for _,t in pairs(e.force.technologies) do if t.name:find('physical%-projectile') or t.name:find('weapon%-shooting') then t.researched=false end end rcon.print(1)").await?;
+    let answer = feed.game.tool("clear", json!({"x": 84, "y": 0})).await?;
+    println!("clearresists: {answer:?}");
+    check!(
+        case,
+        answer.error.contains("big-biter resists") && !answer.error.contains(".lua"),
+        "it names what its rounds can't hurt: {}",
+        answer.error
     );
     Ok(())
 }

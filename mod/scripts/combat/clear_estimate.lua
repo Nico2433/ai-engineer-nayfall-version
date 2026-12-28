@@ -244,14 +244,18 @@ local function foot_plan(rec, group, explicit)
         end
         pos = {x = t.position.x, y = t.position.y}
       end
-      if bad then why = "on foot: " .. bad
-      else
-        local useconds, uincoming, ublasts, uraw = 0, 0, 0, 0
-        if #units > 0 then
-          useconds, uincoming, ublasts = fight(units, slot.name, rate, mult, resist, true)
+      local useconds, uincoming, ublasts, uraw = 0, 0, 0, 0
+      if #units > 0 and not bad then
+        useconds, uincoming, ublasts = fight(units, slot.name, rate, mult, resist, true)
+        -- (No time: the rounds can't hurt one of them, named in its place.)
+        if not useconds then bad = uincoming .. " resists " .. slot.name
+        else
           local _, raw = fight(units, slot.name, rate, mult, {}, true)
           uraw = raw or 0
         end
+      end
+      if bad then why = "on foot: " .. bad
+      else
         local seconds = total
         local busy = keeping_up(e, list, slot.name, rate, mult)
         seconds = seconds / math.max(1 - busy, 0.01)
