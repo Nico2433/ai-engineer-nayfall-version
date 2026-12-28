@@ -136,6 +136,12 @@ do
 end
 
 is("an order goes far", said("order", 20, {at(1, "o", 10, 5)}, {far = {far(at(2, "f", 200, 50))}}), "done 2:50")
+local function part(need, near, fars) return said("order", need, near, {far = fars, stack = 100}) end
+is("a far place with a part of it", part(25, {}, {far(at(1, "o", 300, 20))}), "no 1:20 short 5")
+is("too little to be worth the walk", said("order", 10, {}, {far = {far(at(1, "o", 300, 5))}}), "no short 10")
+is("near and far together bring it all", part(25, {at(1, "o", 10, 10)}, {far(at(2, "o", 300, 20))}), "done 1:10 2:20")
+is("two far places, not enough between them", part(25, {}, {far(at(1, "o", 300, 12)), far(at(2, "o", 310, 8))}), "no 1:12 2:8 short 5")
+is("another row goes only for all of it", said("any", 25, {}, {far = {far(at(1, "o", 300, 20))}, stack = 100}), "no short 25")
 is("a big order doesn't", said("order_big", 20, {at(1, "o", 10, 5)}, {far = {far(at(2, "f", 200, 50))}}), "no 1:5 short 15")
 is("asked near, an order goes no farther", said("order", 20, {at(1, "o", 10, 5)}, {near_only = true, far = {far(at(2, "f", 200, 50))}}), "no 1:5 short 15")
 -- Sure death on the way: judged only of a far place it would go to.
@@ -145,7 +151,7 @@ local two = {far(at(1, "o", 300, 20)), far(at(2, "f", 320, 20))}
 is("sure death on the way: not gone to", said("order", 5, {}, {far = {far(at(1, "o", 300, 20))}, stack = 100, deadly = dead(1)}), "no short 5")
 is("sure death on the way: the next one instead", said("order", 5, {}, {far = two, stack = 100, deadly = dead(1)}), "done 2:20")
 is("one judged when the first will do", said("order", 5, {}, {far = two, stack = 100, deadly = dead()}) .. " judged " .. judged, "done 1:20 judged 1")
-is("none judged when none would be gone to", said("order", 100, {}, {far = two, stack = 100, deadly = dead()}) .. " judged " .. judged, "no short 100 judged 0")
+is("none judged when none would be gone to", said("order", 10, {}, {far = {far(at(1, "o", 300, 5))}, deadly = dead()}) .. " judged " .. judged, "no short 10 judged 0")
 -- What was given: after them, one far off only when worth it.
 local function given(list, have, need)
   local t = {}
@@ -175,7 +181,7 @@ local function farther() return {state = "done", round = true, lines = {{unit = 
 is("long: what is farther off, when the force's near are done", long({after = true}, {far_round = farther()}), "done take:8 round")
 is("long: the force's near before what is farther off", long({after = true}, {force = 9, far_round = farther()}), "no take:9")
 is("long: nothing far before a round and the makers", long({}, {far_round = farther()}), "no")
-is("long: a far round that doesn't bring it all isn't gone", long({after = true}, {far_round = {state = "no", round = true, lines = {{unit = 8, far = true}}}}), "no")
+is("long: a far round that brings a part is gone, by the row that goes for one", long({after = true}, {far_round = {state = "no", round = true, lines = {{unit = 8, far = true}}}}), "no take:8 round")
 is("long: worth setting out for what only lies far off", long({first = true}, {far_round = farther()}), "some")
 is("long: a big order doesn't", long({row = "order_big", first = true}, {far_round = farther()}), "none")
 is("long: the hand queue first", long({}, {coming = true, round = round, makers = {1}}), "wait coming")

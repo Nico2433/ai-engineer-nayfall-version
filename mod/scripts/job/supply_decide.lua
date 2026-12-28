@@ -5,13 +5,13 @@ local choice = require("scripts.knowledge.supply_choice")
 local D = {}
 
 -- Who asks, and what that lets it do. `own`, `given`, `force`: whose places near it are asked; `far`: what is farther off, when nothing nearer brings it
--- all and the walk is worth it. `keeps`, `put_away` = "left": what a chest keeps for what it feeds, and what an order had it put there, stay.
+-- all and the walk is worth it (`far = "part"`: also when it brings only a part of it). `keeps`, `put_away` = "left": what a chest keeps for what it feeds, and what an order had it put there, stay.
 -- `again`: the row a take that fell short is asked again by, where it isn't its own. (One for each way it was asked before; they go with their askers.)
 -- `calm`: a far place whose way is sure death isn't gone to.
 -- For the long way alone (D.long): `waits`: it stands at a maker for its share. `beside`: it goes at all only when a given chest or the force has some.
 D.ROWS = {
   any = {own = true, given = true, force = true, far = true}, -- keep-fed, better rounds, a clear's ammo, a craft's raw parts
-  order = {own = true, given = true, force = true, far = true, waits = true, calm = true}, -- give, insert, place
+  order = {own = true, given = true, force = true, far = "part", waits = true, calm = true}, -- give, insert, place
   order_big = {own = true, given = true, force = true, beside = true}, -- the same, a big order that drills should make
   craft_made = {own = true, given = true, force = true, far = true, keeps = "left"}, -- a craft's made parts
   quality = {own = true, given = true}, -- a ghost's part, at its quality
@@ -107,7 +107,8 @@ function D.decide(ask, facts)
   local gone = {}
   while #list > near do
     local round, all = chosen()
-    if not all then break end
+    -- (No round brings it all: a row that goes for a part goes for the one that brings most.)
+    if not all and row.far ~= "part" then break end
     -- (A far stop whose way is sure death is no stop: judged only of those it would go to, each once.)
     local dead = false
     for _, p in ipairs(row.calm and round or {}) do
@@ -115,7 +116,7 @@ function D.decide(ask, facts)
         if facts.deadly(p) then gone[p.unit], dead = true, true else p.safe = true end
       end
     end
-    if not dead then return answer(false, round, true) end
+    if not dead then return answer(false, round, true, not all and why or nil) end
     for i = #list, 1, -1 do
       if gone[list[i].unit] then table.remove(list, i) end
     end
@@ -170,11 +171,11 @@ end
 -- far_round() (D.decide's answer with the row's far places).
 function D.long(ask, facts)
   local row = D.row(ask.row)
-  -- (A round of far places that brings it all, for a row that goes far; nil without one.)
+  -- (A round of far places for a row that goes far: all of it, or a part for a row that goes for one; nil without one.)
   local function farther()
     if not row.far then return nil end
     local a = facts.far_round()
-    if a.state ~= "done" or not a.round then return nil end
+    if not a.round or a.state ~= "done" and row.far ~= "part" then return nil end
     for _, p in ipairs(a.lines) do
       if p.far then return a end
     end

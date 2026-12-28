@@ -58,6 +58,34 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         left == "5 15",
         "it goes to its chest 300 off and hands over five: {left} {said:?}"
     );
+    // (The far chest holds only a part: the rest is made of what is in the pack, or said to be missing.)
+    for (plates, want, label) in [
+        (true, "25 0", "brings the 20 and makes the 5"),
+        (false, "20 0", "brings the 20 and names the 5"),
+    ] {
+        server.lua(&far_belts(20)).await?;
+        if plates {
+            server
+                .lua("__ai-engineer-nayfall__ storage.engineers[0].entity.insert{name='iron-plate',count=30} rcon.print(1)")
+                .await?;
+        }
+        wait_ticks(server, 300).await?;
+        let (said, left) = give(server, 25).await?;
+        let result = server
+            .lua("__ai-engineer-nayfall__ local r for _,v in ipairs(storage.events) do if v.kind=='job_done' or v.kind=='job_failed' then r=v.data end end rcon.print(helpers.table_to_json(r or {}))")
+            .await?;
+        println!("farther part: {left} {}", result.trim());
+        check!(
+            "far-stock/farther",
+            said.iter().any(|s| s.contains("tiles to (-30")) && left == want,
+            "a far chest with a part: it {label}: {left} {said:?} {result}"
+        );
+        check!(
+            "far-stock/farther",
+            plates || result.contains("25"),
+            "it names what is missing: {result}"
+        );
+    }
     // (A far chest whose way is sure death isn't walked to: its own, and the force's.)
     for (label, chest) in [
         (
