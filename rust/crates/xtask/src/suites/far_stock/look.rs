@@ -90,6 +90,12 @@ fn scenes() -> Vec<Scene> {
             &["S.stock(rec,{exclude={}})('gun-turret')==50"],
         ),
         scene(
+            "a far chest of its own with less than a stack counts for what it holds",
+            "own(rec,chest(150.5,0.5,'gun-turret',20))",
+            "",
+            &["S.stock(rec,{exclude={}})('gun-turret')==20"],
+        ),
+        scene(
             "a few near don't hide the far ones",
             "fed(10.5,8.5,'gun-turret',8) fed(100.5,0.5,'gun-turret',300)",
             "",
