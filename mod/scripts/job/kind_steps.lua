@@ -112,6 +112,23 @@ local function left_for_guns(rec, job, result)
   return true
 end
 
+-- A round that put nothing in, with nothing brought to any stop it passed over (so none is counted against a machine), is no
+-- success either: it would be planned again for ever.
+local function fail_unbrought(job)
+  local first
+  for _, s in ipairs(job.skipped) do
+    if s.action == "insert" then
+      if not s.unbrought then return end
+      first = first or s
+    end
+  end
+  if not first then return end
+  for _, done in ipairs(job.done_steps) do
+    if (done.result.inserted or 0) > 0 then return end
+  end
+  util.fail("Nothing went into any machine: " .. first.why)
+end
+
 -- A tolerant job (defense.lua: fortify, ammo upkeep) goes on past a failing step: the step is recorded in `skipped` with
 -- its reason, and so is every later step of the same `bundle` (a turret's ammo when the turret didn't go up). The job's
 -- result then comes from `defense_result` (set by defense.lua), so a partly done batch says exactly what was done.
@@ -226,6 +243,7 @@ local kind_steps = {
         step = job.steps[job.index + 1]
       end
       if not step then
+        if job.tolerant and not job.defense then fail_unbrought(job) end
         if job.tolerant and M.defense_result then return M.defense_result(rec, job) end
         local empty, note = job.empty, nil
         if empty then

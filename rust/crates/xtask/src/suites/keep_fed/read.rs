@@ -85,6 +85,35 @@ const SAFE: &str = "f.technologies['logistic-science-pack'].researched = false l
     for _, x in ipairs(foes) do x.destroy() end rcon.print({'', 'calm.walk 100 times with 40 foes: ', clock}) \
     rcon.print(helpers.table_to_json{level = level, units = v and v.units, damage = v and math.floor(v.damage), pool = v and math.floor(v.pool), plan = plan, why = why, err = not ok and tostring(a) or nil, powered = lab.is_connected_to_electric_network(), told = told})";
 
+/// The lab near and safe, its packs only in a chest the walk to is sure death, none carried. All in one tick: nothing moves.
+const FAR: &str = "f.technologies['logistic-science-pack'].researched = false local tech = f.technologies['logistic-science-pack'] \
+    f.research_queue = {} f.add_research(tech) local lab = own('lab', -20.5, 0.5) local chest = own('wooden-chest', 45.5, 0.5) \
+    chest.insert{name = 'automation-science-pack', count = 50} local foes = {} \
+    s.create_entity{name = 'substation', position = {-20, 4}, force = f} s.create_entity{name = 'electric-energy-interface', position = {-23, 4}, force = f} \
+    for i = 0, 39 do local p = s.find_non_colliding_position('behemoth-spitter', {30 + i % 8 * 2, -8 + math.floor(i / 8) * 4}, 10, 0.5) \
+      foes[#foes + 1] = s.create_entity{name = 'behemoth-spitter', position = p, force = 'enemy'} end \
+    local way, to = mod('knowledge.calm').walk(e, chest.position), mod('knowledge.calm').walk(e, lab.position) \
+    local from = #(rec.auto.log or {}) rec.auto.left_for_death = nil \
+    local function steps(a) local t = {} for _, st in ipairs(a and a.args.steps or {}) do t[#t + 1] = st.action .. ' ' .. tostring(st.item) end return t end \
+    local w = {labs = {lab}, burner_labs = {}, count = {}, red_labs = {}} \
+    local a, why = mod('cells').in_lab(rec, w, tech, mod('autopilot_helpers').H) mod('cells').in_lab(rec, w, tech, mod('autopilot_helpers').H) \
+    local told = 0 for i, l in ipairs(rec.auto.log or {}) do if i > from and l.text:find('sure death', 1, true) then told = told + 1 end end \
+    local memory = mod('memory') local order for _, o in ipairs(memory.keeping(rec)) do order = o end \
+    rec.keep_at, rec.own_view, storage.sources_seen = nil, nil, nil local k = mod('autopilot_keep').action(rec) \
+    local o = {way = way, to = to, lab = steps(a), why = why, told = told, keep = steps(k), note = order and order.keep.missing} \
+    for _, x in ipairs(foes) do x.destroy() end rcon.print(helpers.table_to_json(o))";
+
+/// With the three machines a fourth cell of the goal's that makes their plates: an empty furnace (no ore anywhere: no insert can make any).
+const NONE_SET: &str = "local b = storage.goals[0].list[1].block storage.m[4] = own('stone-furnace', -5, -5) \
+    b.cells[4], b.machines[4], b.recipes[4] = {x = -5.5, y = -5.5}, 'stone-furnace', 'iron-plate' e.clear_items_inside() rcon.print(1)";
+/// The trip is planned to take the furnace's plates, and they are gone when the engineer gets there: no insert gets any.
+const NONE_TRIP: &str = "local goals = mod('goals') local goal = goals.get(0, 'g1') mod('jobs').cancel(rec) e.teleport({-8, 0}) e.clear_items_inside() \
+    local out = storage.m[4].get_output_inventory() out.clear() out.insert{name = 'iron-plate', count = 100} \
+    local a, why = mod('cells').decide(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H) \
+    local plan = {} for _, st in ipairs(a and a.args.steps or {}) do plan[#plan + 1] = st.action end \
+    if a then local info = a.info or {} info.what = a.describe mod('jobs').start(rec, a.kind, a.args, info) end out.clear() \
+    rcon.print(helpers.table_to_json{plan = plan, why = why, status = goal.status})";
+
 /// Two burner drills on coal that drop into each other, coal carried.
 const LOOP_SET: &str = "for x = -11, -6 do for y = 4, 7 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 5000} end end \
     storage.m = {own('burner-mining-drill', -9, 5), own('burner-mining-drill', -7, 5)} \
@@ -201,6 +230,55 @@ async fn feedskip(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Red on dcf3af70d: the take was dropped and the trip made all the same, each insert fetching from that very chest.
+async fn feedfar(server: &Server) -> R<()> {
+    scene(server, "rcon.print(1)").await?;
+    let id = order(server, "labs", -20.0, 0.0, 6).await?;
+    let v = modj(server, &format!("{PRELUDE}{FAR}")).await?;
+    println!("read\tfeedfar\t{v}");
+    forget(server, id).await?;
+    let none = |x: &Value| x.as_object().is_some_and(|p| p.is_empty());
+    let says = |x: &Value| x.as_str().is_some_and(|w| w.contains("sure death"));
+    check!(
+        T,
+        v["way"] == "death" && v["to"] != "death",
+        "feedfar: the scene: the chest is in danger, the lab isn't: {v}"
+    );
+    check!(
+        T,
+        none(&v["lab"]) && says(&v["why"]) && v["told"] == 1,
+        "feedfar: no trip to the lab while its take can't be gone to, said once: {v}"
+    );
+    check!(
+        T,
+        none(&v["keep"]) && says(&v["note"]),
+        "feedfar: nor keep-fed's, and its order says why: {v}"
+    );
+    Ok(())
+}
+
+/// Red on dcf3af70d: the trip ended well with nothing in any machine, and the same one was planned for ever.
+async fn feednone(server: &Server) -> R<()> {
+    scene(server, SKIP_SET).await?;
+    modl(server, &format!("{PRELUDE}{NONE_SET}")).await?;
+    for trip in 1..=3 {
+        let plan = modj(server, &format!("{PRELUDE}{NONE_TRIP}")).await?;
+        idle(server).await?;
+        let after = modj(server, &format!("{PRELUDE}{SKIP_AFTER}")).await?;
+        println!("read\tfeednone\ttrip {trip}\t{plan}\t{after}");
+    }
+    let after = modj(server, &format!("{PRELUDE}{SKIP_AFTER}")).await?;
+    check!(
+        T,
+        after["status"] == "BLOCKED"
+            && after["reason"]
+                .as_str()
+                .is_some_and(|w| w.contains("iron-plate")),
+        "feednone: after three trips that put nothing in the goal has heard, with the reason: {after}"
+    );
+    Ok(())
+}
+
 async fn keeploop(server: &Server) -> R<()> {
     let drop = scene(server, LOOP_SET).await?;
     check!(
@@ -265,6 +343,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             && safe["told"] == 1,
         "feedsafe: the lab the walk to is sure death is left, and that is said once: {safe}"
     );
+    let red = feedfar(server).await;
+    feednone(server).await?;
+    red?;
     keeploop(server).await?;
     keeplabfuel(server).await?;
     keeplabs(server).await?;
