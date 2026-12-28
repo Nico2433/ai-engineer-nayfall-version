@@ -1,5 +1,6 @@
 -- GEAR's working-out, a case a row: facts, and what the roles or a feed come to. No scene, no ticks. (Run by suites/gear.rs.)
--- The guns, the ammo and their numbers are the game's; a row shapes them by the research bonuses of a force of its own.
+-- The guns, the ammo and their numbers are the game's, and the fixture's (gear_fixture.lua); a row shapes them by the research bonuses
+-- of a force of its own.
 local D, G = mod("gear_decide"), mod("gear")
 local threat = mod("threat")
 local out, n = {}, 0
@@ -106,7 +107,7 @@ row("ten items are enough rounds", {hold = {CS, ROCKET}, ammo = {[AP_ROCKET] = 1
 row("few of both: pellets count half, and few are no backup", {hold = {CS, ROCKET}, ammo = {[AP_ROCKET] = 29, [PLAIN_SHELL] = 2}},
   "general=rocket-launcher(rocket)")
 -- 11. What is loaded, when it is the atomic bomb: kept while there is some, dropped when there is none.
-row("a loaded bomb stays", {worn = {{ROCKET, NUKE}}, ammo = {[NUKE] = 30, [AP_ROCKET] = 2}}, "area=rocket-launcher(atomic-bomb)")
+row("a loaded bomb gives way", {worn = {{ROCKET, NUKE}}, ammo = {[NUKE] = 30, [AP_ROCKET] = 2}}, "general=rocket-launcher(rocket)")
 row("a loaded bomb with none left gives way", {worn = {{ROCKET, NUKE}}, ammo = {[AP_ROCKET] = 3}}, "general=rocket-launcher(rocket)")
 -- 12. Between two area guns.
 row("the area gun with enough rounds over the harder one", {hold = {ROCKET, TESLA}, ammo = {[BOOM] = 29, [TESLA_AMMO] = 29}},
@@ -152,6 +153,56 @@ row("the longer backup", {hold = {RAIL, ROCKET, SHOTGUN}, ammo = {[RAIL_AMMO] = 
 row("no spare in a full loadout", {slots = 1, hold = {CS, PISTOL}, bonus = {["shotgun-shell"] = {2.28, 3}}, ammo = {[RED] = 30, [PLAIN_SHELL] = 200}},
   "general=combat-shotgun(shotgun-shell)")
 is("a gun in a hidden slot is not weighed", note({worn = {{PISTOL, YELLOW, true}}, hold = {SMG}, ammo = {[YELLOW] = 200}}, PISTOL), "no note")
+-- 15. What the game's own guns can't show.
+local CARBINE, M106, MAG_BLAST = "fx-carbine", "fx-106-magazine", "fx-blast-magazine"
+local FXL, FXBOMB, FXHEAVY = "fx-launcher", "fx-bomb", "fx-heavy-rocket"
+row("the area score: the wider over the harder", {hold = {ROCKET}, ammo = {["fx-narrow-rocket"] = 100, ["fx-wide-rocket"] = 100}},
+  "area=rocket-launcher(fx-wide-rocket)")
+row("a twentieth farther is no backup", {hold = {SMG, CARBINE}, ammo = {[YELLOW] = 200}}, "general=submachine-gun(firearm)")
+local near = {[YELLOW] = 100, [M106] = 100}
+row("with nothing loaded the better of two near ones", {hold = {SMG}, ammo = near}, "general=submachine-gun(fx-106)")
+row("what is loaded stays unless another does 15% more", {worn = {{SMG, YELLOW}}, ammo = near}, "general=submachine-gun(firearm)")
+row("a gun in two slots: the last one's ammo is the loaded one", {worn = {{SMG, M106}, {SMG, YELLOW}}, ammo = near},
+  "general=submachine-gun(firearm)")
+row("a gun with plain and blast ammo is a plain gun", {hold = {SMG}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}},
+  "general=submachine-gun(firearm) area=submachine-gun(fx-blast)")
+row("a pistol with blast bullets at hand is still a plain gun", {hold = {PISTOL}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}},
+  "general=pistol(firearm) area=pistol(fx-blast)")
+row("with nothing but blast ammo it is the area gun", {hold = {SMG}, ammo = {[MAG_BLAST] = 100}}, "area=submachine-gun(fx-blast)")
+row("a launcher alone with both rockets is the gun for the bulk and the area gun", {hold = {ROCKET},
+  ammo = {[AP_ROCKET] = 100, [BOOM] = 100}}, "general=rocket-launcher(rocket) area=rocket-launcher(explosive-rocket)")
+row("a launcher's loaded bomb gives way", {worn = {{FXL, FXBOMB}}, ammo = {[FXBOMB] = 30, [FXHEAVY] = 30}}, "area=fx-launcher(fx-heavy-rocket)")
+row("a rocket of 13 tiles is no bomb", {hold = {FXL}, ammo = {[FXBOMB] = 30, ["fx-13-rocket"] = 30}}, "area=fx-launcher(fx-13-rocket)")
+row("a launcher with nothing but a bomb is given nothing", {hold = {FXL}, ammo = {[FXBOMB] = 30}}, "")
+
+row("a launcher and a railgun beside a submachine gun", {hold = {SMG, ROCKET, RAIL}, ammo = {[YELLOW] = 200, [AP_ROCKET] = 100, [BOOM] = 100,
+  [RAIL_AMMO] = 100}, top = "behemoth-biter"}, "general=submachine-gun(firearm) area=rocket-launcher(explosive-rocket) priority=railgun(railgun-ammo)")
+
+-- (The area gun is chosen first, as before: so a submachine gun with blast rounds beside a plain pistol is the area gun. Named for the
+-- step that weighs the gun for the bulk against the enemies.)
+row("an SMG with blast rounds beside a plain pistol is the area gun", {hold = {SMG, PISTOL}, ammo = {[YELLOW] = 100, [MAG_BLAST] = 100}},
+  "general=pistol(firearm) area=submachine-gun(fx-blast)")
+row("the only plain gun is the gun for the bulk, though it could be the area gun", {hold = {ROCKET, FLAME},
+  ammo = {[AP_ROCKET] = 100, [BOOM] = 100, ["flamethrower-ammo"] = 100}}, "general=rocket-launcher(rocket) area=flamethrower(flamethrower-ammo)")
+
+-- 16. The roles over what a character holds are kept, and asked anew when what they hang on is other.
+local body = game.surfaces[1].create_entity{name = "character", position = {0, 0}, force = with()}
+local function names(r)
+  local t = {}
+  for _, k in ipairs(G.ROLE_KEYS) do if r[k] then t[#t + 1] = k .. "=" .. r[k].name .. "(" .. short(r[k].ammo) .. ")" end end
+  return table.concat(t, " ")
+end
+body.insert{name = SMG}
+body.insert{name = YELLOW, count = 100}
+is("the roles it holds", names(G.held(body)), "general=submachine-gun(firearm)")
+is("kept while nothing changes", tostring(G.held(body) == G.held(body)), "true")
+body.insert{name = RED, count = 100}
+is("asked anew with other ammo held", names(G.held(body)), "general=submachine-gun(piercing)")
+local before = G.held(body)
+force.set_ammo_damage_modifier("bullet", 1)
+is("asked anew after research", tostring(G.held(body) == before), "false")
+body.destroy()
+
 -- 9. Every gun weighed, the best first.
 do
   local _, r = said(plain)

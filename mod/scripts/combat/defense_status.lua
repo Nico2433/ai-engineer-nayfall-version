@@ -63,7 +63,7 @@ local function equip_all(rec, args)
   -- (`args.unread`: the caller takes nothing back, so none of the report is worked out.)
   if args.unread then return {} end
   local roles = {}
-  for _, s in ipairs(M.kit.slot_roles(e)) do
+  for _, s in ipairs(M.kit.slot_roles(e, M.foes(rec))) do
     roles[#roles + 1] = {role = s.role, gun = s.gun, ammo = s.ammo and (s.ammo .. " x" .. s.count) or unloaded_text(e, s.gun)}
     if not s.ammo and s.area then
       result.note = result.note .. " " .. s.gun .. ": its ammo stays in the pack next to your buildings (the blast); it's loaded once away."
@@ -71,7 +71,7 @@ local function equip_all(rec, args)
   end
   result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
   -- (Every gun held weighed, what it came to and why: a gun left out says so here.)
-  result.guns_considered = (by or gear.roles(e)).considered
+  result.guns_considered = (by or gear.roles(e, nil, M.foes(rec))).considered
   -- Vehicles that are only items in the pack or in a chest I may take from: said, with how they are used.
   local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
   result.vehicle_items = #items > 0 and items or nil
