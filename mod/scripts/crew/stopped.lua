@@ -50,7 +50,8 @@ function M.let_go(rec) rec.still = nil end
 
 -- A save from before there was one mark (up to 0.2.80: `keep_held`, `corpse_held`; a build in between: `still` true).
 function M.migrate(rec)
-  local by = rec.keep_held and "player" or (rec.corpse_held or rec.still == true) and "passed" or nil
+  -- (With the Autopilot on only /ai clear left one: the model's `stop` leaves none there, and switching it on lets go.)
+  local by = rec.keep_held and "player" or (rec.corpse_held or rec.still == true) and ((storage.keep_busy or {})[rec.id] and "chat" or "passed") or nil
   -- (By name: they are fields of no record any more, so on no list of crew/by_planet.)
   for _, old in ipairs({"keep_held", "corpse_held"}) do rec[old] = nil end
   if by then rec.still = {by = by} end
