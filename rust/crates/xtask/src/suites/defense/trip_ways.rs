@@ -23,7 +23,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
 /// Nothing about but the engineer at the middle, whole and bare, with no job and no corpse, all the ground about it seen.
 async fn clean(server: &Server) -> R<()> {
     modl(server,
-        "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil r.corpses={} r.corpse_forgotten,r.corpse_held=nil,nil r.defense={kit_on=false} \
+        "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil r.corpses={} r.corpse_forgotten=nil mod('stopped').let_go(r) r.defense={kit_on=false} \
          local e=r.entity local s=e.surface for _,o in pairs(s.find_entities_filtered{}) do if o~=e and o.valid then o.destroy() end end \
          e.clear_items_inside() e.teleport({0,0}) e.health=e.max_health storage.events={} \
          e.force.chart(s,{{-100,-160},{130,100}}) rcon.print(1)",

@@ -3,6 +3,7 @@ local geometry = require("scripts.core.geometry")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
+local build_site = require("scripts.job.build_site")
 local access = require("scripts.core.access")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
@@ -94,9 +95,11 @@ local function unsafe_spot(rec, job, ghost)
 end
 -- Why a ghost can't be built whatever the engineer holds, or nil: whose it is, its item, and what GROUND says of its ground. Not
 -- whether it is dangerous there: unsafe_spot, asked after this.
-local function ghost_refusal(rec, job, ghost)
+local function ghost_refusal(rec, job, ghost, grounded)
   if not access.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
   if not core_proto.ghost_item(ghost) then return "no item places it" end
+  -- (In the tick it is built, put_down has just asked GROUND.)
+  if grounded then return nil end
   local entity = ghost.type == "entity-ghost"
   return ground.said(ground.at(rec, {name = entity and ghost.ghost_name or nil, position = ghost.position,
     direction = entity and util.direction_index(ghost.direction) or 0, own = job.goal, box = not entity and ghost_foot(ghost) or nil}, "ghosts"))
@@ -173,6 +176,7 @@ P.GHOST_TICKS = GHOST_TICKS
 P.GHOST_TRIES = GHOST_TRIES
 P.GHOST_TYPES = GHOST_TYPES
 P.GHOST_WAIT = GHOST_WAIT
+P.ghost_foot = ghost_foot
 P.ghost_refusal = ghost_refusal
 P.unsafe_spot = unsafe_spot
 P.ghost_unobtainable = ghost_unobtainable
@@ -448,8 +452,8 @@ function M.robots_leave(rec, holder, lost)
   local surface, force = game.surfaces[holder.surface], rec.entity.force
   for _, x in ipairs(spots) do
     local key, part, g = x[1], x[2], x[3]
-    local ghost = surface.create_entity{name = "entity-ghost", inner_name = part.name, quality = g.quality, force = force,
-      position = g.position, direction = part.dir or 0, type = part.belt_type, raise_built = true}
+    local ghost = build_site.ghost(surface, {name = part.name, quality = g.quality, force = force, position = g.position,
+      direction = part.dir or 0, type = part.belt_type, raise_built = true})
     if ghost and part.recipe then core_proto.set_recipe(ghost, part.recipe) end
     state.left[key] = ghost and true or nil
   end

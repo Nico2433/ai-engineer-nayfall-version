@@ -77,9 +77,22 @@ local function lying(surface, where)
   where.type = "item-entity"
   return surface.find_entities_filtered(where)
 end
--- The entity a lost part's ghost becomes when the hand builds on it (a player who does that gets its settings too): a ghost of `spec`'s
--- name, on its spot and facing its way, of the held stack's quality, that `rec` may build. Nil: none such, or the game didn't revive it.
-function M.revive(e, spec, rec, quality)
+-- Lays a ghost of `spec` (create_entity's table, its `name` what the ghost stands for), for the hand to build on or for the
+-- robots. (Whole layouts are laid by their planners, each with its line in check's engines.txt.)
+function M.ghost(surface, spec)
+  spec.inner_name, spec.name = spec.name, "entity-ghost"
+  return surface.create_entity(spec)
+end
+
+-- Builds on `ghost` as a player's hand does (its recipe, filters and limits come with it; what lay there goes to the pack):
+-- the game's three answers, the first nil when it can't stand there. `raise`: publish the revive.
+function M.revive(e, ghost, raise)
+  return ghost.revive{raise_revive = raise, overflow = e.get_main_inventory()}
+end
+
+-- A lost part's ghost, of the quality the hand holds (a player who builds on it gets its settings too): one of `spec`'s name,
+-- on its spot and facing its way, that `rec` may build; one of another quality is laid again in `quality`. Nil: none such.
+local function ghost_of(e, spec, rec, quality)
   local x, y = spec.position.x or spec.position[1], spec.position.y or spec.position[2]
   local facing = spec.direction or defines.direction.north
   for _, ghost in ipairs(e.surface.find_entities_filtered{name = "entity-ghost", ghost_name = spec.name, position = spec.position, force = spec.force}) do
@@ -87,15 +100,14 @@ function M.revive(e, spec, rec, quality)
         and (ghost.ghost_type ~= "underground-belt" or ghost.belt_to_ground_type == spec.type)
         and access.ghost_allowed(rec, ghost) then
       if ghost.quality.name ~= quality then
-        local mine = e.surface.create_entity{name = "entity-ghost", inner_name = spec.name, quality = quality, position = ghost.position, direction = facing,
-          type = spec.type, force = spec.force}
+        local mine = M.ghost(e.surface, {name = spec.name, quality = quality, position = ghost.position, direction = facing,
+          type = spec.type, force = spec.force})
         if not mine then return nil end
         mine.copy_settings(ghost)
         ghost.destroy()
         ghost = mine
       end
-      local _, entity = ghost.revive{raise_revive = spec.raise_built and true or false, overflow = e.get_main_inventory()}
-      return entity
+      return ghost
     end
   end
 end
@@ -124,7 +136,9 @@ function M.create(e, spec, item, opts)
   end
   if opts.back and not old then
     local used = stack and stack.quality.name or "normal"
-    local revived = M.revive(e, spec, opts.rec, used)
+    local ghost = ghost_of(e, spec, opts.rec, used)
+    local _, revived
+    if ghost then _, revived = M.revive(e, ghost, spec.raise_built and true or false) end
     if revived then
       spec.item = nil
       -- (A mod may have taken it as it was revived.)

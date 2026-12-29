@@ -28,8 +28,7 @@ local fleet = require("scripts.combat.clear_fleet")
 local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
-local outmatched = clear_estimate.outmatched
-local outmatched_crowd = clear_estimate.outmatched_crowd
+local match = require("scripts.combat.match")
 local retarget = clear_estimate.retarget
 local board_load = clear_estimate.board_load
 local roamers = clear_estimate.roamers
@@ -393,8 +392,7 @@ local function roamer_alarm(rec, job)
     and defense.loaded_turrets_near(e, e.position) >= defense.turrets_to_hold(#near)
   if covered and job.stage ~= "hunt" then return nil end
   -- (With no nest of its own, a hunt or a sally, it is judged as it set out: crowd by crowd.)
-  local why, crowd
-  if #(job.all or {}) == 0 then why, crowd = outmatched_crowd(rec, near) else why, crowd = outmatched(rec, near), near end
+  local _, why, crowd = match.meets(rec, near, #(job.all or {}) == 0 and "apart" or "together")
   -- (Hunting from among the turrets: they aren't walked away from toward more than it can meet on foot.)
   if covered then job.holding = why and true or nil return nil end
   if why then return describe_units(crowd) .. " coming at " .. serpent.line(util.pos(crowd[1].position)) .. ", which I can't meet on foot (" .. why .. ")" end
@@ -424,6 +422,12 @@ jobs.kinds.clear = {
     if job.volley then volley.release(job.volley) end
   end,
   ended = function(job) if job.fleet then fleet.release(job) end end,
+  -- (A hunt it went on by itself, a sally: what it was doing goes on, and the sally told its own end.)
+  finished = function(rec, job)
+    if not job.sally then return false end
+    jobs.go_on(rec, job.aside)
+    return true
+  end,
   put_down = function(job)
     local all = {}
     for _, list in ipairs({job.turrets or {}, job.guard_turrets or {}}) do
@@ -526,7 +530,7 @@ defense.hunt_note = function(rec, entity)
   local e, at = rec.entity, entity.position
   if e.vehicle or enemies.any_near(e.surface, e.force, at, HUNT_CALL_RADIUS, enemies.BASE_TYPES) then return nil end
   local units = fired_at(e, roamers(e, at, HUNT_CALL_RADIUS))
-  if #units == 0 or outmatched_crowd(rec, units) then return nil end
+  if #units == 0 or not match.meets(rec, units, "apart") then return nil end
   -- (One answer with the sally's: it goes, or this says why it doesn't.)
   local why = defense.sally and defense.sally.why_not(rec, entity)
   local own = why and ("I don't go by myself: " .. why) or "I go by myself only if it goes on (my turrets there get a while first)"
@@ -658,7 +662,7 @@ function M.tool(rec, args)
         geometry.short_text(center) .. "." .. other .. armed_there())
     end
     defense.arm_up(rec, {held_only = true, unread = true, x = center.x, y = center.y})
-    local why, crowd = outmatched_crowd(rec, units)
+    local _, why, crowd = match.meets(rec, units, "apart")
     if why then
       util.fail("Not started: " .. describe_units(crowd) .. " together near " .. geometry.short_text(crowd[1].position) .. ", which I can't meet on foot (" .. why .. ")")
     end

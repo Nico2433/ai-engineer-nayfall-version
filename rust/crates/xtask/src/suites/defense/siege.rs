@@ -607,7 +607,8 @@ pub(super) async fn siege_short(server: &Server) -> R<()> {
             feed.count("job_failed") == failed
                 && result["turrets_placed"].as_u64().unwrap_or(99) <= 8
                 && result["siege"]["position_moves"].as_u64().unwrap_or(99) <= 1,
-            "its turrets put down once: {result}"
+            "its turrets put down once: {result} {:?}",
+            feed.of("job_failed").last()
         );
         if blind {
             check!(

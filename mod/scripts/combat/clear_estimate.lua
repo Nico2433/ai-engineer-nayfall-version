@@ -17,6 +17,8 @@ local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_edge = require("scripts.combat.clear_edge")
 local standoff = clear_edge.standoff
+local match = require("scripts.combat.match")
+local past = match.past
 local LINK = clear_scan.LINK
 local MARGIN = clear_scan.MARGIN
 local TURRET_CAP = clear_scan.TURRET_CAP
@@ -156,9 +158,6 @@ local fleet_guns, wreck_limit = clear_vehicle.fleet_guns, clear_vehicle.wreck_li
 -- medium worm 211 / 310 (refused) / 196; the same with a shield 230 / 296 / 42; big worm with a shield 703 / 2477 / refused.
 local TUNE = clear_vehicle.tune -- (one table with the vehicle plan's: wreck_limit)
 TUNE.foot_fudge = 2.5 -- (the test sets 1.0 to measure the model alone; `vehammo` foot-*)
-local function past(gun, slot, stats)
-  return "the " .. slot.name .. " of the " .. gun.name .. " flies past anything nearer than " .. math.floor(stats.dead) .. " tiles: no gun against what bites"
-end
 local function foot_plan(rec, group, explicit)
   local e = rec.entity
   local list = alive(group)
@@ -338,96 +337,6 @@ local function fired_at(e, list)
   end
   return out, spared
 end
--- Whether the engineer on foot comes through meeting `units` (nothing spawns more): nil when it does, else why not. The guns it has
--- loaded against their resistances, what they deal to its armor, over the time it takes, against its health, shield and healing.
-local function outmatched(rec, units)
-  local e = rec.entity
-  if #units == 0 or e.vehicle then return nil end
-  local by, list = {}, {}
-  for _, u in ipairs(units) do
-    local f = by[u.name]
-    if not f then f = {proto = u.prototype, n = 0}; by[u.name] = f; list[#list + 1] = f end
-    f.n = f.n + 1
-  end
-  -- (What it can't tell the harm of, it doesn't come through.)
-  for _, f in ipairs(list) do
-    local unread = threat.bite(f.proto).unread
-    if unread then return "the harm of " .. f.proto.name .. " can't be read: " .. unread end
-  end
-  local armor = e.get_inventory(defines.inventory.character_armor)[1]
-  local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
-  local shield = shield_of(e)
-  local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local why, short = "no loaded gun against them", nil
-  for i = 1, #guns do
-    local gun, slot = guns[i], slots[i]
-    if gun.valid_for_read and slot.valid_for_read and threat.blast(slot.name) == 0 then
-      local ap = gunproto.attack(gun.prototype)
-      local stats = threat.shot_stats(e.force, ap, slot.name)
-      local rate, mult = stats.rate, stats.mult
-      local seconds, incoming, blasts = fight(list, slot.name, rate, mult, resist, true)
-      if stats.dead then why = past(gun, slot, stats)
-      elseif seconds then
-        local _, raw = fight(list, slot.name, rate, mult, {}, true)
-        -- (No factor here: the 2.5 is the worms'. Measured on groups hunted in the open, this already overstates about threefold.)
-        local cost, absorbed = foot_cost(shield, incoming * seconds / 2 + blasts / 2, raw * seconds / 2 + blasts / 2)
-        local budget = e.health + shield + healing(e, seconds)
-        local rounds = e.get_item_count(slot.name) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
-        local needed = math.ceil(threat.rounds_for(slot.name, seconds * rate * 1.5))
-        local survives = (cost - absorbed) * MARGIN <= (budget - shield) * 0.6
-        if survives and rounds >= needed then return nil end
-        local damage = "about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing with " .. gun.name
-        -- (Counted in rounds, said in magazines.)
-        local size = math.max(prototypes.item[slot.name].magazine_size or 1, 1)
-        local ammo = "not the rounds for them: " .. e.get_item_count(slot.name) .. " magazines of " .. slot.name .. " and about " ..
-          math.ceil(needed / size) .. " needed"
-        if survives then short = ammo
-        else why = damage .. (rounds < needed and ("; and " .. ammo) or "") end
-      else why = incoming .. " resists " .. slot.name end
-    end
-  end
-  return short or why
-end
--- Tiles from one unit to the next within which they stand together and are met as one crowd. Chosen, not read from the game (a
--- unit's prototype has no call radius): a standing crowd's units are a few tiles apart, hunts were won against groups 15 and more apart.
-local TOGETHER = 10
--- Whether the engineer comes through each crowd in `units`, met one at a time (the units of a whole radius don't come at once):
--- nil when it does, else why not and the crowd it is.
-local function outmatched_crowd(rec, units)
-  local cells, taken = {}, {}
-  local function cell(x, y) return x .. "," .. y end
-  for i, u in ipairs(units) do
-    local k = cell(math.floor(u.position.x / TOGETHER), math.floor(u.position.y / TOGETHER))
-    cells[k] = cells[k] or {}
-    table.insert(cells[k], i)
-  end
-  for first, unit in ipairs(units) do
-    if not taken[first] then
-      taken[first] = true
-      local crowd, at = {unit}, 1
-      while crowd[at] do
-        local p = crowd[at].position
-        local x, y = math.floor(p.x / TOGETHER), math.floor(p.y / TOGETHER)
-        for dx = -1, 1 do
-          for dy = -1, 1 do
-            for _, i in ipairs(cells[cell(x + dx, y + dy)] or {}) do
-              local q = units[i].position
-              if not taken[i] and (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 <= TOGETHER ^ 2 then
-                taken[i] = true
-                crowd[#crowd + 1] = units[i]
-              end
-            end
-          end
-        end
-        at = at + 1
-      end
-      local why = outmatched(rec, crowd)
-      if why then return why, crowd end
-    end
-  end
-end
--- (defense's stance: whether a crowd is one it comes through, on its feet.)
-defense.comes_through = function(rec, units) return not rec.entity.vehicle and outmatched(rec, units) == nil end
 local function describe_units(units)
   local by, names = {}, {}
   for _, u in ipairs(units) do
@@ -457,7 +366,7 @@ local function route_threat(rec, to, ignore)
         near[#near + 1] = u
       end
     end
-    local why = outmatched(rec, near)
+    local _, why = match.meets(rec, near, "together")
     if why then
       return "on foot, " .. describe_units(near) .. " roam near the way (about " .. serpent.line(util.pos(near[1].position)) .. "): " .. why
     end
@@ -541,23 +450,27 @@ local function may_end_short(plan, mags)
   return have < threat.rounds_for(plan.ammo, plan.shots * SIEGE_UNITS) + plan.blocked and ("I have " .. have .. " rounds for about " .. plan.shots ..
     " shots, and biters in the way may take half: I may end short of the last nest") or nil
 end
+-- "1 nest and 2 worms left at {x = .., y = ..}": what of `left` a siege couldn't finish.
+local function siege_left(left)
+  local nests, worms, nest = 0, 0, nil
+  for _, t in ipairs(left) do
+    if t.type == "unit-spawner" then nests, nest = nests + 1, nest or t else worms = worms + 1 end
+  end
+  local function some(n, what) return n .. " " .. what .. (n == 1 and "" or "s") end
+  return some(nests, "nest") .. " and " .. some(worms, "worm") .. " left at " .. serpent.line(util.pos((nest or left[1]).position))
+end
 -- What a siege that ran out of rounds with `left` standing says: how many more, and what is left where.
 local function siege_short(e, plan, left)
   local shots = plan.rate and siege_shots(left, plan.ammo, plan.rate, plan.mult)
   if not shots then return nil end
   local size = math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
   local more = math.ceil(threat.rounds_for(plan.ammo, shots * SIEGE_SPARE) / size) - e.get_item_count(plan.ammo)
-  local nests, worms, nest = 0, 0, nil
-  for _, t in ipairs(left) do
-    if t.type == "unit-spawner" then nests, nest = nests + 1, nest or t else worms = worms + 1 end
-  end
-  local function some(n, what) return n .. " " .. what .. (n == 1 and "" or "s") end
-  return "I ran out of " .. plan.ammo .. ": " .. some(nests, "nest") .. " and " .. some(worms, "worm") .. " left at " .. serpent.line(util.pos((nest or left[1]).position)) ..
+  return "I ran out of " .. plan.ammo .. ": " .. siege_left(left) ..
     ", about " .. shots .. " shots, so I need " .. math.max(more, 1) .. " more " .. plan.ammo
 end
 local function siege_plan(rec, group)
   local e = rec.entity
-  local pos = siege_positions(e, group)
+  local pos = siege_positions(e, group, {range = 0}) -- (the shallowest way round: what the gun has to reach at least)
   local gun = long_gun(rec, pos.depth + 1, expect_of(e, group).enemies)
   if not gun then return nil, "siege: no loaded gun" end
   local worst = 0
@@ -598,8 +511,8 @@ local function siege_plan(rec, group)
   end
   if not front then return nil, "siege: no turret to hold the waves can be made yet" end
   -- (Asked from where it will be laid: what is in the gun's way there is broken with rounds and seconds of its own.)
-  local spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name})
-  if not spot then
+  local spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range})
+  if not (spot and spot.reached) then
     return nil, "siege: no turret can stand on the ground at " .. math.floor(pos.depth) .. " tiles from the nest, whichever side"
   end
   local rounds = threat.rounds_for(gun.ammo, shots * SIEGE_SPARE) + spot.blocked
@@ -613,7 +526,7 @@ local function siege_plan(rec, group)
   end
   local support = support_plan(e, gun.range, front.turret)
   local result = {shots = shots, blocked = spot.blocked, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
-    n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
+    n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = spot.depth}
   result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
   return result
 end
@@ -784,4 +697,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {siege_shots = siege_shots, may_end_short = may_end_short, siege_short = siege_short, in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {siege_shots = siege_shots, may_end_short = may_end_short, siege_short = siege_short, siege_left = siege_left, in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}

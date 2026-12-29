@@ -447,22 +447,32 @@ async fn body(server: &Server) -> R<()> {
             "local s, e=rec.auto, rec.entity local sf=e.surface rec.crafts=nil e.clear_items_inside() ",
             "for _, x in pairs(sf.find_entities_filtered{type={'furnace','mining-drill','inserter','electric-pole'}}) do x.destroy() end ",
             "for _, pl in ipairs(s.ore_plan.places) do if pl[1]=='stone-furnace' then local p=pl[2].position ",
-            "local x=sf.create_entity{name='stone-furnace', position=p, force=e.force} rec.built[x.unit_number]=x x.get_output_inventory().insert{name='iron-plate', count=30} ",
+            "local x=sf.create_entity{name='stone-furnace', position=p, force=e.force} rec.built[x.unit_number]=x x.get_output_inventory().insert{name='iron-plate', count=30} storage.t_dead=x ",
             "for _, o in pairs(sf.find_entities_filtered{position={p.x+1.5, p.y+0.5}}) do if o ~= x and o.type ~= 'character' then o.destroy() end end ",
             "sf.create_entity{name='inserter', position={p.x+1.5, p.y+0.5}, direction=defines.direction.west, force=e.force} break end end rcon.print('ok')",
         ),
     )
     .await?;
-    let dead = m(
+    // (What it does, not what it calls it: asked for 20, the plan is played.)
+    let sent = m(
         server,
-        "local a, why=mod('autopilot_acquire').get_items(rec, ap.survey(rec), {{'iron-plate', 20}}, 'rebuilding') rcon.print(tostring(a and a.describe or why))",
+        "local a, why=mod('autopilot_acquire').get_items(rec, ap.survey(rec), {{'iron-plate', 20}}, 'rebuilding') if a then mod('jobs').start(rec, a.kind, a.args) end game.tick_paused=false local takes=0 for _, st in ipairs(a and a.args.steps or {}) do if st.action=='take' then takes=takes+1 end end rcon.print(takes..' take steps: '..tostring(a and a.describe or why))",
     )
     .await?;
-    check_eq!(
+    println!("the dead arm's furnace: {sent}");
+    let mut got = json!(null);
+    for _ in 0..60 {
+        got = mj(server, "local f=storage.t_dead rcon.print(helpers.table_to_json({pack=rec.entity.get_item_count('iron-plate'), left=f.get_output_inventory().get_item_count('iron-plate'), job=rec.job and rec.job.describe}))").await?;
+        if got["pack"].as_i64().unwrap_or(0) >= 20 {
+            break;
+        }
+        crate::suites::util::wait_ticks(server, 60).await?;
+    }
+    println!("after it: {got}");
+    check!(
         "lines-race/dead-arm",
-        dead.trim(),
-        "rebuilding: collecting iron-plate",
-        "the plates a dead arm leaves in a line furnace are collected"
+        got["pack"].as_i64().unwrap_or(0) >= 20,
+        "the plates a dead arm leaves in a line furnace are brought: {sent}; {got}"
     );
     println!("LINES RACE TEST PASSED");
     Ok(())

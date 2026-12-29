@@ -13,11 +13,10 @@ local goals = require("scripts.production.goals")
 local ground = require("scripts.job.ground")
 local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
-local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
-local shut_in = require("scripts.job.shut_in")
+local put_down = require("scripts.job.put_down")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
-local CONTAINERS, check_drill_spot, chest_item, clear_nature, clear_spot, container_at_drill, drill_output_note, furnace_input_note, in_the_way, own_drill, snapped, tile_of = jobs_place_spot.CONTAINERS, jobs_place_spot.check_drill_spot, jobs_place_spot.chest_item, jobs_place_spot.clear_nature, jobs_place_spot.clear_spot, jobs_place_spot.container_at_drill, jobs_place_spot.drill_output_note, jobs_place_spot.furnace_input_note, jobs_place_spot.in_the_way, jobs_place_spot.own_drill, jobs_place_spot.snapped, jobs_place_spot.tile_of
+local CONTAINERS, check_drill_spot, chest_item, container_at_drill, drill_output_note, furnace_input_note, own_drill, snapped, tile_of = jobs_place_spot.CONTAINERS, jobs_place_spot.check_drill_spot, jobs_place_spot.chest_item, jobs_place_spot.container_at_drill, jobs_place_spot.drill_output_note, jobs_place_spot.furnace_input_note, jobs_place_spot.own_drill, jobs_place_spot.snapped, jobs_place_spot.tile_of
 local jobs_policy = require("scripts.job.jobs_policy")
 local craft_one, by_build_order, by_itself = jobs_policy.craft_one, jobs_policy.by_build_order, jobs_policy.by_itself
 local jobs_gather = require("scripts.job.jobs_gather")
@@ -102,16 +101,180 @@ local function drill_chest(rec, fetched)
   return "wooden-chest"
 end
 
+-- How a no to an order begins: what was asked for, and the tiles it takes.
+local function cant_place(job)
+  return "Can't place " .. job.item .. " at " .. geometry.short_text(job.position) .. ", which takes the tiles " ..
+    geometry.tiles_text(geometry.footprint(prototypes.entity[job.entity], job.position, util.direction_index(job.direction) or 0, 0)) ..
+    " (edge to edge)"
+end
+
+-- The no for a goal's ground (`goal`: GROUND's).
+local function reserved_refusal(rec, job, goal)
+  local free = free_spot(rec, job)
+  return cant_place(job) .. reserved_words(goal) .. (free and (". The nearest free spot: " .. serpent.line(free)) or "")
+end
+
 -- Why one somebody asked for may not go on a goal's ground (a part of a goal is still to go there), or nil. What the engineer does by
 -- itself (keep-busy's, a block's, a fight's) is no order.
 local function ahead_refusal(rec, job)
   if by_itself(rec) then return nil end
   local answer = ground.at(rec, {name = job.entity, position = job.position, direction = util.direction_index(job.direction)}, "order")
-  if answer.no ~= "goal" then return nil end
-  local free, at = free_spot(rec, job), job.position
-  return "Can't place " .. job.item .. " at " .. geometry.short_text(at) .. ", which takes the tiles " ..
-    geometry.tiles_text(geometry.footprint(prototypes.entity[job.entity], at, util.direction_index(job.direction) or 0, 0)) .. " (edge to edge)" ..
-    reserved_words(answer.goal) .. (free and (". The nearest free spot: " .. serpent.line(free)) or "")
+  return answer.no == "goal" and reserved_refusal(rec, job, answer.goal) or nil
+end
+
+-- The game's no, in words: what stands there, and the nearest free spot.
+local function blocked(rec, job, answer)
+  local e = rec.entity
+  local blockers, goal_note = {}, nil
+  -- (Ore under it never blocks; naming it would only send the AI looking for another patch.)
+  for _, t in ipairs(answer.things) do
+    local other = t.entity
+    blockers[#blockers + 1] = t
+    -- (A small model kept putting inserters and chests on the tower of a farm goal it had just started.)
+    local held = not goal_note and other.force == e.force and ground.reserved(rec, other.bounding_box)
+    -- (Not told to the goal's own job: a step of it carries no `auto` of its own.)
+    local auto = job.auto or (rec.job and rec.job.auto)
+    if held and held.goal and not (auto and auto.goal_id == held.goal) then
+      goal_note = reserved_words(held)
+    end
+  end
+  local free = #blockers > 0 and free_spot(rec, job)
+  util.fail(cant_place(job) .. "; " ..
+    (#blockers > 0 and ("in the way: " .. ground.said{no = "taken", engineer = e, things = blockers}) or "terrain or water is in the way") .. (goal_note or "") ..
+    (free and (". The nearest free spot: " .. serpent.line(free)) or ""))
+end
+
+-- What put_down asks of this kind: whether what it places is in hand yet (crafted on the way, see start), its last look, and how
+-- it builds.
+local PLACING = {}
+function PLACING.held(rec, job)
+  local e = rec.entity
+  if e.get_item_count(job.item) == 0 then
+    if crafts.awaits(rec, job, job.item) then
+      if game.tick % 60 == 0 then job.describe = crafts.wait_text(rec, job.item) end
+      return false
+    end
+    util.fail("No " .. job.item .. " in inventory")
+  end
+  -- (The drill's chest, when asked for, crafted on the way too.)
+  if job.out_chest and e.get_item_count(job.out_chest) == 0 then
+    if crafts.awaits(rec, job, job.out_chest) then return false end
+    util.fail("No " .. job.out_chest .. " for the drill's output")
+  end
+  return true
+end
+
+function PLACING.look(rec, job)
+  -- A part of a goal's fluid line (`guard`): safe to put there now? (A player may have added a foreign endpoint, or removed
+  -- the part, during the walk: goals.place_guard, set as M.place_guard by control.lua.)
+  if job.guard and M.place_guard then
+    local safe, why = M.place_guard(rec, job.guard)
+    if not safe then return "Not placing the " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. ": " .. tostring(why) end
+  end
+  -- A chest that went to a drill's output tile: still that drill's, on this surface, with that output free (it may have been picked up, turned
+  -- or taken by someone else during the walk).
+  if job.snap_drill then
+    local drill = (rec.built or {})[job.snap_drill]
+    local ok = drill and own_drill(rec, drill) and tile_of(drill.drop_position).x == job.position.x and tile_of(drill.drop_position).y == job.position.y
+      and not util.drill_target(drill)
+    if not ok then
+      return "Not placed: the drill whose output tile " .. serpent.line(util.pos(job.position)) .. " this chest was snapped to changed or is gone; ask again"
+    end
+  end
+end
+
+function PLACING.build(rec, job)
+  local e = rec.entity
+  -- (With output = "chest" the drill is staged: made without its build events, published only once its chest stands too.)
+  -- (Created at the held stack's quality, by the shared build_site: a script's build, there is no character build action.)
+  local placed, quality, why, replaced = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
+    force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}, job.item,
+    {rec = rec, asked = job.asked, keep_direction = job.no_direction, back = job.back})
+  if why then util.fail("Not placed: " .. why) end
+  if not placed then
+    -- (Allowed by the check but not created.)
+    local there = {}
+    for _, other in ipairs(e.surface.find_entities_filtered{position = job.position, radius = 1}) do
+      if other.type ~= "resource" and other.type ~= "item-entity" then there[#there + 1] = other.name .. " at " .. serpent.line(util.pos(other.position)) end
+    end
+    util.fail("Placing " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. " failed"
+      .. (#there > 0 and (": " .. table.concat(there, ", ", 1, math.min(#there, 5)) .. " there") or ""))
+  end
+  placed = util.settled(placed, e.surface, e.force, job.entity, job.position) or placed
+  local staged_chest, staged_tile, staged_proto, staged_quality
+  if job.out_chest and placed.type == "mining-drill" then
+    staged_tile = tile_of(placed.drop_position)
+    staged_proto = prototypes.item[job.out_chest].place_result
+    local spec = {name = staged_proto.name, position = staged_tile, force = e.force}
+    -- (A tree or rock on the output tile is chopped, as at any building's own spot.)
+    if e.get_item_count(job.out_chest) > 0 and util.can_build(e.surface, e.force, staged_proto.name, staged_tile, 0) then
+      -- (At once: the drill is already down, and its chest goes in the same tick or neither does.)
+      local spot = {entity = staged_proto.name, position = staged_tile}
+      put_down.clear_at_once(e, spot, rec)
+    end
+    if e.get_item_count(job.out_chest) > 0 and e.surface.can_place_entity(spec)
+        and not ahead_refusal(rec, {item = job.out_chest, entity = staged_proto.name, position = staged_tile, direction = defines.direction.north}) then
+      spec.raise_built = false
+      staged_chest, staged_quality = build_site.create(e, spec, job.out_chest)
+    end
+    if not staged_chest then
+      -- Neither goes in: the drill is taken out again (it never published anything), both items stay held.
+      local at_ = serpent.line(util.pos(placed.position))
+      placed.destroy()
+      util.fail("Not placed: the output tile " .. serpent.line(util.pos(staged_tile)) .. " of a " .. job.entity .. " at " .. at_ ..
+        " is blocked (or no chest is left), so neither the drill nor its chest went in; both are still in your inventory. Clear that tile or place the drill elsewhere")
+    end
+    script.raise_script_built{entity = placed}
+    script.raise_script_built{entity = staged_chest}
+  end
+  -- (The item used up, the engineer's build list (keep-busy's build order, the owner's buildings are left alone), jobs.on_placed, what a
+  -- mod does for a player's build (Obsidiax's lava heating, before the heat note) and the "build an entity" research triggers.)
+  build_site.finish(rec, placed, job.item, quality)
+  local note = job.note
+  local recipe_set = job.recipe ~= nil
+  if job.recipe and not core_proto.set_recipe(placed, job.recipe) then
+    note, recipe_set = "Couldn't set recipe " .. job.recipe, false
+  end
+  if not job.recipe then jobs_place_spot.set_furnace(placed) end
+  -- (An assembling machine takes its direction only once a recipe gives it fluid boxes: create_entity leaves it facing
+  -- north, so the planned direction is set now, which turns the boxes' connections as the layout planned.)
+  if recipe_set and job.direction and placed.direction ~= job.direction then pcall(function() placed.direction = job.direction end) end
+  -- A drill placed with output = "chest": its chest (made above) is published with it.
+  if staged_chest then
+    build_site.finish(rec, staged_chest, job.out_chest, staged_quality)
+    note = (note and (note .. ". ") or "") .. "Its " .. staged_proto.name .. " is at its output " .. serpent.line(util.pos(staged_tile)) ..
+      ": what it mines will collect there once it runs (take it from the chest)"
+  end
+  -- Drills and furnaces only connect when the furnace is right in front of the drill: say whether they do.
+  local link = (placed.type == "mining-drill" and drill_output_note(placed))
+    or (smelter.is(placed) and furnace_input_note(placed)) or nil
+  if link then note = note and (note .. ". " .. link) or link end
+  local fuel = placed.get_fuel_inventory()
+  -- This world's fuel (coal, Lignumis's peat, ...).
+  local world_fuel = fuel and goals.work_fuel(e, 1)
+  if fuel and fuel.is_empty() and placed.type == "inserter" then
+    -- A burner inserter is primed with the world's fuel when held (util.PRIME_FUEL).
+    local n = prototypes.item[world_fuel] and math.min(util.PRIME_FUEL, e.get_item_count(world_fuel)) or 0
+    if n > 0 and fuel.can_insert({name = world_fuel, count = n}) then
+      util.move_from(e, fuel, world_fuel, nil, n)
+    end
+  end
+  if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. M.fuel_note(rec, placed, "to run") end
+  -- (An artillery turret: how far it fires by itself and by hand, from its prototype and the force's research; set by defense_artillery.)
+  local range = placed.type == "artillery-turret" and M.range_note and M.range_note(placed)
+  if range then note = (note and (note .. ". ") or "") .. range end
+  -- Where machines freeze (Obsidiax): said when no heat source reaches it.
+  if not site.stays_warm(e.surface, placed.name, placed.position, util.direction_index(placed.direction) or 0) then
+    note = (note and (note .. ". ") or "") .. site.cold_note(e.surface, placed.position)
+  end
+  if replaced then
+    local said = "it replaced the " .. replaced.name .. " that stood there" .. (replaced.worse and ", a better one than this" or "")
+    note = note and (note .. ". " .. said) or said
+  end
+  return util.by_script({placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil,
+    replaced = replaced and replaced.name or nil, from_base = job.from_base and job.from_base.taken > 0 and job.from_base or nil,
+    leaves_without = job.leaves_without, from_kit = job.from_kit, note = note},
+    "built at once by script (a character has no build action: no build time)")
 end
 
 local kind_place = {
@@ -249,10 +412,6 @@ local kind_place = {
       if not obtain.tick(rec, job.chest_fetch) then return nil end
       job.chest_fetch, job.out_chest = nil, (drill_chest(rec, true))
     end
-    if job.step_aside then
-      if not approach(rec, job, job.step_aside, 0.5) then return nil end
-      job.step_aside = nil
-    end
     -- (A goal's build doesn't walk into a nest, one that came after its site was chosen either: asked once a step. On a nest's
     -- ground and deadly by it now: behind our turrets, or by a quiet spawner, a standing line is still put back.)
     local auto = rec.job and rec.job.auto
@@ -264,183 +423,15 @@ local kind_place = {
       end
       job.ground_checked = true
     end
-    if not approach(rec, job, job.position, math.max(e.build_distance - 1, 2)) then return nil end
-    -- Crafted on the way (see start): wait for it.
-    if e.get_item_count(job.item) == 0 then
-      if crafts.awaits(rec, job, job.item) then
-        if game.tick % 60 == 0 then job.describe = crafts.wait_text(rec, job.item) end
-        return nil
-      end
-      util.fail("No " .. job.item .. " in inventory")
-    end
-    -- (The drill's chest, when asked for, crafted on the way too.)
-    if job.out_chest and e.get_item_count(job.out_chest) == 0 then
-      if crafts.awaits(rec, job, job.out_chest) then return nil end
-      util.fail("No " .. job.out_chest .. " for the drill's output")
-    end
+    local part = {entity = job.entity, position = job.position, direction = job.direction, own_tower = job.own_tower,
+      row = "order", by_itself = by_itself(rec)}
+    local built, no = put_down.tick(rec, job, part, PLACING)
+    if not no then return built end
     -- (A goal may have been planned there since the order began.)
-    local refused = ahead_refusal(rec, job)
-    if refused then util.fail(refused) end
-    local spec = {name = job.entity, position = job.position, direction = job.direction, force = e.force,
-      build_check_type = defines.build_check_type.manual}
-    if not e.surface.can_place_entity(spec) and not job.cleared then
-      -- Trees and rocks in the way are mined first, by the character, with the time that takes (like a player would).
-      if clear_nature(e, job, rec) then return nil end
-      job.cleared = true
-    end
-    if not e.surface.can_place_entity(spec) then
-      -- Standing on the spot blocks placement: step to a clear spot beside it once and retry.
-      local spot = not job.stepped and clear_spot(e, job)
-      if spot then
-        job.step_aside, job.stepped, job.walk = spot, true, nil
-        return nil
-      end
-      local blockers, goal_note = {}, nil
-      -- (Ore under it never blocks; naming it would only send the AI looking for another patch.)
-      for _, t in ipairs(ground.at(rec, {name = job.entity, position = job.position, direction = util.direction_index(job.direction)}, "order").things) do
-        local other = t.entity
-        if other ~= e or in_the_way(e, job) then
-          local what = other == e and "you (the engineer is standing there)"
-            or (other.type == "character" and other.player and ("player " .. other.player.name .. " standing there"))
-            or (other.type == "item-entity" and "items on the ground") or other.name
-          blockers[#blockers + 1] = {name = what, box = other.bounding_box}
-          -- (A small model kept putting inserters and chests on the tower of a farm goal it had just started.)
-          local held = not goal_note and other.force == e.force and ground.reserved(rec, other.bounding_box)
-          -- (Not told to the goal's own job: a step of it carries no `auto` of its own.)
-          local auto = job.auto or (rec.job and rec.job.auto)
-          if held and held.goal and not (auto and auto.goal_id == held.goal) then
-            goal_note = reserved_words(held)
-          end
-        end
-      end
-      local free = #blockers > 0 and free_spot(rec, job)
-      local at = job.position
-      util.fail("Can't place " .. job.item .. " at " .. geometry.short_text(at) .. ", which takes the tiles " ..
-        geometry.tiles_text(geometry.footprint(prototypes.entity[job.entity], at, util.direction_index(job.direction) or 0, 0)) .. " (edge to edge); " ..
-        (#blockers > 0 and ("in the way: " .. geometry.areas(blockers)) or "terrain or water is in the way") .. (goal_note or "") ..
-        (free and (". The nearest free spot: " .. serpent.line(free)) or ""))
-    end
-    -- A piece that would close the engineer in (the last of a ring it is building round itself): it steps outside first.
-    if not job.unringed then
-      job.unringed = true
-      local proto = prototypes.entity[job.entity]
-      local spot = proto.collision_mask.layers.player
-        and shut_in.would_shut(e, geometry.footprint(proto, job.position, util.direction_index(job.direction) or 0, 0))
-      if spot then
-        job.step_aside, job.walk = spot, nil
-        return nil
-      end
-    end
-    -- A part of a goal's fluid line (`guard`): safe to put there now? (A player may have added a foreign endpoint, or removed
-    -- the part, during the walk: goals.place_guard, set as M.place_guard by control.lua.)
-    if job.guard and M.place_guard then
-      local safe, why = M.place_guard(rec, job.guard)
-      if not safe then util.fail("Not placing the " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. ": " .. tostring(why)) end
-    end
-    -- A chest that went to a drill's output tile: still that drill's, on this surface, with that output free (it may have been picked up, turned
-    -- or taken by someone else during the walk).
-    if job.snap_drill then
-      local drill = (rec.built or {})[job.snap_drill]
-      local ok = drill and own_drill(rec, drill) and tile_of(drill.drop_position).x == job.position.x and tile_of(drill.drop_position).y == job.position.y
-        and not util.drill_target(drill)
-      if not ok then
-        util.fail("Not placed: the drill whose output tile " .. serpent.line(util.pos(job.position)) .. " this chest was snapped to changed or is gone; ask again")
-      end
-    end
-    -- (With output = "chest" the drill is staged: made without its build events, published only once its chest stands too.)
-    -- (Created at the held stack's quality, by the shared build_site: a script's build, there is no character build action.)
-    local placed, quality, why, replaced = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
-      force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}, job.item,
-      {rec = rec, asked = job.asked, keep_direction = job.no_direction, back = job.back})
-    if why then util.fail("Not placed: " .. why) end
-    if not placed then
-      -- (Allowed by the check but not created.)
-      local there = {}
-      for _, other in ipairs(e.surface.find_entities_filtered{position = job.position, radius = 1}) do
-        if other.type ~= "resource" and other.type ~= "item-entity" then there[#there + 1] = other.name .. " at " .. serpent.line(util.pos(other.position)) end
-      end
-      util.fail("Placing " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. " failed"
-        .. (#there > 0 and (": " .. table.concat(there, ", ", 1, math.min(#there, 5)) .. " there") or ""))
-    end
-    placed = util.settled(placed, e.surface, e.force, job.entity, job.position) or placed
-    local staged_chest, staged_tile, staged_proto, staged_quality
-    if job.out_chest and placed.type == "mining-drill" then
-      staged_tile = tile_of(placed.drop_position)
-      staged_proto = prototypes.item[job.out_chest].place_result
-      local spec = {name = staged_proto.name, position = staged_tile, force = e.force}
-      -- (A tree or rock on the output tile is chopped, as at any building's own spot.)
-      if e.get_item_count(job.out_chest) > 0 and util.can_build(e.surface, e.force, staged_proto.name, staged_tile, 0) then
-        -- (At once: the drill is already down, and its chest goes in the same tick or neither does.)
-        local spot = {entity = staged_proto.name, position = staged_tile}
-        local thing = jobs_place_spot.next_in_the_way(e, spot, rec)
-        while thing do
-          if not e.mine_entity(thing, false) then break end
-          thing = jobs_place_spot.next_in_the_way(e, spot, rec)
-        end
-      end
-      if e.get_item_count(job.out_chest) > 0 and e.surface.can_place_entity(spec)
-          and not ahead_refusal(rec, {item = job.out_chest, entity = staged_proto.name, position = staged_tile, direction = defines.direction.north}) then
-        spec.raise_built = false
-        staged_chest, staged_quality = build_site.create(e, spec, job.out_chest)
-      end
-      if not staged_chest then
-        -- Neither goes in: the drill is taken out again (it never published anything), both items stay held.
-        local at_ = serpent.line(util.pos(placed.position))
-        placed.destroy()
-        util.fail("Not placed: the output tile " .. serpent.line(util.pos(staged_tile)) .. " of a " .. job.entity .. " at " .. at_ ..
-          " is blocked (or no chest is left), so neither the drill nor its chest went in; both are still in your inventory. Clear that tile or place the drill elsewhere")
-      end
-      script.raise_script_built{entity = placed}
-      script.raise_script_built{entity = staged_chest}
-    end
-    -- (The item used up, the engineer's build list (keep-busy's build order, the owner's buildings are left alone), jobs.on_placed, what a
-    -- mod does for a player's build (Obsidiax's lava heating, before the heat note) and the "build an entity" research triggers.)
-    build_site.finish(rec, placed, job.item, quality)
-    local note = job.note
-    local recipe_set = job.recipe ~= nil
-    if job.recipe and not core_proto.set_recipe(placed, job.recipe) then
-      note, recipe_set = "Couldn't set recipe " .. job.recipe, false
-    end
-    if not job.recipe then jobs_place_spot.set_furnace(placed) end
-    -- (An assembling machine takes its direction only once a recipe gives it fluid boxes: create_entity leaves it facing
-    -- north, so the planned direction is set now, which turns the boxes' connections as the layout planned.)
-    if recipe_set and job.direction and placed.direction ~= job.direction then pcall(function() placed.direction = job.direction end) end
-    -- A drill placed with output = "chest": its chest (made above) is published with it.
-    if staged_chest then
-      build_site.finish(rec, staged_chest, job.out_chest, staged_quality)
-      note = (note and (note .. ". ") or "") .. "Its " .. staged_proto.name .. " is at its output " .. serpent.line(util.pos(staged_tile)) ..
-        ": what it mines will collect there once it runs (take it from the chest)"
-    end
-    -- Drills and furnaces only connect when the furnace is right in front of the drill: say whether they do.
-    local link = (placed.type == "mining-drill" and drill_output_note(placed))
-      or (smelter.is(placed) and furnace_input_note(placed)) or nil
-    if link then note = note and (note .. ". " .. link) or link end
-    local fuel = placed.get_fuel_inventory()
-    -- This world's fuel (coal, Lignumis's peat, ...).
-    local world_fuel = fuel and goals.work_fuel(e, 1)
-    if fuel and fuel.is_empty() and placed.type == "inserter" then
-      -- A burner inserter is primed with the world's fuel when held (util.PRIME_FUEL).
-      local n = prototypes.item[world_fuel] and math.min(util.PRIME_FUEL, e.get_item_count(world_fuel)) or 0
-      if n > 0 and fuel.can_insert({name = world_fuel, count = n}) then
-        util.move_from(e, fuel, world_fuel, nil, n)
-      end
-    end
-    if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. M.fuel_note(rec, placed, "to run") end
-    -- (An artillery turret: how far it fires by itself and by hand, from its prototype and the force's research; set by defense_artillery.)
-    local range = placed.type == "artillery-turret" and M.range_note and M.range_note(placed)
-    if range then note = (note and (note .. ". ") or "") .. range end
-    -- Where machines freeze (Obsidiax): said when no heat source reaches it.
-    if not site.stays_warm(e.surface, placed.name, placed.position, util.direction_index(placed.direction) or 0) then
-      note = (note and (note .. ". ") or "") .. site.cold_note(e.surface, placed.position)
-    end
-    if replaced then
-      local said = "it replaced the " .. replaced.name .. " that stood there" .. (replaced.worse and ", a better one than this" or "")
-      note = note and (note .. ". " .. said) or said
-    end
-    return util.by_script({placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil,
-      replaced = replaced and replaced.name or nil, from_base = job.from_base and job.from_base.taken > 0 and job.from_base or nil,
-      leaves_without = job.leaves_without, from_kit = job.from_kit, note = note},
-      "built at once by script (a character has no build action: no build time)")
+    if no.code == "goal" then util.fail(reserved_refusal(rec, job, no.answer.goal)) end
+    if no.code == "mod" then util.fail("Not placed: " .. no.why) end
+    if no.code == "game" then blocked(rec, job, no.answer) end
+    util.fail(no.why)
   end,
 }
 

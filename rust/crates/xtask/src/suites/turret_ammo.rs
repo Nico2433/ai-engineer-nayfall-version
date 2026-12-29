@@ -247,5 +247,15 @@ async fn labs_first(server: &Server) -> R<()> {
         picked.trim().ends_with("| logistics") && !picked.starts_with("nil"),
         "work for the engineer, and a technology for the labs: {picked}"
     );
+    // A build step taken up anew (the build order not done with): its own three technologies are researched, so the labs still get one.
+    let picked = modl(server, "local rec = storage.engineers[0] local e = rec.entity local f, C = e.force, mod('autopilot_core') mod('jobs').cancel(rec) \
+        f.technologies['logistics'].researched = true f.technologies['stone-wall'].researched = false f.cancel_current_research() local st = C.state(rec) st.complete, st.route, st.pick_at, st.aside, st.upkeep_after = false, 'vanilla', nil, nil, nil \
+        mod('autopilot_decide').decide(rec, mod('autopilot').survey(rec), true) rcon.print(tostring(st.complete) .. ' | ' .. tostring(f.current_research and f.current_research.name))").await?;
+    println!("labs, building: {}", picked.trim());
+    check!(
+        "turret-ammo/labs-building",
+        picked.trim().starts_with("false | ") && !picked.trim().ends_with("| nil"),
+        "a build step is pending and the labs still get a technology: {picked}"
+    );
     Ok(())
 }

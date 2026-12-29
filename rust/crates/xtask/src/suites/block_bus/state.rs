@@ -417,7 +417,8 @@ async fn finished_parts(server: &Server) -> R<()> {
         mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id).check_at = nil rcon.print('{}')").await?;
     let state = "local function at(t) local m = game.surfaces[1].find_entity(t.name, t.position) return m and m.get_recipe() and m.get_recipe().name == t.recipe or false end \
         local g = mod('goals').get(storage.who, mod('block_build').get(storage.block).goal_id) \
-        rcon.print(helpers.table_to_json({died = at(storage.two[1]), taken = at(storage.two[2]), raised = at(storage.two[3]), silent = at(storage.two[4]), status = g.status, id = g.id}))";
+        local bound = false for _, p in pairs(g.parts) do if p.x == storage.two[2].position.x and p.y == storage.two[2].position.y then bound = p.unit ~= nil end end \
+        rcon.print(helpers.table_to_json({bound = bound, died = at(storage.two[1]), taken = at(storage.two[2]), raised = at(storage.two[3]), silent = at(storage.two[4]), status = g.status, id = g.id}))";
     server
         .until(
             "the destroyed and the removed machines to be built again",
@@ -443,7 +444,12 @@ async fn finished_parts(server: &Server) -> R<()> {
         .until(
             "the taken machine to be built on resume",
             120.0,
-            async || Ok((modj(server, state).await?["taken"] == json!(true)).then_some(())),
+            // (Standing isn't yet the goal's: what the block's rebuild puts up is bound when its job has ended, and until
+            // then it is listed as down.)
+            async || {
+                let got = modj(server, state).await?;
+                Ok((got["taken"] == json!(true) && got["bound"] == json!(true)).then_some(()))
+            },
         )
         .await?;
     // Another mod upgrades two of its inserters, one saying so and one not: they are still the block's, nothing is put over them.
