@@ -23,9 +23,13 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("fallturrets") {
         session.server(options(), fall_turrets).await?;
+        session.server(options(), fall_won).await?;
+        session.server(options(), fall_killed).await?;
     }
     if wanted("fallstay") {
         session.server(options(), fall_stay).await?;
+        session.server(options(), fall_stopped).await?;
+        session.server(options(), fall_death).await?;
     }
     if wanted("huntsaid") {
         session.server(options(), hunt_said).await?;
@@ -154,13 +158,33 @@ const BUSY: &str = "local r=storage.engineers[0] rcon.print(tostring(mod('core.j
 
 /// An assault with its turrets standing (silent, the nest mustn't fall), then a crowd it can't meet: it falls back. 10 s after it
 /// has turned the crowd is taken away, or (`stays`) goes to stand by the turrets. The word: the turrets, fetched or left.
-async fn fall(server: &Server, case: &str, stays: bool, right: &str) -> R<()> {
+/// What happens once it has turned: the crowd is taken away, or stays by the turrets; a Stop; or the crowd gone and the way back
+/// to them death (worms about them); two nests only, the turrets shooting while it gets away (`Won`); or the engineer killed in
+/// the retreat.
+#[derive(Clone, Copy, PartialEq)]
+enum Then {
+    Gone,
+    Stays,
+    Stop,
+    Death,
+    Won,
+    Killed,
+}
+
+async fn fall(server: &Server, case: &str, then: Then, right: &str) -> R<()> {
+    let stays = then == Then::Stays;
     let label = format!("defense/{case}");
     let mut feed = kitnext::world(server).await?;
     gear(server, 1, 100).await?;
-    modl(server, "local e=storage.engineers[0].entity e.get_inventory(defines.inventory.character_guns)[2].clear() e.get_inventory(defines.inventory.character_ammo)[2].clear() \
-        for _,p in ipairs({{80,0},{80,6},{80,-6},{86,3},{86,-3},{86,9}}) do local n=e.surface.create_entity{name='biter-spawner',position=p,force='enemy'} n.disabled_by_script=true end \
-        e.insert{name='gun-turret',count=8} e.insert{name='piercing-rounds-magazine',count=200} rcon.print(1)").await?;
+    let nests = if then == Then::Won {
+        "{{80,0},{80,6}}"
+    } else {
+        "{{80,0},{80,6},{80,-6},{86,3},{86,-3},{86,9}}"
+    };
+    let setup = "local e=storage.engineers[0].entity e.get_inventory(defines.inventory.character_guns)[2].clear() e.get_inventory(defines.inventory.character_ammo)[2].clear() \
+        for _,p in ipairs(NESTS_HERE) do local n=e.surface.create_entity{name='biter-spawner',position=p,force='enemy'} n.disabled_by_script=true end \
+        e.insert{name='gun-turret',count=8} e.insert{name='piercing-rounds-magazine',count=200} rcon.print(1)";
+    modl(server, &setup.replace("NESTS_HERE", nests)).await?;
     tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
     server.lua("game.speed=1 rcon.print(1)").await?;
     let begin = std::time::Instant::now();
@@ -187,16 +211,76 @@ async fn fall(server: &Server, case: &str, stays: bool, right: &str) -> R<()> {
         for i=1,8 do local u=e.surface.create_entity{name='behemoth-biter',position={c.x+i%4*2,c.y+math.floor(i/4)*2},force='enemy'} u.disabled_by_script=true storage.crowd[i]=u end \
         rcon.print(math.floor(math.sqrt((c.x-80)^2+c.y^2)))").await?;
     println!("{case}: {up} turrets stand, the crowd {crowd} tiles from the nest");
-    check!(&label, up == "4", "scene: {up} turrets stand, not 4");
+    check!(
+        &label,
+        up == "4" || (then == Then::Won && up != "0"),
+        "scene: {up} turrets stand, not 4"
+    );
     let turned = until(server, "it falls back", 20.0, "local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.kind=='evade' and tostring(j.describe):find('^falling back')~=nil))").await;
     check!(&label, turned.is_ok(), "scene: it never falls back");
-    wait_ticks(server, 600).await?;
+    wait_ticks(server, 10).await?;
+    feed.poll().await?;
+    check!(
+        &label,
+        feed.of("goal_note")
+            .iter()
+            .any(|e| e["data"].to_string().contains("falling back")),
+        "not told as it turns: {:?}",
+        feed.events
+    );
+    if then == Then::Stop {
+        let said = tool(&feed, "stop", json!({})).await?.to_string();
+        let left = say(
+            server,
+            "rcon.print(game.surfaces[1].count_entities_filtered{name='gun-turret'})",
+        )
+        .await?;
+        check!(
+            &label,
+            left == "4" && said.contains("4 of my turrets stay"),
+            "a Stop in the retreat: {left} stand; {said}"
+        );
+        return Ok(());
+    }
+    if then == Then::Killed {
+        let failed = feed.count("job_failed");
+        modl(
+            server,
+            "local e=storage.engineers[0].entity e.die(game.forces.enemy) rcon.print(1)",
+        )
+        .await?;
+        feed.until(server, "the death's report", 30.0, |f| {
+            f.count("job_failed") > failed
+        })
+        .await?;
+        let why = feed.of("job_failed")[failed]["data"].to_string();
+        check!(
+            &label,
+            why.contains("The engineer died") && why.contains("falling back"),
+            "the death's report says why it was falling back: {why}"
+        );
+        return Ok(());
+    }
+    if then == Then::Won {
+        modl(server, "for _,t in pairs(game.surfaces[1].find_entities_filtered{name='gun-turret'}) do t.disabled_by_script=false end rcon.print(1)").await?;
+    }
+    // (It is back for them within seconds: whatever is to be in its way comes in the retreat's first second.)
+    let wait = match then {
+        Then::Gone => 600,
+        Then::Won => 180,
+        _ => 60,
+    };
+    wait_ticks(server, wait).await?;
     let move_crowd = if stays {
         "local t=game.surfaces[1].find_entities_filtered{name='gun-turret'} for i,u in ipairs(storage.crowd) do local at=t[(i-1)%#t+1].position u.teleport({at.x+2,at.y+2}) end rcon.print(#t)"
     } else {
         "for _,u in ipairs(storage.crowd) do u.destroy() end rcon.print(1)"
     };
     modl(server, move_crowd).await?;
+    if then == Then::Death {
+        modl(server, "local s=game.surfaces[1] for _,t in pairs(s.find_entities_filtered{name='gun-turret'}) do for i=-1,1,2 do \
+            local w=s.create_entity{name='medium-worm-turret',position={t.position.x+i*4,t.position.y+i*4},force='enemy'} if w then w.disabled_by_script=true end end end rcon.print(1)").await?;
+    }
     server.lua("game.speed=4 rcon.print(1)").await?;
     let mut quiet = None;
     server
@@ -228,6 +312,29 @@ async fn fall(server: &Server, case: &str, stays: bool, right: &str) -> R<()> {
             .map(|e| e["data"].to_string().chars().take(500).collect::<String>())
             .collect::<Vec<_>>()
     );
+    if then == Then::Won {
+        let done = feed.of("job_done");
+        let result = done
+            .last()
+            .map(|e| e["data"]["result"].clone())
+            .unwrap_or_default();
+        check!(
+            &label,
+            result["nests_left"] == 0 && result["stopped"].is_null(),
+            "every nest fell while it got away, so it wasn't stopped: nests_left {}, stopped {}",
+            result["nests_left"],
+            result["stopped"]
+        );
+        return Ok(());
+    }
+    if then == Then::Death {
+        check!(
+            &label,
+            standing == up && told,
+            "a way back that is death: {standing} of {up} stand, told {told}"
+        );
+        return Ok(());
+    }
     let word = match (standing.as_str(), told) {
         ("0", _) => "fetched",
         _ if !stays => "left",
@@ -237,12 +344,28 @@ async fn fall(server: &Server, case: &str, stays: bool, right: &str) -> R<()> {
     verdict(case, word, right)
 }
 
+async fn fall_stopped(server: &Server) -> R<()> {
+    fall(server, "fallstay", Then::Stop, "").await
+}
+
+async fn fall_death(server: &Server) -> R<()> {
+    fall(server, "fallstay", Then::Death, "").await
+}
+
+async fn fall_won(server: &Server) -> R<()> {
+    fall(server, "fallturrets", Then::Won, "").await
+}
+
+async fn fall_killed(server: &Server) -> R<()> {
+    fall(server, "fallturrets", Then::Killed, "").await
+}
+
 async fn fall_turrets(server: &Server) -> R<()> {
-    fall(server, "fallturrets", false, "fetched").await
+    fall(server, "fallturrets", Then::Gone, "fetched").await
 }
 
 async fn fall_stay(server: &Server) -> R<()> {
-    fall(server, "fallstay", true, "left, said").await
+    fall(server, "fallstay", Then::Stays, "left, said").await
 }
 
 async fn hunt_said(server: &Server) -> R<()> {

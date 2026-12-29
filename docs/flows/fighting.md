@@ -190,7 +190,7 @@ A vehicle needs fuel for the way and the fight. It is filled from the pack, and 
 flowchart TD
   fight([A group is being taken]):::start --> bad{Did something go wrong?}:::ask
   bad -->|badly hurt| flee([Backs out, then says why]):::bad
-  bad -->|a stronger enemy comes| fall([Ends, says so, and falls back]):::bad
+  bad -->|a stronger enemy comes| fall([Says so, falls back, then fetches its turrets]):::bad
   bad -->|nothing falls for ten minutes| stop([Ends, says where it stood]):::bad
   bad -->|no| more{Another group left?}:::ask
   more -->|yes| fight
@@ -210,7 +210,7 @@ flowchart TD
 |---|---|---|
 | `fight`, `more` | `combat/clear_stages.lua` `pick`; `combat/clear_walk.lua` `next_stage` | `defense/clear` |
 | `bad`, `flee` | `combat/clear_stages.lua` `hurt`, `flee` | `defense/c79-hunt` |
-| `fall` | `combat/clear_job.lua` `roamer_alarm`; `combat/defense_vehicle.lua` `on_fall_back` | `defense/roamers` |
+| `fall` | `combat/clear_job.lua` `roamer_alarm`; `combat/clear_walk.lua` `fall_back`; `combat/defense_reaction.lua` `fall_back` | `defense/roamers` |
 | `stop` | `combat/clear_job.lua` `stalled` | `audit/clear_stalls` |
 | `hunt`, `done` | `combat/clear_job.lua` `hunt`; `combat/clear_walk.lua` `report`, `finish` | `defense/hunt`, `defense/clear` |
 | `ran`, `tell` | `combat/clear_job.lua` `hunt` | `defense/clear` |
