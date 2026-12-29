@@ -19,14 +19,15 @@ local FURTHER_RADIUS = common.FURTHER_RADIUS
 local off_world = common.off_world
 tools.stop = function(rec, args)
   -- (With the autopilot off this is the player's word passed on. With it on nothing would ever let go of a held corpse.)
-  local stopped = jobs.stop(rec, not (storage.keep_busy or {})[rec.id])
+  local had = jobs.stop(rec, not (storage.keep_busy or {})[rec.id] and "passed" or nil)
   local cancelled = 0
   if args.crafting then
     cancelled = crafts.stop(rec) -- (also holds the automatic crafting: kit, upkeep, autopilot, until a new request)
   end
   -- Dead: the job ended with the body, but its task and the queue are still there.
-  if not (rec.entity and rec.entity.valid) then stopped = tasks.stopped_while_dead(rec.id) or stopped end
-  return {stopped = stopped, crafting_cancelled = cancelled > 0 or nil}
+  local body = rec.entity and rec.entity.valid
+  if not body then had = tasks.stopped_while_dead(rec.id) or had end
+  return {stopped = had, crafting_cancelled = cancelled > 0 or nil, held = body and common.stop_holds(rec) or nil}
 end
 
 -- One pending reminder per engineer; a new one replaces it. jobs.tick emits the `reminder` event.

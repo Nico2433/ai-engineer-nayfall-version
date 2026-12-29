@@ -12,7 +12,7 @@
 --   at_hand(g)         held, never makeable
 --   top                {name, entry}: the toughest enemy remembered, or nil
 --   force              handed to knowledge, never read here
---   enemies            whom it is armed against (threat entries, or a function that reads them), or nil: handed to knowledge too
+--   enemies            whom it is armed against (a list of threat entries), or nil: handed to knowledge too
 local arms = require("scripts.knowledge.arms")
 local threat = require("scripts.knowledge.threat")
 local gunproto = require("scripts.core.gun_proto")
@@ -21,6 +21,8 @@ local D = {}
 
 -- A gun is only as good as the rounds it can shoot: ammo with fewer than this behind it is passed over for one that has them.
 D.ENOUGH = 30
+-- A support gun is for the toughest enemy when this share of its shot gets through its resistances.
+local HURTS = 0.1
 
 -- How wide `name` hits, 0 for one target. (Chain lightning has no blast of its own to keep clear of - safe area: it counts a width of a
 -- few targets.)
@@ -47,7 +49,8 @@ function D.tier(force, ap, name, rounds)
   return (rounds >= D.ENOUGH and 2 or 0) + (threat.shot_stats(force, ap, name).dead == nil and 1 or 0)
 end
 
--- A gun's standing with an ammo: its range, whether it hits an area, and damage a second with it. A gun with less than enough of it ranks
+-- A gun's standing with an ammo: its range, whether it hits an area, damage a second with it (`dps`, on paper) and what the choice of
+-- the gun for the bulk goes by (`worth`: against those it is armed for). A gun with less than enough of it ranks
 -- after the guns that have it (`enough`). Returns two: as a plain gun (its best ammo without a blast, against those it is armed for)
 -- and as an area gun (its best by what the blast does to a group); nil where it has no such ammo.
 function D.gun(facts, g)
@@ -76,8 +79,9 @@ function D.gun(facts, g)
     local best = arms.pick{list = kinds[area], cats = cats, hand = true, count = avail, tier = tier, loaded = loaded, keep_held = true, score = score,
       enemies = facts.enemies, filter = function(name) return threat.hits_area(name) == area end}
     if not best then return nil end
+    local dps = arms.gun_value(facts.force, g, nil, best)
     return {name = g, range = arms.range_with(ap, best), area = area, ammo = best, line = threat.ammo(best).line or false,
-      enough = rounds_of(best) >= D.ENOUGH, dps = arms.gun_value(facts.force, g, nil, best)}
+      enough = rounds_of(best) >= D.ENOUGH, dps = dps, worth = not area and arms.crowd_value(facts.force, g, facts.enemies, best) or nil}
   end
   return standing(false), standing(true, D.group_score)
 end
@@ -142,7 +146,22 @@ function D.roles(facts)
     if #others > 0 then plains = others
     elseif #plains > 0 then area = best_area(area.name) or area end
   end
-  -- A heavy gun - a shot several times heavier than any other's, fired slower - is no gun for the bulk: it is the priority gun's.
+  -- A support gun is chosen before the gun for the bulk too: beside a plain gun with its rounds that fires no slower, one that out-reaches
+  -- it by 1.3 and whose shot at one target (of pellets, one) is 1.5 times its. It is for what is far or tough. The plain gun of the
+  -- shortest reach is never one, so there is always a gun left for the bulk.
+  local support, pool, supports = {}, {}, {}
+  local function one_target(p)
+    local pellets = 1
+    for _, h in ipairs(p.line and threat.ammo(p.ammo).hits or {}) do pellets = math.max(pellets, h.count) end
+    return p.alpha / pellets
+  end
+  for _, p in ipairs(plains) do
+    for _, q in ipairs(plains) do
+      if q.enough and p.rate <= q.rate and p.range >= q.range * 1.3 and one_target(p) >= one_target(q) * 1.5 then support[p], supports[p.name] = true, true end
+    end
+    if not support[p] then pool[#pool + 1] = p end
+  end
+  -- A heavy gun - a shot several times heavier than any other's, fired slower - is no gun for the bulk either.
   local heavy
   do
     -- (Judged among those that hit what is near, when any does: a gun that can't is no other choice for the bulk.)
@@ -161,11 +180,11 @@ function D.roles(facts)
     if top and #among >= 2 and top.alpha >= 3 * second_alpha and top.rate < second_rate then heavy = top end
   end
   local widest = 0
-  for _, p in ipairs(plains) do if p ~= heavy then widest = math.max(widest, p.range) end end
+  for _, p in ipairs(pool) do if p ~= heavy then widest = math.max(widest, p.range) end end
   -- (A gun whose shot scatters pellets lands them all only up close: half its sum counts for the bulk of what comes.)
-  local function coverage(p) return p.dps * (0.5 + 0.5 * p.range / math.max(widest, 1)) * (p.line and 0.5 or 1) end
+  local function coverage(p) return p.worth * (0.5 + 0.5 * p.range / math.max(widest, 1)) * (p.line and 0.5 or 1) end
   local general
-  for _, p in ipairs(plains) do
+  for _, p in ipairs(pool) do
     -- (Enough rounds first, then one that hits what bites, then the most damage.)
     local better = not general
     if general then
@@ -175,27 +194,43 @@ function D.roles(facts)
     end
     if p ~= heavy and better then general = p end
   end
+  -- The gun in the first slot stays unless another covers clearly more (the ammo's rule, arms.KEEP). Only once the best is found: asked
+  -- inside the loop, the answer hung on the order.
+  local worn = facts.worn[1] and facts.worn[1].gun
+  for _, p in ipairs(general and pool or {}) do
+    if p.name == worn and p ~= heavy and p.enough == general.enough and p.near == general.near and coverage(general) <= coverage(p) * arms.KEEP then
+      general = p
+    end
+  end
   local notes = {}
   local priority, backup
   local top = facts.top
   -- What a gun firing `ammo` is worth against the toughest: a shot's damage after its resistances, capped at its health, times the shots
   -- a second, plus damage over time.
   local function value_vs(g, ammo) return arms.gun_value(facts.force, g, {top.entry}, ammo) end
-  if top and general then
+  -- The gun that does most to it (`only`: of those); among `only`, one whose shot it all but shrugs off isn't named.
+  local function for_toughest(only)
     local best
     for _, g in ipairs(names) do
-     if not (area and area.name == g) then -- (A gun fills one slot: the area gun is not the priority one too.)
+     if not (area and area.name == g) and (not only or only[g]) then -- (A gun fills one slot: the area gun is not the priority one too.)
       local ap = gunproto.attack(prototypes.item[g])
       -- (Plain ammo: the area gun has its own slot. At least ENOUGH behind it.)
       local function rounds(name) return facts.sure(name) * magazine(name) end
       local name, v, r = arms.pick{cats = arms.categories(ap), count = rounds, least = D.ENOUGH,
         filter = function(n) return not threat.hits_area(n) end,
         score = function(n) return value_vs(g, n) end}
-      if name and (not best or v > best.value) then best = {gun = g, ammo = name, value = v, rounds = r, ap = ap} end
+      local st = name and threat.shot_stats(facts.force, ap, name)
+      local hurts = name and (not only or threat.per_shot(threat.ammo(name), top.entry.resist, st.mult) >= HURTS * threat.per_shot(threat.ammo(name), {}, st.mult))
+      if hurts and (not best or v > best.value) then best = {gun = g, ammo = name, value = v, rounds = r, ap = ap} end
      end
     end
-    local have = value_vs(general.name, general.ammo)
-    if best and best.value > have * 1.5 then
+    return best
+  end
+  if top and general then
+    -- (A support gun is there for just that. With none that can, any gun that is clearly better at it than the gun for the bulk.)
+    local far = for_toughest(supports)
+    local best = far or for_toughest()
+    if best and (far or best.value > value_vs(general.name, general.ammo) * 1.5) then
       if best.gun ~= general.name then
         priority = {name = best.gun, range = arms.range_with(best.ap, best.ammo), ammo = best.ammo, enough = true, dps = best.value,
           area = false, line = threat.ammo(best.ammo).line or false, priority = top.name}
@@ -207,6 +242,12 @@ function D.roles(facts)
       if p ~= general and p.enough and p.range >= general.range * 1.3 and p.alpha >= general.alpha * 1.5 and (not priority or p.range > priority.range) then priority = p end
     end
     if not priority and heavy and heavy ~= general and heavy.enough and heavy.range >= general.range then priority = heavy end
+  end
+  -- (No rule named one: the support gun that reaches farthest, so it is never a mere backup.)
+  if general and not priority then
+    for _, p in ipairs(plains) do
+      if support[p] and p.enough and (not priority or p.range > priority.range) then priority = p end
+    end
   end
   -- (A gun that out-reaches the general one is its backup at range, and comes before one that out-hits it at shorter reach, up close: the
   -- sniper rifle a siege needs is never given up for a pistol. Its ammo need not be stocked yet - arm fetches it - only available.)
@@ -248,7 +289,7 @@ function D.roles(facts)
   for _, p in ipairs(plains) do
     if not chosen[p.name] and p ~= spare then
       notes[#notes + 1] = p.name .. " left out: " .. (open <= 0 and (is_reach(p) or is_close(p)) and "the gun slots are taken"
-        or (general.name .. " covers its job (" .. math.floor(general.dps + 0.5) .. " against its " .. math.floor(p.dps + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")"))
+        or (general.name .. " covers its job (" .. math.floor(general.worth + 0.5) .. " against its " .. math.floor(p.worth + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")"))
     end
   end
   -- Every gun weighed and what it came to (the arm says it: why a gun in a chest wasn't taken is read from here, not guessed).

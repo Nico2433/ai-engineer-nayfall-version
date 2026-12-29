@@ -364,9 +364,9 @@ function M.value(name, ctx)
 end
 
 -- What the gun item `gun` does a second for `force` against `enemies` (threat entries; none: against nothing in particular) with
--- `ammo` in it, or with the best ammo there is for it: the one answer to "which gun is better", for arming, the roles and a gun seen
--- in a chest. Resistances and research are counted as the game applies them, and a shot is worth no more than what it hits has left
--- (a rocket on a small biter). Who has the ammo, and how much, is the caller's to weigh. 0: nothing goes into it.
+-- `ammo` in it, or with the best ammo there is for it. Resistances and research are counted as the game applies them, and a shot is
+-- worth no more than what it hits has left (a rocket on a small biter). Who has the ammo, and how much, is the caller's to weigh.
+-- 0: nothing goes into it. This is the question of one tough target, on which all of a shot lands: a crowd is crowd_value's.
 function M.gun_value(force, gun, enemies, ammo)
   local ap = attack_of(prototypes.item[gun])
   if not ap then return 0 end
@@ -387,6 +387,22 @@ function M.gun_value(force, gun, enemies, ammo)
     if cats[x.category] and not (hand and threat.bomb(x.name)) then best = math.max(best, with_ammo(x.name)) end
   end
   return best
+end
+
+-- What `gun` with `ammo` does a second to a crowd of `enemies`, the question of the gun for the bulk: as gun_value, but each pellet is
+-- capped by itself, for each may hit another one. That not all of them land is the caller's to count.
+function M.crowd_value(force, gun, enemies, ammo)
+  local info = threat.ammo(ammo)
+  if not (enemies and enemies[1] and info.line and info.hits) then return M.gun_value(force, gun, enemies, ammo) end
+  local st = threat.shot_stats(force, attack_of(prototypes.item[gun]), ammo)
+  local hp, time = 0, 0
+  for _, en in ipairs(enemies) do
+    local shot = 0
+    for _, h in ipairs(info.hits) do shot = shot + h.count * math.min(threat.after(h.amount * st.mult, en.resist[h.type]), en.health) end
+    local w = en.weight * en.health
+    hp, time = hp + w, time + w / math.max(shot * st.rate + threat.over_time(info, en.resist, st.mult), 0.01)
+  end
+  return hp / math.max(time, 1e-9)
 end
 
 local function counter(ctx)

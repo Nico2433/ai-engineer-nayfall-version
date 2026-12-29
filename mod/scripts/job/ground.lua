@@ -60,21 +60,25 @@ local function things(rec, part, proto, r)
   return out
 end
 
+-- The player's build check: whether the game lets it stand there now, whoever stands on the spot.
+local function manual(e, part)
+  return e.surface.can_place_entity{name = part.name, position = part.position, direction = part.facing or util.direction_arg(part.direction or 0),
+    force = e.force, build_check_type = defines.build_check_type.manual}
+end
+
 -- Whether the game lets the part stand there as this row asks it (with no gate, a row is asked about a spot already refused).
 local function allowed(e, part, r)
   if r.gate == "build" then
     return ledger.stands_at(e.surface, e.force, part.name, part.position, part.direction) ~= nil
       or util.can_build(e.surface, e.force, part.name, part.position, part.direction or 0)
   end
-  if r.gate == "engine" then
-    return util.standing(e.surface, e.force, part.name, part.position) ~= nil or e.surface.can_place_entity{name = part.name,
-      position = part.position, direction = util.direction_arg(part.direction or 0), force = e.force,
-      build_check_type = defines.build_check_type.manual}
-  end
+  if r.gate == "engine" then return util.standing(e.surface, e.force, part.name, part.position) ~= nil or manual(e, part) end
+  if r.gate == "manual" then return manual(e, part) end
   return false
 end
 
--- part = {name, position, direction (0-3), own = a goal's id or nil, box = a tile's ghost's, which has no name}; `row`: of
+-- part = {name, position, direction (0-3), facing = the game's own direction (else from `direction`), own = a goal's id or nil,
+-- free = no goal's ground binds it (it isn't read then), box = a tile's ghost's, which has no name}; `row`: of
 -- ground_decide.ROWS. Returns D.decide's answer.
 function M.at(rec, part, row)
   local r, surface = D.ROWS[row], rec.entity.surface
@@ -82,7 +86,7 @@ function M.at(rec, part, row)
   local f = {}
   -- (In the order of the no's, and none is asked after one that holds.)
   if r.mod and part.name then f.mod = util.kept_out(surface, rec.entity.force, part.name, part.position) end
-  if r.goal and not f.mod then
+  if r.goal and not (f.mod or part.free) then
     local foot = part.box or geometry.footprint(proto, part.position, dir)
     f.goal = M.reserved(rec, foot, part.own)
     -- (Only where a goal holds the ground is its plan read; only an own goal's can be.)
@@ -99,9 +103,22 @@ function M.at(rec, part, row)
       f.water = surface.count_tiles_filtered{area = geometry.footprint(proto, part.position, dir), collision_mask = "water_tile"} > 0
     end
   end
+  -- (A tile's ghost of its force under it: the ground it stands on is still to come.)
+  if r.laying and proto and f.refused then
+    f.laying = surface.find_entities_filtered{type = "tile-ghost", force = rec.entity.force, limit = 1,
+      area = geometry.footprint(proto, part.position, dir, 0)}[1]
+  end
   local answer = D.decide(f, row)
-  answer.surface, answer.position = surface, part.position
+  answer.surface, answer.position, answer.engineer = surface, part.position, rec.entity
   return answer
+end
+
+-- What a thing in the way is called.
+local function called(t, engineer)
+  local x = t.entity
+  if x == engineer then return "you (the engineer is standing there)" end
+  if x.type == "character" and x.player then return "player " .. x.player.name .. " standing there" end
+  return x.type == "item-entity" and "items on the ground" or t.name
 end
 
 -- An answer's no as a sentence, or nil.
@@ -110,7 +127,11 @@ function M.said(answer)
   if no == "mod" then return answer.mod end
   if no == "goal" then return answer.goal.why end
   if no == "tower" then return "in an agricultural tower's planting area" end
-  if no == "taken" then return geometry.areas(answer.things) end
+  if no == "taken" then
+    local named = {}
+    for i, t in ipairs(answer.things) do named[i] = {name = called(t, answer.engineer), box = t.box} end
+    return geometry.areas(named)
+  end
   if no == "water" then return "water" end
   if no == "refused" then
     local tile = util.tile(answer.surface, answer.position.x, answer.position.y)

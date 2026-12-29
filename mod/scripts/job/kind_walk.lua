@@ -42,10 +42,11 @@ local kind_walk = {
       head_for(rec, job, base)
     end
     -- (`loose`, for a walk inside another job: no definite "no path" ends it, it heads straight and the stuck handling decides.)
-    if approach(rec, job, job.target, job.radius or 1.5, not job.loose) then
+    local radius = job.radius or 1.5 -- (a walk saved by a version that noted none)
+    if approach(rec, job, job.target, radius, not job.loose) then
       local at = rec.entity.position
       return {position = util.pos(at),
-        note = util.distance(at, job.target) > job.radius + 4 and job.walk.goal and locate.short_of(job.target, at) or nil}
+        note = util.distance(at, job.target) > radius + 4 and job.walk.goal and locate.short_of(job.target, at) or nil}
     end
   end,
 }

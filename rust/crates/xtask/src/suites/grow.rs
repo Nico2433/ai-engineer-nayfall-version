@@ -460,7 +460,7 @@ async fn rebuilt(server: &Server) -> R<()> {
         "local places = {} for x = -20, 20 do for _, y in ipairs({89, 91}) do places[#places+1] = {'transport-belt', {position = {x = x + 0.5, y = y + 0.5}, direction = 1}} end end ",
         "st.coal_line = {places = places, surface = s.name} storage.guard = nil storage.keep_busy = storage.keep_busy or {} storage.keep_busy[rec.id] = true st.attacks = {{position = {x = 0, y = 91}, tick = game.tick}} mod('guard_places').take_in(rec) rec.entity.insert{name = 'gun-turret', count = 4} rec.entity.insert{name = 'firearm-magazine', count = 60} ",
         "local job = mod('autopilot_defend').defend(rec, ap.survey(rec)) local n, on = 0, 0 for _, x in ipairs(job and job.args.steps or {}) do if x.action == 'place' then n = n + 1 ",
-        "for _, pl in ipairs(places) do local q = pl[2].position if math.abs(q.x - x.x) < 1.5 and math.abs(q.y - x.y) < 1.5 then on = on + 1 end end end end st.coal_line, storage.guard = nil, nil rcon.print(n .. ' ' .. on)"))).await?;
+        "for _, pl in ipairs(places) do local q = pl[2].position if math.abs(q.x - x.x) < 1.5 and math.abs(q.y - x.y) < 1.5 then on = on + 1 end end end end st.coal_line, storage.guard, storage.keep_busy[rec.id] = nil, nil, nil rcon.print(n .. ' ' .. on)"))).await?;
     check_eq!(
         C,
         turret.trim(),
@@ -468,10 +468,11 @@ async fn rebuilt(server: &Server) -> R<()> {
         "two turrets, none on the planned belt"
     );
 
-    // Nor on a goal's part that was destroyed right there.
+    // Nor on a goal's part that was destroyed right there. (Keep-busy is on only inside each row's own command: left on
+    // between them, a decision's tick there gave the engineer a job, and then nobody was free for the turrets.)
     let bitten = m(server, &format!("{MODS}{}", concat!(
         "local goal = {id = 'g999', status = 'COMPLETE', surface = s.name, item = 'x', origin = 'AUTONOMOUS'} storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {list = {}} table.insert(storage.goals[0].list, goal) ",
-        "local belt = s.create_entity{name = 'transport-belt', position = {0.5, 100.5}, force = 'player'} mod('parts').bind(0, goal, belt) belt.die('enemy') storage.guard = nil st.attacks = {{position = {x = 0.5, y = 100.5}, tick = game.tick}} mod('guard_places').take_in(rec) ",
+        "local belt = s.create_entity{name = 'transport-belt', position = {0.5, 100.5}, force = 'player'} mod('parts').bind(0, goal, belt) belt.die('enemy') storage.guard = nil storage.keep_busy[rec.id] = true st.attacks = {{position = {x = 0.5, y = 100.5}, tick = game.tick}} mod('guard_places').take_in(rec) ",
         "local job = mod('autopilot_defend').defend(rec, ap.survey(rec)) local n, on = 0, 0 for _, x in ipairs(job and job.args.steps or {}) do if x.action == 'place' then n = n + 1 ",
         "if math.abs(0.5 - x.x) < 1.5 and math.abs(100.5 - x.y) < 1.5 then on = on + 1 end end end storage.guard, storage.keep_busy[rec.id] = nil, nil goal.status = 'CANCELLED' rcon.print(n .. ' ' .. on .. ' ' .. tostring(goal.lost))"))).await?;
     check_eq!(
