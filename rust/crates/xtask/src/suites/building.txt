@@ -1,4 +1,3 @@
 # The faults of `building` known today: case, word (tab separated). A mended case: take its line out.
 linetaken	EXECUTOR_ERROR after 3
-wallsin	shut in
 lake	skipped

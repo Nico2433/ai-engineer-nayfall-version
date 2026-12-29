@@ -111,9 +111,7 @@ function M.tick(rec, job, part, ask)
     -- Where to stand for this, asked once, and only for what blocks a body: out of the footprint, or out of a ring it is closing.
     if not st.stepped and prototypes.entity[part.entity].collision_mask.layers.player then
       st.stepped = true
-      local box = box_of(part)
-      -- (A ghost asks only when it stands in the footprint.)
-      local spot = (part.row == "order" or shut_in.over(e, box)) and shut_in.stand(e, box)
+      local spot = shut_in.stand(e, box_of(part))
       if spot then
         aside(job, st, spot)
         return nil

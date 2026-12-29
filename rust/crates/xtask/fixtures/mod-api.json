@@ -4029,7 +4029,6 @@
   "shut_in": {
     "crowd": "function",
     "lost": "function",
-    "over": "function",
     "stand": "function",
     "start": "function",
     "tick": "function"

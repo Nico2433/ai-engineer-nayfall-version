@@ -335,14 +335,14 @@ end
 
 -- Whether the engineer's body is in the footprint, as the game measures it: its box against the building's. (Boxes that only
 -- touch are refused too.)
-function M.over(e, box) return geometry.overlaps(box, geometry.footprint(e.prototype, e.position, 0, 0), -0.01) end
+local function over_it(e, box) return geometry.overlaps(box, geometry.footprint(e.prototype, e.position, 0, 0), -0.01) end
 
 -- Where to stand to put a building over `box`, or nil to stay: the engineer's body is in its footprint, or building from here
--- would close it in (M.over). Shut in already, or no way
+-- would close it in (over_it). Shut in already, or no way
 -- out from anywhere: clear of the footprint all the same, and the escape gets it out. No spot: nil, the game says what it says.
 function M.stand(e, box)
   if e.vehicle then return nil end
-  local over = M.over(e, box)
+  local over = over_it(e, box)
   -- (Asked of the game first: straight on, as nearly everywhere, and the ground needn't be read.)
   if not over and walkable.straight_out(e, e.position, box) then return nil end
   if over then

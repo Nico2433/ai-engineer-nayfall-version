@@ -331,3 +331,36 @@ pub(super) async fn held_step(server: &Server) -> R<String> {
     println!("  heldstep: furnaces up {up}; {ended}");
     Ok(if up == "1" { "placed" } else { "not placed" }.to_string())
 }
+
+/// A box of wall ghosts 13 by 13 with the engineer in the middle, every one within its reach from there.
+pub(super) async fn wall_box(server: &Server) -> R<String> {
+    lua(
+        server,
+        "clean_scene() e.teleport({6.5, 0.5}) e.insert{name = 'stone-wall', count = 60} \
+         local function g(x, y) s.create_entity{name = 'entity-ghost', inner_name = 'stone-wall', position = {x, y}, force = f} end \
+         for a = -6, 6 do g(6.5 + a, -5.5) g(6.5 + a, 6.5) end \
+         for a = -5, 5 do g(0.5, 0.5 + a) g(12.5, 0.5 + a) end storage.events = {} rcon.print(1)",
+    )
+    .await?;
+    let sent = server
+        .game("test-app")
+        .tool("build_ghosts", js!({"x": 6, "y": 0, "radius": 30}))
+        .await?;
+    let ended = if sent.ok {
+        order_over(server).await?
+    } else {
+        sent.error.clone()
+    };
+    let out = lua(
+        server,
+        "local p = e.position rcon.print(s.count_entities_filtered{name = 'stone-wall'} .. ' ' .. \
+         tostring(p.x > 0 and p.x < 13 and p.y > -5 and p.y < 6))",
+    )
+    .await?;
+    println!("  wallbox: walls, inside: {out}; {ended}");
+    Ok(match out.split_once(' ') {
+        Some(("48", "true")) => "shut in".to_string(),
+        Some(("48", _)) => "outside".to_string(),
+        _ => format!("{out} of 48 walls"),
+    })
+}
