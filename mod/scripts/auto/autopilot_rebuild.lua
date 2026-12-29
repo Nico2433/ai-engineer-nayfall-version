@@ -193,7 +193,7 @@ function P.rebuild(rec, w)
   for _, x in ipairs(lost) do
     local key, part = x[1], x[2]
     local p, item = {x = part.x, y = part.y}, prototypes.entity[part.name].items_to_place_this[1].name
-    local standing = util.standing(surface, force, part.name, p)
+    local standing = parts.stands_at(surface, force, part.name, p) -- (or a better one of its kind, whoever put it there)
     local dir = (part.dir or 0) / 4
     local f = works_facts(s, near, rec, key, part, robots)
     f.standing = standing ~= nil

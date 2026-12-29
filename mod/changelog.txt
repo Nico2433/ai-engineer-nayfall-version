@@ -106,6 +106,7 @@ Date: 26. 12. 2026
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
     - Better turret ammo is no longer held back by a destroyed part of a bus block it has given up on.
+    - A destroyed building with a better one of its kind already in its place no longer starts an empty job over and over.
     - On a world whose only coal was in rocks, it no longer waits for coal for ever once they're gone: it burns the wood it has.
     - Turrets put down when bitten on a fetch or a craft during a clear are picked up again.
     - A clear that falls back says so at once, and goes back for its turrets once it's away and safe.

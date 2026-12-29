@@ -116,7 +116,7 @@ What becomes of one lost part is one table, `auto/autopilot_rebuild_decide.lua`,
 
 | Fact | Answer | Goes up now | The rounds wait |
 |---|---|---|---|
-| something of its name stands there | `bind` | no | no |
+| it stands there, or a better one of its kind | `bind` | no | no |
 | a drill's spot with nothing left under it | `drop` | no | no |
 | the base's robots have it | `robots` | no | no |
 | given up on for a while: three failed tries, or a bus block that said so | `left` | no | no |
