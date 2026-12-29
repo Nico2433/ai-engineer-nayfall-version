@@ -10,15 +10,25 @@ local engineer = require("scripts.crew.engineer")
 local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
+local ship = require("scripts.crew.ship")
+local reload_safety = require("scripts.combat.reload_safety")
 local arms = require("scripts.knowledge.arms")
 local faster = require("scripts.combat.faster")
 local geometry = require("scripts.core.geometry")
+local containers = require("scripts.core.containers")
+local deaths = require("scripts.crew.deaths")
+local stopped = require("scripts.crew.stopped")
 local route = require("scripts.crew.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local gunproto = require("scripts.core.gun_proto")
 local how_near = require("scripts.knowledge.calm")
+local match = require("scripts.combat.match")
 local ammo_for = defense_ammo.ammo_for
 local ammo_inventory = defense_ammo.ammo_inventory
+local ammo_count = defense_ammo.ammo_count
+local AMMO_LOW = defense_ammo.AMMO_LOW
+local TURRET_TYPES = defense_ammo.TURRET_TYPES
+local owned = defense_ammo.owned
 
 local HIT_TOLD = 600       -- ticks between engineer_attacked events
 local REACT_QUIET = 180    -- no hostile within range this long: it is over
@@ -115,7 +125,7 @@ local function stance(rec, hostile)
     end
   end
   -- (More than eight at once is a crowd to run from, unless the on-foot estimate says it comes through them.)
-  local crowd = #list > 8 and not (M.comes_through and M.comes_through(rec, list))
+  local crowd = #list > 8 and not (not e.vehicle and match.meets(rec, list, "together"))
   -- (Circling a gun that reaches as far as its own only loses health, and `clear` never takes those: out of their range, the
   -- second value that gun.)
   local gun = under_guns(e, list)
@@ -333,7 +343,7 @@ local function take_back(rec, job)
   job.put = nil
   return left
 end
--- Before the first hit: the engineer's own defence (engineer.defend, every 15 ticks) found `target` within its gun's reach. What a
+-- Before the first hit: its gun has `target` in reach (`look`, every 15 ticks). What a
 -- player does is not stand and trade shots but keep the distance while shooting, so the same reaction as under a hit begins now
 -- (the running job set aside and resumed after), unless nothing can be gained by moving: enemies that outrun it with no turret to
 -- fall back to ("standing"), a clear job (it has its own movement), a vehicle (it drives), a reaction just ended.
@@ -351,14 +361,9 @@ function M.engaged(rec, target)
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now, early = true,
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
-engineer.engaged = M.engaged
--- A walk into them is given up (reload_safety): the escape takes it from there, to a loaded turret or home, whichever is away
--- from them, and what was being done goes on after. Halting would leave it standing where it turned.
-function M.withdraw(rec)
-  local e = rec.entity
-  if not (jobs.may_break(rec, "near") and how_near.at(e, "withdraw")) then return end
-  jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
-    describe = "they are too much at those turrets: getting away"})
+-- The look before the trigger, on the tick the engineer's own defence has (job/jobs.lua): `target` is what that is about to fire at.
+jobs.look = function(rec, target)
+  if target then M.engaged(rec, target) end
 end
 -- A clear that can't meet what comes: away, over whatever it is at, which goes on after. Whether it went.
 function M.fall_back(rec, why)
@@ -367,6 +372,127 @@ function M.fall_back(rec, why)
   jobs.over(rec, "fall-back", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = "retreating",
     keep = "retreating", describe = "falling back: " .. tostring(why)})
   return true
+end
+-- A hostile hit the vehicle it sits in: unless it is already driving or fighting from it, it drives off.
+function M.ride_hit(vehicle, event)
+  local driver = vehicle.get_driver()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local e = rec.entity
+    if e and e.valid and driver == e and jobs.may_break(rec, "vehicle_hit") then
+      jobs.over(rec, "evade-vehicle", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick,
+        describe = "the " .. route.name(vehicle) .. " is under attack: driving off"})
+      local guns = containers.ammo_of(vehicle)
+      util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
+        position = util.pos(vehicle.position), attackers = #hostile_near(e, 32), armed = guns ~= nil and not guns.is_empty(),
+        health = math.floor(e.health), max_health = math.floor(e.max_health), reaction = "driving away",
+        note = "The " .. route.name(vehicle) .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
+    end
+  end
+end
+local GUNS_PLACE = 30 -- tiles within which another gun is the same place, told of already
+-- Whether its owner is to be told: bitten with no rounds, and a Stop keeps it from its chests for more (once a Stop).
+function M.stays_bare(rec)
+  local e = rec.entity
+  if armed(e) or (rec.defense or {}).kit_on == false then return false end
+  for _, s in ipairs(e.get_main_inventory().get_contents()) do
+    if prototypes.item[s.name].type == "ammo" then return false end
+  end
+  return stopped.first_time(rec, "kit")
+end
+-- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the hostility rule, core/enemies).
+function M.engineer_hit(character, event)
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local e = rec.entity
+    if e and e.valid and e == character then
+      local d = rec.defense or {}
+      rec.defense = d
+      if d.kit_on == nil then d.kit_on = true end
+      local source = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
+      d.hit = {tick = game.tick, attacker = source and source.name or (event.force and event.force.name) or "something",
+        position = source and util.pos(source.position) or nil}
+      -- (Driving, it keeps driving: the vehicle is its way out.)
+      local breaks_off, why_not_off = jobs.may_break(rec, "hit")
+      if why_not_off == "fighting" then return end
+      -- (Several bites a tick in a swarm: it looks round only when a hit changes something - breaking off, or telling.)
+      if not breaks_off and game.tick - (d.hit_told or -HIT_TOLD) < HIT_TOLD then return end
+      local hostile = hostile_near(e, 32)
+      local now, guns = stance(rec, hostile)
+      if breaks_off then
+        jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now,
+          describe = "under attack by " .. d.hit.attacker .. ": " .. now})
+      end
+      -- (Another force's guns are told once for the place they stand at, not at every return to it.)
+      local told
+      for _, p in ipairs(guns and d.guns_told or {}) do told = told or util.distance(p, guns.position) < GUNS_PLACE end
+      if not told and game.tick - (d.hit_told or -HIT_TOLD) >= HIT_TOLD then
+        d.hit_told = game.tick
+        if guns then
+          d.guns_told = d.guns_told or {}
+          d.guns_told[#d.guns_told + 1] = {x = guns.position.x, y = guns.position.y}
+        end
+        -- Outmatched and falling back: what would make the base hold (the owner or the AI can act on it).
+        local needs
+        if now == "retreating" and not guns then
+          local want = {}
+          if not armed(e) then want[#want + 1] = "arm (defense arm: a gun with ammo and armor)" end
+          if not loaded_turret(rec, 60) then
+            want[#want + 1] = "fortify the base (loaded turrets: " .. (carried_turret(e) and "I carry some" or "turrets and their ammo in the pack or in a chest I may take from") .. ")"
+          end
+          needs = #want > 0 and ("To hold here I need: " .. table.concat(want, "; ")) or "Turrets are loaded nearby: it is more than they and I hold; more turrets or better ammo."
+        end
+        -- (In a fight that keeps killing it, the one report of deaths.tick says it all: no wake per hit.)
+        local under = guns and ((#guns.force.players > 0 and "Another player's" or "Enemy") .. " turrets have me in range: getting out of it.")
+        if not deaths.folding(rec) then util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = util.pos(e.position), health = math.floor(e.health),
+          max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e), needs = needs,
+          note = (under or ({fighting = "Fighting back on the move.", standing = "They are faster than me and I have no turret: fighting where I stand.",
+            ["to turrets"] = "They are faster than me: going to my turrets (or putting down the ones I carry) and fighting there.",
+            retreating = "Too weak or outnumbered: falling back."})[now]) .. " The current job waits and goes on afterwards. Call defense arm if unarmed."}) end
+      end
+    end
+  end
+end
+-- A walk into them is given up (reload_safety): the escape takes it from there, to a loaded turret or home, whichever is away
+-- from them, and what was being done goes on after. Halting would leave it standing where it turned.
+local function withdraw(rec)
+  local e = rec.entity
+  if not (jobs.may_break(rec, "near") and how_near.at(e, "withdraw")) then return end
+  jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
+    describe = "they are too much at those turrets: getting away"})
+end
+-- A reload under way whose answer has turned to no (reload_safety), or whose turrets have all fallen, is given up: it gets away
+-- from there, and what it had set aside goes on. Also a reload the escape has set aside: it leaves instead of fighting by them.
+local function turn_back(rec, e)
+  local escape = rec.job and rec.job.aside and rec.job.aside.reload and rec.job -- (only the escape cuts a reload)
+  local job = escape and escape.aside or rec.job
+  if not (job and job.reload) then return end
+  local turrets = owned(rec, TURRET_TYPES)
+  local left, no = false, false
+  for _, r in ipairs(job.reload) do
+    if r.t.valid then
+      left = true
+      no = no or ammo_count(r.t) < AMMO_LOW and util.distance(e.position, r.t.position) > e.reach_distance
+        and not reload_safety.ask(rec, e, r.t, r.ammo, turrets)
+    end
+  end
+  if left and not no then return end
+  if escape then
+    jobs.release(job)
+    escape.aside, escape.keep = job.aside_upkeep, "retreating"
+    return
+  end
+  jobs.abandon(rec)
+  jobs.go_on(rec, job.aside_upkeep)
+  withdraw(rec)
+end
+-- Every look of the turrets' clock, before it: the reload under way is asked about again. (In a seat nothing is walked to; aboard a
+-- platform or on a trip nothing is loaded.)
+function M.watch_reloads()
+  util.each_engineer("the reload watch", function(rec)
+    local e = rec.entity
+    if e and e.valid and not e.vehicle and not (locate.aboard(rec) or ship.traveling(rec)) then turn_back(rec, e) end
+  end)
 end
 -- Whether the straight steps have it wedged: under WEDGED_TILES made in a second of them. Once so, it stays so for this flight.
 local WEDGED_TILES = 3
@@ -396,6 +522,8 @@ end
 jobs.kinds.evade = {
   start = function(_, args) return args end,
   put_down = function(job) return job.put end, -- (a reaction in a clear's fight: those are the clear's)
+  -- (Ended by itself, fended off or given up on: what it was doing goes on from where it was. A Stop never comes here.)
+  finished = function(rec, job) jobs.go_on(rec, job.aside) return true end,
   tick = function(rec, job)
     local e = rec.entity
     -- In a vehicle: off, away from whatever is hitting it (the driver's fire is engineer.defend's).
@@ -512,4 +640,4 @@ jobs.kinds.evade = {
   end,
 }
 
-return {HIT_TOLD = HIT_TOLD, armed = armed, burning = burning, carried_turret = carried_turret, drop_turrets = drop_turrets, hazards = hazards, hazards_at = hazards_at, any_hostile = any_hostile, hostile_near = hostile_near, loaded_turret = loaded_turret, stance = stance, step_toward = step_toward}
+return {armed = armed, burning = burning, carried_turret = carried_turret, drop_turrets = drop_turrets, hazards = hazards, hazards_at = hazards_at, any_hostile = any_hostile, hostile_near = hostile_near, loaded_turret = loaded_turret, stance = stance, step_toward = step_toward}

@@ -489,7 +489,7 @@ pub(super) async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value
         .await;
     if trip.is_err() {
         let why = modl(server, "for _, r in pairs(storage.engineers) do if r.owner == 0 then local e, c = r.entity, (r.corpses or {})[1] \
-            rcon.print(helpers.table_to_json({stopped = r.corpse_held or false, forgotten = r.corpse_forgotten or false, job = r.job and r.job.kind, \
+            rcon.print(helpers.table_to_json({stopped = mod('stopped').holds(r, 'corpse'), forgotten = r.corpse_forgotten or false, job = r.job and r.job.kind, \
             body = e ~= nil and e.valid, vehicle = e ~= nil and e.valid and e.vehicle ~= nil, corpses = #(r.corpses or {}), next_check = c and c.next_check, \
             unsafe_said = c and c.warned or false, full = c and c.full or false, tick = game.tick})) end end").await?;
         check!(

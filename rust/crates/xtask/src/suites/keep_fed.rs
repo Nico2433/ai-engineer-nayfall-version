@@ -80,11 +80,11 @@ const FAR_NO_DIG: &str = "local s, rec = game.surfaces[1], storage.engineers[0] 
     storage.sources_seen, storage.sources_counts = nil, nil rcon.print(tostring(mod('autopilot').minable_near(rec, 'coal')))";
 
 const DRILL_TAKES: &str = "local rec = storage.engineers[0] local e = rec.entity local d = storage.burners[2] \
-    local goals, reach, jobs = mod('goals'), mod('reach'), mod('jobs') local was, could = goals.fuel_item, reach.fuel_for \
-    goals.fuel_item = function() return 'nutrients' end reach.fuel_for = function() return nil end \
+    local world, reach, jobs = mod('knowledge/fuel'), mod('reach'), mod('jobs') local was, could = world.fuel_item, reach.fuel_for \
+    world.fuel_item = function() return 'nutrients' end reach.fuel_for = function() return nil end \
     jobs.cancel(rec) d.get_fuel_inventory().clear() e.insert{name = 'solid-fuel', count = 5} \
     local ok, err = pcall(jobs.start, rec, 'insert', {x = d.position.x, y = d.position.y, item = 'solid-fuel', count = 1}, {}) \
-    goals.fuel_item, reach.fuel_for = was, could jobs.cancel(rec) e.remove_item{name = 'solid-fuel', count = 5} \
+    world.fuel_item, reach.fuel_for = was, could jobs.cancel(rec) e.remove_item{name = 'solid-fuel', count = 5} \
     rcon.print(ok and 'taken' or serpent.line(err))";
 
 const SEEDS_LAST: &str = "local rec = storage.engineers[0] local e = rec.entity \

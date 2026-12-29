@@ -9,6 +9,8 @@ local defense = require("scripts.combat.defense")
 local M = require("scripts.combat.clear_shared")
 local locate = require("scripts.core.where")
 local gunproto = require("scripts.core.gun_proto")
+local match = require("scripts.combat.match")
+local fight, foot_cost, damage_per_second = match.fight, match.foot_cost, match.damage_per_second
 
 local SCAN = 500              -- how far nests are looked for (charted ground and what is in sight, unless a point is named)
 local SIGHT = 100             -- the engineer sees this far by itself
@@ -16,11 +18,10 @@ local BASE_RADIUS = 200       -- "near the base" without a radius
 local POINT_RADIUS = 32       -- round a named point
 local LINK = 20               -- nests and worms this close to each other are one group
 local TURRET_CAP = 12
-local MARGIN = 1.25           -- on the turrets the estimate asks for
+local MARGIN = match.MARGIN   -- on the turrets the estimate asks for
 local GROUP_TICKS = 5 * 60 * 60
 local NO_PROGRESS = 40 * 60
 local CHEST_ROUNDS = 200      -- turret ammo fetched from chests, with up to TURRET_CAP turrets
-local PUDDLE = 1.5              -- on spit damage to someone on the move: its puddles and stickers slow them down (a crude allowance)
 local CALM = 10 * 60          -- no biter near this long after the shells: the survivors aren't coming
 local function hostile(force, entity) return enemies.hostile(force, entity) end
 -- Spawners and worms (any mod's: enemy `unit-spawner` and `turret` entities) round `center` (`radius` nil: on the whole surface).
@@ -156,21 +157,8 @@ local function keeping_up(e, group, ammo, per_second, mult)
   return busy
 end
 local healing, shield_of = threat.healing, threat.shield_of
--- What a fight on foot costs, of `resisted` damage (after the armor) and `raw` (before it): a shield takes the damage before the armor's
--- resistances do, so what it absorbs counts unresisted. The total, and the shield's part of it: only the rest is judged against health
--- (a shield is there to be spent; wearing one never makes a fight look worse).
-local function foot_cost(shield, resisted, raw)
-  local absorbed = math.min(shield, raw)
-  return absorbed + resisted * (raw > 0 and (raw - absorbed) / raw or 0), absorbed
-end
 -- Seconds its legs take over `tiles` (slowed to a crawl: a tile a second at least).
 local function walk_seconds(e, tiles) return tiles / math.max(e.character_running_speed * 60, 1) end
-local function damage_per_second(proto, resist, moving)
-  local ok, ap = pcall(function() return gunproto.attack(proto) end)
-  if not (ok and ap) then return 0 end
-  -- (`moving`: what it costs someone who has to run through it: a spit's puddles and stickers slow them down, a crude allowance.)
-  return threat.unit_dps(proto, resist) * (moving and ap.type == "stream" and PUDDLE or 1)
-end
 -- How far a nest or worm reaches: a worm by its spit, a nest by its guards.
 local function reach_of(t)
   local ok, ap = pcall(function() return gunproto.attack(t.prototype) end)
@@ -218,29 +206,6 @@ local function dash(e, group, stand, depth)
     if worm_range(t) > util.distance(stand, t.position) then damage = damage + damage_per_second(t.prototype, resist, true) * seconds end
   end
   return damage, e.health + shield_of(e) + healing(e, seconds)
-end
--- Seconds one gun takes for all of `list` (ammo's damage after resistances, at `per_second` shots, damage times `mult`), the
--- damage a second they deal to a body with `resist` and what their deaths do to one right by them; or nil and the enemy the
--- ammo can't hurt.
-local function fight(list, ammo, per_second, mult, resist, moving)
-  local info, seconds, incoming, blasts = threat.ammo(ammo), 0, 0, 0
-  for _, f in ipairs(list) do
-    local theirs = threat.resistances(f.proto)
-    -- (What it heals back while shot at comes off.)
-    local dps = threat.per_shot(info, theirs, mult) * per_second + threat.over_time(info, theirs, mult) - (f.proto.healing_per_tick or 0) * 60
-    if dps < 0.5 * per_second then return nil, f.proto.name end
-    seconds = seconds + (f.health or f.n * f.proto.get_max_health()) / dps
-    incoming = incoming + f.n * damage_per_second(f.proto, resist, moving)
-    -- (Only what bites is right by it when it dies.)
-    local ok, ap = pcall(function() return gunproto.attack(f.proto) end)
-    if f.proto.type == "unit" and ok and ap and ap.range < 4 then
-      local death = threat.death(f.proto)
-      if death.radius >= ap.range then
-        blasts = blasts + f.n * (threat.per_shot(death, resist) + threat.over_time(death, resist))
-      end
-    end
-  end
-  return seconds, incoming, blasts
 end
 local function craftable(e, name)
   return handcraft.count(e, name)

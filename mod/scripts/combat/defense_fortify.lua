@@ -778,11 +778,6 @@ jobs.on_defense_finished = function(rec, job, ok, result)
   if job.defense == "arm" and job.then_job and not ok then
     jobs.fail_waiting(rec, job.then_job, "arming failed first: " .. tostring(type(result) == "table" and result.message or result))
   end
-  -- Fended off (or given up on): what it was doing goes on from where it was.
-  if job.defense == "evade" then
-    jobs.go_on(rec, job.aside)
-    return true
-  end
   return false
 end
 

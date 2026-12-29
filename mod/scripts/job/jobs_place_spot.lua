@@ -1,4 +1,4 @@
--- Job part, place spots: clearing nature, drill spot checks, drill outlet and furnace notes, drill reach, container at drill.
+-- Job part, place spots: drill spot checks, drill outlet and furnace notes, drill reach, container at drill.
 local geometry = require("scripts.core.geometry")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
@@ -6,90 +6,10 @@ local util = require("scripts.core.util")
 local drills = require("scripts.core.drills")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
-local ledger = require("scripts.knowledge.goals_ledger")
 local jobs_find = require("scripts.job.jobs_find")
 local SMELTING = jobs_find.SMELTING
 
 local P = {}
-
--- Half the width and height of a building about to be placed, and whether the engineer stands in its way.
--- (Not geometry.in_the_way: that is what stands there, this is whether the engineer's own body does, with half a tile to spare.)
-local function in_the_way(e, job)
-  local box = prototypes.entity[job.entity].collision_box
-  local hx, hy = (box.right_bottom.x - box.left_top.x) / 2, (box.right_bottom.y - box.left_top.y) / 2
-  if job.direction == defines.direction.east or job.direction == defines.direction.west then hx, hy = hy, hx end
-  local p = job.position
-  return math.abs(e.position.x - p.x) < hx + 0.5 and math.abs(e.position.y - p.y) < hy + 0.5, hx, hy
-end
-
--- Trees and rocks (and grown plants) where a building is about to go, and picks up items lying there (into the inventory, with their state).
-
--- The next minable thing in the footprint, or nil when the spot is clear.
--- (Not geometry.in_the_way: this picks what to clear by hand, plants and items included whether or not the building collides with them.)
-local function next_in_the_way(e, job, rec)
-  local box = prototypes.entity[job.entity].collision_box
-  local w, h = box.right_bottom.x, box.right_bottom.y
-  if job.direction == defines.direction.east or job.direction == defines.direction.west then w, h = h, w end
-  local p = job.position
-  for _, thing in ipairs(e.surface.find_entities_filtered{area = {{p.x - w, p.y - h}, {p.x + w, p.y + h}},
-      type = {"tree", "simple-entity", "item-entity", "plant"}}) do
-    -- (A grown rock plant (Obsidiax's) in the way is harvested like a tree, but never a crop of one of the engineer's own farms' towers.)
-    if thing.valid and thing.type == "plant" and not job.own_tower
-        and rec and ledger.crop_kept(rec, prototypes.entity[job.entity].type, thing.position) then
-      -- (left standing)
-    elseif thing.valid and thing.type == "item-entity" then
-      -- (What fits, with its state; the rest stays on the ground. By script, as the game itself hands a builder what lies where it
-      -- builds; `picking_state` would take everything within its reach, off belts too.)
-      util.move_stack(thing.stack, e.get_main_inventory())
-      if thing.valid and not thing.stack.valid_for_read then thing.destroy() end
-    elseif thing.valid and thing.minable and not (job.unclearable and job.unclearable[thing.unit_number or 0]) then
-      return thing
-    end
-  end
-end
-
--- One tick of clearing a building's spot (`where` = {entity, position, direction} when the spot isn't the job's own), as a player does it: the character mines each tree or rock itself (mining_state on the selected
--- thing, upkept every tick like kind pickup; the game takes the mining time, gives the products to the character's inventory and raises
--- the events). Returns true while something is still being mined (call again next tick), false when the spot is clear. A thing the mining
--- doesn't finish in util.DIG_TICKS ticks (or out of reach) is mined at once by mine_entity, the same mining as the player's but instant.
-local function clear_nature(e, job, rec, where)
-  local target = job.mining
-  if not (target and target.valid) then
-    target = next_in_the_way(e, where or job, rec)
-    job.mining, job.mining_since = target, game.tick
-    if not target then return false end
-  end
-  if game.tick - job.mining_since > util.DIG_TICKS or not e.can_reach_entity(target) then
-    if not e.mine_entity(target, false) then
-      job.unclearable = job.unclearable or {}
-      job.unclearable[target.unit_number or 0] = true
-    end
-    job.mining = nil
-    return true
-  end
-  -- Select the thing itself: by position, a tree overlapping it can be selected instead (and mined).
-  e.selected = target
-  if e.selected ~= target then e.update_selected_entity(target.position) end
-  e.mining_state = {mining = true, position = target.position}
-  return true
-end
-
--- Where the engineer can stand clear of a building about to be placed, or nil if it isn't in the way.
-local function clear_spot(e, job)
-  local blocking, hx, hy = in_the_way(e, job)
-  local p = job.position
-  if not blocking then return nil end
-  local reach = math.max(hx, hy) + 1.5
-  local best, best_d
-  for _, step in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}) do
-    local spot = {x = p.x + step[1] * reach, y = p.y + step[2] * reach}
-    if e.surface.can_place_entity{name = "character", position = spot} then
-      local d = util.distance(e.position, spot)
-      if not best_d or d < best_d then best, best_d = spot, d end
-    end
-  end
-  return best
-end
 
 -- Where the game puts a building asked for at `p`: even-sized ones snap to tile corners, odd-sized to centers.
 local function snapped(proto, p, direction)
@@ -339,13 +259,9 @@ end
 P.CONTAINERS = CONTAINERS
 P.check_drill_spot = check_drill_spot
 P.chest_item = chest_item
-P.clear_nature = clear_nature
-P.next_in_the_way = next_in_the_way
-P.clear_spot = clear_spot
 P.container_at_drill = container_at_drill
 P.drill_output_note = drill_output_note
 P.furnace_input_note = furnace_input_note
-P.in_the_way = in_the_way
 P.own_drill = own_drill
 P.snapped = snapped
 P.tile_of = tile_of

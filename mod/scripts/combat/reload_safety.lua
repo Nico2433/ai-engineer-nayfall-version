@@ -6,8 +6,8 @@ local threat = require("scripts.knowledge.threat")
 local danger = require("scripts.knowledge.danger")
 local gunproto = require("scripts.core.gun_proto")
 local defense_expect = require("scripts.combat.defense_expect")
-local defense = require("scripts.combat.defense_shared")
 local how_near = require("scripts.knowledge.calm")
+local match = require("scripts.combat.match")
 local M = {}
 
 local CLEAR = 8 -- tiles beyond an enemy's own range, for a spot a turret under attack is loaded from
@@ -74,7 +74,7 @@ local function turrets_hold(e, t, ammo, units, turrets)
 end
 
 -- May the engineer walk to load `t` (with `ammo`)? true, and the spot to serve it from when it must be one; else false and why not.
--- A gun that covers the turret wants a safe side. Units are come through by the engineer's own guns (defense.comes_through) or by
+-- A gun that covers the turret wants a safe side. Units are come through by the engineer's own guns (combat/match.lua) or by
 -- the turrets once loaded; what can't be read of one is a no.
 function M.ask(rec, e, t, ammo, turrets)
   local units, gun = {}, nil
@@ -97,7 +97,7 @@ function M.ask(rec, e, t, ammo, turrets)
     local unread = threat.bite(u.prototype).unread
     if unread then return false, "the harm of " .. u.name .. " can't be read: " .. unread end
   end
-  if defense.comes_through(rec, units) or turrets_hold(e, t, ammo, units, turrets) then return true end
+  if (not e.vehicle and match.meets(rec, units, "together")) or turrets_hold(e, t, ammo, units, turrets) then return true end
   return false, #units .. " enemies are at it (" .. units[1].name .. "), more than I, or the turrets once loaded, come through"
 end
 

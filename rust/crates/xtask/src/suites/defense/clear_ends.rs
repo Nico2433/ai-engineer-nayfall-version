@@ -215,10 +215,10 @@ async fn one_measure(server: &Server) -> R<()> {
     // Three crowds 20 tiles apart, each of a size it comes through and all of them one it doesn't.
     let n = say(server, "local r=storage.engineers[0] local e=r.entity e.get_inventory(defines.inventory.character_armor).clear() \
         e.get_inventory(defines.inventory.character_ammo)[1].set_stack{name='firearm-magazine',count=200} \
-        local D=mod('defense') local all,crowds,found={},{{},{},{}},0 \
+        local all,crowds,found={},{{},{},{}},0 \
         for n=1,30 do for g=1,3 do local u=e.surface.create_entity{name='medium-biter',position={28+(n%4),(g-2)*20+math.floor(n/4)*0.8},force='enemy'} u.disabled_by_script=true \
             all[#all+1]=u crowds[g][#crowds[g]+1]=u end \
-          if not D.comes_through(r,all) then found=n for g=1,3 do if not D.comes_through(r,crowds[g]) then found=-n end end break end end \
+          if not mod('match').meets(r,all,'together') then found=n for g=1,3 do if not mod('match').meets(r,crowds[g],'together') then found=-n end end break end end \
         rcon.print(found)").await?;
     check!(
         case,

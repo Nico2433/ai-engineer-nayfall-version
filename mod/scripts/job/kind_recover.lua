@@ -7,6 +7,7 @@ local geometry = require("scripts.core.geometry")
 local deaths = require("scripts.crew.deaths")
 local jobs_walking = require("scripts.job.jobs_walking")
 local how_near = require("scripts.knowledge.calm")
+local stopped = require("scripts.crew.stopped")
 local approach = jobs_walking.approach
 
 local P = {}
@@ -128,7 +129,7 @@ end
 
 local kind_recover = {
   start = function(rec, args)
-    if not args.quiet then rec.corpse_held = nil end -- (asked for: what a stop held is let go)
+    if not args.quiet then stopped.asked(rec, "corpse") end -- (asked for: what a stop held is let go)
     local e = rec.entity
     local job = {quiet = args.quiet or nil, odds = args.odds} -- (the mod's own is judged before it starts)
     local c

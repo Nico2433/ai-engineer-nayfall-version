@@ -56,6 +56,9 @@ local function next_research(force)
   end
 end
 
+-- Whether all of those are researched: from then on a technology picked beside the build order takes nothing from it.
+function P.researched(force) return next_research(force) == nil end
+
 -- Researches RESEARCH in the lab, crafting red science and keeping the lab stocked. Nil when all done.
 local function research(rec, w)
   local s, e = state(rec), rec.entity

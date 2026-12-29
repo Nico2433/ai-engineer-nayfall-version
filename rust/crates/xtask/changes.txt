@@ -19,7 +19,7 @@
 1 insert knowledge/parts: hands back to a rebuilt part what it held
 1 insert tool/tools_cheat: a cheat gives items: its whole point
 1 mining crew/engineer_body: halt stops the mining
-2 mining job/jobs_place_spot: mines what is in the way of a building
+2 mining job/put_down: mines what is in the way of a building
 3 mining job/kind_deconstruct: the deconstruct job mines its targets itself
 5 mining job/kind_mine: the mine job mines its targets itself
 2 mining job/kind_pickup: the pickup job mines itself

@@ -17,6 +17,7 @@ local reach = require("scripts.knowledge.reach")
 local base_supply = require("scripts.job.base_supply")
 local jobs_find = require("scripts.job.jobs_find")
 local craft_queue = require("scripts.crew.crafts")
+local stopped = require("scripts.crew.stopped")
 local SMELTING = jobs_find.SMELTING
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local snapped = jobs_place_spot.snapped
@@ -409,6 +410,7 @@ local function wait_for_drills(rec, why, ores, order)
   -- (Only a player's order: what the engineer does by itself never becomes one, and builds no drills.)
   if by_itself(rec) then util.fail("It can't do this by itself yet: " .. why) end
   rec.starter = {ores = ores, order = order, since = game.tick, asker = util.asker(rec)}
+  stopped.moved_on(rec) -- (it is begun, though the call ends as an error: tool/tools.lua's M.run doesn't get to it)
   local parts, big = {}, false
   for _, s in ipairs(ores) do
     local n = s.target or 1
