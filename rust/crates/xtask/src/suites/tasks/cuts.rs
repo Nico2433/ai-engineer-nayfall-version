@@ -2,7 +2,7 @@
 //! up. Each row sets one of them on a job and says what must be left. `CASE=cuts`.
 use super::free;
 use super::*;
-use crate::suites::util::{modj, modl};
+use crate::suites::util::{modj, modl, wait_ticks};
 
 /// Rows that are wrong still: each goes with the change that puts it right.
 const KNOWN: &[&str] = &[];
@@ -243,25 +243,6 @@ row("of a cut trip only what it hadn't fetched is left", function(rec, e)
   rec.job.index, rec.job.current = 1, nil
   walk(rec)
   return d.swapped ~= nil and #d.swapped.from == 1 and d.swapped.from[1].item == "transport-belt", d.swapped and serpent.line(d.swapped.from) or "nothing"
-end)
-row("'stop' during a repair isn't taken up again", function(rec)
-  local wall = put(rec, "stone-wall", 20, 6)
-  wall.health = 50
-  rec.defense = {kit_on = false}
-  mod("guard_places").damaged(wall)
-  J.start(rec, "repair", {defense = "repair"})
-  tools.run(rec.id, "stop", {})
-  return rec.job == nil and not mod("guard_places").damaged_unit(rec, wall.unit_number)
-end)
-row("'stop' in the chat while it evades over a repair", function(rec)
-  local wall = put(rec, "stone-wall", 20, 6)
-  wall.health = 50
-  rec.defense = {kit_on = false}
-  mod("guard_places").damaged(wall)
-  J.start(rec, "repair", {defense = "repair"})
-  under(rec)
-  pcall(chat.player_says, player(), "stop", rec.id)
-  return rec.job == nil and not mod("guard_places").damaged_unit(rec, wall.unit_number)
 end)
 row("a cut repair is taken up later", function(rec)
   local wall = put(rec, "stone-wall", 20, 6)
@@ -515,6 +496,77 @@ async fn taken_along(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// A Stop leaves a repair stopped, for a minute of the game's own clocks, and forgets nothing. (name, what stops it, whether that
+/// holds mending, what then lets go of it.) The model's `stop` under the autopilot holds nothing.
+const STOPPED: [(&str, &str, bool, &str); 3] = [
+    (
+        "'stop' during a repair, autopilot off",
+        "tools.run(rec.id, 'stop', {})",
+        true,
+        "chat.player_says(player, 'carry on', rec.id)",
+    ),
+    (
+        "'stop' in the chat while it evades over a repair, autopilot on",
+        "chat.switch_busy(rec.id, true) J.over(rec, 'evade', {kind = 'evade', defense = 'evade', started = game.tick, last_seen = game.tick, \
+         stance = 'retreating', describe = 'falling back'}) chat.player_says(player, 'stop', rec.id)",
+        true,
+        "chat.switch_busy(rec.id, true)",
+    ),
+    (
+        "the model's 'stop' during a repair, autopilot on",
+        "chat.switch_busy(rec.id, true) tools.run(rec.id, 'stop', {})",
+        false,
+        "",
+    ),
+];
+const STOP_AT: &str = "local J, E, P = mod('job.jobs'), mod('crew.engineer'), mod('guard_places') local tools, chat = mod('tool.tools'), mod('bridge_chat') \
+    local s, f, rec = game.surfaces[1], game.forces.player, storage.engineers[877] \
+    local player = {index = 78, name = 't', valid = true, connected = true, admin = true, color = {1, 1, 1}, force = f, surface = s, \
+    position = {x = 0, y = 0}, gui = {screen = {}}, print = function() end} ";
+
+async fn stopped(server: &Server, wrong: &mut Vec<(String, String)>) -> R<()> {
+    let state = format!(
+        "{STOP_AT} local w = storage.cut_wall rcon.print(helpers.table_to_json({{health = math.floor(w.health), whole = w.health == w.max_health, \
+         listed = P.damaged_unit(rec, w.unit_number) ~= nil, job = rec.job and rec.job.kind or 'none'}}))"
+    );
+    let speed = modl(server, "rcon.print(game.speed) game.speed = 10").await?;
+    for (name, stop, holds, go) in STOPPED {
+        modl(server, &format!(
+            "{STOP_AT} storage.guard = nil rec = E.create(78, s, f, {{x = 6, y = 6}}, {{1, 1, 1}}, 'Stopped', 877) rec.defense = {{kit_on = false}} \
+             rec.entity.insert{{name = 'repair-pack', count = 5}} local w = s.create_entity{{name = 'stone-wall', position = {{20, 6}}, force = f}} \
+             w.health = 50 storage.cut_wall = w P.damaged(w) J.start(rec, 'repair', {{defense = 'repair'}}) {stop} rcon.print(1)"
+        ))
+        .await?;
+        wait_ticks(server, 3600).await?;
+        let after = modj(server, &state).await?;
+        println!("  a minute after {name}: {after}");
+        let stayed = after["health"] == 50 && after["listed"] == true && after["job"] == "none";
+        if holds != stayed || (!holds && after["whole"] != true) {
+            wrong.push((name.to_string(), format!("a minute after: {after}")));
+        }
+        if holds {
+            modl(server, &format!("{STOP_AT} {go} rcon.print(1)")).await?;
+            wait_ticks(server, 3600).await?;
+            let after = modj(server, &state).await?;
+            println!("  a minute after it is let go: {after}");
+            if after["whole"] != true {
+                wrong.push((name.to_string(), format!("let go, a minute after: {after}")));
+            }
+        }
+        modl(server, &format!(
+            "{STOP_AT} chat.switch_busy(877, false) storage.tasks[877] = nil rec.entity.destroy() storage.engineers[877], storage.engineer_order = nil, nil \
+             storage.cut_wall.destroy() storage.cut_wall, storage.guard = nil, nil rcon.print(1)"
+        ))
+        .await?;
+    }
+    modl(
+        server,
+        &format!("game.speed = {} rcon.print(1)", speed.trim()),
+    )
+    .await?;
+    Ok(())
+}
+
 pub(super) async fn cuts(server: &Server) -> R<()> {
     let code = |lua: &str| {
         lua.lines()
@@ -547,6 +599,7 @@ pub(super) async fn cuts(server: &Server) -> R<()> {
     if !ended.contains("ok = true") {
         wrong.push((CUT_PICKUP_ENDS.to_string(), ended));
     }
+    stopped(server, &mut wrong).await?;
     let fixed = KNOWN
         .iter()
         .filter(|k| !wrong.iter().any(|(name, _)| name == *k));
