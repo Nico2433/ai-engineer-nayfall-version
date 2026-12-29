@@ -36,7 +36,7 @@ pub(super) const ROWS: &[Row] = &[
     ("set-stuck", r#"\["ai-engineer-teleport-when-stuck"\]"#, r#"s["ai-engineer-teleport-when-stuck"]"#, "job/jobs_walking", "ask job/jobs_walking"),
     // An engineer's switches.
     ("kit-on", r"\.kit_on=[^=t]", "d.kit_on=false", "combat/defense_status", "the kit is turned off or set by what was asked in combat/defense_status alone"),
-    ("paused", r"\brec\.keep_held=[^=]", "rec.keep_held=true", "net/bridge_chat", "a Stop is set and let go by net/bridge_chat alone"),
+    ("stop-mark", r"\brec\.still\b", "rec.still=nil", "crew/stopped", "what a Stop holds is crew/stopped's: ask holds, or say hold, asked or let_go"),
     ("stay-in", r"\.stay_in=[^=n]", "rec.stay_in=v", "combat/vehicle", "that it stays in the vehicle is set by combat/vehicle alone"),
     ("hold-fire", r"\.hold_gun=[^=]", "job.hold_gun=true", "crew/engineer_reflex", "ask engineer.lock"),
     // The queue: what it is at and what waits.

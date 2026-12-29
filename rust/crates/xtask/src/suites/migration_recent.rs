@@ -11,6 +11,7 @@
 mod fetch;
 mod mend;
 mod robots;
+mod stop;
 
 use super::util::{PRELUDE, errors_in, listy, num};
 use crate::game::Game;
@@ -492,7 +493,10 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
             println!("robotsleft: skipped, {old_ref} keeps no works");
         }
     }
-    if let Some(name @ ("fetch" | "mend" | "robotsleft")) = only.as_deref() {
+    if wanted("stopmarks") {
+        stop::run(session, old_mod.clone()).await?;
+    }
+    if let Some(name @ ("fetch" | "mend" | "robotsleft" | "stopmarks")) = only.as_deref() {
         println!("Migration test passed: {name} only ({old_ref}).");
         return Ok(());
     }

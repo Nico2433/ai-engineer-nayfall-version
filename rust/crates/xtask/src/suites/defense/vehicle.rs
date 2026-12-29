@@ -169,7 +169,11 @@ pub(super) async fn vehicle_extras(server: &Server, feed: &mut Feed) -> R<()> {
 
     // A hit: the car (the engineer driving) runs into three of its own walls; they are remembered and mended from repair packs.
     // (The artillery case's `stop` with the autopilot off holds mending until a message: none comes in this world.)
-    modl(server, "storage.engineers[0].still=nil rcon.print(1)").await?;
+    modl(
+        server,
+        "mod('stopped').let_go(storage.engineers[0]) rcon.print(1)",
+    )
+    .await?;
     server
         .lua(&format!(
             "local s=game.surfaces[1] local e={E} e.clear_items_inside() e.insert{{name=\"repair-pack\",count=3}} e.insert{{name=\"light-armor\"}} storage.pack_full=e.get_main_inventory().find_item_stack(\"repair-pack\").durability \

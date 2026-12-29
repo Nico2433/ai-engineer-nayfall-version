@@ -179,6 +179,11 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Moves a spidertron across water | `drive` | `combat/vehicle.lua` | `defense/spider`: within five tiles | tested |
 | Fires rockets from a spidertron's trunk during a clear | `clear` | `combat/defense_vehicle.lua` | `defense/vehammo`, opt-in `spider-trunk` | tested |
 | A Stop holds mending, and what is damaged isn't forgotten: a new message or Autopilot lets it go | Stop | `job/jobs.lua`, `job/jobs_break.lua` | `defense/stopmend` | tested |
+| The model's `stop` with autopilot off holds standing orders, as the chat's does | `stop` | `job/jobs.lua`, `crew/stopped.lua`, `auto/autopilot_keep.lua` | `defense/stoporders` | tested |
+| A Stop the model passed on is over once it starts the next thing; the player's own isn't | `stop`, then another call | `tool/tools.lua`, `crew/stopped.lua` | `defense/stopnext` | tested |
+| After a Stop it doesn't walk to chests for its kit, and does after a message | Stop | `combat/kit_stock.lua` | `defense/stopkit` | tested |
+| Each way to stop holds what its kind holds, whatever follows | Stop | `crew/stopped.lua` | `defense/stoptable` | tested |
+| A save made while stopped loads holding what its stop holds | Update | `crew/stopped.lua` | `migration/recent`, `CASE=stopmarks` | tested |
 | Uses repair packs after hitting friendly walls | Collision repairs | `combat/mend.lua` | `defense/hit` | tested |
 | A bite on a silo, a tank, a logistic chest or another building of a base is an attack on it, and it is mended | Attack reports and repairs | `events/events_combat.lua`, `combat/mend.lua` | `defense/bittensilo` | tested |
 | Equips one vehicle and remembers which one across a supply trip | `defense arm` | `combat/defense_arm.lua` | `defense/c79-vehicle`, `defense/armchests` | tested |
