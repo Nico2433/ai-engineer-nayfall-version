@@ -460,3 +460,51 @@ pub(super) async fn owed_left(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Every question about the robots, in one command, with a ghost left to them, a part nobody has asked about and a turret of a
+/// guarded place down: nothing in `storage`, no ghost and no line in the chat is different after it.
+pub(super) async fn ask_only(server: &Server) -> R<()> {
+    let case = "askonly";
+    let _feed = kitnext::world(server).await?;
+    fresh(server, "local port=put('roboport',10,10) put('substation',14,10) put('electric-energy-interface',16,10) \
+        port.get_inventory(defines.inventory.roboport_robot).insert{name='construction-robot',count=5} local c=put('storage-chest',6.5,10.5) \
+        c.insert{name='wooden-chest',count=2} c.insert{name='gun-turret',count=1} \
+        local works={works=true,status='BUILT',owner=rec.id,surface=s.name,parts={}} local st=mod('autopilot_core').state(rec) st.works=works rec.built={} \
+        local function lose(x) local m=made('wooden-chest',x,0.5) mod('parts').bind(rec.id,works,m) mod('parts').died(m) m.destroy() end \
+        lose(0.5) mod('autopilot_rebuild').rebuild(rec,{}) lose(2.5) \
+        local t=made('gun-turret',5,5) st.home={x=0,y=0} mod('guards').lost(t) t.destroy()").await?;
+    wait_ticks(server, 120).await?;
+    let got = ask(server, "local parts=mod('parts') storage.keep_busy={[rec.id]=true} local works=rec.auto.works works.robots.at=game.tick-600 \
+        local p for _,x in ipairs(P.list(s.index,e.force.index)) do if x.down then p=x end end \
+        local function all() local out={} local function walk(v,at,seen) if type(v)=='table' and not (getmetatable(v)) then if seen[v] then return end seen[v]=true for k,x in pairs(v) do walk(x,at..'.'..tostring(k),seen) end else out[at]=tostring(v) end end walk(storage,'',{}) return out end \
+        local function diff(a,b) local c={} for k,v in pairs(b) do if a[k]~=v then c[#c+1]=k..'='..v end end for k in pairs(a) do if b[k]==nil then c[#c+1]=k..' gone' end end table.sort(c) local n=#c for i=13,n do c[i]=nil end return n..': '..table.concat(c,' ') end \
+        local J,G=mod('jobs'),mod('guards') local seen,answers={},{} local prev=all() \
+        local function ask(name,f) f() local now=all() seen[#seen+1]=name..' -> '..diff(prev,now) prev=now end \
+        ask('would',function() answers.would=table_size(J.robots_would(rec,works,parts.lost(works))) end) ask('owed',function() answers.owed=mod('autopilot_rebuild').owed(rec) end) \
+        ask('waits',function() mod('autopilot_upkeep').ammo_waits(rec) end) ask('turrets',function() answers.turrets=p and G.robots_turrets(rec,p) end) \
+        ask('status',function() mod('defense').status(rec) end) ask('waits again',function() mod('autopilot_upkeep').ammo_waits(rec) end) storage.keep_busy={} \
+        answers.ghosts=s.count_entities_filtered{type='entity-ghost'} answers.seen=seen rcon.print(helpers.table_to_json(answers))").await?;
+    read(case, "asked", &got);
+    let seen: Vec<&str> = got["seen"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    // (The status keeps its own caches: the pack's reading, what was far, what can be had here. Nothing of the robots'.)
+    let own = [".arm_far.", ".had_", ".engineers.0.defense.kit."];
+    let quiet = seen.iter().all(|line| {
+        if let Some(rest) = line.strip_prefix("status -> ") {
+            rest.split_whitespace()
+                .skip(1)
+                .filter(|w| w.starts_with('.'))
+                .all(|w| own.iter().any(|o| w.starts_with(o)))
+        } else {
+            line.ends_with("-> 0: ")
+        }
+    });
+    check!(
+        "defense/askonly",
+        seen.len() == 6 && got["would"] == 2 && got["turrets"] == 1 && got["ghosts"] == 1 && quiet,
+        "the robots would take what is down, and asking changes nothing: {got}"
+    );
+    Ok(())
+}
