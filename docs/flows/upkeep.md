@@ -76,7 +76,7 @@ flowchart TD
 | `make`, `crafts` | `combat/defense_upkeep.lua` `upkeep`; `combat/ammo_upgrade.lua` `fetch_rounds` | `defense/turretammo` |
 | `short` | `combat/defense_upkeep.lua` `upkeep` | `defense/upkeep` |
 
-It turns back on the way when the answer to "would it come back" changes. From a vehicle's seat it loads what it can reach, and gets out only for an empty turret. While at a job, too, it says why it leaves a turret it wouldn't come back from.
+It turns back on the way when the answer to "would it come back" changes. From a vehicle's seat it loads what it can reach, and gets out only for an empty turret by a way that is safe to walk; it says once which it leaves. While at a job, too, it says why it leaves a turret it wouldn't come back from.
 
 ## What was destroyed
 
