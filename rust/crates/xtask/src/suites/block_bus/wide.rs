@@ -169,6 +169,15 @@ async fn reaches(server: &Server, phases: &[&str]) -> R<Value> {
         .await
 }
 
+/// Waited for to its end: measuring is a stage, the end is the block done (or blocked, which fails here with its why).
+/// Then as `in_and_out`.
+async fn measured(server: &Server, start: &Start, what: &str) -> R<()> {
+    let at = reaches(server, &["done", "blocked"]).await?;
+    println!("  {what}, the end: {at}");
+    check!(T, at["phase"] == json!("done"), "{what}: {at}");
+    in_and_out(server, start, what).await
+}
+
 /// The taps all in: every line carries, and taken out again the bus's tiles are what they were.
 async fn in_and_out(server: &Server, start: &Start, what: &str) -> R<()> {
     let at = reaches(server, &["measure", "done", "blocked"]).await?;
@@ -386,8 +395,10 @@ pub(super) async fn far_side(server: &Server) -> R<()> {
     later(server, 7200).await?;
     let at = modj(server, DEAD).await?;
     println!("  after dying: {at}");
-    // Back with an empty pack: nothing is touched that can't be put back, and where the rest stands is said.
-    modj(server, "local rec = storage.engineers[storage.who] assert(mod('engineer_body').respawn({force = game.forces.player, surface = game.surfaces[1], color = {r = 1, g = 1, b = 1}}, rec)) rcon.print('{}')").await?;
+    // Back with an empty pack and no corpse to take it from: nothing is touched that can't be put back, and where the rest
+    // stands is said.
+    modj(server, NO_CORPSE).await?;
+    modj(server, RESPAWN).await?;
     later(server, 7200).await?;
     let at = modj(server, DEAD).await?;
     println!("  back again: {at}");
@@ -409,7 +420,50 @@ pub(super) async fn far_side(server: &Server) -> R<()> {
     ask(server, json!({"action": "resume", "id": start.id}))
         .await?
         .map_err(|e| format!("[{T}] resume: {e}"))?;
-    in_and_out(server, &start, "after dying, with parts again").await?;
+    measured(server, &start, "after dying, with parts again").await?;
+
+    // With its corpse left to it and no Stop on: it takes its things back and finishes, with nothing asked.
+    let start = begin(server, 1, "south").await?;
+    between(server).await?;
+    modj(
+        server,
+        "storage.engineers[storage.who].entity.die() rcon.print('{}')",
+    )
+    .await?;
+    run_on(server).await?;
+    later(server, 600).await?;
+    modj(server, RESPAWN).await?;
+    measured(server, &start, "back to its corpse").await?;
+    // The same with the model's stop called while dead and nothing asked after it: the corpse and what is in it stay, the
+    // block says what it lacks, the stop's answer names the walk it holds, and the next thing asked fetches it and goes on.
+    let start = begin(server, 1, "south").await?;
+    between(server).await?;
+    modj(
+        server,
+        "storage.engineers[storage.who].entity.die() mod('tools').run(storage.who, 'stop', {}) rcon.print('{}')",
+    )
+    .await?;
+    run_on(server).await?;
+    later(server, 600).await?;
+    modj(server, RESPAWN).await?;
+    later(server, 7200).await?;
+    let at = modj(server, DEAD).await?;
+    let held = modj(server, "local r = mod('tools').run(storage.who, 'stop', {}) rcon.print(helpers.table_to_json({held = r.held or '', corpses = game.surfaces[1].count_entities_filtered{type = 'character-corpse'}}))").await?;
+    println!("  stopped, back again: {at} {held}");
+    check!(
+        T,
+        at["why"].as_str().is_some_and(
+            |w| w.contains("couldn't be taken back") && w.contains("bring some and resume")
+        ) && held["held"]
+            .as_str()
+            .is_some_and(|h| h.contains("the walk back to your corpse"))
+            && held["corpses"] == 1,
+        "stopped and back with nothing: {at} {held}"
+    );
+    ask(server, json!({"action": "resume", "id": start.id}))
+        .await?
+        .map_err(|e| format!("[{T}] resume: {e}"))?;
+    measured(server, &start, "after a stop, the next thing asked").await?;
     // (Last: what it starts to build takes materials the cases above need.)
     older_budget(server).await?;
     Ok(())
@@ -418,6 +472,10 @@ pub(super) async fn far_side(server: &Server) -> R<()> {
 const DEAD: &str = "local rec = storage.engineers[storage.who] local b = storage.blocks.list[storage.block] local e = rec.entity \
     local said = {} for _, l in ipairs(storage.chat_log[storage.who] or {}) do said[#said + 1] = tostring(l.text):sub(1, 260) end \
     rcon.print(helpers.table_to_json({alive = (e and e.valid) or false, phase = b.phase, why = b.why, undo = b.undo and #b.undo or 0, said = {said[#said - 2], said[#said - 1], said[#said]}}))";
+
+const RESPAWN: &str = "local rec = storage.engineers[storage.who] assert(mod('engineer_body').respawn({force = game.forces.player, surface = game.surfaces[1], color = {r = 1, g = 1, b = 1}}, rec)) rcon.print('{}')";
+
+const NO_CORPSE: &str = "for _, c in ipairs(game.surfaces[1].find_entities_filtered{type = 'character-corpse'}) do c.destroy() end rcon.print('{}')";
 
 /// Everything the taps of the wide bus take, for an engineer back with nothing.
 const KIT: &str = "local e = storage.engineers[storage.who].entity for _, n in pairs({'transport-belt', 'underground-belt', 'splitter'}) do e.insert{name = n, count = 100} end rcon.print('{}')";
