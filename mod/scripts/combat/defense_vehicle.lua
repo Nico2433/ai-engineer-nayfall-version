@@ -1,4 +1,4 @@
--- Defense vehicles: what counts as an attack, collisions with own buildings, vehicle weapons.
+-- Defense vehicles: collisions with own buildings, vehicle weapons and what a vehicle is loaded with.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
 local spider_aim = require("scripts.core.spider_aim")
@@ -11,7 +11,6 @@ local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
-local defense_attack = require("scripts.combat.defense_attack")
 require("scripts.combat.defense_reaction")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local places = require("scripts.knowledge.guard_places")
@@ -20,37 +19,7 @@ local gunproto = require("scripts.core.gun_proto")
 local gear = require("scripts.combat.gear")
 local categories_of = defense_ammo.categories_of
 local BLAST_MARGIN = arms.BLAST_MARGIN
-local ATTACK_NEAR = defense_attack.ATTACK_NEAR
 
--- This runs for every hit in a base attack: the types that always count first, then whether the cause's prototype shoots, read once
--- per name (from prototypes alone, so the same on every peer).
-local ATTACKER_TYPES = {character = true, car = true, ["spider-vehicle"] = true}
-for _, t in ipairs(enemies.HOSTILE_TYPES) do ATTACKER_TYPES[t] = true end
-local function attack_params_of(cause) return gunproto.attack(cause.prototype) end
-local shoots = {}
-function M.real_attack(entity, event)
-  if not (entity and entity.valid and entity.force) then return false end
-  local cause = event.cause
-  if cause and cause.valid then
-    local force = cause.force
-    if not force then return false end
-    local t = cause.type
-    -- A unit, worm or spawner of any force that hits something of ours is hostile from then on (`enemies.note_aggressor`), even
-    -- where the rest of the tools had it at cease-fire.
-    if enemies.is_roaming(t) or t == "turret" or t == "unit-spawner" then enemies.note_aggressor(entity.force, force) end
-    if not enemies.hostile_force(entity.force, force) then return false end
-    if ATTACKER_TYPES[t] then return true end
-    local name = cause.name
-    if shoots[name] == nil then
-      local ok, ap = pcall(attack_params_of, cause)
-      shoots[name] = ok and ap ~= nil
-    end
-    return shoots[name]
-  end
-  local attacker = event.force
-  if not (attacker and enemies.hostile_force(entity.force, attacker)) then return false end
-  return enemies.nearest(entity.surface, entity.force, entity.position, ATTACK_NEAR) ~= nil
-end
 -- Target filters for support turrets (a siege: long-range turrets that wear the worms and nests down while the front ones take the waves):
 -- the turret shoots only the prototypes named - the first name first - and ignores the rest (LuaEntity.priority_targets and
 -- ignore_unprioritised_targets). `names`: enemy prototype names, in the order to be shot. Returns how many turrets were set.

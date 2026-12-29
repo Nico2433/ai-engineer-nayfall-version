@@ -1549,7 +1549,6 @@
     "artillery_of": "function"
   },
   "defense_attack": {
-    "ATTACK_NEAR": "number",
     "nearest_enemy": "function"
   },
   "defense_cover": {
