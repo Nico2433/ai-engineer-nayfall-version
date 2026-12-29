@@ -25,6 +25,7 @@ const LAST: &[(&str, &str)] = &[
     ("hold-fire", "crew/engineer_reflex.lock"),
     ("tasks", "job/tasks.tick"),
     ("teleport", "job/jobs_walking.unstick"),
+    ("evade", "combat/defense_reaction.engaged"),
     ("ground", "job/ground.at"),
     ("create", "job/build_site.create"),
     ("can-place", "core/util.can_build"),
