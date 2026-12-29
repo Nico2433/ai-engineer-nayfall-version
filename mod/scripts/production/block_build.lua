@@ -510,6 +510,7 @@ function phases.site(b, rec)
       block_site.step(b.siting, rec)
       return
     end
+    if not (b.siting.site or b.siting.code) then b.siting = site_search(b) return end -- (refused under an older mod, its code in the words: searched again)
     if not b.siting.site then return blocked(b, b.siting.refusal, b.siting.code) end
     b.site, b.siting, b.run = b.siting.site, nil, nil
     local sited = goal_of(b)
