@@ -9,6 +9,7 @@ local gui = require("scripts.ui.gui")
 local kit = require("scripts.crew.engineer_kit")
 local deaths = require("scripts.crew.deaths")
 local route = require("scripts.crew.vehicle_route")
+local calm = require("scripts.knowledge.calm")
 local walkable = require("scripts.core.walkable")
 local M = {}
 
@@ -336,11 +337,12 @@ function M.halt(rec)
 end
 
 -- Whether work nobody asked for this moment may take it out of the vehicle it sits in: never when it was told to get in and stay
--- (`rec.stay_in`, vehicle.lua), nor while somebody rides with it or the vehicle moves (they took it along).
-function M.may_get_out(rec)
+-- (`rec.stay_in`, vehicle.lua), nor while somebody rides with it or the vehicle moves (they took it along). `to`: where it would
+-- walk - leaving the seat is the start of a way on foot, and unasked it starts none that isn't safe (knowledge/calm).
+function M.may_get_out(rec, to)
   local v = rec.entity.vehicle
   if not v then return true end
-  return rec.stay_in ~= v and v.speed == 0 and not route.companion(v, rec.entity)
+  return rec.stay_in ~= v and v.speed == 0 and not route.companion(v, rec.entity) and (not to or calm.walk(rec.entity, to) == "safe")
 end
 
 -- Gets the engineer out of the vehicle it is in, if any (a walking job starts on foot).

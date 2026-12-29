@@ -56,6 +56,7 @@ mod remote;
 mod repairlist;
 mod sally;
 mod searches;
+mod seat;
 mod siege;
 mod siege_guns;
 mod siege_supplies;
@@ -525,6 +526,7 @@ pub async fn run() -> R<()> {
             session.server(o, mends).await?;
         }
         siege_guns::cases(session).await?;
+        seat::cases(session).await?;
         clear_ends::cases(session).await?;
         clear_read::cases(session).await?;
         corpse_read::cases(session).await?;
@@ -613,7 +615,7 @@ pub(super) const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "noround", "heldfire", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmghost", "calmcloser", "calmarm", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armwaits", "armurgent", "armmade", "armtwo", "armalone", "armbomb",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "siegeclose", "siegewalk", "siegespot", "siegepocket", "siegesecond", "seatreload", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "siegedepth", "noround", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmghost", "calmcloser", "calmarm", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armsupport", "armwaits", "armurgent", "armmade", "armtwo", "armalone", "armbomb", "stoptable", "stopnext", "stopbitten", "stopkit", "stoporders",
     "posts",
     "bystanders",
 ];
@@ -648,6 +650,20 @@ async fn tool(feed: &Feed, name: &str, args: Value) -> R<Value> {
     super::util::tool(&feed.game, name, args).await
 }
 
+/// `wanted`, for the cases that share one world: one asked for starts free of a Stop a case before it left (`stop` holds standing
+/// orders and the kit's walks).
+async fn start(server: &Server, name: &str) -> R<bool> {
+    let asked = wanted(name);
+    if asked {
+        modl(
+            server,
+            "mod('stopped').let_go(storage.engineers[0]) rcon.print(1)",
+        )
+        .await?;
+    }
+    Ok(asked)
+}
+
 async fn body(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-test"));
     server.lua("rcon.print(1)").await?;
@@ -660,98 +676,101 @@ async fn body(server: &Server) -> R<()> {
     // The standing kit is off while the older cases run (they count the engineer's plates and items); the kit cases turn it on.
     set_kit(server, false).await?;
 
-    if wanted("arm") {
+    if start(server, "arm").await? {
         arm(server, &mut feed).await?;
     }
-    if wanted("fortify") || wanted("biters") || wanted("upkeep") {
+    if start(server, "fortify").await?
+        || start(server, "biters").await?
+        || start(server, "upkeep").await?
+    {
         fortify(server, &mut feed).await?;
     }
-    if wanted("counters") {
+    if start(server, "counters").await? {
         counters(server, &mut feed).await?;
     }
-    if wanted("artillery") {
+    if start(server, "artillery").await? {
         artillery(server, &mut feed).await?;
         artillery_plan(server, &mut feed).await?;
         artillery_chests(server, &mut feed).await?;
     }
-    if wanted("vehicle") {
+    if start(server, "vehicle").await? {
         vehicle(server, &mut feed).await?;
     }
-    if wanted("attacked") {
+    if start(server, "attacked").await? {
         attacked(server, &mut feed).await?;
         one_sided(server).await?;
     }
-    if wanted("scripted") {
+    if start(server, "scripted").await? {
         scripted_damage(server, &mut feed).await?;
     }
-    if wanted("attacknote") {
+    if start(server, "attacknote").await? {
         attack_note(server, &mut feed).await?;
     }
-    if wanted("comesthrough") {
+    if start(server, "comesthrough").await? {
         comes_through(server).await?;
     }
-    if wanted("spiderleft") {
+    if start(server, "spiderleft").await? {
         spider_left(server).await?;
     }
-    if wanted("sally") {
+    if start(server, "sally").await? {
         sally(server, &mut feed).await?;
     }
-    if wanted("sallytwo") {
+    if start(server, "sallytwo").await? {
         sally_two(server, &mut feed).await?;
     }
-    if wanted("sallytime") {
+    if start(server, "sallytime").await? {
         sally_time(server).await?;
     }
-    if wanted("ground") {
+    if start(server, "ground").await? {
         ground(server, &mut feed).await?;
     }
-    if wanted("ridehit") {
+    if start(server, "ridehit").await? {
         ride_hit(server, &mut feed).await?;
     }
-    if wanted("powered") {
+    if start(server, "powered").await? {
         powered(server, &mut feed).await?;
     }
-    if wanted("hunt") {
+    if start(server, "hunt").await? {
         hunt(server).await?;
     }
-    if wanted("reach") {
+    if start(server, "reach").await? {
         reach(server, &mut feed).await?;
     }
-    if wanted("loadedonce") {
+    if start(server, "loadedonce").await? {
         loaded_once(server).await?;
     }
-    if wanted("kit") {
+    if start(server, "kit").await? {
         kit(server, &mut feed).await?;
     }
-    if wanted("kitchests") {
+    if start(server, "kitchests").await? {
         kit_chests(server, &mut feed).await?;
     }
-    if wanted("heal") {
+    if start(server, "heal").await? {
         heal(server, &mut feed).await?;
     }
-    if wanted("acid") {
+    if start(server, "acid").await? {
         acid(server).await?;
     }
-    if wanted("kiting") {
+    if start(server, "kiting").await? {
         kiting(server).await?;
         chased(server).await?;
     }
     if opt_in("kitetrace") {
         kite_trace(server).await?;
     }
-    if wanted("vweapons") {
+    if start(server, "vweapons").await? {
         vehicle_weapons(server, &mut feed).await?;
     }
-    if wanted("shotgun") {
+    if start(server, "shotgun").await? {
         shotgun(server).await?;
     }
-    if wanted("crafted") {
+    if start(server, "crafted").await? {
         crafted(server, &mut feed).await?;
     }
-    if wanted("carried") {
+    if start(server, "carried").await? {
         carried(server, &mut feed).await?;
     }
-    if wanted("capprobe") {
+    if start(server, "capprobe").await? {
         capsule_probe(server).await?;
     }
     Ok(())

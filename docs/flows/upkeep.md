@@ -71,12 +71,12 @@ flowchart TD
 | `guns`, `low` | `combat/defense_upkeep.lua` `upkeep`, `tick` | `defense/upkeep` |
 | `better` | `combat/ammo_upgrade.lua` `upgrade` | `turret-ammo/gun` |
 | `fight`, `urgent`, `wait` | `combat/defense_upkeep.lua` `upkeep`, `topup`; `job/jobs_break.lua` `may_break` | `tasks/cuts` |
-| `safe`, `told` | `combat/reload_safety.lua` `ask`; `combat/defense_upkeep.lua` `reachable`, `turn_back` | `defense/overrun` |
+| `safe`, `told` | `combat/reload_safety.lua` `ask`; `combat/defense_upkeep.lua` `reachable`; `combat/defense_reaction.lua` `watch_reloads`, `turn_back` | `defense/overrun` |
 | `ammo`, `load` | `combat/defense_upkeep.lua` `upkeep`, `serve` | `defense/upkeep`, `defense/reload` |
 | `make`, `crafts` | `combat/defense_upkeep.lua` `upkeep`; `combat/ammo_upgrade.lua` `fetch_rounds` | `defense/turretammo` |
 | `short` | `combat/defense_upkeep.lua` `upkeep` | `defense/upkeep` |
 
-It turns back on the way when the answer to "would it come back" changes. From a vehicle's seat it loads what it can reach, and gets out only for an empty turret. While at a job, too, it says why it leaves a turret it wouldn't come back from.
+It turns back on the way when the answer to "would it come back" changes. From a vehicle's seat it loads what it can reach, and gets out only for an empty turret by a way that is safe to walk; it says once which it leaves. While at a job, too, it says why it leaves a turret it wouldn't come back from.
 
 ## What was destroyed
 
@@ -116,10 +116,10 @@ What becomes of one lost part is one table, `auto/autopilot_rebuild_decide.lua`,
 
 | Fact | Answer | Goes up now | The rounds wait |
 |---|---|---|---|
-| something of its name stands there | `bind` | no | no |
+| it stands there, or a better one of its kind | `bind` | no | no |
 | a drill's spot with nothing left under it | `drop` | no | no |
 | the base's robots have it | `robots` | no | no |
-| given up on for a while: three failed tries, or a bus block that said so | `left` | no | no |
+| a part of the works, given up on for a while after three failed tries | `left` | no | no |
 | deadly there by a nest or a worm | `deadly` | no | no |
 | deadly there by what roams | `soon` | no | yes |
 | something that stays on its spot | `taken`: left out, and said | no | no |
@@ -127,7 +127,7 @@ What becomes of one lost part is one table, `auto/autopilot_rebuild_decide.lua`,
 | only what is its own to move is there | `clear`: in a trip of its own | yes | yes |
 | nothing | `hand` | yes | yes |
 
-A lost part of a column or a belt line has no mark for "given up": it goes on holding the rounds up.
+Whoever's part it is (the works, a column or line, a bus block): 5 minutes with nothing of theirs lost or put back, and what is still down holds the rounds up no longer, until the next loss. So does a side the pollution cloud nears that no turret has come to (`building/heldlong`).
 
 While this waits for plates that the ore lines no longer make, drill and furnace pairs go up to make them, and stay until the lines do again (`put_back` in `auto/autopilot_decide.lua`, `lines-race/coal-cut`). A line's furnace with ore but no fuel makes none. Plates go to those pairs first, then to what was destroyed, then to other builds.
 

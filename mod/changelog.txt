@@ -105,8 +105,14 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
-    - Better turret ammo is no longer held back by a destroyed part of a bus block it has given up on.
+    - Better turret ammo is no longer held back for ever by a destroyed thing or a guard turret that can't be put up: after 5 minutes with nothing lost or restored, it is made.
+    - A destroyed building with a better one of its kind already in its place no longer starts an empty job over and over.
+    - It no longer brings coal to its own electric furnaces and then says they won't accept it.
     - On a world whose only coal was in rocks, it no longer waits for coal for ever once they're gone: it burns the wood it has.
+    - A siege no longer walks in between its own turrets for the last tiles to a nest, where it was shut in and left them.
+    - A siege stands out of the sight of the nests' biters where its gun reaches that far.
+    - A siege whose place can't be walked to takes another instead of ending the clear; its stand is on ground that can be stood on.
+    - A siege's stand is measured for the side it stands on: a worm behind the nest no longer makes it refuse for want of range.
     - Turrets put down when bitten on a fetch or a craft during a clear are picked up again.
     - A clear that falls back says so at once, and goes back for its turrets once it's away and safe.
     - A clear counts its ammo however it ends, a hunt that fled or ran out of rounds says so, and turrets a reaction puts down after a failed clear are picked up.

@@ -397,6 +397,37 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         goal.lets_on = true assert(not move() and S.moved.g301, "moved twice")"#,
     )
     .await?;
+    // The bus's red science has replaced the build order's own: that isn't "given up", so it is never taken up again (it was, every half
+    // hour: the old assembler built beside the bus, research held meanwhile, and picked up again with a lab of the bus's). It falls when
+    // what replaced it is gone.
+    goal(
+        "red_replaced",
+        r#"local cells, again = mod('cells'), mod('autopilot_again')
+        local S = {bus_slots = {}, fails = {}, skipped = {}, science_lanes = {["automation-science-pack"] = "south"}, complete = true}
+        goal.item, goal.status, goal.lets_on, goal.block.bus = "automation-science-pack", "COMPLETE", true, {slot = 0}
+        local h = {state = function() return S end, tell = function() end}
+        local function move(old) return cells.move_to_bus(rec, {science = old or {}, inserters = {}}, h, true) end
+        local function marks() return tostring(S.skipped.science) .. " " .. tostring(S.skipped.science_gears) .. " " .. tostring(S.skipped.more_science) end
+        -- (As long as it takes keep-busy to take up all it gave up on: each wait is over, one a look.)
+        local function later() for _ = 1, 6 do S.again_check, S.again_at = 0, 0 for _, x in pairs(S.again or {}) do if x.due then x.due = game.tick end end again.again(S, 3, 9) end end
+        local function kept(when) assert(S.skipped.science and S.skipped.science_gears and S.skipped.more_science, when .. ": " .. marks()) end
+        local function fallen(when) assert(not (S.skipped.science or S.skipped.science_gears or S.skipped.more_science) and S.complete == nil, when .. ": " .. marks()) end
+        assert(move({{asm = m}}), "the old one isn't picked up") kept("picked up") later() kept("taken up again as if it had failed")
+        -- (None of its own to pick up: the bus's stands in all the same, or one is built beside it.)
+        S.skipped, S.again = {}, nil move() kept("the build order would build a hand-fed one beside the bus's")
+        -- (A save from before: marked as given up.)
+        S.skipped = {science = true, science_gears = true, more_science = true} S.again = nil move() later() kept("a save from before")
+        -- Its machines being put back, or a part of them lost to biters: still replaced.
+        goal.status, goal.lets_on = "ACTIVE", nil move() kept("being built again")
+        goal.status, goal.lost = "BLOCKED", true move() kept("a lost part to be put back")
+        for why, gone in pairs({["given up"] = function() goal.status, goal.lost = "BLOCKED", nil end,
+            ["a part the player took"] = function() goal.status = "PAUSED_BY_OWNER" end, ["cancelled"] = function() goal.status = "CANCELLED" end,
+            ["its lane released"] = function() S.science_lanes = nil end}) do
+          goal.status, goal.lets_on, S.science_lanes = "COMPLETE", true, {["automation-science-pack"] = "south"} move() kept("back")
+          S.complete = true gone() move() fallen(why)
+        end"#,
+    )
+    .await?;
     // A measured one's missing part that can't be put back three times: it still works, it isn't blocked.
     goal(
         "goal_part_lost",

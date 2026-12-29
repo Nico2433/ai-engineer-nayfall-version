@@ -2,6 +2,7 @@
 //! `cell<TAB>case<TAB>word`. `building.txt` keeps today's faults (case, word): a case whose word is wrong must have its line there, one
 //! that comes out right must not, so a mend shows as "right now: take its line out". A scene that can't be made says so and fails.
 //! `ONLY=a,b` runs some; `quality`, `coldpaste` and `coldmany` need TEST_SPACE_AGE=1.
+mod big;
 mod goal;
 mod hand;
 mod mine;
@@ -17,12 +18,17 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 28] = [
+pub(super) const CASES: [(&str, &str, bool); 41] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
     ("stagerows", "ok", false),
     ("lostrows", "ok", false),
-    ("gaveup", "waits, then rounds", false),
+    ("betterstands", "no job, 0 lost", false),
+    (
+        "heldlong",
+        "works waits rounds waits; column waits rounds waits; block waits rounds waits; guard waits rounds waits",
+        false,
+    ),
     ("lastone", "others up", false),
     ("linetaken", "NO_PLACEMENT at once", false),
     ("lostblock", "forgotten", false),
@@ -42,6 +48,18 @@ pub(super) const CASES: [(&str, &str, bool); 28] = [
     ("wallsin", "outside", false),
     ("aside", "placed", false),
     ("lake", "built", false),
+    ("standghost", "named", false),
+    ("beltrow", "never", false),
+    ("edge", "spot", false),
+    ("boxedin", "placed", false),
+    ("heldtree", "placed", false),
+    ("heldstep", "placed", false),
+    ("wallbox", "outside", false),
+    ("lakenever", "waits, then says", false),
+    ("lakeothers", "others built", false),
+    ("bigways", "built", false),
+    ("bigreach", "built", false),
+    ("oddtree", "built", false),
     ("nestghost", "refused", false),
     ("wallghost", "named", false),
     ("coldpaste", "built, says cold", true),
@@ -142,6 +160,7 @@ pub async fn run() -> R<()> {
     let only = select("ONLY", &names)?;
     let options = StartOptions {
         space_age: space_age(),
+        fixture_mods: vec![big::boxes()],
         ..StartOptions::port(ports::BUILDING)
     };
     with_server("building", options, async |server: &Server| {
@@ -195,7 +214,8 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "givenback" => lua(server, include_str!("building/back.lua")).await,
             "stagerows" => lua(server, include_str!("building/stage.lua")).await,
             "lostrows" => lua(server, include_str!("building/lost.lua")).await,
-            "gaveup" => lua(server, include_str!("building/gaveup.lua")).await,
+            "betterstands" => lua(server, include_str!("building/betterstands.lua")).await,
+            "heldlong" => lua(server, include_str!("building/heldlong.lua")).await,
             "lostblock" => goal::lost_block(server).await,
             "quality" => goal::quality(server).await,
             "settings" => goal::settings(server).await,
@@ -216,6 +236,18 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "wallghost" => site::walled_ghost(server).await,
             "wallsin" => hand::walls_in(server).await,
             "aside" => hand::aside(server).await,
+            "standghost" => hand::stand_ghost(server).await,
+            "beltrow" => hand::belt_row(server).await,
+            "edge" => hand::edge(server).await,
+            "boxedin" => hand::boxed_in(server).await,
+            "heldtree" => hand::held_tree(server).await,
+            "heldstep" => hand::held_step(server).await,
+            "wallbox" => hand::wall_box(server).await,
+            "bigways" => big::big_ways(server).await,
+            "bigreach" => big::big_reach(server).await,
+            "oddtree" => big::odd_tree(server).await,
+            "lakenever" => hand::lake_never(server).await,
+            "lakeothers" => hand::lake_others(server).await,
             _ => hand::lake(server).await,
         };
         match &word {

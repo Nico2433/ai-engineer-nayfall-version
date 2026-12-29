@@ -334,8 +334,10 @@ local function decide(rec, w, keep_busy)
   if not action and held then action = open(rec, maintenance(rec, w)) end
   -- The labs never stand without a technology once the base is up, whatever the engineer is on: it takes no trip. (The last thing `choose`
   -- comes to, it wasn't reached for half an hour while the machines always wanted something. After it: a goal that needs one asked first.)
+  -- Up: the build order is done with, or its own technologies are researched (before that it picks them, in its order). Not only the
+  -- first: a step it takes up anew, waiting for plates, left the labs idle ten minutes.
   local s = state(rec)
-  if keep_busy and s.complete and s.route == "vanilla" and not rec.entity.force.current_research and game.tick >= (s.pick_at or 0) then
+  if keep_busy and (s.complete or ap_build_order.researched(rec.entity.force)) and s.route == "vanilla" and not rec.entity.force.current_research and game.tick >= (s.pick_at or 0) then
     s.pick_at = game.tick + PICK_EVERY
     cells.pick_research(rec, w, H)
   end

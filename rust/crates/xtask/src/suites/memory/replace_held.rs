@@ -7,7 +7,7 @@ use serde_json::json;
 
 /// The order is pending and the car is at hand: stopped, nothing starts and the order stays; the hold lifted, it can go on.
 pub(super) async fn run(server: &Server) -> R<()> {
-    lua(server, "rec.keep_held = true storage.ai_turn = {} rec.entity.insert{name = 'car', count = 1} rec.entity.insert{name = 'coal', count = 40} M.replacing(rec).pending.retry = nil storage.held_from = game.tick rcon.print('ok')").await?;
+    lua(server, "mod('stopped').hold(rec, 'player') storage.ai_turn = {} rec.entity.insert{name = 'car', count = 1} rec.entity.insert{name = 'coal', count = 40} M.replacing(rec).pending.retry = nil storage.held_from = game.tick rcon.print('ok')").await?;
     until(
         server,
         "some looks to pass",
@@ -24,6 +24,6 @@ pub(super) async fn run(server: &Server) -> R<()> {
         json!([true, true, 1]),
         "stopped: the order waits"
     );
-    lua(server, "rec.keep_held = nil rcon.print('ok')").await?;
+    lua(server, "mod('stopped').let_go(rec) rcon.print('ok')").await?;
     Ok(())
 }

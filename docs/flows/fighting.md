@@ -33,9 +33,9 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `hit` | `combat/defense_vehicle.lua` `engineer_hit`, `real_attack`; `combat/defense_reaction.lua` `engaged` | `defense/attacked`, `defense/kitetrace` |
-| `may`, `on` | `job/jobs_break.lua` `may_break`; `crew/engineer_reflex.lua` `defend` | `tasks/cuts` |
-| `evade`, `calm` | `job/jobs.lua` `over`; `combat/defense_fortify.lua` `on_defense_finished` | `defense/attacked` |
+| `hit` | `combat/defense_reaction.lua` `engineer_hit`, `look`, `engaged`; `combat/defense_attack.lua` `real_attack` | `defense/attacked`, `defense/kitetrace` |
+| `may`, `on` | `job/jobs_break.lua` `may_break`; `crew/engineer_reflex.lua` `sight`, `defend` | `tasks/cuts` |
+| `evade`, `calm` | `job/jobs.lua` `over`; `combat/defense_reaction.lua` `kinds.evade.finished` | `defense/attacked` |
 | `how` | `combat/defense_reaction.lua` `stance`, `under_guns` | `defense/comes-through`, `defense/outmatched` |
 | `kite` | `combat/defense_reaction.lua` `kite_vector`, `kite` | `defense/kiting`, `defense/acid` |
 | `back` | `combat/defense_reaction.lua` `refuge`, `loaded_turret` | `defense/outmatched` |
@@ -100,7 +100,7 @@ flowchart TD
 |---|---|---|
 | `bite`, `told` | `combat/defense_attack.lua` `note_attack`; `combat/sally.lua` `on_bite` | `defense/sally`, `defense/attack-note` |
 | `turrets`, `wait` | `combat/sally.lua` `covered`, `wanted` | `defense/sally` |
-| `who` | `combat/sally.lua` `pick`, `free`; `combat/clear_estimate.lua` `outmatched_crowd` | `defense/sally-two` |
+| `who` | `combat/sally.lua` `pick`, `free`; `combat/match.lua` `meets` | `defense/sally-two` |
 | `stay` | `combat/sally.lua` `holds`; `combat/guards.lua` `decide` | `defense/sally-two` |
 | `go` | `combat/sally.lua` `go`; `combat/clear_job.lua` `sally_arm`, `sally_fill` | `defense/sally` |
 | `hunt`, `done` | `combat/clear_job.lua` `sally_go`, `hunt` | `defense/sally`, `defense/hunt` |

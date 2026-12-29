@@ -693,15 +693,6 @@ function phases.measure(b, rec)
   block_watch.start(b, per_s, not b.short and M.measured ~= nil and M.measured(rec, goal) > 0)
 end
 
--- Whether the block hung for goal `goal_id` of engineer `engineer` has given up, for now, on what it lost: said once, and tried again
--- much later or at once with something new (block_parts.mend).
-function M.gave_up(engineer, goal_id)
-  for _, b in pairs(storage.blocks and storage.blocks.list or {}) do
-    if b.engineer == engineer and b.goal_id == goal_id then return b.mend ~= nil and b.mend.told == true end
-  end
-  return false
-end
-
 -- A step of every block that is under way. Its engineer dead or away: it waits.
 function M.tick()
   local all = storage.blocks

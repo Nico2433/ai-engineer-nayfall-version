@@ -354,15 +354,14 @@ function stages.recover(rec, job)
   if job.over then
     if not fit_to_fetch(rec.entity) then next_stage(job, "over") return end
   elseif hurt(rec, job) then return end
-  local there, why = walk(rec, job, job.stand, true, true)
+  -- (Within its hands' reach of them, not on the stand: its own turrets can stand on that very spot, and no path is no reason to
+  -- leave them there.)
+  local there, why = walk(rec, job, job.stand, true, true, 4, true)
   if why then return finish(rec, job, why) end
   if not there then return end
-  local e, plan = rec.entity, job.plan
+  local plan = job.plan
   clear_walk.tally(job)
-  job.seen = nil -- (what comes back to the pack with a turret wasn't fired; one that can't be picked up is watched again)
-  for _, t in ipairs(standing(job)) do
-    if e.mine_entity(t) then job.recovered = job.recovered + 1 end
-  end
+  clear_walk.pick_up(rec, job)
   standing(job) -- (the ones picked up are gone from the list)
   job.lost = job.placed - job.recovered - #job.turrets
   if (job.stalled or 0) >= 2 then return finish(rec, job, "the turrets stopped making headway with " .. plan.ammo) end
