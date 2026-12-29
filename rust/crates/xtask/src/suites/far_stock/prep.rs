@@ -74,6 +74,17 @@ fn scenes() -> Vec<Scene> {
                 "T.lack==nil or T.lack",
             ],
         ),
+        Scene {
+            name: "one no for one unchanged chest it may not take from, asked every second for a minute",
+            on: true,
+            setup: "chest(20.5,0.5,'iron-plate',50) e.insert{name='iron-plate',count=1000}",
+            act: "T.codes,T.n={},0 e.begin_crafting{recipe='iron-gear-wheel',count=200}",
+            meanwhile: "if T.codes and T.n<60 and (not T.at or game.tick-T.at>=60) then T.at,T.n=game.tick,T.n+1 local a=S.where(rec,{item='iron-plate',need=10,row='any'}) T.codes[a.no and a.no.code or a.state]=true if T.n==60 and e.crafting_queue_size>0 then e.cancel_crafting{index=1,count=200} end end",
+            want: &[
+                "T.n==60 or T.n",
+                "(T.codes.storage==true and next(T.codes,next(T.codes))==nil) or serpent.line(T.codes)",
+            ],
+        },
         scene(
             "a list takes from the kit chest first, or last for its owner",
             true,

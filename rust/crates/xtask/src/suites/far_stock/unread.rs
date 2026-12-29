@@ -51,7 +51,10 @@ fn scenes() -> Vec<Scene> {
             "planning: what a chest holds is there before the base is read",
             "fed(20.5,0.5,'iron-plate',300) fed(-20.5,0.5,'transport-belt',50)",
             "storage.base_supply=nil rec.own_view=nil T.n=mod('goals').outside.have(rec,'iron-plate')",
-            &["T.n>0", "T.n==mod('goals').outside.have(rec,'iron-plate')"],
+            &[
+                "T.n>0",
+                "T.n==mod('goals').outside.have(rec,'iron-plate') or 'was '..T.n..', now '..mod('goals').outside.have(rec,'iron-plate')..', base read '..tostring(B.ready(rec))..', in the pack '..e.get_item_count('iron-plate')",
+            ],
         ),
         Scene {
             name: "a guest's clear stays a guest's when the owner speaks during the look",
