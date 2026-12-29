@@ -8,6 +8,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local goals = require("scripts.production.goals")
+local decide = require("scripts.auto.autopilot_rebuild_decide")
 local danger = require("scripts.knowledge.danger")
 local parts = require("scripts.knowledge.parts")
 local by_type = require("scripts.core.built")
@@ -129,35 +130,44 @@ local function trip(rec, w, places)
   return {kind = "steps", args = {steps = steps}, describe = "putting back what was destroyed", info = {works = true}}
 end
 
--- Whether the lost part `key` of the works is the hand's to put back now: not one the robots take (`robots`: theirs, by key), not one
--- left a while after MAX_FAILS (autopilot_again takes it up again), not where it is deadly (`near`: by chunk, asked once a call).
--- `owed`: whether it will be: what roams there goes again, a nest or a worm stays.
-local function hands(s, near, rec, key, part, robots, owed)
-  if robots[key] or (s.fails and s.fails[FAILS .. key] or 0) >= ap_core.MAX_FAILS then return false end
-  local position = {x = part.x, y = part.y}
-  local chunk = geometry.chunk_key(position)
-  near[chunk] = near[chunk] or danger.assess(rec.entity.surface, position, rec.entity.force)
-  return near[chunk].level ~= "deadly" or owed and not near[chunk].base or false
+-- The facts of the lost part `key` that cost little, for autopilot_rebuild_decide: the base's robots have it (`robots`: theirs, by key).
+local function facts(robots, key) return {robots = robots[key] ~= nil and robots[key] ~= false} end
+
+-- Of a part of the works: left a while after MAX_FAILS (autopilot_again takes it up again), or deadly there (`near`: by chunk, asked
+-- once a call): what roams goes again, a nest or a worm stays.
+local function works_facts(s, near, rec, key, part, robots)
+  local f = facts(robots, key)
+  f.left = (s.fails and s.fails[FAILS .. key] or 0) >= ap_core.MAX_FAILS
+  f.danger = function()
+    local position = {x = part.x, y = part.y}
+    local chunk = geometry.chunk_key(position)
+    near[chunk] = near[chunk] or danger.assess(rec.entity.surface, position, rec.entity.force)
+    if near[chunk].level ~= "deadly" then return nil end
+    return near[chunk].base and "stays" or "roams"
+  end
+  return f
 end
 
 -- Whether something is down that the hand will put back, of the works and of the goals that run or are hurt. Asks: changes nothing.
 function P.owed(rec)
   local keep_busy = (storage.keep_busy or {})[rec.id] == true
-  -- (`works`: what is left alone is the works' alone, a goal's parts are its builder's.)
-  local function down(holder, works)
+  -- (`ask` gives a part's facts: the works' may be left or deadly.)
+  local function down(holder, ask)
     local lost = parts.lost(holder)
-    local robots, near = jobs.robots_would(rec, holder, lost), {}
+    local robots = jobs.robots_would(rec, holder, lost)
     for _, x in ipairs(lost) do
-      if not robots[x[1]] and (not works or hands(rec.auto, near, rec, x[1], x[2], robots, true)) then return true end
+      if decide.ANSWERS[decide.decide(ask(robots, x[1], x[2]))].owed then return true end
     end
     return false
   end
   -- (Only for what will be seen to: keep-busy off, the works are left.)
   local works = keep_busy and ap_core.on_nauvis(rec) and rec.auto and rec.auto.works
-  if works and works.surface == rec.entity.surface.name and down(works, true) then return true end
+  local near = {}
+  if works and works.surface == rec.entity.surface.name
+      and down(works, function(robots, key, part) return works_facts(rec.auto, near, rec, key, part, robots) end) then return true end
   for _, list in ipairs({goals.runnable(rec, keep_busy), goals.hurt(rec, keep_busy)}) do
     for _, goal in ipairs(list) do
-      if goal.lost and down(goal) then return true end
+      if goal.lost and down(goal, facts) then return true end
     end
   end
   return false
@@ -179,25 +189,34 @@ function P.rebuild(rec, w)
     local p, item = {x = part.x, y = part.y}, prototypes.entity[part.name].items_to_place_this[1].name
     local standing = util.standing(surface, force, part.name, p)
     local dir = (part.dir or 0) / 4
-    if standing then
-      parts.bind(rec.id, works, standing)
-    elseif dry_at(surface, prototypes.entity[part.name], p) then
-      parts.drop(works, key)
-    elseif hands(s, near, rec, key, part, robots) then -- (Else the robots have it, or it is left a while.)
+    local f = works_facts(s, near, rec, key, part, robots)
+    f.standing = standing ~= nil
+    f.dry = function() return dry_at(surface, prototypes.entity[part.name], p) end
+    local stays, to
+    f.ground = function()
       local answer = ap_footprint.ground(rec, {item, p, dir})
-      local fits, stays = not answer.no, answer.by and answer.by.entity
-      local to = stays and part.type == "electric-pole" and ap_footprint.pole_swap(e, {position = p}, {})
-      if stays then
-        parts.drop(works, key)
-        if to then p = to else left[#left + 1] = part.name .. " at " .. geometry.short_text(p) .. " (" .. stays.name .. " stands there)" end
-      end
-      if to or not stays then
-        local list = not (fits or to) and moving or (POWER[part.type] or part.fuel or coal[key]) and first or rest
-        list[#list + 1] = {item, {position = p, direction = dir, recipe = part.recipe, belt_type = part.belt_type,
-          back = not to and (part.quality or "normal") or nil}, d = util.distance(p, e.position), key = key,
-          fails = s.fails[FAILS .. key] or 0}
-        if to then parts.plan(rec.id, works, list[#list]) end
-      end
+      stays = answer.by and answer.by.entity
+      return stays and "stays" or answer.no and "moves" or nil
+    end
+    f.other = function()
+      to = part.type == "electric-pole" and ap_footprint.pole_swap(e, {position = p}, {})
+      return to
+    end
+    local answer = decide.decide(f)
+    if answer == "bind" then
+      parts.bind(rec.id, works, standing)
+    elseif answer == "drop" then
+      parts.drop(works, key)
+    elseif answer == "taken" then
+      parts.drop(works, key)
+      left[#left + 1] = part.name .. " at " .. geometry.short_text(p) .. " (" .. stays.name .. " stands there)"
+    elseif decide.ANSWERS[answer].hand then
+      if to then parts.drop(works, key); p = to end
+      local list = answer == "clear" and moving or (POWER[part.type] or part.fuel or coal[key]) and first or rest
+      list[#list + 1] = {item, {position = p, direction = dir, recipe = part.recipe, belt_type = part.belt_type,
+        back = not to and (part.quality or "normal") or nil}, d = util.distance(p, e.position), key = key,
+        fails = s.fails[FAILS .. key] or 0}
+      if to then parts.plan(rec.id, works, list[#list]) end
     end
   end
   if #left > 0 then ap_core.tell(rec, "Not put back, something else has the spot now: " .. table.concat(left, ", ") .. ".") end
