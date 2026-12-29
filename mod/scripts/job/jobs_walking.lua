@@ -213,6 +213,18 @@ local function step_walk(rec, walk, job)
     if not shut_in.tick(rec) then walk.path, walk.no_path, walk.blocked, walk.stuck = nil, nil, nil, nil end
     return nil
   end
+  -- (A walk that was stuck and is still looking whether it is shut in: no step meanwhile.)
+  if walk.looking then
+    local why = shut_in.start(rec)
+    if why == "looking" then return nil end
+    walk.looking = nil
+    if why == true then
+      walk.escaped, walk.repaths = true, 0
+      return nil
+    end
+    walk.shut = why or shut_in.crowd(rec)
+    return unstick(rec, walk)
+  end
   if util.distance(e.position, walk.target) <= walk.radius or walk.goal and util.distance(e.position, walk.goal) <= walk.radius then
     e.walking_state = {walking = false}
     return "arrived"
@@ -222,7 +234,10 @@ local function step_walk(rec, walk, job)
   if walk.blocked and walk.strict and not walk.escaped then
     walk.blocked = nil
     local why = shut_in.start(rec)
-    if why == true then
+    if why == "looking" then
+      walk.blocked = true
+      return nil
+    elseif why == true then
       walk.escaped = true
       return nil
     elseif why then
@@ -308,6 +323,10 @@ local function step_walk(rec, walk, job)
       if walk.repaths > REPATHS then
         -- (Stuck, and the pathfinder had said no: closed in by what was built?)
         local why = walk.blocked and not walk.escaped and shut_in.start(rec)
+        if why == "looking" then
+          walk.looking = true
+          return nil
+        end
         if why == true then
           walk.escaped, walk.repaths = true, 0
           return nil

@@ -37,7 +37,7 @@
 4 G crew/vehicle_route: what its vehicle would scrape; the list of the force's vehicles
 2 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
-11 G core/walkable: what stands in the way of walking there, and where a body may stand, the straight ways out asked before the ground is read
+13 G core/walkable: what stands in the way of walking there, and where a body may stand, the straight ways out asked before the ground is read, and a wide pocket asked tile by tile
 3 G core/where: its own questions: what stands that makes a base, a region counted, then its chunks read; free ground beside a named place
 1 G crew/engineer_care: its own question: a fish within reach
 2 G crew/marks: what stands at a pinged point

@@ -15,7 +15,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Reveals the map along its route unless switched off | Chart the map around engineers | `crew/chart.lua` | `game/chart` | tested |
 | Puts a tag on the map and removes its own tags, not a player's | `marks` | `crew/marks.lua` | `game/marks-put` | tested |
 | Reports getting stuck across water, or teleports and says so | Teleport when stuck | `job/jobs_walking.lua` | `game/stuck`, both settings | tested |
-| Gets out when buildings close it in | Walking | `job/shut_in.lua` | `tasks/shut-out`, `tasks/shut-whole` (put back whole), `tasks/shut-walls-named` | tested |
+| Gets out when buildings close it in | Walking | `job/shut_in.lua` | `tasks/shut-out`, `tasks/shut-whole` (put back whole), `tasks/shut-walls-named`, `building/ringwide`, `building/ringplace`, `building/ringbiters` | tested |
 | Names the obstacle and suggests a free spot | `place` | `job/kind_place.lua` | `tasks/big-blocker`, `tasks/areas`, `tasks/tower-spot` | tested |
 | Starts Nauvis with drill/furnace pairs and a four-drill coal ring | Build order | `auto/autopilot_build.lua` | `autopilot/base`, `autopilot/coal-loop` | tested |
 | Replaces the pairs with electric drills and belted smelting rows | Ore lines | `auto/autopilot_ore_lines.lua` | `autopilot/ore-lines`: plates reach chests | tested |

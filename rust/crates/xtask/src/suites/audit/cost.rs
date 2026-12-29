@@ -300,6 +300,30 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         timed(server, name, limit, work, &code).await?;
     }
 
+    // A walk the pathfinder says no to asks whether the engineer is shut in: on open ground (the flood in tiles reaches its edge),
+    // in rings of lamps, which it may not take (the whole pocket is read), and in the same of its own walls (one is chosen,
+    // and the ways to it and out are found), 40 by 20 and 100 by 100. One call is one tick's share of a look.
+    for (name, w, h, block) in [
+        ("shut_open", 0, 0, "small-lamp"),
+        ("shut_far", 40, 20, "small-lamp"),
+        ("shut_huge", 100, 100, "small-lamp"),
+        ("shut_wall", 40, 20, "stone-wall"),
+        ("shut_huge_wall", 100, 100, "stone-wall"),
+    ] {
+        let code = format!(
+            r#"local made = {{}} e.teleport({{0.5, 0.5}}) local w, h = {w}, {h}
+            if w > 0 then local l, t = -math.floor(w / 2), -math.floor(h / 2)
+              for x = l - 1, l + w do made[#made + 1] = put("{block}", x + 0.5, t - 0.5) made[#made + 1] = put("{block}", x + 0.5, t + h + 0.5) end
+              for y = t, t + h - 1 do made[#made + 1] = put("{block}", l - 0.5, y + 0.5) made[#made + 1] = put("{block}", l + w + 0.5, y + 0.5) end end
+            local S = mod('shut_in')
+            go = function() S.start(rec) rec.escape = nil end
+            rec.looking = nil local got = S.start(rec) for _ = 1, 400 do if got == "looking" then got = S.start(rec) end end
+            assert((got == nil) == (w == 0) and got ~= "looking", tostring(got)) assert(w == 0 or (rec.escape ~= nil) == ("{block}" == "stone-wall"), tostring(got)) rec.escape = nil
+            clean = function() rec.looking = nil for _, m in ipairs(made) do m.destroy() end end"#
+        );
+        timed(server, name, 8.0, 2.5, &code).await?;
+    }
+
     // A lab's place by the base's forty nearest poles, with room for a pole everywhere and for a lab nowhere: a share a decision, and
     // the same no in the end. (19 ms; asking every spot anew for each pole took 342.)
     timed(
