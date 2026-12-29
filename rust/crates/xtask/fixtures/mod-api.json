@@ -492,10 +492,15 @@
     "unlocked": "function"
   },
   "autopilot_rebuild": {
+    "HOLD": "number",
     "finished": "function",
     "news": "function",
     "owed": "function",
     "rebuild": "function"
+  },
+  "autopilot_rebuild_decide": {
+    "ANSWERS": "table",
+    "decide": "function"
   },
   "autopilot_routes": {
     "GENERAL_RATE": "number",
@@ -2707,6 +2712,7 @@
     "gathered": "function",
     "ghost_taken": "function",
     "give_up": "function",
+    "holds_rounds": "function",
     "left_alone": "function",
     "lost": "function",
     "next": "function",
