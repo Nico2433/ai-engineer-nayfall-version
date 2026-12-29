@@ -126,7 +126,7 @@ To add a job kind:
 | `job/kind_craft.lua` | Hand-crafting |
 | `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request; a craft the owner asked for also takes from the chests given for gear (the kit chest) |
-| `job/supply.lua` | THE one look for an item: its own, given chests, the force's production, landing pads and far chests gathered (`plan`, `find`, `take_steps`) |
+| `job/supply.lua` | THE one look for an item: its own, given chests, the force's production, landing pads and far chests gathered (`plan`, `find`, `take_steps`). While the base isn't read, `count` and the takes refuse, `so_far` says only what there is, `by_index` answers planning from the index |
 | `job/supply_decide.lua` | The working out of supply's choice, by one table of who asks (`ROWS`): handed facts, gives the places; reads nothing of the game |
 | `job/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
 | `job/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |

@@ -140,6 +140,47 @@ async fn restock(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// What can't be loaded at all is still told of: nothing before the base is read, then by a later pass.
+async fn told(server: &Server) -> R<()> {
+    server
+        .lua(&format!(
+            "{PRE}{CLEAN} settings.global['ai-engineer-use-force-production']={{value=true}} storage.base_supply=nil rec.own_view=nil own(rec,put('gun-turret',6,-6)) rec.defense={{kit_on=false}} rcon.print(1)"
+        ))
+        .await?;
+    let ask = format!("{PRE} rcon.print(tostring(rec.defense.short~=nil))");
+    let mut got = String::new();
+    for _ in 0..120 {
+        wait_ticks(server, 10).await?;
+        got = server.lua(&ask).await?.trim().to_string();
+        if got == "true" {
+            break;
+        }
+    }
+    server.lua(&format!("{PRE}{CLEAN} rcon.print(1)")).await?;
+    check!(
+        "far-stock/unread",
+        got == "true",
+        "an empty turret nothing can load is told of once the base is read: {got}"
+    );
+    Ok(())
+}
+
+/// A new goal asked while the index isn't read says it doesn't know who makes the item, and still starts at once.
+async fn makers(server: &Server) -> R<()> {
+    let got = server
+        .lua(&format!(
+            "{PRE}{CLEAN} local I=mod('index') local was=I.NOW I.NOW=0 storage.find_index=nil local ok,r=pcall(mod('tools').run,0,'goal',{{item='iron-gear-wheel'}}) I.NOW=was rcon.print(tostring(ok and type(r)=='table' and r.base_already_makes~=nil)..' '..serpent.line(r):sub(1,600))"
+        ))
+        .await?;
+    server.lua(&format!("{PRE}{CLEAN} rcon.print(1)")).await?;
+    check!(
+        "far-stock/unread",
+        got.starts_with("true"),
+        "who makes it already is not left out while unread: {got}"
+    );
+    Ok(())
+}
+
 /// The look, walking: back and forth 9 tiles while it is made, it still ends. (Fewer cells a tick: it takes longer than a step.)
 async fn walking(server: &Server) -> R<()> {
     server
@@ -176,6 +217,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     wait_ticks(server, 1).await?;
     // (Both are played whatever the first says.)
     let walked = walking(server).await.and(refused(server).await);
+    let walked = walked.and(told(server).await);
+    let walked = walked.and(makers(server).await);
     let kit = restock(server).await;
     let scenes = run(server, "far-stock/unread", &scenes()).await;
     walked.and(kit).and(scenes)

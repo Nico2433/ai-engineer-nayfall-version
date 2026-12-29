@@ -239,7 +239,7 @@ async fn kind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> 
                     ammo.len() + 1
                 ));
             }
-            let plan = modj(server, "local r=storage.engineers[0] local p=mod('kit').fetch_plan(r) local kinds={} \
+            let plan = modj(server, "local r=storage.engineers[0] do local B=mod('base_supply') B.ready(r) for _=1,200 do if storage.base_supply then B.build_views(storage.base_supply) end end end local p=mod('kit').fetch_plan(r) local kinds={} \
                  for _,w in ipairs(p) do if prototypes.item[w.item].type=='ammo' then kinds[#kinds+1]=w.item..' x'..w.count end end \
                  rcon.print(helpers.table_to_json({kinds=kinds,considered=p.guns_considered}))")
                 .await?;

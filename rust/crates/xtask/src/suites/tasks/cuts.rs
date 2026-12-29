@@ -303,6 +303,10 @@ for _, how in ipairs({"alone", "told to stay"}) do
     local t = put(rec, "gun-turret", 10, 6)
     e.get_main_inventory().insert{name = "firearm-magazine", count = 3}
     rec.defense = {kit_on = false}
+    -- (Read first: a shortage is told only of a base that was looked through.)
+    local B = mod("job.base_supply")
+    B.ready(rec)
+    for _ = 1, 200 do if storage.base_supply then B.build_views(storage.base_supply) end end
     mod("combat.defense").upkeep_turn(rec)
     local n = t.get_inventory(defines.inventory.turret_ammo).get_item_count()
     local short = rec.defense.short
