@@ -79,6 +79,17 @@ local function close_by(rec, radius)
   end
   return c.unit and c.unit.valid and c.unit or nil
 end
+-- A job running for turrets of its own (`turrets`: where they are, nil when it runs anywhere else) says whether it may fire
+-- (`job.fires`): a gun that slows the walk is held until it stands there. Firing as it ran, they close round it and it never gets
+-- there. Toward home or open ground they catch it anyway, and a gun that doesn't slow it shoots on.
+function M.running(rec, job, turrets)
+  local e = rec.entity
+  local i = turrets and e.selected_gun_index
+  local gun = i and e.get_inventory(defines.inventory.character_guns)[i]
+  local held = gun and gun.valid_for_read and (gunproto.attack(gun.prototype).movement_slow_down_factor or 0) > 0
+  job.fires = nil
+  if held then job.fires = false end
+end
 function M.aim(rec, want)
   local e = rec.entity
   if want.defence then
@@ -92,6 +103,7 @@ function M.aim(rec, want)
     elseif e.health < e.max_health * BADLY_HURT then at = foe.position end
   end
   if at and want.guard and guarded(rec, want.guard, at) then hold = true end
+  if rec.job and rec.job.fires == false then hold = true end
   local shooter = want.vehicle or e
   if slot and shooter.selected_gun_index ~= slot then shooter.selected_gun_index = slot end
   -- (`rec.shooting`: the trigger is pulled, whoever asked. A job cut short doesn't let go of it: `defend` does, with nothing to shoot at.)

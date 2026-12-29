@@ -251,10 +251,12 @@ local function hurt(rec, job)
   job.flee_why = retreat_why(rec, job)
   -- (A hunt of loose units has no safe spot of a nest group's: one is found away from the hostiles near.)
   job.safe = job.safe or safe_spot(rec)
+  job.to_turrets = arms.defenders(e.surface, e.force, job.safe, 12, 1)[1] ~= nil or nil
   next_stage(job, "flee")
   return true
 end
 function stages.flee(rec, job)
+  engineer.running(rec, job, job.to_turrets and job.safe or nil)
   if walk(rec, job, job.safe) then return finish(rec, job, job.flee_why) end
 end
 function stages.approach(rec, job)

@@ -690,6 +690,7 @@ jobs.kinds.evade = {
       if job.stance == "fighting" then
         rec.defense = rec.defense or {}
         local dx, dy = kite_vector(rec, hostile, fires)
+        engineer.running(rec, job, nil)
         if dx then
           -- (Turning is bounded, so changing side or backing off is an arc, not a flip; in a puddle the way out can't wait.)
           local want = math.atan2(dy, dx)
@@ -705,6 +706,7 @@ jobs.kinds.evade = {
         end
       elseif full then
         job.move, job.alt, job.frac, job.heading, job.to, job.way = nil, nil, nil, nil, nil, nil
+        engineer.running(rec, job, nil)
         if job.stance == "to turrets" or job.stance == "retreating" then
           local turret = loaded_turret(rec, 60)
           if not turret and job.stance == "to turrets" and not job.dropped then
@@ -715,6 +717,7 @@ jobs.kinds.evade = {
             job.to = where
             if util.distance(e.position, at) > (where == "its loaded turrets" and 3.5 or 6) then
               job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
+              engineer.running(rec, job, where == "its loaded turrets" and at or nil)
               if util.distance(e.position, at) > 12 and wedged(e, job, now) then job.way = {x = at.x, y = at.y} end
             end
           end
