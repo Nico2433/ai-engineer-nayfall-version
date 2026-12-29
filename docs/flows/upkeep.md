@@ -110,7 +110,7 @@ flowchart TD
 | `hand`, `done` | `auto/autopilot_rebuild.lua` `trip`, `held` | `audit/robots_rebuild` |
 | `ok`, `leave` | `auto/autopilot_rebuild.lua` `finished` | no case |
 
-No case in play: `later`, `ok`, `leave`.
+No case: `later`, `ok`, `leave`.
 
 What becomes of one lost part is one table, `auto/autopilot_rebuild_decide.lua`, the facts asked in this order. The last column is what the turrets' better rounds wait for (`building/lostrows`, every row and cell).
 
