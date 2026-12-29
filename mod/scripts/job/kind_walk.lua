@@ -28,9 +28,9 @@ local kind_walk = {
     if args.base then
       local asker = util.asking(rec)
       local by = asker and asker.index
-      return {asker = by, since = game.tick, describe = "walking to the base", order = args.external}
+      return {asker = by, since = game.tick, describe = "walking to the base", order = args.external, named = true}
     end
-    local job = {order = args.external}
+    local job = {order = args.external, named = args.named}
     head_for(rec, job, args)
     return job
   end,
@@ -44,7 +44,9 @@ local kind_walk = {
     end
     -- (`loose`, for a walk inside another job: no definite "no path" ends it, it heads straight and the stuck handling decides.)
     if approach(rec, job, job.target, job.radius or 1.5, not job.loose) then
-      return {position = util.pos(rec.entity.position)}
+      local at = rec.entity.position
+      return {position = util.pos(at),
+        note = util.distance(at, job.target) > job.radius + 4 and job.walk.goal and locate.short_of(job.target, at) or nil}
     end
   end,
 }
