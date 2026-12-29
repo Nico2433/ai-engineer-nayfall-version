@@ -404,6 +404,61 @@ async fn things(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// With twelve better corpses to go back for, a thirteenth worth less is not said to hold nothing: what it says of it is true,
+/// in the news of one death and in a fight's summary, and `pick_up` there does get its things.
+async fn thirteenth(server: &Server) -> R<()> {
+    modl(server, "local s, D = game.surfaces[1], mod('deaths') D.QUIET = 120 \
+        local r = mod('engineer_body').create(10, s, game.forces.player, {x = 30, y = -60}, {1, 1, 1}, 'Ten', 710) storage.thirteenth = {} \
+        for i = 1, 12 do local c = s.create_entity{name = 'character-corpse', position = {20 + 2 * i, -45}, inventory_size = 5} \
+          c.get_inventory(defines.inventory.character_corpse).insert{name = 'stone-brick', count = 30} D.add_corpse(r, c) storage.thirteenth[i] = c end \
+        r.entity.clear_items_inside() r.entity.insert{name = 'iron-plate', count = 20} r.entity.die() rcon.print(1)").await?;
+    let got = modj(server, "local d for _, ev in ipairs(storage.events) do if ev.engineer == 710 and ev.kind == 'engineer_died' then d = ev.data end end \
+        rcon.print(helpers.table_to_json({note = d.note, at = d.position, listed = #storage.engineers[710].corpses}))").await?;
+    let note = got["note"].as_str().unwrap_or_default();
+    check!(
+        "losses/thirteenth",
+        got["listed"] == json!(12)
+            && !note.contains("nothing worth")
+            && note.contains("twelve better")
+            && note.contains("pick_up")
+            && !note.contains("goes back for the corpse"),
+        "{got}"
+    );
+    modl(server, &format!("local r = storage.engineers[710] mod('engineer_body').respawn({{surface = game.surfaces[1], force = game.forces.player, color = {{1, 1, 1}}}}, r) \
+        r.entity.clear_items_inside() r.corpse_forgotten = true mod('tools').run(710, 'pick_up', {{x = {}, y = {}}}) rcon.print(1)", got["at"]["x"], got["at"]["y"])).await?;
+    // (No trip of its own from here: one that fetched any of the twelve would make room, and what is said below would be another.)
+    let taken = server
+        .until("the thirteenth corpse to be picked up", 60.0, async || {
+            let v = modj(server, "local got for _, ev in ipairs(storage.events) do if ev.engineer == 710 and ev.kind == 'job_done' then got = ev.data.result end end rcon.print(helpers.table_to_json({got = got}))").await?;
+            Ok(v["got"]["recovered"].as_i64())
+        })
+        .await?;
+    check_eq!(
+        "losses/thirteenth",
+        taken,
+        20,
+        "what the note says can be done"
+    );
+    // (The same fight goes on: it dies again with little, and the summary of that says the same. A look for corpses comes first:
+    // it stands within reach of one of the twelve.)
+    wait_ticks(server, 180).await?;
+    modl(server, "local e = storage.engineers[710].entity e.clear_items_inside() e.insert{name = 'iron-plate', count = 20} e.die() rcon.print(1)").await?;
+    let summary = server
+        .until("the fight's summary", 30.0, async || {
+            let v = modj(server, "local note for _, ev in ipairs(storage.events) do if ev.engineer == 710 and ev.kind == 'engineer_died' and ev.data.count then note = ev.data.note end end rcon.print(helpers.table_to_json({note = note}))").await?;
+            Ok(v["note"].as_str().map(String::from))
+        })
+        .await?;
+    check!(
+        "losses/thirteenth",
+        !summary.contains("nothing worth") && summary.contains("twelve better"),
+        "in the summary of a fight: {summary}"
+    );
+    modl(server, "mod('deaths').QUIET = 90 * 60 for _, c in ipairs(storage.thirteenth) do if c.valid then c.destroy() end end storage.thirteenth = nil \
+        assert(mod('roster').remove_engineer(710)) rcon.print(1)").await?;
+    Ok(())
+}
+
 pub(super) async fn losses(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(100, true)).await?;
@@ -422,6 +477,7 @@ pub(super) async fn losses(server: &Server) -> R<()> {
     unmade(server).await?;
     gains(server).await?;
     things(server).await?;
+    thirteenth(server).await?;
     fault(server).await
 }
 

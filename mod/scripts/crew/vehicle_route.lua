@@ -10,6 +10,7 @@ local threat = require("scripts.knowledge.threat")
 local compat = require("scripts.compat.loader")
 local built = require("scripts.core.built")
 local chain = require("scripts.core.job_chain")
+local locate = require("scripts.core.where")
 local M = {}
 
 M.ARRIVE = 4             -- a vehicle this close to the target has arrived
@@ -297,7 +298,9 @@ function M.follow(rec, job, v, target)
   -- (Something stands on the goal, or it is water: the nearest spot the vehicle fits, within GOAL_NEAR, becomes the goal. Over 8
   -- trips each by car and tank, the three with a blocked goal failed without it and arrived with it; the other ticks didn't change.
   -- Straight-path preference and slowing before curves, measured the same way, were no better and slower: left out.)
-  if walk.no_path and not job.goal_moved then
+  -- (A named place keeps its point: no other goal is picked, the ground round it will do. Not on the call to the engineer.)
+  local named = job.named and job.stage ~= "call"
+  if walk.no_path and not (job.goal_moved or named) then
     local spot = v.surface.find_non_colliding_position(v.name, target, GOAL_NEAR, 0.5)
     if spot then
       job.goal_moved = "the target can't be stood on: went to the nearest free spot, " .. serpent.line(util.pos(spot))
@@ -307,7 +310,17 @@ function M.follow(rec, job, v, target)
       return nil
     end
   end
-  if walk.no_path then util.fail("No path for the " .. M.name(v) .. " to " .. serpent.line(util.pos(target)) .. " (water, cliffs or trees in the way)") end
+  if walk.no_path and named then
+    job.point = job.point or {x = target.x, y = target.y}
+    local spot, tried = locate.beside(v.surface, v.name, job.point, v.position, job.tried or 0)
+    if spot then
+      job.tried, walk.no_path = tried, nil
+      target.x, target.y = spot.x, spot.y
+      request_path(rec, job, v, target)
+      return nil
+    end
+  end
+  if walk.no_path then util.fail("No path for the " .. M.name(v) .. " to " .. serpent.line(util.pos(job.point or target)) .. " (water, cliffs or trees in the way)") end
   if not walk.path then
     M.brake(v)
     if not walk.request and game.tick >= (walk.retry_at or 0) then request_path(rec, job, v, target) end

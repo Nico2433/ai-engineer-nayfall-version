@@ -14,9 +14,9 @@ local function far(p) p.far = true return p end
 -- What decide says, in one line: its state, "unit:how many" in order, what is short, and why.
 local function said(row, need, near, f)
   f = f or {}
-  local a = D.decide({row = row, need = need, quality = f.quality or "normal", anyway = f.anyway}, {here = {x = 0, y = 0}, at = f.at or {x = 0, y = 0},
+  local a = D.decide({row = row, need = need, quality = f.quality or "normal", anyway = f.anyway, near = f.near_only}, {here = {x = 0, y = 0}, at = f.at or {x = 0, y = 0},
     looking = f.looking or false, stack = f.stack or 50, raw = f.stack == nil, near = near, emptied = f.emptied or function() return false end,
-    now = f.now or function() return nil end, far = f.far and function() return f.far, f.why end or function() return {}, f.why end})
+    made = f.made, now = f.now or function() return nil end, deadly = f.deadly or function() return false end, far = f.far and function() return f.far, f.why end or function() return {}, f.why end})
   local t = {a.state}
   for _, p in ipairs(a.lines) do t[#t + 1] = p.unit .. ":" .. p.avail end
   if a.short then t[#t + 1] = "short " .. a.short end
@@ -30,8 +30,8 @@ end
 
 -- 1. The table, read off its answers and written here a second time: a cell turned is a cell noticed. A letter a cell, y or n:
 -- own near, given near, the force's near, any of them far off, what a chest keeps, what an order put away.
-local TABLE = {any = "yyyyyy", order = "yyynyy", order_big = "yyynyy", craft_made = "yyyyny", quality = "yynnyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
-  before_drills = "nnnyyy", gear = "yyyynn", gear_near = "yyynnn"}
+local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", craft_made = "yyyyny", quality = "yynnyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
+  before_drills = "nnnyyy", gear = "yyyynn", gear_part = "yyyynn", gear_near = "yyynnn"}
 for name in pairs(D.ROWS) do if not TABLE[name] then out[#out + 1] = "the row " .. name .. " has no line here" end end -- (into a list of faults: the order is no matter)
 for name, cells in pairs(TABLE) do
   local function gives(near, f) return said(name, 5, near, f):find("^done") and "y" or "n" end
@@ -63,7 +63,7 @@ is("a place both looks find counts once", said("any", 30, {at(1, "f", 60, 20)}, 
 -- 3. While the base is still being looked through.
 is("enough close by: no wait", said("any", 5, {at(1, "o", 10, 20)}, {looking = true}), "done 1:20")
 is("enough a long way off: waits", said("any", 5, {at(1, "g", 95, 20)}, {looking = true}), "wait 1:20")
-is("who never goes far waits for it too", said("order", 5, {at(1, "g", 95, 20)}, {looking = true}), "wait 1:20")
+is("who never goes far waits for it too", said("order_big", 5, {at(1, "g", 95, 20)}, {looking = true}), "wait 1:20")
 is("the same once it has taken long enough", said("any", 5, {at(1, "g", 95, 20)}, {looking = true, anyway = true}), "done 1:20")
 is("short: waits", said("any", 30, {at(1, "o", 10, 20)}, {looking = true}), "wait 1:20 short 10")
 is("short, and it has taken long enough: waits still, its asker gives up", said("any", 30, {at(1, "o", 10, 20)}, {looking = true, anyway = true}), "wait 1:20 short 10")
@@ -135,6 +135,43 @@ do
   is("forty emptied: twenty-four are asked", tostring(asked), "24")
 end
 
+is("an order goes far", said("order", 20, {at(1, "o", 10, 5)}, {far = {far(at(2, "f", 200, 50))}}), "done 2:50")
+local function part(need, near, fars) return said("order", need, near, {far = fars, stack = 100}) end
+is("a far place with a part of it", part(25, {}, {far(at(1, "o", 300, 20))}), "no 1:20 short 5")
+is("too little to be worth the walk", said("order", 10, {}, {far = {far(at(1, "o", 300, 5))}}), "no short 10")
+is("near and far together bring it all", part(25, {at(1, "o", 10, 10)}, {far(at(2, "o", 300, 20))}), "done 1:10 2:20")
+is("two far places, not enough between them", part(25, {}, {far(at(1, "o", 300, 12)), far(at(2, "o", 310, 8))}), "no 1:12 2:8 short 5")
+is("another row goes only for all of it", said("any", 25, {}, {far = {far(at(1, "o", 300, 20))}, stack = 100}), "no short 25")
+is("a big order doesn't", said("order_big", 20, {at(1, "o", 10, 5)}, {far = {far(at(2, "f", 200, 50))}}), "no 1:5 short 15")
+is("asked near, an order goes no farther", said("order", 20, {at(1, "o", 10, 5)}, {near_only = true, far = {far(at(2, "f", 200, 50))}}), "no 1:5 short 15")
+-- Sure death on the way: judged only of a far place it would go to.
+local judged
+local function dead(...) local set = {} for _, u in ipairs({...}) do set[u] = true end judged = 0 return function(p) judged = judged + 1 return set[p.unit] == true, true end end -- (each a place of its own, judged just now)
+local two = {far(at(1, "o", 300, 20)), far(at(2, "f", 320, 20))}
+is("sure death on the way: not gone to", said("order", 5, {}, {far = {far(at(1, "o", 300, 20))}, stack = 100, deadly = dead(1)}), "no short 5")
+is("sure death on the way: the next one instead", said("order", 5, {}, {far = two, stack = 100, deadly = dead(1)}), "done 2:20")
+is("one judged when the first will do", said("order", 5, {}, {far = two, stack = 100, deadly = dead()}) .. " judged " .. judged, "done 1:20 judged 1")
+is("none judged when none would be gone to", said("order", 10, {}, {far = {far(at(1, "o", 300, 5))}, deadly = dead()}) .. " judged " .. judged, "no short 10 judged 0")
+for _, row in ipairs({"any", "craft_made", "far", "can_gather", "before_drills", "gear"}) do
+  is("sure death on the way, row " .. row, said(row, 5, {}, {far = {far(at(1, "o", 300, 20))}, stack = 100, deadly = dead(1)}), "no short 5")
+end
+-- What a hand can make now counts by the piece, not for a stack.
+is("made by hand: one isn't worth 300 tiles", said("order", 1, {}, {far = {far(at(1, "o", 300, 100))}, stack = 100, made = true}), "no short 1")
+is("made by hand: two hundred are", said("order", 200, {}, {far = {far(at(1, "o", 300, 200))}, stack = 100, made = true}), "done 1:200")
+is("made by hand: the force's too, weighed as they come", said("order", 1, {}, {far = {far(at(1, "f", 300, 100))}, stack = 100, made = true}), "no short 1")
+is("not made by hand: one is worth a stack", said("order", 1, {}, {far = {far(at(1, "o", 300, 100))}, stack = 100}), "done 1:100")
+is("sure death: after four dead ways it looks no farther", said("order", 5, {}, {far = {far(at(1, "o", 300, 20)), far(at(2, "o", 310, 20)), far(at(3, "o", 320, 20)), far(at(4, "o", 330, 20)), far(at(5, "o", 340, 20))}, stack = 100, deadly = dead(1, 2, 3, 4)}) .. " judged " .. judged, "no short 5 judged 4")
+-- (Four of one place are one dead way: the safe one past them is still looked at.)
+local camp = dead(1, 2, 3, 4)
+local seen
+is("sure death: four dead ones of one place hide no other", said("order", 5, {}, {far = {far(at(1, "o", 300, 20)), far(at(2, "o", 301, 20)), far(at(3, "o", 302, 20)), far(at(4, "o", 303, 20)), far(at(5, "o", 340, 20))}, stack = 100, deadly = function(p) local is_dead = camp(p) local new = not is_dead or not seen seen = seen or is_dead return is_dead, new end}) .. " judged " .. judged, "done 5:20 judged 5")
+-- How much a trip brings, for counting: a part is brought too.
+local function trip(near, ...) return said("gear_part", 50, near, {far = {...}, stack = 50}) end
+is("counting: twenty in its own far chest", trip({}, far(at(1, "o", 200, 20))), "no 1:20 short 30")
+is("counting: fifteen to spare in the force's", trip({}, far(at(1, "f", 200, 15))), "no 1:15 short 35")
+is("counting: three near and twenty far", trip({at(1, "o", 10, 3)}, far(at(2, "o", 200, 20))), "no 2:20 1:3 short 27")
+is("counting: twelve and eight in two far chests", trip({}, far(at(1, "o", 200, 12)), far(at(2, "o", 210, 8))), "no 1:12 2:8 short 30")
+is("counting: four hundred in the force's", trip({}, far(at(1, "f", 200, 400))), "done 1:400")
 -- What was given: after them, one far off only when worth it.
 local function given(list, have, need)
   local t = {}
@@ -151,7 +188,9 @@ local function long(ask, f)
     round = function() return f.round or {state = "no", lines = {}} end,
     makers = function() local l = {} for i, u in ipairs(f.makers or {}) do l[i] = {unit = u} end return l end,
     given = function() local l = {} for i, u in ipairs(f.given or {}) do l[i] = {unit = u} end return l end,
-    force = function() return f.force and {unit = f.force}, f.looking end})
+    force = function() return f.force and {unit = f.force}, f.looking end,
+    kit = f.kit and function() return {{unit = f.kit, n = 10}} end,
+    far_round = function() return f.far_round or {state = "no", lines = {}} end})
   if ask.first then return a.any and "some" or "none" end
   local t = {a.state}
   for _, p in ipairs(a.lines) do t[#t + 1] = p.how .. (p.unit and (":" .. p.unit) or "") end
@@ -159,6 +198,21 @@ local function long(ask, f)
   return table.concat(t, " ")
 end
 local round = {state = "done", lines = {{unit = 7}}}
+local function farther() return {state = "done", round = true, lines = {{unit = 8, far = true}}} end
+is("long: what is farther off, when the force's near are done", long({after = true}, {far_round = farther()}), "done take:8 round")
+is("long: the kit chest after all else", long({after = true}, {kit = 6}), "done take:6 round")
+is("long: the kit chest after what is farther off, for what that leaves", long({after = true, need = 9}, {kit = 6, far_round = {state = "no", short = 4, round = true, lines = {{unit = 8, far = true}}}}), "done take:8 take:6 round")
+is("long: no kit chest when what is farther off has it all", long({after = true}, {kit = 6, far_round = farther()}), "done take:8 round")
+is("long: the force's near before the kit chest", long({after = true}, {kit = 6, force = 9}), "no take:9")
+is("long: no kit chest while what was given has some", long({}, {kit = 6, given = {3}}), "no wait:3")
+is("long: an owner's order sets out for the kit chest alone", long({first = true}, {kit = 6}), "some")
+is("long: a guest's doesn't (no kit is handed in)", long({first = true}, {}), "none")
+is("long: a guest's takes nothing of it", long({after = true}, {}), "no")
+is("long: the force's near before what is farther off", long({after = true}, {force = 9, far_round = farther()}), "no take:9")
+is("long: nothing far before a round and the makers", long({}, {far_round = farther()}), "no")
+is("long: a far round that brings a part is gone, by the row that goes for one", long({after = true}, {far_round = {state = "no", short = 2, round = true, lines = {{unit = 8, far = true}}}}), "no take:8 round")
+is("long: worth setting out for what only lies far off", long({first = true}, {far_round = farther()}), "some")
+is("long: a big order doesn't", long({row = "order_big", first = true}, {far_round = farther()}), "none")
 is("long: the hand queue first", long({}, {coming = true, round = round, makers = {1}}), "wait coming")
 is("long: a round that brings it all", long({}, {round = round, makers = {1}}), "done take:7 round")
 is("long: its own then what was given, waited at", long({}, {makers = {1, 2}, given = {3}, force = 9}), "no wait:1 wait:2 wait:3")

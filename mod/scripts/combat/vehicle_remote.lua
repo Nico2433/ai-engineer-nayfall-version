@@ -6,6 +6,7 @@
 -- not character") and its guns don't fire by themselves, so nothing is attacked by remote; trains stay out.
 -- A part of vehicle.lua.
 local util = require("scripts.core.util")
+local locate = require("scripts.core.where")
 local sorted = require("scripts.core.sorted")
 local danger = require("scripts.knowledge.danger")
 local route = require("scripts.crew.vehicle_route")
@@ -270,7 +271,7 @@ function M.tick(rec, job, v, target)
     elseif not route.stopped(v) then
       return nil
     end
-    return {arrived = true, goal_moved = job.goal_moved, vehicle = route.name(v), position = util.pos(v.position), by = "remote (nobody in it" .. (v.type == "spider-vehicle" and ", no remote item needed" or "") .. ")"}
+    return {arrived = true, goal_moved = job.goal_moved, short = job.point and locate.short_of(job.point, v.position) or nil, vehicle = route.name(v), position = util.pos(v.position), by = "remote (nobody in it" .. (v.type == "spider-vehicle" and ", no remote item needed" or "") .. ")"}
   end
   local fuel = v.get_fuel_inventory()
   if fuel and fuel.is_empty() and not burning(v) then

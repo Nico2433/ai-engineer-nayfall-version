@@ -113,14 +113,28 @@ pub(super) async fn roamers(server: &Server) -> R<()> {
         "without it the job starts: {}",
         started.error
     );
-    // 3. One that comes while it walks: the job ends and it falls back.
+    // 3. One that comes while it walks: told at once, it falls back over the clear, and the clear ends once it is away.
     // (An earlier clear may have ended before it was stopped: its news is not this one's.)
     feed.poll().await?;
-    let failed = feed.count("job_failed");
+    let (notes, failed) = (feed.count("goal_note"), feed.count("job_failed"));
     server
         .lua("local s=game.surfaces[1] local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local b=s.create_entity{name='behemoth-biter',position={e.position.x+38,e.position.y},force='enemy'} b.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.none} rcon.print(1)")
         .await?;
-    feed.until(server, "the job ending on the roamer", 60.0, |f| {
+    feed.until(server, "word of the roamer", 60.0, |f| {
+        f.count("goal_note") > notes
+    })
+    .await?;
+    let kind = server
+        .mod_lua("local j=storage.engineers[0].job rcon.print(j and (j.kind..' '..(j.aside and j.aside.kind or 'none')) or 'none')")
+        .await?;
+    check!(
+        "defense/roamers",
+        kind.trim() == "evade clear",
+        "it falls back (the evade job), the clear under it: {kind}"
+    );
+    // (It can't be outrun: taken away, so that there is an "away" to report from.)
+    server.lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{name='behemoth-biter'}) do u.destroy() end rcon.print(1)").await?;
+    feed.until(server, "the clear ending, once away", 90.0, |f| {
         f.count("job_failed") > failed
     })
     .await?;
@@ -134,14 +148,6 @@ pub(super) async fn roamers(server: &Server) -> R<()> {
         "defense/roamers",
         why.contains("behemoth-biter") && why.contains("falling back"),
         "it ends the job and says why: {why}"
-    );
-    let kind = server
-        .mod_lua("local j=storage.engineers[0].job rcon.print(j and j.kind or 'none')")
-        .await?;
-    check!(
-        "defense/roamers",
-        kind.trim() == "evade",
-        "and falls back (the evade job): {kind}"
     );
     // 4. `clear` with a vehicle named: that is the way (it was not possible to say so), and a vehicle that isn't there is said.
     server

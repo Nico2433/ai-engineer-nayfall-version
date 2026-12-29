@@ -9,6 +9,8 @@
 //!    queue, craft, corpse trip and goals go on to their ends, and ten game minutes of keep-busy pass with no script error.
 //! 3. The result is saved and loaded under yet another version: nothing changes.
 mod fetch;
+mod mend;
+mod robots;
 
 use super::util::{PRELUDE, errors_in, listy, num};
 use crate::game::Game;
@@ -474,9 +476,24 @@ async fn check_loaded(
 }
 
 pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
-    fetch::run(session, old_mod.clone()).await?;
-    if crate::case::selector("CASE").is_some_and(|c| c == "fetch") {
-        println!("Migration test passed: fetch only ({old_ref}).");
+    let only = crate::case::selector("CASE");
+    let wanted = |name| only.as_deref().is_none_or(|o| o == name);
+    if wanted("fetch") {
+        fetch::run(session, old_mod.clone()).await?;
+    }
+    if wanted("mend") {
+        mend::run(session, old_mod.clone()).await?;
+    }
+    // (The works, and with them a lost part left to the robots, came after 0.2.79: an older save has none.)
+    if wanted("robotsleft") {
+        if old_mod.join("scripts/knowledge/parts.lua").exists() {
+            robots::run(session, old_mod.clone()).await?;
+        } else {
+            println!("robotsleft: skipped, {old_ref} keeps no works");
+        }
+    }
+    if let Some(name @ ("fetch" | "mend" | "robotsleft")) = only.as_deref() {
+        println!("Migration test passed: {name} only ({old_ref}).");
         return Ok(());
     }
     let keep = crate::case::selector("KEEP_SAVES").is_some();

@@ -1,22 +1,22 @@
 -- The engineer's corpses hold what it carried. After respawning it goes back for them by itself, the most valuable first, when the way
--- is safe (danger.lua) and no hostile unit is near the corpse or the way, before the build order or anything else; one that isn't safe it
+-- is safe and nobody that would attack is near it (knowledge/calm), before the build order or anything else; one that isn't safe it
 -- leaves for later (and tells the owner once). The list of its own corpses is `crew/deaths.lua`; the owner decides from there
--- (the recover_corpse tool: all of them one by one, or the one at x, y; `force` accepts risky routes, never deadly ones).
+-- (the recover_corpse tool: all of them one by one, or the one at x, y; asked, it goes by a risky way, never into sure death).
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local danger = require("scripts.knowledge.danger")
-local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local lightning = require("scripts.core.lightning")
+local job_chain = require("scripts.core.job_chain")
 local how_near = require("scripts.knowledge.calm")
+local enemies = require("scripts.core.enemies")
 local M = {}
 
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
 local DAWN_RECHECK = 10 * 60 -- ticks between looks while a trip waits for the lightning to stop
-local ENEMY_NEAR = how_near.corpse
 local LAST_CALL = 3 * 60 -- seconds
 
 local function tell(rec, text)
@@ -24,13 +24,17 @@ local function tell(rec, text)
   if player and player.connected then gui.log(rec.id, rec.name or "Engineer", text, true) end
 end
 
+-- The trip to a corpse it is on, ordered or its own, under way or set aside; nil: none.
+function M.trip(rec)
+  return job_chain.find(rec, function(job) return job.kind == "recover" end)
+end
+
 -- on_entity_died: where it died, for danger.lua and to find the corpse in on_post_entity_died.
--- `dropped`: the order the death cut, when there was one.
-function M.died(rec, entity, cause, dropped)
+-- `trip`: the one it was on (M.trip, read before the death ended its jobs), when there was one.
+function M.died(rec, entity, cause, trip)
   danger.record_death(entity.surface, entity.position, cause)
-  -- (A forced trip it died on: what it was judged by is kept with that corpse.)
-  local trip = dropped and dropped.kind == "recover" and dropped.force and dropped.corpse and dropped or nil
-  local going = trip and trip.corpse.valid and deaths.find(rec, trip.corpse)
+  -- (A trip it died on: what it was judged by is kept with that corpse.)
+  local going = trip and trip.odds and trip.corpse and trip.corpse.valid and deaths.find(rec, trip.corpse)
   if going then going.tried = trip.odds end
   rec.dying = entity.unit_number
 end
@@ -42,11 +46,14 @@ function M.post_died(event)
     local rec = storage.engineers[id]
     if rec.dying and rec.dying == event.unit_number then
       rec.dying = nil
-      local entry
+      local entry, full
       for _, c in ipairs(event.corpses or {}) do
-        if c.valid and c.type == "character-corpse" then entry = deaths.add_corpse(rec, c) or entry end
+        if c.valid and c.type == "character-corpse" then
+          local kept, no_room = deaths.add_corpse(rec, c)
+          entry, full = kept or entry, full or no_room
+        end
       end
-      local told, fate = rec.dying_told, deaths.fate(game.surfaces[event.surface_index].name, entry) -- (no key of the save)
+      local told, fate = rec.dying_told, deaths.fate(game.surfaces[event.surface_index].name, entry, full) -- (no key of the save)
       if told then
         rec.dying_told = nil
         util.emit(rec.id, "engineer_died", {position = told.position, surface = told.surface, cause = told.cause,
@@ -57,16 +64,6 @@ function M.post_died(event)
       end
     end
   end
-end
-
--- Why the way to its things at `position` (a corpse, a chest) isn't safe now, or nil: hostile units near them or the way first (short segments of the route), and only
--- when there are none danger's own assessment of the route.
-function M.unsafe(e, position)
-  local n = enemies.near_route(e.surface, e.force, e.position, position, ENEMY_NEAR)
-  -- (Danger's own count calls a few roaming units risky only, and looks 30 tiles; a herd 40 tiles off the corpse is no way in either.)
-  if n > 0 then return {level = "deadly", reasons = {n .. " hostile units near the corpse or on the way (within " .. ENEMY_NEAR .. " tiles)"}} end
-  local a = danger.assess_route(e.surface, e.position, position, e.force)
-  if a.level ~= "safe" then return a end
 end
 
 -- Every 30 ticks, before the build order picks a job: start the trip back when the engineer is idle and it's safe: the most valuable
@@ -108,9 +105,14 @@ function M.tick()
             end
             break
           end
-          local a = M.unsafe(e, c.entity.position)
-          if not a then
-            local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity})
+          -- (Turned back for a worm or turret that reaches the path, which the straight way doesn't show: not again while it stands.)
+          if c.gun and how_near.gun_at(e, c.gun) then
+            c.next_check = game.tick + RECHECK
+            break
+          end
+          local stop, odds, why = how_near.trip(e, c.entity.position, true, c.tried)
+          if not stop then
+            local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity, odds = odds})
             if not ok then util.unexpected("job recover", err) end
             if ok then
               tell(rec, "Going back for my corpse at " .. geometry.short_text(c.position) .. " (" .. c.items .. " items) to get my things back.")
@@ -122,10 +124,10 @@ function M.tick()
             c.next_check = game.tick + RECHECK
             if not c.warned then
               c.warned = true
-              tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " has my things, but getting there is " ..
-                danger.describe(a) .. ". I'll leave it for now; tell me if I should arm myself and try.")
+              tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " has my things, but " ..
+                (stop == "died" and "" or "getting there is ") .. why .. ". I'll leave it for now; tell me if I should arm myself and try.")
               -- (Told to the app for the best one only, and not at all in the middle of a fight: deaths.tick tells that once.)
-              if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = danger.describe(a), seconds_left = deaths.seconds_left(c)}) end
+              if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = why, seconds_left = deaths.seconds_left(c)}) end
             end
           end
           break
@@ -146,7 +148,10 @@ jobs.on_quiet_finished = function(rec, job, ok, result)
     util.emit(rec.id, "corpse_recovered", {recovered = result.recovered})
   else
     local c = job.corpse and deaths.find(rec, job.corpse)
-    if c then c.next_check, c.warned = game.tick + RECHECK, true end
+    if c then
+      local gun = job.turned and job.turned.gun or enemies.refused_by_gun(rec, result)
+      c.next_check, c.warned, c.gun = game.tick + RECHECK, true, gun and {x = gun.x, y = gun.y} or nil
+    end
     tell(rec, "Didn't get to my corpse: " .. tostring(result) .. ". Tell me if I should arm myself and try.")
     util.emit(rec.id, "corpse_failed", {reason = result})
   end

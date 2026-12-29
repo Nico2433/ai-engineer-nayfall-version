@@ -179,7 +179,7 @@ local ok, why = pcall(mod('goals').add_farm_at, rec, 'iron-plate', tower.positio
 out.farm = ok and 'made' or (type(why) == 'table' and why.message or tostring(why))
 out.salvage = mod('salvage').standing(rec, 'stone-furnace')
 local ghost = s.find_entities_filtered{type = 'entity-ghost'}[1]
-out.ghost = mod('jobs').ghost_allowed(rec, ghost)
+out.ghost = mod('access').ghost_allowed(rec, ghost)
 e.teleport({@vx@, @vy@ + 3})
 local car = mod('defense').arm_vehicle(rec)
 out.car = car ~= nil
@@ -290,7 +290,7 @@ local touched = s.find_entities_filtered{name = 'stone-furnace', position = {@rx
 local plain = s.create_entity{name = 'stone-furnace', position = {40, -20}, force = f}
 local was = rec.built
 rec.built = {[touched.unit_number] = touched, [plain.unit_number] = plain, [owners.unit_number] = owners}
-local taken = mod('autopilot_footprint').taken
+local function taken(r, part) local a = mod('ground').at(r, {name = part[1], position = part[2], direction = part[3]}, 'works') return a.by and a.by.entity end
 local hit = taken(rec, {'wooden-chest', touched.position, 0})
 out.touched = hit ~= nil and hit == touched
 out.plain = taken(rec, {'wooden-chest', plain.position, 0}) == nil

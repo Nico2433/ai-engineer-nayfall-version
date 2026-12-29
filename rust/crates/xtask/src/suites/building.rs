@@ -1,9 +1,10 @@
 //! Building at the hand: scenes of what goes wrong there, one a case, each ending in one word about what happened, printed as
 //! `cell<TAB>case<TAB>word`. `building.txt` keeps today's faults (case, word): a case whose word is wrong must have its line there, one
 //! that comes out right must not, so a mend shows as "right now: take its line out". A scene that can't be made says so and fails.
-//! `ONLY=a,b` runs some; `quality` and `coldpaste` need TEST_SPACE_AGE=1.
+//! `ONLY=a,b` runs some; `quality`, `coldpaste` and `coldmany` need TEST_SPACE_AGE=1.
 mod goal;
 mod hand;
+mod mine;
 mod site;
 
 use super::audit::{HEAD, RUN};
@@ -16,7 +17,9 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 13] = [
+pub(super) const CASES: [(&str, &str, bool); 24] = [
+    ("groundrows", "ok", false),
+    ("givenback", "ok", false),
     ("lastone", "others up", false),
     ("linetaken", "NO_PLACEMENT at once", false),
     ("lostblock", "forgotten", false),
@@ -25,11 +28,20 @@ pub(super) const CASES: [(&str, &str, bool); 13] = [
     ("turned", "said", false),
     ("carinway", "goes on", false),
     ("goalspot", "refused, goal named", false),
+    ("ownsmelt", "smelts beside it", false),
+    ("drillchest", "neither goes in", false),
+    ("ownspot", "placed", false),
     ("goalchest", "left", false),
+    ("turnedback", "failed once", false),
+    ("minechest", "built", false),
+    ("goalpole", "no job fails", false),
     ("wallsin", "outside", false),
     ("aside", "placed", false),
     ("lake", "built", false),
+    ("nestghost", "refused", false),
+    ("wallghost", "named", false),
     ("coldpaste", "built, says cold", true),
+    ("coldmany", "20 a tick", true),
 ];
 
 /// Lua after the audit's `HEAD` and `RUN`: a clean scene (`clean_scene`), and how the engineer's orders ended (`ends`).
@@ -175,14 +187,25 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
                     None => Err("the line wasn't played".to_string()),
                 }
             }
+            "groundrows" => lua(server, include_str!("building/ground.lua")).await,
+            "givenback" => lua(server, include_str!("building/back.lua")).await,
             "lostblock" => goal::lost_block(server).await,
             "quality" => goal::quality(server).await,
             "settings" => goal::settings(server).await,
             "turned" => goal::turned(server).await,
             "carinway" => site::car_in_way(server).await,
             "goalspot" => site::goal_spot(server).await,
+            "ownsmelt" => site::own_smelt(server).await,
+            "drillchest" => site::drill_chest(server).await,
+            "ownspot" => site::own_spot(server).await,
             "goalchest" => site::goal_chest(server).await,
+            "turnedback" => site::turned_back(server).await,
+            "minechest" => mine::mine_chest(server).await,
+            "goalpole" => mine::goal_pole(server).await,
+            "coldmany" => site::cold_many(server).await,
             "coldpaste" => site::cold_paste(server).await,
+            "nestghost" => site::nest_ghost(server).await,
+            "wallghost" => site::walled_ghost(server).await,
             "wallsin" => hand::walls_in(server).await,
             "aside" => hand::aside(server).await,
             _ => hand::lake(server).await,

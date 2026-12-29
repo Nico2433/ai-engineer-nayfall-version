@@ -17,7 +17,9 @@ const WORLD: &str = concat!(
     "local a=storage.engineers[0] local b=storage.engineers[3] a.entity.teleport({0,0}) b.entity.teleport({0,200}) storage.engineers[4].entity.teleport({40,0}) ",
     "storage.fetch={chest=put('steel-chest',-60.5,0.5),box=put('iron-chest',4.5,200.5),furnace=put('stone-furnace',20,200)} ",
     "storage.fetch.chest.insert{name='iron-plate',count=100} mod('memory').designate(a,storage.fetch.chest,'build') ",
-    "mod('built').add(b,storage.fetch.furnace) storage.fetch.furnace.insert{name='iron-ore',count=12} storage.fetch.furnace.insert{name='coal',count=10} ",
+    // (A version before core/built kept an engineer's buildings in the table alone.)
+    "local ok,built=pcall(mod,'built') if ok then built.add(b,storage.fetch.furnace) else b.built=b.built or {} b.built[storage.fetch.furnace.unit_number]=storage.fetch.furnace end ",
+    "storage.fetch.furnace.insert{name='iron-ore',count=12} storage.fetch.furnace.insert{name='coal',count=10} ",
     "rcon.print('ok')",
 );
 

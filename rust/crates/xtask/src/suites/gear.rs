@@ -7,9 +7,25 @@ use crate::{R, check};
 
 const ROWS: &str = include_str!("gear.lua");
 
+/// Ammo and guns the game doesn't have, that some rows turn on.
+fn fixture() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"gear-rows-fixture","version":"0.0.1","title":"gear rows fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    (
+        "gear-rows-fixture".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            (
+                "data.lua".to_string(),
+                include_str!("gear_fixture.lua").to_string(),
+            ),
+        ],
+    )
+}
+
 pub async fn run() -> R<()> {
     let mut o = StartOptions::port(ports::GEAR);
     o.space_age = true;
+    o.fixture_mods = vec![fixture()];
     with_server("gear", o, body).await
 }
 

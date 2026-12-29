@@ -4,7 +4,7 @@
 3 G auto/autopilot_belts: what its own belt can't cross
 4 G auto/autopilot_coal: ground of the coal belt it is laying, beside the engine
 4 G auto/autopilot_fields: ore under, and room for, its own field
-4 G auto/autopilot_footprint: what is in the way of its part
+3 G auto/autopilot_footprint: what is in the way of its part
 2 G auto/autopilot_hand: its hand machines at their spots
 2 N auto/autopilot_keep: no engine: the burners round an order, the arms feeding them
 1 G auto/autopilot_layout: no player-built entity beside its spot
@@ -38,7 +38,7 @@
 2 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
 9 G core/walkable: what stands in the way of walking there, and where a body may stand
-2 G core/where: its own question: what stands that makes a base, a region counted, then its chunks read
+3 G core/where: its own questions: what stands that makes a base, a region counted, then its chunks read; free ground beside a named place
 1 G crew/engineer_care: its own question: a fish within reach
 2 G crew/marks: what stands at a pinged point
 4 G crew/memory: whether what was at a saved place still is
@@ -47,7 +47,8 @@
 1 G crew/roster: a free spot for a rescue chest
 6 G crew/ship: its own questions: silos on a surface, thrusters, landing spots
 1 G events/events_build: what a player's build is about to replace at the cursor
-8 G job/blueprint_place: what stands where the paste goes
+7 G job/blueprint_place: what stands where the paste goes
+2 G job/ground: what lies in a building's box, and water under it
 3 G job/jobs_ghost_rules: its own question: construction networks reaching a ghost (its items) or the spot of a lost part (range alone, asked first); the ghost on that spot
 2 N job/jobs_group: to route: who else holds it (jobs_chests); the point pinged
 1 N job/jobs_making: no engine: its own furnaces
@@ -55,7 +56,7 @@
 3 G job/jobs_walking: a free spot, what covers the walk target, a free spot beside it to ask a path from
 1 G job/kind_deconstruct: what is marked in the order's area
 1 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand
-2 G job/build_site: what stands on the ground the new building takes, and the items lying there
+3 G job/build_site: what stands on the ground the new building takes, the items lying there, and its own ghost on the spot
 2 G job/kind_place: what stands where it places, and the inserter in the gap
 1 N job/kind_take: to route: which belt items it may take; the belt at the point
 2 G job/kind_travel: a landing pad, a free spot

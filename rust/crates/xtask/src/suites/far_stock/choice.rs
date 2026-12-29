@@ -259,12 +259,13 @@ fn scenes() -> Vec<Scene> {
             ],
         ),
         scene(
-            "an insert whose chest is emptied doesn't go to one its plan left out",
+            // (An order goes far when nothing near has it and the walk is worth it.)
+            "an insert whose chest is emptied goes far for it",
             false,
             "own(rec,chest(-40.5,0.5,'iron-plate',100)) own(rec,chest(150.5,0.5,'iron-plate',100)) put('wooden-chest',6.5,4.5)",
             "tool('insert',{item='iron-plate',count=20,x=6.5,y=4.5})",
             "if not T.done and e.position.x<-15 then T.done=true thing(-40.5,0.5).clear_items_inside() end",
-            &["T.done", "at(150.5,0.5)==100", "e.position.x<60"],
+            &["T.done", "at(6.5,4.5)==20", "at(150.5,0.5)==50"],
         ),
         // (What they hold together isn't enough: the order goes round them.)
         scene(

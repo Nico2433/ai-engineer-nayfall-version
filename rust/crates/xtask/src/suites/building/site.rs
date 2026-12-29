@@ -102,6 +102,119 @@ pub(super) async fn goal_spot(server: &Server) -> R<String> {
     })
 }
 
+/// The same spot for a job the engineer started itself, a build order's, a fight's and a block's: only the first of these carries `auto`.
+pub(super) async fn own_spot(server: &Server) -> R<String> {
+    let chosen = CHOSEN.replace("RATE", "30");
+    let mut out = vec![];
+    for (who, args, whose) in [
+        ("build order", "", ", {origin = 'PLAYER'}"),
+        ("fight", ", defense = 'arty'", ""),
+        ("block", "", ", {block = 999}"),
+    ] {
+        let said = lua(
+            server,
+            &format!(
+                "clean_scene() {chosen} local at = G.machine_pos(goal.block, 1) e.clear_items_inside() e.insert{{name = 'wooden-chest', count = 1}} \
+                 J.stop(rec) e.teleport({{at.x - 5, at.y}}) local ok, why = pcall(J.start, rec, 'steps', {{steps = {{{{action = 'place', item = 'wooden-chest', x = at.x, y = at.y, exact = true}}}}{args}}}{whose}) \
+                 storage.t_at = at rcon.print(ok and '' or (type(why) == 'table' and why.message or tostring(why)))"
+            ),
+        )
+        .await?;
+        if said.is_empty() {
+            until(
+                server,
+                who,
+                3600,
+                "rcon.print(not rec.job and 'over' or '')",
+            )
+            .await?;
+        }
+        let there = lua(server, "rcon.print(s.count_entities_filtered{name = 'wooden-chest', position = storage.t_at, radius = 1})").await?;
+        println!("  ownspot, {who}: chests there {there} {said}");
+        lua(server, "J.stop(rec) storage.goals = {} rcon.print(1)").await?;
+        if there != "1" {
+            out.push(format!("{who}: {said}"));
+        }
+    }
+    Ok(if out.is_empty() {
+        "placed".to_string()
+    } else {
+        out.join("; ")
+    })
+}
+
+/// An order that names no spot, standing by the goal's ground: the furnace it smelts in goes beside it.
+pub(super) async fn own_smelt(server: &Server) -> R<String> {
+    let chosen = CHOSEN.replace("RATE", "30");
+    lua(
+        server,
+        &format!(
+            "clean_scene() {chosen} local at = G.machine_pos(goal.block, 1) e.clear_items_inside() \
+             e.insert{{name = 'iron-ore', count = 40}} e.insert{{name = 'stone-furnace', count = 1}} e.insert{{name = 'coal', count = 20}} \
+             J.stop(rec) storage.events = {{}} e.teleport({{at.x - 4, at.y}}) rcon.print(1)"
+        ),
+    )
+    .await?;
+    let sent = server
+        .game("test-app")
+        .tool("craft", js!({"recipe": "iron-chest", "count": 2}))
+        .await?;
+    let ended = if sent.ok {
+        order_over(server).await?
+    } else {
+        sent.error.clone()
+    };
+    let fits = lua(server, "rcon.print(tostring(G.plan_fits(rec, G.list(rec.id)[1])) .. ' ' .. s.count_entities_filtered{name = 'stone-furnace'})").await?;
+    println!("  ownsmelt: plan fits, furnaces {fits}; {ended}");
+    lua(server, "J.stop(rec) storage.goals = {} rcon.print(1)").await?;
+    Ok(match (ended.contains("job_done"), fits.as_str()) {
+        (true, "true 1") => "smelts beside it".to_string(),
+        _ => format!("{fits}: {ended}"),
+    })
+}
+
+/// A drill asked for with its chest, the chest's tile where a part of the goal goes.
+pub(super) async fn drill_chest(server: &Server) -> R<String> {
+    let chosen = CHOSEN.replace("RATE", "30");
+    let v = json(
+        server,
+        &format!(
+            "clean_scene() {chosen} local at = G.machine_pos(goal.block, 1) e.clear_items_inside() J.stop(rec) storage.events = {{}} \
+             for x = -14, 14 do for y = -14, 14 do s.create_entity{{name = 'iron-ore', position = {{math.floor(at.x) + x + 0.5, math.floor(at.y) + y + 0.5}}, amount = 500}} end end \
+             local ground, found = mod('job.ground') \
+             local function held(name, p, dir) return ground.at(rec, {{name = name, position = p, direction = dir}}, 'order').no == 'goal' end \
+             for x = at.x - 12, at.x + 12 do for y = at.y - 12, at.y + 12 do for dir = 0, 3 do \
+               local p = {{x = math.floor(x), y = math.floor(y)}} \
+               if not found and not held('burner-mining-drill', p, dir) and s.can_place_entity{{name = 'burner-mining-drill', position = p, direction = dir * 4, force = f, build_check_type = defines.build_check_type.manual}} then \
+                 local d = s.create_entity{{name = 'burner-mining-drill', position = p, direction = dir * 4, force = f}} local drop = d.drop_position d.destroy() \
+                 local c = {{x = math.floor(drop.x) + 0.5, y = math.floor(drop.y) + 0.5}} \
+                 if held('wooden-chest', c, 0) then found = {{x = p.x, y = p.y, dir = dir, cx = c.x, cy = c.y}} end \
+               end end end end \
+             assert(found, 'no spot') e.insert{{name = 'burner-mining-drill', count = 1}} e.insert{{name = 'wooden-chest', count = 1}} e.teleport({{found.x - 4, found.y + 4}}) \
+             storage.t_at = {{found.cx, found.cy}} rcon.print(helpers.table_to_json(found))"
+        ),
+    )
+    .await?;
+    let dir = ["north", "east", "south", "west"][v["dir"].as_u64().unwrap_or(0) as usize];
+    let sent = server
+        .game("test-app")
+        .tool("place", js!({"item": "burner-mining-drill", "x": v["x"], "y": v["y"], "direction": dir, "output": "chest"}))
+        .await?;
+    let ended = if sent.ok {
+        order_over(server).await?
+    } else {
+        sent.error.clone()
+    };
+    let there = lua(server, "rcon.print(s.count_entities_filtered{name = 'wooden-chest', position = storage.t_at, radius = 0.4} .. ' ' .. s.count_entities_filtered{name = 'burner-mining-drill'})").await?;
+    println!("  drillchest: chests there and drills {there}; {ended}");
+    lua(server, "J.stop(rec) storage.goals = {} rcon.print(1)").await?;
+    Ok(if there == "0 0" {
+        "neither goes in".to_string()
+    } else {
+        format!("{there}: {ended}")
+    })
+}
+
 pub(super) async fn goal_chest(server: &Server) -> R<String> {
     let v = lua(
         server,
@@ -165,4 +278,128 @@ pub(super) async fn cold_paste(server: &Server) -> R<String> {
         ("1 0", true) => "skipped".to_string(),
         (u, _) => format!("towers and machines {u}: {ended}"),
     })
+}
+
+/// 200 machines built on a cold floor, the job at its end, at the end of its ghosts and out of time: how often `stays_warm` is asked
+/// in one tick (counted, not timed).
+pub(super) async fn cold_many(server: &Server) -> R<String> {
+    let v = json(
+        server,
+        "local a = game.planets.aquilo.surface or game.planets.aquilo.create_surface() a.request_to_generate_chunks({0, 0}, 3) a.force_generate_chunk_requests() \
+         local t = {} for x = -45, 45 do for y = -45, 45 do t[#t + 1] = {name = 'ice-platform', position = {x, y}} end end a.set_tiles(t) \
+         for _, v in ipairs(t) do v.name = 'concrete' end a.set_tiles(t) \
+         for _, x in pairs(a.find_entities_filtered{area = {{-45, -45}, {45, 45}}}) do if x.type ~= 'character' then x.destroy() end end \
+         local made = {} for i = 0, 199 do local m = a.create_entity{name = 'assembling-machine-1', position = {-38.5 + (i % 20) * 4, -18.5 + math.floor(i / 20) * 4}, force = f} assert(m) made[#made + 1] = m end \
+         local S = mod('knowledge.site') local asked, warm = 0, S.stays_warm S.stays_warm = function(...) asked = asked + 1 return warm(...) end \
+         local out = {} for _, started in ipairs({game.tick, -100000000}) do \
+           local job = {kind = 'ghosts', todo = {}, index = 1, built = {['assembling-machine-1'] = 200}, skipped = {}, cant = {}, tries = {}, requests = {}, mined = {}, made = made, started = started, by_hand = true} \
+           local most, ticks, result = 0, 0, nil repeat asked = 0 result = J.kinds.ghosts.tick(rec, job) ticks = ticks + 1 most = math.max(most, asked) until result or ticks > 100 \
+           out[#out + 1] = {most = most, said = helpers.table_to_json(result or {}):find('and 199 more', 1, true) ~= nil} end \
+         S.stays_warm = warm for _, m in ipairs(made) do m.destroy() end rcon.print(helpers.table_to_json(out))",
+    )
+    .await?;
+    println!("  coldmany, at the end of the ghosts and out of time: {v}");
+    let fine = |x: &serde_json::Value| {
+        x["most"].as_u64().is_some_and(|m| m > 0 && m <= 20) && x["said"] == true
+    };
+    Ok(if fine(&v[0]) && fine(&v[1]) {
+        "20 a tick".to_string()
+    } else {
+        format!("{v}")
+    })
+}
+
+/// The order for the ghosts round x = 6, played to its end: how it ended.
+async fn ghosts_ordered(server: &Server) -> R<String> {
+    let sent = server
+        .game("test-app")
+        .tool("build_ghosts", js!({"x": 6, "y": 0, "radius": 4}))
+        .await?;
+    if !sent.ok {
+        return Ok(sent.error.clone());
+    }
+    order_over(server).await
+}
+
+/// A ghost by a nest on a map whose mods take what is built there (`util.keep_out` stood in for, with an enemy wall as the nest).
+pub(super) async fn nest_ghost(server: &Server) -> R<String> {
+    lua(
+        server,
+        "clean_scene() local U = mod('core.util') t_keep = U.keep_out U.keep_out = function() return 29, {'wall'} end \
+         local w = s.create_entity{name = 'stone-wall', position = {20.5, 0.5}, force = 'enemy'} assert(w) \
+         e.insert{name = 'stone-furnace', count = 1} s.create_entity{name = 'entity-ghost', inner_name = 'stone-furnace', position = {6, 0}, force = f} \
+         storage.events = {} rcon.print(1)",
+    )
+    .await?;
+    let ended = ghosts_ordered(server).await?;
+    let left = lua(
+        server,
+        "mod('core.util').keep_out = t_keep t_keep = nil \
+         rcon.print(s.count_entities_filtered{name = 'stone-furnace'} .. ' ' .. e.get_item_count('stone-furnace'))",
+    )
+    .await?;
+    println!("  nestghost: furnaces standing and in the pack: {left}; {ended}");
+    Ok(
+        match (left.as_str(), ended.contains("remove what I build")) {
+            ("0 1", true) => "refused".to_string(),
+            ("1 0", _) => "built".to_string(),
+            _ => format!("{left}: {ended}"),
+        },
+    )
+}
+
+/// Unarmed, a faster biter ahead and a loaded turret behind, a row of ghosts: the order ends once, turned back, as one that failed.
+pub(super) async fn turned_back(server: &Server) -> R<String> {
+    lua(
+        server,
+        "clean_scene() e.insert{name = 'wooden-chest', count = 50} e.get_inventory(defines.inventory.character_guns).clear() \
+         e.get_inventory(defines.inventory.character_ammo).clear() put('gun-turret', -20, 0).insert{name = 'firearm-magazine', count = 20} \
+         for i = 0, 39 do s.create_entity{name = 'entity-ghost', inner_name = 'wooden-chest', position = {4.5 + i * 2, 0.5}, force = f} end \
+         local biter = s.create_entity{name = 'medium-biter', position = {90, 0}, force = 'enemy'} biter.disabled_by_script = true \
+         storage.events = {} rcon.print(1)",
+    )
+    .await?;
+    let sent = server
+        .game("test-app")
+        .tool("build_ghosts", js!({"x": 44, "y": 0, "radius": 50}))
+        .await?;
+    let ended = if sent.ok {
+        order_over(server).await?
+    } else {
+        sent.error.clone()
+    };
+    println!("  turnedback: {ended}");
+    lua(server, "for _, x in pairs(s.find_entities_filtered{force = 'enemy'}) do x.destroy() end rcon.print(1)").await?;
+    Ok(
+        match (
+            ended.contains("Turned back") && ended.contains("ghosts left"),
+            ended.matches("job_").count(),
+        ) {
+            (true, 1) if ended.contains("job_failed") => "failed once".to_string(),
+            _ if ended.contains("job_done") => "done".to_string(),
+            _ => ended,
+        },
+    )
+}
+
+/// A wall put on a ghost: whether the order names it.
+pub(super) async fn walled_ghost(server: &Server) -> R<String> {
+    lua(
+        server,
+        "clean_scene() e.insert{name = 'stone-furnace', count = 1} \
+         put('stone-wall', 6.5, 0.5) \
+         s.create_entity{name = 'entity-ghost', inner_name = 'stone-furnace', position = {6, 0}, force = f} storage.events = {} rcon.print(1)",
+    )
+    .await?;
+    let ended = ghosts_ordered(server).await?;
+    println!("  wallghost: {ended}");
+    Ok(
+        if ended.contains("in the way: stone-wall (x 6 to 7, y 0 to 1)") {
+            "named".to_string()
+        } else if ended.contains("something is in the way") {
+            "not named".to_string()
+        } else {
+            ended
+        },
+    )
 }

@@ -1,5 +1,14 @@
 # What an engine decides by, read beside it (check/beside.rs), a file a line: <times> <what> <file under mod/scripts>: <why>.
 # It may only shrink: `cargo xtask beside --write` lowers the numbers; a new line is written by hand.
+1 danger-ground auto/autopilot_build: the spot an action builds at
+1 danger-ground auto/autopilot_rebuild: the chunk of a building to put back
+3 danger-ground combat/defense_artillery: the spot an artillery turret goes up at
+1 danger-ground combat/reload_safety: the spot beside a turret it stands to load from
+1 danger-ground combat/vehicle: the place a vehicle is driven to
+3 danger-ground combat/vehicle_remote: the way of a vehicle sent by remote
+2 danger-ground job/jobs_walking: a spot its own job goes to (check_spot, for calm once obtain has its go) and whether a nest holds a spot
+1 danger-ground job/kind_travel: where a pod lands
+1 danger-ground job/travel_ride: where a pod lands
 4 enemy-near combat/clear_job: the clear's own distances: what is left, what to hunt, where to start
 1 enemy-near combat/clear_siege: its own distance before the rocket
 2 enemy-near combat/defense_arm: where it is calm enough to arm, by its own 45 and 60
@@ -15,19 +24,19 @@
 1 stop-hold auto/autopilot_keep: a Stop holds keep-fed back
 1 whose-built auto/autopilot_acquire: asks rec.built itself whether a building is its own
 1 whose-built auto/autopilot_actions: asks rec.built itself whether a building is its own
-1 whose-built auto/autopilot_footprint: asks rec.built itself whether a building is its own
 3 whose-built auto/autopilot_hand: asks rec.built itself whether a building is its own
-2 whose-built auto/autopilot_rebuild: asks rec.built itself whether a building is its own
 1 whose-built auto/autopilot_sources: asks rec.built itself whether a building is its own
 2 whose-built auto/autopilot_survey: asks rec.built itself whether a building is its own
 3 whose-built core/smelter: may its recipe be changed: only what it built
 2 whose-built crew/vehicle_route: moves the record to a replaced vehicle
 2 whose-built job/base_supply_hand: supply's own answer to whether it is mine
+1 whose-built job/ground: what of its own could go is a fact GROUND tells the row that asks for it
 2 whose-built job/jobs_own_stock: asks rec.built itself whether a building is its own
 1 whose-built job/jobs_place_spot: asks rec.built itself whether a building is its own
 1 whose-built job/kind_pickup: asks rec.built itself whether a building is its own
 1 whose-built job/kind_place: asks rec.built itself whether a building is its own
 4 whose-built job/shut_in: asks rec.built itself whether a building is its own
+1 whose-built job/supply: asks rec.built itself whether a building is its own
 3 whose-built knowledge/parts: binds its own parts; one only notes whose
 2 whose-built production/cells_build: asks rec.built itself whether a building is its own
 1 whose-built production/cells_labs: asks rec.built itself whether a building is its own
@@ -37,4 +46,3 @@
 1 whose-built production/goals_farms: asks rec.built itself whether a building is its own
 2 whose-built production/index_view: names the owner in a list, gates nothing
 1 whose-built production/salvage: asks rec.built itself whether a building is its own
-1 whose-built job/supply: asks rec.built itself whether a building is its own

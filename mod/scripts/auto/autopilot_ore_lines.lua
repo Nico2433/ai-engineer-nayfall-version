@@ -396,16 +396,17 @@ do
     -- belt runs, and the engineer's poles (a bypass pole goes in first, clear_way). Not the stone drill,
     -- belts or anything else the base runs on.
     local removable = {}
-    for _, pole in ipairs(w.poles) do removable[pole.unit_number] = true end
+    local function may_go(x) if x.unit_number and ap_footprint.movable(rec, x) then removable[x.unit_number] = true end end
+    for _, pole in ipairs(w.poles) do may_go(pole) end
     for _, list in ipairs({w.burner_pairs, w.electric_pairs}) do
       for _, pair in ipairs(list) do
         if pair.furnace and (pair.ore == "iron-ore" or pair.ore == "copper-ore") then
-          removable[pair.drill.unit_number] = true
-          if pair.furnace.valid and pair.furnace.unit_number then removable[pair.furnace.unit_number] = true end
+          may_go(pair.drill)
+          if pair.furnace.valid then may_go(pair.furnace) end
         end
       end
     end
-    for _, drill in ipairs(w.count.coal_belt and w.loop_drills or {}) do removable[drill.unit_number] = true end
+    for _, drill in ipairs(w.count.coal_belt and w.loop_drills or {}) do may_go(drill) end
     work.removable = removable
     return work
   end

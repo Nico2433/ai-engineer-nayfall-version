@@ -313,8 +313,9 @@ pub(super) async fn clear(server: &Server) -> R<()> {
     // Survivors: biters that come once the shells have done the nest are met with turrets put down and picked up again.
     server.lua("game.speed=1 rcon.print(1)").await?;
     server.lua(&stage("{'gun-turret',4},{'piercing-rounds-magazine',100},{'submachine-gun',1},{'firearm-magazine',100}")).await?;
+    // (A survivor of the scene before may have bitten its artillery turret, watched now: not this scene's attack.)
     server
-        .lua("local a=game.surfaces[1].create_entity{name='artillery-turret',position={-60,0},force='player'} a.insert{name='artillery-shell',count=15} a.artillery_auto_targeting=false rcon.print(1)")
+        .mod_lua("local r=storage.engineers[0] if r.defense then r.defense.last=nil end local a=game.surfaces[1].create_entity{name='artillery-turret',position={-60,0},force='player'} a.insert{name='artillery-shell',count=15} a.artillery_auto_targeting=false rcon.print(1)")
         .await?;
     let done = feed.count("job_done");
     tool(&feed, "clear", json!({"x": 60, "y": 0})).await?;
@@ -370,10 +371,9 @@ pub(super) async fn clear(server: &Server) -> R<()> {
                 ),
         )
         .await?;
+    // (A biter of the scene before may have bitten its artillery turret, watched now: not this scene's attack.)
     server
-        .lua(&format!(
-            "local e={E} e.get_inventory(defines.inventory.character_armor).clear() rcon.print(1)"
-        ))
+        .mod_lua("local r=storage.engineers[0] r.entity.get_inventory(defines.inventory.character_armor).clear() if r.defense then r.defense.last=nil end rcon.print(1)")
         .await?;
     let refused = feed.game.tool("clear", json!({"x": 60, "y": 0})).await?;
     println!("clear big refused: {}", refused.error);

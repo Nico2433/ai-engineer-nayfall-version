@@ -1,4 +1,5 @@
 -- Job part, base supply errands: supply_done/supply_report and the supply job kind.
+local access = require("scripts.core.access")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
@@ -88,7 +89,7 @@ local function supply_done(rec, job, ph)
   if not there then return false end
   -- What the errand is for, checked again on arrival: the ghost still there and allowed, plates not saved up.
   local stop
-  if ph.ghost and not (ph.ghost.valid and M.ghost_allowed(rec, ph.ghost)) then
+  if ph.ghost and not (ph.ghost.valid and access.ghost_allowed(rec, ph.ghost)) then
     stop = "the ghost it was for is gone"
   elseif ph.plates and ph.plates[ph.item] and M.saving_plates and M.saving_plates(rec) then
     stop = "plates are being saved for a goal's machines"

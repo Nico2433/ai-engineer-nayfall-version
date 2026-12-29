@@ -27,6 +27,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
         .await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     set_kit(server, false).await?;
+    arm_changes_nothing_in_a_look(server, &feed).await?;
     grid_conserves(server).await?;
     estimate_moves_nothing(server).await?;
     vehicles_stop_and_are_shared(server).await?;
@@ -38,6 +39,51 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     spider_aim_shared(server).await?;
     searches(server, &mut feed).await?;
     repair_list(server).await?;
+    Ok(())
+}
+
+/// `arm`'s searches share one set of answers each (`handcraft.look`), true only while nothing moves: whatever `arm` changes the pack
+/// by is called with no look open. Asked of an `arm` that swaps a gun and crafts an armor, then of one that puts an armor on.
+async fn arm_changes_nothing_in_a_look(server: &Server, feed: &Feed) -> R<()> {
+    let case = "defense/audit-look";
+    ask(server, "_G.look_seen = {calls = {}, inside = {}} _G.look_was = {} \
+        for _, at in ipairs({{'crafts', 'order'}, {'gear_swap', 'exchange'}, {'util', 'move_stack'}, {'arms', 'unload_unsafe'}}) do \
+          local m, name = mod(at[1]), at[2] local f = m[name] _G.look_was[#_G.look_was + 1] = {m, name, f} \
+          m[name] = function(...) _G.look_seen.calls[name] = true if rawget(mod('handcraft'), 'looking') then _G.look_seen.inside[name] = true end return f(...) end end \
+        rcon.print(helpers.table_to_json({ok = true}))").await?;
+    for (pack, gun) in [
+        (
+            "e.get_main_inventory().insert{name = 'iron-plate', count = 40} e.get_main_inventory().insert{name = 'submachine-gun'}",
+            "submachine-gun",
+        ),
+        (
+            "e.get_main_inventory().insert{name = 'heavy-armor'}",
+            "pistol",
+        ),
+    ] {
+        ask(server, &format!("mod('crafts').stop(rec) mod('crafts').resume(rec) e.clear_items_inside() {pack} e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name = 'pistol'}} \
+            e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name = 'firearm-magazine', count = 100}} rcon.print(helpers.table_to_json({{ok = true}}))")).await?;
+        let said = tool(feed, "defense", json!({"action": "arm"})).await?;
+        check!(
+            case,
+            said["equipped"]["weapons"].to_string().contains(gun),
+            "armed with the {gun}: {said}"
+        );
+    }
+    let seen = ask(server, "for _, w in ipairs(_G.look_was) do w[1][w[2]] = w[3] end rcon.print(helpers.table_to_json(_G.look_seen)) _G.look_seen, _G.look_was = nil, nil \
+        mod('crafts').stop(rec) mod('crafts').resume(rec) e.clear_items_inside()").await?;
+    check!(
+        case,
+        ["order", "exchange"]
+            .iter()
+            .all(|n| seen["calls"][n] == true),
+        "the arms did craft, put on and move: {seen}"
+    );
+    check!(
+        case,
+        seen["inside"].as_array().is_some_and(Vec::is_empty) || seen["inside"] == json!({}),
+        "nothing is changed while a look is open: {seen}"
+    );
     Ok(())
 }
 
@@ -204,8 +250,10 @@ rcon.print(helpers.table_to_json(out))"###).await?;
     Ok(())
 }
 
-/// A gun with a few better rounds still loaded: the pass makes more of the plain ones only while the pack holds few of them (it made
-/// ten more a pass, for ever: a thousand magazines, and all the wood of a Lignumis start with them).
+/// A gun with a few better rounds still loaded, over several passes (what a pass queues is put in the pack before the next one): the
+/// plain ones are made only while the pack holds few of them (they were made ten more a pass, for ever: a thousand magazines, and all
+/// the wood of a Lignumis start with them). Once there is a fight's worth of plain ones they are loaded in place of the few (A: under
+/// `ENOUGH` rounds gives way), and the two kinds are not traded back.
 async fn arm_counts_the_pack(server: &Server) -> R<()> {
     let case = "defense/audit-ammo";
     let r = ask(server, r###"local D, C = mod("defense"), mod("crafts") local out = {} local main = e.get_main_inventory()
@@ -213,13 +261,33 @@ local g, a = e.get_inventory(defines.inventory.character_guns), e.get_inventory(
 for _, held in ipairs({0, 30}) do C.stop(rec) C.resume(rec) main.clear() g.clear() a.clear()
   g[1].set_stack{name = "pistol", count = 1} a[1].set_stack{name = "piercing-rounds-magazine", count = 2}
   if held > 0 then main.insert{name = "firearm-magazine", count = held} end main.insert{name = "iron-plate", count = 200}
-  D.arm(rec, {quiet = true}) out[#out + 1] = {loaded = a[1].valid_for_read and a[1].name, makes = C.pending(rec, "firearm-magazine") and true or false} end
+  local passes = {}
+  for i = 1, 5 do D.arm(rec, {quiet = true}) local n = C.queued(rec, "firearm-magazine")
+    passes[i] = {loaded = a[1].valid_for_read and a[1].name, makes = n > 0}
+    C.stop(rec) C.resume(rec) if n > 0 then main.insert{name = "firearm-magazine", count = n} end end
+  out[#out + 1] = passes end
+C.stop(rec) C.resume(rec) main.clear() g.clear() a.clear()
+g[1].set_stack{name = "pistol", count = 1} a[1].set_stack{name = "firearm-magazine", count = 4} main.insert{name = "piercing-rounds-magazine", count = 2}
+local fired = {}
+for i = 1, 5 do D.arm(rec, {quiet = true}) fired[i] = a[1].valid_for_read and a[1].name
+  if a[1].valid_for_read and a[1].count > 1 then a[1].count = a[1].count - 1 end end
+out[#out + 1] = fired
 C.stop(rec) C.resume(rec) main.clear() rcon.print(helpers.table_to_json(out))"###).await?;
-    let loaded = "piercing-rounds-magazine";
+    let pass = |loaded: &str, makes: bool| json!({"loaded": loaded, "makes": makes});
+    let better = pass("piercing-rounds-magazine", true);
+    let plain = pass("firearm-magazine", false);
+    // (The edge itself: the loaded kind fired a magazine down after each pass changes once, where it falls under `ENOUGH`.)
+    let (few, other) = ("firearm-magazine", "piercing-rounds-magazine");
+    // (The first pass to load them still tops them up.)
+    let topped = pass("firearm-magazine", true);
     check_eq!(
         case,
         r,
-        json!([{"loaded": loaded, "makes": true}, {"loaded": loaded, "makes": false}]),
+        json!([
+            [better, topped, plain, plain, plain],
+            [plain, plain, plain, plain, plain],
+            [few, few, other, other, other]
+        ]),
         "{r}"
     );
     Ok(())

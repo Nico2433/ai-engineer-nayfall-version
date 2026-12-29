@@ -48,6 +48,7 @@ M.DRILL_REACH = 5 -- a drill centre is within this many tiles of what it drops o
 -- (A line's half is kept by `on_belt`; five coal keep a burner drill going, as in the engineer's own loops.)
 M.FLOOR = {chest = 5, machine = 1, belt = 1, pad = 0, ring = 5, line = 0}
 M.MAX_AGE = 600 -- a cell older than TTL is scanned again but still served meanwhile, up to this age
+M.ASKED_TICKS = 600 -- a scan, or a view being made, that nobody asked about for this long is dropped
 M.VIEW_TTL = 60 -- an engineer's view (its entries in range) is rebuilt after this long, or once it moves
 M.VIEW_CELLS = 40 -- cells (and a cell's worth per 4 entries) put into views a tick, in all
 
@@ -170,6 +171,11 @@ end
 -- (Item keys of stock snapshots: the name for normal quality, "name/quality" otherwise.)
 local function item_key(name, quality)
   return (quality == nil or quality == "normal") and name or (name .. "/" .. quality)
+end
+-- And back: the name, and the quality when it isn't normal. Only base_supply* knows a key: what it gives out names the two apart.
+local function key_item(key)
+  local name, quality = key:match("^([^/]+)/(.+)$")
+  return name or key, quality
 end
 
 -- The tiles of a line by `drill`: the one it drops on and those after it up to the next drill's, going by its own width.
@@ -439,7 +445,8 @@ local function out_of(h, have) return h and math.max(0, h.out - math.max(0, have
 -- Whether nothing is out of what `h` was kept for: its chest is gone, or it all came back (or a mod took the item away), or the works have used
 -- up what was left there (no more than the stack that always stays): they would have used what was taken by now, and what is brought is new.
 local function settled(h, key)
-  local name, quality = key:match("^[^/]+"), key:match("/(.+)$") or "normal"
+  local name, quality = key_item(key)
+  quality = quality or "normal"
   if not (h.entity.valid and prototypes.item[name] and prototypes.quality[quality]) then return true end
   local have = h.entity.get_item_count{name = name, quality = quality}
   return have <= prototypes.item[name].stack_size or out_of(h, have) == 0
@@ -548,7 +555,7 @@ end
 -- The scan (base_supply_scan.lua) and the views and queries (base_supply_view.lua) add their functions to M,
 -- given the local helpers they share.
 shared = {lanes = lanes, inventory_of = inventory_of, data = data, key_of = key_of, cell_key = cell_key, cell_of = cell_of, classify = classify,
-  item_key = item_key, entry_reserved = entry_reserved, stock = stock, feeds = feeds, keep = keep, drew = drew, settled = settled}
+  item_key = item_key, key_item = key_item, entry_reserved = entry_reserved, stock = stock, feeds = feeds, keep = keep, drew = drew, settled = settled}
 require("scripts.job.base_supply_scan")(M, shared)
 require("scripts.job.base_supply_view")(M, shared)
 require("scripts.job.base_supply_pads")(M, shared)

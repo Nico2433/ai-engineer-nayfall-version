@@ -1,14 +1,14 @@
 -- Job part, ghost rules: which ghosts the build job may take, their items, footprint, refusals.
-local places = require("scripts.knowledge.guard_places")
 local geometry = require("scripts.core.geometry")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
+local access = require("scripts.core.access")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
-local goals = require("scripts.production.goals")
+local ground = require("scripts.job.ground")
 local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local crafts = require("scripts.crew.crafts")
@@ -31,7 +31,7 @@ local P = {}
 -- tools.lua), then the ghost is revived, which keeps its direction, quality and settings (recipe, filters).
 -- Only ghosts placed by the owner, a player who may talk to this engineer, or no player (last_user nil: a
 -- script's or planner's ghost, or one whose player was removed from the save); never in a tower's planting
--- area, a goal's area, or where it would freeze without heat: those are reported. Each ghost is checked when
+-- area or a goal's area: those are reported (what would freeze without heat is built, and said at the end). Each ghost is checked when
 -- its turn comes (at most GHOST_CHECKS a tick), so a big blueprint never stalls a tick.
 
 local GHOST_TYPES = {"entity-ghost", "tile-ghost"}
@@ -50,24 +50,6 @@ local GHOST_RETRY = 60             -- waiting (smelting, drills): look again thi
 
 local GHOST_CHECKS = 20            -- ghosts checked (and skipped) at most a tick
 
--- Whether the engineer may build `ghost` for its owner: last_user nil (a script or planner mod's ghost, or
--- a player no longer in the save), the owner, or a player allowed to talk to this engineer (access.may_talk).
-function M.ghost_allowed(rec, ghost, by_player)
-  local user = ghost.last_user
-  if not user then return true end
-  if not by_player then return util.may_use(rec, user) end
-  local index = user.index
-  if by_player[index] == nil then by_player[index] = not not util.may_use(rec, user) end
-  return by_player[index]
-end
-
--- The item (name, count) that places a ghost, or nil.
-function M.ghost_item(ghost)
-  local place = ghost.ghost_prototype.items_to_place_this
-  local first = place and place[1]
-  return first and first.name, first and (first.count or 1)
-end
-
 local function ghost_foot(ghost)
   local p = ghost.position
   if ghost.type == "entity-ghost" then
@@ -78,10 +60,9 @@ end
 
 -- The goal reservation the ghost is in (goals.reservation), read live, or nil.
 function M.ghost_reserved(rec, ghost, own)
-  return goals.reservation(rec, rec.entity.surface.name, ghost_foot(ghost), own)
+  return ground.reserved(rec, ghost_foot(ghost), own)
 end
 
--- Why a ghost can't be built here whatever the engineer holds (owner's intent and the planet), else nil.
 -- Why the engineer isn't to build at `ghost`, or nil. A chunk with nothing near it is judged once (`job.safe`); else each ghost
 -- at its own place, and a refusal holds for REASK: enemies come and go. An order is told once of a risky way (`job.warning`).
 local REASK = 60 * 60
@@ -111,20 +92,14 @@ local function unsafe_spot(rec, job, ghost)
   job.spots[key] = {why = why, till = game.tick + REASK}
   return why
 end
+-- Why a ghost can't be built whatever the engineer holds, or nil: whose it is, its item, and what GROUND says of its ground. Not
+-- whether it is dangerous there: unsafe_spot, asked after this.
 local function ghost_refusal(rec, job, ghost)
-  if not M.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
-  local e, p = rec.entity, ghost.position
-  if not M.ghost_item(ghost) then return "no item places it" end
-  local reserved = M.ghost_reserved(rec, ghost, job.goal)
-  if reserved then return reserved.why end
-  if ghost.type == "entity-ghost" then
-    local proto, dir = ghost.ghost_prototype, util.direction_index(ghost.direction) or 0
-    if site.tower_refusal(e.surface, e.force, proto.name, p, dir) then return "in an agricultural tower's planting area" end
-    if not site.stays_warm(e.surface, proto.name, p, dir) then
-      return "it would freeze there: no heat source reaches it"
-    end
-  end
-  return unsafe_spot(rec, job, ghost)
+  if not access.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
+  if not core_proto.ghost_item(ghost) then return "no item places it" end
+  local entity = ghost.type == "entity-ghost"
+  return ground.said(ground.at(rec, {name = entity and ghost.ghost_name or nil, position = ghost.position,
+    direction = entity and util.direction_index(ghost.direction) or 0, own = job.goal, box = not entity and ghost_foot(ghost) or nil}, "ghosts"))
 end
 
 -- How many of each item an expansion left free for a smelt (jobs.can_gather): the pack's rest (`avail`), and the chests'
@@ -199,6 +174,7 @@ P.GHOST_TRIES = GHOST_TRIES
 P.GHOST_TYPES = GHOST_TYPES
 P.GHOST_WAIT = GHOST_WAIT
 P.ghost_refusal = ghost_refusal
+P.unsafe_spot = unsafe_spot
 P.ghost_unobtainable = ghost_unobtainable
 
 -- Which of `things` (ghosts, or things marked for deconstruction) construction robots can do without the engineer: each must lie in the
@@ -261,7 +237,7 @@ function M.robots_share(rec, things, all)
       local item, per, quality, mend
       local spot = g.type == "spot"
       if g.type == "entity-ghost" or g.type == "tile-ghost" then
-        item, per = M.ghost_item(g)
+        item, per = core_proto.ghost_item(g)
         quality = g.quality.name
       elseif spot then
         item, per, quality = g.item, g.per, g.quality
@@ -415,19 +391,23 @@ local function said(rec, before, state)
   end
 end
 
--- What `holder` (keep-busy's works or a goal, knowledge/parts.lua) has lost (`lost`, parts.lost) that the robots put back:
--- {[key] = true}. Where the game left no ghost (or it ran out), one is put, as a player would, once a network will take it.
-function M.robots_rebuild(rec, holder, lost)
-  if #lost == 0 then holder.robots = nil return {} end
+-- What becomes of `holder.robots` (keep-busy's works or a goal, knowledge/parts.lua) for `lost` (parts.lost), worked out without
+-- changing anything: the new record and the spots that need a ghost ({key, part, spot}), which its `left` hasn't yet. nil: there is
+-- none to keep. While the record there is young it is that one, with no spots.
+local function work_out(rec, holder, lost)
+  if #lost == 0 then return nil end
   local old = holder.robots
-  if old and game.tick < old.at + KEPT and old.n == #lost then return old.left end
+  if old and game.tick < old.at + KEPT and old.n == #lost then return old end
   local surface, force = game.surfaces[holder.surface], rec.entity.force
-  if not (surface and surface == rec.entity.surface and any_robots(rec, surface)) then holder.robots = nil return {} end
+  if not (surface and surface == rec.entity.surface and any_robots(rec, surface)) then return nil end
   local state = {at = game.tick, n = #lost, left = {}, since = {}, gave_up = {}}
-  local things, asked, seen = {}, {}, {}
+  local things, asked, seen, spots = {}, {}, {}, {}
   for _, x in ipairs(lost) do
     local key, part = x[1], x[2]
-    if old then state.since[key], state.gave_up[key] = old.since[key], old.gave_up[key] end
+    if old then
+      local t = old.since[key]
+      state.since[key], state.gave_up[key] = t and {first = t.first, last = t.last}, old.gave_up[key]
+    end
     local position = {x = part.x, y = part.y}
     local items = prototypes.entity[part.name].items_to_place_this
     if items and not state.gave_up[key] and in_range(rec, surface, position)
@@ -444,33 +424,47 @@ function M.robots_rebuild(rec, holder, lost)
     local spot = g.type == "spot"
     -- (Whether it can be built there is asked last, of those a network would take.)
     if share[i] and (not spot or util.can_build(surface, force, part.name, g.position, (part.dir or 0) / 4)) and patient(state, key, share[i], not spot and not g.is_registered_for_construction()) then
-      if spot then
-        local ghost = surface.create_entity{name = "entity-ghost", inner_name = part.name, quality = g.quality, force = force,
-          position = g.position, direction = part.dir or 0, type = part.belt_type, raise_built = true}
-        if ghost and part.recipe then core_proto.set_recipe(ghost, part.recipe) end
-        state.left[key] = ghost and true or nil
-      else
-        state.left[key] = true
-      end
+      if spot then spots[#spots + 1] = {key, part, g} else state.left[key] = true end
     end
+  end
+  return state, spots
+end
+
+-- Which of `lost` the robots put back if they are left to them: {[key] = true}. Asks: changes nothing, tells nobody.
+function M.robots_would(rec, holder, lost)
+  local state, spots = work_out(rec, holder, lost)
+  if not state then return {} end
+  for _, x in ipairs(spots or {}) do state.left[x[1]] = true end
+  return state.left
+end
+
+-- The same, and leaves them: a ghost where the game left none (or it ran out), as a player would, since when is noted in
+-- `holder.robots`, said once.
+function M.robots_leave(rec, holder, lost)
+  local old = holder.robots
+  local state, spots = work_out(rec, holder, lost)
+  if not state then holder.robots = nil return {} end
+  if not spots then return state.left end
+  local surface, force = game.surfaces[holder.surface], rec.entity.force
+  for _, x in ipairs(spots) do
+    local key, part, g = x[1], x[2], x[3]
+    local ghost = surface.create_entity{name = "entity-ghost", inner_name = part.name, quality = g.quality, force = force,
+      position = g.position, direction = part.dir or 0, type = part.belt_type, raise_built = true}
+    if ghost and part.recipe then core_proto.set_recipe(ghost, part.recipe) end
+    state.left[key] = ghost and true or nil
   end
   holder.robots = state
   said(rec, old and table_size(old.left) or 0, state)
   return state.left
 end
 
--- How many of `lost` are the engineer's still.
-function M.robots_owed(rec, holder, lost)
-  local left, n = M.robots_rebuild(rec, holder, lost), 0
-  for _, x in ipairs(lost) do
-    if not left[x[1]] then n = n + 1 end
-  end
-  return n
-end
-
 -- Of the damaged buildings `entities`, those the robots mend: {[unit_number] = true}.
 function M.robots_mend(rec, entities)
   local d = rec.defense
+  if #entities == 0 then
+    if d then d.robots = nil end
+    return {}
+  end
   if not any_robots(rec, rec.entity.surface) then d.robots = nil return {} end
   local old = d.robots
   local state = {left = {}, since = {}, gave_up = {}, health = {}}
@@ -493,25 +487,6 @@ function M.robots_mend(rec, entities)
   d.robots = state
   said(rec, old and table_size(old.left) or 0, state)
   return state.left
-end
-
--- How many things the robots have in hand for this engineer (its works, its goals, what is damaged), as last asked.
-function M.robots_count(rec)
-  local n = 0
-  local holders = {rec.auto and rec.auto.works}
-  for _, goal in ipairs(goals.here(rec)) do holders[#holders + 1] = goal end
-  for _, down in ipairs(places.downs(rec)) do holders[#holders + 1] = down end
-  for _, holder in ipairs(holders) do
-    for key in pairs(holder.robots and holder.robots.left or {}) do
-      local part = holder.parts and holder.parts[key]
-      if part and not part.unit and not part.removed then n = n + 1 end
-    end
-  end
-  local d = rec.defense
-  for unit in pairs(d and d.robots and d.robots.left or {}) do
-    if places.damaged_unit(rec, unit) then n = n + 1 end
-  end
-  return n
 end
 
 -- Whether construction robots can do all of `things` without the engineer.

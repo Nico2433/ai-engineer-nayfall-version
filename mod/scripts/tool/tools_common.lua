@@ -56,7 +56,7 @@ local function at_place(rec, args, walks)
   local c = copies.shallow(args)
   local p, said = memory.resolve_place(rec, args.place, walks and game.tick or nil)
   if p.base and not walks then util.fail("I'm still looking over where your base is: ask again in a few seconds") end
-  c.x, c.y, c.base, c.place = p.x, p.y, p.base, nil
+  c.x, c.y, c.base, c.named, c.place = p.x, p.y, p.base, p.named, nil
   return c, said
 end
 

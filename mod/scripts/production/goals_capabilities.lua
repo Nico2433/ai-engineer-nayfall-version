@@ -241,12 +241,13 @@ local RECIPE_SLICE = 1400
 
   -- The fuel `e` works with here when it takes `n` of one: the world's own, but while it hasn't that many of it and holds as much coal, the
   -- coal (a map may have none and somebody have brought it): wood was chopped with two hundred of it in the pack. `stocked()`, when
-  -- given: the coal its chests hold, which is coal to be had as well.
+  -- given: the coal its chests hold, which is coal to be had as well. Where nothing to burn is to be had at all, what `e` holds that
+  -- burns (fuel_facts.instead).
   function M.work_fuel(e, n, stocked)
     local fuel = M.fuel_item(e.surface, e.force)
-    if fuel ~= "coal" and e.get_item_count(fuel) < n and fuel_facts.coal_burns()
-      and (util.held(e, "coal") >= n or stocked and stocked() >= n) then return "coal" end
-    return fuel
+    if e.get_item_count(fuel) >= n then return fuel end
+    if fuel ~= "coal" and fuel_facts.coal_burns() and (util.held(e, "coal") >= n or stocked and stocked() >= n) then return "coal" end
+    return fuel_facts.instead(e, n) or fuel
   end
 
   -- The fuel the engineer gives burner `proto` (an entity prototype) on `surface` around `center`: the world's

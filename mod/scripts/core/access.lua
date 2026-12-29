@@ -42,6 +42,17 @@ function M.may_work(rec, entity)
   return entity.force == rec.entity.force and (user == nil or M.may_use(rec, user))
 end
 
+-- Whether the engineer may build `ghost` for its owner: last_user nil (a script or planner mod's ghost, or
+-- a player no longer in the save), the owner, or a player allowed to talk to this engineer (may_talk).
+function M.ghost_allowed(rec, ghost, by_player)
+  local user = ghost.last_user
+  if not user then return true end
+  if not by_player then return M.may_use(rec, user) end
+  local index = user.index
+  if by_player[index] == nil then by_player[index] = not not M.may_use(rec, user) end
+  return by_player[index]
+end
+
 -- The model an owner's new engineers start with (the default their app published), or nil.
 function M.default_model(owner)
   for app, index in pairs(storage.apps) do
@@ -96,6 +107,21 @@ function M.asking(rec)
   local p = M.find_player(s.index)
   if game.tick - s.tick <= M.SPEAKER_TICKS and p and p.connected and p.index ~= rec.owner and M.may_use(rec, p) then return p, "guest" end
   return nil, "lapsed"
+end
+
+-- Who asks now, to be kept with what they ordered, and `fn` run as theirs (pcall): what the newest message says by then is another matter.
+function M.asker(rec)
+  local p, state = M.asking(rec)
+  return {index = state == "guest" and p.index or (state == "lapsed" and -1 or nil)}
+end
+function M.as(rec, asker, fn, ...)
+  -- (Only the table M.asker gives: a walk in an older save kept a player's number under that name.)
+  if type(asker) ~= "table" then return pcall(fn, ...) end
+  local was = rec.task_asker
+  rec.task_asker = asker
+  local ok, out = pcall(fn, ...)
+  rec.task_asker = was
+  return ok, out
 end
 
 -- The requester is bound when the app TAKES messages, not when they are sent: `events` are the raw queue events a poll hands to the app in one

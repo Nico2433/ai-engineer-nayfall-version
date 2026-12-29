@@ -25,13 +25,13 @@ job/jobs.kinds.clear combat/clear_job
 job/jobs.kinds.drive combat/vehicle
 job/jobs.kinds.equip combat/defense_status
 job/jobs.kinds.evade combat/defense_reaction
+job/jobs.kinds.look combat/defense_look
 job/jobs.kinds.repair combat/mend
 job/jobs.kinds.ride combat/vehicle
 job/jobs.kinds.shelter combat/storm
 job/jobs.kinds.volley combat/defense_artillery
 job/jobs.on_auto_finished auto/autopilot
 job/jobs.on_defense_finished combat/defense_fortify
-job/jobs.on_fall_back combat/defense_vehicle
 job/jobs.on_placed events/events_wiring
 job/jobs.on_quiet_finished crew/corpse
 job/jobs.place_guard events/events_wiring

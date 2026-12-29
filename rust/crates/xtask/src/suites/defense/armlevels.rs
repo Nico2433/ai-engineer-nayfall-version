@@ -550,6 +550,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         "armmade",
         "armtwo",
         "armalone",
+        "armbomb",
     ]
     .iter()
     .any(|c| wanted(c))
@@ -559,6 +560,34 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(o, levels).await?;
     }
     read::tables(session).await
+}
+
+/// An atomic bomb left in the launcher's slot and three biters in a clump past its blast: the trigger holds, and the bomb goes back to
+/// the pack.
+async fn bomb(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    give(server, "{{'rocket-launcher',1},{'atomic-bomb',5}}").await?;
+    server
+        .lua("for _,p in ipairs{{45,0},{45,1.5},{46.5,0}} do local u=assert(game.surfaces[1].create_entity{name='small-biter',position=p,force='enemy'}) \
+              u.commandable.set_command{type=defines.command.stop,distraction=defines.distraction.none} end rcon.print(1)")
+        .await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    wait_ticks(server, 600).await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let got = server
+        .lua(&format!(
+            "local e={E} local a=e.get_inventory(defines.inventory.character_ammo)[1] \
+             rcon.print((a.valid_for_read and a.name or 'empty')..' '..e.get_main_inventory().get_item_count('atomic-bomb')..' '.. \
+             game.surfaces[1].count_entities_filtered{{force='enemy',type='unit'}})"
+        ))
+        .await?;
+    if got.trim() != "empty 5 3" {
+        bad.push(format!(
+            "armbomb: slot 1, bombs in the pack and biters alive are '{}', not 'empty 5 3'",
+            got.trim()
+        ));
+    }
+    Ok(())
 }
 
 /// The world of arming's cases: flat, all researched, peaceful, one engineer at the middle.
@@ -601,6 +630,9 @@ async fn levels(server: &Server) -> R<()> {
     }
     if wanted("armroom") {
         room(server, &mut feed, &mut bad).await?;
+    }
+    if wanted("armbomb") {
+        bomb(server, &mut feed, &mut bad).await?;
     }
     read::scenes(server, &mut feed, &mut bad).await?;
     check!("defense/armlevels", bad.is_empty(), "{}", bad.join("\n"));

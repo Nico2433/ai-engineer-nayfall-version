@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 pub(super) const FIELD: &str = concat!(
     "__ai-engineer-nayfall__ settings.global['ai-engineer-use-force-production']={value=true} ",
     "local s=game.surfaces[1] local f=game.forces.player local rec=storage.engineers[0] local e=rec.entity ",
-    "for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end ",
+    "for _,g in ipairs(mod('goals').list(rec.id)) do if g.status~='CANCELLED' then mod('goals').cancel(rec.id,g) end end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-700,-100},{200,100}}}) do if x.type~='character' then x.destroy() end end ",
     "rec.memory=nil rec.job=nil rec.crafts=nil rec.starter=nil rec.given_view=nil rec.own_view=nil rec.auto=nil storage.base_supply=nil storage.find_index=nil storage.pads=nil storage.standing=nil storage.keep_busy={} ",
     "storage.sources_seen=nil storage.events={} e.clear_items_inside() e.teleport({0,0}) ",

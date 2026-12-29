@@ -157,15 +157,6 @@ function M.clear_target_filter(turrets)
     end
   end
 end
--- A job ended because something it can't meet is coming (clear's roaming-enemy alarm): the engineer falls back from it at once.
-jobs.on_fall_back = function(rec)
-  local why = rec.fall_back and rec.fall_back.why
-  rec.fall_back = nil
-  if not jobs.may_break(rec, "fall_back") then return end
-  rec.defense = rec.defense or {}
-  jobs.over(rec, "fall-back", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = "retreating", keep = "retreating",
-    describe = "falling back: " .. tostring(why)})
-end
 -- What observe says while it lasts.
 function M.attack_state(rec)
   local job = rec.job
@@ -395,7 +386,7 @@ function M.stock_trunk(rec, v, ammo)
   local e, trunk = rec.entity, containers.trunk_of(v)
   if not trunk then return nil end
   local main, own, put = e.get_main_inventory(), {}, {}
-  local r = gear.roles(e)
+  local r = gear.roles(e, nil, M.foes(rec))
   for _, key in ipairs(gear.ROLE_KEYS) do if r[key] and r[key].ammo then own[r[key].ammo] = true end end
   for _, name in ipairs(sorted.keys(ammo or {})) do
     local spare = main.get_item_count(name) - (own[name] and prototypes.item[name].stack_size or 0)

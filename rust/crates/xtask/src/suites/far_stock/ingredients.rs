@@ -9,7 +9,7 @@ const PRE: &str = concat!(
     "__ai-engineer-nayfall__ settings.global['ai-engineer-use-force-production']={value=false} ",
     "local f=game.forces.player for _,n in ipairs({'automation-2','steel-processing'}) do local q=f.technologies[n] for _,p in pairs(q.prerequisites) do p.researched=true end q.researched=true end ",
     "local s=game.surfaces[1] local rec=storage.engineers[0] local e=rec.entity ",
-    "for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end ",
+    "for _,g in ipairs(mod('goals').list(rec.id)) do if g.status~='CANCELLED' then mod('goals').cancel(rec.id,g) end end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-30,36},{40,60}}}) do if x.type~='character' then x.destroy() end end ",
     "local function fresh(r) r.memory=nil r.job=nil r.crafts=nil r.given_view=nil r.own_view=nil if r.production then r.production.stash=nil end r.entity.clear_items_inside() end ",
     "local function pack(r,items) for n,c in pairs(items) do r.entity.insert{name=n,count=c} end end ",

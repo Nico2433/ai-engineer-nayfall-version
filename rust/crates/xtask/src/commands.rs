@@ -42,7 +42,7 @@ pub const SUITES: &[Suite] = &[
     s("feed", ""),
     s(
         "building",
-        "ONLY=a,b; TEST_SPACE_AGE=1 adds quality and coldpaste",
+        "ONLY=a,b; TEST_SPACE_AGE=1 adds quality, coldpaste and coldmany",
     ),
     s("gear", ""),
     s("imports", ""),

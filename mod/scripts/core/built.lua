@@ -60,6 +60,9 @@ local function here(rec)
   return e and e.valid and index.on[e.surface_index] or EMPTY, index
 end
 
+-- Whether the building with unit number `unit` is one the engineer put up.
+function M.own(rec, unit) return (rec.built or {})[unit] ~= nil end
+
 -- A building of the engineer's came to exist (placed, a ghost revived, adopted from an older save).
 function M.add(rec, entity)
   rec.built = rec.built or {}
@@ -69,8 +72,15 @@ function M.add(rec, entity)
   rec.built[unit] = entity
   if index and new then
     put(index, unit, entity)
-    index.n = index.n + 1
+    index.n, index.added = index.n + 1, (index.added or 0) + 1
   end
+end
+
+-- For who keeps a list made from these: the same two answers, and no building has come to it since (rec.built written past
+-- M.add, by a test or an older version, makes another index).
+function M.stamp(rec)
+  local index = index_of(rec)
+  return index, index.added or 0
 end
 
 -- It is gone.

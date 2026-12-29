@@ -1,6 +1,7 @@
 -- Defense reactions of the engineer under attack: hostile_near, stance, kiting, dropping turrets, the evade job.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local chain = require("scripts.core.job_chain")
 local claims = require("scripts.production.claims")
 local build_site = require("scripts.job.build_site")
 local enemies = require("scripts.core.enemies")
@@ -309,21 +310,21 @@ local function drop_turrets(rec, toward, taken_back)
   end
   return placed, put
 end
--- A reaction of a clear's fight - one that broke into it, or began within CLEARS of its end - takes its turrets for the clear: to the
--- job waiting under it (its end picks them up), else picked up here. Returns what it couldn't pick up.
+-- A reaction of a clear's fight - one that broke into it, or began within CLEARS of its end - picks its turrets up again as it ends:
+-- the clear counted on them. One it can't pick up goes to the job waiting under it (its end picks it up), else it is returned.
 local CLEARS = 60 * 60
 local function take_back(rec, job)
-  local e, under = rec.entity, job.aside
-  while under and under.kind ~= "clear" do under = under.aside end
+  local e = rec.entity
+  local under = chain.under(job, "clear") -- (also one still waiting for what it makes)
   if not (under or game.tick - (rec.clear_ended or -CLEARS) < CLEARS) then return nil end
   local left
   for _, t in ipairs(job.put or {}) do
-    if t.valid then
+    if t.valid and not e.mine_entity(t) then
       if under then
         under.turrets = under.turrets or {}
         under.turrets[#under.turrets + 1] = t
         under.placed = under.placed + 1
-      elseif not e.mine_entity(t) then
+      else
         left = left or {}
         left[#left + 1] = util.pos(t.position)
       end
@@ -338,7 +339,7 @@ end
 -- fall back to ("standing"), a clear job (it has its own movement), a vehicle (it drives), a reaction just ended.
 function M.engaged(rec, target)
   local e = rec.entity
-  if rec.fall_back or not jobs.may_break(rec, "near") then return end
+  if not jobs.may_break(rec, "near") then return end
   local d = rec.defense or {}
   if game.tick < (d.calm_until or 0) then return end
   if not enemies.moves(target.type) then return end
@@ -358,6 +359,14 @@ function M.withdraw(rec)
   if not (jobs.may_break(rec, "near") and how_near.at(e, "withdraw")) then return end
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
     describe = "they are too much at those turrets: getting away"})
+end
+-- A clear that can't meet what comes: away, over whatever it is at, which goes on after. Whether it went.
+function M.fall_back(rec, why)
+  if not jobs.may_break(rec, "fall_back") then return false end
+  rec.defense = rec.defense or {}
+  jobs.over(rec, "fall-back", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = "retreating",
+    keep = "retreating", describe = "falling back: " .. tostring(why)})
+  return true
 end
 -- Whether the straight steps have it wedged: under WEDGED_TILES made in a second of them. Once so, it stays so for this flight.
 local WEDGED_TILES = 3
