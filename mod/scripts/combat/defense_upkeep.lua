@@ -1,4 +1,5 @@
--- Defense ammo upkeep: owned turrets and artillery kept loaded while the engineer is idle.
+-- Defense ammo upkeep: owned turrets and artillery kept loaded while the engineer is idle. (A reload that has to be given up is
+-- the reaction's: defense_reaction.watch_reloads.)
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
@@ -117,30 +118,6 @@ local function serve(steps, l, insert, first)
   insert.bundle = insert.bundle or #steps + 1
   steps[#steps + 1] = insert
 end
--- A reload under way whose answer has turned to no (reload_safety), or whose turrets have all fallen, is given up: it gets away
--- from there, and what it had set aside goes on. Also a reload the escape has set aside: it leaves instead of fighting by them.
-local function turn_back(rec, e, turrets)
-  local escape = rec.job and rec.job.aside and rec.job.aside.reload and rec.job -- (only the escape cuts a reload)
-  local job = escape and escape.aside or rec.job
-  if not (job and job.reload) then return end
-  local left, no = false, false
-  for _, r in ipairs(job.reload) do
-    if r.t.valid then
-      left = true
-      no = no or ammo_count(r.t) < AMMO_LOW and util.distance(e.position, r.t.position) > e.reach_distance
-        and not reload_safety.ask(rec, e, r.t, r.ammo, turrets)
-    end
-  end
-  if left and not no then return end
-  if escape then
-    jobs.release(job)
-    escape.aside, escape.keep = job.aside_upkeep, "retreating"
-    return
-  end
-  jobs.abandon(rec)
-  jobs.go_on(rec, job.aside_upkeep)
-  M.withdraw(rec)
-end
 -- Of the low turrets, those a walk may be made to now; the others wait, said once with the reason.
 local function reachable(rec, e, low, turrets)
   local d, ready, waits, why = rec.defense, {}, 0, nil
@@ -186,7 +163,6 @@ local function upkeep(rec, e)
   local arty = owned(rec, ARTILLERY_TYPES)
   local d = rec.defense or {}
   rec.defense = d
-  if not e.vehicle then turn_back(rec, e, turrets) end -- (also when none is left)
   if #turrets == 0 and #arty == 0 then d.short, d.low, d.last_craft = nil, nil, nil; return end
   local low = {}
   for _, t in ipairs(turrets) do

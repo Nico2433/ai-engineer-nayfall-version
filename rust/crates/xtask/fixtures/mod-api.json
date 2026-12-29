@@ -1502,9 +1502,9 @@
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
+    "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function",
-    "withdraw": "function"
+    "why_unfitted": "function"
   },
   "defense_ammo": {
     "AMMO_FILL": "number",
@@ -1670,9 +1670,9 @@
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
+    "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function",
-    "withdraw": "function"
+    "why_unfitted": "function"
   },
   "defense_fortify": {
     "item_for": "function"
@@ -1782,9 +1782,9 @@
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
+    "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function",
-    "withdraw": "function"
+    "why_unfitted": "function"
   },
   "defense_status": {
     "UPKEEP_TICKS": "number",
@@ -1862,9 +1862,9 @@
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
+    "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function",
-    "withdraw": "function"
+    "why_unfitted": "function"
   },
   "defense_upkeep": {
     "fight_topup": "function",

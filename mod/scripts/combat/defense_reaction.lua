@@ -10,6 +10,8 @@ local engineer = require("scripts.crew.engineer")
 local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
+local ship = require("scripts.crew.ship")
+local reload_safety = require("scripts.combat.reload_safety")
 local arms = require("scripts.knowledge.arms")
 local faster = require("scripts.combat.faster")
 local geometry = require("scripts.core.geometry")
@@ -21,6 +23,10 @@ local gunproto = require("scripts.core.gun_proto")
 local how_near = require("scripts.knowledge.calm")
 local ammo_for = defense_ammo.ammo_for
 local ammo_inventory = defense_ammo.ammo_inventory
+local ammo_count = defense_ammo.ammo_count
+local AMMO_LOW = defense_ammo.AMMO_LOW
+local TURRET_TYPES = defense_ammo.TURRET_TYPES
+local owned = defense_ammo.owned
 
 local HIT_TOLD = 600       -- ticks between engineer_attacked events
 local REACT_QUIET = 180    -- no hostile within range this long: it is over
@@ -354,14 +360,6 @@ function M.engaged(rec, target)
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
 engineer.engaged = M.engaged
--- A walk into them is given up (reload_safety): the escape takes it from there, to a loaded turret or home, whichever is away
--- from them, and what was being done goes on after. Halting would leave it standing where it turned.
-function M.withdraw(rec)
-  local e = rec.entity
-  if not (jobs.may_break(rec, "near") and how_near.at(e, "withdraw")) then return end
-  jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
-    describe = "they are too much at those turrets: getting away"})
-end
 -- A clear that can't meet what comes: away, over whatever it is at, which goes on after. Whether it went.
 function M.fall_back(rec, why)
   if not jobs.may_break(rec, "fall_back") then return false end
@@ -440,6 +438,47 @@ function M.engineer_hit(character, event)
       end
     end
   end
+end
+-- A walk into them is given up (reload_safety): the escape takes it from there, to a loaded turret or home, whichever is away
+-- from them, and what was being done goes on after. Halting would leave it standing where it turned.
+local function withdraw(rec)
+  local e = rec.entity
+  if not (jobs.may_break(rec, "near") and how_near.at(e, "withdraw")) then return end
+  jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
+    describe = "they are too much at those turrets: getting away"})
+end
+-- A reload under way whose answer has turned to no (reload_safety), or whose turrets have all fallen, is given up: it gets away
+-- from there, and what it had set aside goes on. Also a reload the escape has set aside: it leaves instead of fighting by them.
+local function turn_back(rec, e)
+  local escape = rec.job and rec.job.aside and rec.job.aside.reload and rec.job -- (only the escape cuts a reload)
+  local job = escape and escape.aside or rec.job
+  if not (job and job.reload) then return end
+  local turrets = owned(rec, TURRET_TYPES)
+  local left, no = false, false
+  for _, r in ipairs(job.reload) do
+    if r.t.valid then
+      left = true
+      no = no or ammo_count(r.t) < AMMO_LOW and util.distance(e.position, r.t.position) > e.reach_distance
+        and not reload_safety.ask(rec, e, r.t, r.ammo, turrets)
+    end
+  end
+  if left and not no then return end
+  if escape then
+    jobs.release(job)
+    escape.aside, escape.keep = job.aside_upkeep, "retreating"
+    return
+  end
+  jobs.abandon(rec)
+  jobs.go_on(rec, job.aside_upkeep)
+  withdraw(rec)
+end
+-- Every look of the turrets' clock, before it: the reload under way is asked about again. (In a seat nothing is walked to; aboard a
+-- platform or on a trip nothing is loaded.)
+function M.watch_reloads()
+  util.each_engineer("the reload watch", function(rec)
+    local e = rec.entity
+    if e and e.valid and not e.vehicle and not (locate.aboard(rec) or ship.traveling(rec)) then turn_back(rec, e) end
+  end)
 end
 -- Whether the straight steps have it wedged: under WEDGED_TILES made in a second of them. Once so, it stays so for this flight.
 local WEDGED_TILES = 3

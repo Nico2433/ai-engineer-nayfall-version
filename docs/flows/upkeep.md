@@ -71,7 +71,7 @@ flowchart TD
 | `guns`, `low` | `combat/defense_upkeep.lua` `upkeep`, `tick` | `defense/upkeep` |
 | `better` | `combat/ammo_upgrade.lua` `upgrade` | `turret-ammo/gun` |
 | `fight`, `urgent`, `wait` | `combat/defense_upkeep.lua` `upkeep`, `topup`; `job/jobs_break.lua` `may_break` | `tasks/cuts` |
-| `safe`, `told` | `combat/reload_safety.lua` `ask`; `combat/defense_upkeep.lua` `reachable`, `turn_back` | `defense/overrun` |
+| `safe`, `told` | `combat/reload_safety.lua` `ask`; `combat/defense_upkeep.lua` `reachable`; `combat/defense_reaction.lua` `watch_reloads`, `turn_back` | `defense/overrun` |
 | `ammo`, `load` | `combat/defense_upkeep.lua` `upkeep`, `serve` | `defense/upkeep`, `defense/reload` |
 | `make`, `crafts` | `combat/defense_upkeep.lua` `upkeep`; `combat/ammo_upgrade.lua` `fetch_rounds` | `defense/turretammo` |
 | `short` | `combat/defense_upkeep.lua` `upkeep` | `defense/upkeep` |
