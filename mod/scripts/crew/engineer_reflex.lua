@@ -41,12 +41,11 @@ local BADLY_HURT = 0.5 -- of its health: below this the rounds a siege counts on
 -- use, unless its life hangs on it. Nil when none is held back.
 function M.reserved(rec)
   local e, job = rec.entity, rec.job
-  job = job and (job.plan and job or job.aside) -- (the clear, or the clear the escape has set aside)
-  -- (A job that is over counts on no more rounds.)
-  local plan = job and job.stage ~= "hunt" and not job.over and job.plan
-  if not (plan and plan.method == "siege" and e.health >= e.max_health * BADLY_HURT) then return nil end
+  job = job and (job.keeps ~= nil and job or job.aside) -- (the clear, or the clear the escape has set aside)
+  local keeps = job and job.keeps
+  if not (keeps and e.health >= e.max_health * BADLY_HURT) then return nil end
   -- (The count takes in what is in the gun.)
-  if e.get_item_count(plan.ammo) <= plan.mags then return plan.ammo end
+  if e.get_item_count(keeps.ammo) <= keeps.mags then return keeps.ammo end
 end
 local KILL_SECONDS = 3 -- another gun that kills an enemy close by within this takes it
 function M.lock(job) job.hold_gun = true end

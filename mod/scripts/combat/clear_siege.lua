@@ -445,5 +445,12 @@ function stages.atomic_flee(rec, job)
   job.since = game.tick
   next_stage(job, "pick")
 end
+-- What a siege keeps back of its ammo, said on the job (beside `job.holds`) for whoever reserves it (engineer.reserved): false
+-- for a plan that keeps nothing, nil with no plan yet (then the clear set aside under it is asked).
+function M.keeps(job)
+  local plan = job.plan
+  if not plan then job.keeps = nil return end
+  job.keeps = job.stage ~= "hunt" and not job.over and plan.method == "siege" and {ammo = plan.ammo, mags = plan.mags} or false
+end
 
 return M
