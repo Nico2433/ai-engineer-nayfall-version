@@ -3,6 +3,7 @@ use super::*;
 use std::time::Duration;
 
 mod read;
+mod stops;
 
 /// The cases about mending that have a server of their own.
 pub(super) async fn cases(session: &Session) -> R<()> {
@@ -73,6 +74,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("stopkit") {
         session.server(options(), read::stop_kit).await?;
+    }
+    if wanted("stopcraft") {
+        session.server(options(), stops::stop_craft).await?;
     }
     if wanted("stopnext") {
         session.server(options(), read::stop_next).await?;

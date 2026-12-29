@@ -129,12 +129,12 @@ const AT: &str = "local rec=storage.engineers[0] local e=rec.entity local s=e.su
 /// A player types `t` to the engineer.
 const SAY: &str = "local function say(t) mod('bridge_chat').player_says({index=0,name='Owner',force=game.forces.player,surface=s,valid=true,connected=true,print=function() end},t) end ";
 
-async fn ask(server: &Server, code: &str) -> R<Value> {
+pub(super) async fn ask(server: &Server, code: &str) -> R<Value> {
     modj(server, &format!("{AT} {SAY} {code}")).await
 }
 
 /// Nothing of anybody's, the engineer's state new and empty-handed at the middle.
-async fn fresh(server: &Server, code: &str) -> R<()> {
+pub(super) async fn fresh(server: &Server, code: &str) -> R<()> {
     modl(server, &format!(
         "{CLEAR} {AT} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
          rec.memory,rec.built,rec.corpses,rec.corpse=nil,nil,nil,nil mod('crafts').resume(rec) mod('stopped').let_go(rec) rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
@@ -143,7 +143,7 @@ async fn fresh(server: &Server, code: &str) -> R<()> {
     Ok(())
 }
 
-fn read(case: &str, what: &str, got: &Value) {
+pub(super) fn read(case: &str, what: &str, got: &Value) {
     println!("read\t{case}\t{what}\t{got}");
 }
 
