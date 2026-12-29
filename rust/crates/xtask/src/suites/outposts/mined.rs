@@ -286,3 +286,74 @@ pub(super) async fn mined_electric(w: &World<'_>) -> R<String> {
     check_eq!(c, number(&south), 4.0, "all on the other patch");
     Ok(format!("{id} dry said once, {again} on another patch"))
 }
+
+/// Drills taken out of an electric outpost still being measured. On a grid too weak for the rest, too little arriving is
+/// the power's doing and the goal goes on; on full power two of six out is the parts' doing and pauses it.
+pub(super) async fn taken(w: &World<'_>, weak: bool) -> R<String> {
+    let c = "outposts/taken";
+    fixture(w, "a 30x24 block", BLOCK).await?;
+    powered(w, 22.0, -22.0).await?;
+    enable_fast_inserter(w).await?;
+    give(w, json!({"electric-mining-drill": 12, "transport-belt": 160, "fast-inserter": 6, "inserter": 6, "wooden-chest": 4, "small-electric-pole": 40})).await?;
+    let (x, y) = home_at(w, 44.0, -28.0).await?;
+    let (id, _) = mine(
+        c,
+        w,
+        json!({"resource": "iron-ore", "drills": 6, "x": x, "y": y}),
+    )
+    .await?;
+    w.lua("game.speed=10").await?;
+    let look = r#"rcon.print(goal.status .. " " .. (O.whole_since and 1 or 0) .. " " .. (O.measured or -1) .. " " .. (O.expect_s or -1) .. " " .. game.tick)"#;
+    let mut now = Vec::new();
+    for _ in 0..900 {
+        now = in_goal(w, &id, look, &[])
+            .await?
+            .split(' ')
+            .map(String::from)
+            .collect();
+        if now[1] == "1" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+    check!(c, now[1] == "1", "never whole: {now:?}");
+    let grid = if weak {
+        r#"for _, x in pairs(s.find_entities_filtered{name = "electric-energy-interface"}) do x.power_production = 210000 / 60 x.electric_buffer_size = 210000 / 60 x.energy = 0 end "#
+    } else {
+        ""
+    };
+    let out = if weak { 1 } else { 2 };
+    in_goal(w, &id, &format!(r#"local P = mod('parts') for i = 1, {out} do local d = s.find_entities_filtered{{name = "electric-mining-drill", position = O.drills[i], radius = 0.6}}[1] {grid}P.taken(d.unit_number, nil, d) d.destroy() end"#), &[]).await?;
+    // Until it is paused or done, or has measured too little for three game minutes (longer than the line takes to settle).
+    let mut low: Option<f64> = None;
+    for _ in 0..900 {
+        now = in_goal(w, &id, look, &[])
+            .await?
+            .split(' ')
+            .map(String::from)
+            .collect();
+        let (measured, expect, tick) = (number(&now[2]), number(&now[3]), number(&now[4]));
+        if measured >= 0.0 && measured < 0.5 * expect {
+            low.get_or_insert(tick);
+        }
+        if now[0] != "ACTIVE" || low.is_some_and(|t| tick - t > 10800.0) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+    w.lua("game.speed=1").await?;
+    if weak {
+        check!(
+            c,
+            low.is_some() && now[0] == "ACTIVE",
+            "a weak grid: {now:?}, low since {low:?}"
+        );
+    } else {
+        check!(
+            c,
+            now[0] == "PAUSED_BY_OWNER",
+            "two drills out on full power: {now:?}"
+        );
+    }
+    Ok(format!("{out} out, weak {weak}: {now:?}"))
+}
