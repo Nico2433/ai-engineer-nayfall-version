@@ -174,6 +174,9 @@ async fn body(server: &Server) -> R<()> {
     if crate::case::selector("CASE").is_some_and(|c| c == "look") {
         game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
             .await?;
+        if space_age() {
+            quality::arms(server).await?;
+        }
         look::cases(server).await?;
         println!("FAR STOCK TEST PASSED: the look only");
         return Ok(());
