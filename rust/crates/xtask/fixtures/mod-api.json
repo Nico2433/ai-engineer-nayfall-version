@@ -1474,6 +1474,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "bare": "function",
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
@@ -1672,6 +1673,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "bare": "function",
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
@@ -1757,6 +1759,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "bare": "function",
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
@@ -3962,6 +3965,9 @@
     "sweep": "function",
     "unassign": "function"
   },
+  "rounds_trip": {
+    "go": "function"
+  },
   "sally": {
     "coming": "function",
     "holds": "function",
@@ -4167,8 +4173,10 @@
     "hold": "function",
     "holds": "function",
     "let_go": "function",
+    "may_trip": "function",
     "migrate": "function",
-    "moved_on": "function"
+    "moved_on": "function",
+    "went": "function"
   },
   "storm": {
     "KIT_RODS": "number",
