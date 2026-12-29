@@ -162,7 +162,7 @@ for _, x in ipairs({
 end
 row("a lightning rod goes up beside a job, not in a flight or the shelter", function(rec)
   local got = {}
-  for _, job in ipairs({false, {kind = "walk"}, {kind = "clear"}, {kind = "evade", defense = "evade"}, {kind = "shelter", defense = "evade"}}) do
+  for _, job in ipairs({false, {kind = "walk"}, {kind = "clear"}, {kind = "evade", defense = "evade"}, {kind = "shelter", defense = "shelter"}}) do
     rec.job = job or nil
     got[#got + 1] = J.may_break(rec, "rod") or "-"
   end

@@ -173,7 +173,7 @@ local function shelter(rec, struck)
   if job and job.kind == "shelter" then
     job.struck = struck or job.struck
   elseif jobs.may_break(rec, "storm") then
-    jobs.over(rec, "shelter", {kind = "shelter", defense = "evade", started = game.tick, struck = struck,
+    jobs.over(rec, "shelter", {kind = "shelter", defense = "shelter", started = game.tick, struck = struck,
       describe = struck and "struck by lightning: taking shelter" or "hurt, with lightning about: taking shelter until healed"})
   else return false end
   return true

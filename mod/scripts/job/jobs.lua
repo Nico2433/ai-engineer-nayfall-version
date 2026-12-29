@@ -161,7 +161,7 @@ function M.log(rec, tag, job)
 end
 
 -- What it does on its own account, over or beside what it was asked.
-local OWN = {evade = true, sally = true, upkeep = true, kit = true, repair = true}
+local OWN = {evade = true, shelter = true, sally = true, upkeep = true, kit = true, repair = true}
 
 -- The order the engineer is at, wherever it waits: not what it does for itself over it, nor the arming before it. Nil: nothing asked.
 function M.asked(rec)
