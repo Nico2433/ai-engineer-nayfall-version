@@ -323,7 +323,7 @@ async fn run_from(server: &Server, biters: &str) -> R<(f64, f64, bool, bool)> {
     for _ in 0..60 {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         let said = modl(server, &format!("local r=storage.engineers[0] local j=mod('core.job_chain').find(r,function(j) return j.kind=='evade' end) local to=0 \
-            for _,f in pairs({{j and j.refuge, r.defense and r.defense.refuge}}) do if f.tick>{from} and (f.at.x+150)^2+(f.at.y+168)^2<9 then to=1 end end \
+            for _,f in pairs({{j and j.refuge, r.defense and r.defense.refuge}}) do local p=f.turret and f.turret.valid and f.turret.position or f.at if f.tick>{from} and (p.x+150)^2+(p.y+168)^2<9 then to=1 end end \
             rcon.print((j and 1 or 0)..' '..to)")).await?;
         ran |= said.trim().starts_with('1');
         headed |= said.trim().ends_with('1');
