@@ -87,8 +87,29 @@ clean() arm{'submachine-gun'} put('small-biter', 10) r.job = {kind = 'walk', hol
 local function rival(x) return put('character', x, 0, 'rivals') end
 clean() arm{'submachine-gun'} rival(8) put('small-biter', 12) r.job = {kind = 'evade'} ask('getting away, a rival who never struck nearer than a biter') r.job = nil
 clean() arm{'submachine-gun'} local by = rival(8) put('small-biter', 12) e.damage(1, 'rivals', 'physical', by, by) ask('getting away from the rival who struck it') r.job = nil
+clean() arm{'submachine-gun'} local far = rival(10) rival(8) put('small-biter', 12) e.damage(1, 'rivals', 'physical', far, far) ask('struck by one rival, another of its side nearer') r.job = nil
+clean() arm{'submachine-gun'} local near = rival(3) put('small-biter', 12) e.damage(1, 'rivals', 'physical', near, near) r.job = nil e.health = 50 E.aim(r, {slot = 1, at = {x = 0, y = 30}, may_cut = 5})
+say('cutting in while badly hurt, the rival beside it struck it', e.shooting_state.state == defines.shooting.not_shooting and 'holds' or named({name = 'fires', position = e.shooting_state.position}))
 clean() arm{'submachine-gun'} rival(3) e.health = 50 E.aim(r, {slot = 1, at = {x = 0, y = 30}, may_cut = 5})
 say('cutting in while badly hurt, a rival beside it who never struck', e.shooting_state.state == defines.shooting.not_shooting and 'holds' or named({name = 'fires', position = e.shooting_state.position}))
+-- A car of ours with the engineer in it (or not), shot by `by`; then out, getting away, a biter farther than the one who shot.
+local function car_shot(sits, mounted)
+  clean() arm{'submachine-gun'}
+  local car = s.create_entity{name = 'car', position = {0, 4}, force = e.force}
+  if sits then car.set_driver(e) end
+  local by = rival(8) put('small-biter', 12)
+  local cause = by
+  if mounted then cause = s.create_entity{name = 'car', position = {20, 8}, force = 'rivals'} cause.set_driver(by) end
+  car.damage(1, 'rivals', 'physical', cause, cause)
+  if mounted then cause.set_driver(nil) cause.destroy() by.teleport({8, 0}) end
+  if sits then car.set_driver(nil) end
+  car.destroy() e.teleport({0, 0}) r.job = {kind = 'evade'}
+end
+car_shot(true) ask('the car it sat in was shot by a rival') r.job = nil
+car_shot(true, true) ask('the car it sat in was shot by a rival from theirs') r.job = nil
+car_shot(false) ask('its empty car was shot by a rival') r.job = nil
+clean() arm{'submachine-gun'} local dead = rival(8) e.damage(1, 'rivals', 'physical', dead, dead) r.job = nil dead.die() E.defend(r) r.job = nil
+say('the rival who struck it is dead', tostring(table_size(r.struck_by or {})) .. ' marks')
 clean() for i = -2, 2 do rival(12).teleport({12, i}) end e.insert{name = 'grenade', count = 5} mod('capsule').tick(r)
 say('grenades, rivals who never struck in throwing reach', tostring(5 - e.get_item_count('grenade')) .. ' thrown')
 clean()

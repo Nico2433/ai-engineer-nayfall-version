@@ -116,7 +116,13 @@ two guns, a small one nearer than a big one	submachine-gun > big-biter at 16,2
 the priority target past the hand gun	rocket-launcher > behemoth-biter at 30,0
 a job asked for the pistol this tick	pistol > small-biter at 10,0
 a job holds the gun	submachine-gun > nothing
-getting away, a rival who never struck nearer than a biter	submachine-gun > character at 8,0
+getting away, a rival who never struck nearer than a biter	submachine-gun > small-biter at 12,0
 getting away from the rival who struck it	submachine-gun > character at 8,0
-cutting in while badly hurt, a rival beside it who never struck	fires at 3,0
-grenades, rivals who never struck in throwing reach	1 thrown
+cutting in while badly hurt, a rival beside it who never struck	fires at 0,30
+grenades, rivals who never struck in throwing reach	0 thrown
+struck by one rival, another of its side nearer	submachine-gun > character at 10,0
+cutting in while badly hurt, the rival beside it struck it	fires at 3,0
+the car it sat in was shot by a rival	submachine-gun > character at 8,0
+the car it sat in was shot by a rival from theirs	submachine-gun > character at 8,0
+its empty car was shot by a rival	submachine-gun > small-biter at 12,0
+the rival who struck it is dead	0 marks

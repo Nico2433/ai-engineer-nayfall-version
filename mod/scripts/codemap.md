@@ -63,7 +63,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/engineer_kit.lua` | The starting kit, by planet |
 | `crew/engineer_migrate.lua` | Old saves: engineers get ids, and a home that is another planet's becomes one of its own planet |
 | `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
-| `crew/shot.lua` | What it fires: doesn't shoot when it would hit its own |
+| `crew/shot.lua` | What it fires: doesn't shoot when it would hit its own, nor by itself at a player who hasn't struck it |
 | `crew/roster.lua` | Selection, creation, removal, naming, assignment and `/ai color` for the selected engineer's owner |
 | `crew/memory.lua` | Chests by role, vehicles, places with a radius, ship, orders, notes; `followed` checks a guest's access |
 | `crew/memory_stores.lua` | Which chest takes or gives an item (arm, stow, returns) |

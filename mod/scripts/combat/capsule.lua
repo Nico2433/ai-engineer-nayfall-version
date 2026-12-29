@@ -428,7 +428,7 @@ function M.tick(rec)
   keep_out(rec)
   local units = {}
   for _, u in ipairs(defense.hostile_near(e, WATCH)) do
-    if enemies.moves(u.type) then units[#units + 1] = u end
+    if enemies.moves(u.type) and engineer.may_shoot(rec, u) then units[#units + 1] = u end
   end
   -- (Where each has been over the last moments: how fast and which way they run, and the engineer itself.)
   rec.history = rec.history or {}

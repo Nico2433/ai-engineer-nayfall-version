@@ -73,7 +73,9 @@ local function close_by(rec, radius)
   local e, c = rec.entity, rec.close_by
   if not c or game.tick - c.tick >= 5 then
     local near = {}
-    for _, u in ipairs(enemies.near(e.surface, e.force, e.position, radius)) do if enemies.moves(u.type) then near[#near + 1] = u end end
+    for _, u in ipairs(enemies.near(e.surface, e.force, e.position, radius)) do
+      if enemies.moves(u.type) and F.may_shoot(rec, u) then near[#near + 1] = u end
+    end
     c = {tick = game.tick, unit = geometry.nearest(near, e.position)}
     rec.close_by = c
   end
@@ -126,7 +128,11 @@ function M.sight(rec)
       types[#types + 1] = "turret"
       for _, t in ipairs(enemies.ARMED_TYPES) do types[#types + 1] = t end
     end
-    target = geometry.nearest(enemies.near(e.surface, e.force, e.position, range, types), e.position)
+    local near = {}
+    for _, u in ipairs(enemies.near(e.surface, e.force, e.position, range, types)) do
+      if F.may_shoot(rec, u) then near[#near + 1] = u end
+    end
+    target = geometry.nearest(near, e.position)
     -- The priority target (kit.engage) when the gun in hand is the one picked for it and reaches it.
     local eng = rec.engage
     if eng and eng.slot == index and eng.target and eng.target.valid and game.tick - (eng.seen or eng.tick) < 60
@@ -144,6 +150,7 @@ end
 -- `seen`: what `sight` answered this tick, when somebody looked in between.
 function M.defend(rec, seen)
   local e = rec.entity
+  F.forget_gone(rec)
   -- A job that holds the gun in hand and the trigger (the atomic rocket waiting to leave the launcher) is not switched away from.
   if M.locked(rec.job) then return end
   -- Driving a vehicle with ammo in its guns: the driver's shooting state fires them (tested for a tank; a spidertron also

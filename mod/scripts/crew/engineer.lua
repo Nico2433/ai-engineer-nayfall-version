@@ -43,6 +43,7 @@ M.vehicle_range = reflex.vehicle_range
 M.sight, M.defend = reflex.sight, reflex.defend
 M.aim, M.lock, M.unlock, M.locked, M.reserved = reflex.aim, reflex.lock, reflex.unlock, reflex.locked, reflex.reserved
 M.shoot_guard = shot.clear_to_fire
+M.may_shoot, M.struck, M.forget_gone = shot.may_shoot, shot.struck, shot.forget_gone
 M.care = care.care
 M.SCHEMA = migrate.SCHEMA
 M.tag_plans = migrate.tag_plans
