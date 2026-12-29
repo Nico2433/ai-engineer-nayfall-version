@@ -245,6 +245,12 @@ function P.where(rec, ask)
     if not skip[m.unit_number] then near[#near + 1] = stands("given", m) end
   end
   for _, m in ipairs(given) do skip[m.unit_number] = true end
+  -- (The kit chests aren't among what was given: a row that takes from them asks for them.)
+  for _, m in ipairs(row.kit == "given" and jobs.given_chests(rec, item) or {}) do
+    if not skip[m.unit_number] and base_supply.kit(rec, m) then
+      near[#near + 1], skip[m.unit_number] = stands("given", m), true
+    end
+  end
   local own_far = skipped(skip) -- (before `apart`: with it, all of its own would be left out)
   apart(rec, skip, given)
   local looking = false

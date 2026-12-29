@@ -31,7 +31,8 @@ end
 -- 1. The table, read off its answers and written here a second time: a cell turned is a cell noticed. A letter a cell, y or n:
 -- own near, given near, the force's near, any of them far off, what a chest keeps, what an order put away.
 local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", craft_made = "yyyyny", quality = "yynnyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
-  before_drills = "nnnyyy", gear = "yyyynn", gear_part = "yyyynn", gear_near = "yyynnn"}
+  before_drills = "nnnyyy", gear = "yyyynn", gear_part = "yyyynn", gear_near = "yyynnn",
+  supplies = "yyyynn"}
 for name in pairs(D.ROWS) do if not TABLE[name] then out[#out + 1] = "the row " .. name .. " has no line here" end end -- (into a list of faults: the order is no matter)
 for name, cells in pairs(TABLE) do
   local function gives(near, f) return said(name, 5, near, f):find("^done") and "y" or "n" end
@@ -231,5 +232,15 @@ is("long: after a round or the makers, the force's alone", long({after = true}, 
 is("long: the force's still looked through", long({after = true}, {looking = true}), "wait")
 is("long: the tenth of the force's", long({after = true, trips = 9}, {force = 9}), "no take:9")
 is("long: the tenth was the last", long({after = true, trips = 10}, {force = 9}), "no")
+
+-- A mend's pack, a gun's shells, a vehicle's fuel and rounds: what was given is walked to however far, unless the way is sure death.
+is("supplies: 20 shells in a given chest 300 off", said("supplies", 20, {at(1, "g", 300, 20)}, {stack = 1}), "done 1:20")
+is("supplies: its own that far is weighed", said("supplies", 20, {at(1, "o", 300, 20)}, {stack = 1}), "no short 20")
+local function past(units) local set = {} for _, u in ipairs(units) do set[u] = true end return function(p) return set[p.unit] == true, true end end
+local line, a = said("supplies", 5, {at(1, "g", 30, 20)}, {stack = 100, deadly = past({1})})
+is("supplies: a given chest past a nest", line, "no short 5")
+is("supplies: and which chest it is", a.dead and a.dead[1].unit .. " " .. a.dead[1].x .. " " .. a.dead[1].avail or "none told", "1 30 20")
+is("supplies: the next one instead", said("supplies", 5, {at(1, "g", 30, 20), at(2, "g", 40, 20)}, {stack = 100, deadly = past({1})}), "done 2:20")
+is("supplies: an order's row isn't judged so", said("order", 5, {at(1, "g", 30, 20)}, {stack = 100, deadly = past({1})}), "done 1:20")
 
 rcon.print(#out == 0 and "ok " .. n or table.concat(out, "\n"))
