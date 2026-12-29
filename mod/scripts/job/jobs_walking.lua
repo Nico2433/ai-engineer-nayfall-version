@@ -419,7 +419,8 @@ local function check_safe(rec, position, short)
   -- (Short of its own corpse is of no use: that order is refused, with what does go in for it.)
   local c = deaths.at(rec, position, CORPSE_NEAR, rec.entity.surface)
   local near = c and c.entity.surface == rec.entity.surface
-  local spot, line = how_near.ordered(rec.entity, position, short and not near)
+  local may = how_near.may(rec.entity, position, "order", {short = short and not near})
+  local spot, line = may.by, may.words
   if spot then
     local bare = how_near.outrun(rec.entity, position)
     return spot, bare and (line and (line .. ". " .. bare) or bare) or line

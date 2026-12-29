@@ -106,8 +106,9 @@ function M.tick()
             c.next_check = game.tick + RECHECK
             break
           end
-          local stop, odds, why = how_near.trip(e, c.entity.position, true, c.tried)
-          if not stop then
+          local trip = how_near.may(e, c.entity.position, "trip", {died = c.tried})
+          local stop, odds, why = trip.code, trip.v, trip.words
+          if trip.go then
             local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity, odds = odds})
             if not ok then util.unexpected("job recover", err) end
             if ok then

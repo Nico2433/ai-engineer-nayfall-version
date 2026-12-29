@@ -392,7 +392,7 @@ function stages.over(rec, job)
   if not fit_to_fetch(e) then engineer.halt(rec) return end
   -- (The way there, judged once a second: one that is death is waited out like enemies near. Only that: a nest beside its turrets
   -- makes every way there "risky".)
-  if game.tick % 60 ~= 0 or how_near.walk(e, turrets[1].position) == "death" then engineer.halt(rec) return end
+  if game.tick % 60 ~= 0 or not how_near.may(e, turrets[1].position, "work").go then engineer.halt(rec) return end
   job.stand, job.after_recover, job.stalled = ground(e, turrets[1].position), "done", nil
   next_stage(job, "recover")
 end

@@ -163,6 +163,14 @@ function M.walk(e, to, back, path)
   return judged(e, to, back, about(e, to, path), path)
 end
 
+-- What a way costs, for no asker in particular: walk's answer. `about`: `back`, `path` (as walk's), `foes` (who is about it,
+-- already read).
+function M.way(e, to, about_way)
+  local o = about_way or {}
+  if o.foes then return judged(e, to, o.back, o.foes, o.path) end
+  return M.walk(e, to, o.back, o.path)
+end
+
 -- How many of the units in `list` are within `margin` of the straight way from `from` to `to`.
 local function units_by(from, to, list, margin)
   local n, length = 0, geometry.distance(from, to)
@@ -291,6 +299,26 @@ function M.ordered(e, to, short)
     return spot, "I stop at " .. at(spot) .. ", short of " .. at(to) .. ": past it is sure death (" .. M.seen(v) .. ")"
   end
   return nil, at(to) .. " is sure death: " .. M.seen(v) .. ". What would make it possible: " .. M.would_help(v)
+end
+
+-- May the body go to `to`? By `who` asks: "order" (a player's or the model's: unless it is sure death, told when risky; `short`:
+-- as far as isn't), "work" (the mod's own on the way of its job: unless sure death; `back`), "trip" (one that can wait: its
+-- corpse, its left pack; only a safe way, `asked`: ordered, any way but sure death; `died`: what a trip that ended so was judged
+-- by). The answer: `go`, `code` (what speaks against it: "death", "risky", "near", "died"), `by` (where an order goes), `words`,
+-- `v` (the figures). Changes nothing.
+function M.may(e, to, who, about_way)
+  local o = about_way or {}
+  if who == "order" then
+    local spot, line = M.ordered(e, to, o.short)
+    return {go = spot ~= nil, code = not spot and "death" or line and "risky" or nil, by = spot, words = line}
+  end
+  if who == "trip" then
+    local stop, v, words = M.trip(e, to, not o.asked, o.died)
+    return {go = stop == nil, code = stop == "units" and "near" or stop, v = v, words = words}
+  end
+  assert(who == "work", "calm: no such asker: " .. tostring(who))
+  local level, v = M.walk(e, to, o.back)
+  return {go = level ~= "death", code = level == "death" and "death" or nil, v = v}
 end
 
 -- Where a trip that turns back goes: the nearest loaded turret of its own that it can walk to, else `from`, the way it came.

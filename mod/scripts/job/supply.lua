@@ -183,7 +183,7 @@ local function deadly(rec, p)
   local view, at = jobs_own_stock.kept_view(rec), way_to(p)
   view.ways = view.ways or {}
   local new = view.ways[at] == nil
-  if new then view.ways[at] = how_near.walk(rec.entity, {x = p.x, y = p.y}) == "death" end
+  if new then view.ways[at] = not how_near.may(rec.entity, {x = p.x, y = p.y}, "work").go end
   return view.ways[at], new
 end
 

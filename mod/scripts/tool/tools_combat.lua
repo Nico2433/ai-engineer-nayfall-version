@@ -94,7 +94,7 @@ tools.recover_corpse = function(rec, args)
   local e = rec.entity
   local c = deaths.ranked(deaths.corpses(rec), e.surface, e.position)[1]
   if type(args.x) == "number" and type(args.y) == "number" then c = deaths.at(rec, {x = args.x, y = args.y}, 6, e.surface) end
-  if c and c.entity.surface == e.surface and how_near.walk(e, c.entity.position, true) ~= "safe" then
+  if c and c.entity.surface == e.surface and how_near.way(e, c.entity.position, {back = true}) ~= "safe" then
     -- (From its chests too: after a death the pack is empty.)
     defense.arm_up(rec, {quiet = true, x = c.position.x, y = c.position.y})
   end

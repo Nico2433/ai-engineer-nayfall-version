@@ -473,7 +473,7 @@ function M.fetch_left(rec)
   local steps, unsafe = {}, {}
   local function add(item, count, x, y, unit)
     local at = x .. "," .. y
-    if unsafe[at] == nil then unsafe[at] = how_near.trip(e, {x = x, y = y}, true) ~= nil end
+    if unsafe[at] == nil then unsafe[at] = not how_near.may(e, {x = x, y = y}, "trip").go end
     if not unsafe[at] then steps[#steps + 1] = {action = "take", item = item, count = count, x = x, y = y, tag = "kit", expect_unit = unit, bundle = #steps + 1} end
   end
   local wants = #chests > 0 and M.fetch_plan(rec, nil, nil, chests) or {}
