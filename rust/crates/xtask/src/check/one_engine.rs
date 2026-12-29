@@ -19,6 +19,7 @@ const LAST: &[(&str, &str)] = &[
     ("set-chart", "crew/chart.on"),
     ("set-limit", "crew/roster.cap"),
     ("set-stuck", "job/jobs_walking.unstick"),
+    ("walk-no", "job/jobs_walking.refuse"),
     ("kit-on", "combat/defense_status.run"),
     ("stop-mark", "crew/stopped.holds"),
     ("stay-in", "combat/vehicle.driven"),

@@ -492,10 +492,15 @@
     "unlocked": "function"
   },
   "autopilot_rebuild": {
+    "HOLD": "number",
     "finished": "function",
     "news": "function",
     "owed": "function",
     "rebuild": "function"
+  },
+  "autopilot_rebuild_decide": {
+    "ANSWERS": "table",
+    "decide": "function"
   },
   "autopilot_routes": {
     "GENERAL_RATE": "number",
@@ -1467,6 +1472,7 @@
     "equipment": "function",
     "fall_back": "function",
     "fill_vehicle": "function",
+    "flee_to": "function",
     "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
@@ -1634,6 +1640,7 @@
     "equipment": "function",
     "fall_back": "function",
     "fill_vehicle": "function",
+    "flee_to": "function",
     "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
@@ -1742,6 +1749,7 @@
     "equipment": "function",
     "fall_back": "function",
     "fill_vehicle": "function",
+    "flee_to": "function",
     "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
@@ -1822,6 +1830,7 @@
     "equipment": "function",
     "fall_back": "function",
     "fill_vehicle": "function",
+    "flee_to": "function",
     "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
@@ -1952,7 +1961,6 @@
     "notice": "function",
     "off_nests": "function",
     "reach": "function",
-    "refused_by_gun": "function",
     "sends": "function",
     "spared": "function",
     "spawned": "function",
@@ -2705,6 +2713,7 @@
     "gathered": "function",
     "ghost_taken": "function",
     "give_up": "function",
+    "holds_rounds": "function",
     "left_alone": "function",
     "lost": "function",
     "next": "function",
@@ -4525,6 +4534,7 @@
     "turret_total": "function",
     "unexpected": "function",
     "unlockers": "function",
+    "walk_no": "function",
     "warm_ok": "function",
     "why_kept": "function",
     "words": "function"
@@ -4577,6 +4587,7 @@
     "STEP": "number",
     "flood": "function",
     "free": "function",
+    "ground_of": "function",
     "index": "function",
     "open": "function",
     "spot": "function",
@@ -4584,6 +4595,9 @@
     "straight": "function",
     "straight_out": "function",
     "survey": "function",
+    "tile": "function",
+    "tiles_from": "function",
+    "tiles_run": "function",
     "with": "function"
   },
   "warm": {

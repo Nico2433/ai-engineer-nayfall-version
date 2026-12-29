@@ -7,7 +7,6 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
-local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
 local catalog = require("scripts.core.catalog")
 local jobs_supply = require("scripts.job.jobs_supply")
@@ -76,7 +75,7 @@ local function step_failure(job, result, describe)
   local done = job.index - 1
   util.fail("Step " .. job.index .. " of " .. #job.steps .. " failed (" .. current .. "): " .. message ..
     (done > 0 and (". The " .. (done == 1 and "first step is" or ("first " .. done .. " steps are")) .. " done" ..
-      (job.low and (", but " .. table.concat(job.low, "; ")) or "") .. ".") or ""))
+      (job.low and (", but " .. table.concat(job.low, "; ")) or "") .. ".") or ""), util.walk_no(result))
 end
 
 -- How many of its item a finished take or collect brought, else nil.
@@ -134,7 +133,8 @@ end
 -- A round (a list that only feeds and empties machines) keep-busy made goes on past a machine under another force's guns:
 -- that one is left out, the others are served.
 local function left_for_guns(rec, job, result)
-  if not (rec.job and rec.job.auto and enemies.refused_by_gun(rec, result)) then return false end
+  local no = util.walk_no(result)
+  if not (rec.job and rec.job.auto and no and no.code == "gun") then return false end
   for _, s in ipairs(job.steps) do
     if s.action ~= "insert" and s.action ~= "take" then return false end
   end
@@ -155,7 +155,7 @@ local function fail_unbrought(job)
   for _, done in ipairs(job.done_steps) do
     if (done.result.inserted or 0) > 0 then return end
   end
-  util.fail("Nothing went into any machine: " .. first.why)
+  util.fail("Nothing went into any machine: " .. first.why, first.walk)
 end
 
 -- A tolerant job (defense.lua: fortify, ammo upkeep) goes on past a failing step: the step is recorded in `skipped` with
@@ -165,7 +165,7 @@ local function skip_step(rec, job, step, result)
   local message = type(result) == "table" and result.message or tostring(result)
   job.skipped[#job.skipped + 1] = {step = job.index, action = step.action, tag = step.tag, item = step.item,
     x = step.x, y = step.y, why = message,
-    no = type(result) == "table" and result.no or nil}
+    no = type(result) == "table" and result.no or nil, walk = util.walk_no(result)}
   if step.bundle then job.dead[step.bundle] = true end
   M.release(job.current) -- (a ride still calling its vehicle by remote lets it go)
   job.current = nil

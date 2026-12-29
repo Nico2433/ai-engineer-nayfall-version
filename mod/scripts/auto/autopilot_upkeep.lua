@@ -361,7 +361,7 @@ function P.ammo_waits(rec)
   if keep_busy and s and s.opened and s.home and ap_core.on_nauvis(rec) then
     pollution.status(rec, s.home)
     for _, guard in ipairs(places.spots(e.surface_index, e.force.index)) do
-      if guard.near and not guards.covered(rec, guard.place) then return "a guard turret is missing" end
+      if guard.near and guards.holds_rounds(rec, guard.place, rebuild.HOLD) then return "a guard turret is missing" end
     end
   end
 end
