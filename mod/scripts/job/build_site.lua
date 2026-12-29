@@ -84,8 +84,16 @@ function M.revive(e, spec, rec, quality)
   local facing = spec.direction or defines.direction.north
   for _, ghost in ipairs(e.surface.find_entities_filtered{name = "entity-ghost", ghost_name = spec.name, position = spec.position, force = spec.force}) do
     if math.abs(ghost.position.x - x) < 0.01 and math.abs(ghost.position.y - y) < 0.01 and ghost.direction == facing
-        and ghost.quality.name == quality and (ghost.ghost_type ~= "underground-belt" or ghost.belt_to_ground_type == spec.type)
+        and (ghost.ghost_type ~= "underground-belt" or ghost.belt_to_ground_type == spec.type)
         and access.ghost_allowed(rec, ghost) then
+      if ghost.quality.name ~= quality then
+        local mine = e.surface.create_entity{name = "entity-ghost", inner_name = spec.name, quality = quality, position = ghost.position, direction = facing,
+          type = spec.type, force = spec.force}
+        if not mine then return nil end
+        mine.copy_settings(ghost)
+        ghost.destroy()
+        ghost = mine
+      end
       local _, entity = ghost.revive{raise_revive = spec.raise_built and true or false, overflow = e.get_main_inventory()}
       return entity
     end

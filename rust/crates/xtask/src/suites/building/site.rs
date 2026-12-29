@@ -143,6 +143,78 @@ pub(super) async fn own_spot(server: &Server) -> R<String> {
     })
 }
 
+/// An order that names no spot, standing by the goal's ground: the furnace it smelts in goes beside it.
+pub(super) async fn own_smelt(server: &Server) -> R<String> {
+    let chosen = CHOSEN.replace("RATE", "30");
+    lua(
+        server,
+        &format!(
+            "clean_scene() {chosen} local at = G.machine_pos(goal.block, 1) e.clear_items_inside() \
+             e.insert{{name = 'iron-ore', count = 40}} e.insert{{name = 'stone-furnace', count = 1}} e.insert{{name = 'coal', count = 20}} \
+             J.stop(rec) storage.events = {{}} e.teleport({{at.x - 4, at.y}}) rcon.print(1)"
+        ),
+    )
+    .await?;
+    let sent = server
+        .game("test-app")
+        .tool("craft", js!({"recipe": "iron-chest", "count": 2}))
+        .await?;
+    let ended = if sent.ok {
+        order_over(server).await?
+    } else {
+        sent.error.clone()
+    };
+    let fits = lua(server, "rcon.print(tostring(G.plan_fits(rec, G.list(rec.id)[1])) .. ' ' .. s.count_entities_filtered{name = 'stone-furnace'})").await?;
+    println!("  ownsmelt: plan fits, furnaces {fits}; {ended}");
+    lua(server, "J.stop(rec) storage.goals = {} rcon.print(1)").await?;
+    Ok(match (ended.contains("job_done"), fits.as_str()) {
+        (true, "true 1") => "smelts beside it".to_string(),
+        _ => format!("{fits}: {ended}"),
+    })
+}
+
+/// A drill asked for with its chest, the chest's tile where a part of the goal goes.
+pub(super) async fn drill_chest(server: &Server) -> R<String> {
+    let chosen = CHOSEN.replace("RATE", "30");
+    let v = json(
+        server,
+        &format!(
+            "clean_scene() {chosen} local at = G.machine_pos(goal.block, 1) e.clear_items_inside() J.stop(rec) storage.events = {{}} \
+             for x = -14, 14 do for y = -14, 14 do s.create_entity{{name = 'iron-ore', position = {{math.floor(at.x) + x + 0.5, math.floor(at.y) + y + 0.5}}, amount = 500}} end end \
+             local ground, found = mod('job.ground') \
+             local function held(name, p, dir) return ground.at(rec, {{name = name, position = p, direction = dir}}, 'order').no == 'goal' end \
+             for x = at.x - 12, at.x + 12 do for y = at.y - 12, at.y + 12 do for dir = 0, 3 do \
+               local p = {{x = math.floor(x), y = math.floor(y)}} \
+               if not found and not held('burner-mining-drill', p, dir) and s.can_place_entity{{name = 'burner-mining-drill', position = p, direction = dir * 4, force = f, build_check_type = defines.build_check_type.manual}} then \
+                 local d = s.create_entity{{name = 'burner-mining-drill', position = p, direction = dir * 4, force = f}} local drop = d.drop_position d.destroy() \
+                 local c = {{x = math.floor(drop.x) + 0.5, y = math.floor(drop.y) + 0.5}} \
+                 if held('wooden-chest', c, 0) then found = {{x = p.x, y = p.y, dir = dir, cx = c.x, cy = c.y}} end \
+               end end end end \
+             assert(found, 'no spot') e.insert{{name = 'burner-mining-drill', count = 1}} e.insert{{name = 'wooden-chest', count = 1}} e.teleport({{found.x - 4, found.y + 4}}) \
+             storage.t_at = {{found.cx, found.cy}} rcon.print(helpers.table_to_json(found))"
+        ),
+    )
+    .await?;
+    let dir = ["north", "east", "south", "west"][v["dir"].as_u64().unwrap_or(0) as usize];
+    let sent = server
+        .game("test-app")
+        .tool("place", js!({"item": "burner-mining-drill", "x": v["x"], "y": v["y"], "direction": dir, "output": "chest"}))
+        .await?;
+    let ended = if sent.ok {
+        order_over(server).await?
+    } else {
+        sent.error.clone()
+    };
+    let there = lua(server, "rcon.print(s.count_entities_filtered{name = 'wooden-chest', position = storage.t_at, radius = 0.4} .. ' ' .. s.count_entities_filtered{name = 'burner-mining-drill'})").await?;
+    println!("  drillchest: chests there and drills {there}; {ended}");
+    lua(server, "J.stop(rec) storage.goals = {} rcon.print(1)").await?;
+    Ok(if there == "0 0" {
+        "neither goes in".to_string()
+    } else {
+        format!("{there}: {ended}")
+    })
+}
+
 pub(super) async fn goal_chest(server: &Server) -> R<String> {
     let v = lua(
         server,

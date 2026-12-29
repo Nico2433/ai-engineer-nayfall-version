@@ -105,7 +105,7 @@ end
 -- Why one somebody asked for may not go on a goal's ground (a part of a goal is still to go there), or nil. What the engineer does by
 -- itself (keep-busy's, a block's, a fight's) is no order.
 local function ahead_refusal(rec, job)
-  if job.auto or by_itself(rec) then return nil end
+  if by_itself(rec) then return nil end
   local answer = ground.at(rec, {name = job.entity, position = job.position, direction = util.direction_index(job.direction)}, "order")
   if answer.no ~= "goal" then return nil end
   local free, at = free_spot(rec, job), job.position
@@ -378,7 +378,8 @@ local kind_place = {
           thing = jobs_place_spot.next_in_the_way(e, spot, rec)
         end
       end
-      if e.get_item_count(job.out_chest) > 0 and e.surface.can_place_entity(spec) then
+      if e.get_item_count(job.out_chest) > 0 and e.surface.can_place_entity(spec)
+          and not ahead_refusal(rec, {item = job.out_chest, entity = staged_proto.name, position = staged_tile, direction = defines.direction.north}) then
         spec.raise_built = false
         staged_chest, staged_quality = build_site.create(e, spec, job.out_chest)
       end
