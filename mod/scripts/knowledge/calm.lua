@@ -116,7 +116,7 @@ local function about(e, to, path)
     if enemies.any_near(e.surface, e.force, at, band) then take(enemies.near(e.surface, e.force, at, band)) end
   end
   -- (And the guns that reach the path walked, where it leaves that way: guns alone are judged along it.)
-  if path and path[1] then
+  if path then
     local reach, since = far().guns, 0
     local function read(at) take(enemies.near(e.surface, e.force, at, reach * 1.12, GUNS)) end
     for i = 2, #path do
@@ -325,7 +325,8 @@ end
 -- `path`: gives the points of the path it walks, for a walk whose worms and turrets are judged along it.
 -- Nil: go on; else where to get back to, and why.
 local LOOK = 30
-local PATH_LOOK = 4 * LOOK -- the worms and turrets along a path: it takes as long again to judge them, so less often
+local PATH_LOOK = 4 * LOOK -- a long path is judged whole this often: at every look it costs twice what the straight way does
+local PATH_NEAR = 150 -- points of a path, one a tile or so, judged for worms and turrets at every other look
 function M.turns(e, set_out, to, back, own, path)
   if game.tick % LOOK ~= 0 then return nil end
   if own then
@@ -336,8 +337,10 @@ function M.turns(e, set_out, to, back, own, path)
     local turret, why = outrun_back(e, to)
     if turret then return turret, why end
   end
-  -- (With a path, units are judged at every look all the same, and between its looks no worm or turret: an empty path.)
-  local points = path and (game.tick % PATH_LOOK == 0 and path() or {})
+  local points = path and path()
+  if points and game.tick % PATH_LOOK ~= 0 then
+    for i = #points, PATH_NEAR + 1, -1 do points[i] = nil end
+  end
   local level, v = M.walk(e, to, back, points)
   -- (Its own trip was begun with nothing that reaches the way: a worm or turret that reaches the path ends that.)
   if own and points and level == "risky" and v.guns > 0 then
