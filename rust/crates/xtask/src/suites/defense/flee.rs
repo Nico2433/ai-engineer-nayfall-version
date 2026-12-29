@@ -1,0 +1,142 @@
+//! Where it flees (combat/defense_reaction.lua, `flee_to`): one answer, kept while it is good. `CASE=flee,fleeways`.
+
+use super::*;
+
+/// The cases of this file that were asked for.
+pub(super) async fn cases(session: &Session) -> R<()> {
+    let options = || StartOptions::port(ports::DEFENSE_FLEE);
+    if wanted("flee") {
+        session.server(options(), near_home).await?;
+    }
+    if wanted("fleeways") {
+        session.server(options(), ways).await?;
+    }
+    Ok(())
+}
+
+/// Bare, just out from home with four biters faster than it behind: it runs through home and on. It keeps its mind, and runs
+/// while bitten (it flipped between home and away every 10 ticks, and stood there).
+async fn near_home(server: &Server) -> R<()> {
+    let case = "defense/flee";
+    let _feed = kitnext::world(server).await?;
+    modl(server, &format!(
+        "local e={E} e.clear_items_inside() e.teleport({{12,0}}) for i=1,4 do local u=e.surface.create_entity{{name='small-biter',position={{29+i%2,i-2}},force='enemy'}} \
+         u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.by_enemy}} end rcon.print(1)"
+    ))
+    .await?;
+    // (The level's own script watches: every 10 ticks where it stands and whether it was bitten, its health made whole again.)
+    server
+        .lua(&format!(
+            "storage.track={{}} script.on_nth_tick(10,function() local e={E} if not e or #storage.track>=120 then return end \
+             storage.track[#storage.track+1]={{e.position.x,e.position.y,e.health<e.max_health and 1 or 0}} e.health=e.max_health end) rcon.print(1)"
+        ))
+        .await?;
+    wait_ticks(server, 1210).await?;
+    let got = server
+        .lua("local t=storage.track local back,slow,bitten,last=0,0,0,nil \
+              for i=4,#t,3 do local dx,dy=t[i][1]-t[i-3][1],t[i][2]-t[i-3][2] if last and dx*last[1]+dy*last[2]<0 then back=back+1 end if dx*dx+dy*dy>1 then last={dx,dy} end end \
+              for i=7,#t,6 do local hurt=0 for j=i-5,i do hurt=math.max(hurt,t[j][3]) end if hurt==1 then bitten=bitten+1 \
+                if (t[i][1]-t[i-6][1])^2+(t[i][2]-t[i-6][2])^2<36 then slow=slow+1 end end end \
+              rcon.print(back..' '..slow..' '..bitten..' '..#t..' '..string.format('%.0f %.0f',t[#t][1],t[#t][2]))")
+        .await?;
+    let n: Vec<i64> = got
+        .split_whitespace()
+        .filter_map(|w| w.parse().ok())
+        .collect();
+    check!(
+        case,
+        n.len() == 6 && n[3] >= 100 && n[2] >= 3,
+        "scene (turns, slow seconds, bitten seconds, samples, x, y): {got}"
+    );
+    // (Home, then away: one turn, two with the biters caught up round it.)
+    check!(
+        case,
+        n[0] <= 2,
+        "it turned back {} times in 20 s: {got}",
+        n[0]
+    );
+    check!(
+        case,
+        n[1] <= 1,
+        "{} of {} seconds it was bitten it made under 6 tiles: {got}",
+        n[1],
+        n[2]
+    );
+    Ok(())
+}
+
+/// The choice itself, asked with things placed: where the body stands, the biters about it, turrets, home.
+async fn ways(server: &Server) -> R<()> {
+    let case = "defense/fleeways";
+    let _feed = kitnext::world(server).await?;
+    // ask(x, y, biters, job): the answer and the point, for the body at x, y; `job` carries what it has given up.
+    const ASK: &str = "local r=storage.engineers[0] local e=r.entity local s=e.surface \
+        local function ask(x,y,biters,job) e.teleport({x,y}) for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end local list={} \
+          for _,p in ipairs(biters) do list[#list+1]=s.create_entity{name='small-biter',position=p,force='enemy'} end \
+          local at,where=mod('defense').flee_to(r,job or {},list,game.tick) return where,at,job end \
+        local function turret(x,y) local t=s.create_entity{name='gun-turret',position={x,y},force=e.force} t.insert{name='firearm-magazine',count=10} return t end \
+        local function fresh() for _,t in pairs(s.find_entities_filtered{type='ammo-turret'}) do t.destroy() end r.auto=r.auto or {} r.auto.home=nil end \
+        local out={} local function row(name,ok,said) if not ok then out[#out+1]=name..': '..tostring(said) end end e.clear_items_inside() fresh() ";
+    let rows = [
+        (
+            "home behind it",
+            "local w=ask(20,0,{{35,0},{35,2}}) row('home behind it',w=='home',w)",
+        ),
+        (
+            "them between it and home",
+            "local w,at=ask(40,0,{{25,0},{25,2}}) row('them between',w~='home' and at.x>40,w..' '..at.x)",
+        ),
+        (
+            "home with them on it",
+            "local w,at=ask(2,0,{{9,0},{9,2}}) row('arrived, on it',w~='home' and at.x<2,w..' '..at.x)",
+        ),
+        (
+            "home, them still far",
+            "local w=ask(2,0,{{30,0}}) row('arrived, far',w=='home',w)",
+        ),
+        (
+            "what it gave up stays given up",
+            "local j={} ask(40,0,{{25,0}},j) local w=ask(10,0,{{25,0}},j) row('no going back',w~='home',w)",
+        ),
+        (
+            "turrets with rounds",
+            "turret(20,30) local w=ask(20,0,{{35,0}}) row('turrets',w=='its loaded turrets',w) fresh()",
+        ),
+        (
+            "a turret the far side of them",
+            "turret(60,0) local w=ask(20,0,{{35,0},{35,2}}) row('turret past them',w=='home',w) fresh()",
+        ),
+        (
+            "a turret beside it, them between",
+            "turret(30,0) local w=ask(20,0,{{25,3},{25,-3}}) row('turret beside',w=='its loaded turrets',w) fresh()",
+        ),
+        (
+            "fallen back from turrets they are on",
+            "turret(22,0) local w=ask(20,0,{{23,0},{23,1}},{keep='retreating'}) row('fell back',w~='its loaded turrets',w) fresh()",
+        ),
+        (
+            "the turrets fell",
+            "local t=turret(20,30) local j={} local a=ask(20,0,{{35,0}},j) t.get_inventory(defines.inventory.turret_ammo).clear() local b=ask(20,0,{{35,0}},j) row('turrets fell',a=='its loaded turrets' and b=='home',a..' then '..b) fresh()",
+        ),
+        (
+            "its own home",
+            "r.auto.home={x=20,y=40} local w,at=ask(20,0,{{35,0}}) row('own home',w=='home' and at.y==40,w..' '..at.y) fresh()",
+        ),
+        (
+            "water behind it",
+            "local t={} for x=-20,14 do for y=-8,8 do t[#t+1]={name='water',position={x,y}} end end s.set_tiles(t) \
+             local w,at=ask(20,0,{{35,0},{35,2}},{spent={home=true}}) local dx,dy=at.x-20,at.y local l=math.sqrt(dx*dx+dy*dy) \
+             local wet=false for d=2,10,2 do if s.get_tile(20+dx/l*d,dy/l*d).name=='water' then wet=true end end \
+             row('water behind',not wet and dx<=0.1,string.format('%s %.0f %.0f',w,at.x,at.y))",
+        ),
+    ];
+    for (name, code) in rows {
+        let got = modl(
+            server,
+            &format!("{ASK} {code} rcon.print('['..table.concat(out,'; ')..']')"),
+        )
+        .await?;
+        check!(case, got.trim() == "[]", "{name}: {got}");
+    }
+    Ok(())
+}
