@@ -284,7 +284,7 @@ pub(super) async fn held_tree(server: &Server) -> R<String> {
         "clean_scene() e.teleport({0.5, 0.5}) e.insert{name = 'stone-furnace', count = 1} \
          local P = mod('kind_place').kind_place PLACE_TICK = PLACE_TICK or P.tick storage.treed = nil \
          P.tick = function(r, job) local o = PLACE_TICK(r, job) \
-           if not storage.treed and (job.step_aside or job.down and job.down.aside) then storage.treed = true s.create_entity{name = 'tree-01', position = {-0.6, -0.6}} end return o end \
+           if not storage.treed and job.down and job.down.aside then storage.treed = true s.create_entity{name = 'tree-01', position = {-0.6, -0.6}} end return o end \
          storage.events = {} rcon.print(1)",
     )
     .await?;
@@ -363,4 +363,82 @@ pub(super) async fn wall_box(server: &Server) -> R<String> {
         Some(("48", _)) => "outside".to_string(),
         _ => format!("{out} of 48 walls"),
     })
+}
+
+/// A furnace ghost on water with a landfill ghost under it that nobody lays (no robots, none in any store), ordered by name, so the
+/// job has no part in the tiles; else it takes the tiles too and can't make them. `others`: ten furnace ghosts on dry ground besides. Returns the ticks the order took, the furnaces
+/// up 20 seconds in (0 when it was over by then) and how it ended.
+async fn unlaid(server: &Server, others: bool, named: bool) -> R<(i64, String, String)> {
+    let have = if others { 11 } else { 1 };
+    lua(
+        server,
+        &format!(
+            "clean_scene() e.insert{{name = 'stone-furnace', count = {have}}} \
+             local t = {{}} for x = -32, -27 do for y = 6, 11 do t[#t + 1] = {{name = 'water', position = {{x, y}}}} end end s.set_tiles(t) \
+             for x = -31, -30 do for y = 8, 9 do s.create_entity{{name = 'tile-ghost', inner_name = 'landfill', position = {{x + 0.5, y + 0.5}}, force = f}} end end \
+             assert(s.create_entity{{name = 'entity-ghost', inner_name = 'stone-furnace', position = {{-30, 9}}, force = f}}, 'no furnace ghost on the water') \
+             f.recipes['landfill'].enabled = {named} \
+             if {others} then for i = 0, 9 do s.create_entity{{name = 'entity-ghost', inner_name = 'stone-furnace', position = {{-20 + 3 * i, 9}}, force = f}} end end \
+             e.teleport({{-22, 4}}) storage.events = {{}} game.speed = 8 rcon.print(1)"
+        ),
+    )
+    .await?;
+    let from = tick(server).await?;
+    let args = if named {
+        js!({"x": -16, "y": 9, "radius": 30, "name": "stone-furnace"})
+    } else {
+        js!({"x": -16, "y": 9, "radius": 30})
+    };
+    let sent = server.game("test-app").tool("build_ghosts", args).await?;
+    if !sent.ok {
+        return Ok((0, "0".to_string(), sent.error.clone()));
+    }
+    wait_ticks(server, 1200).await?;
+    let early = lua(
+        server,
+        "rcon.print(rec.job and s.count_entities_filtered{name = 'stone-furnace'} or 0)",
+    )
+    .await?;
+    let ended = order_over(server).await?;
+    let took = tick(server).await? - from;
+    lua(
+        server,
+        "game.speed = 1 game.forces.player.recipes['landfill'].enabled = true rcon.print(1)",
+    )
+    .await?;
+    Ok((took, early, ended))
+}
+
+/// It waits two minutes for the ground under it, then says what it waited for; told of the tiles too, with none to be had, not at all.
+pub(super) async fn lake_never(server: &Server) -> R<String> {
+    let (given_up, _, said) = unlaid(server, false, false).await?;
+    println!("  lakenever (the tiles in the order too): over after {given_up} ticks; {said}");
+    let (took, _, ended) = unlaid(server, false, true).await?;
+    println!("  lakenever: over after {took} ticks; {ended}");
+    Ok(if given_up >= 7200 {
+        format!("waited {given_up} ticks for tiles it gave up")
+    } else if took >= 7200
+        && ended.contains("waits for the ground under it (landfill), which nobody has laid")
+    {
+        "waits, then says".to_string()
+    } else if took < 1200 && ended.contains("something is in the way") {
+        "skipped at once".to_string()
+    } else {
+        format!("{took} ticks")
+    })
+}
+
+/// Ten ghosts on dry ground don't wait with the one on water.
+pub(super) async fn lake_others(server: &Server) -> R<String> {
+    let (took, early, ended) = unlaid(server, true, true).await?;
+    println!("  lakeothers: furnaces up after 20 s: {early}; over after {took} ticks; {ended}");
+    Ok(
+        match (
+            early.as_str(),
+            ended.contains("waits for the ground under it"),
+        ) {
+            ("10", true) => "others built".to_string(),
+            _ => format!("{early} up early, over after {took} ticks"),
+        },
+    )
 }

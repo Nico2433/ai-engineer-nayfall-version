@@ -105,8 +105,8 @@ function M.at(rec, part, row)
   end
   -- (A tile's ghost of its force under it: the ground it stands on is still to come.)
   if r.laying and proto and f.refused then
-    f.laying = surface.count_entities_filtered{type = "tile-ghost", force = rec.entity.force, limit = 1,
-      area = geometry.footprint(proto, part.position, dir, 0)} > 0
+    f.laying = surface.find_entities_filtered{type = "tile-ghost", force = rec.entity.force, limit = 1,
+      area = geometry.footprint(proto, part.position, dir, 0)}[1]
   end
   local answer = D.decide(f, row)
   answer.surface, answer.position, answer.engineer = surface, part.position, rec.entity

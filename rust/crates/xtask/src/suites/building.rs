@@ -17,7 +17,7 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 31] = [
+pub(super) const CASES: [(&str, &str, bool); 33] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
     ("lastone", "others up", false),
@@ -45,6 +45,8 @@ pub(super) const CASES: [(&str, &str, bool); 31] = [
     ("heldtree", "placed", false),
     ("heldstep", "placed", false),
     ("wallbox", "outside", false),
+    ("lakenever", "waits, then says", false),
+    ("lakeothers", "others built", false),
     ("nestghost", "refused", false),
     ("wallghost", "named", false),
     ("coldpaste", "built, says cold", true),
@@ -222,6 +224,8 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "heldtree" => hand::held_tree(server).await,
             "heldstep" => hand::held_step(server).await,
             "wallbox" => hand::wall_box(server).await,
+            "lakenever" => hand::lake_never(server).await,
+            "lakeothers" => hand::lake_others(server).await,
             _ => hand::lake(server).await,
         };
         match &word {

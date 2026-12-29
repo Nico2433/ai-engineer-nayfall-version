@@ -688,20 +688,38 @@ local kind_ghosts = {
     if not (built or no) then return nil end
     if no and no.code ~= "game" then return skip(g, no.why) end
     if no then
-      if g.again then
-        -- (The game has said no: GROUND names what stands there, a car that only passes by and whoever stands there too.)
-        local entity = ghost.type == "entity-ghost"
-        local there = entity and ground.at(rec, {name = ghost.ghost_name, position = ghost.position,
-          direction = util.direction_index(ghost.direction) or 0, facing = ghost.direction}, "order")
-        return skip(g, there and there.no == "taken" and "in the way: " .. ground.said(there) or "something is in the way")
+      -- (The game has said no: GROUND names what stands there, a car that only passes by and whoever stands there too.)
+      local entity = ghost.type == "entity-ghost"
+      local there = entity and ground.at(rec, {name = ghost.ghost_name, position = ghost.position,
+        direction = util.direction_index(ghost.direction) or 0, facing = ghost.direction}, "order")
+      -- After the rest, but before what is left to the robots, which are handed theirs once nothing else is left.
+      local function last()
+        local at = #job.todo + 1
+        while not g.robots and job.todo[at - 1].robots do at = at - 1 end
+        table.insert(job.todo, at, g)
+        go_on()
       end
-      -- (The landfill under it may come later in the list, or a player or a car stands there for a moment: tried once more after the
-      -- rest, but before what is left to the robots, which are handed theirs once nothing else is left.)
+      -- What stands on ground still to come (a tile's ghost under it) waits for it, two minutes at most; not for a tile this job has
+      -- given up on.
+      local under = there and there.no == "refused" and there.laying
+      if under then
+        local given_up = job.cant[(core_proto.ghost_item(under) or "") .. "/" .. under.quality.name]
+        g.under_since = g.under_since or game.tick
+        if given_up or game.tick - g.under_since > GHOST_WAIT then
+          return skip(g, "waits for the ground under it (" .. under.ghost_name .. "), which nobody has laid")
+        end
+        last()
+        -- (Only when nothing else is left but what waits does it rest between two looks.)
+        for i = job.index, #job.todo do
+          if not (job.todo[i].under_since or job.todo[i].robots) then return nil end
+        end
+        job.retry_at = game.tick + GHOST_RETRY
+        return nil
+      end
+      if g.again then return skip(g, there and there.no == "taken" and "in the way: " .. ground.said(there) or "something is in the way") end
+      -- (The landfill under it may come later in the list, or a player or a car stands there for a moment: tried once more.)
       g.again = true
-      local at = #job.todo + 1
-      while not g.robots and job.todo[at - 1].robots do at = at - 1 end
-      table.insert(job.todo, at, g)
-      return go_on()
+      return last()
     end
     local entity, proxy = built.entity, built.proxy
     e.remove_item({name = g.item, count = per, quality = g.quality})
