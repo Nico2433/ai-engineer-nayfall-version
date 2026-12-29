@@ -553,9 +553,9 @@ end
 local function tick_one(rec, eid)
   local e = rec.entity
   if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
-    -- (The reaction looks first, at what the trigger is about to fire at.)
+    -- (The reaction looks between the two, with the gun that was picked in hand.)
     local seen = engineer.sight(rec)
-    if M.look then M.look(rec, seen.target) end
+    if M.look then M.look(rec) end
     engineer.defend(rec, seen)
     engineer.care(rec, not M.may_break(rec, "armour")) -- (after `defend`, which may have taken it)
   end
