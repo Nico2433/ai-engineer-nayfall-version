@@ -3912,6 +3912,16 @@
   "reach_salvage": {
     "<module>": "function"
   },
+  "refuge": {
+    "FAR": "number",
+    "RANGED": "number",
+    "behind": "function",
+    "of": "function",
+    "outruns": "function",
+    "range_of": "function",
+    "ranged": "function",
+    "standable": "function"
+  },
   "reload_safety": {
     "ask": "function",
     "far_side": "function"
