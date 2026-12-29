@@ -22,14 +22,6 @@ function M.reserved(rec, box, own) return goals.reservation(rec, rec.entity.surf
 local KEEP = {boiler = true, generator = true, ["offshore-pump"] = true, pipe = true, ["pipe-to-ground"] = true, lab = true,
   ["assembling-machine"] = true, radar = true, ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, inserter = true}
 
--- The area of a building's whole box at p facing dir (0-3); collision boxes are given facing north.
-function M.box(name, p, dir)
-  local b = prototypes.entity[name].collision_box
-  local l, t, r, bt = b.left_top.x, b.left_top.y, b.right_bottom.x, b.right_bottom.y
-  if dir == 1 or dir == 3 then l, t, r, bt = t, l, bt, r end
-  return {{p.x + l, p.y + t}, {p.x + r, p.y + bt}}
-end
-
 local function fact(rec, x, r, proto)
   local f = {entity = x, type = x.type, name = x.name, box = x.bounding_box, unit = x.unit_number ~= nil}
   -- (Only what it built is asked who touched it: the game has no last user for a tree.)
@@ -56,12 +48,14 @@ function M.movable(rec, other) return D.movable(fact(rec, other, D.ROWS.works)) 
 local function things(rec, part, proto, r)
   local surface, dir, out = rec.entity.surface, part.direction or 0, {}
   if not proto then return out end
-  local found = r.find == "box" and surface.find_entities_filtered{area = M.box(part.name, part.position, dir), type = geometry.PASSABLE, invert = true}
+  local found = r.find == "box" and surface.find_entities_filtered{area = geometry.footprint(proto, part.position, dir, 0), type = geometry.PASSABLE, invert = true}
     or geometry.in_the_way(surface, proto, part.position, dir)
   for _, x in ipairs(found) do
     local upgraded = r.upgrade and x.type == proto.type and math.abs(x.position.x - part.position.x) < 0.1
       and math.abs(x.position.y - part.position.y) < 0.1
-    if not (PASSABLE[x.type] or upgraded) then out[#out + 1] = fact(rec, x, r, proto) end
+    local passed = PASSABLE[x.type]
+    if r.all then passed = x.type == "resource" end
+    if not (passed or upgraded) then out[#out + 1] = fact(rec, x, r, proto) end
   end
   return out
 end
@@ -88,7 +82,14 @@ function M.at(rec, part, row)
   local f = {}
   -- (In the order of the no's, and none is asked after one that holds.)
   if r.mod and part.name then f.mod = util.kept_out(surface, rec.entity.force, part.name, part.position) end
-  if r.goal and not f.mod then f.goal = M.reserved(rec, part.box or geometry.footprint(proto, part.position, dir), part.own) end
+  if r.goal and not f.mod then
+    local foot = part.box or geometry.footprint(proto, part.position, dir)
+    f.goal = M.reserved(rec, foot, part.own)
+    -- (Only where a goal holds the ground is its plan read; only an own goal's can be.)
+    if r.goal == "ahead" and f.goal and f.goal.goal then
+      f.goal.ahead = goals.part_ahead(rec, goals.get(rec.id, f.goal.goal), part.name, part.position, foot)
+    end
+  end
   if proto and not (f.mod or f.goal) then
     if r.tower then f.tower = site.tower_refusal(surface, rec.entity.force, part.name, part.position, dir) ~= nil end
   end

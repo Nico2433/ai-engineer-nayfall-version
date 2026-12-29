@@ -41,6 +41,22 @@ function P.init(_, shared)
     return places ~= nil and not in_the_way(rec, places)
   end
 
+  -- Whether a part of `goal`'s plan still has to go up where a `name` at `position` would take `foot`: not the very one it has
+  -- planned there, nor one a player took out.
+  function goals.part_ahead(rec, goal, name, position, foot)
+    local places, e = goal and plan_places(rec, goal), rec.entity
+    for _, pl in ipairs(places or {}) do
+      local planned, at = prototypes.item[pl[1]].place_result, pl[2]
+      local own = planned.name == name and math.abs(at.position.x - position.x) < 0.1 and math.abs(at.position.y - position.y) < 0.1
+      if not (own or parts.removed_at(goal, at.position)) and not parts.served(e.surface, e.force, planned.name, at.position,
+            geometry.direction_index(at.direction))
+          and geometry.overlaps(geometry.footprint(planned, at.position, geometry.direction_index(at.direction) or 0), foot) then
+        return true
+      end
+    end
+    return false
+  end
+
   -- What still has to go up of `goal`'s plan, by item, but what a player took out; nil with no plan or nothing left of it.
   function goals.parts_left(rec, goal)
     local places, left, e = plan_places(rec, goal), {}, rec.entity

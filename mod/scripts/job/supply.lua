@@ -321,8 +321,7 @@ local function stock(rec, opts)
     local around, held = base_supply.surplus(rec, ALL), index.get(e.surface, e.force)
     looking = not (around and held)
     for name in pairs(held and held.stores or {}) do names[name] = true end -- (a set: no order in it)
-    -- (`surplus` names what is of another quality "item/quality": no item's name, and P.plan is asked for normal ones here.)
-    for _, s in ipairs(around or {}) do if prototypes.item[s.item] then names[s.item] = true end end
+    for _, s in ipairs(around or {}) do if not s.quality then names[s.item] = true end end -- (P.plan is asked for normal ones here)
   end
   local function had(item, need, row)
     local n = 0

@@ -21,7 +21,6 @@ local supply = require("scripts.job.supply")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local marks = require("scripts.crew.marks")
 local left_pack = require("scripts.crew.left_pack")
-local corpse = require("scripts.crew.corpse")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
@@ -193,7 +192,10 @@ local function surplus(rec, feeds)
         drop = s.name ~= best_capsule
       end
     end
-    if drop and count > 0 and not taken_on_purpose(rec, s.name) then steps[#steps + 1] = {item = s.name, count = count} end
+    if drop and count > 0 and not taken_on_purpose(rec, s.name) then
+      local quality = H.quality_name(s.quality)
+      steps[#steps + 1] = {item = s.name, count = count, quality = quality ~= "normal" and quality or nil}
+    end
   end
   return steps
 end
@@ -206,7 +208,8 @@ local function put_away(rec, items, tiers, tag)
   local steps = {}
   for _, p in ipairs(placed) do
     if #steps < steps_job.MAX then
-      steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = tag, bundle = #steps + 1}
+      steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, quality = p.quality, x = p.chest.position.x, y = p.chest.position.y,
+        tag = tag, bundle = #steps + 1}
     end
   end
   return steps, left
@@ -228,7 +231,7 @@ function M.stow(rec, args)
   end
   if #tiers == 0 then util.fail("No chest to store things in: none designated as storage, none pinged and none of yours within 40 tiles") end
   local items = {}
-  for _, s in ipairs(args.items or M.surplus(rec)) do items[#items + 1] = {item = s.item, count = s.count} end
+  for _, s in ipairs(args.items or M.surplus(rec)) do items[#items + 1] = {item = s.item, count = s.count, quality = s.quality} end
   local steps, left = put_away(rec, items, tiers, "stow")
   if #items == 0 then return {stowed = {}, note = "Nothing in the pack is gear I don't need: what is equipped, the kit's stock and the materials stay."} end
   local full
@@ -298,7 +301,7 @@ local function swap_back(rec, e)
   local kit = memory.chests(rec, "kit")
   if #kit > 0 then
     for _, p in ipairs(memory.store_plan(rec, {kit}, M.hoard(rec))) do
-      steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, x = p.chest.position.x, y = p.chest.position.y, tag = "swap"}
+      steps[#steps + 1] = {action = "insert", item = p.item, count = p.count, quality = p.quality, x = p.chest.position.x, y = p.chest.position.y, tag = "swap"}
     end
   end
   -- (Taken back from the chests each was put into, as recorded; a save from before records only the totals: the first build chest.)
@@ -467,7 +470,7 @@ function M.fetch_left(rec)
   local steps, unsafe = {}, {}
   local function add(item, count, x, y, unit)
     local at = x .. "," .. y
-    if unsafe[at] == nil then unsafe[at] = corpse.unsafe(e, {x = x, y = y}) ~= nil end
+    if unsafe[at] == nil then unsafe[at] = how_near.trip(e, {x = x, y = y}, true) ~= nil end
     if not unsafe[at] then steps[#steps + 1] = {action = "take", item = item, count = count, x = x, y = y, tag = "kit", expect_unit = unit, bundle = #steps + 1} end
   end
   local wants = #chests > 0 and M.fetch_plan(rec, nil, nil, chests) or {}
@@ -528,7 +531,7 @@ local function hoard(rec)
   for name in pairs(M.vehicle_ammo(rec)) do keep_add(name, 2 * prototypes.item[name].stack_size) end
   local out, seen = {}, {}
   for _, st in ipairs(M.surplus(rec)) do
-    if not ordered(rec, st.item) then out[#out + 1] = st; seen[st.item] = true end
+    if not ordered(rec, st.item) then out[#out + 1] = st; seen[st.item] = seen[st.item] or not st.quality end
   end
   for _, st in ipairs(main.get_contents()) do
     if not seen[st.name] and keep[st.name] and H.quality_name(st.quality) == "normal" and st.count > keep[st.name] and not ordered(rec, st.name)
@@ -569,9 +572,15 @@ local function give_back_idle(rec, e, d)
   -- (What the kit chests take, by the one rule that picks a chest: memory.store_plan.)
   local placed = memory.store_plan(rec, {kits}, items)
   local by = {}
-  for _, p in ipairs(placed) do by[p.item] = (by[p.item] or 0) + p.count end
+  for _, p in ipairs(placed) do
+    by[p.item] = by[p.item] or {}
+    by[p.item][p.quality or "normal"] = (by[p.item][p.quality or "normal"] or 0) + p.count
+  end
   local room = {}
-  for _, st in ipairs(items) do if by[st.item] then room[#room + 1] = {item = st.item, count = by[st.item]} end end
+  for _, st in ipairs(items) do
+    local n = by[st.item] and by[st.item][st.quality or "normal"]
+    if n then room[#room + 1] = {item = st.item, count = n, quality = st.quality} end
+  end
   if #room == 0 then
     if not d.hoard_told then
       d.hoard_told = game.tick

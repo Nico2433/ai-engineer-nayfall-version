@@ -133,7 +133,7 @@ async fn body(server: &Server) -> R<()> {
     check_match!(
         "corpse/unsafe",
         unsafe_data["danger"].as_str().unwrap_or(""),
-        "^deadly: within reach of an enemy medium-worm-turret",
+        "^a risky way .*medium-worm-turret",
         "the danger is named"
     );
     tokio::time::sleep(Duration::from_secs(3)).await;
@@ -154,19 +154,37 @@ async fn body(server: &Server) -> R<()> {
         "the corpse is still there"
     );
 
-    // 3. The tool: refused with the reason, unless the owner said to try anyway.
-    let refused = feed.game.tool("recover_corpse", json!({})).await?;
+    // 3. The tool: an order goes by a risky way and says so; a sure death is refused, with force too.
+    let asked = feed.game.tool("recover_corpse", json!({})).await?;
     check!(
         "corpse/tool",
-        !refused.ok && refused.error.contains("Not started: the way to the corpse"),
-        "recover_corpse refuses a deadly trip: {}",
-        refused.error
+        asked.ok && asked.result.to_string().contains("A risky way"),
+        "asked, it goes and says the way is risky: {:?} {}",
+        asked.result,
+        asked.error
     );
+    feed.game.tool("stop", json!({})).await?;
+    server.lua("storage.test_worm.destroy() storage.test_worm=game.surfaces[1].create_entity{name=\"behemoth-worm-turret\",position={70,0},force=\"enemy\"} storage.test_worm.disabled_by_script=true").await?;
+    for args in [json!({}), json!({"force": true})] {
+        let refused = feed.game.tool("recover_corpse", args).await?;
+        check!(
+            "corpse/tool",
+            !refused.ok
+                && refused
+                    .error
+                    .contains("Not started: the trip to the corpse")
+                && refused.error.contains("sure death"),
+            "recover_corpse refuses a sure death: {:?} {}",
+            refused.result,
+            refused.error
+        );
+    }
+    server.lua("storage.test_worm.destroy() storage.test_worm=game.surfaces[1].create_entity{name=\"medium-worm-turret\",position={70,0},force=\"enemy\"} storage.test_worm.disabled_by_script=true").await?;
     let forced = feed
         .game
         .tool("recover_corpse", json!({"force": true}))
         .await?;
-    check!("corpse/tool", forced.ok, "force starts it");
+    check!("corpse/tool", forced.ok, "it sets out: {}", forced.error);
     server.lua("storage.test_worm.destroy()").await?;
     feed.until(server, "the forced trip", 60.0, |f| f.count("job_done") > 0)
         .await?;

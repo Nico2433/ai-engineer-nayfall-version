@@ -45,6 +45,19 @@ local function may(rec, x, ways, item)
   return why or "you may take from it"
 end
 
+-- Of what `members` store: how many are normal (what an order takes), and the rest as "30 uncommon" words, or nil.
+local function by_quality(members)
+  local normal, better = members.count, {}
+  for _, x in ipairs(members) do
+    for quality, n in pairs(x.better or {}) do
+      normal, better[quality] = normal - n, (better[quality] or 0) + n
+    end
+  end
+  local words = {}
+  for _, quality in ipairs(sorted.keys(better)) do words[#words + 1] = better[quality] .. " " .. quality end
+  return normal, words[1] and table.concat(words, ", ") or nil
+end
+
 -- `groups` (core/group.lua's, with their boxes), nearest first, each written by `text(members, where, nearest)`; "and N more"
 -- past GROUPS.
 local function lines(rec, groups, text)
@@ -143,7 +156,10 @@ function M.report(rec, name)
   local out, ways, making, storing, planned = {}, {}, nil, nil, nil
   out.made, making = made_lines(rec, data, name, ways)
   out.stored, storing = grouped(rec, data, "stored " .. name, data.chests[name], 0, function(members, where, near)
-    return members.count .. " " .. name .. " in " .. #members .. " " .. members[1].name .. ", " .. where .. ", " .. whose(rec, members) .. ": " .. may(rec, near, ways, name)
+    local normal, others = by_quality(members)
+    local at = " " .. name .. " in " .. #members .. " " .. members[1].name .. ", " .. where .. ", " .. whose(rec, members) .. ": "
+    if normal == 0 and others then return others .. at .. "I fetch the normal quality only" end
+    return normal .. at .. may(rec, near, ways, name) .. (others and (" (" .. others .. " beside them: I fetch the normal quality only)") or "")
   end)
   local item = prototypes.item[name]
   local built = item and item.place_result and item.place_result.name or name

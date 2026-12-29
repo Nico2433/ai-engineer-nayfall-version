@@ -60,6 +60,9 @@ local function here(rec)
   return e and e.valid and index.on[e.surface_index] or EMPTY, index
 end
 
+-- Whether the building with unit number `unit` is one the engineer put up.
+function M.own(rec, unit) return (rec.built or {})[unit] ~= nil end
+
 -- A building of the engineer's came to exist (placed, a ghost revived, adopted from an older save).
 function M.add(rec, entity)
   rec.built = rec.built or {}

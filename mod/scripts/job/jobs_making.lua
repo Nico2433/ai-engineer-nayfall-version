@@ -6,6 +6,8 @@ local sorted = require("scripts.core.sorted")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
+local ground = require("scripts.job.ground")
 local drills = require("scripts.core.drills")
 local rates = require("scripts.core.rates")
 local smelter = require("scripts.core.smelter")
@@ -218,7 +220,7 @@ local function furnace_steps(rec, smelts, steps, exclude)
       if item and #furnaces < wanted then
         local proto = prototypes.item[item].place_result
         local p = snapped(proto, {x = e.position.x + dx, y = e.position.y + dy}, defines.direction.north)
-        local clear = util.can_build(e.surface, e.force, proto.name, p, 0)
+        local clear = util.can_build(e.surface, e.force, proto.name, p, 0) and not ground.reserved(rec, geometry.footprint(proto, p, 0))
         for _, f in ipairs(furnaces) do
           local apart = (f.proto.tile_width + proto.tile_width) / 2 + 0.5
           if math.abs(f.at.x - p.x) < apart and math.abs(f.at.y - p.y) < apart then clear = false end

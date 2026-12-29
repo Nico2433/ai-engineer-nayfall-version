@@ -49,7 +49,7 @@ local function place(x)
 end
 
 -- The list, best first in each kind (armor, gun, its ammo, a grid piece), one of each at most; nil when nothing beats what it has.
-function M.better(rec, args)
+local function better(rec, args)
   local e = rec.entity
   local main = e.get_main_inventory()
   local guns = e.get_inventory(defines.inventory.character_guns)
@@ -158,3 +158,5 @@ function M.better(rec, args)
   end
   return #out > 0 and out or nil
 end
+-- (It only looks, so one set of answers for the whole search: every candidate asks of the same recipes.)
+function M.better(rec, args) return handcraft.look(rec.entity, better, rec, args) end

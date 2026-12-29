@@ -42,6 +42,17 @@ function M.may_work(rec, entity)
   return entity.force == rec.entity.force and (user == nil or M.may_use(rec, user))
 end
 
+-- Whether the engineer may build `ghost` for its owner: last_user nil (a script or planner mod's ghost, or
+-- a player no longer in the save), the owner, or a player allowed to talk to this engineer (may_talk).
+function M.ghost_allowed(rec, ghost, by_player)
+  local user = ghost.last_user
+  if not user then return true end
+  if not by_player then return M.may_use(rec, user) end
+  local index = user.index
+  if by_player[index] == nil then by_player[index] = not not M.may_use(rec, user) end
+  return by_player[index]
+end
+
 -- The model an owner's new engineers start with (the default their app published), or nil.
 function M.default_model(owner)
   for app, index in pairs(storage.apps) do

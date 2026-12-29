@@ -37,6 +37,9 @@ is('works: a plant', 'works', on(a('plant')), 'refused - 1/0/0/0')
 is('works: a crop of its farm', 'works', on(a('plant', {crop = true})), 'taken plant 0/0/0/1')
 is('works: what has no number', 'works', on(a('cliff', {unit = false})), 'refused - 0/0/0/1')
 is('works: the game says yes', 'works', {}, 'ok - 0/0/0/0')
+is('order: a goal\'s ground, nothing of it still goes there', 'order', {goal = {}}, 'ok - 0/0/0/0')
+is('order: a part still goes there', 'order', {goal = {ahead = true}}, 'goal - 0/0/0/0')
+is('order: ore aside, whoever stands there', 'order', on(a('character')), 'taken character 0/0/0/1')
 is('ghosts: free', 'ghosts', {}, 'ok - 0/0/0/0')
 is('ghosts: the mods before a goal', 'ghosts', {mod = 'x', goal = {why = 'y'}}, 'mod - 0/0/0/0')
 is('ghosts: a goal before a tower', 'ghosts', {goal = {why = 'x'}, tower = true}, 'goal - 0/0/0/0')
@@ -84,5 +87,14 @@ end
 asked('ghosts.mod', mod('core.util'), 'kept_out', function() return 'x' end, 'mod -')
 asked('ghosts.goal', mod('goals'), 'reservation', function() return {why = 'x'} end, 'goal -')
 asked('ghosts.tower', mod('knowledge.site'), 'tower_refusal', function() return 'x' end, 'tower -')
+
+-- One box for a building: what the base's parts take is geometry.footprint's, unshrunk, turned too (the offshore pump's isn't centred).
+for d = 0, 3 do
+  local mine = mod('autopilot_footprint').footprint('offshore-pump', {x = 0.5, y = 0.5}, d)
+  local its = mod('core.geometry').footprint(prototypes.entity['offshore-pump'], {x = 0.5, y = 0.5}, d, 0)
+  local same = math.abs(mine[1][1] - its.left_top.x) + math.abs(mine[1][2] - its.left_top.y)
+    + math.abs(mine[2][1] - its.right_bottom.x) + math.abs(mine[2][2] - its.right_bottom.y) < 0.001
+  if not same then out[#out + 1] = 'box, facing ' .. d end
+end
 
 rcon.print(#out == 0 and 'ok' or table.concat(out, '; '))

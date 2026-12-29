@@ -9,7 +9,7 @@ const SETUP: &str = concat!(
     "__ai-engineer-nayfall__ settings.global['ai-engineer-use-force-production']={value=false} ",
     "local q=game.forces.player.technologies['electronics'] for _,p in pairs(q.prerequisites) do p.researched=true end q.researched=true ",
     "local s=game.surfaces[1] local rec=storage.engineers[0] local e=rec.entity ",
-    "for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end ",
+    "for _,g in ipairs(mod('goals').list(rec.id)) do if g.status~='CANCELLED' then mod('goals').cancel(rec.id,g) end end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-200,-100},{200,100}}}) do if x.type~='character' then x.destroy() end end ",
     "rec.memory=nil rec.job=nil rec.starter=nil rec.crafts=nil rec.given_view=nil rec.own_view=nil ",
     "rec.crafts=nil if rec.production then rec.production.stash=nil end e.clear_items_inside() e.teleport({0,45}) ",

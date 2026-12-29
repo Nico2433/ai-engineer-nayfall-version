@@ -376,9 +376,10 @@ pub(crate) async fn check_plate_trigger(w: &World<'_>) -> R<String> {
 async fn check_parts_wait(w: &World<'_>) -> R<String> {
     let case = "planets/parts-wait";
     let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
-    // (What a case before left behind: nothing of iron but a few ores, the rest the plant is made of.)
+    // (What a case before left behind: nothing of iron but a few ores, the rest the plant is made of. And no plant or lab: how far the
+    // help before got it decided what the next goal lacked, the plant's parts or a lab's.)
     let reset = format!(
-        r##"{ai}e.get_main_inventory().clear() for _, c in pairs(e.surface.find_entities_filtered{{type = {{"container", "furnace", "assembling-machine", "mining-drill"}}}}) do c.clear_items_inside() end if storage.test_chest and storage.test_chest.valid then storage.test_chest.destroy() end for _, r in pairs(e.surface.find_entities_filtered{{name = "iron-ore"}}) do r.destroy() end for n, k in pairs({{coal = 30, stone = 40, wood = 20, ["copper-plate"] = 100, ["iron-ore"] = 5}}) do e.insert{{name = n, count = k}} end storage.sources_seen = {{}} rcon.print(1)"##
+        r##"{ai}e.get_main_inventory().clear() for _, c in pairs(e.surface.find_entities_filtered{{type = {{"container", "furnace", "assembling-machine", "mining-drill"}}}}) do c.clear_items_inside() end if storage.test_chest and storage.test_chest.valid then storage.test_chest.destroy() end for _, x in pairs(e.surface.find_entities_filtered{{force = f, type = {{"boiler", "offshore-pump", "generator", "pipe", "pipe-to-ground", "electric-pole", "lab"}}}}) do x.destroy() end for _, r in pairs(e.surface.find_entities_filtered{{name = "iron-ore"}}) do r.destroy() end for n, k in pairs({{coal = 30, stone = 40, wood = 20, ["copper-plate"] = 100, ["iron-ore"] = 5}}) do e.insert{{name = n, count = k}} end storage.sources_seen = {{}} rcon.print(1)"##
     );
     let helps = [
         (

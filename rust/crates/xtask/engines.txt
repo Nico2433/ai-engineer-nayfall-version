@@ -42,7 +42,7 @@
 1 destroy crew/ship: the cargo pod it made, on giving up
 2 destroy crew/vehicle_route: the stand-in passenger it made
 1 destroy job/blueprint_place: ghosts it placed, on undo
-1 destroy job/build_site: the copy a mod dropped of what it took as it was built (the pack still holds the thing itself)
+2 destroy job/build_site: the copy a mod dropped of what it took as it was built (the pack still holds the thing itself), and a lost part's ghost, once its settings are on one of the quality held
 1 destroy job/jobs_place_spot: the item entity it just moved into the pack
 1 destroy job/kind_place: the drill it placed this tick when its chest can't go in; the item was not taken
 4 destroy job/travel_ride: its own copy rocket, and the pod on arrival
@@ -78,7 +78,6 @@
 1 free job/tasks: says once that a task waits for another planet, claims nothing
 1 free tool/tools_deconstruct: a player's tool refusing over an order that runs
 1 free tool/tools_combat: a clear that will fetch nothing over an order that waits has no look to wait for: a player's tool
-3 ground job/kind_place: the player's own check, and whose ground the spot it clears is: it asks GROUND in Part II
 2 guard combat/clear_walk: a hunt's own job reads the place it goes to
 6 guard combat/sally: the hunt's own list of what bites, until it joins the places' record
 5 guard knowledge/guard_places: an older save's per-engineer lists, taken in once
@@ -94,6 +93,7 @@
 3 powered production/cells_labs: its own column's labs and poles; unconnected means nothing powers it
 1 research production/cells_feed: reads the queue to stock packs
 2 research tool/tools_research: the one asked for, past research_own on purpose (research_own.theirs first); the force refuses a disabled tech
+3 revive job/build_site: a lost part from the ghost it left, by the hand that builds it (the function, its call in create, the revive itself)
 1 robots combat/defense_equipment: the grid owner's network (note only: the robots set is jobs_ghost_rules')
 1 robots events/events_build: hands the job engine the network that built
 1 robots job/jobs_walking: walking's own view of the personal network (note only)
@@ -103,6 +103,9 @@
 1 set-recipe production/block_build: a ghost's recipe from a block plan, which keeps to surface_ok
 2 set-recipe production/block_parts: a part's recipe from a block plan, which keeps to surface_ok
 1 setting net/bridge_chat: /ai help shows the settings as they stand
+1 stock-key combat/defense_equipment: its own key for a grid's pieces, not the stock's
+1 stock-key job/jobs_ghost_rules: its own key for a robot network's ghosts, not the stock's
+8 stock-key job/kind_ghosts: its own keys for a ghost's part and the pack, not the stock's
 2 teleport crew/ship: out of a platform hub: the game gives a character no way to walk out
 1 teleport job/travel_ride: set down on arrival, as the cargo pod does
 2 teleport ui/director: the watcher's camera, not the engineer
@@ -210,3 +213,4 @@
 2 so-far job/supply: defines so_far; its own early drills go on with what shows
 1 count job/kind_steps: part: an older step asks again under the take's other name, and waits while it looks
 1 so-far job/kind_steps: a list on its way waits while it looks, then goes on with what shows
+1 raw-count job/supply_given: what is left of a better quality: it says only what there is, as far as looked through

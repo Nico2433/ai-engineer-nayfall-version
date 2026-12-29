@@ -315,7 +315,7 @@ function P.mend(b, rec, goal)
   if ordered(rec) or (rec.job and rec.job.auto and rec.job.auto.block == b.id) then return end
   local down = {}
   local lost_now = parts.lost(goal)
-  local robots = jobs.robots_rebuild(rec, goal, lost_now)
+  local robots = jobs.robots_leave(rec, goal, lost_now)
   for _, x in ipairs(lost_now) do down[x[1]] = not robots[x[1]] or nil end
   local e = rec.entity
   local taps = {}

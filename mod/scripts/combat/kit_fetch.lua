@@ -5,6 +5,8 @@ local route = require("scripts.crew.vehicle_route")
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
+local containers = require("scripts.core.containers")
+local by_type = require("scripts.core.built")
 local jobs_chests = require("scripts.job.jobs_chests")
 local supply = require("scripts.job.supply")
 local supply_given = require("scripts.job.supply_given")
@@ -66,6 +68,23 @@ function M.take(rec, hand, item, need, steps, tag)
   local n = #steps
   supply.take_steps(rec, item, need - got, steps, hand.opts)
   for i = n + 1, #steps do steps[i].tag = tag end
+end
+-- Arming takes normal ones only: the sentence for what of a better quality it leaves in the gear chests, its own chests here and the
+-- base's stock, or nil.
+local TOLD = 4 -- kinds named
+function M.left_better(rec)
+  local e, chests, seen = rec.entity, chests_near(rec), {}
+  for _, c in ipairs(chests) do seen[c.unit_number] = true end
+  for _, type in ipairs(containers.CHEST_TYPES) do
+    for _, c in pairs(by_type.of(rec, type)) do
+      if c.valid and c.surface == e.surface and not seen[c.unit_number] then seen[c.unit_number] = true; chests[#chests + 1] = c end
+    end
+  end
+  local out = {}
+  for _, s in ipairs(supply_given.better(rec, chests, is_kit)) do out[#out + 1] = s.count .. " " .. s.quality .. " " .. s.name end
+  if not out[1] then return nil end
+  local more = #out > TOLD and " and more" or ""
+  return table.concat(out, ", ", 1, math.min(#out, TOLD)) .. more .. " in the chests: I fetch the normal quality only"
 end
 -- What `arm` takes for its loadout: {item, count, x, y, unit, step (supply's own, past the gear chests)} per place, in walking order. The best armor, the
 -- equipment its grid plan wants, a gun and a couple of stacks of ammo per role, and the kit's stock (turrets, ammo, repairs...).

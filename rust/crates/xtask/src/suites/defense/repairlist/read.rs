@@ -353,7 +353,8 @@ pub(super) async fn stop_mend(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// The works have lost a chest the robots have in their network; nothing but `ammo_waits` is asked.
+/// The works have lost a chest the robots have in their network: asking whether ammo waits changes nothing, putting back leaves it
+/// to them.
 pub(super) async fn robots_ask(server: &Server) -> R<()> {
     let case = "robotsask";
     let _feed = kitnext::world(server).await?;
@@ -363,8 +364,8 @@ pub(super) async fn robots_ask(server: &Server) -> R<()> {
         local m=made('wooden-chest',0.5,0.5) mod('parts').bind(rec.id,works,m) storage.t_at=m.position mod('parts').died(m) m.destroy()").await?;
     wait_ticks(server, 180).await?;
     let got = ask(server, "local U=mod('autopilot_upkeep') local function now() local w=rec.auto.works return {ghosts=#s.find_entities_filtered{type='entity-ghost',position=storage.t_at}, \
-        said=said('robot'),robots=w.robots~=nil,lost=#mod('parts').lost(w),job=rec.job and rec.job.kind} end \
-        local out={before=now()} storage.keep_busy={[rec.id]=true} out.answer=U.ammo_waits(rec) out.after=now() storage.keep_busy={} rcon.print(helpers.table_to_json(out))").await?;
+        said=#said('robot'),robots=w.robots~=nil,lost=#mod('parts').lost(w),job=rec.job and rec.job.kind} end \
+        local out={before=now()} storage.keep_busy={[rec.id]=true} out.answer=U.ammo_waits(rec) out.after=now() mod('autopilot_rebuild').rebuild(rec,{}) out.left=now() storage.keep_busy={} rcon.print(helpers.table_to_json(out))").await?;
     check!(
         "defense/robotsask",
         got["before"]["lost"] == 1 && got["before"]["ghosts"] == 0,
@@ -373,6 +374,17 @@ pub(super) async fn robots_ask(server: &Server) -> R<()> {
     read(case, "before", &got["before"]);
     read(case, "ammo_waits answered", &got["answer"]);
     read(case, "after", &got["after"]);
+    read(case, "after putting back", &got["left"]);
+    check!(
+        "defense/robotsask",
+        got["after"]["ghosts"] == 0 && got["after"]["said"] == 0 && got["after"]["robots"] == false,
+        "a question changes nothing and tells nobody: {got}"
+    );
+    check!(
+        "defense/robotsask",
+        got["left"]["ghosts"] == 1 && got["left"]["said"] == 1 && got["left"]["robots"] == true,
+        "putting back leaves it to them: one ghost, said once: {got}"
+    );
     Ok(())
 }
 
@@ -398,5 +410,129 @@ pub(super) async fn ammo_back(server: &Server) -> R<()> {
     read(case, "before", &before);
     wait_ticks(server, 2400).await?;
     read(case, "after 40 s", &ask(server, now).await?);
+    Ok(())
+}
+
+/// Keep-busy on, a part of its works lost that it leaves alone, better rounds to be made from what it holds: with a belt given up on
+/// after three tries, or lying where a worm makes it deadly, they are made. With a steel chest where biters only roam, they wait.
+pub(super) async fn owed_left(server: &Server) -> R<()> {
+    let case = "owedleft";
+    let _feed = kitnext::world(server).await?;
+    let mut held = Vec::new();
+    for (how, y, then) in [
+        (
+            "given up",
+            8,
+            "st.fails={['part:'..mod('parts').tile_key(at)]=3}",
+        ),
+        (
+            "deadly",
+            60,
+            "local w=s.create_entity{name='big-worm-turret',position={0.5,95.5},force='enemy'} w.disabled_by_script=true",
+        ),
+    ] {
+        fresh(server, &format!(
+            "mod('crafts').stop(rec) mod('crafts').resume(rec) e.clear_items_inside() local works={{works=true,status='BUILT',owner=rec.id,surface=s.name,parts={{}}}} local st=mod('autopilot_core').state(rec) st.works=works rec.built={{}} \
+             local m=made('transport-belt',0.5,{y}.5) mod('parts').bind(rec.id,works,m) local at=m.position mod('parts').died(m) m.destroy() {then} \
+             local t=made('gun-turret',4,0) t.insert{{name='firearm-magazine',count=20}} \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='mech-armor'}} \
+             storage.keep_busy={{[rec.id]=true}}"
+        ))
+        .await?;
+        // (The materials come once it has noted what waits: that is every 5 s, and a craft already queued goes on.)
+        wait_ticks(server, 600).await?;
+        modl(server, "local e=storage.engineers[0].entity for _,i in ipairs({{'iron-plate',200},{'copper-plate',200},{'steel-plate',50},{'firearm-magazine',100}}) do e.insert{name=i[1],count=i[2]} end rcon.print(1)").await?;
+        wait_ticks(server, 2400).await?;
+        let after = ask(server, "local U=mod('autopilot_upkeep') local queue=0 for _,q in ipairs(e.crafting_queue or {}) do if q.recipe=='piercing-rounds-magazine' then queue=queue+q.count end end \
+            local t=s.find_entities_filtered{name='gun-turret'}[1] local inv=t.get_inventory(defines.inventory.turret_ammo)[1] \
+            rcon.print(helpers.table_to_json({piercing=queue+e.get_item_count('piercing-rounds-magazine')+((inv.valid_for_read and inv.name=='piercing-rounds-magazine') and inv.count or 0), \
+            lost=#mod('parts').lost(rec.auto.works),asked=U.ammo_waits(rec) or 'nothing',job=rec.job and rec.job.describe}))").await?;
+        read(case, &format!("{how}: after 40 s"), &after);
+        if after["lost"] != 1 || after["piercing"].as_i64().unwrap_or(0) == 0 {
+            held.push(format!("{how}: {after}"));
+        }
+        modl(server, "storage.keep_busy={} for _,w in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do w.destroy() end rcon.print(1)").await?;
+    }
+    // Biters that only roam leave again: the part still counts as owed, so its steel isn't made into rounds meanwhile.
+    fresh(server, "mod('crafts').stop(rec) mod('crafts').resume(rec) e.clear_items_inside() local works={works=true,status='BUILT',owner=rec.id,surface=s.name,parts={}} local st=mod('autopilot_core').state(rec) st.works=works rec.built={} \
+        s.request_to_generate_chunks({0,128},1) s.force_generate_chunk_requests() local m=made('steel-chest',0.5,120.5) mod('parts').bind(rec.id,works,m) mod('parts').died(m) m.destroy() \
+        for i=1,12 do local u=s.create_entity{name='medium-biter',position={i-6,130},force='enemy'} u.disabled_by_script=true end \
+        local t=made('gun-turret',4,0) t.insert{name='firearm-magazine',count=20} \
+        e.get_inventory(defines.inventory.character_armor).insert{name='mech-armor'} storage.keep_busy={[rec.id]=true}").await?;
+    wait_ticks(server, 600).await?;
+    modl(server, "local e=storage.engineers[0].entity for _,i in ipairs({{'iron-plate',200},{'copper-plate',200},{'steel-plate',50},{'firearm-magazine',100}}) do e.insert{name=i[1],count=i[2]} end rcon.print(1)").await?;
+    wait_ticks(server, 2400).await?;
+    let now = "local queue=0 for _,q in ipairs(e.crafting_queue or {}) do if q.recipe=='piercing-rounds-magazine' then queue=queue+q.count end end \
+        local inv=s.find_entities_filtered{name='gun-turret'}[1].get_inventory(defines.inventory.turret_ammo)[1] \
+        rcon.print(helpers.table_to_json({piercing=queue+e.get_item_count('piercing-rounds-magazine')+((inv.valid_for_read and inv.name=='piercing-rounds-magazine') and inv.count or 0),steel=e.get_item_count('steel-plate'),lost=#mod('parts').lost(rec.auto.works),job=rec.job and rec.job.describe}))";
+    let roams = ask(server, now).await?;
+    read(case, "roamed: after 40 s", &roams);
+    modl(server, "for _,w in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do w.destroy() end rcon.print(1)").await?;
+    let back = server
+        .until_every(
+            "defense/owedleft",
+            45.0,
+            Duration::from_millis(500),
+            async || Ok((ask(server, now).await?["lost"] == 0).then_some(())),
+        )
+        .await;
+    read(case, "roamed: once they are gone", &ask(server, now).await?);
+    if roams["piercing"] != 0 || roams["lost"] != 1 || back.is_err() {
+        held.push(format!("roamed: {roams}, back: {back:?}"));
+    }
+    modl(server, "storage.keep_busy={} rcon.print(1)").await?;
+    check!(
+        "defense/owedleft",
+        held.is_empty(),
+        "what is left alone holds up no better rounds: {held:?}"
+    );
+    Ok(())
+}
+
+/// Every question about the robots, in one command, with a ghost left to them, a part nobody has asked about and a turret of a
+/// guarded place down: nothing in `storage`, no ghost and no line in the chat is different after it.
+pub(super) async fn ask_only(server: &Server) -> R<()> {
+    let case = "askonly";
+    let _feed = kitnext::world(server).await?;
+    fresh(server, "local port=put('roboport',10,10) put('substation',14,10) put('electric-energy-interface',16,10) \
+        port.get_inventory(defines.inventory.roboport_robot).insert{name='construction-robot',count=5} local c=put('storage-chest',6.5,10.5) \
+        c.insert{name='wooden-chest',count=2} c.insert{name='gun-turret',count=1} \
+        local works={works=true,status='BUILT',owner=rec.id,surface=s.name,parts={}} local st=mod('autopilot_core').state(rec) st.works=works rec.built={} \
+        local function lose(x) local m=made('wooden-chest',x,0.5) mod('parts').bind(rec.id,works,m) mod('parts').died(m) m.destroy() end \
+        lose(0.5) mod('autopilot_rebuild').rebuild(rec,{}) lose(2.5) \
+        local t=made('gun-turret',5,5) st.home={x=0,y=0} mod('guards').lost(t) t.destroy()").await?;
+    wait_ticks(server, 120).await?;
+    let got = ask(server, "local parts=mod('parts') storage.keep_busy={[rec.id]=true} local works=rec.auto.works works.robots.at=game.tick-600 \
+        local p for _,x in ipairs(P.list(s.index,e.force.index)) do if x.down then p=x end end \
+        local function all() local out={} local function walk(v,at,seen) if type(v)=='table' and not (getmetatable(v)) then if seen[v] then return end seen[v]=true for k,x in pairs(v) do walk(x,at..'.'..tostring(k),seen) end else out[at]=tostring(v) end end walk(storage,'',{}) return out end \
+        local function diff(a,b) local c={} for k,v in pairs(b) do if a[k]~=v then c[#c+1]=k..'='..v end end for k in pairs(a) do if b[k]==nil then c[#c+1]=k..' gone' end end table.sort(c) local n=#c for i=13,n do c[i]=nil end return n..': '..table.concat(c,' ') end \
+        local J,G=mod('jobs'),mod('guards') local seen,answers={},{} local prev=all() \
+        local function ask(name,f) f() local now=all() seen[#seen+1]=name..' -> '..diff(prev,now) prev=now end \
+        ask('would',function() answers.would=table_size(J.robots_would(rec,works,parts.lost(works))) end) ask('owed',function() answers.owed=mod('autopilot_rebuild').owed(rec) end) \
+        ask('waits',function() mod('autopilot_upkeep').ammo_waits(rec) end) ask('turrets',function() answers.turrets=p and G.robots_turrets(rec,p) end) \
+        ask('status',function() mod('defense').status(rec) end) ask('waits again',function() mod('autopilot_upkeep').ammo_waits(rec) end) storage.keep_busy={} \
+        answers.ghosts=s.count_entities_filtered{type='entity-ghost'} answers.seen=seen rcon.print(helpers.table_to_json(answers))").await?;
+    read(case, "asked", &got);
+    let seen: Vec<&str> = got["seen"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    // (The status keeps its own caches: the pack's reading, what was far, what can be had here. Nothing of the robots'.)
+    let own = [".arm_far.", ".had_", ".engineers.0.defense.kit."];
+    let quiet = seen.iter().all(|line| {
+        if let Some(rest) = line.strip_prefix("status -> ") {
+            rest.split_whitespace()
+                .skip(1)
+                .filter(|w| w.starts_with('.'))
+                .all(|w| own.iter().any(|o| w.starts_with(o)))
+        } else {
+            line.ends_with("-> 0: ")
+        }
+    });
+    check!(
+        "defense/askonly",
+        seen.len() == 6 && got["would"] == 2 && got["turrets"] == 1 && got["ghosts"] == 1 && quiet,
+        "the robots would take what is down, and asking changes nothing: {got}"
+    );
     Ok(())
 }

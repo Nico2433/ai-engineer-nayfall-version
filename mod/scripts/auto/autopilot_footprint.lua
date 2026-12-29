@@ -24,7 +24,11 @@ local UNIT = {[0] = {0, -1}, {1, 0}, {0, 1}, {-1, 0}}
 
 local function snap(p) return geometry.tile_center(p.x, p.y) end
 
-local footprint = ground.box
+-- What a building takes at p facing dir (0-3), its whole box, as {{left, top}, {right, bottom}}.
+local function footprint(name, p, dir)
+  local b = geometry.footprint(prototypes.entity[name], p, dir, 0)
+  return {{b.left_top.x, b.left_top.y}, {b.right_bottom.x, b.right_bottom.y}}
+end
 
 -- GROUND's answer for one of keep-busy's parts ({item, position, direction}).
 local function ground_at(rec, part)

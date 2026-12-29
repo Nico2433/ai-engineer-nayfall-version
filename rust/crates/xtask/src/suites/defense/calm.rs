@@ -72,6 +72,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         o.fixture_mods = vec![short_lived_corpses()];
         session.server(o, last_call).await?;
     }
+    if wanted("calmpack") {
+        session.server(options(), pack_left).await?;
+    }
     Ok(())
 }
 
@@ -556,6 +559,49 @@ async fn warned(server: &Server) -> R<()> {
             .map_or(String::new(), |e| e["data"].to_string())
     );
     check!(case, said.contains("A risky way"), "it says so: {said}");
+    Ok(())
+}
+
+/// Its pack left in a chest 60 tiles east: what `fetch_left` answers, whether it is still `fresh` and how long it then waits.
+const FETCH: &str = "local r=storage.engineers[0] local e=r.entity r.defense={kit_on=true} \
+    local c=e.surface.create_entity{name='steel-chest',position={60,0},force=e.force} \
+    c.insert{name='submachine-gun'} c.insert{name='firearm-magazine',count=30} local L=mod('left_pack') \
+    L.add(r,c,'submachine-gun',1) L.add(r,c,'firearm-magazine',30) ";
+const LOOK: &str = "local went=mod('kit_stock').fetch_left(r) local left=r.pack_left \
+    rcon.print(tostring(went)..' '..tostring(left.fresh)..' '..tostring(left.next and left.next-game.tick))";
+
+/// The pack it left in a chest is fetched by itself, so by the way a trip of its own is judged: with biters near the way it
+/// waits and goes once they are gone; a quiet nest beside the way, its units in, keeps it from nothing.
+async fn pack_left(server: &Server) -> R<()> {
+    let case = "defense/calmpack";
+    // (30 tiles off the way, and past what would be chasing it.)
+    let _feed = stage(server, "small-biter", 3, 30, 30).await?;
+    let near = modl(server, &format!("{FETCH}{LOOK}")).await?;
+    check_eq!(
+        case,
+        near.trim(),
+        "false true 3600",
+        "biters near the way: it waits"
+    );
+    let gone = modl(server, &format!(
+        "for _,u in ipairs(storage.foes) do u.destroy() end local r=storage.engineers[0] r.pack_left.next=game.tick {LOOK}"
+    ))
+    .await?;
+    check!(
+        case,
+        gone.starts_with("true"),
+        "they are gone: it goes: {gone}"
+    );
+    holds::field(server, "").await?;
+    let nest = modl(server, &format!(
+        "local n=game.surfaces[1].create_entity{{name='biter-spawner',position={{30,8}},force='enemy'}} n.disabled_by_script=true {FETCH}{LOOK}"
+    ))
+    .await?;
+    check!(
+        case,
+        nest.starts_with("true"),
+        "a quiet nest 8 tiles off the way: it goes: {nest}"
+    );
     Ok(())
 }
 
