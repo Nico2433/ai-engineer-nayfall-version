@@ -611,7 +611,7 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
 }
 
 /// The owner's three guns (arm-build-3, section 1), the anti-materiel rifle in slot 1, four grades of rounds, three sets of foes: the
-/// rifle, a support gun, leaves the first slot and is the priority gun (but see below), and a second arming moves nothing.
+/// rifle, a support gun, leaves the first slot and is the priority gun, and a second arming moves nothing.
 async fn support(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     const SNIPER: &str = "kr-anti-materiel-rifle";
     const HELD: &str = "local r=storage.engineers[0] local out={} for _,k in ipairs({'character_guns','character_ammo'}) do local i=r.entity.get_inventory(defines.inventory[k]) \
@@ -645,15 +645,12 @@ async fn support(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<(
             }
             let first = modj(server, HELD).await?;
             let roles = started["equipped"]["roles"].clone();
-            // (Against small biters the toughest-enemy rule, which comes first, can name the submachine gun.)
             let priority = roles
                 .as_array()
                 .into_iter()
                 .flatten()
                 .find(|r| r["role"] == "priority")
-                .is_some_and(|r| {
-                    r["gun"] == SNIPER || (foe.0 == "small" && r["gun"] == "submachine-gun")
-                });
+                .is_some_and(|r| r["gun"] == SNIPER);
             let again = tool(feed, "defense", json!({"action": "arm"})).await?;
             if !again["fetching"].is_null() {
                 idle(server, feed, "armsupport again").await?;

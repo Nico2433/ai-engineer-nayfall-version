@@ -49,22 +49,6 @@ function D.tier(force, ap, name, rounds)
   return (rounds >= D.ENOUGH and 2 or 0) + (threat.shot_stats(force, ap, name).dead == nil and 1 or 0)
 end
 
--- What gun `g` does a second with `ammo` to those it is armed against (nobody known: on paper): a shot is worth no more than what it hits
--- has left. Each pellet is capped by itself, for each may hit another one; that not all of them land is the choice's (`coverage`).
-local function worth(facts, g, ammo)
-  local list, info = facts.enemies, threat.ammo(ammo)
-  if not (list and list[1] and info.line and info.hits) then return arms.gun_value(facts.force, g, list, ammo) end
-  local st = threat.shot_stats(facts.force, gunproto.attack(prototypes.item[g]), ammo)
-  local hp, time = 0, 0
-  for _, en in ipairs(list) do
-    local shot = 0
-    for _, h in ipairs(info.hits) do shot = shot + h.count * math.min(threat.after(h.amount * st.mult, en.resist[h.type]), en.health) end
-    local w = en.weight * en.health
-    hp, time = hp + w, time + w / math.max(shot * st.rate + threat.over_time(info, en.resist, st.mult), 0.01)
-  end
-  return hp / math.max(time, 1e-9)
-end
-
 -- A gun's standing with an ammo: its range, whether it hits an area, damage a second with it (`dps`, on paper) and what the choice of
 -- the gun for the bulk goes by (`worth`: against those it is armed for). A gun with less than enough of it ranks
 -- after the guns that have it (`enough`). Returns two: as a plain gun (its best ammo without a blast, against those it is armed for)
@@ -97,7 +81,7 @@ function D.gun(facts, g)
     if not best then return nil end
     local dps = arms.gun_value(facts.force, g, nil, best)
     return {name = g, range = arms.range_with(ap, best), area = area, ammo = best, line = threat.ammo(best).line or false,
-      enough = rounds_of(best) >= D.ENOUGH, dps = dps, worth = not area and worth(facts, g, best) or nil}
+      enough = rounds_of(best) >= D.ENOUGH, dps = dps, worth = not area and arms.crowd_value(facts.force, g, facts.enemies, best) or nil}
   end
   return standing(false), standing(true, D.group_score)
 end
