@@ -208,3 +208,5 @@
 2 raw-count job/jobs_own_stock: defines stocked, which counts what the engineer has set up
 4 raw-count job/supply: supply's own facts for a list's next step: obtain waits for the look before them
 2 so-far job/supply: defines so_far; its own early drills go on with what shows
+1 count job/kind_steps: part: an older step asks again under the take's other name, and waits while it looks
+1 so-far job/kind_steps: a list on its way waits while it looks, then goes on with what shows

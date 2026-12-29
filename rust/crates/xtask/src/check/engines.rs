@@ -50,7 +50,7 @@ pub(super) const ROWS: &[Row] = &[
     // "Not read yet" is never "none": who counts the base either waits for the look or says why it needn't (job/look).
     ("raw-count", r"\b(?:base|base_supply)\.available\(|\bstocked\(|\bto_hand\(|\bsupply\.stock\(", "local n=stocked(rec)", "job/base_supply*", "a count that says 0 while the base isn't read: ask supply.count (it refuses) or supply.so_far"),
     ("look-clock", r"\bbase_ready\(|\bbase_supply\.ready\(|\bLOOK_TICKS\b|\bSUPPLY_SCAN_TICKS\b", "if base_supply.ready(rec) then", "job/base_supply*", "how long a look is waited for is supply.look_over's to say"),
-    ("count", r"\bsupply\.(?:count|take_steps)\(|\b(?:kit|M)\.at_hand\(", "supply.count(rec,o)", "job/base_supply*", "refused while the base isn't read: give the line its reason, `door <tool>`, `pass` or `part`"),
+    ("count", r"\bsupply\.(?:count|take_steps)\(|\b(?:kit|M)\.at_hand\(|\bfetch_steps\(", "supply.count(rec,o)", "job/base_supply*", "refused while the base isn't read: give the line its reason, `door <tool>`, `pass` or `part`"),
     ("so-far", r"\.so_far\(|\bpart\s*=\s*true\b", "local some=supply.so_far(rec,o)", "job/base_supply*", "it goes on with what shows so far: give the line why it may not wait"),
     ("supply-table", r#""scripts\.job\.supply_decide"|\bsupply(?:_decide)?\.ROWS\b"#, "local row=supply.ROWS.order", "job/supply* job/base_supply_view", "who takes from where is supply's table: ask supply"),
     // A trip that feeds machines: the round's. What makes such a list beside it is counted, and may only shrink.

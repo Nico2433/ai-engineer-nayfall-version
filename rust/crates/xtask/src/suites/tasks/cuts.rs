@@ -303,13 +303,13 @@ for _, how in ipairs({"alone", "told to stay"}) do
     local t = put(rec, "gun-turret", 10, 6)
     e.get_main_inventory().insert{name = "firearm-magazine", count = 3}
     rec.defense = {kit_on = false}
-    -- (Read first: a shortage is told only of a base that was looked through.)
-    local B = mod("job.base_supply")
-    B.ready(rec)
-    for _ = 1, 200 do if storage.base_supply then B.build_views(storage.base_supply) end end
+    -- (With the force's production on it says so a pass later, once the base is read: far-stock/unread. Off, in this one call.)
+    local was = settings.global["ai-engineer-use-force-production"].value
+    settings.global["ai-engineer-use-force-production"] = {value = false}
     mod("combat.defense").upkeep_turn(rec)
     local n = t.get_inventory(defines.inventory.turret_ammo).get_item_count()
     local short = rec.defense.short
+    settings.global["ai-engineer-use-force-production"] = {value = was}
     return n == 0 and rec.job == nil and e.vehicle ~= nil and short ~= nil, n .. " rounds, " .. at(rec) .. ", short " .. serpent.line(short)
   end)
 end
