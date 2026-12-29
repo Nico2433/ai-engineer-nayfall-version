@@ -284,10 +284,17 @@ async fn outpost(server: &Server) -> R<()> {
             "{FIELD}local m=put('assembling-machine-1',30,0) mod('built').add(rec,m) mod('jobs').start(rec,'walk',{{base=true}}) rec.job.asker=1 rcon.print(1)"
         ))
         .await?;
-    wait_ticks(server, 600).await?;
-    let ended = server
-        .lua("__ai-engineer-nayfall__ local r='none' for _,v in ipairs(storage.events) do if v.kind=='job_done' or v.kind=='job_failed' then r=v.kind..' '..helpers.table_to_json(v.data) end end rcon.print(r)")
-        .await?;
+    // (Till the walk is over, however far the base it finds: what is judged is that it goes on and arrives.)
+    let mut ended = String::new();
+    for _ in 0..120 {
+        wait_ticks(server, 60).await?;
+        ended = server
+            .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] local r for _,v in ipairs(storage.events) do if v.kind=='job_done' or v.kind=='job_failed' then r=v.kind..' '..helpers.table_to_json(v.data) end end rcon.print(r or ('none: '..serpent.line({rec.job and rec.job.describe, rec.job and rec.job.target, rec.entity.position})))")
+            .await?;
+        if !ended.starts_with("none") {
+            break;
+        }
+    }
     println!("farther old asker: {}", ended.trim());
     if !ended.starts_with("job_done") {
         wrong.push(format!(
