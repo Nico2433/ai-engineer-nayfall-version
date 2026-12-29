@@ -8,7 +8,7 @@ local M = {}
 -- (/ai clear with things lying on the ground). In this order: a weaker one leaves a stronger one.
 local HOLDS = {
   player = {corpse = true, orders = true, mending = true},
-  passed = {corpse = true, mending = true},
+  passed = {corpse = true, orders = true, mending = true},
   chat = {corpse = true},
 }
 local RANK = {player = 3, passed = 2, chat = 1}

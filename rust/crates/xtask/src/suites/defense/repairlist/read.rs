@@ -651,3 +651,32 @@ pub(super) async fn stop_next(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Labs kept fed, one of them empty, packs held: the model's `stop` holds the order as the chat's does, until a message.
+pub(super) async fn stop_orders(server: &Server) -> R<()> {
+    let case = "stoporders";
+    let _feed = kitnext::world(server).await?;
+    fresh(server, "local t=e.force.technologies['logistic-science-pack'] for _,p in pairs(t.prerequisites) do p.researched=true end t.researched=false e.force.add_research(t) \
+        storage.t_lab=put('lab',8,8) e.insert{name='automation-science-pack',count=20} \
+        mod('tools').run(rec.id,'memory',{action='order',text='keep the labs fed',keep='labs',x=8,y=8,radius=10}) rec.keep_at=game.tick+120 mod('tools').run(rec.id,'stop',{})").await?;
+    let now = "rcon.print(helpers.table_to_json({x=math.floor(e.position.x+0.5),y=math.floor(e.position.y+0.5),packs=storage.t_lab.get_item_count('automation-science-pack')}))";
+    wait_ticks(server, 1800).await?;
+    let held = ask(server, now).await?;
+    read(case, "30 s after the stop", &held);
+    ask(server, "say('carry on') rcon.print('{}')").await?;
+    server
+        .until_every(
+            "defense/stoporders",
+            60.0,
+            Duration::from_millis(200),
+            async || Ok((ask(server, now).await?["packs"].as_i64().unwrap_or(0) > 0).then_some(())),
+        )
+        .await?;
+    read(case, "after a message", &ask(server, now).await?);
+    check!(
+        "defense/stoporders",
+        held == serde_json::json!({"x": 0, "y": 0, "packs": 0}),
+        "stopped by the tool, it stays where it is: {held}"
+    );
+    Ok(())
+}
