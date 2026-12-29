@@ -44,7 +44,7 @@ end
 -- What `times` crafts of `recipe` take, asked of the one place that says it (nothing is reserved: the steps run as one job): the steps
 -- that fetch and craft it, or nil and what is short; nil alone when the pack holds enough.
 local function takes(rec, recipe, times)
-  return gather.plan(rec, recipe, times, true)
+  return gather.plan(rec, recipe, times, true, nil, nil, true) -- (better_ammo asks what is still looked for)
 end
 -- The best ammo of `ctx.cats` that beats `than` and can be had: held (`held(name)`: enough of it for what it is wanted for; any at all
 -- by default), or `count` of it crafted by hand from the pack and what may be
@@ -184,6 +184,7 @@ function M.fetch_rounds(rec, t, count)
 end
 -- Finished rounds better than `ctx`'s that the base already has: the takes for `count` of them, or nil. Taking them is never held back.
 local function from_base(rec, ctx, than, count)
+  if not supply.ready(rec) then return nil end -- (not read: nothing to say of the chests yet)
   local found
   local name = best(ctx, than, function(n)
     local steps = {}
@@ -227,6 +228,8 @@ local function make(rec, e, d, choice)
   end
   local plan = choice.plan
   if not plan then
+    -- (A better kind may lie in a chest not read yet: chosen at a later look, not made here meanwhile.)
+    if not supply.ready(rec) then return end
     local keep = shared.kit and shared.kit.targets(rec).ammo or GUN_KEEPS
     local ctx = arms.turret_ctx(e.force, choice.turret.prototype, {enemies = threat.enemies(e.surface, e.force, e.position, threat.AT_TURRET)})
     ctx.holder, ctx.loaded = e, choice.loaded

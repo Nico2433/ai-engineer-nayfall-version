@@ -40,6 +40,13 @@ fn scenes() -> Vec<Scene> {
             "storage.base_supply=nil rec.own_view=nil tool('clear',{x=90,y=0}) local j=rec.job T.look=j~=nil and j.kind=='door'",
             &["T.look"],
         ),
+        // (Plates for better rounds in the pack: it would make them, the finished ones lying unread 20 tiles off.)
+        scene(
+            "better rounds: none are made while a chest may hold them",
+            "fed(20.5,0.5,'piercing-rounds-magazine',100) e.insert{name='firearm-magazine',count=40} e.insert{name='copper-plate',count=100} e.insert{name='steel-plate',count=40}",
+            "while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000} end rec.crafts=nil storage.base_supply=nil rec.own_view=nil local t=own(rec,put('gun-turret',6,-6)) t.insert{name='firearm-magazine',count=20} rec.defense={kit_on=false} f.recipes['piercing-rounds-magazine'].enabled=true mod('ammo_upgrade').upgrade(rec,e,{t}) rec.defense.next_better=nil mod('ammo_upgrade').upgrade(rec,e,{t}) T.crafts=e.crafting_queue_size",
+            &["T.crafts==0"],
+        ),
         scene(
             "a shell its chests may hold isn't called missing before they are read",
             "fed(20.5,0.5,'explosive-cannon-shell',50) put('tank',4,4).get_inventory(defines.inventory.car_trunk).insert{name='cannon-shell',count=600}",
@@ -75,6 +82,19 @@ async fn refused(server: &Server) -> R<()> {
             && !log.contains("of the test raised an unexpected error"),
         "a count before the base is read stops nothing and is in the log: {got} {after}"
     );
+    // (No guard at all: the game must print it and go on.)
+    let bare = server
+        .lua(&format!(
+            "{PRE} storage.base_supply=nil mod('supply').count(rec,{{row='gear',exclude={{}}}})"
+        ))
+        .await;
+    wait_ticks(server, 10).await?;
+    check!(
+        "far-stock/unread",
+        matches!(&bare, Err(e) if e.to_string().contains("still looking")),
+        "an unguarded refusal is printed, not an abort: {:?}",
+        bare.map_err(|e| e.to_string())
+    );
     Ok(())
 }
 
@@ -92,7 +112,7 @@ async fn restock(server: &Server) -> R<()> {
         ))
         .await?;
     let ask = format!(
-        "{PRE} local j=rec.job rcon.print(j and j.defense=='kit' and 'restocks' or rec.defense.kit_idle and 'rests' or 'none')"
+        "{PRE} rcon.print(e.get_item_count('iron-plate')>0 and 'restocks' or rec.defense.kit_idle and 'rests' or 'none')"
     );
     let mut got = String::new();
     for _ in 0..120 {
@@ -103,6 +123,7 @@ async fn restock(server: &Server) -> R<()> {
         }
     }
     println!("unread: the kit {got}");
+    // (By what lands in the pack: under load a whole restock runs between two polls.)
     // (Left on, it restocks out of the next cases' chests.)
     server.lua(&format!("{PRE}{CLEAN} rcon.print(1)")).await?;
     check!(

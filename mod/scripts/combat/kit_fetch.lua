@@ -55,6 +55,7 @@ function M.at_hand(rec, part)
   else
     stock, names, looking = supply.count(rec, opts)
   end
+  opts.part = not supply.ready(rec) or nil -- (its takes are then what shows so far)
   return {chests = chests, opts = opts, stock = stock, names = names, looking = looking,
     count = function(name) return arms.count_in(chests, name) + stock(name) end}
 end

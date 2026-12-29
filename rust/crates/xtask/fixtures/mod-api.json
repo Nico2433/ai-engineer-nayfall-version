@@ -4165,6 +4165,8 @@
     "look_over": "function",
     "machines_with": "function",
     "plan": "function",
+    "ready": "function",
+    "refuse": "function",
     "so_far": "function",
     "step": "function",
     "take_steps": "function",

@@ -175,6 +175,11 @@ local function deadly(rec, p)
 end
 
 P.look_over = base_supply.look_over
+P.ready = base_supply.ready
+local NOT_READ = "I'm still looking through the base, ask me again in a moment"
+-- (Also a localised string: one that reaches the game with no guard is printed, where a table it can't read aborts it.)
+local function refuse() error({"", NOT_READ, expected = true, not_read = true, message = NOT_READ}, 0) end
+P.refuse = refuse
 
 -- P.where's long way: `ask.exclude` (a unit number or a set) is left out of the round and of the force's; a unit number, of the makers too.
 local function long(rec, ask)
@@ -339,11 +344,10 @@ local function stock(rec, opts)
   end, names, looking
 end
 
-local NOT_READ = "I'm still looking through the base, ask me again in a moment"
 -- How many of an item supply could bring: `of(item)`, the items' names, and whether not all could be read in time. Refused while
 -- the look isn't over: "not read yet" is never "none". Who may wait asks `look_over` (or waits at job/look) first.
 function P.count(rec, opts)
-  if not base_supply.look_over(rec) then error({expected = true, not_read = true, message = NOT_READ}, 0) end
+  if not base_supply.look_over(rec) then refuse() end
   return stock(rec, opts)
 end
 
@@ -521,7 +525,11 @@ function P.take_steps(rec, item, left, steps, opts)
   local at = last and (last.from or last.x and last) or nil
   local row = opts.row or "any"
   local a = P.where(rec, {item = item, need = left, row = row, exclude = opts.exclude, at = at, anyway = opts.anyway})
-  if a.state == "wait" then return left, 0, true end
+  if a.state == "wait" then
+    -- (Nothing brought is not "none": only who says so (`opts.part`) may go on with it.)
+    if not opts.part then refuse() end
+    return left, 0, true
+  end
   local stops = a.lines
   if not a.round then choice.route(stops, at or rec.entity.position) end
   local fetched, far = 0, 0
@@ -586,7 +594,7 @@ end
 local COMES = 5 * 3600
 function base_supply.before_drills(rec, item, n, steps, exclude, what)
   local takes = {}
-  if P.take_steps(rec, item, n, takes, {row = "before_drills", exclude = exclude}) <= 0 then
+  if P.take_steps(rec, item, n, takes, {row = "before_drills", exclude = exclude, part = true}) <= 0 then
     for _, s in ipairs(steps and takes or {}) do steps[#steps + 1] = s end
     return "fetch"
   end

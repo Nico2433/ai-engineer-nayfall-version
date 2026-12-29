@@ -30,7 +30,7 @@ local kind_fetch_craft = {
       return nil
     end
     if not supply.look_over(rec) then return nil end
-    local steps, short, scanning, told = shared.facade.plan_fetch(rec, recipe, job.wanted, nil, job.ordered, true)
+    local steps, short, scanning, told = shared.facade.plan_fetch(rec, recipe, job.wanted, nil, job.ordered, true, true)
     local count, note = job.wanted, told
     if short then
       local missing = {}

@@ -24,6 +24,7 @@ local pollution = require("scripts.auto.pollution")
 local arms = require("scripts.knowledge.arms")
 local threat = require("scripts.knowledge.threat")
 local defense_expect = require("scripts.combat.defense_expect")
+local supply_job = require("scripts.job.supply")
 local gather = require("scripts.job.craft_gather")
 local crafts_queue = require("scripts.crew.crafts")
 local gunproto = require("scripts.core.gun_proto")
@@ -292,7 +293,8 @@ local function gun_ammo(rec, w, carried)
   if carried then
     local recipe = name and handcraft.enabled_for(e.force, name)
     local want = recipe and math.ceil(more / math.max(handcraft.makes(recipe, name), 1))
-    local n = recipe and math.min(want, crafts_queue.available(rec, recipe.name, "upkeep", want)) or 0
+    -- (Made only once the chests are read: they may hold them.)
+    local n = recipe and supply_job.ready(rec) and math.min(want, crafts_queue.available(rec, recipe.name, "upkeep", want)) or 0
     if n > 0 and crafts_queue.order(rec, {recipe = recipe.name, count = n, by = "upkeep", quiet = true}) then
       s.gun_crafting_till = game.tick + math.ceil(n * recipe.energy * 60) + 60
     end
@@ -300,7 +302,7 @@ local function gun_ammo(rec, w, carried)
   end
   if name then return fetch(rec, w, name, e.get_item_count(name) + more, "ammo for my gun") end
   -- (Steel: a furnace is set going and what comes out is collected when it's done, not stood at.)
-  if game.tick < (s.gun_smelting_till or 0) then return nil end
+  if game.tick < (s.gun_smelting_till or 0) or not supply_job.ready(rec) then return nil end
   local steps, short
   repeat
     if name then lacking[name] = true end

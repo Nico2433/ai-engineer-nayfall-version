@@ -80,7 +80,7 @@ local function feed_labs(rec, labs)
   local steps, avail, short = {}, {}, nil
   for _, item in ipairs(sorted.keys(total)) do
     local held = e.get_item_count(item)
-    local left, n, looking = supply.take_steps(rec, item, total[item] - held, steps, {row = "any"})
+    local left, n, looking = supply.take_steps(rec, item, total[item] - held, steps, {row = "any", part = true})
     avail[item] = held + n
     if looking then short = short or ("looking through the base for " .. item) end
     if left > 0 then short = short or ("no " .. item .. " left to take for the labs") end

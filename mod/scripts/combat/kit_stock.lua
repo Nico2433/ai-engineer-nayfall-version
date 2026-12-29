@@ -434,15 +434,18 @@ end
 -- lies there is for arming; and nothing far off: a long walk is an order's.)
 local RESTOCKED = {rods = true, packs = true, turret = true, heals = true, capsules = true, turret_ammo = true} -- (robots go with a roboport, fitted by arm)
 local function restock(rec, k)
-  local steps = {}
+  local steps, unread = {}, false
   local function add(x)
     if x.have >= x.want then return end
+    -- (Not read yet: the pass ends here, nothing made and nothing rested, and the next one looks again.)
+    if unread or not supply.ready(rec) then unread = true return end
     local n = #steps
     supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear_near"})
     for i = n + 1, #steps do steps[i].tag, steps[i].bundle = "kit", i end
   end
   for _, x in ipairs(deficits(k)) do if RESTOCKED[x.key] then add(x) end end
   for _, l in ipairs(k.leaves) do add(l) end
+  if unread then return true end
   if #steps == 0 then return false end
   while #steps > 6 do table.remove(steps) end
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit"})
