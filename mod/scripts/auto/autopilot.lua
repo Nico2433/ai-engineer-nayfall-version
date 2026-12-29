@@ -49,7 +49,6 @@ local state = P_core.state
 local tell = P_core.tell
 M.AI_QUIET_TICKS = jobs.AI_QUIET_TICKS
 M.MAX_FAILS = P_core.MAX_FAILS
-M.OTHER_FILL = P_core.OTHER_FILL
 M.UPKEEP_HOLD = 18000 -- ticks: the most the goals are given before upkeep again
 require("scripts.production.stash")
 M.memory = require("scripts.crew.memory")
@@ -148,7 +147,6 @@ M.seed_pending = P_sources.seed_pending
 M.vanilla_here = P_sources.vanilla_here
 local P_hand = require("scripts.auto.autopilot_hand")
 P_hand.init(M)
-M.FUEL_RESERVE = P_hand.FUEL_RESERVE
 M.FUEL_START = P_hand.FUEL_START
 M.burner_lab = P_hand.burner_lab
 M.free_for = P_hand.free_for

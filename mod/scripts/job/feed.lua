@@ -8,9 +8,12 @@ local core_proto = require("scripts.core.proto")
 local fuel = require("scripts.knowledge.fuel")
 local ledger = require("scripts.knowledge.goals_ledger")
 local reach = require("scripts.knowledge.reach")
+local sources = require("scripts.knowledge.sources")
 local D = require("scripts.job.feed_decide")
 
 local M = {}
+M.OTHER_FILL = D.OTHER_FILL
+M.levels = D.levels
 
 -- Whether a recipe a furnace of prototype `p` crafts takes `item`.
 local function made_there(p, item)
@@ -21,8 +24,9 @@ local function made_there(p, item)
 end
 
 -- True when `item` (of `quality`) may go into `machine` by hand, else {no = code, ...} (job/feed_decide). No item: everything.
-function M.may(rec, machine, item, quality)
-  local f = {type = machine.type, item = item}
+-- `as_fuel`: into its fuel slot, whatever the machine (none: it burns nothing).
+function M.may(rec, machine, item, quality, as_fuel)
+  local f = {type = machine.type, item = item, as_fuel = as_fuel}
   if not item then
     f.fuel_chest = ledger.fuel_chest(machine)
     return D.may(f)
@@ -35,6 +39,12 @@ function M.may(rec, machine, item, quality)
       f.own = reach.fuel_for(machine.prototype, machine.surface, machine.force)
       f.burns = reach.burns(burner, item)
     end
+  end
+  if as_fuel then
+    local slot = machine.get_fuel_inventory()
+    f.slot = slot ~= nil and slot.can_insert({name = item, quality = quality, count = 1})
+    local held = slot and not f.slot and slot.get_contents()[1]
+    if held then f.held, f.n = held.name, held.count end
   elseif f.type == "furnace" then
     local p = machine.prototype
     local burner = p.burner_prototype
@@ -60,11 +70,113 @@ function M.may(rec, machine, item, quality)
 end
 
 -- How many of `item` `machine` takes when no count is given, and how many of it its fuel slot holds; nil when all that is held.
-function M.wants(rec, machine, item, quality)
+function M.room(rec, machine, item, quality)
   local slot = machine.get_fuel_inventory()
   if not slot then return nil end
   local held = slot.get_item_count(item)
   return D.wants({type = machine.type, slot = slot.can_insert({name = item, quality = quality, count = 1}), held = held}), held
+end
+
+-- What `machine` burns by: how much is in it and when it is low and full (job/feed_decide.levels). Nil: it burns nothing.
+function M.level(machine)
+  local slot = machine.get_fuel_inventory()
+  if not slot then return nil end
+  local l = D.levels(machine.type)
+  l.fuel = slot.get_item_count()
+  return l
+end
+
+-- `ask`, what whoever asks about fuel hands in, one for a whole round:
+--   world            this world's fuel
+--   spare, quality   by item: how many may still be given, and the quality when it is held in a higher one only. What isn't
+--                    there yet is counted here when first asked for; the asker takes off what it hands out.
+--   free(name)       how many of it are nobody's
+--   resource         the resource the fuel drills mine (its by-products burn too)
+--   brought(proto)   what came from elsewhere for this machine, or nil
+--   center()         where its fuel is looked for
+--   kept(machine, name)  only a hand machine of ours makes it, and this is none
+local function spare(ask, e, name, filter)
+  if ask.spare[name] == nil then ask.spare[name] = e.get_item_count(filter or name) end
+  return ask.spare[name]
+end
+
+-- The fuel a burner of `proto` is to get, standing as `machine` or not yet; nil when none fits now.
+function M.choose(rec, proto, machine, ask)
+  local e, world = rec.entity, ask.world
+  local burner = reach.burner(proto)
+  -- (The drill's rule alone: a slot that holds another fuel is asked of the one that is chosen.)
+  local function drill_takes(name)
+    local no = not machine or M.may(rec, machine, name)
+    return no == true or no.no ~= "drill"
+  end
+  return D.fuel({
+    brought = ask.brought and ask.brought(proto),
+    world = world,
+    world_burns = not (burner and burner.fuel_categories) or reach.burns(burner, world),
+    world_left = ask.spare[world] or 0,
+    -- The best of what it carries, not spoken for, that this burner takes: that before a trip for more. (Only what a hand
+    -- gets from the ground: rocket fuel held for the silo isn't burnt. Asked of what burns in it alone: for an ore FEED looks
+    -- through every recipe, 12 ms a furnace in a big pack.)
+    carried = function()
+      if not burner then return nil end
+      local names = {}
+      for _, s in ipairs(e.get_main_inventory().get_contents()) do
+        local name = s.name
+        if name ~= world and not ask.spare[name] then
+          ask.spare[name] = math.min(ask.free(name), e.get_item_count({name = name, quality = "normal"}))
+        end
+        if name ~= world and ask.spare[name] > 0 and reach.burns(burner, name) and #sources.hand(name) > 0 and drill_takes(name) then
+          names[#names + 1] = name
+        end
+      end
+      return core_proto.best_fuel(names, burner.fuel_categories)
+    end,
+    takes = function(name)
+      local no = not machine or M.may(rec, machine, name, nil, true)
+      return no == true or no.no == "drill"
+    end,
+    own = function() return reach.fuel_for(proto, e.surface, e.force, ask.center()) end,
+    count = function(name) return e.get_item_count({name = name, quality = "normal"}) end,
+    held = function()
+      local held, q = reach.held_fuel(burner, e)
+      if held then ask.quality[held] = q ~= "normal" and q or nil end
+      return held
+    end,
+  })
+end
+
+-- The fuel `machine` is to get now: {item, quality, n, fill, rank}. `n` is 0 when none may go (the round counts what it lacks);
+-- `fill` is the level it is filled to; rank 1: everything electric stops without it, 2: about to go out, nil: a top-up. Nil when
+-- it burns nothing, or nothing fits now.
+function M.wants(rec, machine, what, ask)
+  local level = what == "fuel" and M.level(machine)
+  if not level then return nil end
+  local e = rec.entity
+  local item = M.choose(rec, machine.prototype, machine, ask)
+  -- (A brought fuel is counted as all that is held of it, any other as it was chosen.)
+  if item then
+    local brought = ask.brought and ask.brought(machine.prototype)
+    spare(ask, e, item, item ~= brought and {name = item, quality = ask.quality[item] or "normal"} or nil)
+  end
+  -- (A by-product of the fuel drills that burns, peat's wood: used up first, in slots that take it.)
+  if item == ask.world then
+    for _, p in ipairs(ask.resource and prototypes.entity[ask.resource].mineable_properties.products or {}) do
+      local other = p.name ~= ask.world and prototypes.item[p.name]
+      if other and other.fuel_value > 0 and spare(ask, e, p.name) > 0 and M.may(rec, machine, p.name, nil, true) == true then
+        item = p.name
+        break
+      end
+    end
+  end
+  if not item then return nil end
+  -- (A fuel slot holding another fuel can't take it: a burner inserter fuels itself from what it carries, a farm's from the
+  -- fruit, and the insert failed again every minute, stopping everything else.)
+  local no = M.may(rec, machine, item, ask.quality[item], true)
+  if no ~= true and no.no ~= "drill" then return nil end
+  local n, fill = D.amount({item = item, world = item == ask.world, fill = level.fill, fuel = level.fuel, have = ask.spare[item] or 0,
+    kept = item ~= ask.world and ask.kept(machine, item)})
+  return {item = item, quality = ask.quality[item], n = n, fill = fill,
+    rank = machine.type == "boiler" and 1 or level.fuel < level.low and 2 or nil}
 end
 
 -- Up to `n` of `item` (of `quality`) from the engineer into `machine`, an inserter's into its fuel slot (LuaEntity.insert put it in the

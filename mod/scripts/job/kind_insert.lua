@@ -312,7 +312,7 @@ function M.insert_tick(rec, job)
     local have = job.gun_part and util.turret_spare(e, job.item) or e.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item)
     local count = math.min(job.count and (job.count - done) or have, have)
     local room, in_slot
-    if not job.count and count > 0 then room, in_slot = feed.wants(rec, job.target, job.item, job.quality) end
+    if not job.count and count > 0 then room, in_slot = feed.room(rec, job.target, job.item, job.quality) end
     local filled = false
     if room then
       if room == 0 then util.fail(job.target.name .. " already holds " .. in_slot .. " " .. job.item .. "; give count to put more") end

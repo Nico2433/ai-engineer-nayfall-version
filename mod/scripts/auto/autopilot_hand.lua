@@ -226,7 +226,6 @@ function P.machine_fuel(rec, proto)
   return found, why
 end
 P.FUEL_START = 2 -- (what a first batch of a hand machine takes)
-P.FUEL_RESERVE = 5 -- (held of a fuel only a hand machine makes, kept for it)
 
 -- Whether a hand machine `name` of ours stands with fuel in it (hand_spots): it needs no first fuel.
 function P.running_machine(rec, name)
