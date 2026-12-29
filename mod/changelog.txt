@@ -105,6 +105,9 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A clear that falls back says so at once, and goes back for its turrets once it's away and safe.
+    - A clear counts its ammo however it ends, a hunt that fled or ran out of rounds says so, and turrets a reaction puts down after a failed clear are picked up.
+    - Told to go to the base or a remembered place whose middle is walled in by buildings, it goes to ground beside it.
     - A turret or artillery piece it can't load no longer stops it from repairing, or from making its armor and supplies.
     - Saving while it was still planning an electric outpost no longer stops the game with an error.
     - A siege that may run short of rounds says so before it starts; one that does takes its turrets back and says what is left and how many more it needs.
@@ -261,6 +264,9 @@ Date: 26. 12. 2026
     - Putting magazines into a turret that already has its fill no longer fails the order.
     - Krastorio 2's rifle and pistol rounds fly past what is close: it no longer trusts its life to them, and takes a shotgun for what bites.
     - It no longer fires an atomic bomb left in its launcher at a few biters nearby: only an attack planned with one does.
+    - What it says of things of a better quality in the base names the item and the quality apart, not as "item/quality".
+    - Storing gear takes the pieces of a better quality too, instead of saying there are none or leaving them in silence.
+    - Arming says what of a better quality it left in the chests.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

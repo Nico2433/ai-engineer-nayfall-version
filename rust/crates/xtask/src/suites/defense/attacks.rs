@@ -453,7 +453,7 @@ pub(super) async fn comes_through(server: &Server) -> R<()> {
         .await?;
     let out = server
         .mod_lua(
-            "local r=storage.engineers[0] local e=r.entity local s=e.surface r.job=nil r.fall_back=nil \
+            "local r=storage.engineers[0] local e=r.entity local s=e.surface r.job=nil \
              local function stance(name,n) for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
               e.clear_items_inside() e.insert{name='heavy-armor'} e.insert{name='submachine-gun'} e.insert{name='firearm-magazine',count=100} e.health=e.max_health \
               local first for i=1,n do local u=s.create_entity{name=name,position={9+i%5,-4+i/5},force='enemy'} u.disabled_by_script=true first=first or u end \

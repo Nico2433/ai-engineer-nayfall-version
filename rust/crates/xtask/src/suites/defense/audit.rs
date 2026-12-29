@@ -27,6 +27,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
         .await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     set_kit(server, false).await?;
+    arm_changes_nothing_in_a_look(server, &feed).await?;
     grid_conserves(server).await?;
     estimate_moves_nothing(server).await?;
     vehicles_stop_and_are_shared(server).await?;
@@ -38,6 +39,51 @@ pub(super) async fn audit(server: &Server) -> R<()> {
     spider_aim_shared(server).await?;
     searches(server, &mut feed).await?;
     repair_list(server).await?;
+    Ok(())
+}
+
+/// `arm`'s searches share one set of answers each (`handcraft.look`), true only while nothing moves: whatever `arm` changes the pack
+/// by is called with no look open. Asked of an `arm` that swaps a gun and crafts an armor, then of one that puts an armor on.
+async fn arm_changes_nothing_in_a_look(server: &Server, feed: &Feed) -> R<()> {
+    let case = "defense/audit-look";
+    ask(server, "_G.look_seen = {calls = {}, inside = {}} _G.look_was = {} \
+        for _, at in ipairs({{'crafts', 'order'}, {'gear_swap', 'exchange'}, {'util', 'move_stack'}, {'arms', 'unload_unsafe'}}) do \
+          local m, name = mod(at[1]), at[2] local f = m[name] _G.look_was[#_G.look_was + 1] = {m, name, f} \
+          m[name] = function(...) _G.look_seen.calls[name] = true if rawget(mod('handcraft'), 'looking') then _G.look_seen.inside[name] = true end return f(...) end end \
+        rcon.print(helpers.table_to_json({ok = true}))").await?;
+    for (pack, gun) in [
+        (
+            "e.get_main_inventory().insert{name = 'iron-plate', count = 40} e.get_main_inventory().insert{name = 'submachine-gun'}",
+            "submachine-gun",
+        ),
+        (
+            "e.get_main_inventory().insert{name = 'heavy-armor'}",
+            "pistol",
+        ),
+    ] {
+        ask(server, &format!("mod('crafts').stop(rec) mod('crafts').resume(rec) e.clear_items_inside() {pack} e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name = 'pistol'}} \
+            e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name = 'firearm-magazine', count = 100}} rcon.print(helpers.table_to_json({{ok = true}}))")).await?;
+        let said = tool(feed, "defense", json!({"action": "arm"})).await?;
+        check!(
+            case,
+            said["equipped"]["weapons"].to_string().contains(gun),
+            "armed with the {gun}: {said}"
+        );
+    }
+    let seen = ask(server, "for _, w in ipairs(_G.look_was) do w[1][w[2]] = w[3] end rcon.print(helpers.table_to_json(_G.look_seen)) _G.look_seen, _G.look_was = nil, nil \
+        mod('crafts').stop(rec) mod('crafts').resume(rec) e.clear_items_inside()").await?;
+    check!(
+        case,
+        ["order", "exchange"]
+            .iter()
+            .all(|n| seen["calls"][n] == true),
+        "the arms did craft, put on and move: {seen}"
+    );
+    check!(
+        case,
+        seen["inside"].as_array().is_some_and(Vec::is_empty) || seen["inside"] == json!({}),
+        "nothing is changed while a look is open: {seen}"
+    );
     Ok(())
 }
 

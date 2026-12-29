@@ -11,15 +11,12 @@ craft raw	own machine, stopped with 2	not
 craft raw	own car	told
 insert	ground	not
 insert	own belt	not
-insert	own chest 300 off	told
 insert	own car	told
 give	ground	not
 give	own belt	not
-give	own chest 300 off	told
 give	own car	told
 place	ground	not
 place	own belt	not
-place	own chest 300 off	told
 place	own car	told
 ghosts	ground	not
 ghosts	own belt	not

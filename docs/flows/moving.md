@@ -29,7 +29,10 @@ flowchart TD
   path -->|"no, for a job: straight at it"| worms
   shut -->|"yes, and it can get out"| dig[Takes one or two of its own down, walks out, puts them back]:::act
   dig --> robots
-  shut -->|"no, or with no way out"| tele{"Teleport when stuck is on, and it isn't walk_to with no path?"}:::ask
+  shut -->|"no, or with no way out"| named{A named place, with free ground round it left to try?}:::ask
+  named -->|yes| beside[Aims at that ground instead]:::act
+  beside --> path
+  named -->|no| tele{"Teleport when stuck is on, and it isn't walk_to with no path?"}:::ask
   tele -->|yes| jump([Teleported, and the result says so]):::good
   tele -->|no| fail([Fails, saying what is in the way]):::bad
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
@@ -51,7 +54,10 @@ flowchart TD
 | `step`, `stuck` | `job/jobs_walking.lua` `step_walk` | `game/stuck` |
 | `shut` | `job/shut_in.lua` `start` | `tasks/shut-walls-named`, `tasks/shut-water`, `tasks/shore` |
 | `dig` | `job/shut_in.lua` `tick`, `finish` | `tasks/shut-out`, `tasks/shut-whole` |
+| `named`, `beside` | `crew/memory.lua` `resolve_place`; `core/where.lua` `beside` | `game/base-shut-walk` |
 | `tele`, `jump`, `fail` | `job/jobs_walking.lua` `unstick` | `game/stuck` |
+
+A named place (the base, the start, a remembered place) is where one goes, not a point to stand on: when the way to its middle is refused, up to four spots of free ground round it are tried, one path asked for each (and last of all where it stands, within 32 tiles), and the result says so if it ends far from the point. Coordinates keep their exact meaning. A drive to a named place does the same (`game/base-shut-drive`).
 
 A walk stopped halfway out still puts back what it took down (`tick` in `job/jobs.lua`). With enemies roaming within 30 tiles it counts as stuck after half a second, not two. An urgent job doesn't wait for its robots. Clearing, fetching a corpse, driving and evading weigh enemies by their own rules: no way round is looked for, and no turret refuses the walk. The way is looked at again every 24 tiles, and gets four legs round something at most. A place refused for a turret is left out by autopilot while that turret stands. Armor that flies plans over water and cliffs while it has charge.
 

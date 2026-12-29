@@ -38,6 +38,7 @@ const LAST: &[(&str, &str)] = &[
     ("researched", "crew/triggers.credit"),
     ("powered", "knowledge/poles.powered"),
     ("robots", "job/jobs_ghost_rules.robots_share"),
+    ("stock-key", "job/base_supply.item_key"),
     ("item-recipe", "core/handcraft.item_recipe"),
     ("last-user", "core/access.may_work"),
     ("admin", "core/access.may_use"),
