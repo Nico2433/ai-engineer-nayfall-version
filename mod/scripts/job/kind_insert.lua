@@ -12,7 +12,6 @@ local core_proto = require("scripts.core.proto")
 local inventory = require("scripts.core.inventory")
 local goals = require("scripts.production.goals")
 local arms = require("scripts.knowledge.arms")
-local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -29,12 +28,6 @@ local feed = require("scripts.job.feed")
 local container_at = jobs_chests.container_at
 
 local P = {}
-
--- Fuel put without a count into these burners fills their slot to this much, not everything held (a tower
--- took all the peat, and nothing was left for upkeep).
-local FUEL_DEFAULT = 10
-
-local SMALL_BURNERS = {["agricultural-tower"] = true, ["mining-drill"] = true, inserter = true}
 
 -- The inventory `insert all` fills, by the target's type (inventory numbers repeat between types).
 local STORES = {container = "chest", ["logistic-container"] = "chest", ["linked-container"] = "chest", ["infinity-container"] = "chest",
@@ -143,7 +136,8 @@ local kind_insert = {
       if not store_of(target) then
         util.fail("all=true fills a chest or a vehicle's trunk, not the " .. target.name .. ": name the item")
       end
-      if goals.fuel_chest(target) then util.fail("That " .. target.name .. " is part of a farm goal's seed loop: put your things elsewhere") end
+      local no = feed.may(rec, target)
+      if no ~= true and no.no == "role" then util.fail("That " .. target.name .. " is part of a farm goal's seed loop: put your things elsewhere") end
       return {all = true, target = target, describe = "putting everything into " .. target.name}
     end
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
@@ -186,7 +180,7 @@ local kind_insert = {
     end
     if jobs_making.no_drills(rec, {item = args.item, no_drills = args.no_drills}) then args.drills_ready = true end
     -- (What it never takes isn't fetched first.)
-    local never = rec.entity.get_item_count(args.item) < (args.count or 1) and M.never_takes(target, args.item)
+    local never = rec.entity.get_item_count(args.item) < (args.count or 1) and M.never_takes(rec, target, args.item)
     if never then util.fail(target.name .. " won't accept " .. args.item .. never) end
     job.plan_args = {x = args.x, y = args.y, item = args.item, count = args.count, drills_ready = args.drills_ready}
     fetch(rec, job, job.plan_args)
@@ -212,19 +206,13 @@ local kind_insert = {
   end,
 }
 
--- Why `target` never takes `item`, whatever it holds now, as a sentence to append; nil when it may. Asked of furnaces and turrets.
-function M.never_takes(target, item)
+-- Why `target` never takes `item`, whatever it holds now, as a sentence to append; nil when it may. A furnace's is FEED's to say,
+-- a turret's stays here.
+function M.never_takes(rec, target, item)
   if target.type == "furnace" then
-    local p = target.prototype
-    local burner = p.burner_prototype
-    local module = prototypes.item[item].type == "module" and target.get_module_inventory()
-    if module or burner and reach.burns(burner, item) then return nil end
-    for _, r in pairs(prototypes.get_recipe_filtered{{filter = "has-ingredient-item", elem_filters = {{filter = "name", name = item}}}}) do
-      if core_proto.crafted_by(r, p.crafting_categories) then return nil end
-    end
-    return ": nothing is made of it there, nor is it a fuel it burns"
-  end
-  if AMMO_SLOTS[target.type] and prototypes.item[item].type ~= "ammo" then
+    local no = feed.may(rec, target, item)
+    if no ~= true and no.no == "takes" then return ": nothing is made of it there, nor is it a fuel it burns" end
+  elseif AMMO_SLOTS[target.type] and prototypes.item[item].type ~= "ammo" then
     local fuel = target.get_fuel_inventory()
     if not (fuel and fuel.can_insert{name = item, count = 1}) then return M.refusal_why(target, item) end
   end
@@ -232,15 +220,8 @@ end
 
 -- Why a building takes no `item`, as a sentence to append: a chest that is full, an ammo slot that takes other ammo categories only.
 function M.refusal_why(target, item)
-  -- (Only a chest has slots to be full: index 1 of a silo or a vehicle is its fuel.)
-  local inv = containers.is_chest(target.type) and target.get_inventory(defines.inventory.chest)
-  if inv then
-    local used = 0
-    for i = 1, #inv do if inv[i].valid_for_read then used = used + 1 end end
-    if #inv - used <= 0 or not inv.can_insert({name = item, count = 1}) then
-      return ": it is full (" .. used .. " of " .. #inv .. " slots used)"
-    end
-  end
+  local no = feed.may(nil, target, item)
+  if no ~= true and no.no == "full" then return ": it is full (" .. no.used .. " of " .. no.slots .. " slots used)" end
   -- (Inventory numbers repeat between types: a furnace has one where a turret has its ammo.)
   local out = smelter.fuel_out(target, item)
   if out then return ": " .. smelter.holds_words(out.item, out.count) end
@@ -314,21 +295,19 @@ function M.insert_tick(rec, job)
     local done = job.done or 0
     local have = job.gun_part and util.turret_spare(e, job.item) or e.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item)
     local count = math.min(job.count and (job.count - done) or have, have)
-    local slot = not job.count and SMALL_BURNERS[job.target.type] and job.target.get_fuel_inventory()
+    local room, in_slot
+    if not job.count and count > 0 then room, in_slot = feed.wants(rec, job.target, job.item, job.quality) end
     local filled = false
-    if slot and count > 0 and slot.can_insert({name = job.item, quality = job.quality, count = 1}) then
-      local room = math.max(FUEL_DEFAULT - slot.get_item_count(job.item), 0)
-      if room == 0 then
-        util.fail(job.target.name .. " already holds " .. slot.get_item_count(job.item) .. " " .. job.item .. "; give count to put more")
-      end
+    if room then
+      if room == 0 then util.fail(job.target.name .. " already holds " .. in_slot .. " " .. job.item .. "; give count to put more") end
       filled, count = count > room, math.min(count, room)
     end
     -- An inserter takes fuel only into its fuel slot: LuaEntity.insert put it in the inserter's hand, which dropped
     -- it into the chest it serves (wood in a farm's chest).
     local into = job.target.type == "inserter" and job.target.get_fuel_inventory() or job.target
-    if into ~= job.target and count > 0 and not into.can_insert({name = job.item, quality = job.quality, count = 1}) then
-      local held = into.get_contents()[1]
-      util.fail(job.target.name .. " won't take " .. job.item .. (held and (": " .. smelter.holds_words(held.name, held.count)) or ": it isn't fuel it burns"))
+    local no = into ~= job.target and count > 0 and feed.may(rec, job.target, job.item, job.quality)
+    if no and no ~= true and no.no == "slot" then
+      util.fail(job.target.name .. " won't take " .. job.item .. (no.held and (": " .. smelter.holds_words(no.held, no.n)) or ": it isn't fuel it burns"))
     end
     -- (One rule for every furnace and recycler, smelter.ready: one finishing something else is waited for while it gets on with it.
     -- Unpowered, or still not done after a while, nothing is put in and that is no failure: the next decision looks again.)

@@ -2085,10 +2085,12 @@
     "<module>": "function"
   },
   "feed": {
-    "may": "function"
+    "may": "function",
+    "wants": "function"
   },
   "feed_decide": {
-    "may": "function"
+    "may": "function",
+    "wants": "function"
   },
   "feeders": {
     "FAR_REACH": "number",
