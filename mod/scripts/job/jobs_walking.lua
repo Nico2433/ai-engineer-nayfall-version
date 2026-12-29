@@ -20,7 +20,7 @@ local REPATHS = 2         -- path requests before giving up / teleporting
 local DETOURS = 4         -- points to go round worms by, a walk
 local LOOK_AGAIN = 24     -- tiles walked before the way is looked at again
 -- Jobs that weigh enemies on their way by their own rules: no way round is added to their walks.
-local OWN_WAY = {clear = true, recover = true, drive = true, evade = true}
+local OWN_WAY = {clear = true, drive = true, evade = true}
 
 ---------------------------------------------------------------------------
 -- Its own robots: a careful player lets the personal construction robots dock before going far, or they chase it and run dry.
@@ -329,10 +329,22 @@ end
 -- Walk until within `radius` of `position`; true once there. Failures end the job.
 -- `strict` (walk_to): fail when the pathfinder finds no path, instead of walking straight at it.
 local function approach(rec, job, position, radius, strict)
-  -- (An ordered walk, `job.set_out` set: what comes into its way turns it back, and it ends where it got back to.)
+  -- (A walk judged on the way, `job.set_out` set: what comes into it turns it back, and it ends where it got back to. An ordered
+  -- walk and a trip to a corpse are; a trip the mod started by itself turns back sooner.)
   if job.set_out and not job.turned then
-    local spot, why = how_near.turns(rec.entity, job, position, job.kind == "recover")
-    if why then turn_back(job, spot, why) end
+    local trip, walk = job.kind == "recover", job.walk
+    -- (A trip's worms and turrets are judged along the path it walks, once that has been looked at for a way round them; a leg
+    -- round one has the target behind it. Made only when asked for: it is a list as long as the way.)
+    local path = trip and walk and walk.path and walk.looked and function()
+      local points = walked(rec.entity.position, walk)
+      if walk.by then points[#points + 1] = position end
+      return points
+    end or nil
+    local spot, why, gun = how_near.turns(rec.entity, job.set_out, position, trip, trip and job.quiet, path)
+    if why then
+      turn_back(job, spot, why)
+      job.turned.gun = gun
+    end
   end
   if job.turned then position, radius, strict = job.turned, 3, false end
   local walk = job.walk

@@ -536,6 +536,7 @@ pub async fn run() -> R<()> {
                     println!("  {}", site::check_seed_loop(&w).await?);
                     println!("  {}", site::check_hand_busy(&w).await?);
                     println!("  {}", site::check_plant_clear(&w).await?);
+                    println!("  {}", burns::check_coal_gone(&w).await?);
                     Ok(())
                 })
                 .await;

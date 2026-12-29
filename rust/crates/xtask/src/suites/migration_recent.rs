@@ -485,8 +485,13 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
     if wanted("mend") {
         mend::run(session, old_mod.clone()).await?;
     }
+    // (The works, and with them a lost part left to the robots, came after 0.2.79: an older save has none.)
     if wanted("robotsleft") {
-        robots::run(session, old_mod.clone()).await?;
+        if old_mod.join("scripts/knowledge/parts.lua").exists() {
+            robots::run(session, old_mod.clone()).await?;
+        } else {
+            println!("robotsleft: skipped, {old_ref} keeps no works");
+        }
     }
     if wanted("stopmarks") {
         stop::run(session, old_mod.clone()).await?;

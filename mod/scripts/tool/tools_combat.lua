@@ -76,5 +76,5 @@ tools.recover_corpse = function(rec, args)
     -- (From its chests too: after a death the pack is empty.)
     defense.arm_up(rec, {quiet = true, x = c.position.x, y = c.position.y})
   end
-  return jobs.start_after(rec, "recover", {force = args.force == true, x = args.x, y = args.y})
+  return jobs.start_after(rec, "recover", {x = args.x, y = args.y})
 end

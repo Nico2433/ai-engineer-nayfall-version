@@ -1033,6 +1033,7 @@
     "gear": "number",
     "ghosts": "number",
     "give_back": "number",
+    "gun_at": "function",
     "mine": "number",
     "ordered": "function",
     "outrun": "function",
@@ -1044,6 +1045,7 @@
     "stand": "number",
     "stuck": "number",
     "take": "number",
+    "trip": "function",
     "turn_back": "number",
     "turns": "function",
     "turret": "number",
@@ -1052,7 +1054,8 @@
     "would_help": "function"
   },
   "calm_walk": {
-    "<module>": "function"
+    "carries": "function",
+    "estimate": "function"
   },
   "capsule": {
     "auto": "boolean",
@@ -1334,7 +1337,7 @@
     "died": "function",
     "post_died": "function",
     "tick": "function",
-    "unsafe": "function"
+    "trip": "function"
   },
   "craft_gather": {
     "coming": "function",
@@ -1942,7 +1945,6 @@
     "max_health": "function",
     "moves": "function",
     "near": "function",
-    "near_route": "function",
     "nearest": "function",
     "note_aggressor": "function",
     "off_nests": "function",
@@ -2219,6 +2221,11 @@
     "make": "function",
     "unvec": "function",
     "vec": "function"
+  },
+  "fuel": {
+    "coal_burns": "function",
+    "fuel_item": "function",
+    "instead": "function"
   },
   "gear": {
     "ROLE_KEYS": "table",
@@ -2919,7 +2926,8 @@
   },
   "job_chain": {
     "find": "function",
-    "jobs": "function"
+    "jobs": "function",
+    "under": "function"
   },
   "jobs": {
     "AI_QUIET_TICKS": "number",

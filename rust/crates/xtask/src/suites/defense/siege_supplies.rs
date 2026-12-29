@@ -1,7 +1,49 @@
 use super::*;
 
+/// The cases of this file that were asked for.
+pub(super) async fn cases(session: &Session) -> R<()> {
+    let options = || {
+        let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+        o.space_age = true;
+        o
+    };
+    if wanted("gunsupplies") {
+        let mut o = options();
+        o.fixture_mods = vec![gears_fixture()];
+        session.server(o, siege_supplies).await?;
+    }
+    if wanted("gunground") {
+        session.server(options(), siege_ground).await?;
+    }
+    if wanted("gundry") {
+        session.server(options(), siege_dry).await?;
+    }
+    if wanted("guntrees") {
+        let mut o = options();
+        o.fixture_mods = vec![stopped_fixture()];
+        session.server(o, siege_trees).await?;
+    }
+    if wanted("gunbehind") {
+        let mut o = options();
+        // (Turrets can't be put near a nest, so only the siege is left.)
+        o.fixture_mods = vec![long_fixture(), creep_fixture()];
+        session.server(o, siege_behind).await?;
+    }
+    if wanted("guncreep") {
+        let mut o = options();
+        o.fixture_mods = vec![creep_fixture()];
+        session.server(o, siege_creep).await?;
+    }
+    if wanted("gunfollow") {
+        let mut o = options();
+        o.fixture_mods = vec![creep_fixture()];
+        session.server(o, siege_follow).await?;
+    }
+    Ok(())
+}
+
 /// Gears come from another recipe than their own, one the game doesn't queue by itself (as in packs with several).
-pub(super) fn gears_fixture() -> (String, Vec<(String, String)>) {
+fn gears_fixture() -> (String, Vec<(String, String)>) {
     let info = r#"{"name":"aie-gears","version":"0.0.1","title":"other gears fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
     let data = r#"local own = data.raw.recipe["iron-gear-wheel"]
 local other = table.deepcopy(own)
@@ -35,7 +77,7 @@ async fn stage(server: &Server, items: &str, chest: &str) -> R<()> {
     Ok(())
 }
 
-pub(super) async fn siege_supplies(server: &Server) -> R<()> {
+async fn siege_supplies(server: &Server) -> R<()> {
     let case = "defense/gunsupplies";
     let mut feed = kitnext::world(server).await?;
     // The plates are in a furnace the base hasn't been looked through for yet: the job waits for that and goes on by itself. Then
@@ -128,7 +170,7 @@ async fn flooded(server: &Server, wet: &str) -> R<()> {
     Ok(())
 }
 
-pub(super) async fn siege_ground(server: &Server) -> R<()> {
+async fn siege_ground(server: &Server) -> R<()> {
     let case = "defense/gunground";
     let mut feed = kitnext::world(server).await?;
     const DRY: &str = "game.surfaces[1].set_tiles(storage.dry) rcon.print(1)";
@@ -171,7 +213,7 @@ pub(super) async fn siege_ground(server: &Server) -> R<()> {
     Ok(())
 }
 
-pub(super) async fn siege_dry(server: &Server) -> R<()> {
+async fn siege_dry(server: &Server) -> R<()> {
     let case = "defense/gundry";
     let mut feed = kitnext::world(server).await?;
     // The long gun has no rounds and the submachine gun doesn't reach: they are made and the siege is laid. With nothing to make
@@ -241,7 +283,7 @@ pub(super) async fn siege_dry(server: &Server) -> R<()> {
 }
 
 /// The vanilla rocket with a body, as a mod's sniper round has: the first tree in its way takes it.
-pub(super) fn stopped_fixture() -> (String, Vec<(String, String)>) {
+fn stopped_fixture() -> (String, Vec<(String, String)>) {
     let info = r#"{"name":"aie-stopped","version":"0.0.1","title":"rockets trees stop fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
     let data = r#"local r = data.raw.projectile["rocket"]
 r.collision_box, r.force_condition = {{-0.3, -0.5}, {0.3, 0.5}}, "not-same""#;
@@ -274,7 +316,7 @@ async fn whole(server: &Server) -> R<String> {
     .to_string())
 }
 
-pub(super) async fn siege_trees(server: &Server) -> R<()> {
+async fn siege_trees(server: &Server) -> R<()> {
     let case = "defense/guntrees";
     let mut feed = kitnext::world(server).await?;
     // A behemoth with a tree before it: the rocket would end in the tree, so the other gun fires.
@@ -332,7 +374,7 @@ pub(super) async fn siege_trees(server: &Server) -> R<()> {
 }
 
 /// The same line round, from a launcher that reaches past what the turrets' guard keeps it from.
-pub(super) fn long_fixture() -> (String, Vec<(String, String)>) {
+fn long_fixture() -> (String, Vec<(String, String)>) {
     let (_, mut files) = stopped_fixture();
     files[0].1 = files[0].1.replace("aie-stopped", "aie-long");
     files[1]
@@ -342,7 +384,7 @@ pub(super) fn long_fixture() -> (String, Vec<(String, String)>) {
 }
 
 /// A worm ringed by nests, with a gun whose round stops at what is in its way: what stands before the worm is shot first.
-pub(super) async fn siege_behind(server: &Server) -> R<()> {
+async fn siege_behind(server: &Server) -> R<()> {
     let case = "defense/gunbehind";
     let mut feed = kitnext::world(server).await?;
     siege_guns::gear(server, 80, 100).await?;
@@ -405,7 +447,7 @@ remote.add_interface("aie-creep", {taken = function() return storage.taken or 0 
     )
 }
 
-pub(super) async fn siege_creep(server: &Server) -> R<()> {
+async fn siege_creep(server: &Server) -> R<()> {
     let case = "defense/guncreep";
     let mut feed = kitnext::world(server).await?;
     // Turrets 29 tiles from the worm would be taken away: the siege stands farther off and is laid.
@@ -448,7 +490,7 @@ pub(super) async fn siege_creep(server: &Server) -> R<()> {
 
 /// A survivor beside a second nest, with no rounds left for it: they are made from the kit chest, as for the first. (With the turret-creep
 /// guard, so that only a siege takes it.)
-pub(super) async fn siege_follow(server: &Server) -> R<()> {
+async fn siege_follow(server: &Server) -> R<()> {
     let case = "defense/gunfollow";
     let mut feed = kitnext::world(server).await?;
     siege_guns::gear(server, 60, 100).await?;
