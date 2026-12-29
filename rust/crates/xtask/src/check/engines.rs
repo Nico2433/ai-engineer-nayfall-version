@@ -61,6 +61,7 @@ pub(super) const ROWS: &[Row] = &[
     ("turret-ammo", r"\bfeed_turret\([^)]", "util.feed_turret(e,inv,a,n)", "combat/defense_upkeep", "a turret is loaded by the upkeep: tell it the turret, the rounds and the number (defense.load_turret)"),
     ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),
     ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle* crew/vehicle_route", "driving and boarding are the vehicle engine's (combat/vehicle*, crew/vehicle_route)"),
+    ("evade", r#"\bkind="evade""#, r#"{kind="evade"}"#, "combat/defense_reaction", "getting out of a fight is the reaction's to start: ask it (defense.look, defense.fall_back)"),
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
     // Building and taking down.
     ("ground", r"\bgeometry\.in_the_way\(|\bgoals\.reservation\(", "goals.reservation(rec,s,box)", "job/ground", "what keeps a building from a spot is GROUND's to say: ask ground.at"),

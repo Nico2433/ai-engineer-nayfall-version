@@ -74,7 +74,7 @@ local JOBS = {
   {"a clear between its fights", {kind = "clear", stage = "pick"}, "k-------"},
   {"an evade", {kind = "evade", defense = "evade"}, "--------"},
   {"a sally's fight", {kind = "clear", defense = "evade", stage = "fight"}, "--------"},
-  {"the shelter", {kind = "shelter", defense = "evade"}, "kkk-----"},
+  {"the shelter", {kind = "shelter", defense = "shelter"}, "kkk-----"},
   {"a drive", {kind = "drive"}, "kk-kk---"},
   {"a trip", {kind = "travel"}, "kkkkk---"},
   {"a volley", {kind = "volley"}, "kkkkk---"},
@@ -103,6 +103,13 @@ for _, x in ipairs(JOBS) do
     return got == x[3], got .. " for " .. x[3]
   end)
 end
+row("the shelter is tagged as its own, and isn't what it was asked", function(rec, e)
+  local job = walk(rec)
+  e.health = 60
+  mod("combat.storm").struck(e)
+  local tag, asked = rec.job.defense, J.asked(rec)
+  return tag == "shelter" and asked == job, tostring(tag) .. ", asked " .. tostring(asked and asked.kind)
+end)
 row("struck by lightning in a fight, it fights on", function(rec, e)
   rec.job = {kind = "clear", describe = "clearing", stage = "pick"}
   biter(14, 6)
@@ -123,7 +130,7 @@ row("a turret isn't reloaded out of a vehicle's seat", function(rec, e)
 end)
 row("a turret isn't reloaded out of the shelter", function(rec, e)
   low_turret(rec, e)
-  rec.job = {kind = "shelter", defense = "evade", started = game.tick, describe = "sheltering"}
+  rec.job = {kind = "shelter", defense = "shelter", started = game.tick, describe = "sheltering"}
   mod("combat.defense").upkeep_turn(rec)
   return rec.job.kind == "shelter"
 end)

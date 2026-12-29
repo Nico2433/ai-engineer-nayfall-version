@@ -160,7 +160,7 @@ function M.log(rec, tag, job)
 end
 
 -- What it does on its own account, over or beside what it was asked.
-local OWN = {evade = true, upkeep = true, kit = true, repair = true}
+local OWN = {evade = true, shelter = true, sally = true, upkeep = true, kit = true, repair = true}
 
 -- The order the engineer is at, wherever it waits: not what it does for itself over it, nor the arming before it. Nil: nothing asked.
 function M.asked(rec)
@@ -550,7 +550,10 @@ end
 local function tick_one(rec, eid)
   local e = rec.entity
   if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
-    engineer.defend(rec)
+    -- (The reaction looks first, at what the trigger is about to fire at.)
+    local seen = engineer.sight(rec)
+    if M.look then M.look(rec, seen.target) end
+    engineer.defend(rec, seen)
     engineer.care(rec, not M.may_break(rec, "armour")) -- (after `defend`, which may have taken it)
   end
   local job = rec.job

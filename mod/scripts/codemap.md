@@ -393,10 +393,10 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_result.lua` | What a finished fortify or arm job reports |
 | `combat/defense_artillery.lua` | Places and loads artillery, checks the guard and orders fire |
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
-| `combat/defense_attack.lua` | Records base attacks, marks repairs and checks trips away from the fight |
-| `combat/defense_reaction.lua` | What it does when attacked |
+| `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight |
+| `combat/defense_reaction.lua` | What it does when attacked: the hits on it and its vehicle, and getting away |
 | `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
-| `combat/defense_vehicle.lua` | Vehicle weapons and hits; buildings a vehicle of ours ran into are noted |
+| `combat/defense_vehicle.lua` | Vehicle weapons and loading; buildings a vehicle of ours ran into are noted |
 | `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |
 | `combat/vehicle_remote.lua` | Driving one with nobody in it |
@@ -404,6 +404,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/clear_shared.lua` | Its table |
 | `combat/clear_scan.lua` | The groups to take on |
 | `combat/clear_estimate.lua` | Whether and how a group can be beaten |
+| `combat/match.lua` | Whether it comes through units on foot, all at once or crowd by crowd |
 | `combat/clear_siege_spot.lua` | Where a siege is laid from: the side of the nest whose ground takes turrets and has the fewest trees and rocks in the long gun's way, and the rounds to break them |
 | `combat/clear_vehicle.lua` | Which vehicle and which of its guns can take a group |
 | `combat/clear_stages.lua` | The fight's stages |

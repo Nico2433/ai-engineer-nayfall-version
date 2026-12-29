@@ -1193,8 +1193,6 @@
     "fleet_guns": "function",
     "in_blast": "function",
     "may_end_short": "function",
-    "outmatched": "function",
-    "outmatched_crowd": "function",
     "retarget": "function",
     "roamers": "function",
     "run_speed": "function",
@@ -1460,7 +1458,6 @@
     "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
-    "comes_through": "function",
     "engaged": "function",
     "engineer_hit": "function",
     "equipment": "function",
@@ -1518,9 +1515,9 @@
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
+    "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function",
-    "withdraw": "function"
+    "why_unfitted": "function"
   },
   "defense_ammo": {
     "AMMO_FILL": "number",
@@ -1565,7 +1562,6 @@
     "artillery_of": "function"
   },
   "defense_attack": {
-    "ATTACK_NEAR": "number",
     "nearest_enemy": "function"
   },
   "defense_cover": {
@@ -1629,7 +1625,6 @@
     "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
-    "comes_through": "function",
     "engaged": "function",
     "engineer_hit": "function",
     "equipment": "function",
@@ -1687,9 +1682,9 @@
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
+    "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function",
-    "withdraw": "function"
+    "why_unfitted": "function"
   },
   "defense_fortify": {
     "item_for": "function"
@@ -1709,7 +1704,6 @@
     "over": "function"
   },
   "defense_reaction": {
-    "HIT_TOLD": "number",
     "any_hostile": "function",
     "armed": "function",
     "burning": "function",
@@ -1744,7 +1738,6 @@
     "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
-    "comes_through": "function",
     "engaged": "function",
     "engineer_hit": "function",
     "equipment": "function",
@@ -1802,9 +1795,9 @@
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
+    "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function",
-    "withdraw": "function"
+    "why_unfitted": "function"
   },
   "defense_status": {
     "UPKEEP_TICKS": "number",
@@ -1825,7 +1818,6 @@
     "carried": "function",
     "clear_target_filter": "function",
     "combat_drive": "function",
-    "comes_through": "function",
     "engaged": "function",
     "engineer_hit": "function",
     "equipment": "function",
@@ -1883,9 +1875,9 @@
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
+    "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function",
-    "withdraw": "function"
+    "why_unfitted": "function"
   },
   "defense_upkeep": {
     "fight_topup": "function",
@@ -1974,7 +1966,6 @@
     "create": "function",
     "decorate": "function",
     "defend": "function",
-    "engaged": "function",
     "first_of": "function",
     "get": "function",
     "give_kit": "function",
@@ -1999,6 +1990,7 @@
     "selected": "function",
     "set_color": "function",
     "shoot_guard": "function",
+    "sight": "function",
     "spawn": "function",
     "spawn_at": "function",
     "tag_plans": "function",
@@ -2056,6 +2048,7 @@
     "lock": "function",
     "locked": "function",
     "reserved": "function",
+    "sight": "function",
     "unlock": "function",
     "vehicle_range": "function"
   },
@@ -3007,6 +3000,7 @@
     "kinds": "table",
     "line_at": "function",
     "log": "function",
+    "look": "function",
     "lost": "function",
     "machines_with": "function",
     "make_steps": "function",
@@ -3492,6 +3486,14 @@
     "put": "function",
     "recalled": "function",
     "record": "function"
+  },
+  "match": {
+    "MARGIN": "number",
+    "damage_per_second": "function",
+    "fight": "function",
+    "foot_cost": "function",
+    "meets": "function",
+    "past": "function"
   },
   "memory": {
     "MAX_CHESTS": "number",
