@@ -36,7 +36,7 @@ pub(super) const ROWS: &[Row] = &[
     ("set-stuck", r#"\["ai-engineer-teleport-when-stuck"\]"#, r#"s["ai-engineer-teleport-when-stuck"]"#, "job/jobs_walking", "ask job/jobs_walking"),
     // An engineer's switches.
     ("kit-on", r"\.kit_on=[^=t]", "d.kit_on=false", "combat/defense_status", "the kit is turned off or set by what was asked in combat/defense_status alone"),
-    ("paused", r"\brec\.keep_held=[^=]", "rec.keep_held=true", "net/bridge_chat", "a Stop is set and let go by net/bridge_chat alone"),
+    ("stop-mark", r"\brec\.still\b", "rec.still=nil", "crew/stopped", "what a Stop holds is crew/stopped's: ask holds, or say hold, asked or let_go"),
     ("stay-in", r"\.stay_in=[^=n]", "rec.stay_in=v", "combat/vehicle", "that it stays in the vehicle is set by combat/vehicle alone"),
     ("hold-fire", r"\.hold_gun=[^=]", "job.hold_gun=true", "crew/engineer_reflex", "ask engineer.lock"),
     // The queue: what it is at and what waits.
@@ -56,7 +56,8 @@ pub(super) const ROWS: &[Row] = &[
     ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "the trigger has one writer: ask engineer.aim"),
     ("gun-in-hand", r"\.selected_gun_index=[^=]", "e.selected_gun_index=i", "crew/engineer_reflex", "the gun in hand has one writer: ask engineer.aim"),
     ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/kit*", "what is loaded in a gun is the kit's: a fight tells it what it holds (kit.hold)"),
-    ("gear-choice", r"\barms\.(?:pick|supply|craftable|makeable|in_chests|gun_value)[({]", "arms.pick{cats=c}", "combat/gear* knowledge/arms", "which gun and which ammo is GEAR's to say: ask combat/gear"),
+    ("gear-choice", r"\barms\.(?:pick|supply|craftable|makeable|in_chests|gun_value|crowd_value)[({]", "arms.pick{cats=c}", "combat/gear* knowledge/arms", "which gun and which ammo is GEAR's to say: ask combat/gear"),
+    ("feed-table", r"\bfeed_decide\b", "require(x.feed_decide)", "job/feed*", "the working-out is asked through job/feed alone"),
     ("gear-table", r"\bgear_decide\b", "require(x.gear_decide)", "combat/gear*", "the working-out is asked through combat/gear alone"),
     ("turret-ammo", r"\bfeed_turret\([^)]", "util.feed_turret(e,inv,a,n)", "combat/defense_upkeep", "a turret is loaded by the upkeep: tell it the turret, the rounds and the number (defense.load_turret)"),
     ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),
@@ -65,10 +66,11 @@ pub(super) const ROWS: &[Row] = &[
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
     // Building and taking down.
     ("ground", r"\bgeometry\.in_the_way\(|\bgoals\.reservation\(", "goals.reservation(rec,s,box)", "job/ground", "what keeps a building from a spot is GROUND's to say: ask ground.at"),
+    ("put-down", r"\bshut_in\.stand\(|\bnext_in_the_way\(|\bbuild_site\.place\(", "shut_in.stand(e,box)", "job/put_down", "who walks to a spot, clears it, steps out of the way and builds is job/put_down: hand it the part. build_site.place puts up at once, within reach, for what has no time for that"),
     ("create", r"\bcreate_entity\b", "s.create_entity{}", "job/build_site", "a building is put down by job/build_site, with every hook a player's build has"),
     ("can-place", r"\bcan_place_entity\b", "s.can_place_entity{}", "core/util", "ask util.can_build"),
     ("set-recipe", r"[.:]set_recipe\b", "m.set_recipe(r)", "core/proto core/smelter", "set a recipe through core/proto's set_recipe"),
-    ("revive", r"[.:]revive\b", "g.revive{}", "job/kind_ghosts", "ghosts are built by job/kind_ghosts"),
+    ("revive", r"[.:]revive\b", "g.revive{}", "job/build_site", "a ghost is built on by the hand: ask build_site.revive"),
     ("destroy", r"[.:]destroy\b", "e.destroy()", "ui/*", "destroying takes from the world what nobody gets back: say what it is"),
     ("orders", r"\b(?:order_deconstruction|order_upgrade|cancel_deconstruction|cancel_upgrade|deconstruct_area|upgrade_area|cancel_deconstruct_area)\b", "t.order_deconstruction(f)", "tool/tools_deconstruct", "marking for the robots is tool/tools_deconstruct's"),
     ("machine-off", r"\.(?:disabled_by_script|custom_status)=[^=]", "e.disabled_by_script=true", "production/machine_off", "whether a machine is off is production/machine_off's to decide: ask its hold, and free when your reason is over"),
@@ -99,8 +101,9 @@ pub(super) const ROWS: &[Row] = &[
     ("mods", r"\bscript\.active_mods\b", "if script.active_mods[n]then", "compat/*", "what another mod changes is its pack's (compat/)"),
 ];
 
-/// Cut before a line is read: a command's answer to the console, and the engine's own name for a recipe's setting.
-const NOT_ASKED: &str = r"\brcon\.print\(|\b(?:core_proto|proto)\.set_recipe\b";
+/// Cut before a line is read: a command's answer to the console, and the engines' own names for a recipe's setting and a ghost's building.
+const NOT_ASKED: &str =
+    r"\brcon\.print\(|\b(?:core_proto|proto)\.set_recipe\b|\bbuild_site\.revive\b";
 
 pub(super) fn owns(owners: &str, file: &str) -> bool {
     owners

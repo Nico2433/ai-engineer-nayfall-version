@@ -41,6 +41,7 @@
     "categories": "function",
     "count_in": "function",
     "craftable": "function",
+    "crowd_value": "function",
     "defenders": "function",
     "electric_turret_items": "function",
     "engage_distance": "function",
@@ -288,7 +289,8 @@
     "pair_for": "function",
     "pairs_back": "function",
     "progress": "function",
-    "research": "function"
+    "research": "function",
+    "researched": "function"
   },
   "autopilot_claims": {
     "SIDES": "table",
@@ -927,6 +929,7 @@
   "build_site": {
     "create": "function",
     "finish": "function",
+    "ghost": "function",
     "held_stack": "function",
     "in_place": "function",
     "place": "function",
@@ -1502,6 +1505,7 @@
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
+    "stays_bare": "function",
     "stock_trunk": "function",
     "tick": "function",
     "top_up_guns": "function",
@@ -1701,6 +1705,7 @@
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
+    "stays_bare": "function",
     "stock_trunk": "function",
     "tick": "function",
     "top_up_guns": "function",
@@ -1780,6 +1785,7 @@
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
+    "stays_bare": "function",
     "stock_trunk": "function",
     "tick": "function",
     "top_up_guns": "function",
@@ -2030,6 +2036,15 @@
   "faster": {
     "<module>": "function"
   },
+  "feed": {
+    "may": "function",
+    "put": "function",
+    "wants": "function"
+  },
+  "feed_decide": {
+    "may": "function",
+    "wants": "function"
+  },
   "feeders": {
     "FAR_REACH": "number",
     "MAX_REACH": "number",
@@ -2270,7 +2285,6 @@
     "come_back": "function",
     "counted_chests": "function",
     "describe": "function",
-    "drill_refuses": "function",
     "drop_job": "function",
     "drop_plans": "function",
     "ensure_farm": "function",
@@ -2965,7 +2979,6 @@
     "start_after": "function",
     "starter_fuel": "function",
     "starter_set": "function",
-    "still": "function",
     "stop": "function",
     "stop_moving": "function",
     "take_back": "function",
@@ -3005,6 +3018,7 @@
     "GHOST_TRIES": "number",
     "GHOST_TYPES": "table",
     "GHOST_WAIT": "number",
+    "ghost_foot": "function",
     "ghost_refusal": "function",
     "ghost_unobtainable": "function",
     "unsafe_spot": "function"
@@ -3051,13 +3065,9 @@
     "CONTAINERS": "table",
     "check_drill_spot": "function",
     "chest_item": "function",
-    "clear_nature": "function",
-    "clear_spot": "function",
     "container_at_drill": "function",
     "drill_output_note": "function",
     "furnace_input_note": "function",
-    "in_the_way": "function",
-    "next_in_the_way": "function",
     "own_drill": "function",
     "set_furnace": "function",
     "snapped": "function",
@@ -3810,6 +3820,10 @@
     "mark": "function",
     "prune": "function"
   },
+  "put_down": {
+    "clear_at_once": "function",
+    "tick": "function"
+  },
   "raids": {
     "group": "function",
     "nests": "function",
@@ -3957,9 +3971,9 @@
   "shut_in": {
     "crowd": "function",
     "lost": "function",
+    "stand": "function",
     "start": "function",
-    "tick": "function",
-    "would_shut": "function"
+    "tick": "function"
   },
   "site": {
     "FARM_ADJACENT": "number",
@@ -4083,6 +4097,15 @@
   "steps": {
     "MAX": "number",
     "cap": "function"
+  },
+  "stopped": {
+    "asked": "function",
+    "first_time": "function",
+    "hold": "function",
+    "holds": "function",
+    "let_go": "function",
+    "migrate": "function",
+    "moved_on": "function"
   },
   "storm": {
     "KIT_RODS": "number",
@@ -4267,6 +4290,7 @@
     "at_place": "function",
     "number_arg": "function",
     "off_world": "function",
+    "stop_holds": "function",
     "tools": "table",
     "waiting_output": "function"
   },
@@ -4454,15 +4478,19 @@
     "who": "function"
   },
   "walkable": {
-    "DIRS": "table",
     "N": "number",
     "SIDE": "number",
     "STEP": "number",
     "flood": "function",
     "free": "function",
     "index": "function",
+    "open": "function",
     "spot": "function",
-    "survey": "function"
+    "spread": "function",
+    "straight": "function",
+    "straight_out": "function",
+    "survey": "function",
+    "with": "function"
   },
   "warm": {
     "load": "function",

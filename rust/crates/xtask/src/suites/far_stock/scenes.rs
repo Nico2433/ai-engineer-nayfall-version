@@ -38,7 +38,7 @@ pub(super) struct Scene {
     pub(super) on: bool,
     pub(super) setup: &'static str,
     pub(super) act: &'static str,
-    /// Lua run every 30 ticks while the job goes on (`T`: a table that stays between them).
+    /// Lua run every 5 ticks while the job goes on (`T`: a table that stays between them).
     pub(super) meanwhile: &'static str,
     /// Lua expressions that must be true at the end (`said`: the job's result, or the refusal).
     pub(super) want: &'static [&'static str],
@@ -67,8 +67,12 @@ async fn play(server: &Server, scene: &Scene) -> R<Vec<String>> {
         ))
         .await?;
     ready(server).await?;
+    // (On the game's own clock too: a poll that comes late, on a loaded machine, is past the moment a scene waits for.)
     server
-        .lua(&format!("{PRE} {} rcon.print(1)", scene.act))
+        .lua(&format!(
+            "{PRE} {} script.on_nth_tick(5, function() {} end) rcon.print(1)",
+            scene.act, scene.meanwhile
+        ))
         .await?;
     for i in 0..240 {
         wait_ticks(server, 30).await?;
@@ -82,6 +86,9 @@ async fn play(server: &Server, scene: &Scene) -> R<Vec<String>> {
             break;
         }
     }
+    server
+        .lua(&format!("{PRE} script.on_nth_tick(5, nil) rcon.print(1)"))
+        .await?;
     ready(server).await?;
     let mut code = format!("{PRE}{NOW}local bad={{}} ");
     for want in scene.want {

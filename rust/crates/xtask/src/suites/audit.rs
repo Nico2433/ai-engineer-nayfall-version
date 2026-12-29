@@ -78,9 +78,9 @@ fn wanted(name: &str) -> bool {
     ONLY.get().is_none_or(|o| o.take(name))
 }
 
-/// Lua run before every case: `rec`, `e`, `s`, `f`, `G` (goals), `put` and `plan_out` (the plan an engineer's goals ask for is looked for to its
+/// Lua run before every case: a Stop a case before left is let go; `rec`, `e`, `s`, `f`, `G` (goals), `put` and `plan_out` (the plan an engineer's goals ask for is looked for to its
 /// end, as the ticks do; whether one was asked for).
-pub(super) const HEAD: &str = "local G = mod('goals') local rec = storage.engineers[0] local e = rec.entity local s, f = e.surface, e.force \
+pub(super) const HEAD: &str = "local G = mod('goals') local rec = storage.engineers[0] local e = rec.entity local s, f = e.surface, e.force mod('crew.stopped').let_go(rec) \
     local function put(n, x, y) local m = s.create_entity{name = n, position = {x, y}, force = f, raise_built = false} assert(m, n) return m end \
     local function plan_out(r) local job = G.plan_wanted(r) local any = job ~= nil while job do G.plan_step(r, job) job = G.plan_wanted(r) end return any end ";
 

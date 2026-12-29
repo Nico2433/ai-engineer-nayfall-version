@@ -50,6 +50,7 @@ local FURTHER_TYPES = common.FURTHER_TYPES
 local off_world = common.off_world
 local advice = require("scripts.tool.tools_advice")
 local fluid_line = require("scripts.production.fluid_line")
+local stopped = require("scripts.crew.stopped")
 local plant_note = advice.plant_note
 local nearest_water, shore_next_to, power_spot = power.nearest_water, power.shore_next_to, power.spot
 
@@ -225,14 +226,17 @@ local function people_near(rec, radius)
   return #out > 0 and out or nil
 end
 
--- What a Stop still holds back, in words, or nil: the standing orders, the walk back to a corpse, and mending.
+-- What a Stop still holds back, in words, or nil: mending, the standing orders, the walk back to a corpse, and the kit's walks.
 local function stop_holds(rec)
   local held = {}
-  if rec.keep_held and (memory.keeping(rec)[1] or memory.replacing(rec)) then held[#held + 1] = "standing orders" end
-  if rec.corpse_held and deaths.any(rec) then held[#held + 1] = "the walk back to your corpse" end
-  if jobs.still(rec) and places.broken(rec, true)[1] then held[#held + 1] = "mending what is damaged" end
+  if stopped.holds(rec, "mending") and places.broken(rec, true)[1] then held[#held + 1] = "mending what is damaged" end
+  if stopped.holds(rec, "orders") and (memory.keeping(rec)[1] or memory.replacing(rec)) then held[#held + 1] = "standing orders" end
+  if stopped.holds(rec, "corpse") and deaths.any(rec) then held[#held + 1] = "the walk back to your corpse" end
+  if stopped.holds(rec, "kit") and kit.summary(rec).missing then held[#held + 1] = "going to your chests for ammo and the rest of your kit" end
   if held[1] then return table.concat(held, " and ") .. ": " .. deaths.HELD end
 end
+
+common.stop_holds = stop_holds -- (the `stop` tool's answer says the same: tool/tools_action.lua)
 
 -- Where the base is and how far, while the engineer is away from it (no ground, no base: a ship's hub).
 local AWAY = 50

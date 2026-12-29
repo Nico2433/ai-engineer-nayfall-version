@@ -5,7 +5,7 @@ use super::*;
 /// Flat ground, nothing hostile or lying, both sides at war, no corpse and no fight remembered; the body at the spawn.
 const CLEAN: &str = "local s = game.surfaces[1] \
     for _, u in pairs(s.find_entities_filtered{type = {'unit', 'character-corpse', 'turret', 'unit-spawner', 'ammo-turret'}}) do u.destroy() end \
-    local r = storage.engineers[0] r.job, r.deaths, r.corpse, r.corpses, r.corpse_forgotten, r.corpse_held = nil \
+    local r = storage.engineers[0] r.job, r.deaths, r.corpse, r.corpses, r.corpse_forgotten = nil mod('stopped').let_go(r) \
     game.forces.player.set_cease_fire('enemy', false) game.forces.enemy.set_cease_fire('player', false) storage.aggressors = nil \
     r.entity.teleport({0, 0}) r.entity.health = r.entity.max_health rcon.print(1)";
 /// Frozen biters about the point, `n` of them: they are seen and never move or bite.

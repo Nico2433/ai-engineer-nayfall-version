@@ -28,7 +28,6 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local gone = require("scripts.core.gone")
 local chain = require("scripts.core.job_chain")
-local deaths = require("scripts.crew.deaths")
 local shut_in = require("scripts.job.shut_in")
 local engineer = require("scripts.crew.engineer")
 local churn = require("scripts.knowledge.churn")
@@ -242,6 +241,7 @@ function M.lost(rec)
   return asked
 end
 local engineer_body = require("scripts.crew.engineer_body")
+local stopped = require("scripts.crew.stopped")
 engineer_body.lost_job = M.lost
 
 -- `whose`: a build order's own info, or {block = id}: a hung block's job, told to nobody but that block. `waiting`: a job
@@ -320,17 +320,11 @@ function M.cancel(rec)
   return had and had.describe
 end
 
--- Whether a Stop holds it: until a new message, or Autopilot turned on.
-function M.still(rec) return rec.still == true end
-
 -- Stop, new chat, removal: that, and an order still waiting for its drills.
--- `hold`: whether it goes back for no corpse by itself from now on, later deaths' too, until a message, the autopilot or recover_corpse lets
--- it (true: the player's own Stop; false: the model ending what is being done under the autopilot). Nil: only for one lying now, or left by
--- the body it is without.
-function M.stop(rec, hold)
-  if hold then rec.still = true end -- (a Stop: a new chat and a removal hand no `hold`)
-  if hold == nil then hold = deaths.any(rec) or not (rec.entity and rec.entity.valid) end
-  if hold then rec.corpse_held = true end
+-- `by`: whose word holds what it does by itself from now on (crew/stopped's). Nil: none (the model ending what is being done under the
+-- autopilot, a removal, a new chat with nothing lying).
+function M.stop(rec, by)
+  if by then stopped.hold(rec, by) end
   local st, had = rec.starter, M.cancel(rec)
   if st then
     M.drop_starter(rec, true)
@@ -407,7 +401,7 @@ local CLOCKS = {
   blocked_since = "again", hatch = "again", way_since = "again", planned = "again",
   progress_at = "now", gave_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
   last_shot = "now",
-  started = "on", began = "on", collect_since = "on", round_at = "on",
+  started = "on", began = "on", collect_since = "on", round_at = "on", under_since = "on",
   tick = "left", checked = "left", best_tick = "left", released = "left", away = "left", robots_since = "left", created = "left",
   at = "left", first = "left", last = "left", -- (what the robots have had in hand: jobs_ghost_rules)
 }
