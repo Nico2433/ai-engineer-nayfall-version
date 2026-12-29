@@ -168,10 +168,9 @@ function P.stage(rec, w, t)
   end
   local own = {}
   for _, step in ipairs(steps) do own[step] = true need(step) end
-  -- (A plan's own answer is about the trip in front of it: what lies past it is looked at when it gets there.)
-  local rest = false
+  -- (The ground is looked at for the trip in front, at each look while things are got: what lies past it when it gets there.)
+  local rest = not t.as_stands and steps_job.cap(steps)
   if t.row == "plan" then
-    rest = steps_job.cap(steps)
     local by, stuck = taken(rec, steps, t.row, t.key)
     if by then return "taken", by, stuck end
   end
