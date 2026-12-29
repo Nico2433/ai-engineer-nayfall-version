@@ -315,7 +315,7 @@ end
 local CLEARS = 60 * 60
 local function take_back(rec, job)
   local e = rec.entity
-  local under = chain.under(job, function(j) return j.kind == "clear" end) -- (also one still waiting for what it makes)
+  local under = chain.under(job, "clear") -- (also one still waiting for what it makes)
   if not (under or game.tick - (rec.clear_ended or -CLEARS) < CLEARS) then return nil end
   local left
   for _, t in ipairs(job.put or {}) do
