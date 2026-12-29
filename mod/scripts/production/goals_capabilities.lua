@@ -9,6 +9,7 @@ local proto = require("scripts.core.proto")
 local core_proto = proto -- (for where `proto` names a prototype)
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
+local fuel_facts = require("scripts.knowledge.fuel")
 local imports = require("scripts.knowledge.imports")
 
 local piped = require("scripts.production.piped_column")
@@ -235,70 +236,8 @@ local RECIPE_SLICE = 1400
     return out
   end
 
-  -- Whether coal is a fuel at all in what the engineer's first machines are (a mod may take it out of them).
-  local function coal_burns()
-    if not prototypes.item.coal then return false end
-    for _, name in ipairs({"stone-furnace", "burner-mining-drill", "boiler"}) do
-      local proto = prototypes.entity[name]
-      local burner = proto and reach.burner(proto)
-      if burner and not reach.burns(burner, "coal") then return false end
-    end
-    return true
-  end
-
-  -- The fuel the engineer carries to burner machines on `surface`: coal where it burns and is there, else the
-  -- richest fuel found around the start (Lignumis: peat), else the best a stone furnace (or the first burner
-  -- furnace by name) can get there now (Fulgora Extended: solid fuel from ruins). Worked out once per surface;
-  -- while nothing is found it's "coal" and asked again next time (fuel_for keeps its answer 30 s).
-  local function furnace_fuel(surface, force)
-    local proto = prototypes.entity["stone-furnace"]
-    if not (proto and reach.burner(proto)) then
-      proto = nil
-      for name, p in pairs(prototypes.get_entity_filtered({{filter = "type", type = "furnace"}})) do
-        if reach.burner(p) and (not proto or name < proto.name) then proto = p end
-      end
-    end
-    return proto and reach.fuel_for(proto, surface, force)
-  end
-
-  -- The stand-in while no fuel is found: coal, or where coal is none, the first that burns in a furnace.
-  local function stand_in()
-    if coal_burns() then return "coal" end
-    local proto = prototypes.entity["stone-furnace"]
-    local burner = proto and reach.burner(proto)
-    for _, f in ipairs(reach.fuels()) do
-      if burner and reach.burns(burner, f.name) then return f.name end
-    end
-    -- (A name this game has: callers count it in inventories, which raises on an unknown one.)
-    return prototypes.item.coal and "coal" or sorted.keys(prototypes.get_item_filtered{{filter = "fuel"}})[1]
-  end
-
-  -- (A fuel found is kept for good, as a string; the "coal" stand-in while none is, as {fuel, till} for
-  -- FALLBACK_TICKS, so the wide searches don't run on every refuel.)
-  local FALLBACK_TICKS = 1800
-
-  function M.fuel_item(surface, force)
-    storage.fuel_items = storage.fuel_items or {}
-    local cached = storage.fuel_items[surface.name]
-    if type(cached) == "string" then return cached end
-    if cached and game.tick < cached.till then return cached.fuel end
-    local home = force.get_spawn_position(surface)
-    local fuel
-    if coal_burns() and sources.there(force, surface, "coal", home) then
-      fuel = "coal"
-    else
-      fuel = sources.start_fuel(force, surface, home) or furnace_fuel(surface, force)
-    end
-    if not fuel then
-      fuel = stand_in()
-      storage.fuel_items[surface.name] = {fuel = fuel, till = game.tick + FALLBACK_TICKS}
-      return fuel
-    end
-    -- (Where the map makes coal the answer is asked again, whichever it is: a patch comes onto the map, another runs out.)
-    local controls = surface.map_gen_settings.autoplace_controls or {}
-    storage.fuel_items[surface.name] = controls.coal and {fuel = fuel, till = game.tick + FALLBACK_TICKS} or fuel
-    return fuel
-  end
+  -- (The facade's name for knowledge/fuel's answer, for the callers that have it: a new one asks knowledge/fuel.)
+  M.fuel_item = fuel_facts.fuel_item
 
   -- What drill `drill` burns instead when `item` is a fuel the mod keeps out of it, or nil when it may go in. A coal drill fueled with anything
   -- else can't take the coal its partner mines (the loop jams), and wood is for poles: drills burn coal or the world's own fuel (Lignumis:
@@ -320,7 +259,7 @@ local RECIPE_SLICE = 1400
   -- given: the coal its chests hold, which is coal to be had as well.
   function M.work_fuel(e, n, stocked)
     local fuel = M.fuel_item(e.surface, e.force)
-    if fuel ~= "coal" and e.get_item_count(fuel) < n and coal_burns()
+    if fuel ~= "coal" and e.get_item_count(fuel) < n and fuel_facts.coal_burns()
       and (util.held(e, "coal") >= n or stocked and stocked() >= n) then return "coal" end
     return fuel
   end
