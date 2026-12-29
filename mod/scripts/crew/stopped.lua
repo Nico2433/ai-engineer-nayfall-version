@@ -1,0 +1,47 @@
+-- What a Stop holds, and until when. One mark, `rec.still`, that says by whose word it was: {by = by, asked = {[what] = true} or nil}
+-- (`asked`: what was since asked for by name). It is held until a message or the Autopilot lets it go (M.let_go). Who has the
+-- engineer is job/jobs_break's to say: this is a fact it reads, as it reads the paused queue.
+-- (Hand crafting that was stopped is another question, "may I craft by myself", and crew/crafts keeps it.)
+local M = {}
+
+-- "player" (the chat's Stop, the button), "passed" (the model's `stop` with autopilot off: the player's word passed on), "chat"
+-- (/ai clear with things lying on the ground). In this order: a weaker one leaves a stronger one.
+local HOLDS = {
+  player = {corpse = true, orders = true, mending = true},
+  passed = {corpse = true, mending = true},
+  chat = {corpse = true},
+}
+local RANK = {player = 3, passed = 2, chat = 1}
+
+-- A Stop `by` that word. What was asked for by name is held again.
+function M.hold(rec, by)
+  local was = rec.still and rec.still.by
+  rec.still = {by = was and RANK[was] > RANK[by] and was or by}
+end
+
+-- Whether a Stop holds `what` ("corpse", "orders", "mending").
+function M.holds(rec, what)
+  local mark = rec.still
+  return mark ~= nil and HOLDS[mark.by][what] == true and not (mark.asked and mark.asked[what])
+end
+
+-- `what` was asked for by name: that alone is let go.
+function M.asked(rec, what)
+  local mark = rec.still
+  if not mark then return end
+  mark.asked = mark.asked or {}
+  mark.asked[what] = true
+end
+
+-- A message, the Autopilot switched on: what a Stop held may go on. (Who lets go asks crew/crafts to resume beside it.)
+function M.let_go(rec) rec.still = nil end
+
+-- A save from before there was one mark (up to 0.2.80: `keep_held`, `corpse_held`; a build in between: `still` true).
+function M.migrate(rec)
+  local by = rec.keep_held and "player" or (rec.corpse_held or rec.still == true) and "passed" or nil
+  -- (By name: they are fields of no record any more, so on no list of crew/by_planet.)
+  for _, old in ipairs({"keep_held", "corpse_held"}) do rec[old] = nil end
+  if by then rec.still = {by = by} end
+end
+
+return M

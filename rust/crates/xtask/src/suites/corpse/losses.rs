@@ -41,8 +41,8 @@ async fn records(server: &Server) -> R<()> {
     let got = modj(server, &format!("{PLAYER} local r, chat = storage.engineers[712], mod('bridge_chat') \
         r.remind = {{tick = game.tick + 300, note = 'old chat'}} r.starter = {{order = {{kind = 'give', args = {{item = 'iron-plate'}}}}, tick = game.tick}} \
         chat.clear(p, 712) local cleared = r.remind == nil and r.starter == nil \
-        mod('crafts').stop(r) r.keep_held = true chat.switch_busy(712, true) \
-        local resumed = r.keep_held == nil and not (r.crafts and r.crafts.held) chat.switch_busy(712, false) \
+        mod('crafts').stop(r) mod('stopped').hold(r, 'player') chat.switch_busy(712, true) \
+        local resumed = r.still == nil and not (r.crafts and r.crafts.held) chat.switch_busy(712, false) \
         local why = chat.rename(p, 'Deuce') \
         rcon.print(helpers.table_to_json({{dead = not (r.entity and r.entity.valid), cleared = cleared, resumed = resumed, renamed = why == nil and r.name == 'Deuce'}}))")).await?;
     check_eq!(

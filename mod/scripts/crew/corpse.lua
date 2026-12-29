@@ -12,6 +12,7 @@ local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local lightning = require("scripts.core.lightning")
 local how_near = require("scripts.knowledge.calm")
+local stopped = require("scripts.crew.stopped")
 local M = {}
 
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
@@ -53,8 +54,8 @@ function M.post_died(event)
       if told then
         rec.dying_told = nil
         util.emit(rec.id, "engineer_died", {position = told.position, surface = told.surface, cause = told.cause,
-          note = deaths.note(fate, rec.corpse_held), corpse_seconds_left = entry and deaths.seconds_left(entry)})
-        if rec.corpse_held and fate.kind == "ground" then tell(rec, {"ai-engineer-chat.corpse-held"}) end
+          note = deaths.note(fate, stopped.holds(rec, "corpse")), corpse_seconds_left = entry and deaths.seconds_left(entry)})
+        if stopped.holds(rec, "corpse") and fate.kind == "ground" then tell(rec, {"ai-engineer-chat.corpse-held"}) end
       else
         deaths.fold_fate(rec, fate)
       end

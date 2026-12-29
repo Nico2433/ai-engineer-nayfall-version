@@ -382,7 +382,7 @@ async fn stopped(server: &Server, feed: &mut Feed) -> R<()> {
         "corpse/stopped",
         mod_ctx(
             server,
-            "rcon.print(tostring(storage.engineers[0].corpse_held))"
+            "rcon.print(tostring(mod('stopped').holds(storage.engineers[0], 'corpse')))"
         )
         .await?
         .trim(),

@@ -82,7 +82,7 @@ const PRELUDE: &str = "local rec = storage.engineers[0] local e = rec.entity loc
 local P = mod('guard_places') local function listed() return P.damaged_unit(rec, storage.t_wall.unit_number) end ";
 
 const SETUP: &str = "mod('jobs').cancel(rec) for _, x in pairs(s.find_entities_filtered{force = {e.force, 'enemy'}}) do if x.valid and x.type ~= 'character' then x.destroy() end end \
-e.clear_items_inside() e.teleport({0, 0}) rec.memory = nil e.force.recipes['repair-pack'].enabled = false d.kit_on = false d.low = nil d.last_repair = nil d.next_repair = nil rec.still = nil \
+e.clear_items_inside() e.teleport({0, 0}) rec.memory = nil e.force.recipes['repair-pack'].enabled = false d.kit_on = false d.low = nil d.last_repair = nil d.next_repair = nil mod('stopped').let_go(rec) \
 local w = s.create_entity{name = 'stone-wall', position = {6.5, 0.5}, force = e.force} w.health = 10 storage.t_wall = w storage.guard = nil P.damaged(w) ";
 
 pub(super) async fn repair_list(server: &Server) -> R<()> {

@@ -3038,7 +3038,6 @@
     "start_after": "function",
     "starter_fuel": "function",
     "starter_set": "function",
-    "still": "function",
     "stop": "function",
     "stop_moving": "function",
     "take_back": "function",
@@ -4144,6 +4143,13 @@
   "steps": {
     "MAX": "number",
     "cap": "function"
+  },
+  "stopped": {
+    "asked": "function",
+    "hold": "function",
+    "holds": "function",
+    "let_go": "function",
+    "migrate": "function"
   },
   "storm": {
     "KIT_RODS": "number",

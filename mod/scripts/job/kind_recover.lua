@@ -9,6 +9,7 @@ local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
 local jobs_walking = require("scripts.job.jobs_walking")
 local how_near = require("scripts.knowledge.calm")
+local stopped = require("scripts.crew.stopped")
 local approach = jobs_walking.approach
 
 -- The trip is over but for the way back (jobs_walking.turn_back). One with nowhere to go back to (begun before a load of an older
@@ -158,7 +159,7 @@ end
 
 local kind_recover = {
   start = function(rec, args)
-    if not args.quiet then rec.corpse_held = nil end -- (asked for: what a stop held is let go)
+    if not args.quiet then stopped.asked(rec, "corpse") end -- (asked for: what a stop held is let go)
     local e = rec.entity
     local job = {force = args.force or nil, quiet = args.quiet or nil}
     local c

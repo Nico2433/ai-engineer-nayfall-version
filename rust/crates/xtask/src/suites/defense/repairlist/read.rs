@@ -137,7 +137,7 @@ async fn ask(server: &Server, code: &str) -> R<Value> {
 async fn fresh(server: &Server, code: &str) -> R<()> {
     modl(server, &format!(
         "{CLEAR} {AT} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
-         rec.memory,rec.built,rec.corpses,rec.corpse=nil,nil,nil,nil mod('crafts').resume(rec) rec.keep_held,rec.corpse_held,rec.still=nil,nil,nil rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
+         rec.memory,rec.built,rec.corpses,rec.corpse=nil,nil,nil,nil mod('crafts').resume(rec) mod('stopped').let_go(rec) rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
     ))
     .await?;
     Ok(())
@@ -235,7 +235,7 @@ pub(super) async fn bitten_silo(server: &Server) -> R<()> {
 const WALLS: &str = "e.insert{name='repair-pack',count=10} storage.walls={} for i,p in ipairs({{10.5,0.5},{-10.5,0.5},{0.5,12.5}}) do \
     local w=put('stone-wall',p[1],p[2]) w.health=10 storage.walls[i]=w P.damaged(w) end";
 const STAND: &str = "local h,n={},0 for i,w in ipairs(storage.walls) do h[i]=math.floor(w.health) if P.damaged_unit(rec,w.unit_number) then n=n+1 end end \
-    rcon.print(helpers.table_to_json({health=h,listed=n,job=rec.job and rec.job.kind,crafts=mod('crafts').held(rec)~=nil,still=rec.still==true}))";
+    rcon.print(helpers.table_to_json({health=h,listed=n,job=rec.job and rec.job.kind,crafts=mod('crafts').held(rec)~=nil,still=mod('stopped').holds(rec,'mending')}))";
 
 /// (name, what stops it, what lets go of it, whether it holds mending). The autopilot is on only for the call that reads it.
 const SAID: &str = "say('carry on')";

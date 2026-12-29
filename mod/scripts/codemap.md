@@ -81,6 +81,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/news.lua` | What keep-busy keeps of an engineer (`rec.auto`) and says: its log, and a line in the owner's chat |
 | `crew/gear_swap.lua` | What it wears and a craft takes (armor, a gun, a grid piece): off for the crafting, the new one or the old one back; whether it may |
 | `crew/crafts.lua` | The one hand-crafting queue: priorities, interruption, an automatic craft giving way to an order short of what it holds, `crafting_done` |
+| `crew/stopped.lua` | What a Stop holds, and until when: the one mark and the table of what each kind of Stop holds |
 | `crew/crafts_spoken.lua` | Craft reservations, build holds and what is on the way. `trip` keeps what an order took or a step gathers from routine kit and armor crafts, not from machines |
 | `crew/triggers.lua` | Counts its crafting for research triggers, which the game does only for players |
 
@@ -448,9 +449,9 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 |---|---|
 | `engineers[id]` | The engineer (`rec`): owner, number, entity, color, job, buildings, memory, trip, `turn_stamp` and current `auto` and `defense` state |
 | `engineers[id].speaker`, `speaker_next` | Guest asking now and the next batch's speaker, if a poll took messages mid-turn |
-| `engineers[id].crafts`, `keep_held` | Waiting and running craft orders, automatic craft hold and reservations; a separate hold on keep-fed orders |
-| `engineers[id].still` | A Stop holds it (`jobs.still`): mending doesn't have the engineer until a new message or Autopilot turned on. Set as `corpse_held` is by `jobs.stop` |
-| `engineers[id].corpse_held`, `corpse_forgotten` | No trip back to a corpse by itself: after a stop (`jobs.stop`: always for the player's, for the model's `stop` tool only with Autopilot off; let go by a message, Autopilot or `recover_corpse`), or after `recover_corpse forget` (until a new death) |
+| `engineers[id].crafts` | Waiting and running craft orders, automatic craft hold and reservations |
+| `engineers[id].still` | What a Stop holds, one mark written and read by `crew/stopped.lua` alone: by whose word (`player`, `passed`, `chat`) and what was since asked for by name. Let go by a message or Autopilot |
+| `engineers[id].corpse_forgotten` | No trip back to a corpse by itself after `recover_corpse forget`, until a new death |
 | `engineers[id].auto_by_surface`, `defense_by_surface`, `left_by_surface` | By surface name, for the planets it left: its build order, what it remembers of fights there, and the rest of what `crew/by_planet.lua` lists as staying |
 | `ship_claims` | Who has a temporary stop on each ship |
 | `goals`, `tasks`, `chat_log`, `status`, `keep_busy`, `ai_turn` | By engineer id |
