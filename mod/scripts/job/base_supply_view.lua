@@ -8,7 +8,7 @@ local choice = require("scripts.knowledge.supply_choice")
 local decide = require("scripts.job.supply_decide")
 
 return function(M, H)
-local data, key_of, cell_key, item_key = H.data, H.key_of, H.cell_key, H.item_key
+local data, key_of, cell_key, item_key, key_item = H.data, H.key_of, H.cell_key, H.item_key, H.key_item
 local entry_reserved, stock, keep = H.entry_reserved, H.stock, H.keep
 
 -- Whether anything reserved touches a cell (else its entries need no check of their own).
@@ -325,8 +325,8 @@ local function ordered(view)
   return idx
 end
 
--- What the base holds past its floors around the engineer, by item (observe and inventory, tool calls
--- only), from the snapshots: the `limit` largest, or nil (and a scan asked for) while cold; none with the setting off.
+-- What the base holds past its floors around the engineer, by item and quality (`quality` only when it isn't normal: observe and
+-- inventory, tool calls), from the snapshots: the `limit` largest, or nil (and a scan asked for) while cold; none with the setting off.
 function M.surplus(rec, limit)
   if not M.on() then return {} end
   local view = around(rec)
@@ -340,7 +340,8 @@ function M.surplus(rec, limit)
         local b = by[k]
         if not b then
           -- (Nearest first: the first seen is the nearest.)
-          b = {item = k, count = 0, sources = 0, nearest = util.pos({x = entry.x, y = entry.y})}
+          local name, quality = key_item(k)
+          b = {item = name, quality = quality, count = 0, sources = 0, nearest = util.pos({x = entry.x, y = entry.y})}
           by[k] = b
           order[#order + 1] = b
         end
@@ -350,7 +351,8 @@ function M.surplus(rec, limit)
   end
   table.sort(order, function(a, b)
     if a.count ~= b.count then return a.count > b.count end
-    return a.item < b.item
+    if a.item ~= b.item then return a.item < b.item end
+    return (a.quality or "") < (b.quality or "")
   end)
   return {table.unpack(order, 1, math.min(#order, limit or 8))}
 end

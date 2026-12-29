@@ -27,6 +27,7 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 - **Inserter queue.** The first 20 machines without recipes can hold up all later checks until they time out (`knowledge/parts.lua`, `free_arms`).
 - **Bus warnings.** Clear `w.told` after recovery so the same shortage can be reported again (`production/block_watch.lua`).
 - **Vehicle fuel.** Choose by how much of the trip the available stock covers, not just fuel kind. Check a dry car with fuel only in chests: `combat/vehicle.lua` skips the initial fetch on `enter` or a remote call.
+- **Other qualities.** Reading and stowing keep them apart; still normal only: arming with better ones (`combat/arm_better.lua` skips them), orders that name one, and seeds, fuel and ore of another quality (`production/goals_farms.lua`, `core/containers.lua`, `knowledge/world_profile.lua`, `production/stash.lua`).
 - **Ghost quality.** A build chest feeding a machine that uses the part can withhold another quality of it from a ghost (`job/chest_spare.lua`, `job/kind_ghosts.lua`).
 - **Upkeep.** Replace direct `storage.keep_busy` reads outside its owner and check recycler output separately from the furnace sweep (`auto/autopilot_acquire.lua`, `auto/autopilot_survey.lua`).
 - **Early warnings.** `activity` starts after the latest session marker and misses warnings from earlier reads ([applog.rs](../rust/crates/engineer-core/src/applog.rs)).

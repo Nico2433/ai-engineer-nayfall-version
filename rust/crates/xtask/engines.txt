@@ -102,6 +102,9 @@
 1 set-recipe production/block_build: a ghost's recipe from a block plan, which keeps to surface_ok
 2 set-recipe production/block_parts: a part's recipe from a block plan, which keeps to surface_ok
 1 setting net/bridge_chat: /ai help shows the settings as they stand
+1 stock-key combat/defense_equipment: its own key for a grid's pieces, not the stock's
+1 stock-key job/jobs_ghost_rules: its own key for a robot network's ghosts, not the stock's
+8 stock-key job/kind_ghosts: its own keys for a ghost's part and the pack, not the stock's
 2 teleport crew/ship: out of a platform hub: the game gives a character no way to walk out
 1 teleport job/travel_ride: set down on arrival, as the cargo pod does
 2 teleport ui/director: the watcher's camera, not the engineer

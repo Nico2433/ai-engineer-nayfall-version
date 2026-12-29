@@ -171,6 +171,14 @@ async fn body(server: &Server) -> R<()> {
         println!("FAR STOCK TEST PASSED: a chest gone only");
         return Ok(());
     }
+    // (CASE=quality: things of another quality only; TEST_SPACE_AGE=1.)
+    if crate::case::selector("CASE").is_some_and(|c| c == "quality") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        quality::arms(server).await?;
+        println!("FAR STOCK TEST PASSED: quality only");
+        return Ok(());
+    }
     if crate::case::selector("CASE").is_some_and(|c| c == "look") {
         game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
             .await?;
