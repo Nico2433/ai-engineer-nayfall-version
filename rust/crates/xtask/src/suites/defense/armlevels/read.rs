@@ -610,16 +610,87 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     Ok(())
 }
 
+/// The owner's three guns (arm-build-3, section 1), the anti-materiel rifle in slot 1, four grades of rounds, three sets of foes: the
+/// rifle, a support gun, leaves the first slot and is the priority gun (but see below), and a second arming moves nothing.
+async fn support(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    const SNIPER: &str = "kr-anti-materiel-rifle";
+    const HELD: &str = "local r=storage.engineers[0] local out={} for _,k in ipairs({'character_guns','character_ammo'}) do local i=r.entity.get_inventory(defines.inventory[k]) \
+         local t={} for n=1,#i do t[n]=i[n].valid_for_read and i[n].name or '-' end out[k]=t end rcon.print(helpers.table_to_json(out))";
+    for (rounds, heavy) in [
+        ("kr-rifle-magazine", "kr-anti-materiel-rifle-magazine"),
+        (
+            "kr-armor-piercing-rifle-magazine",
+            "kr-armor-piercing-anti-materiel-rifle-magazine",
+        ),
+        (
+            "kr-uranium-rifle-magazine",
+            "kr-uranium-anti-materiel-rifle-magazine",
+        ),
+        (
+            "uranium-rounds-magazine",
+            "kr-uranium-anti-materiel-rifle-magazine",
+        ),
+    ] {
+        for foe in FOES {
+            scene(server, feed, foe).await?;
+            server
+                .lua(&format!(
+                    "local e={E} assert(e.insert{{name='{SNIPER}'}}==1) assert(e.insert{{name='{heavy}',count=50}}>0) local m=e.get_main_inventory() \
+                     for _,i in ipairs({{{{'submachine-gun',1}},{{'shotgun',1}},{{'{rounds}',200}},{{'{heavy}',50}},{{'shotgun-shell',200}}}}) do assert(m.insert{{name=i[1],count=i[2]}}>0,i[1]) end rcon.print(1)"
+                ))
+                .await?;
+            let started = tool(feed, "defense", json!({"action": "arm"})).await?;
+            if !started["fetching"].is_null() {
+                idle(server, feed, "armsupport").await?;
+            }
+            let first = modj(server, HELD).await?;
+            let roles = started["equipped"]["roles"].clone();
+            // (Against small biters the toughest-enemy rule, which comes first, can name the submachine gun.)
+            let priority = roles
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|r| r["role"] == "priority")
+                .is_some_and(|r| {
+                    r["gun"] == SNIPER || (foe.0 == "small" && r["gun"] == "submachine-gun")
+                });
+            let again = tool(feed, "defense", json!({"action": "arm"})).await?;
+            if !again["fetching"].is_null() {
+                idle(server, feed, "armsupport again").await?;
+            }
+            let second = modj(server, HELD).await?;
+            println!("read\tarmsupport\t{rounds}\t{}\t{first}\t{roles}", foe.0);
+            if first["character_guns"][0] == SNIPER
+                || !priority
+                || !again["fetching"].is_null()
+                || second != first
+            {
+                bad.push(format!(
+                    "armsupport {rounds} {}: {first} then {second}, {roles}",
+                    foe.0
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Whether this run reads the tables with the owner's whole mods folder: only when it names one of them and `FACTORIO_MODS` is set
 /// (never by the default run: 280 mods).
 fn modded() -> Option<std::ffi::OsString> {
-    let named = ["armmain", "armkind"].iter().any(|c| opt_in(c));
+    let named = ["armmain", "armkind", "armsupport"]
+        .iter()
+        .any(|c| opt_in(c));
     std::env::var_os("FACTORIO_MODS").filter(|_| named)
 }
 
 /// The two tables' server.
 pub(super) async fn tables(session: &Session) -> R<()> {
-    if !(wanted("armmain") || wanted("armkind")) {
+    let support = wanted("armsupport") && modded().is_some();
+    if wanted("armsupport") && !support {
+        super::super::no_mods("armsupport");
+    }
+    if !(wanted("armmain") || wanted("armkind") || support) {
         return Ok(());
     }
     let mut o = StartOptions::port(ports::DEFENSE_ARMCHESTS);
@@ -691,6 +762,9 @@ async fn read(server: &Server) -> R<()> {
     }
     if wanted("armkind") {
         kind(server, &mut feed, &mut bad).await?;
+    }
+    if wanted("armsupport") && modded().is_some() {
+        support(server, &mut feed, &mut bad).await?;
     }
     check!(
         "defense/armlevels/read",
