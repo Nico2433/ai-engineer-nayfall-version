@@ -273,10 +273,36 @@ function M.folding(rec)
   return f ~= nil and f.count >= 2 and game.tick - f.last <= M.WINDOW
 end
 
+-- Whether what bites it or its base now is said: as a fight starts, and once more when it goes badly. `bad`: what
+-- went badly, {fell_back = true} or {lost = name}.
+function M.says(rec, bad)
+  local d = rec.deaths or {}
+  rec.deaths = d
+  local b = d.bites
+  if not b or game.tick - b.last > M.WINDOW then b = {first = game.tick} d.bites = b end
+  b.last = game.tick
+  if bad then b.fell_back, b.lost = b.fell_back or bad.fell_back, b.lost or bad.lost end
+  if M.folding(rec) or b.told and (b.bad or not bad) then return false end
+  b.told, b.bad = true, bad and true or nil
+  return true
+end
+
+-- One closing word for a fight that went badly, once it is quiet: none where a death of it was told.
+local function close(rec, id)
+  local b = rec.deaths and rec.deaths.bites
+  if not b or b.closed or not (b.fell_back or b.lost) or game.tick - b.last < M.QUIET then return end
+  b.closed = true
+  local f = rec.deaths.fold
+  if not (f and f.last >= b.first) and rec.entity and rec.entity.valid then
+    util.emit(id, "attack_over", {fell_back = b.fell_back, lost = b.lost})
+  end
+end
+
 -- Every couple of seconds: the folded deaths told in ONE event (kind engineer_died, with `count`), once the fight has been quiet for
 -- a while or has gone on for long; a told fight is closed after WINDOW with no death.
 function M.tick()
   util.each_engineer("the fight summary", function(rec, id)
+    close(rec, id)
     local f = rec.deaths and rec.deaths.fold
     if f then
       local quiet = game.tick - f.last >= M.QUIET

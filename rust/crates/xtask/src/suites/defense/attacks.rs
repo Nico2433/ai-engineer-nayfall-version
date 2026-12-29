@@ -291,7 +291,7 @@ pub(super) async fn scripted_damage(server: &Server, feed: &mut Feed) -> R<()> {
     );
     // The same with a biter (disabled) within 40 tiles and no cause, then the engineer hit with the biter as the cause.
     server
-        .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.told=nil r.defense.hit_told=nil rcon.print(1)")
+        .mod_lua("local r=storage.engineers[0] r.deaths=nil r.defense=r.defense or {} r.defense.hit_told=nil rcon.print(1)")
         .await?;
     server
         .lua(&format!(
@@ -338,7 +338,7 @@ pub(super) async fn attack_note(server: &Server, feed: &mut Feed) -> R<()> {
     let bite = async |feed: &mut Feed, names: &str| -> R<Value> {
         let before = feed.count("base_attacked");
         server
-            .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.told=nil rcon.print(1)")
+            .mod_lua("local r=storage.engineers[0] r.deaths=nil rcon.print(1)")
             .await?;
         server
             .lua(&format!(
@@ -561,5 +561,124 @@ pub(super) async fn damage_scope(server: &Server) -> R<()> {
             && hit["counts"]["note_attack"].as_i64().unwrap_or(0) >= 1,
         "{hit}"
     );
+    Ok(())
+}
+
+/// A fight is said as it starts and once more when it goes badly, with one closing word after a bad one; and what bites it
+/// takes the body back after an order.
+pub(super) async fn fight_told(server: &Server, feed: &mut Feed) -> R<()> {
+    let c = "defense/fight-told";
+    // (`bite` / `gnaw`: the engineer / its wall hit by a biter that stands disabled beside it; `herd`: far too many.)
+    const HEAD: &str = "local r = storage.engineers[0] local e, s = r.entity, r.entity.surface \
+        local function biter(name) local u = s.find_entities_filtered{force = 'enemy', position = e.position, radius = 20, limit = 1}[1] \
+            if not u then u = s.create_entity{name = name or 'small-biter', position = {e.position.x + 8, e.position.y}, force = 'enemy'} u.disabled_by_script = true end return u end \
+        local function wall() local w = s.find_entities_filtered{name = 'stone-wall'}[1] or s.create_entity{name = 'stone-wall', position = {3, 3}, force = e.force} return w end ";
+    let run = async |code: &str| server.mod_lua(&format!("{HEAD}{code} rcon.print(1)")).await;
+    let clear = "for _, x in pairs(s.find_entities_filtered{force = 'enemy'}) do x.destroy() end for _, x in pairs(s.find_entities_filtered{name = 'stone-wall'}) do x.destroy() end ";
+    run(&format!("{clear}mod('jobs').stop(r) mod('stopped').let_go(r) r.deaths, r.defense = nil, {{kit_on = false}} e.teleport({{0, 0}}) e.clear_items_inside() e.insert{{name = 'heavy-armor'}} e.insert{{name = 'submachine-gun'}} e.insert{{name = 'firearm-magazine', count = 100}} game.speed = 10")).await?;
+    let said = async |feed: &mut Feed, kind: &str| -> R<usize> {
+        wait_ticks(server, 30).await?;
+        feed.poll().await?;
+        Ok(feed.count(kind))
+    };
+    let (base, hit, over) = (
+        feed.count("base_attacked"),
+        feed.count("engineer_attacked"),
+        feed.count("attack_over"),
+    );
+    for _ in 0..13 {
+        run("wall().damage(1, game.forces.enemy, 'physical', biter())").await?;
+        wait_ticks(server, 300).await?;
+    }
+    check_eq!(
+        c,
+        said(feed, "base_attacked").await? - base,
+        1,
+        "65 s of bites on a wall"
+    );
+    run("wall().die(game.forces.enemy, biter())").await?;
+    run("wall().damage(1, game.forces.enemy, 'physical', biter())").await?;
+    check_eq!(
+        c,
+        said(feed, "base_attacked").await? - base,
+        2,
+        "a wall lost, and no third"
+    );
+    run(&format!("{clear}r.deaths = nil")).await?;
+    let bite = "e.health = e.max_health e.damage(1, game.forces.enemy, 'physical', biter())";
+    for _ in 0..12 {
+        run(bite).await?;
+        wait_ticks(server, 300).await?;
+    }
+    check_eq!(
+        c,
+        said(feed, "engineer_attacked").await? - hit,
+        1,
+        "a minute of bites it stands"
+    );
+    let herd = "for i = 1, 30 do local u = s.create_entity{name = 'behemoth-biter', position = {e.position.x + 10, e.position.y - 15 + i}, force = 'enemy'} if u then u.disabled_by_script = true end end ";
+    wait_ticks(server, 600).await?;
+    run(&format!("{herd}{bite}")).await?;
+    check_eq!(
+        c,
+        said(feed, "engineer_attacked").await? - hit,
+        2,
+        "it falls back: said once more"
+    );
+    // An order of the model cuts the reaction: the next bite has the body back.
+    let order = server.mod_lua("local e = storage.engineers[0].entity local ok, err = pcall(mod('tools').run, 0, 'walk_to', {x = e.position.x - 40, y = e.position.y}) local j = storage.engineers[0].job rcon.print(ok and tostring(j and j.defense) or serpent.line(err))").await?;
+    check_eq!(
+        c,
+        order.trim(),
+        "nil",
+        "the model's order cuts the reaction"
+    );
+    run(bite).await?;
+    wait_ticks(server, 60).await?;
+    let job = server
+        .mod_lua("local j = storage.engineers[0].job rcon.print(tostring(j and j.defense))")
+        .await?;
+    check_eq!(
+        c,
+        job.trim(),
+        "evade",
+        "the reaction has the body after an order"
+    );
+    wait_ticks(server, 600).await?;
+    run(bite).await?;
+    check_eq!(
+        c,
+        said(feed, "engineer_attacked").await? - hit,
+        2,
+        "no third"
+    );
+    check_eq!(
+        c,
+        feed.count("attack_over") - over,
+        0,
+        "no closing word while it goes on"
+    );
+    run(&format!(
+        "{clear}mod('deaths').QUIET = 120 e.health = e.max_health"
+    ))
+    .await?;
+    wait_ticks(server, 600).await?;
+    let closed = said(feed, "attack_over").await? - over;
+    run("mod('deaths').QUIET = 90 * 60").await?;
+    check_eq!(c, closed, 1, "one closing word");
+    run(&format!(
+        "r.deaths.bites.last = game.tick - mod('deaths').WINDOW - 1 r.defense.hit_told = nil {bite}"
+    ))
+    .await?;
+    check_eq!(
+        c,
+        said(feed, "engineer_attacked").await? - hit,
+        3,
+        "quiet for long, bitten again: said again"
+    );
+    run(&format!(
+        "{clear}mod('jobs').stop(r) r.deaths = nil e.health = e.max_health game.speed = 5"
+    ))
+    .await?;
     Ok(())
 }

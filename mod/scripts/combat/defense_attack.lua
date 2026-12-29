@@ -9,8 +9,8 @@ local arms = require("scripts.knowledge.arms")
 local M = require("scripts.combat.defense_shared")
 local defense_expect = require("scripts.combat.defense_expect")
 local defense_ammo = require("scripts.combat.defense_ammo")
+local deaths = require("scripts.crew.deaths")
 local places = require("scripts.knowledge.guard_places")
-local ATTACK_TOLD = defense_ammo.ATTACK_TOLD
 local owned = defense_ammo.owned
 
 local function nearest_enemy(e, position, distance)
@@ -72,8 +72,8 @@ local function clears_own(rec, at)
   end
   return false
 end
--- Biters hit something of the force's: remembered (where the engineer defends next) and told to the app, at most every 30 s.
-function M.note_attack(entity, cause)
+-- Biters hit something of the force's: remembered (where the engineer defends next) and told to the app (crew/deaths says when).
+function M.note_attack(entity, cause, destroyed)
   if not (entity and entity.valid and entity.force) then return end
   if M.sally then M.sally.on_bite(entity) end
   local attackers
@@ -92,8 +92,7 @@ function M.note_attack(entity, cause)
       if d.last.attackers > 0 and (not worst or d.last.attackers > worst.attackers or game.tick - worst.tick > defense_expect.RECALL_TICKS) then
         d.worst = {attackers = d.last.attackers, tick = game.tick, kinds = defense_expect.kinds_near(entity.surface, entity.force, entity.position, 40)}
       end
-      if game.tick - (d.told or -ATTACK_TOLD) >= ATTACK_TOLD then
-        d.told = game.tick
+      if deaths.says(rec, destroyed and entity.type ~= "character" and {lost = entity.name} or nil) then
         local turrets = owned(rec, arms.DEFENDER_SET)
         local loaded = 0
         for _, t in ipairs(turrets) do if arms.can_fire(t) then loaded = loaded + 1 end end
