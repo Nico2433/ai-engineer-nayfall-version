@@ -112,13 +112,13 @@ async fn hunts(server: &Server) -> R<()> {
         );
     }
 
-    // 16 small biters: a loss of more than 45% and not a death. Said with what it expects, and taken only on the owner's word.
-    say(server, &format!("{STAGE} set(nil,'submachine-gun','firearm-magazine') crowd({{{{'small-biter',16,55}}}},false) rcon.print(1)")).await?;
+    // 14 small biters: a loss of more than 45% and not a death. Said with what it expects, and taken only on the owner's word.
+    say(server, &format!("{STAGE} set(nil,'submachine-gun','firearm-magazine') crowd({{{{'small-biter',14,55}}}},false) rcon.print(1)")).await?;
     let r = feed.game.tool("clear", hunt.clone()).await?;
     check!(
         case,
         !r.ok && r.error.contains("damage against") && r.error.contains("force true"),
-        "16 small biters: ok {} {}",
+        "14 small biters: ok {} {}",
         r.ok,
         r.error
     );
@@ -128,7 +128,7 @@ async fn hunts(server: &Server) -> R<()> {
         server,
         &mut feed,
         case,
-        "16 small biters, insisted on",
+        "14 small biters, insisted on",
         args,
     )
     .await?;

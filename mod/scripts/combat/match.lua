@@ -187,9 +187,9 @@ end
 -- 30 or less, some it said yes to were sure deaths (they see 30 tiles).
 local TOGETHER = 35
 -- Whether the engineer comes through each crowd in `units`, met one at a time (the units of a whole radius don't come at once):
--- nil when it does, else why not, the crowd it is and its share.
+-- nil when it does, else why not, the worst crowd and its share.
 local function outmatched_crowd(rec, units)
-  local taken = {}
+  local taken, why, crowd, risk = {}, nil, nil, -1
   for i, u in ipairs(units) do
     if not taken[i] then
       local one, p = {u}, u.position
@@ -202,10 +202,12 @@ local function outmatched_crowd(rec, units)
           end
         end
       end
-      local why, risk = outmatched(rec, one)
-      if why then return why, one, risk end
+      local no, share = outmatched(rec, one)
+      if no and share > risk then why, crowd, risk = no, one, share end
+      if risk == math.huge then break end
     end
   end
+  return why, crowd, why and risk
 end
 -- Whether it comes through `units`, `how`: "together", all at once, or "apart", one crowd at a time. true; or false, why not, the
 -- units that are too much and the share of its health, shield and healing it expects to lose (see `outmatched`).
