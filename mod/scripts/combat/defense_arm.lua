@@ -265,8 +265,9 @@ function M.arm(rec, args)
   local incoming = threat.incoming(enemies)
   gear.note_priority(e, enemies)
 
-  -- Gun: slot 1 (combat/wear).
-  local held_gun, plan, note = wear.first(e, enemies)
+  -- Gun: slot 1 (combat/wear). One plan for this arming, made before a gun moves.
+  local held_gun, plan, note = wear.first(rec, e, enemies)
+  local function planned() return plan end
   if note then notes[#notes + 1] = note end
   engineer.aim(rec, {slot = 1})
   -- A better gun that can be crafted now.
@@ -314,8 +315,11 @@ function M.arm(rec, args)
     local slot = ammo[1]
     wear.unload_bombs(rec)
     local name
-    name, kept_off = wear.choose(e, 1, gun, function() return plan end, enemies)
-    chosen, chosen_v = name, name and ammo_value(name, enemies)
+    -- (What a fight holds in slot 1 is the fight's: nothing is loaded over it.)
+    if not wear.held(rec, 1) then
+      name, kept_off = wear.choose(e, 1, gun, planned, enemies)
+      chosen, chosen_v = name, name and ammo_value(name, enemies)
+    end
     -- (The runner-up, for the one-line reason.)
     for _, a in ipairs(read and ammo_names() or {}) do
       if cats[a.category] and a.name ~= name and main.get_item_count(a.name) > 0
@@ -354,6 +358,9 @@ function M.arm(rec, args)
     end
     if kept_off and not name then missing[#missing + 1] = "ammo: only " .. kept_off.ammo .. " held, and its blast would hit your " .. kept_off.hits end
   end
+
+  -- The other slots, by the same plan; and the ammo of every slot.
+  wear.others(rec, e, M.kit.targets(rec).ammo, enemies, plan)
 
   -- Armor: the one taking the most off what the enemies deal (their damage types and amounts), a better one crafted when makeable.
   local worn = armor[1]

@@ -319,14 +319,13 @@ function M.total(rec, name, n)
   if spare >= n then return have end
   return have + n - spare + math.max(keep - (held or keep), 0)
 end
--- The other slots: guns for the roles that are missing and ammo into every slot; a gun it lacks is made from spare materials.
-local function fill_guns(rec, e, t)
-  t = t or defense.kit.targets(rec)
-  return wear.others(rec, e, t.ammo, defense.foes(rec), function(name)
+-- A gun it lacks for a role is made from spare materials (the arming itself puts guns into slots: defense.arm).
+local function make_gun(rec, e)
+  return wear.make_gun(rec, e, defense.foes(rec), function(name)
     return H.can_craft(e, name) and H.surplus_ok(rec, name) and H.craft(rec, name, 1, true, "kit") > 0
   end)
 end
-M.fill_guns = fill_guns
+M.make_gun = make_gun
 -- The prototype memos a pass reads, built ahead a slice a call after a load (knowledge/warm.lua): the first pass would otherwise build
 -- them in one tick, tens of ms with many mods. Returns whether all are built.
 local function each(kind, step)
@@ -369,4 +368,4 @@ local function is_kit(name)
 end
 
 local ROBOTS_MAX = 100 -- the most construction robots fetched for a roboport's limit (two stacks)
-return {ROBOTS_MAX = ROBOTS_MAX, fill_ammo = fill_ammo, fill_guns = fill_guns, heal_names = heal_names, is_kit = is_kit, pick = pick, roboport_items = roboport_items, robot_items = robot_items, roboport_score = roboport_score, robot_limit = robot_limit, robot_score = robot_score, slot_roles = slot_roles, thrown_score = thrown_score, usable_capsules = usable_capsules}
+return {ROBOTS_MAX = ROBOTS_MAX, fill_ammo = fill_ammo, make_gun = make_gun, heal_names = heal_names, is_kit = is_kit, pick = pick, roboport_items = roboport_items, robot_items = robot_items, roboport_score = roboport_score, robot_limit = robot_limit, robot_score = robot_score, slot_roles = slot_roles, thrown_score = thrown_score, usable_capsules = usable_capsules}

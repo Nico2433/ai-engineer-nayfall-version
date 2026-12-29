@@ -119,7 +119,7 @@ pub(super) async fn slot_amount(server: &Server) -> R<()> {
     );
     modl(
         server,
-        &format!("mod('kit').fill_guns(storage.engineers[0], {E}) rcon.print(1)"),
+        &format!("mod('kit').fill_ammo(storage.engineers[0], {E}) rcon.print(1)"),
     )
     .await?;
     let topped = modl(server, &slot).await?;

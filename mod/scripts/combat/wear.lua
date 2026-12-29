@@ -13,14 +13,22 @@ local M = {}
 
 local function holding(e) return function(n) return e.get_item_count(n) end end
 
+-- What a running fight holds until it ends, one gun slot and its ammo, said on its job (one set aside under an evade still holds it).
+local function held_ammo(rec, i)
+  local j = job_chain.find(rec, function(job) return job.holds and job.holds.slot == i end)
+  return j and j.holds
+end
+M.held = held_ammo
+
 -- Slot 1 for the plan's general gun over what it holds; with no plain ammo for any gun, its area gun. Returns the gun meant for it
--- (nil: none held or in hand), the plan over what it holds, and a note when there is no gun for the bulk.
-function M.first(e, enemies)
+-- (nil: none held or in hand), the plan over what it holds - the one an arming goes by, made before a gun is moved - and a note when
+-- there is no gun for the bulk. A slot a fight holds keeps its gun.
+function M.first(rec, e, enemies)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local current = guns[1].valid_for_read and guns[1].name or nil
   local slot_of = {}
-  for i = #guns, 1, -1 do if guns[i].valid_for_read then slot_of[guns[i].name] = i end end
+  for i = #guns, 1, -1 do if guns[i].valid_for_read and not held_ammo(rec, i) then slot_of[guns[i].name] = i end end
   local function holds(info) return info and (slot_of[info.name] or main.get_item_count(info.name) > 0) and info.name or nil end
   local plan = gear.roles(e, holding(e), enemies)
   local held_gun, note = holds(plan.general or plan.area), nil
@@ -33,7 +41,7 @@ function M.first(e, enemies)
       if not held_gun and main.get_item_count(g) > 0 then held_gun = g end
     end
   end
-  if held_gun and held_gun ~= current then
+  if held_gun and held_gun ~= current and not held_ammo(rec, 1) then
     local from = slot_of[held_gun]
     local stack = not from and main.find_item_stack(held_gun)
     if from then
@@ -48,11 +56,6 @@ function M.first(e, enemies)
   return held_gun, plan, note
 end
 
--- What a running fight holds until it ends, one gun slot and its ammo, said on its job (one set aside under an evade still holds it).
-local function held_ammo(rec, i)
-  local j = job_chain.find(rec, function(job) return job.holds and job.holds.slot == i end)
-  return j and j.holds
-end
 local function is(slot, name, quality) return slot.valid_for_read and slot.name == name and (not quality or slot.quality.name == quality) end
 local function load(e, i, name, count, quality)
   worn.load(e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo)[i], name, count, quality)
@@ -93,12 +96,12 @@ M.load = load
 -- Ammo into every gun slot from the pack, the best by what it does to the enemies of the place armed for (arms.pick, so two writers
 -- of a slot never trade a gun's ammo back and forth; `foes` reads them only when two ammos are weighed), up to `count` a slot and
 -- never past what is held. Nothing is crafted or swapped: this is what a fight tops up between shots (defense_upkeep), and the last
--- step of M.others.
-function M.fill_ammo(rec, e, count, foes)
+-- step of M.others. `plan`: gives the plan of the arming this is a part of (else one over what it holds now).
+function M.fill_ammo(rec, e, count, foes, plan)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local main = e.get_main_inventory()
   local roles
-  local function plan() roles = roles or gear.roles(e, holding(e), foes) return roles end
+  plan = plan or function() roles = roles or gear.roles(e, holding(e), foes) return roles end
   M.unload_bombs(rec)
   for i = 1, #guns do
     if guns[i].valid_for_read then
@@ -115,19 +118,26 @@ function M.fill_ammo(rec, e, count, foes)
   end
 end
 
--- Guns into the slots for the roles that are missing, by the plan over what it holds or could make, then ammo into every slot.
--- `make(gun)`: orders one, and says whether it did. Returns the gun ordered and, when none was, the plan.
-function M.others(rec, e, count, foes, make)
-  local main = e.get_main_inventory()
-  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local r = gear.roles(e, nil, foes)
+-- The guns a plan wants, each once, of those whose ammo is in hand (held, or, for one still to be made, makeable now: a gun whose
+-- ammo stayed in a chest is left).
+local function wanted_guns(e, r)
   local want = {}
-  local function add(info) if info then for _, w in ipairs(want) do if w.name == info.name then return end end want[#want + 1] = info end end
-  -- (A gun is kept and equipped in a role only with its ammo in hand (fetched by arm, held, or makeable now). A gun whose ammo stayed in a chest is left.)
   for _, key in ipairs(gear.ROLE_KEYS) do
     local info = r[key]
-    if info and (e.get_item_count(info.ammo) > 0 or handcraft.count(e, info.ammo) > 0) then add(info) end
+    if info and (e.get_item_count(info.ammo) > 0 or handcraft.count(e, info.ammo) > 0) then
+      local new = true
+      for _, w in ipairs(want) do new = new and w.name ~= info.name end
+      if new then want[#want + 1] = info end
+    end
   end
+  return want
+end
+
+-- Guns into the slots for the roles of `plan` (over what it holds), then ammo into every slot. A slot a fight holds is left alone.
+function M.others(rec, e, count, foes, plan)
+  local main = e.get_main_inventory()
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local want = wanted_guns(e, plan)
   -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held
   -- (the arm job puts them in the kit chest).
   -- (A gun of the same kind in a second slot is not a second role: only the first slot of a wanted gun is kept when another wanted gun waits
@@ -136,10 +146,12 @@ function M.others(rec, e, count, foes, make)
   for i = 1, #guns do
     if guns[i].valid_for_read and not first_slot[guns[i].name] then first_slot[guns[i].name] = i end
   end
+  local function kept(i)
+    for _, x in ipairs(want) do if x.name == guns[i].name and first_slot[x.name] == i then return true end end
+    return false
+  end
   for i = 1, #guns do
-    if guns[i].valid_for_read then
-      local keep = false
-      for _, x in ipairs(want) do if x.name == guns[i].name and first_slot[x.name] == i then keep = true end end
+    if guns[i].valid_for_read and not held_ammo(rec, i) then
       local waiting = false
       for _, x in ipairs(want) do
         local held = main.get_item_count(x.name) > 0
@@ -147,35 +159,39 @@ function M.others(rec, e, count, foes, make)
         for j = 1, #guns do if guns[j].valid_for_read and guns[j].name == x.name then placed = true end end
         waiting = waiting or (held and not placed)
       end
-      if not keep and (waiting or guns[i].prototype.hidden) then worn.take_off(main, guns, ammo, i) end
+      if not kept(i) and (waiting or guns[i].prototype.hidden) then worn.take_off(main, guns, ammo, i) end
     end
   end
-  local crafted
   for _, w in ipairs(want) do
     local equipped = false
     for i = 1, #guns do if guns[i].valid_for_read and guns[i].name == w.name then equipped = true end end
-    if not equipped then
-      local stack = main.find_item_stack(w.name)
-      if stack then
-        -- A free slot, else the slot of a gun that isn't wanted.
-        local slot
-        for i = 1, #guns do if not guns[i].valid_for_read then slot = i break end end
-        if not slot then
-          for i = 1, #guns do
-            local keep = false
-            for _, x in ipairs(want) do if x.name == guns[i].name and first_slot[x.name] == i then keep = true end end
-            if not keep then slot = i break end
-          end
-        end
-        if slot then worn.exchange(main, guns[slot], stack) end
-      elseif not crafted and not crafts.busy(rec) and make(w.name) then
-        crafted = w.name
+    local stack = not equipped and main.find_item_stack(w.name)
+    if stack then
+      -- A free slot, else the slot of a gun that isn't wanted.
+      local slot
+      for i = 1, #guns do if not guns[i].valid_for_read and not held_ammo(rec, i) then slot = i break end end
+      if not slot then
+        for i = 1, #guns do if not kept(i) and not held_ammo(rec, i) then slot = i break end end
       end
+      if slot then worn.exchange(main, guns[slot], stack) end
     end
   end
-  M.fill_ammo(rec, e, count, foes)
+  M.fill_ammo(rec, e, count, foes, function() return plan end)
+end
+
+-- A gun the plan over what it holds or could make wants and that it lacks: `make(gun)` orders one and says whether it did. Returns
+-- the gun ordered and, when none was, that plan.
+function M.make_gun(rec, e, foes, make)
+  local main = e.get_main_inventory()
+  local r = gear.roles(e, nil, foes)
+  for _, w in ipairs(wanted_guns(e, r)) do
+    if e.get_inventory(defines.inventory.character_guns).get_item_count(w.name) == 0 and not main.find_item_stack(w.name)
+        and not crafts.busy(rec) and make(w.name) then
+      return w.name
+    end
+  end
   -- (Second: the roles it went by, for a caller that reports on them - not after a craft, which changes what the pack can make.)
-  return crafted, not crafted and r or nil
+  return nil, r
 end
 
 return M
