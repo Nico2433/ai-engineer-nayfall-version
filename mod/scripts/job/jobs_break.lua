@@ -18,6 +18,8 @@
 --   4 its own      keep_busy (the goals and an order's drills too; it asks the keep-fed order's action itself), pack, refill (turrets low),
 --                  better_ammo, repairs, kit and kit_pass. Among these no order but the clocks: keep-busy and the turrets' upkeep take
 --                  turns (defense.upkeep_turn), upkeep, repairs and kit share a clock and go in that order (events_ticks, `upkeep`)
+-- A Stop (crew/stopped) is a fact read here, as the paused queue is: it holds corpse, replace, keep_fed and repairs; the kit's walks ask it
+-- themselves (kit_stock).
 -- Without walk or job, so in no order: rod (a lightning rod beside it), armour, leave_seat (its own work may get it out of a vehicle).
 -- fall_back: getting away from what it can't meet, at once: over any job but one that gets away already.
 -- A new claimant that holds others back counts as due only while its own look will take the engineer, or put it off: whatever its
