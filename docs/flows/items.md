@@ -80,9 +80,9 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `insert`, `all`, `store` | `job/kind_insert.lua` `start`, `tick`, `store_tick` | `tasks/store-in`, `tasks/store-left` |
-| `takes`, `no` | `job/kind_insert.lua` `start`, `never_takes`, `refusal_why` | `game/insert`, `tasks/insert-says-why` |
+| `takes`, `no` | `job/feed.lua` `may`; `job/kind_insert.lua` `start`, `never_takes`, `refusal_why` | `feed`, `game/insert`, `tasks/insert-says-why` |
 | `fetch` | `job/kind_insert.lua` `fetch`, `insert_plan` | `game/insert`, `far-stock/orders` |
-| `walk`, `put`, `went`, `full` | `job/kind_insert.lua` `insert_tick` | `game/insert` |
+| `walk`, `put`, `went`, `full` | `job/kind_insert.lua` `insert_tick`; `job/feed.lua` `wants`, `put` | `feed`, `game/insert` |
 | `busy`, `later` | `core/smelter.lua` `ready`, `patience`; `job/kind_insert.lua` `insert_tick` | no case |
 | `more`, `done` | `job/kind_insert.lua` `next_batch`, `insert_tick` | `tasks/insert-all-of-it` |
 
