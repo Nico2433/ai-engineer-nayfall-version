@@ -601,6 +601,24 @@ pub(super) async fn siege_shut(server: &Server) -> R<()> {
             "shut in {what}: the last nest falls and no turret is lost: {turrets} standing, nest left {last}, {ended}"
         );
     }
+    // Twice before it took them back and put them up again: the third time it gives up, with all of them in its pack.
+    let third = set("{2,0},{-2,0},{0,2},{0,-2},{2,2},{-2,2},{2,-2},{-2,-2}")
+        .replace("j.shut=true", "j.shut=true j.siege.relaid=2");
+    let (done, turrets, last, ended) = laid_over(server, case, &third).await?;
+    let held = num(
+        server,
+        &format!("rcon.print({E}.get_item_count('gun-turret'))"),
+    )
+    .await?;
+    check!(
+        case,
+        done && ended.contains("I kept getting shut in")
+            && ended.contains("\"turrets_lost\":0")
+            && turrets == 0.0
+            && last == "1"
+            && held >= 14.0,
+        "shut in a third time: it says so and leaves nothing of its own: {turrets} standing, {held} held, nest left {last}, {ended}"
+    );
     Ok(())
 }
 
