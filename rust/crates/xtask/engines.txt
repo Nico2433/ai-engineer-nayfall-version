@@ -131,7 +131,7 @@
 1 where-from combat/vehicle: a vehicle's fuel and ammo: go in step 5
 1 where-from job/blueprint_place: a blueprint's bill: goes in step 7
 1 where-from job/blueprint_source: what the chests hold for a blueprint: goes in step 7
-3 where-from job/craft_gather: a craft's ingredients and the gear chest: go in step 3
+1 where-from job/craft_gather: a craft's ingredients and the gear chest: go in step 3
 5 where-from job/jobs_making: how it is had, from stock or made: goes in step 4
 1 where-from job/jobs_supply: the supply errand's next trip to the base: goes when the errand moves to obtain
 8 where-from job/kind_ghosts: a ghost's parts: go in step 7

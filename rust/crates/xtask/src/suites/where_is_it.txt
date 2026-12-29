@@ -1,12 +1,9 @@
 # The faults of where-is-it known today: asker, place, word (tab separated). A mended cell: take its line out.
 craft	ground	not
 craft	own belt	not
-craft	own machine, making it	not
 craft	own car	told
-craft	own chest feeding a machine that uses it	not
 craft raw	ground	not
 craft raw	own belt	not
-craft raw	own machine, making it	not
 craft raw	own machine, stopped with 2	not
 craft raw	own car	told
 insert	ground	not

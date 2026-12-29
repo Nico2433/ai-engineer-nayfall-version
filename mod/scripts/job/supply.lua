@@ -535,7 +535,10 @@ function P.take_steps(rec, item, left, steps, opts)
   local fetched, far = 0, 0
   local function add(src, more)
     local n = math.min(src.avail, left)
-    if steps then steps[#steps + 1] = P.step(rec, src, item, n, more) end
+    if steps then
+      steps[#steps + 1] = P.step(rec, src, item, n, more)
+      steps[#steps].leaves = cell.says -- (kind_steps names the machine it leaves without)
+    end
     if src.far then far = far + 1 end
     left, fetched = left - n, fetched + n
   end
@@ -546,6 +549,7 @@ function P.take_steps(rec, item, left, steps, opts)
     for _, src in ipairs(places) do
       if left <= 0 then break end
       add(src)
+      if steps then steps[#steps].from_kit = true end
     end
     local last_step = steps and steps[#steps]
     at = last_step and (last_step.from or last_step.x and last_step) or at
