@@ -126,8 +126,14 @@ local function read(data, c)
   if not inv then return units end
   -- (get_contents comes in the inventory's order, the same on every peer; one entry a quality.)
   local contents = inv.get_contents()
-  local counts = {}
-  for _, stack in ipairs(contents) do counts[stack.name] = (counts[stack.name] or 0) + stack.count end
+  local counts, better = {}, {} -- (`count`: all qualities; `better`: what of it isn't normal, {[quality] = n})
+  for _, stack in ipairs(contents) do
+    counts[stack.name] = (counts[stack.name] or 0) + stack.count
+    if stack.quality ~= "normal" then
+      better[stack.name] = better[stack.name] or {}
+      better[stack.name][stack.quality] = (better[stack.name][stack.quality] or 0) + stack.count
+    end
+  end
   local chest = containers.is_chest(kind)
   local by = c.last_user
   for _, stack in ipairs(contents) do
@@ -135,7 +141,7 @@ local function read(data, c)
     if n then
       counts[stack.name] = nil
       units = units + M.ITEM_UNITS
-      local held = record(c, {entity = c, unit = c.unit_number, name = c.name, count = n, chest = chest, by = by and by.name or nil})
+      local held = record(c, {entity = c, unit = c.unit_number, name = c.name, count = n, better = better[stack.name], chest = chest, by = by and by.name or nil})
       add(data.stores, stack.name, held)
       if chest then add(data.chests, stack.name, held) end
     end

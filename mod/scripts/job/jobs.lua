@@ -261,6 +261,8 @@ function M.start(rec, kind, args, whose, waiting)
   job.then_job = waiting
   if waiting then waiting.waits_from = game.tick end
   job.kind, job.block, job.begun = kind, block, game.tick
+  -- (An order's, read now: its ticks run as whoever gave it.)
+  if not itself then job.asker = util.asker(rec) end
   job.on_surface = rec.entity.surface.index
   if auto then
     job.auto = auto
@@ -285,6 +287,7 @@ function M.start_after(rec, kind, args)
   local ok, job = pcall(kinds[kind].start, rec, args)
   if not ok then error(job, 0) end
   job.kind, job.waits_from, job.on_surface = kind, game.tick, rec.entity.surface.index
+  job.asker = util.asker(rec)
   -- (What waited behind the arming gives its place up, as to any newer order; the arming goes on.)
   local old, gone = arming.then_job, arming.then_job
   while gone do
@@ -572,7 +575,7 @@ local function tick_one(rec, eid)
     job.moved = true -- (autopilot's M.finished: no failure of the build order's)
     finish(rec, job, false, moved)
   elseif job and e and e.valid then
-    local ok, result = pcall(kinds[job.kind].tick, rec, job)
+    local ok, result = util.as(rec, job.asker, kinds[job.kind].tick, rec, job)
     if not ok and type(result) == "table" and result.pending then
       -- An order handing over to its drills (wait_for_drills): pending, not failed; the drills' build order
       -- starts it again. A queued task's order stays running: its task id goes with the order (rec.starter)

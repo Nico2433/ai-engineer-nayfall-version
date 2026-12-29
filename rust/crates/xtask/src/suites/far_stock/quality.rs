@@ -1,7 +1,9 @@
 //! A given chest's items at another quality: a blueprint's bill counts the uncommon inserters in it, and the ghosts are built
-//! with them.
+//! with them. And a thing of another quality in the base's chests stops nobody from arming.
+use super::scenes::{CLEAN, PRE, Scene, ready, run};
 use crate::server::Server;
-use crate::{R, check_eq};
+use crate::suites::util::wait_ticks;
+use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -35,6 +37,118 @@ const BUILT: &str = concat!(
     "local n=0 for _,x in pairs(game.surfaces[1].find_entities_filtered{name='inserter'}) do ",
     "if x.quality.name=='uncommon' then n=n+1 end end rcon.print(n)",
 );
+
+// (The base's chest: normal turrets, and uncommon ones beside them.)
+macro_rules! mixed {
+    () => {
+        "fed(20.5,0.5,'gun-turret',5).insert{name='gun-turret',count=30,quality='uncommon'} "
+    };
+}
+
+const SCENES: &[Scene] = &[
+    Scene {
+        name: "observe names item and quality apart",
+        on: true,
+        setup: mixed!(),
+        act: "",
+        meanwhile: "local r=mod('tools').run(0,'observe',{radius=8}) T.s=helpers.table_to_json(r.base_surplus)",
+        want: &[
+            "T.s:find('gun-turret/',1,true)==nil",
+            "T.s:find('\"quality\":\"uncommon\"',1,true)~=nil",
+        ],
+    },
+    Scene {
+        name: "find counts each quality apart",
+        on: true,
+        setup: concat!(
+            mixed!(),
+            "fed(20.5,8.5,'iron-plate',7,'steel-chest') thing(20.5,8.5).clear_items_inside() thing(20.5,8.5).insert{name='iron-plate',count=9,quality='uncommon'}"
+        ),
+        act: "",
+        meanwhile: "T.t=helpers.table_to_json(mod('tools').run(0,'find',{name='gun-turret'})) T.p=helpers.table_to_json(mod('tools').run(0,'find',{name='iron-plate'}))",
+        want: &[
+            "T.t:find('35 gun-turret',1,true)==nil",
+            "T.t:find('5 gun-turret',1,true)~=nil",
+            "T.t:find('30 uncommon',1,true)~=nil",
+            "T.p:find('9 uncommon iron-plate',1,true)~=nil",
+            "T.p:find('you may take',1,true)==nil",
+            "T.p:find('I fetch the normal quality only',1,true)~=nil",
+        ],
+    },
+    Scene {
+        name: "stow carries the quality",
+        on: false,
+        setup: "M.designate(rec,chest(6.5,0.5,nil,nil,'iron-chest'),'storage') local p=e.get_main_inventory() p.insert{name='pistol',count=2,quality='uncommon'} p.insert{name='pistol',count=1}",
+        act: "tool('defense',{action='stow'})",
+        meanwhile: "",
+        want: &[
+            "e.get_main_inventory().get_item_count({name='pistol',quality='uncommon'})==0",
+            "thing(6.5,0.5).get_item_count({name='pistol',quality='uncommon'})==2",
+            "thing(6.5,0.5).get_item_count('pistol')==1",
+        ],
+    },
+    Scene {
+        name: "arm with turrets of another quality in the base's chest",
+        on: true,
+        setup: "fed(20.5,0.5,'gun-turret',60).insert{name='gun-turret',count=30,quality='uncommon'} fed(20.5,4.5,'firearm-magazine',150) e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
+        act: "T.uncommon=0 for _,x in ipairs(B.surplus(rec,1000) or {}) do if x.quality=='uncommon' then T.uncommon=x.count end end tool('defense',{action='arm'})",
+        meanwhile: "",
+        want: &[
+            "T.uncommon>0",
+            "e.get_item_count('firearm-magazine')>=100",
+            "e.get_item_count({name='gun-turret',quality='uncommon'})==0",
+            "said:find('submachine-gun with',1,true)~=nil",
+            "said:find('attempt to',1,true)==nil",
+            "said:find(T.uncommon..' uncommon gun-turret',1,true)~=nil",
+            "said:find('I fetch the normal quality only',1,true)~=nil",
+        ],
+    },
+    Scene {
+        name: "arm says what of a better quality a gear chest keeps",
+        on: false,
+        setup: "local c=chest(6.5,0.5,nil,nil,'iron-chest') M.designate(rec,c,'kit') c.insert{name='submachine-gun',count=1,quality='uncommon'}",
+        act: "SAID=helpers.table_to_json(mod('tools').run(0,'defense',{action='arm'}))",
+        meanwhile: "",
+        want: &[
+            "thing(6.5,0.5).get_item_count({name='submachine-gun',quality='uncommon'})==1",
+            "said:find('1 uncommon submachine-gun',1,true)~=nil",
+            "said:find('I fetch the normal quality only',1,true)~=nil",
+        ],
+    },
+];
+
+/// The idle give-back of gear beyond the loadout: it runs by itself, so the case waits for it.
+async fn give_back(server: &Server) -> R<()> {
+    server
+        .lua(&format!(
+            "{PRE}{CLEAN} settings.global['ai-engineer-use-force-production']={{value=false}} M.designate(rec,chest(6.5,0.5,nil,nil,'iron-chest'),'kit') \
+             e.get_main_inventory().insert{{name='pistol',count=2,quality='uncommon'}} rec.defense={{kit_on=true}} rcon.print(1)"
+        ))
+        .await?;
+    ready(server).await?;
+    let held = format!(
+        "{PRE} rcon.print(e.get_main_inventory().get_item_count({{name='pistol',quality='uncommon'}})..' '..thing(6.5,0.5).get_item_count({{name='pistol',quality='uncommon'}}))"
+    );
+    let mut now = server.lua(&held).await?;
+    for _ in 0..80 {
+        if now.starts_with("0 ") && now.trim() != "0 0" {
+            break;
+        }
+        wait_ticks(server, 60).await?;
+        now = server.lua(&held).await?;
+    }
+    check!(
+        "far-stock/quality",
+        now.starts_with("0 ") && now.trim() != "0 0",
+        "the idle give-back puts the uncommon pistol it doesn't wear in the kit chest: in pack, in chest = {now}"
+    );
+    Ok(())
+}
+
+pub(super) async fn arms(server: &Server) -> R<()> {
+    run(server, "far-stock/quality", SCENES).await?;
+    give_back(server).await
+}
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     server.game("test-app").tool("stop", json!({})).await?;
@@ -76,5 +190,5 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "3",
         "built from the base's production"
     );
-    Ok(())
+    arms(server).await
 }

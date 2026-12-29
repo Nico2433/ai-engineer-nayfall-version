@@ -210,7 +210,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         util.can_build = function(...) asked = asked + 1 return can(...) end
         J.robots_share = function(r, things, ...) offered = offered + #things return share(r, things, ...) end
         local ok, err = pcall(function()
-          local function look() works.robots, asked, offered = nil, 0, 0 return J.robots_owed(rec, works, parts.lost(works)) end
+          local function look() works.robots, asked, offered = nil, 0, 0 local lost, n = parts.lost(works), 0 local theirs = J.robots_would(rec, works, lost)
+            for _, x in ipairs(lost) do if not theirs[x[1]] then n = n + 1 end end return n end
           port.get_inventory(defines.inventory.roboport_robot).clear()
           assert(look() == 5 and asked == 0 and offered == 0, "no robots anywhere: " .. asked .. " " .. offered)
           local wall = made("stone-wall", 0.5, 5.5) wall.health = 100

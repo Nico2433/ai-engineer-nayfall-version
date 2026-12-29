@@ -534,7 +534,8 @@ local HOME_NAMES = {home = true, base = true, ["my base"] = true, ["main base"] 
 -- Where the force starts on a planet. ("inicio" is "start".)
 local SPAWN_NAMES = {spawn = true, ["spawn point"] = true, spawn_point = true, start = true, inicio = true}
 
--- A remembered place by name (any case, "the" aside), on the engineer's surface. {base = true}: the base, not yet read over
+-- A remembered place by name (any case, "the" aside), on the engineer's surface. `named`: a place, not a point given (core/where's
+-- NEAR). {base = true}: the base, not yet read over
 -- (core/where.lua; `since`: the order's tick).
 function M.resolve_place(rec, name, since)
   -- (A place given as coordinates - "(-4.2, 4.4)", "-4.2,4.4", "[gps=x,y]" - is that point: what the owner's pings are written as.)
@@ -566,14 +567,14 @@ function M.resolve_place(rec, name, since)
   end
   if not found and SPAWN_NAMES[key] then
     local at = e.force.get_spawn_position(e.surface)
-    return {x = at.x, y = at.y},
+    return {x = at.x, y = at.y, named = true},
       "\"" .. tostring(name) .. "\" is your force's start on " .. e.surface.name .. ", at " .. geometry.short_text(at) .. elsewhere
   end
   if not found and HOME_NAMES[key] then
     local base, reading = locate.base(rec, (util.asking(rec)), since)
-    if reading then return {base = true}, "\"" .. tostring(name) .. "\" is your force's base: looking over where it is" .. elsewhere end
+    if reading then return {base = true, named = true}, "\"" .. tostring(name) .. "\" is your force's base: looking over where it is" .. elsewhere end
     if not base then util.fail(locate.no_base(e)) end
-    return {x = base.x, y = base.y},
+    return {x = base.x, y = base.y, named = true},
       "\"" .. tostring(name) .. "\" is " .. base.which .. ", at " .. geometry.short_text(base) .. elsewhere
   end
   if not found then
@@ -583,7 +584,7 @@ function M.resolve_place(rec, name, since)
   end
   local here = rec.entity.surface.name
   if found.surface ~= here then util.fail(found.name .. " is on " .. found.surface .. "; you're on " .. here) end
-  return {x = found.x, y = found.y}
+  return {x = found.x, y = found.y, named = true}
 end
 
 -- One vehicle has one replace order: a newer one takes the older's place, from whoever may change what it remembers (tools.memory) -

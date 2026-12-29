@@ -3,6 +3,7 @@
 mod asked;
 mod choice;
 mod coal;
+mod farther;
 mod gate;
 mod gone;
 mod ingredients;
@@ -148,6 +149,18 @@ async fn body(server: &Server) -> R<()> {
         return Ok(());
     }
 
+    if crate::case::selector("CASE").is_some_and(|c| c == "said") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        said::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: said only");
+        return Ok(());
+    }
+    if crate::case::selector("CASE").is_some_and(|c| c == "farther") {
+        farther::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: farther only");
+        return Ok(());
+    }
     if crate::case::selector("CASE").is_some_and(|c| c == "resumed") {
         resumed::cases(server).await?;
         println!("FAR STOCK TEST PASSED: resumed only");
@@ -158,9 +171,20 @@ async fn body(server: &Server) -> R<()> {
         println!("FAR STOCK TEST PASSED: a chest gone only");
         return Ok(());
     }
+    // (CASE=quality: things of another quality only; TEST_SPACE_AGE=1.)
+    if crate::case::selector("CASE").is_some_and(|c| c == "quality") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        quality::arms(server).await?;
+        println!("FAR STOCK TEST PASSED: quality only");
+        return Ok(());
+    }
     if crate::case::selector("CASE").is_some_and(|c| c == "look") {
         game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
             .await?;
+        if space_age() {
+            quality::arms(server).await?;
+        }
         look::cases(server).await?;
         println!("FAR STOCK TEST PASSED: the look only");
         return Ok(());
@@ -189,7 +213,7 @@ async fn body(server: &Server) -> R<()> {
     // A `craft` request finds the same chest (the one owner of where things come from), also while the base round the
     // engineer isn't looked through yet: walking on autopilot's business, or just arrived somewhere. One ask, one job.
     server
-        .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end rcon.print(1)")
+        .lua("__ai-engineer-nayfall__ local rec=storage.engineers[0] for _,g in ipairs(mod('goals').list(rec.id)) do if g.status~='CANCELLED' then mod('goals').cancel(rec.id,g) end end rcon.print(1)")
         .await?;
     let ready = "__ai-engineer-nayfall__ local rec=storage.engineers[0] for _,n in ipairs({'wood','wooden-chest'}) do rec.entity.remove_item{name=n,count=10000} end rec.entity.insert{name='wood',count=8} ";
     let made = "__ai-engineer-nayfall__ rcon.print(storage.engineers[0].entity.get_item_count('wooden-chest'))";
@@ -348,7 +372,7 @@ async fn body(server: &Server) -> R<()> {
 
     // Off: by hand, as before.
     server
-        .lua("__ai-engineer-nayfall__ settings.global['ai-engineer-use-force-production']={value=false} local rec=storage.engineers[0] local e=rec.entity for _,n in ipairs({'wood','small-electric-pole','wooden-chest'}) do e.remove_item{name=n,count=10000} end for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end for _,i in ipairs({{'assembling-machine-1',4},{'inserter',8},{'iron-plate',600},{'copper-plate',100}}) do e.insert{name=i[1],count=i[2]} end mod('goals').add(rec,'copper-cable',6,'PLAYER') rcon.print(1)")
+        .lua("__ai-engineer-nayfall__ settings.global['ai-engineer-use-force-production']={value=false} local rec=storage.engineers[0] local e=rec.entity for _,n in ipairs({'wood','small-electric-pole','wooden-chest'}) do e.remove_item{name=n,count=10000} end for _,g in ipairs(mod('goals').list(rec.id)) do if g.status~='CANCELLED' then mod('goals').cancel(rec.id,g) end end for _,i in ipairs({{'assembling-machine-1',4},{'inserter',8},{'iron-plate',600},{'copper-plate',100}}) do e.insert{name=i[1],count=i[2]} end mod('goals').add(rec,'copper-cable',6,'PLAYER') rcon.print(1)")
         .await?;
     let before = look(server).await?;
     let off = until(server, 90, |v| {
@@ -386,13 +410,14 @@ async fn body(server: &Server) -> R<()> {
     look::cases(server).await?;
     gone::cases(server).await?;
     resumed::cases(server).await?;
+    farther::cases(server).await?;
     println!("FAR STOCK TEST PASSED");
     Ok(())
 }
 
 // (A hand-filled chest of a remembered place holds the only machines of the kind the goal wants, and steel: a build takes what it
 // places from there. Steel as an ingredient isn't taken from any chest, so it is only counted.)
-const PLACE: &str = "for _,n in ipairs({'logistic-science-pack','steel-processing','automation-2','circuit-network'}) do local q=game.forces.player.technologies[n] for _,p in pairs(q.prerequisites) do p.researched=true end q.researched=true end local rec=storage.engineers[0] local e=rec.entity for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end e.get_main_inventory().clear() local s=e.surface for _,c in pairs(s.find_entities_filtered{name='iron-chest'}) do c.destroy() end for _,i in ipairs({{'assembling-machine-1',2},{'electronic-circuit',20},{'iron-gear-wheel',20},{'inserter',8},{'small-electric-pole',20},{'wooden-chest',4},{'iron-plate',300}}) do e.insert{name=i[1],count=i[2]} end local c=s.create_entity{name='iron-chest',position={20.5,30.5},force=e.force} c.insert{name='steel-plate',count=20} c.insert{name='assembling-machine-2',count=2} e.teleport({0,10}) rcon.print(1)";
+const PLACE: &str = "for _,n in ipairs({'logistic-science-pack','steel-processing','automation-2','circuit-network'}) do local q=game.forces.player.technologies[n] for _,p in pairs(q.prerequisites) do p.researched=true end q.researched=true end local rec=storage.engineers[0] local e=rec.entity for _,g in ipairs(mod('goals').list(rec.id)) do if g.status~='CANCELLED' then mod('goals').cancel(rec.id,g) end end e.get_main_inventory().clear() local s=e.surface for _,c in pairs(s.find_entities_filtered{name='iron-chest'}) do c.destroy() end for _,i in ipairs({{'assembling-machine-1',2},{'electronic-circuit',20},{'iron-gear-wheel',20},{'inserter',8},{'small-electric-pole',20},{'wooden-chest',4},{'iron-plate',300}}) do e.insert{name=i[1],count=i[2]} end local c=s.create_entity{name='iron-chest',position={20.5,30.5},force=e.force} c.insert{name='steel-plate',count=20} c.insert{name='assembling-machine-2',count=2} e.teleport({0,10}) rcon.print(1)";
 
 const STEEL: &str = "__ai-engineer-nayfall__ local rec=storage.engineers[0] local s=rec.entity.surface local c=s.find_entity('iron-chest',{20.5,30.5}) local o={} o.chest=c.get_item_count('assembling-machine-2') o.have={mod('outside').have(rec,'steel-plate'),mod('outside').have(rec,'assembling-machine-2')} o.to_hand={mod('poles').stock(rec)('steel-plate'),mod('poles').stock(rec)('assembling-machine-2')} o.machines=s.count_entities_filtered{name='assembling-machine-2'} o.goals={} for _,g in ipairs(mod('goals').list(rec.id)) do if g.status~='CANCELLED' then o.goals[#o.goals+1]={status=g.status,reason=g.reason} end end o.doing=tostring(rec.job and rec.job.describe) o.why=tostring(rec.auto and rec.auto.status) rcon.print(helpers.table_to_json(o))";
 

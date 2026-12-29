@@ -191,7 +191,7 @@ M.list = {
   },
   job {
     name = "recover_corpse",
-    description = "Go back for the engineer's own corpses after it died and take back everything they carried: all of them one after another, the most valuable first (observe lists them), or only the one at x, y. It does this by itself after respawning when the way is safe; when it isn't, the call says why and your owner decides. force: go even though it's dangerous, only when your owner said to try (get armed first: turrets, ammo, armor). forget: stop going back by itself (a call without forget still finds them).",
+    description = "Go back for the engineer's own corpses after it died and take back everything they carried: all of them one after another, the most valuable first (observe lists them), or only the one at x, y. It does this by itself after respawning when the way is safe. Asked, it goes by a risky way and says so; it refuses only sure death, and turns back when the way becomes that. force changes nothing. forget: stop going back by itself (a call without forget still finds them).",
     input_schema = object({force = {type = "boolean"}, forget = {type = "boolean"}, x = coordinate(), y = coordinate()}),
   },
   job {

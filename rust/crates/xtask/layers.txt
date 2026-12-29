@@ -4,7 +4,6 @@ order core compat ui knowledge crew job production combat auto tool net events
 crew/corpse job/jobs
 crew/roster job/jobs
 job/ground production/goals # whose ground a spot is (goals.reservation) is GROUND's to ask
-job/jobs_ghost_rules production/goals # `robots_count` only; goes with repairing's step 5 (the robots answer without acting)
 job/jobs_making production/goals
 job/jobs_policy production/goals
 job/kind_insert production/goals

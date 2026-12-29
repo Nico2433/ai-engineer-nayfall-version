@@ -88,7 +88,7 @@ local kind_take = {
     -- (A take with no tag is the model's or the owner's own, on purpose: the gear it brings is not given back by arm or the idle give-back for a
     -- while. The ones of arm, the kit, fortify and the like carry a tag.)
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name,
-      on_purpose = args.tag == nil or nil, warning = warning, set_out = args.external and util.pos(rec.entity.position) or nil, upto = args.upto, external = args.external, optional = args.optional, quality = args.quality,
+      on_purpose = not (args.tag or args.passing) or nil, warning = warning, set_out = args.external and util.pos(rec.entity.position) or nil, upto = args.upto, external = args.external, optional = args.optional, quality = args.quality,
       as = args.external and "asked" or args.tag and "gear" or "work"}
   end,
   tick = function(rec, job)

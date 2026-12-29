@@ -162,13 +162,12 @@ jobs.kinds.repair = {
 -- Idle with damaged buildings of ours remembered: repairs them (ammo first: the upkeep goes before).
 local function repairs(rec)
   local damaged = places.broken(rec)
-  local d = rec.defense
   if not damaged[1] then
-    if d then d.robots = nil end
+    jobs.robots_mend(rec, damaged) -- (nothing left to them: their record is theirs to forget)
     return
   end
   if not jobs.may_break(rec, "repairs") then return end
-  d = d or {}
+  local d = rec.defense or {}
   rec.defense = d
   if M.plates_for_rounds(rec) or game.tick < (d.next_repair or 0) then return end
   local own = by_hand(rec, damaged)

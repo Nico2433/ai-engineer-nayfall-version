@@ -47,6 +47,7 @@ pub(super) const ROWS: &[Row] = &[
     ("guard", r"\.attacks\b|\b(?:d|defense)\.repairs\b|\bstorage\.sally\b|\bp\.guards\b", "s.attacks={}", "combat/guards*", "what was attacked and who sees to it is combat/guards': ask it (its record is knowledge/guard_places)"),
     // Where an item is had: one choice, supply's. What still asks a chooser beside it goes a step at a time.
     ("where-from", r"\bsupply\.(?:plan|find|take_steps|stock|left|upto)\(|\b(?:base|base_supply)\.(?:find|available|chests_holding|holders|source_near|before_drills|far|going|worth|pads)\(|\b(?:allowed_chests|given_chests|given_machines|machines_with|take_from|starter_takes|in_stock|fetch_steps|stocked)\(|\bsupply_given\.(?:list|holdings)\(|\bchest_spare\.(?:counter|half)\(|\bchoice\.pick\(|\bown_sources\(", "supply.find(rec,item,q,n,o)", "job/supply* job/base_supply* job/jobs_own_stock job/jobs_chests job/chest_spare knowledge/supply_choice core/containers", "where an item is had is supply's to say: ask supply"),
+    ("stock-key", r#"\b(?:item_key|key_item)\b|\bquality(?:\.name)? ?\.\. ?"/"|"/" ?\.\. ?(?:\w+\.)*quality\b|[:.](?:match|find)\("[^"]*/\(\.[+*]\)"#, r#"k=name.."/"..quality"#, "job/base_supply*", "the stock's \"item/quality\" key stays inside base_supply: take `item` and `quality` from what it gives"),
     ("supply-table", r#""scripts\.job\.supply_decide"|\bsupply(?:_decide)?\.ROWS\b"#, "local row=supply.ROWS.order", "job/supply* job/base_supply_view", "who takes from where is supply's table: ask supply"),
     // A trip that feeds machines: the round's. What makes such a list beside it is counted, and may only shrink.
     ("feed-trip", r#"\baction\s*=\s*"insert""#, r#"{action="insert",item=i}"#, "auto/autopilot_actions", "a list of machines to feed is walked by the round (auto/autopilot_actions.round): give it the visits"),
@@ -87,7 +88,7 @@ pub(super) const ROWS: &[Row] = &[
     ("item-recipe", r"force\.recipes\[(?:(?:\w+_)?item(?:_name)?|[\w.]+\.item)\]", "force.recipes[item]", "core/handcraft", "an item's recipe need not bear its name: ask handcraft.item_recipe or enabled_for"),
     ("first-product", r"\bproducts\[1\]|\bmain_product\b", "r.products[1]", "core/handcraft core/proto", "what a recipe makes is not its first product: ask core/handcraft"),
     ("fuel-kind", r"\.fuel_category\b|\bfuel_categories\[", "b.fuel_categories[c]", "core/proto knowledge/reach*", "whether a burner takes it: ask reach.burns or core/proto"),
-    ("coal", r#""coal"|\bitem\.coal\b"#, r#"item="coal""#, "auto/autopilot* auto/pollution knowledge/power knowledge/sources core/proto production/goals_capabilities", "coal isn't every world's fuel: ask goals.burner_fuel or goals.carried_fuel"),
+    ("coal", r#""coal"|\bitem\.coal\b"#, r#"item="coal""#, "auto/autopilot* auto/pollution knowledge/fuel knowledge/power knowledge/sources core/proto production/goals_capabilities", "coal isn't every world's fuel: ask goals.burner_fuel or goals.carried_fuel"),
     // Whose it is, who may ask, who is an enemy.
     ("last-user", r"\bmay_use\([\w.]+,[\w.]*\.last_user\b", "util.may_use(rec,e.last_user)", "core/access", "may it work this building: ask access.may_work"),
     ("admin", r"\.admin\b", "if player.admin then", "core/access", "who may is core/access's"),

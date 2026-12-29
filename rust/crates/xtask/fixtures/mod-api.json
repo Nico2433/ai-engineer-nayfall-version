@@ -1,12 +1,15 @@
 {
   "access": {
     "SPEAKER_TICKS": "number",
+    "as": "function",
+    "asker": "function",
     "asker_name": "function",
     "asking": "function",
     "bind_speaker": "function",
     "default_model": "function",
     "find_engineer": "function",
     "find_player": "function",
+    "ghost_allowed": "function",
     "may_talk": "function",
     "may_use": "function",
     "may_work": "function",
@@ -489,6 +492,7 @@
   "autopilot_rebuild": {
     "finished": "function",
     "news": "function",
+    "owed": "function",
     "rebuild": "function"
   },
   "autopilot_routes": {
@@ -603,6 +607,7 @@
     "FAR_TOLD": "number",
     "FAR_TRIES": "number",
     "FLOOR": "table",
+    "KIT": "string",
     "MAX_AGE": "number",
     "NEAR": "number",
     "OFF": "number",
@@ -925,7 +930,8 @@
     "held_stack": "function",
     "in_place": "function",
     "place": "function",
-    "registered": "function"
+    "registered": "function",
+    "revive": "function"
   },
   "built": {
     "add": "function",
@@ -934,10 +940,12 @@
     "forget_surface": "function",
     "here": "function",
     "of": "function",
+    "own": "function",
     "prune": "function",
     "remove": "function",
     "replaced": "function",
     "replacing": "function",
+    "stamp": "function",
     "surveyed": "function"
   },
   "bus": {
@@ -1025,6 +1033,7 @@
     "gear": "number",
     "ghosts": "number",
     "give_back": "number",
+    "gun_at": "function",
     "mine": "number",
     "ordered": "function",
     "outrun": "function",
@@ -1036,6 +1045,7 @@
     "stand": "number",
     "stuck": "number",
     "take": "number",
+    "trip": "function",
     "turn_back": "number",
     "turns": "function",
     "turret": "number",
@@ -1044,7 +1054,8 @@
     "would_help": "function"
   },
   "calm_walk": {
-    "<module>": "function"
+    "carries": "function",
+    "estimate": "function"
   },
   "capsule": {
     "auto": "boolean",
@@ -1134,6 +1145,7 @@
   },
   "chest_spare": {
     "counter": "function",
+    "emptied": "function",
     "half": "function"
   },
   "churn": {
@@ -1290,6 +1302,7 @@
     "loose": "function",
     "move": "function",
     "next_stage": "function",
+    "pick_up": "function",
     "place": "function",
     "safe_spot": "function",
     "settle": "function",
@@ -1324,7 +1337,7 @@
     "died": "function",
     "post_died": "function",
     "tick": "function",
-    "unsafe": "function"
+    "trip": "function"
   },
   "craft_gather": {
     "coming": "function",
@@ -1682,6 +1695,7 @@
     "wall_loop": "function"
   },
   "defense_look": {
+    "arm_first": "function",
     "first": "function",
     "over": "function"
   },
@@ -1925,7 +1939,6 @@
     "max_health": "function",
     "moves": "function",
     "near": "function",
-    "near_route": "function",
     "nearest": "function",
     "note_aggressor": "function",
     "notice": "function",
@@ -2205,6 +2218,11 @@
     "unvec": "function",
     "vec": "function"
   },
+  "fuel": {
+    "coal_burns": "function",
+    "fuel_item": "function",
+    "instead": "function"
+  },
   "gear": {
     "ROLE_KEYS": "table",
     "feed_gun": "function",
@@ -2406,6 +2424,7 @@
     "output_spots": "function",
     "outside": "table",
     "over": "function",
+    "part_ahead": "function",
     "part_built": "function",
     "part_placed": "function",
     "part_rebuilt": "function",
@@ -2568,7 +2587,6 @@
   },
   "ground": {
     "at": "function",
-    "box": "function",
     "movable": "function",
     "reserved": "function",
     "said": "function"
@@ -2953,8 +2971,6 @@
     "from_patch": "function",
     "fuel_note": "function",
     "get_items": "function",
-    "ghost_allowed": "function",
-    "ghost_item": "function",
     "ghost_preflight": "function",
     "ghost_reserved": "function",
     "ghosts_in": "function",
@@ -3017,12 +3033,11 @@
     "resolve": "function",
     "restore_aim": "function",
     "resume": "function",
-    "robots_count": "function",
     "robots_cover": "function",
+    "robots_leave": "function",
     "robots_mend": "function",
-    "robots_owed": "function",
-    "robots_rebuild": "function",
     "robots_share": "function",
+    "robots_would": "function",
     "row_of": "function",
     "saving_plates": "function",
     "start": "function",
@@ -3137,6 +3152,7 @@
     "engineer_key": "function",
     "from_patch": "function",
     "home_of": "function",
+    "owners_order": "function",
     "person": "function",
     "person_arg": "function",
     "short_note": "function",
@@ -3252,6 +3268,7 @@
     "hoard": "function",
     "hold": "function",
     "kit_chest": "function",
+    "left_better": "function",
     "line": "function",
     "remember_kit_chest": "function",
     "select": "function",
@@ -3308,6 +3325,7 @@
     "hoard": "function",
     "hold": "function",
     "kit_chest": "function",
+    "left_better": "function",
     "line": "function",
     "remember_kit_chest": "function",
     "select": "function",
@@ -3345,6 +3363,7 @@
     "hoard": "function",
     "hold": "function",
     "kit_chest": "function",
+    "left_better": "function",
     "line": "function",
     "remember_kit_chest": "function",
     "select": "function",
@@ -3842,6 +3861,7 @@
     "energy_kind": "function",
     "field": "function",
     "fluid_tiles": "function",
+    "ghost_item": "function",
     "gives_fluid": "function",
     "held_fuel": "function",
     "item_names": "function",
@@ -4185,6 +4205,7 @@
     "row": "function"
   },
   "supply_given": {
+    "better": "function",
     "holdings": "function",
     "list": "function"
   },
@@ -4373,6 +4394,8 @@
     "SEARCH_UNITS": "number",
     "TICK_UNITS": "number",
     "afford": "function",
+    "as": "function",
+    "asker": "function",
     "asker_name": "function",
     "asking": "function",
     "base_near": "function",
@@ -4531,6 +4554,7 @@
   "where": {
     "aboard": "function",
     "base": "function",
+    "beside": "function",
     "builder": "function",
     "home": "function",
     "home_or_spawn": "function",
@@ -4538,6 +4562,7 @@
     "owner_player": "function",
     "player_of": "function",
     "seen_ground": "function",
+    "short_of": "function",
     "tick": "function"
   },
   "working_stock": {

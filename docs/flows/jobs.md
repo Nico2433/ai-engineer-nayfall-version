@@ -1,6 +1,6 @@
 # Jobs, what cuts them, and the queue
 
-An engineer is at one job at a time (`rec.job`). What waits hangs from it: `aside` (set aside, goes on after; `aside_upkeep` under the reload of a turret), `then_job` (goes on once this one is done), `held_order` (an order held while its machines are refuelled) and `starter` (an order waiting for its drills). `core/job_chain.lua` walks them all.
+An engineer is at one job at a time (`rec.job`). What waits hangs from it: `aside` (set aside, goes on after; `aside_upkeep` under the reload of a turret), `then_job` (goes on once this one is done), `held_order` (an order held while its machines are refuelled) and `starter` (an order waiting for its drills). `core/job_chain.lua` walks them all. Who ordered it is read once, when the order is given, and kept on the outermost job (`asker`; with `starter` for an order that waits for drills): its ticks run as that person, whoever speaks meanwhile (`core/access.lua` `asker`, `as`). A queued task keeps its own.
 
 | Starts here | Box |
 |---|---|

@@ -179,7 +179,7 @@ local ok, why = pcall(mod('goals').add_farm_at, rec, 'iron-plate', tower.positio
 out.farm = ok and 'made' or (type(why) == 'table' and why.message or tostring(why))
 out.salvage = mod('salvage').standing(rec, 'stone-furnace')
 local ghost = s.find_entities_filtered{type = 'entity-ghost'}[1]
-out.ghost = mod('jobs').ghost_allowed(rec, ghost)
+out.ghost = mod('access').ghost_allowed(rec, ghost)
 e.teleport({@vx@, @vy@ + 3})
 local car = mod('defense').arm_vehicle(rec)
 out.car = car ~= nil

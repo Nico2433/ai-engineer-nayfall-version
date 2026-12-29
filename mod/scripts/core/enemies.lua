@@ -356,35 +356,6 @@ function M.any_near(surface, force, position, radius, types)
     type = types or M.HOSTILE_TYPES, limit = 1} > 0
 end
 
--- Roaming units that would attack `force` (M.attackers) within `margin` of the straight line from `from` to `to`: how many, and the
--- first found (in no order).
--- The line is searched in segments of about 2 margins, each a circle, not the whole bounding box of a diagonal.
-function M.near_route(surface, force, from, to, margin)
-  local hostile = M.attackers(surface, force)
-  if #hostile == 0 then return 0 end
-  local dx, dy = to.x - from.x, to.y - from.y
-  local len = math.sqrt(dx * dx + dy * dy)
-  local step = margin * 2
-  local steps = math.max(1, math.ceil(len / step))
-  local n, first, seen = 0, nil, {}
-  for i = 0, steps do
-    local t = i / steps
-    local at = {x = from.x + dx * t, y = from.y + dy * t}
-    for _, e in ipairs(surface.find_entities_filtered{position = at, radius = step / 2 + margin, force = hostile, type = M.ROAMING_TYPES}) do
-      if not seen[e.unit_number] then
-        seen[e.unit_number] = true
-        local u = len > 0 and math.max(0, math.min(1, ((e.position.x - from.x) * dx + (e.position.y - from.y) * dy) / (len * len))) or 0
-        local px, py = from.x + dx * u - e.position.x, from.y + dy * u - e.position.y
-        if px * px + py * py <= margin * margin then
-          n = n + 1
-          first = first or e
-        end
-      end
-    end
-  end
-  return n, first
-end
-
 local SIGHT = 30 -- how far a unit comes from when its prototype doesn't say
 -- How far off a unit takes notice of a body and comes: its sight, and no less than a step past its own range.
 function M.notice(proto)
