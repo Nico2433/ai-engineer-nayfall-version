@@ -20,6 +20,7 @@ D.ROWS = {
   can_gather = {far = true, put_away = "left", calm = true}, -- whether those can be had
   before_drills = {far = true, again = "any", calm = true}, -- what an order lacks, before drills go up for it
   gear = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true}, -- arming, the kit
+  gear_part = {own = true, given = true, force = true, far = "part", keeps = "left", put_away = "left", calm = true}, -- the same: how much a trip brings
   gear_near = {own = true, given = true, force = true, keeps = "left", put_away = "left"}, -- the same: how much is about
 }
 

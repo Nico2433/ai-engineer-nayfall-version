@@ -31,7 +31,7 @@ end
 -- 1. The table, read off its answers and written here a second time: a cell turned is a cell noticed. A letter a cell, y or n:
 -- own near, given near, the force's near, any of them far off, what a chest keeps, what an order put away.
 local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", craft_made = "yyyyny", quality = "yynnyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
-  before_drills = "nnnyyy", gear = "yyyynn", gear_near = "yyynnn"}
+  before_drills = "nnnyyy", gear = "yyyynn", gear_part = "yyyynn", gear_near = "yyynnn"}
 for name in pairs(D.ROWS) do if not TABLE[name] then out[#out + 1] = "the row " .. name .. " has no line here" end end -- (into a list of faults: the order is no matter)
 for name, cells in pairs(TABLE) do
   local function gives(near, f) return said(name, 5, near, f):find("^done") and "y" or "n" end
@@ -161,6 +161,13 @@ is("made by hand: two hundred are", said("order", 200, {}, {far = {far(at(1, "o"
 is("made by hand: the force's too, weighed as they come", said("order", 1, {}, {far = {far(at(1, "f", 300, 100))}, stack = 100, made = true}), "no short 1")
 is("not made by hand: one is worth a stack", said("order", 1, {}, {far = {far(at(1, "o", 300, 100))}, stack = 100}), "done 1:100")
 is("sure death: after four dead ways it looks no farther", said("order", 5, {}, {far = {far(at(1, "o", 300, 20)), far(at(2, "o", 310, 20)), far(at(3, "o", 320, 20)), far(at(4, "o", 330, 20)), far(at(5, "o", 340, 20))}, stack = 100, deadly = dead(1, 2, 3, 4)}) .. " judged " .. judged, "no short 5 judged 4")
+-- How much a trip brings, for counting: a part is brought too.
+local function trip(near, ...) return said("gear_part", 50, near, {far = {...}, stack = 50}) end
+is("counting: twenty in its own far chest", trip({}, far(at(1, "o", 200, 20))), "no 1:20 short 30")
+is("counting: fifteen to spare in the force's", trip({}, far(at(1, "f", 200, 15))), "no 1:15 short 35")
+is("counting: three near and twenty far", trip({at(1, "o", 10, 3)}, far(at(2, "o", 200, 20))), "no 1:3 2:20 short 27")
+is("counting: twelve and eight in two far chests", trip({}, far(at(1, "o", 200, 12)), far(at(2, "o", 210, 8))), "no 1:12 2:8 short 30")
+is("counting: four hundred in the force's", trip({}, far(at(1, "f", 200, 400))), "done 1:400")
 -- What was given: after them, one far off only when worth it.
 local function given(list, have, need)
   local t = {}

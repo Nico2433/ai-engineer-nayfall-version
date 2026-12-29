@@ -73,7 +73,7 @@
 1 free auto/autopilot_decide: keep-busy's own refuelling trip never holds an order something already waits on
 1 free combat/clear_job: a clear under way fetches nothing over an order that waits
 1 free combat/clear_stages: a fight under way makes nothing over an order that waits
-5 free combat/defense_status: a defense request adds no fetch of its own over an order that waits: a player's tool
+1 free combat/defense_status: a defense request adds no fetch of its own over an order that waits: a player's tool
 1 free combat/kit_stock: a pass that did nothing is remembered as such, claims nothing
 1 free job/tasks: says once that a task waits for another planet, claims nothing
 1 free tool/tools_deconstruct: a player's tool refusing over an order that runs
