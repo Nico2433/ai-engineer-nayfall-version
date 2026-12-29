@@ -212,6 +212,24 @@ function M.ammo(name)
   return out
 end
 
+-- Whether a shot of `info` (M.ammo's) is pellets: fired in a direction (`line`), several hits a shot. (A single bullet or beam fired in
+-- a direction is not.)
+function M.pellets(info)
+  if not info.line then return false end
+  for _, h in ipairs(info.hits or {}) do
+    if h.count > 1 then return true end
+  end
+  return false
+end
+-- Of a shot's pellets, the share that hits one target `d` tiles off (measured with the vanilla shotgun: all to 4 tiles, 0.6 at 8, 0.4 at
+-- 10, 0.25 from 14). 1 for a shot that isn't pellets.
+function M.landed(info, d)
+  if d <= 4 or not M.pellets(info) then return 1 end
+  if d <= 10 then return 1 - 0.1 * (d - 4) end
+  if d <= 14 then return 0.4 - 0.0375 * (d - 10) end
+  return 0.25
+end
+
 -- What an entity prototype's own attack does (a unit's bite, a worm's spit, a turret's gun with no ammo item).
 function M.attack(proto)
   local ok, ap = pcall(function() return gunproto.attack(proto) end)
