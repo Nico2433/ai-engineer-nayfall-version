@@ -106,7 +106,11 @@ pub(super) async fn goal_spot(server: &Server) -> R<String> {
 pub(super) async fn own_spot(server: &Server) -> R<String> {
     let chosen = CHOSEN.replace("RATE", "30");
     let mut out = vec![];
-    for (who, args, whose) in [("build order", "", ", {origin = 'PLAYER'}"), ("fight", ", defense = 'arty'", ""), ("block", "", ", {block = 999}")] {
+    for (who, args, whose) in [
+        ("build order", "", ", {origin = 'PLAYER'}"),
+        ("fight", ", defense = 'arty'", ""),
+        ("block", "", ", {block = 999}"),
+    ] {
         let said = lua(
             server,
             &format!(
@@ -117,7 +121,13 @@ pub(super) async fn own_spot(server: &Server) -> R<String> {
         )
         .await?;
         if said.is_empty() {
-            until(server, who, 3600, "rcon.print(not rec.job and 'over' or '')").await?;
+            until(
+                server,
+                who,
+                3600,
+                "rcon.print(not rec.job and 'over' or '')",
+            )
+            .await?;
         }
         let there = lua(server, "rcon.print(s.count_entities_filtered{name = 'wooden-chest', position = storage.t_at, radius = 1})").await?;
         println!("  ownspot, {who}: chests there {there} {said}");
