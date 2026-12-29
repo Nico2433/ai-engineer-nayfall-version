@@ -106,6 +106,7 @@ Date: 26. 12. 2026
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
     - On a world whose only coal was in rocks, it no longer waits for coal for ever once they're gone: it burns the wood it has.
+    - Turrets put down when bitten on a fetch or a craft during a clear are picked up again.
     - A clear that falls back says so at once, and goes back for its turrets once it's away and safe.
     - A clear counts its ammo however it ends, a hunt that fled or ran out of rounds says so, and turrets a reaction puts down after a failed clear are picked up.
     - Told to go to the base or a remembered place whose middle is walled in by buildings, it goes to ground beside it.

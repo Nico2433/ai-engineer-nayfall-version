@@ -1,6 +1,7 @@
 -- Defense reactions of the engineer under attack: hostile_near, stance, kiting, dropping turrets, the evade job.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local chain = require("scripts.core.job_chain")
 local claims = require("scripts.production.claims")
 local build_site = require("scripts.job.build_site")
 local enemies = require("scripts.core.enemies")
@@ -313,8 +314,8 @@ end
 -- the clear counted on them. One it can't pick up goes to the job waiting under it (its end picks it up), else it is returned.
 local CLEARS = 60 * 60
 local function take_back(rec, job)
-  local e, under = rec.entity, job.aside
-  while under and under.kind ~= "clear" do under = under.aside end
+  local e = rec.entity
+  local under = chain.under(job, "clear") -- (also one still waiting for what it makes)
   if not (under or game.tick - (rec.clear_ended or -CLEARS) < CLEARS) then return nil end
   local left
   for _, t in ipairs(job.put or {}) do
