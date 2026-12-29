@@ -350,22 +350,6 @@ function P.find(rec, item, quality, need, opts)
   return stops[1], stops[1] == nil and why or nil
 end
 
--- The building it has or was given to go to first for `need` of `item` of `quality` (P.plan), one that keeps none of it for what it feeds, or
--- nil. On base_supply's table: build_ghosts asks it, and the job layer may not require this file.
-local SOURCES = 12 -- most buildings looked at
-function base_supply.source_near(rec, item, quality, need)
-  local used, spare = {}, chest_spare.counter(rec)
-  for _ = 1, SOURCES do
-    local src = P.find(rec, item, quality, need, {row = "quality", exclude = used})
-    if type(src) ~= "table" then return nil end
-    used[src.unit] = true
-    local m = src.entity
-    -- (What is asked for is the part itself to a chest given to build from, as to get_items: not kept for a belt.)
-    local given = shared.facade.given(rec, m)
-    if not base_supply.barred(rec, m) and base_supply.may_take(rec, m) and spare(m, item, true, given, quality) > 0 then return m end
-  end
-end
-
 -- How many of `item` `m` holds in some quality but normal, and which.
 local function other_quality(m, item)
   for _, q in ipairs(sorted.keys(prototypes.quality)) do

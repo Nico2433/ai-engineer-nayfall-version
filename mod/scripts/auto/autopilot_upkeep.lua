@@ -333,7 +333,7 @@ local function maintenance(rec, w, refuel_only, own_only)
     end
   end
   if #todo == 0 then return nil end
-  return round(rec, todo, fuels and "refueling machines" or "collecting plates", {may = may_visit})
+  return round(rec, todo, fuels and "refueling machines" or "collecting plates", {may = may_visit, collects = not fuels})
 end
 
 -- Whether power or fuel is down: a boiler or burner drill of its own with nothing to burn, or a machine of its own short of power.

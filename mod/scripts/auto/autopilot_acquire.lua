@@ -222,7 +222,7 @@ function P.supplied(rec, plate, wanted)
     local n = math.min(chest.get_item_count(plate), wanted - ready)
     if n > 0 then todo[#todo + 1] = take(chest, plate, n); ready = ready + n end
   end
-  if ready > 0 then return round(rec, todo, "collecting " .. plate) end
+  if ready > 0 then return round(rec, todo, "collecting " .. plate, {collects = true}) end
   local goal = rec.deciding_goal
   if coming and goal and goals.takes_supply(goal) then return nil, "waiting for " .. plate .. " from its supply goal" end
 end
@@ -313,7 +313,7 @@ local function acquire(rec, w, raw)
     end
     -- (w.chests are the engineer's own: survey reads rec.built. What they hold is taken even when short;
     -- the rest is mined on the next decision.)
-    if got > 0 then return round(rec, todo, "collecting stone") end
+    if got > 0 then return round(rec, todo, "collecting stone", {collects = true}) end
     -- Stone comes from an owned drill into a chest while one works (base or not): collected above, waited for here; hand-mined only if there's none.
     if M.outlet_productive(rec, "stone") then return nil, "waiting for stone from the stone drill" end
     local outlet, looking = M.recurring_outlet(rec, w, "stone")
@@ -375,10 +375,10 @@ local function acquire(rec, w, raw)
       end
       -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time. So is
       -- what is left once nothing makes these plates any more.)
-      if ready >= wanted or (not made and ready > 0) then return round(rec, todo, "collecting " .. plate) end
+      if ready >= wanted or (not made and ready > 0) then return round(rec, todo, "collecting " .. plate, {collects = true}) end
       local still = still_coming(rec, "smelt:" .. plate, ready + (ORE_OF[plate] and making(w.furnaces, plate) or 0))
       if not recipe and not (made and still) then
-        if ready > 0 then return round(rec, todo, "collecting " .. plate) end
+        if ready > 0 then return round(rec, todo, "collecting " .. plate, {collects = true}) end
         return bootstrap(rec, w, plate, wanted)
       end
       if recipe then

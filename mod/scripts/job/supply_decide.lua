@@ -14,7 +14,6 @@ D.ROWS = {
   any = {own = true, given = true, force = true, far = true, calm = true}, -- keep-fed, better rounds, a clear's ammo
   order = {own = true, given = true, force = true, far = "part", waits = true, calm = true, kit = "last", lists = false}, -- give, insert, place
   order_big = {own = true, given = true, force = true, beside = true, kit = "last", lists = false}, -- the same, a big order that drills should make
-  quality = {own = true, given = true}, -- a ghost's part, at its quality
   own_parts = {own = true}, -- a goal's parts, out of its own buildings
   far = {force = true, far = true, put_away = "left", calm = true}, -- the same past what it holds and was given, before it digs
   can_gather = {far = true, put_away = "left", calm = true}, -- whether those can be had
