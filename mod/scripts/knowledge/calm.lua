@@ -323,7 +323,7 @@ end
 -- On the way of a walk that set out from `set_out`, asked at every look: what is about comes closer, and its health goes.
 -- `back`: it comes back the same way. `own`: a trip the mod started by itself, which doesn't go near anybody that would attack.
 -- `path`: gives the points of the path it walks, for a walk whose worms and turrets are judged along it.
--- Nil: go on; else where to get back to, and why.
+-- Nil: go on; else where to get back to, why, and for its own trip the place of a worm or turret that reaches the path, if one does.
 local LOOK = 30
 local PATH_LOOK = 4 * LOOK -- a long path is judged whole this often: at every look it costs twice what the straight way does
 local PATH_NEAR = 150 -- points of a path, one a tile or so, judged for worms and turrets at every other look
@@ -343,11 +343,22 @@ function M.turns(e, set_out, to, back, own, path)
   end
   local level, v = M.walk(e, to, back, points)
   -- (Its own trip was begun with nothing that reaches the way: a worm or turret that reaches the path ends that.)
-  if own and points and level == "risky" and v.guns > 0 then
-    return M.refuge(e, set_out), "Turned back: a worm or turret reaches the way there (" .. M.seen(v) .. ")"
+  local gun = own and points and level ~= "safe" and v.guns > 0 and v.gun or nil
+  if level == "death" then
+    return M.refuge(e, set_out), "Turned back: going on is sure death (" .. M.seen(v) .. ")", gun
   end
-  if level ~= "death" then return nil end
-  return M.refuge(e, set_out), "Turned back: going on is sure death (" .. M.seen(v) .. ")"
+  if not gun then return nil end
+  return M.refuge(e, set_out), "Turned back: a worm or turret reaches the way there (" .. M.seen(v) .. ")", gun
+end
+
+-- Whether a worm or turret that would attack `e` and can fire stands at `place`.
+function M.gun_at(e, place)
+  local among = {}
+  for _, name in ipairs(enemies.attackers(e.surface, e.force)) do among[name] = true end
+  for _, f in ipairs(enemies.near(e.surface, e.force, place, 1, GUNS)) do
+    if among[f.force.name] and enemies.can_fire(f) then return true end
+  end
+  return false
 end
 
 -- The same where `entity` stands, for its force: yes or no.

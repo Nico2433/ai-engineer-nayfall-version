@@ -108,6 +108,8 @@ local function estimate(e, to, back, list, path, had)
       local notice = fixed and range + 1 or math.max(okv and vision or SIGHT, range + 1)
       local tiles, begins, len = within(from, to, f.position, notice)
       if fixed and path then tiles = along_path(path, f.position, notice) end
+      -- (The place of one worm or turret that reaches the way, for who remembers what turned a trip back.)
+      if fixed and tiles then out.gun = out.gun or {x = f.position.x, y = f.position.y} end
       local here = geometry.distance(from, f.position)
       -- (Walked away from, met and never refused. A unit on it already, within its own reach or a second's run, hurts it whether it
       -- goes or stays: any way that ends farther from it. Anything else in sight: only a way no tile of which is nearer than here,

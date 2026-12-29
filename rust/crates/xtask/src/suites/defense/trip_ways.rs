@@ -86,8 +86,24 @@ async fn guns(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// The corpse is due for a look now: whether it sets out for it (a trip that is over by the time it is looked at counts).
+async fn due_again(server: &Server, feed: &mut Feed) -> R<bool> {
+    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil r.entity.teleport({0,0}) r.corpses[1].next_check=0 rcon.print(1)").await?;
+    feed.poll().await?;
+    let ended = feed.count("corpse_failed");
+    wait_ticks(server, 90).await?;
+    feed.poll().await?;
+    let job = say(
+        server,
+        "local j=storage.engineers[0].job rcon.print(j and j.kind or 'none')",
+    )
+    .await?;
+    Ok(job == "recover" || feed.count("corpse_failed") > ended)
+}
+
 /// Its own trip round a lake with a worm on the shore it walks: the straight line is out of the worm's reach, the path isn't, so it
-/// turns back before the worm has it. A medium worm, and a small one it finds no way round.
+/// turns back before the worm has it. A medium worm, a small one it finds no way round, and a big one.
+/// While that worm stands it doesn't set out again.
 async fn shore(server: &Server) -> R<()> {
     let case = "defense/tripshore";
     let mut feed = kitnext::world(server).await?;
@@ -98,7 +114,11 @@ async fn shore(server: &Server) -> R<()> {
     )
     .await?;
     let mut wrong = Vec::new();
-    for (worm, y) in [("medium-worm-turret", 58), ("small-worm-turret", 52)] {
+    for (worm, y) in [
+        ("medium-worm-turret", 58),
+        ("small-worm-turret", 52),
+        ("big-worm-turret", 66),
+    ] {
         clean(server).await?;
         modl(server, &format!(
             "local s=game.surfaces[1] local t={{}} for x=20,40 do for y=-150,32 do t[#t+1]={{name='water',position={{x,y}}}} end end s.set_tiles(t) \
@@ -112,6 +132,15 @@ async fn shore(server: &Server) -> R<()> {
         let ended = end_of(server, &mut feed, case).await?;
         if ended["kind"] == "hurt" || ended["kind"] == "engineer_died" {
             wrong.push(format!("{worm}: {ended}"));
+            continue;
+        }
+        // Past the next look: not again while that worm stands, and at once when it is gone.
+        if due_again(server, &mut feed).await? {
+            wrong.push(format!("{worm}: it sets out again with the worm standing"));
+        }
+        modl(server, "for _,t in pairs(game.surfaces[1].find_entities_filtered{type='turret'}) do t.destroy() end rcon.print(1)").await?;
+        if !due_again(server, &mut feed).await? {
+            wrong.push(format!("{worm}: it doesn't go once the worm is gone"));
         }
     }
     check!(case, wrong.is_empty(), "{}", wrong.join("; "));

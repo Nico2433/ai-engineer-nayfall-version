@@ -328,8 +328,11 @@ local function approach(rec, job, position, radius, strict)
       if walk.by then points[#points + 1] = position end
       return points
     end or nil
-    local spot, why = how_near.turns(rec.entity, job.set_out, position, trip, trip and job.quiet, path)
-    if why then turn_back(job, spot, why) end
+    local spot, why, gun = how_near.turns(rec.entity, job.set_out, position, trip, trip and job.quiet, path)
+    if why then
+      turn_back(job, spot, why)
+      job.turned.gun = gun
+    end
   end
   if job.turned then position, radius, strict = job.turned, 3, false end
   local walk = job.walk

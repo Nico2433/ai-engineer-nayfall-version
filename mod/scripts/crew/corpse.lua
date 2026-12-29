@@ -12,6 +12,7 @@ local deaths = require("scripts.crew.deaths")
 local lightning = require("scripts.core.lightning")
 local job_chain = require("scripts.core.job_chain")
 local how_near = require("scripts.knowledge.calm")
+local enemies = require("scripts.core.enemies")
 local M = {}
 
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
@@ -104,6 +105,11 @@ function M.tick()
             end
             break
           end
+          -- (Turned back for a worm or turret that reaches the path, which the straight way doesn't show: not again while it stands.)
+          if c.gun and how_near.gun_at(e, c.gun) then
+            c.next_check = game.tick + RECHECK
+            break
+          end
           local stop, odds, why = how_near.trip(e, c.entity.position, true, c.tried)
           if not stop then
             local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity, odds = odds})
@@ -142,7 +148,10 @@ jobs.on_quiet_finished = function(rec, job, ok, result)
     util.emit(rec.id, "corpse_recovered", {recovered = result.recovered})
   else
     local c = job.corpse and deaths.find(rec, job.corpse)
-    if c then c.next_check, c.warned = game.tick + RECHECK, true end
+    if c then
+      local gun = job.turned and job.turned.gun or enemies.refused_by_gun(rec, result)
+      c.next_check, c.warned, c.gun = game.tick + RECHECK, true, gun and {x = gun.x, y = gun.y} or nil
+    end
     tell(rec, "Didn't get to my corpse: " .. tostring(result) .. ". Tell me if I should arm myself and try.")
     util.emit(rec.id, "corpse_failed", {reason = result})
   end
