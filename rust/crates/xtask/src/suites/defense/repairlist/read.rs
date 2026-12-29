@@ -129,12 +129,12 @@ const AT: &str = "local rec=storage.engineers[0] local e=rec.entity local s=e.su
 /// A player types `t` to the engineer.
 const SAY: &str = "local function say(t) mod('bridge_chat').player_says({index=0,name='Owner',force=game.forces.player,surface=s,valid=true,connected=true,print=function() end},t) end ";
 
-async fn ask(server: &Server, code: &str) -> R<Value> {
+pub(super) async fn ask(server: &Server, code: &str) -> R<Value> {
     modj(server, &format!("{AT} {SAY} {code}")).await
 }
 
 /// Nothing of anybody's, the engineer's state new and empty-handed at the middle.
-async fn fresh(server: &Server, code: &str) -> R<()> {
+pub(super) async fn fresh(server: &Server, code: &str) -> R<()> {
     modl(server, &format!(
         "{CLEAR} {AT} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
          rec.memory,rec.built,rec.corpses,rec.corpse=nil,nil,nil,nil mod('crafts').resume(rec) mod('stopped').let_go(rec) rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
@@ -143,7 +143,7 @@ async fn fresh(server: &Server, code: &str) -> R<()> {
     Ok(())
 }
 
-fn read(case: &str, what: &str, got: &Value) {
+pub(super) fn read(case: &str, what: &str, got: &Value) {
     println!("read\t{case}\t{what}\t{got}");
 }
 
@@ -627,10 +627,16 @@ pub(super) async fn stop_next(server: &Server) -> R<()> {
         }
     }
     fresh(server, "").await?;
-    let got = ask(server, "e.insert{name='iron-plate',count=10} local T=mod('tools') local out={} \
+    // (Ore for an order that builds its drills first: found by the mod before the order asks.)
+    ask(server, "for _,n in ipairs({'iron-ore','coal','stone'}) do local x0=({['iron-ore']=30,coal=30,stone=50})[n] local y0=({['iron-ore']=30,coal=-30,stone=30})[n] for x=x0,x0+11 do for y=y0,y0+11 do s.create_entity{name=n,position={x,y},amount=5000} end end end rcon.print('{}')").await?;
+    wait_ticks(server, 600).await?;
+    let got = ask(server, "e.insert{name='iron-plate',count=10} e.insert{name='submachine-gun',count=1} local c=put('steel-chest',-8.5,8.5) c.insert{name='piercing-rounds-magazine',count=50} c.insert{name='heavy-armor',count=1} mod('memory').designate(rec,c,'kit') \
+        local box=put('wooden-chest',6.5,6.5) local T=mod('tools') local out={} mod('tasks').act(rec.id,'clear') mod('tasks').act(rec.id,'resume') \
         local function after(name,tool,args) T.run(rec.id,'stop',{}) local ok=pcall(T.run,rec.id,tool,args) out[#out+1]=name..': '..(ok and 'ran' or 'refused')..(mod('stopped').holds(rec,'mending') and ', held' or ', let go') end \
         after('queue list','queue',{action='list'}) after('goal status','goal',{action='status'}) after('walk_to nowhere','walk_to',{}) \
-        after('craft','craft',{recipe='iron-gear-wheel',count=1}) after('queue add','queue',{tool='walk_to',args={x=-10,y=0}}) after('goal add','goal',{item='iron-gear-wheel'}) \
+        after('craft','craft',{recipe='iron-gear-wheel',count=1}) after('a note','memory',{action='note',text='x'}) after('arming','defense',{action='arm'}) after('a standing order','memory',{action='order',text='keep the labs fed',keep='labs',x=8,y=8,radius=10}) after('queue add','queue',{tool='walk_to',args={x=-10,y=0}}) after('goal add','goal',{item='iron-gear-wheel'}) mod('tasks').act(rec.id,'pause') after('queue add, paused','queue',{tool='walk_to',args={x=-10,y=0}}) mod('tasks').act(rec.id,'clear') mod('tasks').act(rec.id,'resume') \
+        e.force.reset() storage.sources_seen=nil e.clear_items_inside() for _,i in ipairs({{'wood',20},{'stone',60},{'coal',50},{'burner-mining-drill',1},{'stone-furnace',1}}) do e.insert{name=i[1],count=i[2]} end \
+        after('an order that builds first','insert',{item='iron-plate',count=300,x=6.5,y=6.5}) out[#out+1]='drills begun: '..tostring(rec.starter~=nil) \
         rcon.print(helpers.table_to_json(out))").await?;
     read(case, "calls", &got);
     let calls = serde_json::json!([
@@ -638,8 +644,14 @@ pub(super) async fn stop_next(server: &Server) -> R<()> {
         "goal status: ran, held",
         "walk_to nowhere: refused, held",
         "craft: ran, held",
+        "a note: ran, held",
+        "arming: ran, held",
+        "a standing order: ran, let go",
         "queue add: ran, let go",
-        "goal add: ran, let go"
+        "goal add: ran, let go",
+        "queue add, paused: ran, held",
+        "an order that builds first: refused, let go",
+        "drills begun: true"
     ]);
     if got != calls {
         wrong.push(format!("calls: {got}"));
@@ -673,6 +685,28 @@ pub(super) async fn stop_orders(server: &Server) -> R<()> {
         )
         .await?;
     read(case, "after a message", &ask(server, now).await?);
+    // "Stop, and from now on keep this one fed": the order given after the stop is the next thing.
+    fresh(server, "local t=e.force.technologies['logistic-science-pack'] for _,p in pairs(t.prerequisites) do p.researched=true end t.researched=false e.force.add_research(t) \
+        storage.t_lab=put('lab',8,8) e.insert{name='automation-science-pack',count=20} \
+        mod('tools').run(rec.id,'stop',{}) mod('tools').run(rec.id,'memory',{action='order',text='keep the labs fed',keep='labs',x=8,y=8,radius=10})").await?;
+    let after = server
+        .until_every(
+            "defense/stoporders",
+            60.0,
+            Duration::from_millis(200),
+            async || Ok((ask(server, now).await?["packs"].as_i64().unwrap_or(0) > 0).then_some(())),
+        )
+        .await;
+    read(
+        case,
+        "an order given after the stop",
+        &ask(server, now).await?,
+    );
+    check!(
+        "defense/stoporders",
+        after.is_ok(),
+        "an order given after the stop is seen to: {after:?}"
+    );
     check!(
         "defense/stoporders",
         held == serde_json::json!({"x": 0, "y": 0, "packs": 0}),
