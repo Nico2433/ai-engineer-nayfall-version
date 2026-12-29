@@ -15,6 +15,7 @@ local SIEGE_MARGIN = 5       -- tiles outside the farthest reach, for the engine
 local SIEGE_FRONT = 2        -- the turrets stand this much nearer the nest than the engineer (still outside every reach)
 local TURNS = {0, 45, -45, 90, -90, 135, -135, 180}
 local CLEAR_OF_KEEP = 4
+local WALK_SHORT = 3 -- a walk ends up to 2 tiles short of the stand, and a target is one from a tile inside the gun's reach
 local BAD_NEAR = 8 -- tiles from a spot no turret went down at: the same spot
 
 -- Whether a turret of `proto` goes down about `at`, as placing it will ask. Ground not there yet counts: asked again once it is.
@@ -78,7 +79,7 @@ function M.positions(e, group, opts)
     local must = depth_along(group, f, dx, dy, keep, types)
     local dist, short = must, 0
     if opts.range and not again then
-      local want = math.max(must, math.min(depth_along(group, f, dx, dy, keep, types, true), opts.range - 1))
+      local want = math.max(must, math.min(depth_along(group, f, dx, dy, keep, types, true), opts.range - WALK_SHORT))
       dist = want
       while dist > must and not stands(e, geometry.toward(f, side, dist), 1) do dist = math.max(dist - 1, must) end
       short = want - dist
@@ -98,13 +99,14 @@ function M.positions(e, group, opts)
     scenery = arms_line.scenery(e.surface, geometry.box_around(f, far + 2), info.stopped)
     mult = threat.shot_stats(e.force, gunproto.attack(prototypes.item[opts.gun]), opts.ammo).mult
   end
-  local best
+  local best, least -- (`least`: asked with no turrets, only how far off it has to be, there is an answer with no ground anywhere too)
   for _, way in ipairs(ways) do
     local turn, side, dist = way.turn, way.side, way.dist
     local pos = {first = first, stand = geometry.toward(f, side, dist), at = geometry.toward(f, side, dist - SIEGE_FRONT),
       safe = geometry.toward(f, side, dist + 14), depth = dist, blocked = 0, reached = way.reached, must = way.must, short = way.short, way = way.way}
     local ok = not opts.proto or takes(e, opts.proto, pos.at)
     if opts.range then
+      if not opts.proto and (not least or pos.must < least.must) then least = pos end
       ok = ok and stands(e, pos.stand, 3)
       if not stands(e, pos.safe, 3) then pos.safe = pos.stand end
     end
@@ -126,6 +128,6 @@ function M.positions(e, group, opts)
       if best.reached and (way.again or best.blocked == 0 and best.short == 0) then break end
     end
   end
-  return best
+  return best or least
 end
 return M
