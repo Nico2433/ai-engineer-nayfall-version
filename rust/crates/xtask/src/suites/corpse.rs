@@ -103,6 +103,19 @@ async fn body(server: &Server) -> R<()> {
         0.0,
         "the corpse is gone"
     );
+    // (Its owner isn't there: the line waits in the window for them, and the event says they have it to read.)
+    let lines = mod_ctx(server, "local n = 0 for _, l in ipairs(storage.chat_log[0] or {}) do if serpent.line(l.text):find('corpse-got', 1, true) then n = n + 1 end end rcon.print(n)").await?;
+    check_eq!(
+        "corpse/safe",
+        lines.trim(),
+        "1",
+        "told in the window while its owner is away"
+    );
+    check!(
+        "corpse/safe",
+        feed.of("corpse_recovered")[0]["data"]["told_owner"] == true,
+        "and the event says so"
+    );
     let chars = server
         .lua("local o={} for _,c in pairs(game.surfaces[1].find_entities_filtered{type=\"character\"}) do o[#o+1]=c.unit_number..\"@\"..math.floor(c.position.x)..\":\"..c.get_item_count(\"stone-brick\") end rcon.print(table.concat(o,\" \"))")
         .await?;
@@ -442,10 +455,17 @@ async fn stopped(server: &Server, feed: &mut Feed) -> R<()> {
 async fn told_stopped(server: &Server, feed: &mut Feed, die: &str) -> R<()> {
     const NOTE: &str = "local n for _, ev in ipairs(storage.events) do if ev.engineer == 0 and ev.kind == 'engineer_died' then n = ev.data.note end end rcon.print(n or '')";
     mod_ctx(server, &format!("{SAY}say('stop') storage.engineers[0].deaths, storage.events = nil, {{}} \
-        local G, W = mod('gui'), mod('where') local log, who = G.log, W.owner_player storage.said = {{}} \
-        G.log = function(_, _, text) storage.said[#storage.said + 1] = type(text) == 'table' and text[1] or text end W.owner_player = function() return {{connected = true}} end \
-        {die}G.log, W.owner_player = log, who mod('deaths').QUIET = 60 rcon.print(1)")).await?;
+        local G, W = mod('gui'), mod('where') local tell, who = G.tell, W.owner_player storage.said = {{}} \
+        G.tell = function(_, text) storage.said[#storage.said + 1] = type(text) == 'table' and text[1] or text end W.owner_player = function() return {{connected = true}} end \
+        {die}G.tell, W.owner_player = tell, who mod('deaths').QUIET = 60 rcon.print(1)")).await?;
     let alone = mod_ctx(server, NOTE).await?;
+    let read = mod_ctx(server, "local n for _, ev in ipairs(storage.events) do if ev.engineer == 0 and ev.kind == 'engineer_died' then n = tostring(ev.data.told_owner) .. ' ' .. tostring(ev.data.act) end end rcon.print(n or '')").await?;
+    check_eq!(
+        "corpse/stopped-told",
+        read.trim(),
+        "true true",
+        "the line is read, and there is still something to do"
+    );
     let said = mod_ctx(
         server,
         "rcon.print(table.concat(storage.said, ' | ')) storage.said = nil",

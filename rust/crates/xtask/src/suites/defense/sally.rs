@@ -5,7 +5,7 @@ pub(super) async fn sally(server: &Server, feed: &mut Feed) -> R<()> {
     // A clean ground round the engineer at (0,0), armed, with a belt at (40,0) and whatever `extra` sets.
     let ground = async |extra: &str| -> R<()> {
         server
-            .mod_lua("local r=storage.engineers[0] mod('jobs').cancel(r) storage.sally=nil r.defense=r.defense or {} r.defense.told=nil r.defense.kit_on=true rcon.print(1)")
+            .mod_lua("local r=storage.engineers[0] mod('jobs').cancel(r) storage.sally=nil r.deaths=nil r.defense=r.defense or {} r.defense.kit_on=true rcon.print(1)")
             .await?;
         server
             .lua(&format!(

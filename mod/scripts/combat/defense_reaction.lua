@@ -503,10 +503,12 @@ function M.ride_hit(vehicle, event)
       jobs.over(rec, "evade-vehicle", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick,
         describe = "the " .. route.name(vehicle) .. " is under attack: driving off"})
       local guns = containers.ammo_of(vehicle)
-      util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
-        position = util.pos(vehicle.position), attackers = #hostile_near(e, 32), armed = guns ~= nil and not guns.is_empty(),
-        health = math.floor(e.health), max_health = math.floor(e.max_health), reaction = "driving away",
-        note = "The " .. route.name(vehicle) .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
+      if deaths.says(rec, "body") then
+        util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
+          position = util.pos(vehicle.position), attackers = #hostile_near(e, 32), armed = guns ~= nil and not guns.is_empty(),
+          health = math.floor(e.health), max_health = math.floor(e.max_health), reaction = "driving away",
+          note = "The " .. route.name(vehicle) .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
+      end
     end
   end
 end
@@ -565,7 +567,9 @@ function M.engineer_hit(character, event)
         end
         -- (In a fight that keeps killing it, the one report of deaths.tick says it all: no wake per hit.)
         local under = guns and ((#guns.force.players > 0 and "Another player's" or "Enemy") .. " turrets have me in range: getting out of it.")
-        if not deaths.folding(rec) then util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = util.pos(e.position), health = math.floor(e.health),
+        -- (Another force's guns are a warning of their own, said for each place.)
+        local says = deaths.says(rec, "body", now == "retreating")
+        if says or guns and not deaths.folding(rec) then util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = util.pos(e.position), health = math.floor(e.health),
           max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e), needs = needs,
           note = (under or ({fighting = "Fighting back on the move.", standing = "They are faster than me and I have no turret: fighting where I stand.",
             ["to turrets"] = "They are faster than me: going to my turrets (or putting down the ones I carry) and fighting there.",

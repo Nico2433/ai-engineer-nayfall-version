@@ -17,6 +17,7 @@ The app and the test harness: one Cargo workspace. Its version comes from `mod/i
 |---|---|
 | `lib.rs` | The modules |
 | `runner.rs` | Polls the game and decides when to start a turn; switches models |
+| `runner/events.rs` | What the model is told of each event: the sentence made from its facts |
 | `runner/tick.rs` | One poll: what is new in the game and whether a turn starts |
 | `runner/turn.rs` | A turn: its input, what its hooks do, how it ends |
 | `runner/status.rs` | The status line the game shows, and what it says the engineer is at |

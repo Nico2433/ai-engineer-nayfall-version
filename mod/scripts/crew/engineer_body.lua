@@ -2,7 +2,6 @@
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local arms = require("scripts.knowledge.arms")
-local crafts = require("scripts.crew.crafts")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
@@ -189,7 +188,6 @@ local function embody(rec, entity)
     util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The engineer's body was taken out of the world (not killed) and the job ended with it, unfinished."})
   end
   rec.entity = entity
-  crafts.reset(rec)
   kit.give_kit(rec)
   M.arm(rec)
   M.decorate(rec)
@@ -316,8 +314,10 @@ function M.respawn_dead(lookup)
           return
         end
         if not deaths.folding(rec) then
-          util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position), note = rec.respawn_note})
-          if rec.respawn_note then gui.note(rec.id, rec.respawn_note) end
+          -- (The line is for whoever plays with no app running; with one the AI wakes to act, and doesn't say it again.)
+          if rec.respawn_note then gui.tell(rec, rec.respawn_note) end
+          util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position), note = rec.respawn_note,
+            told_owner = rec.respawn_note and true, act = true})
         end
         n = n + 1
       end

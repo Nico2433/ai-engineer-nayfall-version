@@ -3,7 +3,6 @@ local access = require("scripts.core.access")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
-local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
 local base_supply = require("scripts.job.base_supply")
@@ -106,8 +105,7 @@ local function supply_done(rec, job, ph)
   if got then
     ph.taken = ph.taken + got.taken
     ph.receipts[#ph.receipts + 1] = got.receipt
-    local player = locate.owner_player(rec)
-    if player and player.connected then gui.note(rec.id, got.receipt) end
+    gui.note(rec.id, got.receipt)
   else
     ph.changed = why
   end

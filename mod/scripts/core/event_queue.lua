@@ -11,6 +11,7 @@ M.FIELDS = {
   engineer_died = {"note"}, engineer_respawned = {"position"}, owner_died = {}, research_finished = {"name"},
   engineer_attacked = {"attacker", "position", "health", "max_health", "attackers", "armed"},
   base_attacked = {"position", "what", "attackers", "turrets", "turrets_loaded", "armed"},
+  attack_over = {},
   defense_ammo_short = {"turrets_low", "reason"}, kit_gear_kept = {"note", "items"},
   goal_done = {"goal", "item", "result"}, goal_blocked = {"goal", "item", "result"},
   goal_note = {"goal", "item", "result"},

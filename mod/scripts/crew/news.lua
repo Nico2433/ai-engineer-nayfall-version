@@ -1,6 +1,5 @@
 -- What keep-busy keeps of an engineer (`rec.auto`) and how what it does is said: a line in the log the app and `observe` read (note), to its
 -- owner in the chat window too (tell). Below everything that has something to say: the goals, the fights and keep-busy itself.
-local where = require("scripts.core.where")
 local gui = require("scripts.ui.gui")
 local M = {}
 
@@ -26,17 +25,15 @@ function M.note(rec, text, told)
   s.log_n = (s.log_n or 0) + 1
   s.log[#s.log + 1] = {n = s.log_n, text = text}
   if #s.log > LOG_KEEP then table.remove(s.log, 1) end
-  local player = not told and where.owner_player(rec) or nil
-  if player then gui.note(rec.id, "build order: " .. text) end
+  if not told then gui.note(rec.id, "build order: " .. text) end
 end
 
--- Tell the owner in the chat window (as a grey progress line), and keep it for observe.
-function M.tell(rec, text)
+-- Tell the owner in the chat window (as a grey progress line; `asks`: gui.tell's), and keep it for observe.
+function M.tell(rec, text, asks)
   local s = M.state(rec)
   s.news = text
   M.note(rec, text, true)
-  local player = where.owner_player(rec)
-  if player then gui.log(rec.id, rec.name or "Engineer", text, true) end
+  gui.tell(rec, text, asks)
 end
 
 -- The same failure said once: again only when the reason is another (what was given up is tried again after a while).

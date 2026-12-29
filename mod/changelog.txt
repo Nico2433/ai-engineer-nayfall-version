@@ -107,6 +107,11 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - What it has written in the chat window (its corpse, gear it can't put away) isn't said again by the AI, and its corpse lines follow your language (English, Spanish).
+    - A wall lost doesn't count as a fight going badly; your base is told of apart from the engineer itself. When it stands still waiting for what it asked of you, it says so, and what it asks reaches the game chat while its window is shut.
+    - It speaks once when a fight starts and once more if it goes badly, not at every bite, and says how a bad one ended.
+    - Turrets it can't load are reported once, not every five minutes.
+    - A mining outpost short of power or fuel is no longer paused in your name for a drill you took out.
     - With "Take from the force's production" on, it no longer says your chests lack something before it has looked through them.
     - Better turret ammo is no longer held back for ever by a destroyed thing or a guard turret that can't be put up: after 5 minutes with nothing lost or restored, it is made.
     - A destroyed building with a better one of its kind already in its place no longer starts an empty job over and over.

@@ -13,7 +13,7 @@ pub(super) async fn stage(server: &Server, at: (f64, f64), items: &str) -> R<()>
         ))
         .await?;
     server
-        .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.hit_told=nil r.defense.kit_on=false rcon.print(1)")
+        .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.deaths=nil r.defense.hit_told=nil r.defense.kit_on=false rcon.print(1)")
         .await?;
     Ok(())
 }

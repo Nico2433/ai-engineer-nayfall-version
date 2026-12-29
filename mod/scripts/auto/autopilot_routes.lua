@@ -548,8 +548,8 @@ function P.pursue(rec, w, r, intent, goal_why)
     local step = M.milestones.recycle_step(intent.recycle, M.salvage.standing(rec, intent.recycle.machine))
     if r.told[intent.key] ~= step then
       r.told[intent.key] = step
-      tell(rec, "I can't do the next step by myself yet: " .. step .. " (for " .. intent.tech .. ").")
-      r.woken = nil
+      tell(rec, "I can't do the next step by myself yet: " .. step .. " (for " .. intent.tech .. ").", true)
+      r.woken, r.asked_at = nil, game.tick
     end
     return nil, {state = "needs_owner", say = step}
   end
@@ -570,8 +570,8 @@ function P.pursue(rec, w, r, intent, goal_why)
   end
   if ask then
     if M.milestones.request(r, intent.key, ask) == "new" then
-      tell(rec, "I need something from another planet: " .. M.milestones.request_text(ask) .. ". I'll carry on once it's here.")
-      r.woken = nil
+      tell(rec, "I need something from another planet: " .. M.milestones.request_text(ask) .. ". I'll carry on once it's here.", true)
+      r.woken, r.asked_at = nil, game.tick
     end
     r.check_at = r.check_at or (game.tick + M.milestones.CHECK_TICKS)
   end
@@ -593,7 +593,11 @@ function P.settle(rec, r, st, reason, action)
   if (st == "needs_owner" or st == "nothing_left") and r.woken ~= st then
     r.woken = st
     if st == "nothing_left" then r.said_left = reason end
-    -- (A request was told in the chat window already: the AI is told so, not to say it again.)
+    -- (What it asks for was told as it asked, maybe hours ago while it had other work: that it stands still for it now is news.)
+    if st == "needs_owner" and game.tick - (r.asked_at or -3600) >= 3600 then
+      tell(rec, "I have nothing else to do here until you " .. reason .. ".", true)
+    end
+    -- (So its owner has read it: the AI is told so, not to say it again.)
     util.emit(rec.id, st == "needs_owner" and "keep_busy_needs_owner" or "keep_busy_done",
       {surface = rec.entity.surface.name, reason = reason, told_owner = st == "needs_owner" or nil})
   end

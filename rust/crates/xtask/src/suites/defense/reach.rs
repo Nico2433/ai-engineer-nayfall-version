@@ -67,7 +67,7 @@ pub(super) async fn reach(server: &Server, feed: &mut Feed) -> R<()> {
     let told = feed.of("base_attacked").len();
     server
         .mod_lua(
-            "local r=storage.engineers[0] r.defense.told=nil local s=r.entity.surface local w=s.create_entity{name='stone-wall',position={0.5,12.5},force='player'} \
+            "local r=storage.engineers[0] r.deaths=nil local s=r.entity.surface local w=s.create_entity{name='stone-wall',position={0.5,12.5},force='player'} \
              local u=s.create_entity{name='small-biter',position={0.5,14},force='enemy'} u.disabled_by_script=true w.damage(1,game.forces.enemy,'physical',u) rcon.print(1)",
         )
         .await?;

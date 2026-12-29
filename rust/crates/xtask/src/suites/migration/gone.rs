@@ -223,7 +223,8 @@ const STATE: &str = concat!(
     "for _, p in ipairs(e[0].memory and e[0].memory.places or {}) do want(p.gone and not p.link, 'the place is not flagged') end ",
     "want(not e[3].ride and not e[3].travel and e[3].entity.valid and e[3].entity.surface.name == 'nauvis', 'the flight did not end on nauvis') ",
     "local t = (storage.tasks or {})[5] and storage.tasks[5].list[1] want(not t or t.status == 'failed' and tostring(t.reason):find('gone%-ore'), 'the task: ' .. serpent.line(t)) ",
-    "for id, n in pairs(said) do want(n <= 3, 'engineer ' .. id .. ' said it ' .. n .. ' times') end ",
+    // (Four matters of engineer 0's, one line each, kept though no player is here: two goals, the hung one and the place.)
+    "for id, n in pairs(said) do want(n <= 4, 'engineer ' .. id .. ' said it ' .. n .. ' times') end ",
     "rcon.print(table.concat(bad, '; '))",
 );
 
