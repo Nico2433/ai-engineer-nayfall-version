@@ -53,6 +53,56 @@ fn scenes() -> Vec<Scene> {
             "storage.base_supply=nil rec.own_view=nil T.n=mod('goals').outside.have(rec,'iron-plate')",
             &["T.n==300"],
         ),
+        Scene {
+            name: "a guest's clear stays a guest's when the owner speaks during the look",
+            on: true,
+            setup: "fed(20.5,0.5,'gun-turret',20) fed(20.5,8.5,'firearm-magazine',200) s.create_entity{name='biter-spawner',position={90,0},force='enemy'}",
+            act: "local C=mod('clear') T.was=C.tool C.tool=function(r,a) T.as=tostring(mod('util').asker(r).index) return T.was(r,a) end rec.speaker={index=99,tick=game.tick} T.want=tostring(mod('util').asker(rec).index) storage.base_supply=nil rec.own_view=nil tool('clear',{x=90,y=0}) rec.speaker=nil",
+            meanwhile: "C=mod('clear') if T.as and T.was then C.tool=T.was T.was=nil end",
+            want: &["T.want~='nil' and T.as==T.want"],
+        },
+        Scene {
+            name: "the owner's clear stays the owner's when a guest speaks during the look",
+            on: true,
+            setup: "fed(20.5,0.5,'gun-turret',20) fed(20.5,8.5,'firearm-magazine',200) s.create_entity{name='biter-spawner',position={90,0},force='enemy'}",
+            act: "local C=mod('clear') T.was=C.tool C.tool=function(r,a) T.as=tostring(mod('util').asker(r).index) return T.was(r,a) end rec.speaker=nil storage.base_supply=nil rec.own_view=nil tool('clear',{x=90,y=0}) rec.speaker={index=99,tick=game.tick}",
+            meanwhile: "C=mod('clear') if T.as and T.was then C.tool=T.was T.was=nil end",
+            want: &["T.as=='nil'"],
+        },
+        Scene {
+            name: "a new order while it looks takes its place: nothing goes up",
+            on: true,
+            setup: "f.recipes['gun-turret'].enabled=f.technologies['gun-turret'].researched fed(40.5,0.5,'gun-turret',200) fed(40.5,4.5,'firearm-magazine',800)",
+            act: "storage.base_supply=nil tool('fortify',{x=15,y=0,walls=false}) J.start(rec,'steps',{steps={{action='walk_to',x=-20,y=0}}})",
+            meanwhile: "",
+            want: &[
+                "s.count_entities_filtered{type='ammo-turret'}==0",
+                "e.position.x<-10",
+                "rec.job==nil",
+            ],
+        },
+        Scene {
+            name: "a 0.2.80 save caught in arm's look goes on through the door",
+            on: true,
+            setup: "fed(40.5,0.5,'firearm-magazine',150) e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
+            act: "storage.base_supply=nil rec.own_view=nil J.start(rec,'steps',{steps={{action='walk_to',x=0,y=0}}}) local j=rec.job j.steps={{action='look'},{action='equip',tag='arm',args={},plan=true}} j.index=1 j.defense='arm' j.tolerant=true local L=mod('look') L.migrate() L.migrate() T.kind=rec.job.kind",
+            meanwhile: "",
+            want: &[
+                "T.kind=='door'",
+                "e.get_item_count('firearm-magazine')>=100",
+            ],
+        },
+        Scene {
+            name: "a 0.2.80 save caught in fortify's look goes on through the door",
+            on: true,
+            setup: "f.recipes['gun-turret'].enabled=f.technologies['gun-turret'].researched fed(40.5,0.5,'gun-turret',200) fed(40.5,4.5,'firearm-magazine',800)",
+            act: "storage.base_supply=nil rec.own_view=nil J.start(rec,'steps',{steps={{action='walk_to',x=0,y=0}}}) local j=rec.job j.steps={{action='look'}} j.index=1 j.defense='look' j.looks_for={x=15,y=0,walls=false,looked=true} local L=mod('look') L.migrate() T.kind=rec.job.kind",
+            meanwhile: "",
+            want: &[
+                "T.kind=='door'",
+                "s.count_entities_filtered{type='ammo-turret',position={15,0},radius=16}>=2",
+            ],
+        },
         scene(
             "a shell its chests may hold isn't called missing before they are read",
             "fed(20.5,0.5,'explosive-cannon-shell',50) put('tank',4,4).get_inventory(defines.inventory.car_trunk).insert{name='cannon-shell',count=600}",
@@ -181,6 +231,36 @@ async fn makers(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// It dies while it looks: the call that waited is not run when it is back.
+async fn dies(server: &Server) -> R<()> {
+    server
+        .lua(&format!(
+            "{PRE}{CLEAN} settings.global['ai-engineer-use-force-production']={{value=true}} f.recipes['gun-turret'].enabled=f.technologies['gun-turret'].researched fed(40.5,0.5,'gun-turret',200) fed(40.5,4.5,'firearm-magazine',800) storage.base_supply=nil mod('tools').run(0,'fortify',{{x=15,y=0,walls=false}}) assert(rec.job and rec.job.kind=='door','no door') e.die() rcon.print(1)"
+        ))
+        .await?;
+    wait_ticks(server, 60).await?;
+    // (No player is connected here: a stand-in for its owner brings it back.)
+    let back = server
+        .lua(
+            "__ai-engineer-nayfall__ local s,f=game.surfaces[1],game.forces.player mod('engineer_body').respawn({force=f,color={1,1,1},surface=s},storage.engineers[0]) rcon.print(tostring(storage.engineers[0].entity~=nil and storage.engineers[0].entity.valid))"
+        )
+        .await;
+    println!("unread: back {back:?}");
+    wait_ticks(server, 900).await?;
+    let got = server
+        .lua(&format!(
+            "{PRE} rcon.print(s.count_entities_filtered{{type='ammo-turret'}}..' '..tostring(rec.job and rec.job.kind))"
+        ))
+        .await?;
+    check!(
+        "far-stock/unread",
+        got.starts_with("0 ") && !got.contains("door"),
+        "after a death the call that waited is dropped: {got}"
+    );
+    server.lua(&format!("{PRE}{CLEAN} rcon.print(1)")).await?;
+    Ok(())
+}
+
 /// The look, walking: back and forth 9 tiles while it is made, it still ends. (Fewer cells a tick: it takes longer than a step.)
 async fn walking(server: &Server) -> R<()> {
     server
@@ -218,7 +298,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     // (Both are played whatever the first says.)
     let walked = walking(server).await.and(refused(server).await);
     let walked = walked.and(told(server).await);
-    let walked = walked.and(makers(server).await);
+    let walked = walked.and(makers(server).await).and(dies(server).await);
     let kit = restock(server).await;
     let scenes = run(server, "far-stock/unread", &scenes()).await;
     walked.and(kit).and(scenes)
