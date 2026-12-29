@@ -104,7 +104,8 @@ function M.asker(rec)
   return {index = state == "guest" and p.index or (state == "lapsed" and -1 or nil)}
 end
 function M.as(rec, asker, fn, ...)
-  if not asker then return pcall(fn, ...) end
+  -- (Only the table M.asker gives: a walk in an older save kept a player's number under that name.)
+  if type(asker) ~= "table" then return pcall(fn, ...) end
   local was = rec.task_asker
   rec.task_asker = asker
   local ok, out = pcall(fn, ...)
