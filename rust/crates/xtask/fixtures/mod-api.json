@@ -4489,6 +4489,7 @@
     "threat": "function",
     "tile": "function",
     "tower_ok": "function",
+    "try": "function",
     "turn": "function",
     "turret_spare": "function",
     "turret_total": "function",
