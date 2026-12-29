@@ -239,10 +239,10 @@ local kind_steps = {
         -- (Stuck with none of an insert's item held: that says `none` too, as the kind's own failures do.)
         local stuck = job.steps[job.index]
         local none = stuck.action == "insert" and e.get_item_count({name = stuck.item, quality = stuck.quality or "normal"}) == 0
-        skip_step(rec, job, stuck, none and {message = why, no = "none"} or why)
+        skip_step(rec, job, stuck, {message = why, no = none and "none" or nil, walk = {code = "hung"}})
         engineer.halt(rec)
       else
-        step_failure(job, why)
+        step_failure(job, {message = why, walk = {code = "hung"}})
       end
     end
     if job.again then
