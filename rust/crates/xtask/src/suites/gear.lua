@@ -286,6 +286,13 @@ row("a tenth less in the first slot stays", holds(SMG, TENTH), "general=submachi
 row("and the better one there stays too", holds(TENTH, SMG), "general=fx-smg-110(firearm)")
 row("a fifth less gives way", holds(SMG, FIFTH), "general=fx-smg-120(firearm)")
 
+-- 21. The support gun is the priority gun where it can hurt the toughest in mind; only else does the toughest-enemy rule name one. (A
+-- shotgun's whole shot at one small biter is mostly wasted: the rule used to name the submachine gun.)
+local three = {hold = {SMG, SHOTGUN, LONG}, ammo = {[PAST] = 100, [PLAIN_SHELL] = 200, [LONG_MAG] = 100}, top = "small-biter", enemies = {"small-biter"}}
+row("against small biters the long rifle is the priority gun", three, "general=shotgun(shotgun-shell) priority=fx-long-rifle(fx-long) backup=submachine-gun(fx-past)")
+row("and beside a submachine gun that hits what is near", {hold = {SMG, SHOTGUN, LONG}, ammo = {[GREEN] = 200, [PLAIN_SHELL] = 200, [LONG_MAG] = 100},
+  top = "small-biter", enemies = {"small-biter"}}, "general=submachine-gun(uranium) priority=fx-long-rifle(fx-long) spare=shotgun(shotgun-shell)")
+
 -- 9. Every gun weighed, the best first.
 do
   local _, r = said(plain)
