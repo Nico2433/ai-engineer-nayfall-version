@@ -541,7 +541,6 @@ local function may_end_short(plan, mags)
   return have < threat.rounds_for(plan.ammo, plan.shots * SIEGE_UNITS) + plan.blocked and ("I have " .. have .. " rounds for about " .. plan.shots ..
     " shots, and biters in the way may take half: I may end short of the last nest") or nil
 end
--- What a siege that ran out of rounds with `left` standing says: how many more, and what is left where.
 -- "1 nest and 2 worms left at {x = .., y = ..}": what of `left` a siege couldn't finish.
 local function siege_left(left)
   local nests, worms, nest = 0, 0, nil
@@ -551,6 +550,7 @@ local function siege_left(left)
   local function some(n, what) return n .. " " .. what .. (n == 1 and "" or "s") end
   return some(nests, "nest") .. " and " .. some(worms, "worm") .. " left at " .. serpent.line(util.pos((nest or left[1]).position))
 end
+-- What a siege that ran out of rounds with `left` standing says: how many more, and what is left where.
 local function siege_short(e, plan, left)
   local shots = plan.rate and siege_shots(left, plan.ammo, plan.rate, plan.mult)
   if not shots then return nil end
