@@ -17,7 +17,6 @@ local link = require("scripts.net.bridge_app")
 local ai_turn = link.ai_turn
 local models = require("scripts.net.bridge_models")
 local stopped = require("scripts.crew.stopped")
-local deaths = require("scripts.crew.deaths")
 local M = {}
 
 local MAX_MESSAGE = 2000
@@ -236,8 +235,7 @@ function M.clear(player, id)
   local owned = id and storage.engineers[id]
   if not (owned and owned.owner == player.index) then return end -- (owners only, rechecked here, right before it changes)
   -- (On the record: a dead engineer has a reminder and an order waiting for its drills too.)
-  -- (With nothing lying there is nothing for it to hold.)
-  jobs.stop(owned, (deaths.any(owned) or not (owned.entity and owned.entity.valid)) and "chat" or nil); owned.remind = nil
+  jobs.stop(owned); owned.remind = nil -- (a new chat is about the talk: it holds nothing)
   -- (Counted: the app sees a clear in the poll even when the event is lost.)
   owned.chat_gen = (owned.chat_gen or 0) + 1
   gui.clear(id)

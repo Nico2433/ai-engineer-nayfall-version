@@ -143,7 +143,9 @@
   },
   "stop": {
     "ok": true,
-    "result": {}
+    "result": {
+      "held": "work on your goals: held since Stop, until a new message or Autopilot turned on"
+    }
   },
   "unpaired": {
     "ok": true,

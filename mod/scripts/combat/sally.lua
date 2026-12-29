@@ -5,7 +5,7 @@ local enemies = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local job_chain = require("scripts.core.job_chain")
-local crafts = require("scripts.crew.crafts")
+local stopped = require("scripts.crew.stopped")
 local jobs_policy = require("scripts.job.jobs_policy")
 local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.knowledge.arms")
@@ -65,7 +65,7 @@ local function free(rec, s, other)
   if e.health < e.max_health * 0.5 then return false, "I'm hurt" end
   local job = rec.job
   if not jobs.may_break(rec, "sally", other) then
-    if crafts.held(rec) then return false, "I was stopped, and until a new message or Autopilot turned on I only do what I'm asked" end
+    if stopped.holds(rec, "sally") then return false, "I was stopped, and until a new message or Autopilot turned on I only do what I'm asked" end
     if rec.defense and rec.defense.kit_on == false then return false, "my own errands are switched off (defense kit)" end
     if locate.aboard(rec) or e.vehicle then return false, "I'm aboard a vehicle" end
     return false, (other and "it's another player's and " or "") .. "I'm busy" .. (job and job.describe and (": " .. tostring(job.describe)) or "")
