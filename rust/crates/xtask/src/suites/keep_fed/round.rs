@@ -35,6 +35,13 @@ const FILLED: &str = "pack(200) rec.auto.tries, rec.auto.aside = nil, nil for _,
     local a = plan() local whose = {upkeep = game.tick, what = a.describe} mod('jobs').start(rec, a.kind, a.args, whose) \
     storage.round[1].get_fuel_inventory().insert{name = 'coal', count = 20} rcon.print(#a.args.steps)";
 
+/// All the coal it holds goes to one furnace, which burns one while it is walked to; a chest of its own beside it holds more.
+const BURNT: &str = "storage.round = {} pack(10) rec.auto.tries, rec.auto.aside = nil, nil local m = own('stone-furnace', 9, 3) \
+    m.get_fuel_inventory().insert{name = 'coal', count = 2} local c = own('steel-chest', 12.5, 3.5) c.insert{name = 'coal', count = 100} \
+    local a = plan() mod('jobs').start(rec, a.kind, a.args, {upkeep = game.tick, what = a.describe}) m.get_fuel_inventory().remove{name = 'coal', count = 1} rcon.print(1)";
+const BURNT_LOOK: &str = "rcon.print(helpers.table_to_json{fuel = storage.round[1].get_fuel_inventory().get_item_count('coal'), \
+    chest = storage.round[2].get_item_count('coal'), busy = rec.job ~= nil})";
+
 /// Twenty-five empty furnaces near by and an empty boiler behind them. In the plan: its stops, the boiler's place, and whether the nearest
 /// stop still comes first.
 const MANY: &str = "storage.round = {} pack(1000) rec.auto.tries, rec.auto.aside = nil, nil for i = 0, 24 do own('stone-furnace', -16 + i % 5 * 3, 10 + math.floor(i / 5) * 3) end \
@@ -111,6 +118,16 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         T,
         filled["coal"] == json!([20, 20, 20]) && filled["busy"] == false,
         "a furnace filled meanwhile is left at its level: {filled}"
+    );
+    run(CLEAN).await?;
+    run(BURNT).await?;
+    wait_ticks(server, 600).await?;
+    let burnt = read(BURNT_LOOK).await?;
+    println!("a coal burnt on the way: {burnt}");
+    check!(
+        T,
+        burnt == json!({"fuel": 11, "chest": 100, "busy": false}),
+        "what burns while it walks there isn't gone for: {burnt}"
     );
     run(CLEAN).await?;
     let many = read(MANY).await?;

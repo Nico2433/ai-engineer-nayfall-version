@@ -186,7 +186,9 @@ local function start(rec, args)
   local job = {target = target, item = args.item, count = args.count, recipe = args.recipe, swap = args.swap,
     gun_part = args.tag == "ammo" and target.type == "ammo-turret" or nil, describe = "putting " .. args.item .. " into " .. target.name}
   -- (`upto`: until it holds that many; what the upkeep put in meanwhile counts, and with all of it in nothing is fetched.)
-  job.upto = args.upto and args.count or nil
+  -- (A number: `count` of them at most, and never past that level. A burner goes on burning while it is walked to: what it lacks by
+  -- then isn't got for it.)
+  job.upto = args.upto == true and args.count or args.upto or nil
   job.quality = args.quality ~= "normal" and args.quality or nil
   if up_to_it(job) then return job end
   -- (A higher quality is only what is in the pack: nothing is fetched or made of it.)
@@ -194,7 +196,7 @@ local function start(rec, args)
   if jobs_making.no_drills(rec, {item = args.item, no_drills = args.no_drills}) then args.drills_ready = true end
   -- (A burner is got only what it lacks of its level. A turret's trip sets out for the whole of it, as it did.)
   local count = args.count
-  if job.upto and fuel_slot(target) then count = job.upto - in_it(job) end
+  if job.upto and fuel_slot(target) then count = math.min(count, job.upto - in_it(job)) end
   -- (What it never takes isn't fetched first.)
   local never = rec.entity.get_item_count(args.item) < (count or 1) and M.never_takes(rec, target, args.item)
   if never then util.fail(target.name .. " won't accept " .. args.item .. never) end
@@ -309,7 +311,7 @@ function M.insert_tick(rec, job)
       return M.insert_equipment(rec, job)
     end
     if job.upto then
-      local short = job.upto - in_it(job)
+      local short = math.min(job.count, job.upto - in_it(job))
       -- (A trip sets out with its rounds still being made by hand: they are waited for here.)
       if util.turret_spare(e, job.item) < short and crafts.pending(rec, job.item) then return nil end
       job.count, job.upto = short, nil

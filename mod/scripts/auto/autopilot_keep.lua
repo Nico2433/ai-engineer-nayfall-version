@@ -117,10 +117,11 @@ function P.action(rec)
       local arms = e.surface.find_entities_filtered{type = "inserter", position = {k.x, k.y}, radius = k.r + 3, force = e.force}
       burners = ap_survey.hand_fed(rec, burners, arms, ap_survey.belt_boilers(arms))
       -- (The same fuel step autopilot runs for its own machines: engineer's stock, chests, the force's production, then mining.)
-      -- (Drills that fuel each other are the round's loops: left alone, and one coal once all are out, as keep-busy's.)
+      -- (Drills that fuel each other are left alone, and get one coal once all are out, as keep-busy's. Not `loop_drills`: whose spare
+      -- coal is taken for the rest, and these are the player's.)
       local loops = {}
       for _, b in ipairs(burners) do if feed.loop(b) then loops[#loops + 1] = b end end
-      local w = {burners = burners, furnaces = {}, plate_chests = {}, loop_drills = loops, count = {}, mine_chests = {}}
+      local w = {burners = burners, furnaces = {}, plate_chests = {}, loop_drills = {}, loops = loops, count = {}, mine_chests = {}}
       action = ap_upkeep.maintenance(rec, w, true)
     end
     memory.keep_note(rec, o, not action and why or nil)

@@ -32,18 +32,35 @@ const FREE: &str = "local i1 = F.inputs[1] local c = s.find_entities_filtered{ty
     if kept > 0 then inv.insert{name = i1.item, count = kept} end rcon.print(helpers.table_to_json(p))";
 
 pub(super) async fn cases(cx: &Cx<'_>) -> R<()> {
-    for (case, code) in [("armfuel", ARM), ("feedfree", FREE)] {
+    // (A world with nothing to burn: what is held that burns goes in, as the round gives it to a furnace.)
+    let bare = ARM.replace("rocket-fuel", "solid-fuel").replace(
+        "local a, p = plan()",
+        "local was = storage.fuel_items storage.fuel_items = {[s.name] = {fuel = 'coal', till = game.tick + 600, none = true}} local wood = rec.entity.remove_item{name = 'wood', count = 100000} local a, p = plan() storage.fuel_items = was if wood > 0 then rec.entity.insert{name = 'wood', count = wood} end",
+    );
+    for (case, code) in [
+        ("armfuel", ARM),
+        ("armbare", bare.as_str()),
+        ("feedfree", FREE),
+    ] {
         let v = cx.json(&format!("@GOAL@{PLAN}{code}")).await?;
         println!("read\t{case}\t{v}");
-        if case == "armfuel" {
+        if case != "feedfree" {
             let arm = v["arm"]
                 .as_str()
                 .unwrap_or("")
                 .trim_start_matches("arm at ");
             let burnt = v["steps"].as_array().into_iter().flatten().any(|st| {
                 st.as_str()
-                    .is_some_and(|st| st.contains("rocket-fuel") && st.ends_with(arm))
+                    .is_some_and(|st| st.contains("-fuel") && st.ends_with(arm))
             });
+            if case == "armbare" {
+                check!(
+                    "fluid-lines",
+                    burnt,
+                    "armbare: with nothing to burn on the world an arm gets the solid fuel held: {v}"
+                );
+                continue;
+            }
             check!(
                 "fluid-lines",
                 !arm.is_empty() && !burnt,

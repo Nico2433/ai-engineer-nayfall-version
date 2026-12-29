@@ -3,6 +3,7 @@
 -- tells nobody, starts no job, fetches nothing and writes nothing of its own: whoever wants to put something into a machine asks
 -- here and does the rest.
 local containers = require("scripts.core.containers")
+local drills = require("scripts.core.drills")
 local crafts = require("scripts.crew.crafts")
 local inventory = require("scripts.core.inventory")
 local core_proto = require("scripts.core.proto")
@@ -86,16 +87,13 @@ function M.loop(machine)
     -- (An electric drill takes no fuel: no ring with one in it feeds itself.)
     if seen[d.unit_number] or not d.get_fuel_inventory() then return nil end
     seen[d.unit_number], ring[#ring + 1] = true, d
-    local ore = d.mining_target
-    local products = ore and ore.prototype.mineable_properties.products
-    if products then
-      local burns = false
-      for _, p in ipairs(products) do
-        local item = p.type == "item" and prototypes.item[p.name]
-        burns = burns or (item and item.fuel_value > 0) or false
-      end
-      if not burns then return nil end
+    -- (One whose ore is used up gives the next nothing: they are fuelled like any other.)
+    local ore, burns = drills.ore_under(d), false
+    for _, p in ipairs(ore and ore.prototype.mineable_properties.products or {}) do
+      local item = p.type == "item" and prototypes.item[p.name]
+      burns = burns or (item and item.fuel_value > 0) or false
     end
+    if not burns then return nil end
     d = core_proto.drill_target(d)
   until not (d and d.type == "mining-drill") or d == machine
   return d == machine and ring or nil

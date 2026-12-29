@@ -112,10 +112,10 @@ function P.report_stuck_drills(rec)
 end
 
 -- A stop of the fuel round. `rank`: how urgent, for the round's cut (boilers first, then what is about to go out).
-local function fuelling(entity, item, level, rank)
-  local visit = insert(entity, item, level)
-  -- (Up to this many, not this many more: what another engineer put in meanwhile counts.)
-  visit.rank, visit.step.upto = rank, true
+local function fuelling(entity, item, count, level, rank)
+  local visit = insert(entity, item, count)
+  -- (Never past `level`: what another engineer put in meanwhile counts.)
+  visit.rank, visit.step.upto = rank, level
   return visit
 end
 
@@ -136,7 +136,7 @@ local function maintenance(rec, w, refuel_only, own_only)
   end
   -- A loop that went out (all its drills empty) restarts with one coal.
   local dead, seen = {}, {}
-  for _, drill in ipairs(w.loop_drills) do
+  for _, drill in ipairs(w.loops or w.loop_drills) do
     local ring = not seen[drill.unit_number] and feed.loop(drill)
     local out = ring
     for _, d in ipairs(ring or {}) do
@@ -165,7 +165,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       local f = may_visit(drill) and feed.choose(rec, drill.prototype, drill, ask) or nil
       if f == fuel_item then world_dead = true end
       if f then spare[f] = spare[f] or e.get_item_count({name = f, quality = ask.quality[f] or "normal"}) end
-      if f and spare[f] > 0 then todo[#todo + 1] = fuelling(drill, f, 1, 2); spare[f] = spare[f] - 1 end
+      if f and spare[f] > 0 then todo[#todo + 1] = fuelling(drill, f, 1, 1, 2); spare[f] = spare[f] - 1 end
     end
     local low = {}
     for _, b in ipairs(w.burners) do
@@ -185,7 +185,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       local want = may_visit(l.entity) and feed.wants(rec, l.entity, "fuel", ask) or nil
       local f = want and want.item
       if want and want.n > 0 then
-        local visit = fuelling(l.entity, f, l.fuel + want.n, want.rank)
+        local visit = fuelling(l.entity, f, want.n, l.fuel + want.n, want.rank)
         visit.step.quality = want.quality
         todo[#todo + 1] = visit
         spare[f] = spare[f] - want.n

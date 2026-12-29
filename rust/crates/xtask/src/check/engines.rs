@@ -64,7 +64,7 @@ pub(super) const ROWS: &[Row] = &[
     ("gear-choice", r"\barms\.(?:pick|supply|craftable|makeable|in_chests|gun_value|crowd_value)[({]", "arms.pick{cats=c}", "combat/gear* knowledge/arms", "which gun and which ammo is GEAR's to say: ask combat/gear"),
     ("feed-table", r"\bfeed_decide\b", "require(x.feed_decide)", "job/feed*", "the working-out is asked through job/feed alone"),
     // Which fuel a burner is given: FEED's. What a plan counts on and a vehicle's own choice are counted.
-    ("fuel-choice", r"\b(?:best_fuel|held_fuel|carried_fuel)\(", "reach.held_fuel(burner,e)", "job/feed*", "which fuel a machine gets is FEED's to say: ask feed.choose or feed.wants"),
+    ("fuel-choice", r"\b(?:best_fuel|held_fuel|carried_fuel)\(|\breach\.fuels\(", "reach.held_fuel(burner,e)", "job/feed*", "which fuel a machine gets is FEED's to say: ask feed.choose or feed.wants"),
     ("gear-table", r"\bgear_decide\b", "require(x.gear_decide)", "combat/gear*", "the working-out is asked through combat/gear alone"),
     ("turret-ammo", r"\bfeed_turret\([^)]", "util.feed_turret(e,inv,a,n)", "combat/defense_upkeep", "a turret is loaded by the upkeep: tell it the turret, the rounds and the number (defense.load_turret)"),
     ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),

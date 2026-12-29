@@ -125,6 +125,19 @@ const LOOP_SET: &str = "for x = -11, -6 do for y = 4, 7 do s.create_entity{name 
 const LOOP_LOOK: &str = "rcon.print(helpers.table_to_json{pack = e.get_item_count('coal'), a = storage.m[1].get_fuel_inventory().get_item_count('coal'), \
     b = storage.m[2].get_fuel_inventory().get_item_count('coal')})";
 
+/// A player's: two drills that fuel each other, with plenty, and an empty furnace. No coal in the pack, the force's production not to be taken from.
+const SPARE_SET: &str = "for x = -11, -6 do for y = 4, 7 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 5000} end end \
+    local function put(name, x, y) return s.create_entity{name = name, position = {x, y}, force = f} end \
+    storage.m = {put('burner-mining-drill', -9, 5), put('burner-mining-drill', -7, 5), put('stone-furnace', -8, 0)} \
+    storage.m[1].direction = defines.direction.east storage.m[2].direction = defines.direction.west \
+    for i = 1, 2 do storage.m[i].get_fuel_inventory().insert{name = 'coal', count = 40} end rcon.print(1)";
+const SPARE_LOOK: &str = "local o = {} for i, m in ipairs(storage.m) do o[i] = m.get_fuel_inventory().get_item_count('coal') end rcon.print(helpers.table_to_json(o))";
+
+/// The ore under the second drill of a pair is used up, both are out.
+const DRY_SET: &str = "for x = -11, -9 do for y = 4, 7 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 5000} end end \
+    storage.m = {own('burner-mining-drill', -9, 5), own('burner-mining-drill', -7, 5)} \
+    storage.m[1].direction = defines.direction.east storage.m[2].direction = defines.direction.west e.insert{name = 'coal', count = 200} rcon.print(1)";
+
 const LABFUEL_SET: &str = "f.technologies['logistic-science-pack'].researched = false f.research_queue = {} f.add_research('logistic-science-pack') \
     storage.m = {own('aie-burner-lab', -8.5, 0.5)} e.insert{name = 'coal', count = 100} e.insert{name = 'automation-science-pack', count = 100} rcon.print(1)";
 const LABFUEL_LOOK: &str = "local lab = storage.m[1] rcon.print(helpers.table_to_json{packs = lab.get_inventory(defines.inventory.lab_input).get_item_count('automation-science-pack'), \
@@ -324,6 +337,40 @@ async fn keeploop(server: &Server) -> R<()> {
     forget(server, id).await
 }
 
+async fn keepspare(server: &Server) -> R<()> {
+    scene(server, SPARE_SET).await?;
+    let id = order(server, "fuel", -8.0, 3.0, 8).await?;
+    let from = tick(server).await?;
+    let v = loop {
+        wait_ticks(server, 120).await?;
+        let v = modj(server, &format!("{PRELUDE}{SPARE_LOOK}")).await?;
+        if int(&v[2]) > 0 || tick(server).await? > from + 10800 {
+            break v;
+        }
+    };
+    println!("read\tkeepspare\t{} ticks\t{v}", tick(server).await? - from);
+    check!(
+        T,
+        int(&v[2]) > 0 && int(&v[0]) >= 38 && int(&v[1]) >= 38,
+        "keepspare: the furnace is fuelled, and not with the coal of a player's drills: {v}"
+    );
+    forget(server, id).await
+}
+
+async fn drypair(server: &Server) -> R<()> {
+    scene(server, DRY_SET).await?;
+    let id = order(server, "fuel", -8.0, 5.0, 6).await?;
+    wait_ticks(server, WINDOW).await?;
+    let v = modj(server, &format!("{PRELUDE}{LOOP_LOOK}")).await?;
+    println!("read\tdrypair\tafter {WINDOW} ticks\t{v}");
+    check!(
+        T,
+        int(&v["a"]) >= 10,
+        "drypair: a drill the other no longer feeds is fuelled like any other: {v}"
+    );
+    forget(server, id).await
+}
+
 async fn keeplabfuel(server: &Server) -> R<()> {
     scene(server, LABFUEL_SET).await?;
     let id = order(server, "both", -8.0, 0.0, 6).await?;
@@ -367,6 +414,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     feedfar(server).await?;
     feednone(server).await?;
     keeploop(server).await?;
+    keepspare(server).await?;
+    drypair(server).await?;
     keeplabfuel(server).await?;
     keeplabs(server).await?;
     println!("read\ttime\t{} s", started.elapsed().as_secs());
