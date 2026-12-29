@@ -14,7 +14,7 @@
 3 read production/block_goal: a sentence read to decide: why-codes 1b
 1 read production/block_parts: a sentence read to decide: why-codes 1b
 1 read production/block_shape: a sentence read to decide: why-codes 1b
-3 read production/cells_build: a sentence read to decide: why-codes 1b
+2 read production/cells_build: a sentence read to decide: why-codes 1b
 1 read production/cells_labs: a sentence read to decide: why-codes 1b
 1 read production/cells_upkeep: a sentence read to decide: why-codes 1b
 1 read production/fluid_line_place: a sentence read to decide: why-codes 1b

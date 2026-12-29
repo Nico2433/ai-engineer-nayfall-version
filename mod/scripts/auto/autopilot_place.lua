@@ -174,7 +174,7 @@ end
 -- nothing) or "try", before = steps that go ahead of the parts, after = steps that go
 -- with the last trip, as_stands = the ground is taken as it stands (not asked, nothing moved), behind = {item, step}: that step goes right
 -- behind the first part of that item}. Keeps nothing but that count. Gives a state and:
---   "wait": the action or nil, why it waits, and (while things are got) what it gets
+--   "wait": the action or nil, why it waits, and (while things are got) what it gets and get_items' code, if any
 --   "done": the steps, none (`.out`: a player took out what is missing)
 --   "taken": what stands where, and whether that was so REPLANS times in a row
 --   "trip": the steps, and whether more are left
@@ -205,8 +205,8 @@ function P.stage(rec, w, t)
   if not t.as_stands and t.row ~= "goal" then steps = ap_footprint.clear_way(rec, steps, t.places) end
   for _, step in ipairs(steps) do if not own[step] then need(step) end end
   for _, x in ipairs(t.extra or {}) do list[#list + 1] = x end
-  local action, waiting, busy = get_items(rec, w, list, t.label, t.opts)
-  if busy then return "wait", action, waiting, list end
+  local action, waiting, busy, code = get_items(rec, w, list, t.label, t.opts)
+  if busy then return "wait", action, waiting, list, code end
   -- (In a row: the count ends when a trip goes, not at a look taken while things are still being got.)
   if t.row == "plan" then ap_core.state(rec).replans[t.key] = nil end
   if #steps == 0 and not (t.before and t.before[1]) and (out or not after[1]) then

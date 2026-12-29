@@ -647,7 +647,7 @@ function P.init(M, shared)
     end
     local room, back
     if b.bus then room, back = bus_ends(rec, h) end
-    local how, first, second = h.stage(rec, w, {label = "machines for " .. goal.item, places = block_places(b, list), row = "goal", before = room})
+    local how, first, second, _, code = h.stage(rec, w, {label = "machines for " .. goal.item, places = block_places(b, list), row = "goal", before = room})
     if how == "taken" then return ground_taken(goal, first) end
     local action, waiting, steps, partial
     if how == "wait" then action, waiting = first, second else steps, partial = first, second end
@@ -662,7 +662,7 @@ function P.init(M, shared)
     if not steps then
       -- Waiting for plates to build with: the other goals' machines aren't fed plates meanwhile, or they'd
       -- take them as fast as they're smelted and this would never be built.
-      if not action and waiting and waiting:find("to smelt", 1, true) then s.saving_plates = {goal = goal.id, till = game.tick + 1200} end
+      if not action and code and code.code == "smelting" then s.saving_plates = {goal = goal.id, till = game.tick + 1200} end
       return action, waiting
     end
     if s.saving_plates and s.saving_plates.goal == goal.id then s.saving_plates = nil end
