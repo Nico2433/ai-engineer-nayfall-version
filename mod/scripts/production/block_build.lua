@@ -4,6 +4,7 @@
 --
 -- The taps go in last, in one tick or in groups that each leave every line whole (block_taps.lua). So no death, save or failure
 -- leaves a line cut. What each step undoes to is written to the block first, and run back when the laying breaks off.
+local words = require("scripts.words.init")
 local supply = require("scripts.job.supply")
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
@@ -336,7 +337,7 @@ end
 function phases.read(b, rec)
   local e = rec.entity
   local bus, why = bus_read.read(e.surface, e.force, b.mark)
-  if not bus then return blocked(b, tostring(why), "NO_BUS") end
+  if not bus then return blocked(b, words.say(why), "NO_BUS") end
   b.bus = bus
   bus.surface = e.surface.index
   -- (Before the game minute the budget takes: a side this bus doesn't have is refused at once.)

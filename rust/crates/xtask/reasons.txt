@@ -58,8 +58,6 @@
 2 said production/block_power: sentences returned, to words/ with its folder (why-codes 2a)
 8 said production/block_shape: sentences returned, to words/ with its folder (why-codes 2a)
 1 said production/block_site: sentences returned, to words/ with its folder (why-codes 2a)
-1 said production/bus_read: sentences returned, to words/ with its folder (why-codes 2a)
-5 said production/bus_taps: sentences returned, to words/ with its folder (why-codes 2a)
 8 said production/cells_build: sentences returned, to words/ with its folder (why-codes 2a)
 4 said production/cells_feed: sentences returned, to words/ with its folder (why-codes 2a)
 2 said production/cells_labs: sentences returned, to words/ with its folder (why-codes 2a)

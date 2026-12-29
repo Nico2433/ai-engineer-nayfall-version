@@ -4,6 +4,7 @@
 --
 -- The block's frame: x along the flow, y away from the bus, (0, 0) on the nearest line. A site: {m, o (core/frame.lua), x0
 -- (the bus tile of block x = 0), side, lines = {y per branch}, at = {splitter x per branch}, taps (bus_taps.plan)}.
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local frame = require("scripts.core.frame")
 local geometry = require("scripts.core.geometry")
@@ -207,7 +208,7 @@ local function next_place(search, why, far)
   local first = search.asked and asked_side(search) or side_text(search, 1) .. ": "
   local lead, code = no_room(search)
   search.code = code
-  search.refusal = lead .. first .. tostring(search.why[1]) .. "; " .. side_text(search, 2) .. ": " .. tostring(search.why[2])
+  search.refusal = lead .. first .. words.say(search.why[1]) .. "; " .. side_text(search, 2) .. ": " .. words.say(search.why[2])
   return true
 end
 
@@ -238,7 +239,7 @@ function M.step(search, rec, clock)
     if search.asked and search.s > 1 then
       local lead, code = no_room(search)
       search.code = code
-      search.refusal = lead .. asked_side(search) .. tostring(search.why[1]) .. (search.far and search.far[1] and ". It can be done " or ". There is room ") .. side_text(search, 2) ..
+      search.refusal = lead .. asked_side(search) .. words.say(search.why[1]) .. (search.far and search.far[1] and ". It can be done " or ". There is room ") .. side_text(search, 2) ..
         (search.named and ": ask again with side " .. bus_read.side_name(search.bus, search.sides[2]) or ": mark there, or on the bus itself, and ask again")
       return true
     end

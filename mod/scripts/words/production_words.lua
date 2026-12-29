@@ -6,6 +6,10 @@ local function by_hand(drill)
     "one drill and chest, not an outpost: you keep it fueled or powered, no rate promised"
 end
 
+local function a_bus(r)
+  return "a bus is two belts or more side by side, going the same way, at most " .. r.gap .. " free tiles apart, each " .. r.run .. " tiles or longer"
+end
+
 return {
   -- `name`: the resource (all of these until the next blank line).
   no_resource = function(r)
@@ -99,6 +103,54 @@ return {
   end,
   farm_no_side = function(r)
     return "no room beside the " .. r.tower .. " at " .. serpent.line(r.at) .. " for an inserter and a chest"
+  end,
+  -- Why a tap doesn't go in (bus_taps). `at`: the tile; tap_no_belt: what `stands` there, `name` unless it is a
+  -- tunnel below.
+  tap_no_belt = function(r)
+    return "no plain belt to work on at " .. serpent.line(r.at) .. ": " .. (r.stands and (r.name or "a tunnel below") or "nothing")
+  end,
+  tap_in_way = function(r)
+    return (r.name or "a tunnel below") .. " is in the way at " .. serpent.line(r.at)
+  end,
+  tap_short_underground = function(r)
+    return r.belt .. " has no underground that reaches three tiles"
+  end,
+  tap_no_splitter = function(r)
+    return r.belt .. " has no splitter and underground to branch with"
+  end,
+  tap_bent_line = function(r)
+    return "the line doesn't run straight into " .. serpent.line(r.at)
+  end,
+  bus_no_group = function(r)
+    return "the bus has no group " .. tostring(r.group)
+  end,
+  bus_group_short = function(r)
+    return "group " .. r.group .. " has " .. r.has .. " belts, not " .. r.count
+  end,
+  bus_no_line = function(r)
+    return "the bus has no line " .. tostring(r.y) .. " tiles across"
+  end,
+
+  -- Why no bus is read (bus_read). `gap`, `run`: what a bus is; `left`: the belts not counted, {x, y, because}.
+  bus_one_belt = function(r)
+    return "one belt alone isn't a bus: " .. a_bus(r)
+  end,
+  bus_no_lines = function(r, to, say)
+    local left = {}
+    for _, x in ipairs(r.left) do left[#left + 1] = "the belt by (" .. x.x .. "," .. x.y .. ") has " .. say(x.because, to) end
+    return (left[1] and ("I don't count these as bus lines: " .. table.concat(left, "; ") .. ". ") or "I find no bus here: ") .. a_bus(r)
+  end,
+  belt_feeds_machines = function()
+    return "machines' inserters along it (a machines' feed)"
+  end,
+  belt_mixed = function()
+    return "more than one item on a lane"
+  end,
+  bus_ghosts = function()
+    return "only ghost belts there: a bus is read from built belts. Build them, or ping where it is built"
+  end,
+  no_belt_near = function(r)
+    return "no belt within " .. r.tiles .. " tiles"
   end,
   goal_gone = function()
     return "its goal is gone"
