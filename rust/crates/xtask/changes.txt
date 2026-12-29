@@ -18,12 +18,6 @@
 1 insert crew/engineer_kit: the starting kit
 1 insert knowledge/parts: hands back to a rebuilt part what it held
 1 insert tool/tools_cheat: a cheat gives items: its whole point
-1 mining crew/engineer_body: halt stops the mining
-2 mining job/put_down: mines what is in the way of a building
-3 mining job/kind_deconstruct: the deconstruct job mines its targets itself
-5 mining job/kind_mine: the mine job mines its targets itself
-2 mining job/kind_pickup: the pickup job mines itself
-2 mining job/shut_in: mines the way out itself
 1 spider-aim combat/clear_fleet: a fleet switches its spidertrons itself (mend L5)
 1 spider-aim combat/defense_vehicle: the defense switches its own vehicle itself (mend L5)
 1 spill compat/lignumis: drops what its own swap couldn't carry over
@@ -38,7 +32,5 @@
 4 stop-walking combat/clear_siege: the siege stops itself (mend L2)
 4 stop-walking combat/clear_stages: a fight's stages stop themselves (mend L2)
 1 stop-walking combat/defense_reaction: the evade stops itself (mend L2)
-1 stop-walking crew/engineer_body: halt: the one stop the rest of the mod asks (mend L2)
-2 stop-walking job/shut_in: the way out stops itself (mend L2)
 1 stop-walking ui/director: the camera parks the owner's own character, not an engineer
 2 turret-targets core/enemies: clears a turret's priorities after a siege, beside the defense's own

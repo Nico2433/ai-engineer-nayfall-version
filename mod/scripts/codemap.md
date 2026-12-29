@@ -67,7 +67,8 @@ Data decides, words only tell (docs/architecture.md).
 | File | What it does |
 |---|---|
 | `crew/engineer.lua` | Facade: the engineer is a character entity owned by a player |
-| `crew/engineer_body.lua` | Identity, spawn, respawn, saved body color, labels, leaving a vehicle |
+| `crew/engineer_body.lua` | Identity, spawn, respawn, saved body color, labels, leaving a vehicle; the hand that mines |
+| `crew/motion.lua` | How a body moves: every step is written here (where to is chosen by who asks) |
 | `crew/engineer_care.lua` | When unarmored, chooses held armor before hand-craftable armor from the prototypes; fish and healing |
 | `crew/engineer_kit.lua` | The starting kit, by planet |
 | `crew/engineer_migrate.lua` | Old saves: engineers get ids, and a home that is another planet's becomes one of its own planet |

@@ -7,6 +7,7 @@ local ground = require("scripts.job.ground")
 local shut_in = require("scripts.job.shut_in")
 local approach = require("scripts.job.jobs_walking").approach
 local geometry = require("scripts.core.geometry")
+local engineer = require("scripts.crew.engineer")
 
 local M = {}
 
@@ -66,10 +67,7 @@ local function clear(e, st, rec, part)
     st.mining = nil
     return true
   end
-  -- Select the thing itself: by position, a tree overlapping it can be selected instead (and mined).
-  e.selected = target
-  if e.selected ~= target then e.update_selected_entity(target.position) end
-  e.mining_state = {mining = true, position = target.position}
+  engineer.mine(e, target)
   return true
 end
 

@@ -57,7 +57,8 @@ pub(super) const ROWS: &[Row] = &[
     // A trip that feeds machines: the round's. What makes such a list beside it is counted, and may only shrink.
     ("feed-trip", r#"\baction\s*=\s*"insert""#, r#"{action="insert",item=i}"#, "auto/autopilot_actions", "a list of machines to feed is walked by the round (auto/autopilot_actions.round): give it the visits"),
     // The body.
-    ("walking", r"\.walking_state=[^=]*walking=true", "e.walking_state={walking=true}", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction combat/capsule", "walking is job/jobs_walking's; only a fight or a box it can't path out of steps by itself"),
+    ("walking", r"\.walking_state=[^=]*walking=true", "e.walking_state={walking=true}", "crew/motion combat/clear_* combat/defense_reaction", "a step is written by crew/motion: ask motion.step, or job/jobs_walking for a walk"),
+    ("steps", r"\bmotion\.(?:step|along)\(", "motion.step(rec,d)", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction crew/engineer_body", "a walk is asked of job/jobs_walking (engineer.halt stops): only a fight or a box it can't path out of steps by itself"),
     ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "the trigger has one writer: ask engineer.aim"),
     ("gun-in-hand", r"\.selected_gun_index=[^=]", "e.selected_gun_index=i", "crew/engineer_reflex", "the gun in hand has one writer: ask engineer.aim"),
     ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/kit*", "what is loaded in a gun is the kit's: a fight tells it what it holds (kit.hold)"),

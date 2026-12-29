@@ -9,6 +9,7 @@ local inventory = require("scripts.core.inventory")
 local geometry = require("scripts.core.geometry")
 local walkable = require("scripts.core.walkable")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local memory = require("scripts.crew.memory")
 local build_site = require("scripts.job.build_site")
 local ground = require("scripts.job.ground")
@@ -441,14 +442,10 @@ function M.tick(rec)
   if esc.unit ~= e.unit_number then rec.escape = nil return false end
   esc.since = esc.since or game.tick
   -- (A far one is walked up to first: what is taken down must be within reach.)
-  local near = esc.near and esc.near[esc.step_near]
-  while near and util.distance(e.position, near) < 0.3 do
-    esc.step_near = esc.step_near + 1
-    near = esc.near[esc.step_near]
-  end
-  if near and game.tick - esc.since <= util.DIG_TICKS then
-    e.walking_state = {walking = true, direction = util.direction_to(e.position, near)}
-    return true
+  if esc.near and game.tick - esc.since <= util.DIG_TICKS then
+    local at
+    esc.step_near, at = motion.along(rec, esc.near, esc.step_near, 0.3)
+    if at then return true end
   end
   if esc.near then esc.near, esc.step_near, esc.since = nil, nil, game.tick end
   local next = esc.list[esc.at + 1]
@@ -456,13 +453,11 @@ function M.tick(rec)
     local c = next.entity
     if c and c.valid then
       next.saved = snapshot(c) -- (as it is now: a drill keeps mining while it is taken down)
-      e.walking_state = {walking = false}
+      motion.step(rec, nil)
       if game.tick - esc.since > util.DIG_TICKS or not e.can_reach_entity(c) then
         if not e.mine_entity(c, false) then finish(rec) return false end
       else
-        e.selected = c
-        if e.selected ~= c then e.update_selected_entity(c.position) end
-        e.mining_state = {mining = true, position = c.position}
+        engineer.mine(e, c)
       end
     else
       compat.removed(next.saved and next.saved.unit)
@@ -470,16 +465,12 @@ function M.tick(rec)
     end
     return true
   end
-  local to = esc.out[esc.step]
-  while to and util.distance(e.position, to) < 0.3 do
-    esc.step = esc.step + 1
-    to = esc.out[esc.step]
+  if game.tick - esc.since <= util.DIG_TICKS then
+    local at
+    esc.step, at = motion.along(rec, esc.out, esc.step, 0.3)
+    if at then return true end
   end
-  if to and game.tick - esc.since <= util.DIG_TICKS then
-    e.walking_state = {walking = true, direction = util.direction_to(e.position, to)}
-    return true
-  end
-  e.walking_state = {walking = false}
+  motion.step(rec, nil)
   finish(rec)
   return false
 end

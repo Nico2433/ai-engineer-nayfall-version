@@ -54,6 +54,7 @@ const LAST: &[(&str, &str)] = &[
     ("guard", "combat/guards.decide"),
     ("mods", "folder"),
     ("stop-walking", "job/jobs_walking.step_walk"),
+    ("mining", "crew/engineer_body.mine"),
     ("gun-in-hand", "crew/engineer_reflex.aim"),
     ("shooting", "crew/engineer_reflex.aim"),
     ("gun-slot", "combat/kit_roles.hold"),
