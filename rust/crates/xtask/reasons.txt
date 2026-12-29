@@ -29,7 +29,6 @@
 14 said auto/autopilot_coal: sentences returned, to words/ with its folder (why-codes 2b)
 1 said auto/autopilot_defend: sentences returned, to words/ with its folder (why-codes 2b)
 5 said auto/autopilot_electric: sentences returned, to words/ with its folder (why-codes 2b)
-1 said auto/autopilot_footprint: sentences returned, to words/ with its folder (why-codes 2b)
 9 said auto/autopilot_hand: sentences returned, to words/ with its folder (why-codes 2b)
 3 said auto/autopilot_layout: sentences returned, to words/ with its folder (why-codes 2b)
 1 said auto/autopilot_ore_growth: sentences returned, to words/ with its folder (why-codes 2b)
