@@ -38,14 +38,16 @@ end
 
 -- The engineer's own sources near it (rec.built within SUPPLY_RADIUS that own_ok): one pass
 -- over rec.built, kept in rec.own_view for OWN_TTL ticks while it stays where it is, so a decision reads a
--- short list. Each is checked again when it's reached.
+-- short list. Each is checked again when it's reached. Made again once something was built: "nothing here" of a list older than
+-- the chest rests the kit.
 local OWN_TTL = 30
 
 local function own_sources(rec)
   local e = rec.entity
   local pos = e.position
   local v = rec.own_view
-  if v and game.tick - v.tick < OWN_TTL and v.x == pos.x and v.y == pos.y then
+  local index, added = by_type.stamp(rec)
+  if v and game.tick - v.tick < OWN_TTL and v.x == pos.x and v.y == pos.y and v.index == index and v.added == added then
     for i = #v.list, 1, -1 do if not v.list[i].valid then table.remove(v.list, i) end end
     return v.list
   end
@@ -83,7 +85,7 @@ local function own_sources(rec)
     end
   end
   table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
-  rec.own_view = {tick = game.tick, x = pos.x, y = pos.y, list = list}
+  rec.own_view = {tick = game.tick, x = pos.x, y = pos.y, list = list, index = index, added = added}
   return list
 end
 
