@@ -1,5 +1,6 @@
 //! A save with engineers stopped before there was one mark (`keep_held`, `corpse_held`, 0.2.80): each holds what its kind of stop holds
 //! now, and the pack one had left in a chest before the save waits for its message. `CASE=stopmarks` runs only this.
+//! A version that noted no Stop (0.2.79, the players') loads with no mark: the queue its chat stop paused stays paused.
 use super::{CASE, lua, no_errors};
 use crate::harness::Session;
 use crate::server::{Server, StartOptions};
@@ -13,6 +14,11 @@ use std::time::Duration;
 const STOP: &str = "game.tick_paused=true local s=game.surfaces[1] \
     mod('bridge_chat').player_says({index=0,name='Owner',force=game.forces.player,surface=s,valid=true,connected=true,print=function() end},'stop',0) \
     mod('tools').run(3,'stop',{}) mod('tools').run(5,'stop',{}) storage.engineers[5].entity.die() rcon.print('ok')";
+
+/// Whether the old build notes what a Stop holds (0.2.79 doesn't, and has no left pack either).
+const NOTES: &str = "rcon.print(tostring((pcall(mod,'left_pack'))))";
+/// What the chat's stop pauses in every version: the first one's queue, and Autopilot.
+const PAUSED: &str = "rcon.print(tostring(mod('tasks').list(0).paused)..' '..tostring(mod('bridge_chat').keep_busy(0)==true))";
 
 /// The first one's note of a pack it left in a chest, written by the old mod.
 const LEFT: &str = "local s=game.surfaces[1] local c=s.create_entity{name='steel-chest',position={-19.5,0.5},force=game.forces.player} \
@@ -31,6 +37,7 @@ const SAY: &str = "mod('bridge_chat').player_says({index=0,name='Owner',force=ga
 
 pub(super) async fn run(session: &Session, old_mod: PathBuf) -> R<()> {
     let save = OwnSave::new("migration-save-stopped")?;
+    let mut notes = false;
     let mut o = StartOptions::port(ports::MIGRATION);
     o.mod_dir = Some(old_mod);
     session
@@ -42,12 +49,19 @@ pub(super) async fn run(session: &Session, old_mod: PathBuf) -> R<()> {
                 .await?;
             app.test_engineer(0, 5, Some("Gamma"), Some((40.0, 40.0)))
                 .await?;
+            notes = lua(server, NOTES).await? == "true";
             lua(server, STOP).await?;
-            lua(server, LEFT).await?;
+            if notes {
+                lua(server, LEFT).await?;
+            }
             let held = lua(server, OLD).await?;
             check!(
                 CASE,
-                held == "0: orders corpse, 3: corpse, 5: corpse dead",
+                held == if notes {
+                    "0: orders corpse, 3: corpse, 5: corpse dead"
+                } else {
+                    "0:, 3:, 5: dead"
+                },
                 "what the old mod held: {held}"
             );
             no_errors(server)?;
@@ -63,9 +77,18 @@ pub(super) async fn run(session: &Session, old_mod: PathBuf) -> R<()> {
             println!("stopped before the one mark, loaded: {loaded}");
             check!(
                 CASE,
-                loaded == "0: orders corpse mending, 3: orders corpse mending, 5: orders corpse mending dead",
+                loaded == if notes {
+                    "0: orders corpse mending, 3: orders corpse mending, 5: orders corpse mending dead"
+                } else {
+                    "0:, 3:, 5: dead"
+                },
                 "each holds what its kind of stop holds now: {loaded}"
             );
+            let paused = lua(server, PAUSED).await?;
+            check!(CASE, paused == "true false", "the queue stays paused, Autopilot off: {paused}");
+            if !notes {
+                return no_errors(server);
+            }
             lua(server, "game.tick_paused=false rcon.print('ok')").await?;
             wait_ticks(server, 2400).await?;
             let held = lua(server, STILL_THERE).await?;
