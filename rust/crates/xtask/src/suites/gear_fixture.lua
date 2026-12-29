@@ -37,6 +37,11 @@ long_rifle.attack_parameters.ammo_category, long_rifle.attack_parameters.ammo_ca
 long_rifle.attack_parameters.range, long_rifle.attack_parameters.cooldown = 40, 40
 data:extend{long_category, long_rifle, ammo("firearm-magazine", "fx-long-magazine", "fx-long", {damage(60, "physical")}),
 }
+-- Submachine guns a tenth and a fifth faster: the same in all else.
+local tenth, fifth = copy("gun", "submachine-gun", "fx-smg-110"), copy("gun", "submachine-gun", "fx-smg-120")
+tenth.attack_parameters.cooldown = tenth.attack_parameters.cooldown / 1.1
+fifth.attack_parameters.cooldown = fifth.attack_parameters.cooldown / 1.2
+data:extend{tenth, fifth}
 data:extend{category, launcher, carbine, past, slow,
   ammo("firearm-magazine", "fx-106-magazine", "bullet", {damage(5.3, "physical")}),
   ammo("firearm-magazine", "fx-blast-magazine", "bullet", {blast(3, 5)}),

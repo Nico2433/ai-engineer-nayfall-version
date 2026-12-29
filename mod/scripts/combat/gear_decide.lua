@@ -208,6 +208,14 @@ function D.roles(facts)
     end
     if p ~= heavy and better then general = p end
   end
+  -- The gun in the first slot stays unless another covers clearly more (the ammo's rule, arms.KEEP). Only once the best is found: asked
+  -- inside the loop, the answer hung on the order.
+  local worn = facts.worn[1] and facts.worn[1].gun
+  for _, p in ipairs(general and pool or {}) do
+    if p.name == worn and p ~= heavy and p.enough == general.enough and p.near == general.near and coverage(general) <= coverage(p) * arms.KEEP then
+      general = p
+    end
+  end
   local notes = {}
   local priority, backup
   local top = facts.top

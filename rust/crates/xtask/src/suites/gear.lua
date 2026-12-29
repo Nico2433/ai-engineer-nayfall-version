@@ -270,6 +270,14 @@ row("against medium biters a rocket is mostly wasted", meets, "general=shotgun(s
 row("pellets are capped each, not the shot", {hold = {SHOTGUN, SMG}, bonus = {["shotgun-shell"] = {0, 9}}, ammo = {[PLAIN_SHELL] = 200, [GREEN] = 200},
   enemies = {"small-biter"}}, "general=shotgun(shotgun-shell) spare=submachine-gun(uranium)")
 
+-- 19. The gun in the first slot stays unless another covers 15% more.
+local TENTH, FIFTH = "fx-smg-110", "fx-smg-120"
+local function holds(first, other) return {worn = {{first, YELLOW}}, hold = {other}, ammo = {[YELLOW] = 200}} end
+row("with nothing in the first slot the better of two", {hold = {SMG, TENTH}, ammo = {[YELLOW] = 200}}, "general=fx-smg-110(firearm)")
+row("a tenth less in the first slot stays", holds(SMG, TENTH), "general=submachine-gun(firearm)")
+row("and the better one there stays too", holds(TENTH, SMG), "general=fx-smg-110(firearm)")
+row("a fifth less gives way", holds(SMG, FIFTH), "general=fx-smg-120(firearm)")
+
 -- 9. Every gun weighed, the best first.
 do
   local _, r = said(plain)
