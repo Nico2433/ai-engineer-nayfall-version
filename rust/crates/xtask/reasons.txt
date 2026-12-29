@@ -10,10 +10,9 @@
 1 read auto/autopilot_acquire: obtain's: unmade.text, mended with its `getting`
 1 read auto/autopilot_build_order: a sentence read to decide: why-codes 1a
 1 read auto/autopilot_decide: obtain's: unmade.text, mended with its `getting`
-2 read production/block_build: a sentence read to decide: why-codes 1b
+1 read production/block_build: a sentence read to decide: why-codes 1b
 3 read production/block_goal: a sentence read to decide: why-codes 1b
 1 read production/block_parts: a sentence read to decide: why-codes 1b
-1 read production/block_shape: a sentence read to decide: why-codes 1b
 3 read production/cells_build: a sentence read to decide: why-codes 1b
 1 read production/cells_labs: a sentence read to decide: why-codes 1b
 1 read production/cells_upkeep: a sentence read to decide: why-codes 1b

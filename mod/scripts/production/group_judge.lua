@@ -184,7 +184,7 @@ local function candidates(r)
     copy[key] = value
     return copy
   end
-  if e and e.kind == "inserter" and l.what == "the inserter" then
+  if e and e.kind == "inserter" and l.kind == "inserter" then
     for _, f in ipairs(F.inserters(force, function(item) return handcraft.enabled_for(force, item) ~= nil end)) do
       if f.reach == e.fact.reach and f.rate > e.fact.rate then
         out[#out + 1] = {name = "a " .. f.name .. " there", changes = {[n] = changed(e, "fact", f)}}
@@ -205,7 +205,7 @@ local function candidates(r)
       out[#out + 1] = {name = p.name .. "s in place of the " .. real.name .. "s" .. (kept and ", their modules moved over," or ""), changes = changes}
     end
     return out, "only more machines, or modules, would lift it"
-  elseif e and l.what == "a belt lane" then
+  elseif e and l.kind == "lane" then
     local p = faster_belt(force, real.prototype.belt_speed)
     if p then
       local changes = {}
@@ -216,7 +216,7 @@ local function candidates(r)
     end
     return out, "no faster belt is researched"
   end
-  if l.what == "the loader" then return out, "a faster loader and belt there would lift it" end
+  if l.kind == "loader" then return out, "a faster loader and belt there would lift it" end
   return out, "another inserter into the chest would help"
 end
 
@@ -239,7 +239,7 @@ local function named(r, limit, block)
         return "the inserter feeding the " .. (to and to.valid and to.name or "?") .. " at " .. place(real)
       elseif e.kind == "machine" then return "the " .. e.item .. " machines, at full speed"
       elseif e.kind == "loader" then return "the " .. real.name .. " at " .. place(real)
-      elseif limit.what == "a belt lane" then return "a belt lane at " .. place(real) .. " (" .. num(limit.capacity) .. "/s)"
+      elseif limit.kind == "lane" then return "a belt lane at " .. place(real) .. " (" .. num(limit.capacity) .. "/s)"
       end
     end
   end

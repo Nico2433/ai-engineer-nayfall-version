@@ -440,7 +440,7 @@ function phases.shape(b, rec)
   local search = b.shape
   if not block_shape.step(search) then return end
   if not search.block then
-    if search.why:find("lines leave", 1, true) then
+    if search.short and search.short.lines then
       local item = search.short.limit
       local needs = b.rate and select(2, rates.counts(search.spec.plan, b.rate))[item]
       -- (Less than asked but something: planned again for what the lines give, and said.)
