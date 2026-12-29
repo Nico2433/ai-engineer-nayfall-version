@@ -46,7 +46,6 @@ local xy = ap_actions.xy
 local PASSABLE = ap_layout.PASSABLE
 local can_place = ap_layout.can_place
 local unlocked = ap_place.unlocked
-local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
 local grow = ap_claims.grow
 local plan_changed = ap_claims.plan_changed
@@ -554,6 +553,7 @@ local function ore_lines(rec, w, limited)
     local clash = work.plan and M.lines_clash(rec, work)
     if clash then work.stale, work.why, work.plan = true, clash, nil end
     -- Out of date by the time it was done: planned again (a few times) right away.
+    -- (`lines_replans` is another count than the stage's `replans`: a plan gone stale while it was being made, not one whose ground was taken.)
     if work.stale and (s.lines_replans or 0) < 3 then
       s.lines_replans = (s.lines_replans or 0) + 1
       log("AI engineer: ore lines planned again: " .. tostring(work.why))
@@ -592,16 +592,13 @@ local function ore_lines(rec, w, limited)
       return nil, "ore lines: planning the layout"
     end
     if limited then return nil, "ore lines wait: " .. limited end
-    local action, waiting, steps, list = place_all(rec, w, plan.places, nil, "ore lines", s.works)
-    if not steps then return action or list and move_pair(rec, w, list), waiting end
-    -- What of the engineer's is in a part's way is moved right before that part goes in (M.clear_way).
-    steps = M.clear_way(rec, steps, plan.places)
-    local got, got_why, busy = ap_place.gather(rec, w, steps, "ore lines")
-    if busy then return got, got_why end
-    if #steps > 0 then
-      local partial = steps_job.cap(steps)
-      return {kind = "steps", args = {steps = steps}, describe = "building the ore lines to the smelting area", fix = "ore_lines", partial = partial}
+    -- (What of the engineer's is in a part's way is moved right before that part goes in.)
+    local how, a, b, list = ap_place.stage(rec, w, {label = "ore lines", places = plan.places, works = s.works, row = "try"})
+    if how == "wait" then return a or list and move_pair(rec, w, list), b end
+    if how == "trip" then
+      return {kind = "steps", args = {steps = a}, describe = "building the ore lines to the smelting area", fix = "ore_lines", partial = b}
     end
+    local steps = a
     plan.done, s.old_lines = true, nil
     plan_changed(rec)
     tell(rec, steps.out and "The ore lines are built but for what was taken out by hand, which stays out."

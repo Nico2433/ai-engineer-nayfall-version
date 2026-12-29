@@ -1,5 +1,6 @@
 //! Tasks that wait: on crafts, on an obstruction, by a tower, on a goal's parts.
 use super::*;
+use crate::suites::util::wait_ticks;
 
 /// A place step whose building is crafted after five minutes of gears: it waits, says for what, and places it. With no room
 /// for what is crafted the queue stands, and the step is cut at the limit saying so.
@@ -339,6 +340,127 @@ pub(super) async fn short_orders(server: &Server, feed: &mut Feed) -> R<()> {
             );
         }
     }
+    feed.game.tool("stop", json!({"crafting": true})).await?;
+    Ok(())
+}
+
+/// What an order queued needs isn't the engineer's own to take (obtain-plan.md, craft). Unarmoured, with 1,220 plates counted on
+/// by a player's 600 gears and a gun turret: its armour, on its own turn, must not eat them. (`armor_again` cleared: that turn
+/// is the next tick's.)
+const COUNTED_ON: &str = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) e.clear_items_inside() \
+    e.force.recipes['gun-turret'].enabled = true e.insert{name = 'iron-plate', count = 1220} e.insert{name = 'copper-plate', count = 10} \
+    local crafts = mod('crew/crafts') crafts.resume(rec) rec.armor_again = nil game.speed = 20 \
+    crafts.order(rec, {recipe = 'iron-gear-wheel', count = 600, by = 'request', quiet = true}) \
+    crafts.order(rec, {recipe = 'gun-turret', count = 1, by = 'request', quiet = true}) rcon.print(1)";
+
+const HELD: &str = "local _, rec = next(storage.engineers) local e = rec.entity local a = e.get_inventory(defines.inventory.character_armor)[1] \
+    rcon.print(e.get_item_count('gun-turret') .. ' ' .. e.get_item_count('iron-gear-wheel') .. ' ' .. (a.valid_for_read and a.name or 'none'))";
+
+/// The exception: bitten with an empty gun, its rounds are made though a player's order counts on the plates (a craft in front
+/// of that order, so the plates are still in the pack).
+const BITTEN: &str = "local _, rec = next(storage.engineers) local e = rec.entity e.teleport({0, 0}) e.clear_items_inside() e.destructible = false \
+    e.get_inventory(defines.inventory.character_armor).insert{name = 'heavy-armor'} e.insert{name = 'iron-plate', count = 1200} \
+    local crafts = mod('crew/crafts') crafts.resume(rec) game.speed = 1 e.insert{name = 'stone', count = 250} \
+    crafts.order(rec, {recipe = 'stone-furnace', count = 50, by = 'request', quiet = true}) \
+    crafts.order(rec, {recipe = 'iron-gear-wheel', count = 600, by = 'request', quiet = true}) \
+    e.get_inventory(defines.inventory.character_guns).insert{name = 'submachine-gun'} \
+    e.surface.create_entity{name = 'small-biter', position = {6, 0}, force = 'enemy'} rcon.print(1)";
+
+/// Magazines held, loaded and on their way.
+const ROUNDS: &str = "local _, rec = next(storage.engineers) local e = rec.entity \
+    rcon.print(e.get_item_count('firearm-magazine') + mod('crew/crafts').queued(rec, 'firearm-magazine'))";
+
+async fn bitten_rounds(server: &Server, feed: &mut Feed) -> R<u32> {
+    feed.game.tool("stop", json!({"crafting": true})).await?;
+    server.lua(&flat(120, true)).await?;
+    server.mod_lua(BITTEN).await?;
+    // (The kit's own turn, forced; then ten seconds in which anything of the engineer's may see to it.)
+    server
+        .mod_lua("local _, rec = next(storage.engineers) mod('defense').arm(rec, {surplus = true, quiet = true, unread = true}) rcon.print(1)")
+        .await?;
+    let mut most = 0;
+    for _ in 0..20 {
+        most = most.max(server.mod_lua(ROUNDS).await?.trim().parse().unwrap_or(0));
+        if most >= 5 {
+            break;
+        }
+        wait_ticks(server, 30).await?;
+    }
+    server
+        .lua("for _, x in pairs(game.surfaces[1].find_entities_filtered{force = 'enemy'}) do x.destroy() end rcon.print(1)")
+        .await?;
+    server
+        .mod_lua(
+            "local _, rec = next(storage.engineers) rec.entity.destructible = true rcon.print(1)",
+        )
+        .await?;
+    Ok(most)
+}
+
+pub(super) async fn spoken_orders(server: &Server, feed: &mut Feed) -> R<()> {
+    feed.game.tool("stop", json!({})).await?;
+    let waiting = bitten_rounds(server, feed).await?;
+    println!("  bitten, magazines, the order waiting: {waiting}");
+
+    feed.game.tool("stop", json!({"crafting": true})).await?;
+    server.lua(&flat(120, true)).await?;
+    feed.game.tool("stop", json!({})).await?;
+    check_eq!(
+        "tasks/spoken-setup",
+        server.mod_lua(COUNTED_ON).await?.trim(),
+        "1",
+        "set up"
+    );
+    // (A rod against lightning isn't the armour's kind of craft: it keeps the engineer alive now.)
+    check_eq!(
+        "tasks/spoken-storm",
+        server
+            .mod_lua("local _, rec = next(storage.engineers) local C = mod('crew/crafts') rcon.print(C.available(rec, 'iron-chest', 'care', 1) .. ' ' .. tostring(C.available(rec, 'iron-chest', 'storm', 1) > 0))")
+            .await?
+            .trim(),
+        "0 true",
+        "of plates an order counts on: none for armour, a rod all the same"
+    );
+    server
+        .until("the orders' crafts to end", 120.0, async || {
+            let busy = server
+                .mod_lua("local _, rec = next(storage.engineers) rcon.print(tostring(mod('crew/crafts').busy(rec)))")
+                .await?;
+            Ok((busy.trim() == "false").then_some(()))
+        })
+        .await?;
+    let held = server.mod_lua(HELD).await?;
+    println!("  turret, gears, armour worn: {}", held.trim());
+
+    check!(
+        "tasks/spoken-bitten-waiting",
+        waiting >= 5,
+        "bitten, the order waiting: five magazines, not {waiting}"
+    );
+    // (600 gears made, ten of them in the turret.)
+    check_match!(
+        "tasks/spoken-made",
+        held.trim(),
+        "^1 590 ",
+        "the turret and all the gears: {held}"
+    );
+    // With plates to spare it dresses.
+    server
+        .mod_lua("local _, rec = next(storage.engineers) rec.entity.insert{name = 'iron-plate', count = 40} rec.armor_again = nil rcon.print(1)")
+        .await?;
+    server
+        .until(
+            "light armour on, of the plates to spare",
+            30.0,
+            async || {
+                Ok(server
+                    .mod_lua(HELD)
+                    .await?
+                    .contains("light-armor")
+                    .then_some(()))
+            },
+        )
+        .await?;
     feed.game.tool("stop", json!({"crafting": true})).await?;
     Ok(())
 }

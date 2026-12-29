@@ -222,7 +222,7 @@ pub(super) async fn goal_chest(server: &Server) -> R<String> {
          local chest = put('wooden-chest', 6.5, 0.5) rec.built[chest.unit_number] = chest mod('parts').bind(rec.id, goal, chest) \
          assert(mod('parts').of_goal(chest.unit_number), 'the chest isn\\'t the goal\\'s part') \
          e.insert{name = 'transport-belt', count = 1} local at = {x = 6.5, y = 0.5} \
-         local steps = mod('autopilot').clear_way(rec, {{action = 'place', item = 'transport-belt', x = at.x, y = at.y, exact = true}}, {{'transport-belt', {position = at}}}) \
+         local steps = mod('autopilot_footprint').clear_way(rec, {{action = 'place', item = 'transport-belt', x = at.x, y = at.y, exact = true}}, {{'transport-belt', {position = at}}}) \
          local said = {} for _, st in ipairs(steps) do said[#said + 1] = st.action end J.start(rec, 'steps', {steps = steps}) storage.events = {} \
          storage.t_chest = chest rcon.print(table.concat(said, ', '))",
     )

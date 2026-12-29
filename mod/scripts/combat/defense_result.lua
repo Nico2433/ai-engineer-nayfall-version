@@ -23,6 +23,9 @@ jobs.defense_result = function(rec, job)
     return out
   end
   local placed, loaded, magazines = {}, 0, 0
+  -- (Gear put away or swapped goes into chests: those inserts are no turret's loading, and the result says what was asked.)
+  local storing = false
+  for _, step in ipairs(job.steps) do storing = storing or step.tag == "stow" or step.tag == "swap" end
   for _, d in ipairs(job.done_steps or {}) do
     local step = job.steps[d.step]
     if step and step.action == "place" then placed[step.item] = (placed[step.item] or 0) + 1 end
@@ -32,7 +35,8 @@ jobs.defense_result = function(rec, job)
   for i, s in ipairs(job.skipped or {}) do
     if i <= 6 then skipped[#skipped + 1] = {what = s.tag or s.action, at = s.x and {x = s.x, y = s.y} or nil, why = M.short(s.why)} end
   end
-  local out = {placed = placed, turrets_loaded = loaded, ammo_put_in = magazines,
+  local out = {placed = placed, turrets_loaded = not storing and loaded or nil, ammo_put_in = not storing and magazines or nil,
+    put_away = storing and magazines or nil,
     skipped = #skipped > 0 and skipped or nil, skipped_total = #(job.skipped or {}) > 0 and #job.skipped or nil}
   -- Read back: the turrets of this force near the fortified spot and their ammo.
   local f = rec.defense and rec.defense.fortify

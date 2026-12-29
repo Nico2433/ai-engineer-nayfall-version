@@ -10,6 +10,8 @@ local shut_in = require("scripts.job.shut_in")
 local gui = require("scripts.ui.gui")
 local locate = require("scripts.core.where")
 local how_near = require("scripts.knowledge.calm")
+local arms = require("scripts.knowledge.arms")
+local engineer = require("scripts.crew.engineer")
 
 local P = {}
 local on_point -- (below: step_walk is above it)
@@ -379,9 +381,13 @@ local function approach(rec, job, position, radius, strict)
     if why then
       turn_back(job, spot, why)
       job.turned.gun = gun
+      job.turned.turrets = arms.defenders(rec.entity.surface, rec.entity.force, spot, 12, 1)[1] ~= nil or nil
     end
   end
-  if job.turned then position, radius, strict = job.turned, 3, false end
+  if job.turned then
+    position, radius, strict = job.turned, 3, false
+    engineer.running(rec, job, job.turned.turrets and job.turned or nil)
+  end
   local walk = job.walk
   if not walk or walk.target.x ~= position.x or walk.target.y ~= position.y or walk.radius ~= radius then
     walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil, named = not job.turned and job.named or nil}

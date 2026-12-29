@@ -63,11 +63,14 @@ pub(super) const ROWS: &[Row] = &[
     ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/kit*", "what is loaded in a gun is the kit's: a fight tells it what it holds (kit.hold)"),
     ("gear-choice", r"\barms\.(?:pick|supply|craftable|makeable|in_chests|gun_value|crowd_value)[({]", "arms.pick{cats=c}", "combat/gear* knowledge/arms", "which gun and which ammo is GEAR's to say: ask combat/gear"),
     ("feed-table", r"\bfeed_decide\b", "require(x.feed_decide)", "job/feed*", "the working-out is asked through job/feed alone"),
+    // Which fuel a burner is given: FEED's. What a plan counts on and a vehicle's own choice are counted.
+    ("fuel-choice", r"\b(?:best_fuel|held_fuel|carried_fuel)\(|\breach\.fuels\(", "reach.held_fuel(burner,e)", "job/feed*", "which fuel a machine gets is FEED's to say: ask feed.choose or feed.wants"),
     ("gear-table", r"\bgear_decide\b", "require(x.gear_decide)", "combat/gear*", "the working-out is asked through combat/gear alone"),
     ("turret-ammo", r"\bfeed_turret\([^)]", "util.feed_turret(e,inv,a,n)", "combat/defense_upkeep", "a turret is loaded by the upkeep: tell it the turret, the rounds and the number (defense.load_turret)"),
     ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),
     ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle* crew/vehicle_route", "driving and boarding are the vehicle engine's (combat/vehicle*, crew/vehicle_route)"),
     ("evade", r#"\bkind="evade""#, r#"{kind="evade"}"#, "combat/defense_reaction", "getting out of a fight is the reaction's to start: ask it (defense.look, defense.fall_back)"),
+    ("refuge", r"\bsafe_spot\(|\brefuge\((?:rec|e)\b", "job.safe=safe_spot(rec)", "knowledge/refuge", "where to run from what is on the engineer is knowledge/refuge's to say: ask refuge.of"),
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
     ("walk-no", r#"\b(?:refused_by_gun|guns_refused)\b|[:.](?:find|match)\([^\n]*["'][^\n]*(?:reaches (?:that place|the way)|too dangerous for|too close to build|No path to|couldn't walk)"#, r#"why:find("reaches the way",1,true)"#, "job/jobs_walking", "why a walk was refused is in its no (util.walk_no, job.no): read its code, never its words"),
     // Building and taking down.

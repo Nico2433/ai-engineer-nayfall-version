@@ -96,7 +96,6 @@
     "COAL_STALE": "number",
     "FUEL_DRILL_BURNERS": "number",
     "FUEL_DRILL_TRIES": "number",
-    "FUEL_RESERVE": "number",
     "FUEL_START": "number",
     "GENERAL_RATE": "number",
     "GROW_ROWS": "number",
@@ -106,7 +105,6 @@
     "LINES_UNITS": "number",
     "MAX_FAILS": "number",
     "ORDER_KINDS": "table",
-    "OTHER_FILL": "number",
     "PURSUE": "number",
     "RECURRING": "number",
     "SCALE_BACKOFF": "number",
@@ -133,7 +131,6 @@
     "burner_machines": "function",
     "can_gather": "function",
     "carry_out": "function",
-    "clear_way": "function",
     "coal_first": "function",
     "cut_for_fuel": "function",
     "describe": "function",
@@ -326,21 +323,17 @@
     "COLLECT_AT": "number",
     "DRILL": "string",
     "EAST": "number",
-    "FILL": "number",
     "FURNACE": "string",
     "GEAR": "string",
     "GEAR_BATCH": "number",
     "GEAR_TARGET": "number",
     "LAB": "string",
     "LAB_LOW": "number",
-    "LOW": "number",
     "MAX_FAILS": "number",
     "NORTH": "number",
-    "OTHER_FILL": "number",
     "PACK": "string",
     "PACK_BATCH": "number",
     "POLE": "string",
-    "REFUEL": "number",
     "SOUTH": "number",
     "STALL_TICKS": "number",
     "STONE_RESERVE": "number",
@@ -409,7 +402,6 @@
   "autopilot_footprint": {
     "UNIT": "table",
     "clear_way": "function",
-    "cleared": "function",
     "footprint": "function",
     "ground": "function",
     "movable": "function",
@@ -419,7 +411,6 @@
     "spent_poles": "function"
   },
   "autopilot_hand": {
-    "FUEL_RESERVE": "number",
     "FUEL_START": "number",
     "burner_lab": "function",
     "burner_machines": "function",
@@ -489,8 +480,7 @@
   },
   "autopilot_place": {
     "doubled": "function",
-    "gather": "function",
-    "place_all": "function",
+    "stage": "function",
     "unlocked": "function"
   },
   "autopilot_rebuild": {
@@ -560,6 +550,12 @@
     "search_center": "function",
     "seed_pending": "function",
     "vanilla_here": "function"
+  },
+  "autopilot_stage_decide": {
+    "MAX": "number",
+    "ROWS": "table",
+    "cut": "function",
+    "trip": "function"
   },
   "autopilot_steam": {
     "belt_drill_spot": "function",
@@ -1125,6 +1121,9 @@
   "cells_build": {
     "init": "function"
   },
+  "cells_bus": {
+    "init": "function"
+  },
   "cells_feed": {
     "init": "function"
   },
@@ -1358,7 +1357,6 @@
   },
   "craft_gather": {
     "coming": "function",
-    "from_gear_chests": "function",
     "plan": "function",
     "plan_list": "function"
   },
@@ -1412,6 +1410,7 @@
     "let_go": "function",
     "live": "function",
     "on_the_way": "function",
+    "ordered_away": "function",
     "release": "function",
     "reserve": "function",
     "spare": "function",
@@ -1468,6 +1467,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "bare": "function",
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
@@ -1666,6 +1666,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "bare": "function",
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
@@ -1751,6 +1752,7 @@
     "artillery_of": "function",
     "attack_refusal": "function",
     "attack_state": "function",
+    "bare": "function",
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
@@ -1934,6 +1936,7 @@
     "reserved": "function",
     "respawn": "function",
     "respawn_dead": "function",
+    "running": "function",
     "safe_respawn_spot": "function",
     "select_gun": "function",
     "selected": "function",
@@ -1998,6 +2001,7 @@
     "lock": "function",
     "locked": "function",
     "reserved": "function",
+    "running": "function",
     "sight": "function",
     "unlock": "function",
     "vehicle_range": "function"
@@ -2066,11 +2070,23 @@
     "<module>": "function"
   },
   "feed": {
+    "OTHER_FILL": "number",
+    "asked": "function",
+    "choose": "function",
+    "level": "function",
+    "levels": "function",
+    "loop": "function",
     "may": "function",
     "put": "function",
+    "room": "function",
     "wants": "function"
   },
   "feed_decide": {
+    "OTHER_FILL": "number",
+    "RESERVE": "number",
+    "amount": "function",
+    "fuel": "function",
+    "levels": "function",
     "may": "function",
     "wants": "function"
   },
@@ -2343,6 +2359,7 @@
     "go_on": "function",
     "graph_summary": "function",
     "graph_text": "function",
+    "ground_taken": "function",
     "had_here": "function",
     "hands_off": "function",
     "has_loops": "function",
@@ -3903,6 +3920,16 @@
   "reach_salvage": {
     "<module>": "function"
   },
+  "refuge": {
+    "FAR": "number",
+    "RANGED": "number",
+    "behind": "function",
+    "of": "function",
+    "outruns": "function",
+    "range_of": "function",
+    "ranged": "function",
+    "standable": "function"
+  },
   "reload_safety": {
     "ask": "function",
     "far_side": "function"
@@ -3943,6 +3970,9 @@
     "stranded": "function",
     "sweep": "function",
     "unassign": "function"
+  },
+  "rounds_trip": {
+    "go": "function"
   },
   "sally": {
     "coming": "function",
@@ -4149,8 +4179,10 @@
     "hold": "function",
     "holds": "function",
     "let_go": "function",
+    "may_trip": "function",
     "migrate": "function",
-    "moved_on": "function"
+    "moved_on": "function",
+    "went": "function"
   },
   "storm": {
     "KIT_RODS": "number",
@@ -4481,6 +4513,7 @@
     "threat": "function",
     "tile": "function",
     "tower_ok": "function",
+    "try": "function",
     "turn": "function",
     "turret_spare": "function",
     "turret_total": "function",
@@ -4574,6 +4607,7 @@
     "make_gun": "function",
     "others": "function",
     "unload_bombs": "function",
+    "unworn": "function",
     "wanted": "function"
   },
   "where": {

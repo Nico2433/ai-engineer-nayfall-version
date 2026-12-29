@@ -332,6 +332,23 @@ end
 -- chat (`owners_hear`, set by core/guard.lua). `log_fault` is the first alone, and whether it was a fault: for what runs on one
 -- machine and not another.
 local logged = {}
+
+-- The way to where an error was first thrown, by its text, for the log line alone: what anybody is answered stays as it was.
+local ways = {}
+local function note_way(err)
+  if type(err) == "string" and not ways[err] then
+    local frames = {}
+    for frame in debug.traceback("", 2):gmatch("[^\n]*%.lua:%d+[^\n]*") do
+      frames[#frames + 1] = frame:match("^%s*(.-)%s*$")
+      if #frames == 4 then break end
+    end
+    ways[err] = table.concat(frames, " | ")
+  end
+  return err
+end
+-- `pcall`, for a catch that reports what it caught as a fault.
+function M.try(fn, ...) return xpcall(fn, note_way, ...) end
+
 function M.log_fault(said, err)
   -- (A count asked before the base was read: an expected refusal, but its asker forgot to wait. The log says which.)
   if type(err) == "table" and err.not_read then
@@ -344,6 +361,7 @@ function M.log_fault(said, err)
   end
   if type(err) == "table" and (err.expected or err.pending) then return false end
   local text = said .. " raised an unexpected error: " .. (type(err) == "table" and serpent.line(err) or tostring(err))
+    .. (ways[err] and " | from " .. ways[err] or "")
   if not logged[text] then
     logged[text] = true
     log("[ai-engineer] " .. text)
@@ -360,7 +378,7 @@ end
 -- One engineer's turn of a pass over them: a fault of ours there costs that engineer this look and a line in the log, not the
 -- player's game. (Whatever reaches this far is said, an error of util.fail's too.) False after a fault, else true and fn's first answer.
 function M.guarded(what, id, fn, ...)
-  local ok, out = pcall(fn, ...)
+  local ok, out = M.try(fn, ...)
   if not ok then M.unexpected(what .. " of engineer #" .. id, type(out) == "table" and out.not_read and out or M.words(out), id, what) return false end
   return true, out
 end

@@ -11,6 +11,7 @@ local ap_acquire = require("scripts.auto.autopilot_acquire")
 local ap_build = require("scripts.auto.autopilot_build")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
+local feed = require("scripts.job.feed")
 local DRILL = ap_core.DRILL
 local CHEST = ap_core.CHEST
 local state = ap_core.state
@@ -106,10 +107,12 @@ P.FUEL_DRILL_BURNERS = 3
 P.FUEL_DRILL_TRIES = 3
 function P.fuel_drill(rec, w, wanted)
   local s, e = state(rec), rec.entity
-  if not wanted and (M.route(rec) ~= "general" or #w.burners < M.FUEL_DRILL_BURNERS) then return nil end
+  local burners = 0
+  for _, b in ipairs(w.burners) do if feed.level(b) then burners = burners + 1 end end
+  if not wanted and (M.route(rec) ~= "general" or burners < M.FUEL_DRILL_BURNERS) then return nil end
   if game.tick < (s.fuel_drill_at or 0) then return nil end
   -- (`fuel_drill_note`: the last time it was really asked, what came of it; not overwritten while the cooldown runs.)
-  s.fuel_drill_note = "asked at " .. game.tick .. " with " .. #w.burners .. " burners"
+  s.fuel_drill_note = "asked at " .. game.tick .. " with " .. burners .. " burners"
   local fuel_item = goals.fuel_item(e.surface, e.force)
   s.fuel_drill_note = "fuel " .. tostring(fuel_item)
   if not fuel_item or fuel_item == "coal" then return nil end

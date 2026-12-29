@@ -22,9 +22,12 @@ target table combat/clear_job combat/clear_walk combat/defense_artillery combat/
 fleet table combat/clear_fleet
 vehicle table combat/clear_job combat/vehicle combat/vehicle_remote
 remote flag combat/vehicle_remote
-defense text combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_reaction combat/defense_status combat/defense_upkeep combat/kit_stock combat/mend combat/sally combat/storm job/kind_steps job/look
+defense text combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_reaction combat/defense_status combat/defense_upkeep combat/kit_stock combat/mend combat/rounds_trip combat/sally combat/storm job/kind_steps job/look
 hold_gun flag crew/engineer_reflex
+fires flag crew/engineer_reflex
 siege table combat/clear_siege
+# The one trip for rounds after a Stop: a new Stop on its way, and the queue, ask.
+rounds_trip flag combat/rounds_trip
 # Read by the engine of the jobs (job/jobs*.lua, core/job_chain.lua) for whatever it starts, cuts, resumes or ends.
 # (`aside` is written as `job[place]` by jobs.over, which is not seen.)
 describe text *
@@ -32,7 +35,7 @@ auto table auto/autopilot auto/autopilot_keep job/jobs
 block any job/jobs
 task any job/jobs
 owed table combat/kit_stock
-steps table combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_status combat/defense_upkeep combat/kit_stock combat/mend job/kind_fetch_craft job/kind_steps job/look tool/tools_recipes
+steps table combat/ammo_upgrade combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_status combat/defense_upkeep combat/kit_stock combat/mend combat/rounds_trip job/kind_fetch_craft job/kind_steps job/look tool/tools_recipes
 index number job/kind_ghosts job/kind_steps job/look
 wait_from number job/jobs_machines job/jobs_own_stock job/obtain
 collect table job/jobs_own_stock job/obtain

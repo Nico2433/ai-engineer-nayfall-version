@@ -395,8 +395,8 @@ function P.init(M, shared)
           local places = {{K.inserter, {position = mid, direction = dir}}}
           if pole_at then table.insert(places, 1, {K.pole, {position = pole_at}}) end
           local fuel = not powered and goals.work_fuel(e, util.PRIME_FUEL) or nil
-          local action, waiting, steps = h.place_all(rec, w, places, fuel and {{fuel, util.PRIME_FUEL}} or nil, "lab link")
-          if not steps then return action, waiting end
+          local how, steps, why = h.stage(rec, w, {label = "lab link", places = places, extra = fuel and {{fuel, util.PRIME_FUEL}} or nil, row = "try", as_stands = true})
+          if how == "wait" then return steps, why end
           if #steps > 0 then
             if fuel then steps[#steps + 1] = {action = "insert", item = fuel, count = util.PRIME_FUEL, x = mid.x, y = mid.y} end
             return {kind = "steps", describe = "linking two labs with an inserter, head to tail", args = {steps = steps}}
@@ -549,8 +549,9 @@ function P.init(M, shared)
     local K = dark and goals.cell_kit(force, true, reach.context(force, e.surface, e.position), nil, goals.outside.holdings(rec))
     local spot = K and K.pole and pole_spot(e, dark, K.pole)
     if spot then
-      local action, waiting, steps = h.place_all(rec, own, {{K.pole, {position = spot}}}, nil, "lab power", not rec.deciding_goal and h.state(rec).works or nil)
-      if not steps then return action, waiting end
+      local how, steps, why = h.stage(rec, own, {label = "lab power", places = {{K.pole, {position = spot}}},
+        works = not rec.deciding_goal and h.state(rec).works or nil, row = "try", as_stands = true})
+      if how == "wait" then return steps, why end
       if #steps > 0 then return {kind = "steps", describe = "giving a lab power with a pole", args = {steps = steps}} end
     end
     if not lab then

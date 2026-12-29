@@ -192,10 +192,10 @@ local function build(rec, w, tech, trigger, h)
     spot = {x = p.x, y = p.y, dir = p.dir, tech = tech.name}
     s.unlock_site = spot
   end
-  local action, waiting, steps = h.place_all(rec, w, {{item, {position = {x = spot.x, y = spot.y}, direction = spot.dir}}}, nil,
-    "unlocking " .. tech.name)
-  if not steps then return action, waiting end
-  if #steps == 0 then
+  local how, steps, why = h.stage(rec, w, {label = "unlocking " .. tech.name, row = "try", as_stands = true,
+    places = {{item, {position = {x = spot.x, y = spot.y}, direction = spot.dir}}}})
+  if how == "wait" then return steps, why end
+  if how == "done" then
     -- (Something of that name stands there already and the trigger didn't count it: another spot next time.)
     s.unlock_site = nil
     return nil, name .. " already stands at the spot for " .. tech.name .. "; looking for another"

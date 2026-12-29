@@ -382,7 +382,7 @@ function P.init(M, shared)
   end
 
   -- The goal's places in the order they go up (poles, belts, chests, drills, then inserters: one placed before what it
-  -- feeds would grab whatever passes), as place_all's {item, {position, direction}}.
+  -- feeds would grab whatever passes), as the stage's {item, {position, direction}}.
   local function places_of(O, L)
     local out = {}
     local function add(pt) out[#out + 1] = {item_for(pt[1]), {position = pt[2], direction = pt[3]}} end

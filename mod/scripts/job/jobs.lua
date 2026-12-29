@@ -537,7 +537,7 @@ end
 
 local function finish(rec, job, ok, result)
   if rec.job ~= job then return end
-  local fine, err = pcall(end_job, rec, job, ok, result)
+  local fine, err = util.try(end_job, rec, job, ok, result)
   if fine then
     -- (`gives_back`: what such a job stood over goes on, but for what waited behind it having taken its place.)
     if kinds[job.kind] and kinds[job.kind].gives_back then

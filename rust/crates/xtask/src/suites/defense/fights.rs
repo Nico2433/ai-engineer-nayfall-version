@@ -311,25 +311,69 @@ async fn kite_trace_run(server: &Server, enemy: &str, count: i32, bonus: f64) ->
     Ok(())
 }
 
-/// Lets `biters` loose and watches until they are dead (30 s at most): how close to `storage.refuge` it came, and its health.
-/// The nearest it came to `storage.refuge`, its health at the end, and what the reaction said it was making for: whether it ran
-/// at all, and whether ever to the turret at (-150, -168).
-async fn run_from(server: &Server, biters: &str) -> R<(f64, f64, bool, bool)> {
+/// What `run_from` saw of the flight.
+struct Ran {
+    /// The nearest it came to `storage.refuge`.
+    closest: f64,
+    health: f64,
+    ran: bool,
+    /// The reaction said it was making for that turret.
+    headed: bool,
+    /// The first spot it made for by that turret was on the far side of it from where the biters chased.
+    spot: bool,
+    /// The body got the turret between itself and there.
+    behind: bool,
+    /// The farthest from the turret that point was.
+    off: f64,
+}
+
+/// Lets `biters` loose and watches until they are dead (30 s at most), `storage.refuge` being the turret that could be run to.
+async fn run_from(server: &Server, biters: &str) -> R<Ran> {
     // (An earlier run's reaction may still hold its own answer: only what is chosen from here on counts.)
     let from = num(server, "rcon.print(game.tick)").await?;
     server.lua(biters).await?;
-    let mut closest: f64 = 1e9;
-    let (mut ran, mut headed) = (false, false);
+    let mut r = Ran {
+        closest: 1e9,
+        health: 0.0,
+        ran: false,
+        headed: false,
+        spot: false,
+        behind: false,
+        off: 0.0,
+    };
+    let mut chased = None;
     for _ in 0..60 {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        let said = modl(server, &format!("local r=storage.engineers[0] local j=mod('core.job_chain').find(r,function(j) return j.kind=='evade' end) local to=0 \
-            for _,f in pairs({{j and j.refuge, r.defense and r.defense.refuge}}) do if f.tick>{from} and (f.at.x+150)^2+(f.at.y+168)^2<9 then to=1 end end \
-            rcon.print((j and 1 or 0)..' '..to)")).await?;
-        ran |= said.trim().starts_with('1');
-        headed |= said.trim().ends_with('1');
+        // (The flight keeps the turret it chose, and `at` is where by it: kiting's lean keeps a point only. Answered from the
+        // turret: the body, the spot and the biters' middle.)
+        let said = modl(server, &format!("local r=storage.engineers[0] local e=r.entity local j=mod('core.job_chain').find(r,function(j) return j.kind=='evade' end) \
+            local k,d=j and j.refuge,r.defense and r.defense.refuge local function by(p) return (p.x+150)^2+(p.y+168)^2<9 end \
+            local lean=d and d.tick>{from} and by(d.at) and 1 or 0 \
+            local t=k and k.tick>{from} and k.turret and k.turret.valid and by(k.turret.position) and k.turret.position \
+            local x,y,n=0,0,0 for _,u in ipairs(e.surface.find_entities_filtered{{name='medium-biter'}}) do x,y,n=x+u.position.x,y+u.position.y,n+1 end \
+            local p=e.position local o={{j and 1 or 0,lean,t and 1 or 0,n}} \
+            if t then for _,v in ipairs({{p.x-t.x,p.y-t.y,k.at.x-t.x,k.at.y-t.y,n>0 and x/n-t.x or 0,n>0 and y/n-t.y or 0}}) do o[#o+1]=v end end \
+            rcon.print(table.concat(o,' '))")).await?;
+        let v = said
+            .split_whitespace()
+            .map(str::parse::<f64>)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("{e}: {said}"))?;
+        r.ran |= v[0] == 1.0;
+        r.headed |= v[1] == 1.0 || v[2] == 1.0;
+        if let [_, _, _, n, px, py, ax, ay, mx, my] = v[..] {
+            r.off = r.off.max(ax.hypot(ay));
+            // (The side they chase from is where they were when the spot was first seen, and that first spot is the one
+            // judged: faster than it, they are soon all round, their middle by the turret, and the spot moves.)
+            if chased.is_none() && n > 0.0 {
+                chased = Some((mx, my));
+                r.spot = mx * ax + my * ay < 0.0;
+            }
+            r.behind |= px.hypot(py) <= 6.0 && chased.is_some_and(|(x, y)| x * px + y * py < 0.0);
+        }
         let d = num(server, &format!("local e={E} local t=storage.refuge rcon.print(t.valid and math.sqrt((e.position.x-t.position.x)^2+(e.position.y-t.position.y)^2) or -1)")).await?;
         if d >= 0.0 {
-            closest = closest.min(d);
+            r.closest = r.closest.min(d);
         }
         if num(
             server,
@@ -341,8 +385,8 @@ async fn run_from(server: &Server, biters: &str) -> R<(f64, f64, bool, bool)> {
             break;
         }
     }
-    let health = num(server, &format!("local e={E} rcon.print(e.health)")).await?;
-    Ok((closest, health, ran, headed))
+    r.health = num(server, &format!("local e={E} rcon.print(e.health)")).await?;
+    Ok(r)
 }
 
 /// Against small biters, faster than the engineer on foot: it doesn't run circles. It puts down the turrets it carries, or goes to
@@ -389,17 +433,36 @@ pub(super) async fn chased(server: &Server) -> R<()> {
     server
         .mod_lua("local r=storage.engineers[0] r.built=r.built or {} local t=game.surfaces[1].find_entities_filtered{type='ammo-turret',position={-150,-168},radius=2}[1] r.built[t.unit_number]=t rcon.print(1)")
         .await?;
-    let (closest, health, ran, headed) = run_from(server, &biters).await?;
+    // (A turret at its own strength has them dead before the body is round it: six tenths of it, for this run alone.)
+    server
+        .lua("game.forces.player.set_turret_attack_modifier('gun-turret',-0.4) rcon.print(1)")
+        .await?;
+    let f = run_from(server, &biters).await?;
+    server
+        .lua("game.forces.player.set_turret_attack_modifier('gun-turret',0) rcon.print(1)")
+        .await?;
     println!(
-        "to the standing turret: closest {closest:.1} tiles (started 18), health {health:.0}, made for it: {headed}"
+        "to the standing turret: closest {:.1} tiles (started 18), health {:.0}, made for it: {}, the spot behind it: {}, got behind it: {}, the spot {:.1} from it",
+        f.closest, f.health, f.headed, f.spot, f.behind, f.off
     );
     // (How near it comes can't tell heading there from kiting past it: what the reaction says it makes for does.)
     check!(
         "defense/chased",
-        ran && headed,
-        "it heads for its loaded turret (18 away): ran {ran}, closest {closest:.1}"
+        f.ran && f.headed,
+        "it makes for its loaded turret (18 away): ran {}, closest {:.1}",
+        f.ran,
+        f.closest
     );
-    check!("defense/chased", health > 0.0, "and survives");
+    // (Behind it, seen from what chases: they pass the turret to get at it. 4 tiles out, or 2 more to a free place.)
+    check!(
+        "defense/chased",
+        f.spot && f.behind && f.off <= 6.0,
+        "it gets to the far side of the turret from the biters: the spot there {}, the body {}, the spot {:.1} from it",
+        f.spot,
+        f.behind,
+        f.off
+    );
+    check!("defense/chased", f.health > 0.0, "and survives");
 
     // (The same turret with nothing to fire is no refuge.)
     stage(server, at, SMG).await?;
@@ -409,11 +472,14 @@ pub(super) async fn chased(server: &Server) -> R<()> {
     server
         .mod_lua("local r=storage.engineers[0] r.built=r.built or {} local t=game.surfaces[1].find_entities_filtered{type='ammo-turret',position={-150,-168},radius=2}[1] r.built[t.unit_number]=t rcon.print(1)")
         .await?;
-    let (closest, _, ran, headed) = run_from(server, &biters).await?;
+    let f = run_from(server, &biters).await?;
     check!(
         "defense/chased",
-        ran && !headed,
-        "an empty turret off to the side isn't run to (18 away): ran {ran}, made for it {headed}, closest {closest:.1}"
+        f.ran && !f.headed,
+        "an empty turret off to the side isn't run to (18 away): ran {}, made for it {}, closest {:.1}",
+        f.ran,
+        f.headed,
+        f.closest
     );
     server.lua("game.speed=5 rcon.print(1)").await?;
     Ok(())

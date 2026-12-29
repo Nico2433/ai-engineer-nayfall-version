@@ -1,4 +1,4 @@
-//! Where it flees (combat/defense_reaction.lua, `flee_to`): one answer, kept while it is good. `CASE=flee,fleeways`.
+//! Where it flees (combat/defense_reaction.lua, `flee_to`): one answer, kept while it is good. `CASE=flee,fleeways,runheld`.
 
 use super::*;
 
@@ -10,6 +10,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("fleeways") {
         session.server(options(), ways).await?;
+    }
+    if wanted("runheld") {
+        session.server(options(), firing).await?;
     }
     Ok(())
 }
@@ -65,6 +68,46 @@ async fn near_home(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// A few rounds and fifteen biters faster than it: it runs for its turrets and gets there. Firing as it ran, the gun's own
+/// slow-down let them close round it, and with rounds it never arrived.
+async fn firing(server: &Server) -> R<()> {
+    let case = "defense/runheld";
+    let _feed = kitnext::world(server).await?;
+    modl(server, &format!(
+        "local r=storage.engineers[0] local e={E} r.defense={{kit_on=false}} e.clear_items_inside() e.teleport({{0,0}}) \
+         e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} e.health=e.max_health \
+         e.get_inventory(defines.inventory.character_guns).insert{{name='submachine-gun'}} e.insert{{name='firearm-magazine',count=5}} \
+         for i=0,3 do local t=e.surface.create_entity{{name='gun-turret',position={{50+3*(i%2),-2+4*math.floor(i/2)}},force=e.force}} t.insert{{name='firearm-magazine',count=50}} end \
+         for i=1,15 do local a,d=i*2*math.pi/15,14+(i*5)%9 local u=e.surface.create_entity{{name=i<=10 and 'small-biter' or 'medium-biter',position={{d*math.cos(a),d*math.sin(a)}},force='enemy'}} \
+           u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.by_damage}} end storage.ran={{near=999}} rcon.print(1)"
+    ))
+    .await?;
+    let look = "local e=storage.engineers[0].entity local p=storage.ran if e and e.valid then local d=((e.position.x-51.5)^2+e.position.y^2)^0.5 p.near=math.min(p.near,d) \
+        local m=e.get_inventory(defines.inventory.character_ammo)[1] if p.near>15 then p.rounds=m.valid_for_read and (m.count-1)*10+m.ammo or 0 end end \
+        rcon.print(math.floor(p.near)..' '..tostring(p.rounds)..' '..tostring(p.near<=12 or not (e and e.valid)))";
+    let mut got = String::new();
+    server
+        .until("it gets to its turrets or dies", 60.0, async || {
+            got = modl(server, look).await?.trim().to_string();
+            Ok(got.ends_with("true").then_some(()))
+        })
+        .await?;
+    let near: f64 = got
+        .split(' ')
+        .next()
+        .unwrap_or("999")
+        .parse()
+        .unwrap_or(999.0);
+    check!(case, near <= 12.0, "nearest it got to its turrets: {near}");
+    let rounds = got.split(' ').nth(1).unwrap_or("");
+    check!(
+        case,
+        rounds == "50",
+        "it fired on the way: {rounds} of 50 rounds left when 15 tiles off"
+    );
+    Ok(())
+}
+
 /// The choice itself, asked with things placed: where the body stands, the biters about it, turrets, home.
 async fn ways(server: &Server) -> R<()> {
     let case = "defense/fleeways";
@@ -105,6 +148,11 @@ async fn ways(server: &Server) -> R<()> {
         (
             "a turret the far side of spitters",
             "turret(60,0) local w=ask(20,0,{{35,0,'small-spitter'},{35,2,'small-spitter'}}) row('turret past spitters',w=='home',w) fresh()",
+        ),
+        // (By them it stands beyond them: what chases it has to pass the turrets. It stood three tiles short, on the biters' side.)
+        (
+            "behind the turret",
+            "turret(60,0) local w,at=ask(20,0,{{10,0},{10,2}}) row('behind the turret',w=='its loaded turrets' and at.x>62,w..' '..at.x) fresh()",
         ),
         // (They bite wherever it runs: only turrets end that chase. Turned away, bare and with no turret at home, it died.)
         (

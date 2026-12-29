@@ -60,6 +60,22 @@ pub(super) async fn full(server: &Server, feed: &mut Feed, bad: &mut Vec<String>
 /// Sixteen minutes of the kit's own passes with a kit chest and the makings of a launcher: a gun it makes is one it wears, so there
 /// is one and no more. With nothing to make rockets of there is none.
 pub(super) async fn made_once(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    // The magazines the arming orders take the plates rockets are made of: a launcher that was to be worn still is.
+    reset(server, feed).await?;
+    let got = modl(
+        server,
+        "local r=storage.engineers[0] local e=r.entity local g,a=e.get_inventory(defines.inventory.character_guns),e.get_inventory(defines.inventory.character_ammo) \
+         g[1].set_stack{name='submachine-gun'} a[1].set_stack{name='firearm-magazine',count=10} \
+         assert(e.get_main_inventory().insert{name='rocket-launcher'}==1) e.insert{name='iron-plate',count=40} e.insert{name='explosives',count=20} \
+         local before=mod('handcraft').count(e,'rocket') mod('defense').arm(r,{quiet=true}) local worn='no' \
+         for i=1,#g do if g[i].valid_for_read and g[i].name=='rocket-launcher' then worn='yes' end end \
+         rcon.print(worn..', magazines queued '..tostring(e.crafting_queue_size>0)..', rockets makeable before '..tostring(before>0)..' after '..tostring(mod('handcraft').count(e,'rocket')>0))",
+    )
+    .await?;
+    println!("read\tkitmade\tplates spent on magazines: {}", got.trim());
+    if got.trim() != "yes, magazines queued true, rockets makeable before true after false" {
+        bad.push(format!("kitmade plates spent: {}", got.trim()));
+    }
     for (scene, third, explosives, want) in [
         ("full", true, 200, 1),
         ("free slot", false, 200, 1),

@@ -134,7 +134,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local was = rec.auto
         rec.auto = {fails = {}, skip = {}, skipped = {}, stashing = true, home = {x = 0, y = 0}}
         -- (A new chest isn't placed here: it is only told apart.)
-        local H = setmetatable({place_all = function() return nil, "it wants a new chest" end}, {__index = mod('autopilot_helpers').H})
+        local H = setmetatable({stage = function() return "wait", nil, "it wants a new chest" end}, {__index = mod('autopilot_helpers').H})
         local ok, a, why = pcall(mod('stash').decide, rec, {count = {}}, H, {})
         rec.auto = was rec.memory = nil e.clear_items_inside()
         c.destroy()
