@@ -437,7 +437,7 @@ function P.init(M, shared)
         if oa or ow then return oa, ow end
         return nil, "checking the " .. goal.item .. " fluid line before putting a part back"
       end
-      goal.fluid_diag = {code = c2, text = t2, structural = st2, slot = slot2, tick = game.tick}
+      goals.keep_verdict(goal, c2, t2, st2, slot2)
       code, text = c2, t2
       if c2 ~= "MISSING_PART" then
         if c2 and st2 then say() elseif not c2 then F.told = nil end
