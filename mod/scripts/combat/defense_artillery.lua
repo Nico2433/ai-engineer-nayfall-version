@@ -75,7 +75,7 @@ local function take_steps(rec, item, need, steps)
 end
 -- What an ask says of `item` when none is had but some lies somewhere: " <where and why>", or "".
 local function not_fetched(rec, item, need)
-  local said = M.supply_said(rec, M.supply_no(M.supplies(rec, item, need), item, need))
+  local said = M.supply_said(rec, M.supplies(rec, item, need), item, need)
   return said and (". " .. said) or ""
 end
 -- The same for whatever shell the guns of `cats` take.

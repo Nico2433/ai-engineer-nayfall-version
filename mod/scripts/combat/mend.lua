@@ -50,7 +50,7 @@ end
 -- And where one lies that isn't fetched, in the same words; "" when none does.
 local function not_fetched(rec)
   for _, name in ipairs(items_of_type("repair-tool")) do
-    local said = M.supply_said(rec, M.supply_no(M.supplies(rec, name, PACKS), name, PACKS))
+    local said = M.supply_said(rec, M.supplies(rec, name, PACKS), name, PACKS)
     if said then return ". " .. said end
   end
   return ""

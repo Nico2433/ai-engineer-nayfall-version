@@ -178,7 +178,7 @@ local function wanted(rec, v)
         end
         unread = unread or a.state == "wait"
         if not quality and why == "" then
-          local said = defense.supply_said(rec, defense.supply_no(a, pick, FUEL_FILL))
+          local said = defense.supply_said(rec, a, pick, FUEL_FILL)
           why = said and (". " .. said) or ""
         end
       end

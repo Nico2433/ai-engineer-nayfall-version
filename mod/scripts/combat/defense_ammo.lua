@@ -141,26 +141,15 @@ function defense.supply_takes(rec, a, item, need, steps, tag, quality)
     end
   end
 end
--- Why none of `item` is fetched though some lies somewhere (answer `a`): {code, facts}, or nil when nothing does.
-function defense.supply_no(a, item, need)
-  local dead = a.dead and a.dead[1]
-  if dead then
-    return {code = "death", facts = {item = item, n = dead.avail, at = {name = dead.entity.name, x = dead.x, y = dead.y}}}
-  end
-  local p = a.aside
-  if p then
-    return {code = p.put_away and "put_away" or "feeds", facts = {item = item, n = p.n, at = {name = p.entity.name, x = p.x, y = p.y}}}
-  end
-  return {code = "left", facts = {item = item, n = need}}
-end
--- The sentence of supply_no's answer, made where it is told; nil when there is nothing to say.
-function defense.supply_said(rec, no)
-  local f = no.facts
-  local why = no.code == "death" and "the way there is sure death"
+-- What is told of `item` that lies somewhere and isn't fetched: the sentence of answer `a`'s `no` (the engine's), made where it is told;
+-- nil when there is nothing to say.
+function defense.supply_said(rec, a, item, need)
+  local no = a.no
+  local why = no and (no.code == "death" and "the way there is sure death"
     or no.code == "put_away" and "an order had it put there, so I leave it: take it from there first"
-    or no.code == "feeds" and "that chest keeps it for a machine that uses it: take it from there first"
-  if why then return f.n .. " " .. f.item .. " in the " .. f.at.name .. " at " .. geometry.short_text(f.at) .. ": " .. why end
-  return jobs.far_note and jobs.far_note(rec, f.item, f.n, true, true)
+    or no.code == "kept" and "that chest keeps it for a machine that uses it: take it from there first")
+  if why then return no.have .. " " .. item .. " in the " .. no.at.name .. " at " .. geometry.short_text(no.at) .. ": " .. why end
+  return jobs.far_note and jobs.far_note(rec, item, need, true, true)
 end
 
 return {AMMO_FILL = AMMO_FILL, AMMO_LOW = AMMO_LOW, AMMO_START = AMMO_START, ARTILLERY_TYPES = ARTILLERY_TYPES, ATTACK_TOLD = ATTACK_TOLD, RADIUS_MAX = RADIUS_MAX, RING_SLACK = RING_SLACK, SHELL_FILL = SHELL_FILL, SHELL_LOW = SHELL_LOW, SHORT_TOLD = SHORT_TOLD, SPACE_FOR_SPLASH = SPACE_FOR_SPLASH, TURRET_TYPES = TURRET_TYPES, UPKEEP_TICKS = UPKEEP_TICKS, WALL_GAP = WALL_GAP, WALL_MAX = WALL_MAX, ammo_count = ammo_count, ammo_for = ammo_for, ammo_inventory = ammo_inventory, ammo_names = ammo_names, ammo_rank = ammo_rank, can_craft = can_craft, categories_of = categories_of, craft = craft, gun_rank = gun_rank, items_of_type = items_of_type, owned = owned, proto_categories = proto_categories, surplus_ok = surplus_ok, turret_categories = turret_categories, why_not = why_not}
