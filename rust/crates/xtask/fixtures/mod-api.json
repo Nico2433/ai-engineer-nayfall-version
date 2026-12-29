@@ -2252,7 +2252,6 @@
     "ask": "function",
     "bad_moment": "function",
     "can": "function",
-    "exchange": "function",
     "finish": "function",
     "lifted": "function",
     "said": "function",
@@ -4547,6 +4546,15 @@
     "recycled": "function",
     "seeded": "function"
   },
+  "wear": {
+    "choose": "function",
+    "fill_ammo": "function",
+    "first": "function",
+    "hold": "function",
+    "load": "function",
+    "others": "function",
+    "unload_bombs": "function"
+  },
   "where": {
     "aboard": "function",
     "base": "function",
@@ -4634,5 +4642,11 @@
     "source_summary": "function",
     "status": "function",
     "summary": "function"
+  },
+  "worn": {
+    "change": "function",
+    "exchange": "function",
+    "load": "function",
+    "take_off": "function"
   }
 }

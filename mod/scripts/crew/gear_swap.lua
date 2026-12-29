@@ -8,6 +8,7 @@ local grids = require("scripts.core.grid")
 local arms = require("scripts.knowledge.arms")
 local threat = require("scripts.knowledge.threat")
 local gui = require("scripts.ui.gui")
+local worn_hand = require("scripts.crew.worn")
 
 local M = {}
 
@@ -73,17 +74,6 @@ local function room(e, takes, on)
     end
   end
   return e.get_main_inventory().count_empty_stacks() >= needs
-end
-
--- The one place an armor or a gun changes between the pack and its slot: `from` goes into `to`, and what `to` held to where
--- `from` was. (Off a stack of several one goes, a slot taking one, and what was there to an empty stack of `main`.)
-function M.exchange(main, to, from)
-  if from.count == 1 then return to.swap_stack(from) end
-  if to.valid_for_read then
-    local free = main.find_empty_stack()
-    if not (free and M.exchange(main, free, to)) then return false end
-  end
-  return to.transfer_stack(from, 1)
 end
 
 -- What `want` crafts of `recipe` would take off it, where the pack holds too little: nil when nothing it wears would do, else
@@ -174,7 +164,7 @@ function M.take(rec, order)
       for i = 1, #guns do
         if n > 0 and guns[i].valid_for_read and guns[i].name == name then
           local free = main.find_empty_stack()
-          if free and M.exchange(main, free, guns[i]) then
+          if free and worn_hand.exchange(main, free, guns[i]) then
             swap.guns[#swap.guns + 1] = {slot = i, name = name}
             n = n - 1
           end
@@ -194,7 +184,7 @@ function M.take(rec, order)
       for _, q in ipairs(all) do lift(q) end
     end
     local free = main.find_empty_stack()
-    if free then M.exchange(main, free, armor) end
+    if free then worn_hand.exchange(main, free, armor) end
   end
 end
 
@@ -235,7 +225,7 @@ function M.finish(rec)
     if not (armor.valid_for_read and armor.name == name) then
       local found = at_hand(main, swap, name)
       local stack = found and main.find_item_stack(found)
-      if stack then M.exchange(main, armor, stack) end
+      if stack then worn_hand.exchange(main, armor, stack) end
     end
     if armor.valid_for_read then
       gui.note(rec.id, armor.name == swap.armor and ("Put the " .. armor.name .. " back on.") or ("Put on " .. armor.name .. "."))
@@ -246,7 +236,7 @@ function M.finish(rec)
     if not (guns[g.slot].valid_for_read and guns[g.slot].name == name) then
       local found = at_hand(main, swap, name)
       local stack = found and main.find_item_stack(found)
-      if stack then M.exchange(main, guns[g.slot], stack) end
+      if stack then worn_hand.exchange(main, guns[g.slot], stack) end
     end
   end
   local grid = armor.valid_for_read and armor.grid
