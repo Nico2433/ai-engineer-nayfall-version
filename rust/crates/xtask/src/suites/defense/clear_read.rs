@@ -579,6 +579,20 @@ async fn sent_again(server: &Server) -> R<()> {
     modl(server, ARMED).await?;
     sleepers(server, 28, 20).await?;
     refused_as_died(&feed, "with the same gun").await?;
+
+    // And with fish: what heals isn't a stronger body because the way got longer under fire.
+    const FISH: &str = "local e=storage.engineers[0].entity e.clear_items_inside() e.insert{name='raw-fish',count=5} rcon.print(1)";
+    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil for _,u in ipairs(storage.asleep) do u.destroy() end r.entity.teleport({0,0}) rcon.print(1)").await?;
+    modl(server, FISH).await?;
+    modl(server, "local r=storage.engineers[0] r.corpses={} mod('deaths').add_corpse(r,storage.body).next_check=0 rcon.print(1)").await?;
+    until(server, "it goes by itself, with fish", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
+    modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    modl(server, FISH).await?;
+    sleepers(server, 28, 20).await?;
+    refused_as_died(&feed, "with the same fish").await?;
     Ok(())
 }
 

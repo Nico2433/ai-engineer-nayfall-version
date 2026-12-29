@@ -192,7 +192,13 @@ function M.trip(e, to, own, died)
 end
 
 -- Whether anything has changed since a trip with the figures `was` ended in death: what it would take or what it can.
-function M.changed(was, now) return now.damage < was.damage * 0.9 or now.pool > was.pool * 1.1 end
+-- (What it can take is compared body to body: a way's `pool` counts what heals for as long as the way hurts, so a worse way read as a
+-- stronger body.)
+function M.changed(was, now)
+  local before, today = was.pool, now.pool
+  if was.had and was.had.takes and now.had then before, today = was.had.takes, now.had.takes end
+  return now.damage < was.damage * 0.9 or today > before * 1.1
+end
 
 -- What was seen on a way that isn't safe, in a line.
 function M.seen(v)

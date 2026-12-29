@@ -44,7 +44,8 @@ end
 -- it counts with what the pack holds for it: that goes in when it is needed.) Plain data: a trip it died on keeps it.
 local function carries(e)
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
-  local had = {armor = armor.valid_for_read and armor.name or nil, rounds = {}}
+  -- (`takes`: health, shield and what a minute of eating heals, the same however long a way would hurt it.)
+  local had = {armor = armor.valid_for_read and armor.name or nil, rounds = {}, takes = e.health + threat.shield_of(e) + threat.healing(e, 60)}
   local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #guns do
     if guns[i].valid_for_read then
