@@ -24,6 +24,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("fallturrets") {
         session.server(options(), fall_turrets).await?;
         session.server(options(), fall_won).await?;
+        session.server(options(), fall_killed).await?;
     }
     if wanted("fallstay") {
         session.server(options(), fall_stay).await?;
@@ -158,7 +159,8 @@ const BUSY: &str = "local r=storage.engineers[0] rcon.print(tostring(mod('core.j
 /// An assault with its turrets standing (silent, the nest mustn't fall), then a crowd it can't meet: it falls back. 10 s after it
 /// has turned the crowd is taken away, or (`stays`) goes to stand by the turrets. The word: the turrets, fetched or left.
 /// What happens once it has turned: the crowd is taken away, or stays by the turrets; a Stop; or the crowd gone and the way back
-/// to them death (worms about them); two nests only, the turrets shooting while it gets away (`Won`).
+/// to them death (worms about them); two nests only, the turrets shooting while it gets away (`Won`); or the engineer killed in
+/// the retreat.
 #[derive(Clone, Copy, PartialEq)]
 enum Then {
     Gone,
@@ -166,6 +168,7 @@ enum Then {
     Stop,
     Death,
     Won,
+    Killed,
 }
 
 async fn fall(server: &Server, case: &str, then: Then, right: &str) -> R<()> {
@@ -236,6 +239,25 @@ async fn fall(server: &Server, case: &str, then: Then, right: &str) -> R<()> {
             &label,
             left == "4" && said.contains("4 of my turrets stay"),
             "a Stop in the retreat: {left} stand; {said}"
+        );
+        return Ok(());
+    }
+    if then == Then::Killed {
+        let failed = feed.count("job_failed");
+        modl(
+            server,
+            "local e=storage.engineers[0].entity e.die(game.forces.enemy) rcon.print(1)",
+        )
+        .await?;
+        feed.until(server, "the death's report", 30.0, |f| {
+            f.count("job_failed") > failed
+        })
+        .await?;
+        let why = feed.of("job_failed")[failed]["data"].to_string();
+        check!(
+            &label,
+            why.contains("The engineer died") && why.contains("falling back"),
+            "the death's report says why it was falling back: {why}"
         );
         return Ok(());
     }
@@ -332,6 +354,10 @@ async fn fall_death(server: &Server) -> R<()> {
 
 async fn fall_won(server: &Server) -> R<()> {
     fall(server, "fallturrets", Then::Won, "").await
+}
+
+async fn fall_killed(server: &Server) -> R<()> {
+    fall(server, "fallturrets", Then::Killed, "").await
 }
 
 async fn fall_turrets(server: &Server) -> R<()> {
