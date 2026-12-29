@@ -22,7 +22,8 @@ local RUNS = {
 }
 
 jobs.kinds.door = {
-  start = function(_, a) return {defense = a.defense, describe = a.describe, door = {run = a.run, args = a.args, asker = a.asker}} end,
+  start = function() error("a door is opened by look.wait") end,
+  gives_back = true,
   tick = function(rec, job)
     if game.tick % LOOK_EVERY ~= 0 or not base_supply.look_over(rec) then return nil end
     local door, all = job.door, base_supply.ready(rec)

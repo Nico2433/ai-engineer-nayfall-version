@@ -179,7 +179,9 @@ local function collected(rec, job, target)
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
       if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then return false end
-      local got = base_supply.take_out(rec, m, job.item, math.min(need, takeable(m, job.item)))
+      local ready = takeable(m, job.item)
+      if job.keeps and containers.is_chest(m.type) then ready = math.min(ready, chest_spare.counter(rec)(m, job.item, true, true)) end
+      local got = base_supply.take_out(rec, m, job.item, math.min(need, ready))
       job.collected = (job.collected or 0) + got
       if got > 0 then
         job.gave_at = game.tick

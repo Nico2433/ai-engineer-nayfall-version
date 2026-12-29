@@ -17,6 +17,7 @@ local reach = require("scripts.knowledge.reach")
 local base_supply = require("scripts.job.base_supply")
 local jobs_find = require("scripts.job.jobs_find")
 local craft_queue = require("scripts.crew.crafts")
+local stopped = require("scripts.crew.stopped")
 local SMELTING = jobs_find.SMELTING
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local snapped = jobs_place_spot.snapped
@@ -409,6 +410,7 @@ local function wait_for_drills(rec, why, ores, order)
   -- (Only a player's order: what the engineer does by itself never becomes one, and builds no drills.)
   if by_itself(rec) then util.fail("It can't do this by itself yet: " .. why) end
   rec.starter = {ores = ores, order = order, since = game.tick, asker = util.asker(rec)}
+  stopped.moved_on(rec) -- (it is begun, though the call ends as an error: tool/tools.lua's M.run doesn't get to it)
   local parts, big = {}, false
   for _, s in ipairs(ores) do
     local n = s.target or 1
@@ -427,12 +429,12 @@ local function wait_for_drills(rec, why, ores, order)
   -- drills would be promised with nobody to build them, and every other order refused.)
   local ended = M.drop_where(rec, function(job) return kinds[job.kind].endless end)
   -- (`pending`: from a running job's tick this ends the job as pending, not failed: M.tick.)
-  error({expected = true, pending = true, message = "Not started yet: " .. why .. ". You're building the drills for it now (" ..
+  error(util.expected("Not started yet: " .. why .. ". You're building the drills for it now (" ..
     table.concat(parts, ", ") .. (loop and ", and a coal loop to fuel them" or "") .. ") with no more tool calls, then you do this " ..
     order.kind .. "; you'll get its job_done. " .. (ended and ("For it you stop " .. ended.describe .. ": say so, and it can be asked again afterwards. ") or "") ..
     "Tell your owner in a sentence what you're building (\"I'm building a drill...\", " ..
     "never that the game or anyone else builds it) and start nothing else meanwhile. If they want no drills, or say to take it from the base, call " ..
-    again .. (left and (". Not taken: " .. left) or "")}, 0)
+    again .. (left and (". Not taken: " .. left) or ""), {pending = true}), 0)
 end
 M.wait_for_drills = wait_for_drills
 

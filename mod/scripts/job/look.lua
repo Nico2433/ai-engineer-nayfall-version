@@ -8,12 +8,13 @@ local base_supply = require("scripts.job.base_supply")
 local M = {}
 local inside -- the unit whose call is being run again (set and cleared within that call)
 
--- Starts the wait in front of `run` (one of combat/door's) with `args` and says so; nil when there is nothing to wait for.
+-- Starts the wait in front of `run` (one of combat/door's) with `args` and says so; nil when there is nothing to wait for. It stands over what
+-- the engineer is at, which ends when the call starts its job and goes on when the call is refused (combat/door).
 function M.wait(rec, run, args, defense, describe, note)
   if inside == rec.entity.unit_number or base_supply.ready(rec) then return nil end
-  local started = jobs.start(rec, "door", {run = run, args = copies.shallow(args), defense = defense, describe = describe, asker = util.asker(rec)})
-  started.note = note
-  return started
+  local before, under = jobs.over_again(rec, "door", {kind = "door", defense = defense, describe = describe, begun = game.tick,
+    door = {run = run, args = copies.shallow(args), asker = util.asker(rec)}})
+  return {started = describe, replaced = before and before.describe or nil, waits = under and under.describe or nil, note = note}
 end
 
 -- `fn(...)`, pcall'ed, as the call that waited: it doesn't wait again, though not all may have been read in time.

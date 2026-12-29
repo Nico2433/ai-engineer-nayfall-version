@@ -657,7 +657,7 @@ local function get_items(rec, w, list, label, opts)
     todo[#todo + 1] = visit
   end
   if #todo > 0 then
-    local job, left = round(rec, todo, "taking what's needed from the mall and storage")
+    local job, left = round(rec, todo, "taking what's needed from its chests and buildings")
     if not job then return nil, left and (label .. ": " .. left), true end
     job.describe = label .. ": " .. job.describe
     return job, nil, true

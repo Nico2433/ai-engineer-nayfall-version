@@ -5,7 +5,6 @@ mod/scripts/combat/defense_fortify.lua arm
 mod/scripts/combat/defense_fortify.lua arm
 mod/scripts/combat/defense_fortify.lua arm
 mod/scripts/combat/defense_fortify.lua arty
-mod/scripts/combat/defense_fortify.lua evade
 mod/scripts/combat/defense_fortify.lua fortify
 mod/scripts/combat/defense_fortify.lua kit
 mod/scripts/combat/defense_fortify.lua upkeep

@@ -288,9 +288,14 @@ function M.by_script(result, what)
   return result
 end
 
-function M.fail(message)
-  error({expected = true, message = message}, 0)
+-- (A localised string as well: raised where nothing guards - a script typed at the console - the game prints it; a table it can't read
+-- aborts the game.)
+function M.expected(message, fields)
+  local err = {"", message, expected = true, message = message}
+  for k, v in pairs(fields or {}) do err[k] = v end -- (into a table: the order is no decision)
+  return err
 end
+function M.fail(message) error(M.expected(message), 0) end
 
 -- `fn(...)` with `t[key] = value` for as long as it runs, then the old value again, whatever happens; its error is raised again. For what a
 -- module keeps outside `storage` for the length of a call: left behind by an error, a player who joins later has another value.

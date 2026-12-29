@@ -27,6 +27,7 @@ local kit_roles = require("scripts.combat.kit_roles")
 local gunproto = require("scripts.core.gun_proto")
 local how_near = require("scripts.knowledge.calm")
 local gear = require("scripts.combat.gear")
+local stopped = require("scripts.crew.stopped")
 local fill_guns = kit_roles.fill_guns
 local heal_names = kit_roles.heal_names
 local is_kit = kit_roles.is_kit
@@ -293,7 +294,7 @@ end
 local function swap_back(rec, e)
   local d = rec.defense
   local swapped = d.swapped
-  if not swapped or game.tick - swapped.tick < 1800 then return false end
+  if not swapped or game.tick - swapped.tick < 1800 or stopped.holds(rec, "kit") then return false end
   if not jobs.may_break(rec, "kit_pass") then return false end
   if how_near.at(e, "gear") then return false end
   d.swapped = nil
@@ -437,11 +438,12 @@ end
 -- lies there is for arming; and nothing far off: a long walk is an order's.)
 local RESTOCKED = {rods = true, packs = true, turret = true, heals = true, capsules = true, turret_ammo = true} -- (robots go with a roboport, fitted by arm)
 local function restock(rec, k)
+  if stopped.holds(rec, "kit") then return false end
   local steps, unread = {}, false
   local function add(x)
     if x.have >= x.want then return end
     -- (Not read yet: the pass ends here, nothing made and nothing rested, and the next one looks again.)
-    if unread or not supply.ready(rec) then unread = true return end
+    if unread or not supply.look_over(rec) then unread = true return end
     local n = #steps
     supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear_near"})
     for i = n + 1, #steps do steps[i].tag, steps[i].bundle = "kit", i end
@@ -459,7 +461,7 @@ local LEFT_AGAIN = 3600 -- ticks before a pack whose chests couldn't be gone to 
 -- raw materials), it takes back before it makes or gathers any new. The rest stays where it lies.
 function M.fetch_left(rec)
   local e, left = rec.entity, rec.pack_left
-  if not (left and e and e.valid) or game.tick < (left.next or 0) or not jobs.may_break(rec, "pack") or M.chased(rec) then return false end
+  if not (left and e and e.valid) or game.tick < (left.next or 0) or stopped.holds(rec, "kit") or not jobs.may_break(rec, "pack") or M.chased(rec) then return false end
   local raw, chests = {}, {}
   for _, l in ipairs(inventory(rec, e).leaves) do if l.have < l.want then raw[l.item] = l.want - l.have end end
   for _, c in ipairs(left_pack.here(rec)) do
@@ -555,7 +557,7 @@ local function give_back_due(d)
     d.clear_target and d.clear_target.tick + GIVE_BACK_CLEAR or 0)
 end
 local function give_back_idle(rec, e, d)
-  if game.tick < give_back_due(d) then return false end
+  if game.tick < give_back_due(d) or stopped.holds(rec, "kit") then return false end
   if how_near.at(e, "give_back") then return false end
   d.hoard_next, d.hoard_looked = game.tick + 1800, game.tick
   local items = M.hoard(rec)
@@ -653,7 +655,7 @@ local function signature(rec, e, d)
   for _, v in ipairs({(storage.research_rev or {})[e.force.index] or 0, e.surface.index, math.floor(p.x / 32), math.floor(p.y / 32),
       how_near.at(e, "gear") and 1 or 0, e.is_flying and 1 or 0, foes(rec, e, d), taken, d.last and d.last.tick or 0, d.clear_target and d.clear_target.tick or 0,
       ping and (ping.x .. "," .. ping.y) or "", d.low and 1 or 0, d.short and 1 or 0,
-      jobs.saving_plates and jobs.saving_plates(rec) and 1 or 0, crafts.trip(rec) and 1 or 0}) do
+      jobs.saving_plates and jobs.saving_plates(rec) and 1 or 0, crafts.trip(rec) and 1 or 0, stopped.holds(rec, "kit") and 1 or 0}) do
     parts[#parts + 1] = tostring(v)
   end
   return table.concat(parts, "|")

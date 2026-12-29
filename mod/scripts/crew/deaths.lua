@@ -1,6 +1,7 @@
 -- The engineer's deaths: the list of its own corpses still in the world (`rec.corpses`), and a fight that keeps killing it told to the
 -- app ONCE with a count instead of a wake per death.
 local util = require("scripts.core.util")
+local stopped = require("scripts.crew.stopped")
 local M = {}
 
 -- (Fields of the table, so a test can shorten them: `mod("deaths").QUIET = 120`.)
@@ -209,7 +210,7 @@ local AMONG = {
   stopped = "in corpses on the ground, where they stay because it was stopped: the walk back is " .. M.HELD .. ", or recover_corpse sends it",
 }
 
--- Which of the words above: things on the ground that a Stop holds it back from (`held`, rec.corpse_held) are not gone for by itself.
+-- Which of the words above: things on the ground that a Stop holds it back from (`held`, crew/stopped's "corpse") are not gone for by itself.
 local function words(fate, held) return held and fate.kind == "ground" and "stopped" or fate.kind end
 
 -- What the news of one death says of it.
@@ -284,7 +285,7 @@ function M.tick()
         f.told, f.told_count = game.tick, f.count
         util.emit(id, "engineer_died", {position = f.position, surface = f.surface, cause = f.cause, count = f.count, more = more,
           note = "That is " .. more .. " more death" .. (more == 1 and "" or "s") .. " since the last report (" .. f.count .. " in this fight, within " ..
-            math.floor((f.last - f.first) / 60) .. " s). " .. things(f.fates, rec.corpse_held) .. ". Whatever it was doing ended with it, " ..
+            math.floor((f.last - f.first) / 60) .. " s). " .. things(f.fates, stopped.holds(rec, "corpse")) .. ". Whatever it was doing ended with it, " ..
             "unfinished: do not report it as done. Don't send it back into the fight with a pistol: arm it, get help, or wait until they leave."})
         if f.fates then f.fates = {} end
       end

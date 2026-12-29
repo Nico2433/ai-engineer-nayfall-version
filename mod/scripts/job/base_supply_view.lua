@@ -488,6 +488,9 @@ function M.far(rec, item, need, skip, among, apart)
   end
   looks[key] = {tick = now, need = need, chests = chests, none = not held or nil}
   if #out > 0 or not refused then return out end
-  return out, "The chest at " .. geometry.short_text(refused.position) .. " has " .. refused.get_item_count(item) .. " " .. item .. ": " .. (M.left_alone(rec, refused, look, item) or why) .. "."
+  local said, _, _, code, setting = M.left_alone(rec, refused, look, item)
+  local have = refused.get_item_count(item)
+  return out, "The chest at " .. geometry.short_text(refused.position) .. " has " .. have .. " " .. item .. ": " .. (said or why) .. ".",
+    {code = code or M.code(why), have = have, setting = setting, at = {name = refused.name, x = refused.position.x, y = refused.position.y}}
 end
 end

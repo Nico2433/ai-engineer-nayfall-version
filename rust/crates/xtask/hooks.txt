@@ -6,7 +6,6 @@ core/util.keep_out compat/loader
 core/util.tower_ok knowledge/site
 core/util.warm_ok knowledge/site
 crew/engineer.armor_help combat/defense_arm
-crew/engineer.engaged combat/defense_reaction
 crew/engineer.select_gun combat/kit_roles
 crew/engineer.shoot_guard combat/defense_fire_guard
 crew/engineer.use_capsules combat/capsule
@@ -31,6 +30,7 @@ job/jobs.kinds.ride combat/vehicle
 job/jobs.kinds.shelter combat/storm
 job/jobs.kinds.volley combat/defense_artillery
 job/jobs.on_auto_finished auto/autopilot
+job/jobs.look combat/defense_reaction
 job/jobs.on_defense_finished combat/defense_fortify
 job/jobs.on_placed events/events_wiring
 job/jobs.on_quiet_finished crew/corpse
