@@ -85,21 +85,20 @@ local function against(proto, gun)
   end
   return k
 end
--- The damage it expects to take meeting `units` with `gun`, and the seconds it shoots; math.huge: one that bites is inside the dead
+-- The damage it expects to take meeting `units` (read once for all guns: name, prototype, health, distance) with `gun`, and the seconds it shoots; math.huge: one that bites is inside the dead
 -- zone of its rounds before it is down. nil and the enemy's name: the gun can't hurt it.
 local function expected(e, gun, units)
-  local kinds, line, at = {}, {}, e.position
+  local kinds, line = {}, {}
   -- (On foot to what stands: its own pace.)
   local pace = math.max(e.character_running_speed * 60, 1)
   for i, u in ipairs(units) do
     local k = kinds[u.name]
     if k == nil then
-      k = against(u.prototype, gun) or false
+      k = against(u.proto, gun) or false
       kinds[u.name] = k
     end
     if not k then return nil, u.name end
-    local p = u.position
-    local d = math.sqrt((p.x - at.x) ^ 2 + (p.y - at.y) ^ 2)
+    local d = u.d
     -- (No run-in counted past the gun's reach: a fight planned from afar begins when they come into it.)
     local from = math.min(d, gun.reach)
     local arrives = k.speed > 0 and math.max(0, from - k.range - 0.5) / k.speed or 0
@@ -131,14 +130,18 @@ end
 local function outmatched(rec, units)
   local e = rec.entity
   if #units == 0 or e.vehicle then return nil end
-  -- (What it can't tell the harm of, it doesn't come through.)
-  local seen = {}
-  for _, u in ipairs(units) do
-    if not seen[u.name] then
-      seen[u.name] = true
-      local unread = threat.bite(u.prototype).unread
-      if unread then return "the harm of " .. u.name .. " can't be read: " .. unread, math.huge end
+  -- (What it can't tell the harm of, it doesn't come through. Each enemy read once, whatever the guns: every read asks the game.)
+  local seen, list, at = {}, {}, e.position
+  for i, u in ipairs(units) do
+    local name, p = u.name, u.position
+    local proto = seen[name]
+    if not proto then
+      proto = u.prototype
+      seen[name] = proto
+      local unread = threat.bite(proto).unread
+      if unread then return "the harm of " .. name .. " can't be read: " .. unread, math.huge end
     end
+    list[i] = {name = name, proto = proto, health = u.health, d = math.sqrt((p.x - at.x) ^ 2 + (p.y - at.y) ^ 2)}
   end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
@@ -152,7 +155,7 @@ local function outmatched(rec, units)
       local stats = threat.shot_stats(e.force, ap, slot.name)
       local info = threat.ammo(slot.name)
       local cost, seconds = expected(e, {info = info, rate = stats.rate, mult = stats.mult, dead = stats.dead, resist = resist,
-        reach = arms.range_with(ap, slot.name), pellets = threat.pellets(info)}, units)
+        reach = arms.range_with(ap, slot.name), pellets = threat.pellets(info)}, list)
       -- (A reason with no figure doesn't stand over one the player may insist on.)
       if not cost then
         if risk == math.huge then why = seconds .. " resists " .. slot.name end
@@ -189,13 +192,14 @@ local TOGETHER = 35
 -- Whether the engineer comes through each crowd in `units`, met one at a time (the units of a whole radius don't come at once):
 -- nil when it does, else why not, the worst crowd and its share.
 local function outmatched_crowd(rec, units)
-  local taken, why, crowd, risk = {}, nil, nil, -1
+  local taken, why, crowd, risk, at = {}, nil, nil, -1, {}
+  for i, u in ipairs(units) do at[i] = u.position end
   for i, u in ipairs(units) do
     if not taken[i] then
-      local one, p = {u}, u.position
+      local one, p = {u}, at[i]
       for j = i + 1, #units do
         if not taken[j] then
-          local q = units[j].position
+          local q = at[j]
           if (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 <= TOGETHER ^ 2 then
             taken[j] = true
             one[#one + 1] = units[j]
