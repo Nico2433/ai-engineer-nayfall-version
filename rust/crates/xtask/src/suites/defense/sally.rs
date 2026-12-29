@@ -101,6 +101,18 @@ pub(super) async fn sally(server: &Server, feed: &mut Feed) -> R<()> {
         left.trim() == "0",
         "idle: they are dead ({left} left)"
     );
+    // Worms halfway to two small biters: what it would meet it could kill, but the way there is sure death.
+    ground("s.create_entity{name='transport-belt',position={66.5,0.5},force='player'} \
+        for i=-1,1 do s.create_entity{name='medium-worm-turret',position={33,i*4},force='enemy'} end").await?;
+    bite(66.0, "small-biter", 2).await?;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let now = server.mod_lua(job).await?;
+    check_eq!(
+        "defense/sally",
+        now.trim(),
+        "none",
+        "nobody goes past worms that would kill it"
+    );
     // A nest 75 tiles past the place that it can't take on, with a biter of its own beside it: that one is no survivor of the bite, so it isn't what ends the hunt.
     ground("local n=s.create_entity{name='biter-spawner',position={115,0},force='enemy'} n.disabled_by_script=true \
         for i=1,6 do s.create_entity{name='behemoth-worm-turret',position={118,-12+4*i},force='enemy'}.disabled_by_script=true end \
