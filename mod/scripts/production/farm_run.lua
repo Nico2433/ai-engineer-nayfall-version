@@ -1,6 +1,7 @@
 -- Running a farm: supplying and keeping the loop, M.decide, harvest events, evaluation and upkeep.
 -- Part of farm (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
@@ -360,7 +361,7 @@ function P.init(M, shared)
     if looking then return nil, why end
     if not s then
       goals.block(rec, goal, "NO_PLACEMENT", why)
-      return nil, why
+      return nil, words.say(why) -- (the waiting message's chain takes words yet)
     end
     F.site, F.area = s, site.tower_box(prototypes.entity[F.entity], s.tower)
     goals.touch(goal, rec.id)

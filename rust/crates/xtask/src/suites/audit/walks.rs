@@ -244,6 +244,11 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           {{code = "surface_joins_other", name = "pipe", at = {x = 1, y = 2}}, "a pipe of another network stands at its surface connection at {x = 1, y = 2}"},
           {{code = "beside_other_network", name = "pipe", at = {x = 1, y = 2}}, "a pipe of another network stands beside it at {x = 1, y = 2}"},
           {{code = "connection_joins_other", name = "pipe", at = {x = 1, y = 2}}, "a pipe of another network stands at its connection at {x = 1, y = 2}"},
+          {{code = "farm_unpowered", tower = "agricultural-tower", best = {x = 1, y = 2}, pole_tiles = 12}, "no power line reaches a site for the agricultural-tower from the electric network (the best at {x = 1, y = 2}, 12 tiles from a powered pole)"},
+          {{code = "farm_unpowered", tower = "agricultural-tower", best = {x = 1, y = 2}}, "no power line reaches a site for the agricultural-tower from the electric network (the best at {x = 1, y = 2}, no powered pole within 200 tiles)"},
+          {{code = "farm_no_spot", tower = "agricultural-tower", plant = "yumako-tree", tiles = {"a", "b"}, cold = true, blocked = true}, "no spot for the agricultural-tower near home: none where it can be built with cells to plant (yumako-tree needs a, b), and the spots found would leave it frozen (it needs heat), or no room beside it for an inserter and a chest"},
+          {{code = "farm_tower_gone", tower = "agricultural-tower", at = {x = 1, y = 2}}, "the agricultural-tower at {x = 1, y = 2} is gone"},
+          {{code = "farm_no_side", tower = "agricultural-tower", at = {x = 1, y = 2}}, "no room beside the agricultural-tower at {x = 1, y = 2} for an inserter and a chest"},
           {{code = "goal_gone"}, "its goal is gone"},
           {{code = "goal_stopped", status = "BLOCKED"}, "its goal is blocked"},
         }) do

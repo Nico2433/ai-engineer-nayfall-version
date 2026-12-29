@@ -81,6 +81,25 @@ return {
   connection_joins_other = function(r)
     return "a " .. r.name .. " of another network stands at its connection at " .. serpent.line(r.at)
   end,
+  -- Why a farm has no site. farm_unpowered: `best`, the best spot, `pole_tiles` from it to a powered pole (nil: none
+  -- within 200). farm_no_spot: `tiles` the plant needs, `cold`, `blocked` (no side for the inserter).
+  farm_unpowered = function(r)
+    return "no power line reaches a site for the " .. r.tower .. " from the electric network (the best at " ..
+      serpent.line(r.best) .. (r.pole_tiles and (", " .. r.pole_tiles .. " tiles from a powered pole")
+        or ", no powered pole within 200 tiles") .. ")"
+  end,
+  farm_no_spot = function(r)
+    return "no spot for the " .. r.tower .. " near home: none where it can be built with cells to plant" ..
+      (r.tiles and (" (" .. r.plant .. " needs " .. table.concat(r.tiles, ", ") .. ")") or "") ..
+      (r.cold and ", and the spots found would leave it frozen (it needs heat)" or "") ..
+      (r.blocked and ", or no room beside it for an inserter and a chest" or "")
+  end,
+  farm_tower_gone = function(r)
+    return "the " .. r.tower .. " at " .. serpent.line(r.at) .. (r.replaced and " was replaced by another one; add the goal again to use it" or " is gone")
+  end,
+  farm_no_side = function(r)
+    return "no room beside the " .. r.tower .. " at " .. serpent.line(r.at) .. " for an inserter and a chest"
+  end,
   goal_gone = function()
     return "its goal is gone"
   end,
