@@ -130,7 +130,6 @@
     "burner_machines": "function",
     "can_gather": "function",
     "carry_out": "function",
-    "clear_way": "function",
     "coal_first": "function",
     "cut_for_fuel": "function",
     "describe": "function",
@@ -484,8 +483,6 @@
   },
   "autopilot_place": {
     "doubled": "function",
-    "gather": "function",
-    "place_all": "function",
     "stage": "function",
     "unlocked": "function"
   },

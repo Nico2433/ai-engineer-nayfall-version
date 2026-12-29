@@ -292,7 +292,7 @@ function P.init(M, shared)
     end
   end
 
-  -- A plan with two parts on one spot (place_all said so): planned anew once where nothing of it stands, else the goal is
+  -- A plan with two parts on one spot (the stage said so): planned anew once where nothing of it stands, else the goal is
   -- blocked. Why, or nil for a plan without that fault.
   function M.doubled_plan(rec, goal)
     local twice = goal.doubled

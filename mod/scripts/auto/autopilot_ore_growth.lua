@@ -425,9 +425,9 @@ function P.grow_smelting(rec, w, limited)
   local load = power_load(e, locate.home(rec))
   if not load or load > MAX_LOAD then return nil, "growing the smelting area: waiting for spare power" end
   -- (A pole of ours on the belt's tiles is moved first, and the pole that takes its place gathered.)
-  local state, a, b = ap_place.stage(rec, w, {label = "smelting area", places = job.places, works = s.works, row = "try"})
-  if state == "wait" then return a, b end
-  if state == "trip" then return {kind = "steps", args = {steps = a}, describe = job.describe, fix = "grow", partial = b} end
+  local how, a, b = ap_place.stage(rec, w, {label = "smelting area", places = job.places, works = s.works, row = "try"})
+  if how == "wait" then return a, b end
+  if how == "trip" then return {kind = "steps", args = {steps = a}, describe = job.describe, fix = "grow", partial = b} end
   local steps = a
   s.growing = nil
   -- Nothing left to place, and none of its drills or furnaces stands: taken out by hand, not built.

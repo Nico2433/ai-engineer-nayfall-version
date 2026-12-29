@@ -513,11 +513,12 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     server.expect_fault("it came round more than");
     run(
         "round_stopped",
-        r#"local place, n, why, _ = mod('autopilot_place').place_all, 0, nil, nil
-        local function round(label) for i = 1, 500 do local _, said, steps = place(rec, {}, {}, nil, label) if not steps then return i, said end end end
+        r#"local stage, n, why = mod('autopilot_place').stage, 0, nil
+        local function place(label) return stage(rec, {}, {label = label, places = {}, row = 'try', as_stands = true}) end
+        local function round(label) for i = 1, 500 do local state, _, said = place(label) if state == 'wait' then return i, said end end end
         n, why = round("circle") assert(n and n > 24 and n < 100, "went on: " .. tostring(n)) assert(why:find("circle", 1, true), tostring(why))
-        assert(round("circle") == 1, "rests") assert(select(3, place(rec, {}, {}, nil, "another")), "the others go on")
-        a.resting.circle, a.rounds = game.tick, nil assert(select(3, place(rec, {}, {}, nil, "circle")), "asked again after the rest")"#,
+        assert(round("circle") == 1, "rests") assert(place("another") == "done", "the others go on")
+        a.resting.circle, a.rounds = game.tick, nil assert(place("circle") == "done", "asked again after the rest")"#,
     )
     .await?;
     Ok(())

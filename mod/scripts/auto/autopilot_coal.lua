@@ -598,14 +598,14 @@ local function coal_belt(rec, w)
     plan_changed(rec)
   end
   local places = P.coal_places(plan)
-  local state, a, b = ap_place.stage(rec, w, {label = COAL_BELT.label, places = places, works = s.works, row = "plan", key = COAL_BELT.count})
-  if state == "wait" then return a, b end
-  if state == "done" then
+  local how, a, b = ap_place.stage(rec, w, {label = COAL_BELT.label, places = places, works = s.works, row = "plan", key = COAL_BELT.count})
+  if how == "wait" then return a, b end
+  if how == "done" then
     if a.out then return nil, a.out, true end
     s.coal_line = nil
     return nil, "the coal belt is built but no coal reaches the boiler", true
   end
-  if state == "taken" then
+  if how == "taken" then
     s.coal_line = nil
     plan_changed(rec)
     return nil, "coal belt: planned again (" .. a .. ")", b

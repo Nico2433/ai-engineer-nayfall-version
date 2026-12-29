@@ -593,9 +593,9 @@ local function ore_lines(rec, w, limited)
     end
     if limited then return nil, "ore lines wait: " .. limited end
     -- (What of the engineer's is in a part's way is moved right before that part goes in.)
-    local state, a, b, list = ap_place.stage(rec, w, {label = "ore lines", places = plan.places, works = s.works, row = "try"})
-    if state == "wait" then return a or list and move_pair(rec, w, list), b end
-    if state == "trip" then
+    local how, a, b, list = ap_place.stage(rec, w, {label = "ore lines", places = plan.places, works = s.works, row = "try"})
+    if how == "wait" then return a or list and move_pair(rec, w, list), b end
+    if how == "trip" then
       return {kind = "steps", args = {steps = a}, describe = "building the ore lines to the smelting area", fix = "ore_lines", partial = b}
     end
     local steps = a

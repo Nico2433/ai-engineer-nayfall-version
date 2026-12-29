@@ -35,7 +35,7 @@ async fn longer(server: &Server, case: &str, what: &str) -> R<(String, String)> 
          if t_plan.pole then places[#places + 1] = {'small-electric-pole', {position = t_plan.pole}} end \
          places[#places + 1] = {'electric-mining-drill', {position = t_plan.drill, direction = t_plan.dir}} \
          local steps = {} for _, pl in ipairs(places) do steps[#steps + 1] = {action = 'place', item = pl[1], x = pl[2].position.x, y = pl[2].position.y, direction = pl[2].direction, exact = true} end \
-         steps = mod('autopilot').clear_way(rec, steps, places) local said = {} for _, st in ipairs(steps) do said[#said + 1] = st.action .. ' ' .. (st.item or '') .. ' ' .. st.x .. ',' .. st.y end \
+         steps = mod('autopilot_footprint').clear_way(rec, steps, places) local said = {} for _, st in ipairs(steps) do said[#said + 1] = st.action .. ' ' .. (st.item or '') .. ' ' .. st.x .. ',' .. st.y end \
          J.start(rec, 'steps', {steps = steps}) storage.events = {} rcon.print(table.concat(said, '; '))",
     )
     .await?;

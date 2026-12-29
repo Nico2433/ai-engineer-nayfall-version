@@ -1,7 +1,6 @@
 -- The lab on a pole and the red science line: lab_spot/powered_lab, science_spot, science_plan, science, more_science, feed_science.
 
 local locate = require("scripts.core.where")
-local steps_job = require("scripts.core.steps")
 local pole_facts = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local ledger = require("scripts.knowledge.parts")
@@ -42,7 +41,6 @@ local can_place = ap_layout.can_place
 local offsets = ap_layout.offsets
 local get_items = ap_acquire.get_items
 local unlocked = ap_place.unlocked
-local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
 local rotate = ap_claims.rotate
@@ -255,14 +253,14 @@ local function lab_on_power(rec, w, name)
     s.lab_spot = spot
   end
   local places = P.lab_places(spot)
-  local state, a, b = ap_place.stage(rec, w, {label = POWERED_LAB.label, places = places, works = s.works, row = "plan", key = POWERED_LAB.count})
-  if state == "wait" then return a, b end
-  if state == "done" then
+  local how, a, b = ap_place.stage(rec, w, {label = POWERED_LAB.label, places = places, works = s.works, row = "plan", key = POWERED_LAB.count})
+  if how == "wait" then return a, b end
+  if how == "done" then
     if a.out then return nil, a.out end
     s.lab_spot = nil
     return nil, "the lab and its poles are placed but the lab has no power", true
   end
-  if state == "taken" then
+  if how == "taken" then
     s.lab_spot = nil
     return nil, "lab: planned again (" .. a .. ")", b
   end
@@ -424,15 +422,15 @@ local function science(rec, w, goal)
   for _, pl in ipairs(spot.places) do
     if not pl.extra then places[#places + 1] = pl end
   end
-  local state, a, b = ap_place.stage(rec, w, {label = goal.label, places = places, works = s.works, row = "plan", key = goal.count})
-  if state == "wait" then return a, b end
-  if state == "done" then
+  local how, a, b = ap_place.stage(rec, w, {label = goal.label, places = places, works = s.works, row = "plan", key = goal.count})
+  if how == "wait" then return a, b end
+  if how == "done" then
     if a.out then return nil, a.out, true end
     s.science_spot = nil
     plan_changed(rec)
     return nil, "the science assemblers are placed but don't feed the lab", true
   end
-  if state == "taken" then
+  if how == "taken" then
     s.science_spot = nil
     plan_changed(rec)
     return nil, "red science: planned again (" .. a .. ")", b
@@ -464,13 +462,12 @@ local function more_science(rec, w)
     spot = science_plan(rec, w)
   end
   if not spot or spot.units <= 1 or (w.count.science_units or 0) >= spot.units then return nil end
-  local action, waiting, steps = place_all(rec, w, spot.places, nil, "more red science", s.works)
-  if not steps then return action, waiting end
-  if #steps == 0 then
+  local how, steps, partial = ap_place.stage(rec, w, {label = "more red science", places = spot.places, works = s.works, row = "try", as_stands = true})
+  if how == "wait" then return steps, partial end
+  if how == "done" then
     s.skipped.more_science = true
     return nil
   end
-  local partial = steps_job.cap(steps)
   return {kind = "steps", args = {steps = steps}, describe = "adding red science assemblers and labs (three times the science)",
     fix = "more_science", partial = partial}
 end

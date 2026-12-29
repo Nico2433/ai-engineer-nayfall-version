@@ -64,13 +64,12 @@ function P.init(M, shared)
       end
       if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
     end
-    local action, waiting, steps = h.place_all(rec, w, places, extra, goal.item .. " line")
-    if not steps then return action, waiting end
-    if #steps == 0 then
+    local how, steps, partial = h.stage(rec, w, {label = goal.item .. " line", places = places, extra = extra, row = "try", as_stands = true})
+    if how == "wait" then return steps, partial end
+    if how == "done" then
       goal.block.placed = true
       return nil
     end
-    local partial = steps_job.cap(steps)
     return {kind = "steps", describe = "building the " .. goal.item .. " line", args = {steps = steps},
       info = {label = goal.item .. " line", partial = partial}}
   end
@@ -178,16 +177,11 @@ function P.init(M, shared)
         end
       end
     end
-    local action, waiting, steps = h.place_all(rec, w, fluid_line.places(b, e.surface, e.force, goal, rec), extra, goal.item .. " fluid line")
-    if not steps then return action, waiting end
-    -- (Right after the machine goes up, so a batch cut short still fuels it.)
-    for i, st in ipairs(fuel and e.get_item_count(fuel) > 0 and steps or {}) do
-      if st.action == "place" and st.item == F.machine.item then
-        table.insert(steps, i + 1, {action = "insert", item = fuel, count = math.min(FLUID_FUEL, e.get_item_count(fuel)),
-          x = F.machine.position.x, y = F.machine.position.y})
-        break
-      end
-    end
+    -- (The machine is fuelled right after it goes up, so a batch cut short still fuels it.)
+    local fill = fuel and e.get_item_count(fuel) > 0 and {item = F.machine.item, step = {action = "insert", item = fuel,
+      count = math.min(FLUID_FUEL, e.get_item_count(fuel)), x = F.machine.position.x, y = F.machine.position.y}} or nil
+    local how, steps, partial = h.stage(rec, w, {label = goal.item .. " fluid line", places = fluid_line.places(b, e.surface, e.force, goal, rec), extra = extra, row = "try", as_stands = true, behind = fill})
+    if how == "wait" then return steps, partial end
     if #steps == 0 then
       local ok, why = fluid_line.built(rec, goal)
       -- (nil: the sweep it asks for goes on a slice a tick; the line is checked once it's done.)
@@ -196,7 +190,6 @@ function P.init(M, shared)
       b.placed = true
       return nil
     end
-    local partial = steps_job.cap(steps)
     return {kind = "steps", describe = "building the " .. goal.item .. " fluid line", args = {steps = steps},
       info = {label = goal.item .. " fluid line", partial = partial}}
   end
@@ -643,7 +636,9 @@ function P.init(M, shared)
       local move, why = move_site(rec, goal, h, b, list)
       if move ~= false then return move, why end
     end
-    local action, waiting, steps = h.place_all(rec, w, block_places(b, list), nil, "machines for " .. goal.item)
+    local how, first, second = h.stage(rec, w, {label = "machines for " .. goal.item, places = block_places(b, list), row = "try", as_stands = true})
+    local action, waiting, steps, partial
+    if how == "wait" then action, waiting = first, second else steps, partial = first, second end
     if b.bus then
       local mine, first, why = bus_ends(rec, w, goal, h, steps)
       if mine then return first, why end
@@ -672,7 +667,6 @@ function P.init(M, shared)
       end
       return nil
     end
-    local partial = steps_job.cap(steps)
     return {kind = "steps", describe = "building machines for " .. goal.item, args = {steps = steps},
       info = {label = "machines for " .. goal.item, partial = partial}}
   end

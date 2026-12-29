@@ -272,7 +272,7 @@ function M.works_news(works)
       " taken out" .. (news.by and (" by " .. news.by) or " by hand")) .. ": not put back, the rest goes on. To have it back, put it back or turn autopilot off and on"
 end
 
--- What a build of `goal` may place of `places` ({item, {position, ...}}, autopilot_place.place_all): nothing a player
+-- What a build of `goal` may place of `places` ({item, {position, ...}}, autopilot_place.stage): nothing a player
 -- took out, and where they put another tier, that one. The engineer's own buildings found standing are bound.
 function M.filter(rec, goal, places)
   if not goal then return places end

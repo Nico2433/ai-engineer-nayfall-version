@@ -122,8 +122,8 @@ local function trip(rec, w, places)
     return a.key < b.key
   end)
   for i = #places, TRIP + 1, -1 do places[i] = nil end
-  local state, a, b = ap_place.stage(rec, w, {label = "rebuilding", places = places, opts = FIRST, row = "try", cut_first = true})
-  if state == "wait" then return a, b end
+  local how, a, b = ap_place.stage(rec, w, {label = "rebuilding", places = places, opts = FIRST, row = "try", cut_first = true})
+  if how == "wait" then return a, b end
   return {kind = "steps", args = {steps = a}, describe = "putting back what was destroyed", info = {works = true}}
 end
 

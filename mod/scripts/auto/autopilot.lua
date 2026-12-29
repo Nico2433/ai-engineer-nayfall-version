@@ -114,8 +114,6 @@ M.lines_clash = P_ore_lines.lines_clash
 M.smelting_sample = P_ore_lines.smelting_sample
 M.grow_smelting = P_ore_lines.grow_smelting
 M.ore_lines = P_ore_lines.ore_lines -- (for test:lines-race)
-local P_footprint = require("scripts.auto.autopilot_footprint")
-M.clear_way = P_footprint.clear_way
 local P_defend = require("scripts.auto.autopilot_defend")
 local turrets_first = P_defend.turrets_first
 P_defend.init(M)
