@@ -273,7 +273,8 @@ function M.engage(rec)
   if #clear > 0 then fit = clear end
   local pick
   for _, s in ipairs(fit) do
-    if s.value > 0 and (not pick or s.value > pick.value) then pick = s end
+    -- (Of two that kill it alike, the one that reaches farther: not the one in the lower slot.)
+    if s.value > 0 and (not pick or s.value > pick.value or s.value == pick.value and s.range > pick.range) then pick = s end
   end
   if not pick then return nil end
   if held and held.slot ~= pick.slot and game.tick - held.tick < KEEP_TICKS then
