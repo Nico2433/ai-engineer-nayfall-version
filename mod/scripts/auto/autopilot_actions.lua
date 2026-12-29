@@ -1,7 +1,9 @@
--- The jobs keep-busy starts: insert/take items, walk (route), mine and fetch coal; each says what it is for.
+-- The jobs keep-busy starts: insert/take items, walk (the round), mine and fetch coal; each says what it is for.
 
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
+local enemies = require("scripts.core.enemies")
+local how_near = require("scripts.knowledge.calm")
 local power = require("scripts.knowledge.power")
 local ap_core = require("scripts.auto.autopilot_core")
 local ap_survey = require("scripts.auto.autopilot_survey")
@@ -28,10 +30,54 @@ local function take(entity, item, count)
   return {pos = entity.position, step = {action = "take", item = item, count = count, x = x, y = y}}
 end
 
--- Visits in nearest-first order from the engineer, as one steps job. More than it takes: those with a `rank` are kept (1 first, then 2, as
+-- Whether a visit to what stands at `entity.position` may be made, and when not the sentence that says why (none for a gun): not
+-- where the walk is sure death (knowledge/calm). Asked once for
+-- those of `places` (lists of what a round may go to) in one 32-tile square, of the walk to their middle, and only where a visit is
+-- wanted. (Of what a round may go to, not of its stops: the fuel round asks before it has chosen them, to share out its fuel.)
+-- What is left is asked again the next pass; said once while it lasts (again only after LEFT_SAID with nothing left). Nor to
+-- one that kept refusing, or that a gun keeps it from.
+local LEFT_SAID = 5 * 60 * 60
+local function visits_to(rec, places)
+  local function square(p) return math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
+  local middles, asked = nil, {}
+  return function(entity)
+    local at = entity.position
+    local rests = ap_core.stop_rests(rec, at.x, at.y)
+    if rests or enemies.left_out(rec, at.x, at.y) then return false, rests end
+    if not middles then
+      middles = {}
+      for _, list in ipairs(places) do
+        for _, x in ipairs(list) do
+          local p = x.position
+          local m = middles[square(p)] or {x = 0, y = 0, n = 0}
+          m.x, m.y, m.n = m.x + p.x, m.y + p.y, m.n + 1
+          middles[square(p)] = m
+        end
+      end
+    end
+    local key = square(at)
+    if asked[key] == nil then
+      local m = middles[key]
+      local spot = m and {x = m.x / m.n, y = m.y / m.n} or at
+      local level, v = how_near.walk(rec.entity, spot)
+      asked[key] = true
+      if level == "death" then
+        asked[key] = "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: walking there is sure death (" ..
+          (v.units + v.guns + v.unknown) .. " enemies). I go back once it's safe."
+        local s = state(rec)
+        if game.tick - (s.left_for_death or -LEFT_SAID) >= LEFT_SAID then tell(rec, asked[key]) end
+        s.left_for_death = game.tick
+      end
+    end
+    if asked[key] == true then return true end
+    return false, asked[key]
+  end
+end
+
+-- The steps of `visits`, nearest first from the engineer. More than a job takes: those with a `rank` are kept (1 first, then 2, as
 -- they come), the nearest of the others with them.
-local function route(rec, todo, describe)
-  local out, here = {}, rec.entity.position
+local function walk(rec, visits)
+  local todo, out, here = {table.unpack(visits)}, {}, rec.entity.position
   local room = steps_job.MAX
   for rank = 1, 2 do
     for _, visit in ipairs(todo) do
@@ -49,7 +95,54 @@ local function route(rec, todo, describe)
     out[#out + 1] = visit.step
     here = visit.pos
   end
-  return {kind = "steps", args = {steps = out}, describe = describe}
+  return out
+end
+
+-- The round: one way to walk a list of machines, as one steps job. `stops` are its visits. None is made that visits_to says no to.
+-- A stop that puts something in and refuses is passed over and counted by its place (autopilot_core.tally_stops). One job's length
+-- (core/steps.lua): the takes in front are kept, the stops fill what is left, the rest is for the next trip. opts:
+--   first   steps that go in front as they are (supply's takes)
+--   takes   visits that go in front, nearest first
+--   may     visits_to's function, when the caller has asked it already (the fuel round)
+-- A take in front is no stop: it must work, or the trip ends there as any job does. Nil when no stop is left or a step in front
+-- can't be gone to (its insert would fetch for itself, from that very place as like as not), and why.
+local function round(rec, stops, describe, opts)
+  opts = opts or {}
+  local places, puts = {}, false
+  for i, visit in ipairs(stops) do
+    places[i] = {position = visit.pos}
+    puts = puts or visit.step.action == "insert"
+  end
+  local may = opts.may or visits_to(rec, {places})
+  local function open(visits)
+    local kept, why = {}, nil
+    for _, visit in ipairs(visits) do
+      local ok, said = may({position = visit.pos})
+      if ok then kept[#kept + 1] = visit else why = why or said end
+    end
+    return kept, why
+  end
+  local takes, why = open(opts.takes or {})
+  local barred = #takes < #(opts.takes or {})
+  for _, step in ipairs(opts.first or {}) do
+    local at = step.from or step
+    if at.x then
+      local ok, said = may({position = {x = at.x, y = at.y}})
+      barred, why = barred or not ok, why or said
+    end
+  end
+  if barred then return nil, why end
+  local all = #stops
+  stops, why = open(stops)
+  if #stops == 0 and all > 0 then return nil, why end
+  local steps = {table.unpack(opts.first or {})}
+  for _, step in ipairs(walk(rec, takes)) do steps[#steps + 1] = step end
+  for _, step in ipairs(steps) do step.must = true end
+  for _, step in ipairs(walk(rec, stops)) do
+    if #steps >= steps_job.MAX then break end
+    steps[#steps + 1] = step
+  end
+  return {kind = "steps", args = {steps = steps, tolerant = puts or nil}, describe = describe}
 end
 
 -- Whether digging `count` of `name` where a mine job would (jobs.nearest) is less effort than fetching what `src` gives.
@@ -77,7 +170,7 @@ local function from_stock(rec, name, count, dig)
   if src.own then
     local visit = take(src.entity, name, math.min(src.avail, count))
     visit.step.upto = supply.upto(rec, src.entity, name)
-    return route(rec, {visit}, "taking " .. name .. " from a chest of mine")
+    return round(rec, {visit}, "taking " .. name .. " from a chest of mine")
   end
   local along = src.kind == "line" -- (a few at a stop: along the belt in one go)
   return {kind = "supply", args = {item = name, count = along and count or math.min(src.avail, count), trips = not along and 1 or nil,
@@ -139,14 +232,14 @@ local function get_coal(rec, w, amount, item)
       got = got + spare
     end
   end
-  if got >= math.min(amount, 10) then return route(rec, todo, "collecting " .. item .. " from the loops") end
+  if got >= math.min(amount, 10) then return round(rec, todo, "collecting " .. item .. " from the loops") end
   if state(rec).base_done or rec.fuel_loops then
     local running = false
     for _, drill in ipairs(w.loop_drills) do
       if fuel(drill) > 0 then running = true; break end
     end
     if running then
-      if got > 0 then return route(rec, todo, "collecting " .. item .. " from the loops") end
+      if got > 0 then return round(rec, todo, "collecting " .. item .. " from the loops") end
       return nil, "waiting for the " .. item .. " loops"
     end
   end
@@ -160,7 +253,8 @@ function P.init(facade) M = facade end
 P.xy = xy
 P.insert = insert
 P.take = take
-P.route = route
+P.round = round
+P.visits_to = visits_to
 P.mine = mine
 P.from_stock = from_stock
 P.get_coal = get_coal

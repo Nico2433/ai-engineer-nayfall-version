@@ -15,7 +15,7 @@ local DRILL = ap_core.DRILL
 local CHEST = ap_core.CHEST
 local state = ap_core.state
 local take = ap_actions.take
-local route = ap_actions.route
+local round = ap_actions.round
 local mine = ap_actions.mine
 local craft = ap_acquire.craft
 local build = ap_build.build
@@ -94,7 +94,7 @@ function P.from_drills(rec, w, item, count)
       got = got + n
     end
   end
-  if got > 0 then return route(rec, todo, "collecting " .. item .. " from the drills' chests and furnaces") end
+  if got > 0 then return round(rec, todo, "collecting " .. item .. " from the drills' chests and furnaces") end
 end
 
 -- A drill of its own on the world's fuel patch (Lignumis's peat), into a chest, once the engineer runs a few burner machines on it: built primed

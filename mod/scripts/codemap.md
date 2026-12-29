@@ -139,6 +139,8 @@ To add a job kind:
 | `job/travel_ride.lua` | `travel` by a compat pack's one-way ride |
 | `job/kind_travel.lua` | Stows cargo, rides a rocket to the hub, manages temporary stops and lands by pod |
 | `job/blueprint_source.lua` | Blueprints it may use: held, in chests, the game's library, the asker's |
+| `job/ground.lua` | GROUND: what keeps a building from standing on a spot, and its words |
+| `job/ground_decide.lua` | GROUND's working-out from facts alone: what becomes of what stands there, and the no |
 | `job/blueprint_place.lua` | Pastes one as ghosts; its bill and what blocks it |
 | `job/tasks.lua` | The queue of jobs and who asked for each, ahead of autopilot |
 | `job/base_supply.lua` | Opt-in force production: machine and tower outputs, inserter- or drill-fed chests, belt ends, burner drills in a ring, the belt by a drill while it is backed up; reservations and withdrawal |
@@ -335,7 +337,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_acquire.lua` | Getting what a step needs |
 | `auto/autopilot_sources.lua` | Where to get it |
 | `auto/autopilot_hand.lua` | Making it by hand as the last resort |
-| `auto/autopilot_actions.lua` | The jobs it starts |
+| `auto/autopilot_actions.lua` | The jobs it starts; the round, the one way a list of machines is walked, and whether a stop may be gone to |
 | `auto/autopilot_failed.lua` | Which part of a goal can't go up: its tries, and it goes behind the others |
 | `auto/autopilot_place.lua` | Placing a step's parts |
 | `auto/autopilot_layout.lua` | Where they fit |
@@ -374,6 +376,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense.lua` | Facade: the `defense` and `fortify` tools |
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
+| `combat/defense_look.lua` | The look over the base a fortify waits for |
 | `combat/defense_arm.lua` | Arming itself |
 | `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
 | `combat/defense_equipment.lua` | Armor and vehicle grids, by power |

@@ -12,11 +12,11 @@
 4 admin net/bridge_test_ops: a test case's fake player
 1 can-place core/walkable: asks whether a character fits, not a building
 1 can-place crew/engineer_body: where a character can stand
+1 can-place job/ground: the game's own yes, asked before what stands there is named
 2 can-place job/jobs_place_spot: where a character can stand, and the drill spot search (a manual-build check)
 4 can-place job/kind_place: the player's own build check, for the spot it then clears and builds
 1 can-place job/shut_in: putting back its own part: the player's build check
 1 can-place production/bus_read: reads whether a belt could stand there (the ground)
-1 can-place production/cells_places: only the gate before naming what stands in a planned place
 1 can-place production/fluid_line_search: a pump spot, then warmth checked
 1 can-place production/fluid_line_sites: a pump spot, then warmth checked
 1 can-place production/pipe_net: a pipe spot, then its neighbours
@@ -77,6 +77,7 @@
 1 free combat/kit_stock: a pass that did nothing is remembered as such, claims nothing
 1 free job/tasks: says once that a task waits for another planet, claims nothing
 1 free tool/tools_deconstruct: a player's tool refusing over an order that runs
+3 ground job/kind_place: the player's own check, and whose ground the spot it clears is: it asks GROUND in Part II
 2 guard combat/clear_walk: a hunt's own job reads the place it goes to
 6 guard combat/sally: the hunt's own list of what bites, until it joins the places' record
 5 guard knowledge/guard_places: an older save's per-engineer lists, taken in once
@@ -143,16 +144,31 @@
 1 gear-choice combat/ammo_upgrade: theirs: a turret's rounds, stays
 1 gear-choice combat/arm_better: what would be better to fetch, for the report: goes in step 4
 6 gear-choice combat/clear_estimate: the siege's own gun: the siege's; theirs: its turrets' and vehicles' rounds, stays
-8 gear-choice combat/defense_arm: slot 1's own ranking goes in 2f, what is loaded goes in step 3, the ammo crafted for it in step 4
+5 gear-choice combat/defense_arm: what is loaded goes in step 3, the ammo crafted for it in step 4
 2 gear-choice combat/defense_artillery: theirs: a turret's and a vehicle's rounds, stays
 7 gear-choice combat/defense_fortify: theirs: a turret's rounds, stays
 2 gear-choice combat/defense_reaction: theirs: a turret's rounds, stays
-1 gear-choice combat/defense_status: the report's role of each slot, from what is loaded: goes in step 4
 5 gear-choice combat/defense_upkeep: theirs: a turret's rounds, stays
 4 gear-choice combat/defense_vehicle: theirs: a vehicle's rounds, stays
 1 gear-choice combat/guards: theirs: a turret's rounds, stays
 1 gear-choice combat/kit_fetch: theirs: a turret's rounds, stays
-2 gear-choice combat/kit_roles: the role named from what is loaded goes in step 4; what is loaded goes in step 3
-4 gear-choice combat/kit_stock: theirs: a turret's rounds, stays; one is the report's role of each slot: goes in step 4
+3 gear-choice combat/kit_stock: theirs: a turret's rounds, stays
 1 gear-choice combat/vehicle: theirs: a vehicle's rounds, stays
 2 gear-choice crew/gear_swap: whether what a craft takes off is the worse gun: goes in step 3
+4 feed-trip auto/autopilot_acquire: plates smelted by hand, obtain's
+6 feed-trip auto/autopilot_build: a build's first fuel, building's
+1 feed-trip auto/autopilot_defend: a new turret's first rounds, the turrets', stays
+1 feed-trip auto/autopilot_electric: a build's first fuel, building's
+3 feed-trip auto/autopilot_hand: a build's first fuel, building's, and smelting by hand, obtain's
+2 feed-trip auto/autopilot_steam: a build's first fuel, building's
+1 feed-trip combat/ammo_upgrade: the turrets' rounds, the upkeep's, stays
+3 feed-trip combat/defense_artillery: the artillery's shells, stays
+2 feed-trip combat/defense_fortify: the turrets' rounds, fortify's, stays
+3 feed-trip combat/defense_upkeep: the turrets' rounds, the upkeep's, stays
+3 feed-trip combat/kit_stock: what arming puts into chests, arming's
+2 feed-trip job/jobs_making: smelting for a give or an insert, obtain's
+6 feed-trip production/cells_build: a fluid line's own lists: its fuel and input, feeding's step 3 and obtain's 8
+1 feed-trip production/cells_labs: a burner lab's first fuel, building's
+7 feed-trip production/farm_run: a farm's own trip, goes to the round with obtain's step 8
+1 feed-trip production/outpost_run: an outpost's fuel, in its own trip, goes to the round with obtain's step 8
+1 feed-trip production/stash: puts away into storage chests, feeds nothing, stays

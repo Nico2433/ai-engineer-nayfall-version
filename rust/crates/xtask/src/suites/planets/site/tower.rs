@@ -407,7 +407,7 @@ pub(crate) async fn check_farm_supply(w: &World<'_>) -> R<String> {
 pub(crate) async fn check_hand_busy(w: &World<'_>) -> R<String> {
     let case = "planets/hand-busy";
     let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
-    tool(w, "stop", json!({})).await?;
+    begin(w, case).await?;
     let out = w.lua(&format!(r##"{ai}local A, G = mod('autopilot'), mod('goals') for _, t in ipairs({{"obsidiax-welcome", "rocks-iron-copper", "iron-bacteria-basic", "copper-bacteria-basic"}}) do f.technologies[t].researched = true end storage.fuel_for = {{}} local s = e.surface local p = s.find_non_colliding_position("obsidiax-foundry", e.position, 30, 1) local m = s.create_entity{{name = "obsidiax-foundry", position = p, force = f}} m.set_recipe("iron-bacteria-basic") m.insert{{name = "obsidiax-obsidian-cube", count = 3}} m.insert{{name = "iron-rock-bacteria", count = 10}} rec.built = rec.built or {{}} rec.built[m.unit_number] = m rec.auto = rec.auto or {{fails = {{}}, skip = {{}}, skipped = {{}}}} rec.auto.hand_spots = {{["iron-bacteria-basic"] = {{x = m.position.x, y = m.position.y}}}} local action, why = A.hand_smelt(rec, {{}}, "obsidiax-obsidian-cube", 5, f.recipes["copper-bacteria-basic"]) local g = {{id = "gx", item = "x", status = "ACTIVE", origin = "PLAYER", rate = 1, tasks = {{}}, trace = {{}}}} local first = "getting smelt:iron-plate needs smelt:iron-plate itself; waiting" G.note_waiting(rec, g, nil, first) g.waiting.since = game.tick - G.WAIT_BLOCK_TICKS - 1 G.note_waiting(rec, g, nil, first) rcon.print(helpers.table_to_json({{action = action ~= nil, why = why or "", status = g.status}}))"##)).await?;
     let v = parse(&out)?;
     check!(
@@ -430,7 +430,7 @@ pub(crate) async fn check_hand_busy(w: &World<'_>) -> R<String> {
 pub(crate) async fn check_plant_clear(w: &World<'_>) -> R<String> {
     let case = "planets/plant-clear";
     let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
-    tool(w, "stop", json!({})).await?;
+    begin(w, case).await?;
     let at = w.lua(&format!(r##"{ai}local G = mod('goals') local p for _, d in ipairs({{{{-14, -14}}, {{-14, 14}}, {{14, 14}}, {{14, -14}}, {{-28, 0}}, {{28, 0}}}}) do local q = e.surface.find_non_colliding_position("wooden-chest", {{e.position.x + d[1], e.position.y + d[2]}}, 6, 1) if not p and q and not G.in_farm_area(rec, q) then p = q end end local t = e.surface.create_entity{{name = "copper-rock-tree", position = p, force = "neutral"}} e.insert{{name = "wooden-chest", count = 1}} rcon.print(t.position.x .. "," .. t.position.y)"##)).await?;
     let (x, y) = at.split_once(',').ok_or("no tree")?;
     let (x, y): (f64, f64) = (x.parse().map_err(|_| "x")?, y.parse().map_err(|_| "y")?);

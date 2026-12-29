@@ -412,7 +412,7 @@ function P.init(M, shared)
         if #takes == 0 then return nil, "the sorting cell's overflow chest is full and I can't carry more" end
       end
     end
-    if takes then return h.route(rec, takes, "emptying the sorting cell's overflow chest") end
+    if takes then return h.round(rec, takes, "emptying the sorting cell's overflow chest") end
   end
 
   local function sort_step(c, goal, step)
@@ -442,7 +442,7 @@ function P.init(M, shared)
       if carried >= M.SCRAP_LOW then
         R.t0 = R.t0 or game.tick
         R.hand_fed = (R.hand_fed or 0) + carried
-        return h.route(rec, {h.insert(from, "scrap", carried)}, "feeding scrap to the sorting cell")
+        return h.round(rec, {h.insert(from, "scrap", carried)}, "feeding scrap to the sorting cell")
       end
       if not h.minable_near(rec, "scrap") then return nil, "waiting: no scrap within reach to feed the sorting cell" end
       return h.mine_near(rec, "scrap", M.SCRAP_BATCH - carried)

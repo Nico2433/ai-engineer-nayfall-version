@@ -627,9 +627,7 @@ function P.init(M, shared)
       end
     end
     if #todo > 0 then
-      local job = h.route(rec, takes, "filling the lab with science")
-      for _, step in ipairs(h.route(rec, todo, "").args.steps) do job.args.steps[#job.args.steps + 1] = step end
-      return job
+      return h.round(rec, todo, "filling the lab with science", {takes = takes})
     end
     if carry then return nil end
     if w.count.science then
@@ -737,9 +735,7 @@ function P.init(M, shared)
       end
     end
     if #inserts > 0 then
-      local job = h.route(rec, takes, "filling the lab with science for " .. tech.name)
-      for _, step in ipairs(h.route(rec, inserts, "").args.steps) do job.args.steps[#job.args.steps + 1] = step end
-      return job
+      return h.round(rec, inserts, "filling the lab with science for " .. tech.name, {takes = takes})
     end
     if w.count.science then
       local action, waiting = h.feed_science(rec, w)

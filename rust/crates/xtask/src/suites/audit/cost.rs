@@ -303,7 +303,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(ok, err)
         assert(shooting == 0, "asked what can be crafted " .. shooting .. " times in ten seconds")
         assert(index == 1 and engaged == 1, "the loaded gun is in hand: " .. index .. ", " .. tostring(engaged))
-        assert(asked > 0 and #list == 2 and list[1].role == "general" and list[2].ammo == nil, serpent.line(list))"#,
+        assert(asked == 0 and #list == 2 and list[1].role == "general" and list[2].ammo == nil, serpent.line(list))"#,
     )
     .await?;
 

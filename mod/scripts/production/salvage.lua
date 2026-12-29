@@ -379,13 +379,13 @@ local function recycle(c, leaf)
     leaf.goal.at, leaf.goal.site = at(tile, "chest"), tile
   end
   if not out.is_empty() and (not busy or r.status == defines.entity_status.full_output or out.get_item_count(leaf.item) >= leaf.n) then
-    -- (A goal's products go on into its chest, in that order: route() would sort the visits by distance.)
+    -- (A goal's products go on into its chest, in that order: round() would sort the visits by distance.)
     local chest = leaf.goal and goal_parts.stands_at(e.surface, e.force, prototypes.item[step.chest].place_result.name, at(tile, "chest"), nil, 0.3)
     local n = out.get_item_count(leaf.item)
     if chest and n > 0 then
       return {kind = "steps", args = {steps = {h.take(r).step, h.insert(chest, leaf.item, n).step}}, describe = "collecting " .. leaf.item .. " into the goal's chest"}
     end
-    return h.route(rec, {h.take(r)}, "emptying the recycler")
+    return h.round(rec, {h.take(r)}, "emptying the recycler")
   end
   if busy then
     local stuck = smelter.stalled(r)
@@ -399,7 +399,7 @@ local function recycle(c, leaf)
   if c.todo.leaf then return nil, "waiting: " .. step.from .. " itself only comes out of a recycler" end
   action, why = get(c)
   if action ~= false then return answer(action, why) end
-  return h.route(rec, {h.insert(r, step.from, math.min(count, e.get_item_count(step.from)))}, "feeding " .. step.from .. " to the recycler")
+  return h.round(rec, {h.insert(r, step.from, math.min(count, e.get_item_count(step.from)))}, "feeding " .. step.from .. " to the recycler")
 end
 
 -- Everything in `list` ({item, count}) held: nil, nil, true; else the next move toward it.
@@ -572,7 +572,7 @@ function M.advance(rec, w, intent, h, unlock)
     local a, waiting, held = hold(c, list)
     if not held then return a, waiting end
   end
-  if #steps > 0 then return h.route(rec, steps, "putting science into the lab") end
+  if #steps > 0 then return h.round(rec, steps, "putting science into the lab") end
   return nil, lab.energy > 0 and ("researching " .. tech.name) or ("waiting for the " .. intent.recycle.power .. " to power the lab")
 end
 

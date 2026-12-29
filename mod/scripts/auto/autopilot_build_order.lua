@@ -37,7 +37,7 @@ local RESEARCH = ap_steps.RESEARCH
 local COAL_BELT = ap_steps.COAL_BELT
 local ore_under = ap_survey.ore_under
 local insert = ap_actions.insert
-local route = ap_actions.route
+local round = ap_actions.round
 local craft = ap_acquire.craft
 local get_items = ap_acquire.get_items
 local steam = ap_steam.steam
@@ -78,7 +78,7 @@ local function research(rec, w)
   local lab = w.labs[1]
   local in_lab = lab.get_inventory(defines.inventory.lab_input).get_item_count(PACK)
   local have = e.get_item_count(PACK)
-  if in_lab < LAB_LOW and have > 0 then return route(rec, {insert(lab, PACK, have)}, "filling the lab with science") end
+  if in_lab < LAB_LOW and have > 0 then return round(rec, {insert(lab, PACK, have)}, "filling the lab with science") end
   if in_lab + have < PACK_BATCH then
     local action, waiting, busy = get_items(rec, w, {{PACK, PACK_BATCH}}, "science packs")
     if busy then return action, waiting end

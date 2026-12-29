@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 mod lua;
 mod oil;
 mod planner;
+mod read;
 mod rows;
 
 use lua as l;

@@ -290,7 +290,7 @@ local touched = s.find_entities_filtered{name = 'stone-furnace', position = {@rx
 local plain = s.create_entity{name = 'stone-furnace', position = {40, -20}, force = f}
 local was = rec.built
 rec.built = {[touched.unit_number] = touched, [plain.unit_number] = plain, [owners.unit_number] = owners}
-local taken = mod('autopilot_footprint').taken
+local function taken(r, part) local a = mod('ground').at(r, {name = part[1], position = part[2], direction = part[3]}, 'works') return a.by and a.by.entity end
 local hit = taken(rec, {'wooden-chest', touched.position, 0})
 out.touched = hit ~= nil and hit == touched
 out.plain = taken(rec, {'wooden-chest', plain.position, 0}) == nil

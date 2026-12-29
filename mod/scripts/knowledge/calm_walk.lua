@@ -33,6 +33,8 @@ local function arms_of(e, proto)
   local best, all, counted = 0, 0, {}
   local function count(ap, name)
     local stats = threat.shot_stats(e.force, ap, name)
+    -- (Rounds that fly past what bites save nobody.)
+    if stats.dead then return end
     local shot = threat.per_shot(threat.ammo(name), resist, stats.mult)
     best = math.max(best, shot * stats.rate)
     if not counted[name] then
