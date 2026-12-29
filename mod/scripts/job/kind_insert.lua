@@ -25,6 +25,7 @@ local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gather
 local jobs_chests = require("scripts.job.jobs_chests")
 local gunproto = require("scripts.core.gun_proto")
 local obtain = require("scripts.job.obtain")
+local feed = require("scripts.job.feed")
 local container_at = jobs_chests.container_at
 
 local P = {}
@@ -151,8 +152,9 @@ local kind_insert = {
     if args.expect_unit and target.unit_number ~= args.expect_unit then
       util.fail("The " .. target.name .. " at " .. serpent.line({args.x, args.y}) .. " isn't the one the goal built, so nothing is put into it")
     end
-    local accepted = goals.drill_refuses(target, args.item)
-    if accepted then
+    local no = feed.may(rec, target, args.item)
+    if no ~= true and no.no == "drill" then
+      local accepted = no.accepted
       util.fail("Fuel this drill with " .. accepted .. " only, not " .. args.item ..
         " (a drill holding it can't store what it mines, and wood is for power poles). Mine a few " .. accepted ..
         " by hand if you have none")
