@@ -121,9 +121,9 @@ flowchart TD
   which -->|no| no
   which -->|yes| remote{Can it be sent empty, by the map's remote?}:::ask
   remote -->|yes| send[It goes alone; the way ahead is looked at again and again]:::act
-  remote -->|"no, or it was asked to ride"| fuel{Fuel in it, carried, or in its chests?}:::ask
+  remote -->|"no, or it was asked to ride"| fuel{Fuel in it, carried, or to be had?}:::ask
   fuel -->|no| no
-  fuel -->|yes| fetch[Fetches fuel and ammo from chests it may use]:::act
+  fuel -->|yes| fetch[Fetches fuel and ammo from where it may take them]:::act
   fetch --> board[Walks over, gets in, loads it]:::act
   board --> drive[Drives along a path as wide as the vehicle; stuck, it backs up and asks again]:::act
   send --> end1{How does it end?}:::ask
@@ -143,8 +143,8 @@ flowchart TD
 | `danger` | `combat/vehicle.lua` `refuse_danger` | `defense/basedrive` |
 | `which`, `no` | `combat/vehicle.lua` `find_vehicle`, `meant`; `crew/vehicle_route.lua` `taken` | `defense/c79-drive` |
 | `remote`, `send` | `combat/vehicle.lua` `by_remote`; `combat/vehicle_remote.lua` `refusal`, `start`, `tick` | `defense/remote`, `memory/drive` |
-| `fuel`, `fetch` | `combat/vehicle.lua` `wanted_from_chests`, `carried_fuel` | `memory/drive-fuel` |
-| `board` | `combat/vehicle.lua` `supply`; `crew/vehicle_route.lua` `seat` | `defense/car`, `defense/c79-ride` |
+| `fuel`, `fetch` | `combat/vehicle.lua` `wanted`, `carried_fuel` | `memory/drive-fuel` |
+| `board` | `combat/vehicle.lua` `put_in`; `crew/vehicle_route.lua` `seat` | `defense/car`, `defense/c79-ride` |
 | `drive` | `crew/vehicle_route.lua` `follow`, `steer`, `request_path` | `defense/car`, `defense/passable`, `defense/basedrive` |
 | `end1`, `done`, `fail` | `combat/vehicle.lua` `leave`; `combat/vehicle_remote.lua` `release` | `defense/car`, `defense/remote`, `defense/c79-drive` |
 

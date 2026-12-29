@@ -637,6 +637,7 @@
     "chests_holding": "function",
     "choose": "function",
     "classify": "function",
+    "code": "function",
     "drop": "function",
     "enqueue": "function",
     "far": "function",
@@ -4154,6 +4155,7 @@
     "by_index": "function",
     "count": "function",
     "find": "function",
+    "have": "function",
     "left": "function",
     "look_over": "function",
     "machines_with": "function",
@@ -4178,6 +4180,9 @@
     "pick": "function",
     "route": "function",
     "worth": "function"
+  },
+  "supply_count": {
+    "<module>": "function"
   },
   "supply_decide": {
     "ROWS": "table",

@@ -85,7 +85,7 @@ flowchart TD
   bite --> turrets{Do loaded turrets reach the place?}:::ask
   turrets -->|yes| wait[They get a while to deal with it]:::act
   turrets -->|no| who
-  wait -->|the bites go on| who{"No nest there, and an engineer within 100 tiles, at half its health or more, free to leave its job, and sure to win?"}:::ask
+  wait -->|the bites go on| who{"No nest there, and an engineer within 100 tiles (or out on an errand that set out that near, the way back not death), at half its health or more, free to leave its job, and sure to win?"}:::ask
   who -->|no| stay([Nobody goes; autopilot may put turrets there]):::bad
   who -->|yes| go[Its job is set aside; it takes gun, ammo and armor from its pack]:::act
   go --> hunt[Walks there and hunts them]:::act

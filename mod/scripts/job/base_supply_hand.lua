@@ -16,8 +16,19 @@ local FEEDS, KEPT = "it feeds a turret or a burner with it", "the rest stays for
 local TOLD_NO = "you were told not to take from it"
 local NOT_GIVEN, FUEL = "it is neither the engineer's own nor given to it", "it holds a belt line's fuel"
 
+local HANDS_OFF, GONE, SURFACE = "it is for its owner to load and empty", "it is gone", "it is on another surface"
+local OTHER_FORCE = "it is another force's"
+-- Each sentence of the hand as a code (a `no`'s: words are made of those, never read back).
+local CODES = {[ANOTHERS] = "anothers", [KIT] = "kit", [RESERVED] = "reserved", [NOT_FED] = "storage", [FEEDS] = "feeds", [KEPT] = "kept",
+  [TOLD_NO] = "told_no", [FUEL] = "fuel", [HANDS_OFF] = "hands_off", [GONE] = "gone", [SURFACE] = "off_surface", [OTHER_FORCE] = "other_force"}
+
 return function(M, H)
   H.NOT_FED, H.KEPT = NOT_FED, KEPT
+  -- The code of `why`, one of may_take's or a stay's; nil for none.
+  function M.code(why)
+    if why == nil then return nil end
+    return CODES[why] or why == NOT_GIVEN .. ", and " .. M.OFF_SAID and "not_given" or "none"
+  end
   M.KIT = KIT
   -- Whether `m` is one of the engineer's own buildings.
   function M.owned(rec, m)
@@ -135,16 +146,16 @@ return function(M, H)
   -- Third result: what it is as a source, when it may as one of the force's production.
   function M.may_take(rec, m, as, look, item)
     local e = rec.entity
-    if not (m and m.valid) then return nil, "it is gone" end
-    if m.surface ~= e.surface then return nil, "it is on another surface" end
+    if not (m and m.valid) then return nil, GONE end
+    if m.surface ~= e.surface then return nil, SURFACE end
     if m.force ~= e.force then
       -- (The map's own containers: a wreck's, a crash site's.)
       if as and m.force.name == "neutral" and containers.is_chest(m.type) then return true end
-      return nil, "it is another force's"
+      return nil, OTHER_FORCE
     end
     if as == "asked" then return true end
     local role = memory.role_of(rec, m)
-    if containers.hands_off(m) and not role then return nil, "it is for its owner to load and empty" end
+    if containers.hands_off(m) and not role then return nil, HANDS_OFF end
     if as ~= "gear" and rec.job and rec.job.auto and M.kit(rec, m) then return nil, KIT end
     if role then return true end
     if M.owned(rec, m) and not M.siblings(rec, m) then
@@ -176,21 +187,24 @@ return function(M, H)
 
   -- Why `rec` doesn't take from `m` by itself, with what would let it, or nil when it may. THE one text for both: a ping gives it any building of
   -- the force but a belt line's fuel and a rocket's hold; the map setting only what the base's production fills. After it its two halves: why
-  -- not, and what would let it (nil: nothing), for who says the second once for many.
+  -- not, and what would let it (nil: nothing), for who says the second once for many; then the code of why not, and whether the map setting
+  -- would allow it.
   function M.left_alone(rec, m, look, item)
     local ok, why = M.may_take(rec, m, nil, look, item)
     if ok then return nil end
-    local off = why:sub(1, #NOT_GIVEN) == NOT_GIVEN
+    local code = M.code(why)
+    local off, setting = code == "not_given", nil
     -- (A landing pad, a wagon: no ping gives it, but it may be taken from at its spot when asked.)
     local ping, way = shared.facade.pingable(m), nil
     if off or not ping then
       why = ping and "not mine to take" or "not mine to take unasked"
+      setting = off and H.source(rec, m, nil, look, item) and true or nil
       way = (ping and "ping it" or "call take at its x, y") ..
-        (off and H.source(rec, m, nil, look, item) and ", or turn on \"Take from the force's production\" in the map settings" or "")
+        (setting and ", or turn on \"Take from the force's production\" in the map settings" or "")
     elseif why == ANOTHERS or why == RESERVED or why == NOT_FED then
       way = "ping it if I may"
     end
-    return why .. (way and ": " .. way or ""), why, way
+    return why .. (way and ": " .. way or ""), why, way, code, setting
   end
 
   -- What `m` is as a source of the force's production that `rec` may take from now (an entry of the scan, read afresh), or nil and why not. THE one
@@ -198,7 +212,7 @@ return function(M, H)
   -- it was given it takes by the hand above, never as production. `drill`: the one that fills a belt taken from; `item`: what would be taken.
   function H.source(rec, m, drill, look, item)
     if ledger.fuel_chest(m) then return nil, FUEL end
-    if containers.hands_off(m) then return nil, "it is for its owner to load and empty" end
+    if containers.hands_off(m) then return nil, HANDS_OFF end
     if m.type ~= "cargo-landing-pad" and M.siblings(rec, m) then return nil, ANOTHERS end
     local entry = H.classify(drill or m)
     if not entry then return nil, NOT_FED end

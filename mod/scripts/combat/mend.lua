@@ -3,13 +3,11 @@
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
-local base_supply = require("scripts.job.base_supply")
 local route = require("scripts.crew.vehicle_route")
 local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
-local supply_given = require("scripts.job.supply_given")
 local M = require("scripts.combat.defense_shared")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local places = require("scripts.knowledge.guard_places")
@@ -27,22 +25,25 @@ local function repair_pack(e)
     if stack then return stack, name end
   end
 end
--- A repair tool in a given chest: its row (supply_given.holdings), or nil.
-local function pack_in_chest(rec)
-  local rows = supply_given.holdings(jobs.allowed_chests(rec, nil, nil, true))
-  for _, name in ipairs(items_of_type("repair-tool")) do
-    for _, row in ipairs(rows) do
-      if row.name == name and row.quality == "normal" then return row end
-    end
+local PACKS, MOST = 2, 50 -- packs crafted at a time, and looked for (a place that gives those will do); the most a trip brings
+-- How many packs `name` the buildings of `queue` take, by what each lacks: a trip brings them all, so far as the place has them.
+local function packs_for(queue, name)
+  local item, points = prototypes.item[name], 0
+  for _, ent in ipairs(queue) do
+    if ent.valid then points = points + (ent.max_health - ent.health) / ((item.speed or 1) * (ent.prototype.repair_speed_modifier or 1)) end
   end
+  return math.min(math.max(math.ceil(points / item.get_durability("normal")), PACKS), MOST)
 end
--- Whether there is something to repair with: held, being made or makeable now, or in a given chest.
+-- Whether there is something to repair with: held, being made or makeable now, or had somewhere (the engine's word; also while it
+-- doesn't know yet).
 local function packs_to_be_had(rec)
   if repair_pack(rec.entity) then return true end
   for _, name in ipairs(items_of_type("repair-tool")) do
     if crafts.pending(rec, name) or crafts.available(rec, name, "upkeep") > 0 then return true end
+    local a = M.supplies(rec, name, PACKS)
+    if a.lines[1] or a.state == "wait" then return true end
   end
-  return pack_in_chest(rec) ~= nil
+  return false
 end
 -- Why there is no repair pack and none is being made, in the words the model and the player are told.
 local function no_pack(rec)
@@ -53,6 +54,37 @@ local function no_pack(rec)
     end
   end
   return why_not(rec.entity, names[1] or "repair-pack")
+end
+-- And where one lies that isn't fetched, in the same words; "" when none does.
+local function not_fetched(rec)
+  for _, name in ipairs(items_of_type("repair-tool")) do
+    local said = M.supply_said(rec, M.supplies(rec, name, PACKS), name, PACKS)
+    if said then return ". " .. said end
+  end
+  return ""
+end
+-- A pack on its way into the pack (`job.current`, then a steps job of the takes the engine names), taken before one is made. True while it is
+-- being had, or the engine can't say yet.
+local function fetching(rec, job)
+  if job.current and job.current.kind == "steps" then
+    if jobs.kinds.steps.tick(rec, job.current) then job.current, job.fetched = nil, true end
+    return true
+  end
+  if job.fetched then return false end
+  for _, name in ipairs(items_of_type("repair-tool")) do
+    local a = M.supplies(rec, name, PACKS)
+    if a.lines[1] then
+      local steps = {}
+      M.supply_takes(rec, a, name, packs_for(job.queue, name), steps, "gear")
+      job.current = jobs.kinds.steps.start(rec, {steps = steps, tolerant = true, describe = "getting " .. name})
+      job.current.kind = "steps"
+      -- (Where this errand set out from: a bite near there still gets it, however far out it is by then, combat/sally.)
+      job.errand_from = job.errand_from or util.pos(rec.entity.position)
+      return true
+    end
+    if a.state == "wait" then return true end
+  end
+  return false
 end
 -- Of `list` (damaged buildings), those that are the engineer's to mend: not those the base's robots see to.
 local function by_hand(rec, list)
@@ -112,30 +144,23 @@ jobs.kinds.repair = {
     places.mend(rec, {target}) -- (still its: nobody else sets out for it)
     local pack, name = repair_pack(e)
     if not pack then
-      local make
       for _, n in ipairs(items_of_type("repair-tool")) do
         if crafts.awaits(rec, job, n) then return nil end
+      end
+      if fetching(rec, job) then return nil end
+      local make
+      for _, n in ipairs(items_of_type("repair-tool")) do
         make = make or (crafts.available(rec, n, "upkeep") > 0 and n or nil)
       end
       if make and not job.crafting then
-        job.crafting = craft(rec, make, 2, true) > 0
+        job.crafting = craft(rec, make, PACKS, true) > 0
         return nil
       end
-      local from = pack_in_chest(rec)
-      if from then
-        if not job.fetching then
-          job.fetching, job.current = true, jobs.kinds.walk.start(rec, {x = from.chest.position.x, y = from.chest.position.y})
-          job.current.radius = 3
-        end
-        if not jobs.kinds.walk.tick(rec, job.current) then return nil end
-        base_supply.take_out(rec, from.chest, from.name, 2, nil, "gear")
-        job.fetching, job.current = nil, nil
-        return nil
-      end
-      util.fail("No repair pack to repair with and none can be crafted (" .. no_pack(rec) .. ")")
+      util.fail("No repair pack to repair with and none can be crafted (" .. no_pack(rec) .. ")" .. not_fetched(rec))
     end
     job.crafting = nil
-    if job.fetching then job.fetching, job.current = nil, nil end
+    job.fetched = nil
+    if job.current and job.current.kind == "steps" then job.current = nil end -- (the pack is here: what was left of the takes is dropped)
     if util.distance(e.position, target.position) > REPAIR_RANGE + 2 then
       -- (One there is no way to is passed over, so it doesn't keep the ones after it waiting.)
       local ok, there = pcall(function()
@@ -150,6 +175,7 @@ jobs.kinds.repair = {
       if not there then return nil end
       job.current = nil
     end
+    job.errand_from = nil -- (it is where the work is again)
     -- (`speed` is health per point of durability, and as much a tick.)
     local rate = (prototypes.item[name].speed or 1) * (target.prototype.repair_speed_modifier or 1)
     local amount = math.min(target.max_health - target.health, rate, pack.durability * rate)
@@ -181,7 +207,7 @@ local function repairs(rec)
       if not d.no_packs_told then
         d.no_packs_told = true
         gui.log(rec.id, rec.name or "Engineer", (#own == 1 and "1 building is" or (#own .. " buildings are")) ..
-          " damaged and I have no repair packs: " .. no_pack(rec), true)
+          " damaged and I have no repair packs: " .. no_pack(rec) .. not_fetched(rec), true)
       end
       return
     end

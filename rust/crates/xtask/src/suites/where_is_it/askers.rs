@@ -95,7 +95,7 @@ pub(super) const ASKERS: &[(&str, &str, &str, &str, &str, &str)] = &[
     (
         "repair",
         "repair-pack",
-        "TGT=own(rec,put('stone-wall',4.5,-4.5)) TGT.health=100 mod('guard_places').damaged(TGT) rec.defense.next_repair=game.tick+10000000",
+        "TGT=own(rec,put('stone-wall',4.5,-4.5)) TGT.health=100 mod('guard_places').damaged(TGT) for _,r in ipairs({rec,Z,Mate}) do r.defense.next_repair=game.tick+10000000 end",
         "J.start(rec,'repair',{defense='repair'})",
         // (Why it gave up is the upkeep's note, not an event.)
         "if rec.job==nil then T.over=true local l=rec.defense.last_repair if l and l.why then SAID=l.why end end",
@@ -238,6 +238,24 @@ pub(super) const ALSO_RIGHT: &[(&str, &str, &str, &str)] = &[
         "own chest 300 off",
         "dug",
         "digging beside it costs less than the walk",
+    ),
+    (
+        "shells",
+        "own chest 300 off",
+        "told",
+        "twenty shells, a slot each, aren't worth 300 tiles by the chooser's rule",
+    ),
+    (
+        "shells",
+        "player's machine, production on",
+        "not",
+        "the scene's machine holds one shell, and the base always leaves one in a machine",
+    ),
+    (
+        "vehicle",
+        "own chest 300 off",
+        "told",
+        "twenty coal isn't worth 300 tiles by the chooser's rule",
     ),
     (
         "craft raw",
