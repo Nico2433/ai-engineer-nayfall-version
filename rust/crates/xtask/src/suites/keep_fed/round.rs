@@ -30,6 +30,11 @@ const AFTER: &str = "pack(200) for _, m in ipairs(storage.round) do m.get_fuel_i
 const CLEAN: &str = "pack(1) for _, m in ipairs(storage.round) do mod('core.built').remove(rec, m.unit_number) rec.built[m.unit_number] = nil m.destroy() end \
     storage.round, storage.fuel_items, rec.own_view = nil, nil, nil rcon.print(1)";
 
+/// A second engineer's coal is in the furnace by the time this one gets there: the round said how full, not how many.
+const FILLED: &str = "pack(200) rec.auto.tries, rec.auto.aside = nil, nil for _, m in ipairs(storage.round) do m.get_fuel_inventory().clear() end \
+    local a = plan() local whose = {upkeep = game.tick, what = a.describe} mod('jobs').start(rec, a.kind, a.args, whose) \
+    storage.round[1].get_fuel_inventory().insert{name = 'coal', count = 20} rcon.print(#a.args.steps)";
+
 /// Twenty-five empty furnaces near by and an empty boiler behind them. In the plan: its stops, the boiler's place, and whether the nearest
 /// stop still comes first.
 const MANY: &str = "storage.round = {} pack(1000) rec.auto.tries, rec.auto.aside = nil, nil for i = 0, 24 do own('stone-furnace', -16 + i % 5 * 3, 10 + math.floor(i / 5) * 3) end \
@@ -69,7 +74,7 @@ const SIDES: &str = "storage.round = {} pack(100) e.insert{name = 'automation-sc
 /// recipe of the ore: 12 ms a furnace with the owner's mods).
 const ASKS: &str = "storage.round = {} rec.auto.tries, rec.auto.aside = nil, nil pack(1) e.clear_items_inside() \
     for _, k in ipairs({'iron-ore', 'copper-ore', 'stone'}) do e.insert{name = k, count = 20} end for i = 0, 2 do own('stone-furnace', 3 + i * 3, 3) end \
-    local feed = mod('job/feed') local may, n = feed.may, 0 feed.may = function(...) n = n + 1 return may(...) end \
+    local feed = mod('job/feed') local may, n = feed.may, 0 feed.may = function(r, m, item, ...) if item == 'iron-ore' or item == 'copper-ore' or item == 'stone' then n = n + 1 end return may(r, m, item, ...) end \
     local ok, err = pcall(plan) feed.may = may if not ok then error(err) end rcon.print(n)";
 
 /// An electric furnace of the engineer's own, coal held.
@@ -96,6 +101,17 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         rounds.push(v);
     }
     let after = read(AFTER).await?;
+    run(CLEAN).await?;
+    run(REFUSER).await?;
+    run(FILLED).await?;
+    wait_ticks(server, 1800).await?;
+    let filled = modj(server, &format!("{PRELUDE}{FUELS}")).await?;
+    println!("two engineers' coal in one furnace: {filled}");
+    check!(
+        T,
+        filled["coal"] == json!([20, 20, 20]) && filled["busy"] == false,
+        "a furnace filled meanwhile is left at its level: {filled}"
+    );
     run(CLEAN).await?;
     let many = read(MANY).await?;
     run(CLEAN).await?;

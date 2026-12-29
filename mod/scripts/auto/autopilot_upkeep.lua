@@ -111,9 +111,10 @@ function P.report_stuck_drills(rec)
 end
 
 -- A stop of the fuel round. `rank`: how urgent, for the round's cut (boilers first, then what is about to go out).
-local function fuelling(entity, item, count, rank)
-  local visit = insert(entity, item, count)
-  visit.rank = rank
+local function fuelling(entity, item, level, rank)
+  local visit = insert(entity, item, level)
+  -- (Up to this many, not this many more: what another engineer put in meanwhile counts.)
+  visit.rank, visit.step.upto = rank, true
   return visit
 end
 
@@ -178,7 +179,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       local want = may_visit(l.entity) and feed.wants(rec, l.entity, "fuel", ask) or nil
       local f = want and want.item
       if want and want.n > 0 then
-        local visit = fuelling(l.entity, f, want.n, want.rank)
+        local visit = fuelling(l.entity, f, l.fuel + want.n, want.rank)
         visit.step.quality = want.quality
         todo[#todo + 1] = visit
         spare[f] = spare[f] - want.n
