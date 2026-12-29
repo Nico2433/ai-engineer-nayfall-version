@@ -83,3 +83,44 @@ pub(super) async fn goal_pole(server: &Server) -> R<String> {
         },
     )
 }
+/// A burner drill far from the network, an electric one to take its place: the way there takes more poles than one trip. Played until the
+/// old one is out: what stands then.
+pub(super) async fn long_pair(server: &Server) -> R<String> {
+    lua(server, "clean_scene() e.teleport({70, 8}) for x = 68, 86 do for y = -8, 6 do s.create_entity{name = 'stone', position = {x + 0.5, y + 0.5}, amount = 5000} end end \
+        local function mine(name, p, dir) local x = s.create_entity{name = name, position = p, direction = dir, force = f} assert(x, name) rec.built[x.unit_number] = x return x end \
+        put('electric-energy-interface', -96, 0) mine('small-electric-pole', {-94.5, 0.5}) \
+        local v = prototypes.entity['burner-mining-drill'].vector_to_place_result local d = mine('burner-mining-drill', {76, 0}, 0) local at = d.drop_position \
+        local c = mine('wooden-chest', {math.floor(at.x) + 0.5, math.floor(at.y) + 0.5}) d.insert{name = 'coal', count = 20} \
+        e.insert{name = 'small-electric-pole', count = 60} e.insert{name = 'electric-mining-drill', count = 2} e.insert{name = 'wooden-chest', count = 2} \
+        t_auto, t_load = rec.auto, mod('power').load rec.auto = {home = {x = 70, y = 8}, fails = {}, skipped = {}, skip = {}, works = {works = true, surface = s.name, parts = {}}} \
+        mod('power').load = function() return 0.1 end t_old, t_chest, t_job = d, c, nil storage.events = {} rcon.print(1)").await?;
+    let mut word = String::new();
+    for _ in 0..4 {
+        let plan = until(server, "the electric drill planned", 6000,
+        "local st = mod('autopilot_core').state(rec) st.fails = st.fails or {} st.skipped = st.skipped or {} st.skip = st.skip or {} st.home = st.home or {x = 70, y = 8} local a, why for _ = 1, 30 do a, why = mod('autopilot_steam').upgrade(rec, {burner_pairs = {{drill = t_old, chest = t_chest, ore = 'stone', kind = 'chest'}}, furnaces = {}, count = {}, poles = {}, labs = {}, unfed = {}, orphans = {}, loop_drills = {}, burners = {}}) \
+         if a or not (why and tostring(why):find('looking')) then break end end \
+         if a and a.kind == 'steps' then t_job = a local n = {} for _, st in ipairs(a.args.steps) do local k = st.action .. ' ' .. (st.item or '') n[k] = (n[k] or 0) + 1 end rcon.print(#a.args.steps .. ' steps ' .. serpent.line(n)) \
+         elseif a then rcon.print('') else rcon.print(why and tostring(why):find('looking') and '' or ('nothing: ' .. tostring(why))) end").await?;
+        println!("  longpair, the trip: {plan}");
+        if plan.starts_with("nothing") {
+            break;
+        }
+        lua(server, "J.start(rec, 'steps', t_job.args) rcon.print(1)").await?;
+        let ended = order_over(server).await?;
+        println!(
+            "  longpair: {}",
+            ended.chars().take(300).collect::<String>()
+        );
+        word = lua(server, "local n = s.count_entities_filtered{name = 'electric-mining-drill'} rcon.print((t_old.valid and 'old one stands' or 'old one gone') .. ', new ones ' .. n .. ', poles ' .. s.count_entities_filtered{name = 'small-electric-pole'})").await?;
+        println!("  longpair, now: {word}");
+        if word.contains("gone") {
+            break;
+        }
+    }
+    lua(
+        server,
+        "rec.auto, mod('power').load = t_auto, t_load rcon.print(1)",
+    )
+    .await?;
+    Ok(word)
+}

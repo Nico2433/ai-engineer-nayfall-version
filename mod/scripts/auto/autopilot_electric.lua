@@ -93,8 +93,9 @@ local function epair_spot(rec, pair)
   end)
 end
 
--- The trip for an electric pair `plan` (epair_spot's), its furnace's coal among the steps: nil, nil and the steps, or the action or why it waits.
-local function epair_build(rec, w, plan, label)
+-- The trip for an electric pair `plan` (epair_spot's): nil, nil, the steps and whether more are left, or the action or why it waits. A far
+-- network takes more poles than one trip: its furnace's coal and `out` (what it replaces, picked up) go with the last of them.
+local function epair_build(rec, w, plan, label, out)
   local places = {}
   for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
   places[#places + 1] = {POLE, {position = plan.pole}}
@@ -103,10 +104,12 @@ local function epair_build(rec, w, plan, label)
   else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
   local fuel = plan.furnace and goals.carried_fuel(prototypes.entity[FURNACE], rec.entity, state(rec).home, 5)
   if plan.furnace and not fuel then return nil, label .. ": nothing that burns in a furnace can be had here" end
-  local how, steps, why = ap_place.stage(rec, w, {label = label, places = places, extra = plan.furnace and {{fuel, 5}} or nil, row = "try", as_stands = true})
+  local after = {}
+  if plan.furnace then after[1] = {action = "insert", item = fuel, count = 5, x = plan.furnace.x, y = plan.furnace.y} end
+  for _, step in ipairs(out or {}) do after[#after + 1] = step end
+  local how, steps, why = ap_place.stage(rec, w, {label = label, places = places, extra = plan.furnace and {{fuel, 5}} or nil, row = "try", as_stands = true, after = after})
   if how == "wait" then return steps, why end
-  if plan.furnace then steps[#steps + 1] = {action = "insert", item = fuel, count = 5, x = plan.furnace.x, y = plan.furnace.y} end
-  return nil, nil, steps
+  return nil, nil, steps, why
 end
 
 -- How much of what the power near `home` can produce is drawn (power.load); nil when nothing there produces.
@@ -135,9 +138,9 @@ ap_build.build_electric = function(rec, w, goal)
   local plan, looking = epair_spot(rec, {drill = anchor, ore = goal.ore, kind = goal.kind})
   if looking then return nil, "looking for a clear spot for an electric drill on " .. goal.ore end
   if not plan then return nil, "there's no room for an electric drill on " .. goal.ore .. " near the others", true end
-  local action, waiting, steps = epair_build(rec, w, plan, goal.label)
+  local action, waiting, steps, more = epair_build(rec, w, plan, goal.label)
   if not steps then return action, waiting end
-  return {kind = "steps", args = {steps = steps}, describe = "building an electric " .. goal.label, goal = goal, spot = plan.drill}
+  return {kind = "steps", args = {steps = steps}, describe = "building an electric " .. goal.label, goal = goal, spot = plan.drill, partial = more or nil}
 end
 
 function P.init(facade) M = facade end

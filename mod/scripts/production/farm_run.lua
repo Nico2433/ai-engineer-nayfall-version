@@ -456,9 +456,15 @@ function P.init(M, shared)
       end
       -- (A loop's new arms are primed with its fuel as they're placed.)
       local extra = F.loop and missing[F.inserter] and {{F.loop.fuel, util.PRIME_FUEL * missing[F.inserter]}} or nil
-      local how, steps, why = h.stage(rec, w, {label = goal.item .. " farm", places = list, extra = extra, row = "try", as_stands = true})
-      if how == "wait" then return steps, why end
-      if #steps > 0 then return job(goal, primed(steps), "building the " .. goal.item .. " farm") end
+      local how, steps, more = h.stage(rec, w, {label = goal.item .. " farm", places = list, extra = extra, row = "try", as_stands = true})
+      if how == "wait" then return steps, more end
+      if #steps > 0 then
+        -- (A long line of poles takes more than a trip: the tower is primed with the last of them, when it stands.)
+        more = how == "trip" and more
+        local action = job(goal, more and steps or primed(steps), "building the " .. goal.item .. " farm")
+        action.info.partial = more or nil
+        return action
+      end
     end
     tower = tower or tower_of(surface, F, t, rec)
     if not tower then return nil, "waiting for the " .. F.tower end
