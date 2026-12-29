@@ -160,7 +160,7 @@ pub(super) async fn check_wood_base(w: &World<'_>) -> R<String> {
     // Coal is the fuel and there's none in hand: the wood carried goes in before a trip for coal.
     let got = w
         .lua(&format!(
-            r#"{PRE}storage.fuel_items[s.name] = "coal" e.clear_items_inside() e.insert{{name = "wood", count = 40}}
+            r#"{PRE}storage.fuel_items[s.name] = {{fuel = "coal", till = game.tick + 100000}} e.clear_items_inside() e.insert{{name = "wood", count = 40}}
             local p = s.find_non_colliding_position("stone-furnace", e.position, 20, 1, true) local m = s.create_entity{{name = "stone-furnace", position = p, force = f}}
             rec.built = {{[m.unit_number] = m}} local a = mod('autopilot_upkeep').maintenance(rec, seen())
             local o = {{}} for _, st in ipairs(a and a.args and a.args.steps or {{}}) do o[#o + 1] = st.action .. " " .. tostring(st.item) end rcon.print(a and (table.concat(o, ",") .. " | " .. tostring(a.describe)) or "nothing")"#
@@ -205,7 +205,7 @@ pub(super) async fn check_wood_base(w: &World<'_>) -> R<String> {
     );
     let got = w
         .lua(&format!(
-            r#"{PRE}storage.fuel_items[s.name] = "wood" e.clear_items_inside() e.insert{{name = "coal", count = 40}}
+            r#"{PRE}storage.fuel_items[s.name] = {{fuel = "wood", till = game.tick + 100000}} e.clear_items_inside() e.insert{{name = "coal", count = 40}}
             local p = s.find_non_colliding_position("stone-furnace", e.position, 20, 1, true) local m = s.create_entity{{name = "stone-furnace", position = p, force = f}} m.get_fuel_inventory().insert{{name = "wood", count = 2}}
             rec.built = {{[m.unit_number] = m}} local a, why = mod('autopilot_upkeep').maintenance(rec, seen())
             rcon.print(tostring(a and (a.describe or a.kind)) .. " | " .. tostring(why))"#
@@ -217,6 +217,37 @@ pub(super) async fn check_wood_base(w: &World<'_>) -> R<String> {
         "no wood is gathered while coal is held: {got}"
     );
     Ok(format!("wood base: {got}"))
+}
+
+/// Obsidiax: the only coal was in rocks, and they are gone. What older versions kept for good ("coal", as it was found) and what is
+/// kept now are both asked again, and with nothing to burn on the world the wood held is what goes into a furnace.
+pub(super) async fn check_coal_gone(w: &World<'_>) -> R<String> {
+    let case = "planets/coal-gone";
+    super::begin(w, case).await?;
+    let got = w
+        .lua(&format!(
+            r#"{PRE}local G = mod('goals')
+            for _, x in pairs(s.find_entities_filtered{{name = {{"coal", "huge-rock", "wood-rock-tree"}}}}) do x.destroy() end
+            local function forget() storage.sources_seen, storage.fuel_for, storage.had_here = nil, nil, {{}} end -- (no event says what a script took away)
+            e.clear_items_inside() e.insert{{name = "wood", count = 40}} storage.fuel_items = nil forget()
+            local rock = s.create_entity{{name = "huge-rock", position = s.find_non_colliding_position("huge-rock", e.position, 30, 1)}}
+            local found = G.fuel_item(s, f)
+            rock.destroy() forget() local c = storage.fuel_items[s.name] if type(c) == "table" then c.till = 0 end
+            local after = G.work_fuel(e, 5)
+            storage.fuel_items[s.name] = "coal" forget() local old = G.work_fuel(e, 5)
+            local p = s.find_non_colliding_position("stone-furnace", e.position, 20, 1, true) local m = s.create_entity{{name = "stone-furnace", position = p, force = f}}
+            rec.built = {{[m.unit_number] = m}} local a, why = mod('autopilot_upkeep').maintenance(rec, seen())
+            local o = {{}} for _, st in ipairs(a and a.args and a.args.steps or {{}}) do o[#o + 1] = st.action .. " " .. tostring(st.item) end
+            m.destroy() rec.built = {{}}
+            rcon.print(found .. " " .. after .. " " .. old .. " | " .. table.concat(o, ",") .. " | " .. tostring(a and a.describe or why))"#
+        ))
+        .await?;
+    check!(
+        case,
+        got.starts_with("coal wood wood | insert wood"),
+        "coal from a rock, the rock gone: the wood held goes into the furnace: {got}"
+    );
+    Ok(format!("coal gone: {got}"))
 }
 
 /// The pack: coal without a fuel value.

@@ -580,7 +580,16 @@ end
 function M.start_fuel(force, surface, center)
   local area = geometry.box_around(center, 192)
   local candidates, names = {}, {}
-  for _, e in ipairs(surface.find_entities_filtered{area = area, type = "resource"}) do
+  -- (Only the patches that give something that burns are listed: it is asked again and again, and scrap or ore lie by the thousand.)
+  local burning = {}
+  for name, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "resource"}}) do
+    for _, product in ipairs(p.mineable_properties.products or NONE) do
+      local item = product.type == "item" and prototypes.item[product.name]
+      if item and item.fuel_value > 0 then burning[#burning + 1] = name break end
+    end
+  end
+  table.sort(burning)
+  for _, e in ipairs(burning[1] and surface.find_entities_filtered{area = area, name = burning} or NONE) do
     -- (As in M.there: a patch off the force's map is none yet.)
     if not names[e.name] and where.seen_ground(force, surface, e.position.x, e.position.y) then
       names[e.name] = true

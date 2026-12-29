@@ -3,6 +3,7 @@
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local sorted = require("scripts.core.sorted")
+local core_proto = require("scripts.core.proto")
 
 local M = {}
 
@@ -19,8 +20,8 @@ end
 
 -- The fuel the engineer carries to burner machines on `surface`: coal where it burns and is there, else the
 -- richest fuel found around the start (Lignumis: peat), else the best a stone furnace (or the first burner
--- furnace by name) can get there now (Fulgora Extended: solid fuel from ruins). Worked out once per surface;
--- while nothing is found it's "coal" and asked again next time (fuel_for keeps its answer 30 s).
+-- furnace by name) can get there now (Fulgora Extended: solid fuel from ruins). Kept 30 s per surface;
+-- while nothing is found it's "coal" (fuel_for keeps its answer 30 s).
 local function furnace_fuel(surface, force)
   local proto = prototypes.entity["stone-furnace"]
   if not (proto and reach.burner(proto)) then
@@ -44,15 +45,15 @@ local function stand_in()
   return prototypes.item.coal and "coal" or sorted.keys(prototypes.get_item_filtered{{filter = "fuel"}})[1]
 end
 
--- (A fuel found is kept for good, as a string; the "coal" stand-in while none is, as {fuel, till} for
--- FALLBACK_TICKS, so the wide searches don't run on every refuel.)
-local FALLBACK_TICKS = 1800
+-- (The answer is kept this long, so the wide searches don't run on every refuel, and never longer: what gave the fuel runs out,
+-- on any map (Obsidiax: the rocks of its first visit gave the only coal; kept for good, the engineer waited for it for ever).
+-- `none`: nothing to burn was found, and `fuel` only stands in. A plain string is what older versions kept: asked again.)
+local KEEP_TICKS = 1800
 
 function M.fuel_item(surface, force)
   storage.fuel_items = storage.fuel_items or {}
   local cached = storage.fuel_items[surface.name]
-  if type(cached) == "string" then return cached end
-  if cached and game.tick < cached.till then return cached.fuel end
+  if type(cached) == "table" and game.tick < cached.till then return cached.fuel end
   local home = force.get_spawn_position(surface)
   local fuel
   if M.coal_burns() and sources.there(force, surface, "coal", home) then
@@ -60,15 +61,25 @@ function M.fuel_item(surface, force)
   else
     fuel = sources.start_fuel(force, surface, home) or furnace_fuel(surface, force)
   end
-  if not fuel then
-    fuel = stand_in()
-    storage.fuel_items[surface.name] = {fuel = fuel, till = game.tick + FALLBACK_TICKS}
-    return fuel
-  end
-  -- (Where the map makes coal the answer is asked again, whichever it is: a patch comes onto the map, another runs out.)
-  local controls = surface.map_gen_settings.autoplace_controls or {}
-  storage.fuel_items[surface.name] = controls.coal and {fuel = fuel, till = game.tick + FALLBACK_TICKS} or fuel
+  local none = not fuel or nil
+  fuel = fuel or stand_in()
+  storage.fuel_items[surface.name] = {fuel = fuel, till = game.tick + KEEP_TICKS, none = none}
   return fuel
+end
+
+-- Where nothing to burn is to be had on the world, what `e` holds that burns in a furnace is what there is (`n` of one, else
+-- whatever it holds). Nil: the world has a fuel, or it holds nothing that burns.
+function M.instead(e, n)
+  M.fuel_item(e.surface, e.force)
+  if not storage.fuel_items[e.surface.name].none then return nil end
+  local proto = prototypes.entity["stone-furnace"]
+  local burner = proto and reach.burner(proto)
+  if not (burner and burner.fuel_categories) then return nil end
+  local enough = {}
+  for _, s in ipairs(e.get_main_inventory().get_contents()) do
+    if e.get_item_count(s.name) >= n then enough[#enough + 1] = s.name end
+  end
+  return core_proto.best_fuel(enough, burner.fuel_categories) or reach.held_fuel(burner, e)
 end
 
 return M
