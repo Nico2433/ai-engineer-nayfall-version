@@ -41,7 +41,7 @@ end
 -- thing, upkept every tick like kind pickup; the game takes the mining time, gives the products to the character's inventory and
 -- raises the events). True while something is still being mined, false when the spot is clear. A thing the mining doesn't finish in
 -- util.DIG_TICKS ticks (or out of reach) is mined at once by mine_entity, the same mining as the player's but instant.
-function M.clear(e, st, rec, part)
+local function clear(e, st, rec, part)
   local target = st.mining
   if not (target and target.valid) then
     target = M.next_in_the_way(e, part, rec, st.unclearable)
@@ -109,7 +109,7 @@ function M.tick(rec, job, part, ask)
     return nil, {code = answer.no, why = ground.said(answer), answer = answer}
   end
   if part.entity then
-    if M.clear(e, st, rec, part) then return nil end
+    if clear(e, st, rec, part) then return nil end
     if part.row == "order" then
       if not e.surface.can_place_entity{name = part.entity, position = part.position, direction = part.direction, force = e.force,
           build_check_type = defines.build_check_type.manual} then

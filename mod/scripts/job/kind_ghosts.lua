@@ -12,8 +12,6 @@ local chain = require("scripts.core.job_chain")
 local base_supply = require("scripts.job.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
-local jobs_place_spot = require("scripts.job.jobs_place_spot")
-local clear_spot, in_the_way = jobs_place_spot.clear_spot, jobs_place_spot.in_the_way
 local put_down = require("scripts.job.put_down")
 local jobs_policy = require("scripts.job.jobs_policy")
 local HAND_MAX, by_itself, from_patch, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.by_itself, jobs_policy.from_patch, jobs_policy.too_much_by_hand
@@ -27,7 +25,7 @@ local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local ground = require("scripts.job.ground")
 local geometry = require("scripts.core.geometry")
 local site = require("scripts.knowledge.site")
-local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable
+local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable, ghost_foot = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable, jobs_ghost_rules.ghost_foot
 local SOURCES = 6 -- sources one errand for a part goes round
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
@@ -432,8 +430,7 @@ local kind_ghosts = {
     if job.retry_at and game.tick < job.retry_at then return nil end
     job.retry_at = nil
     local function go_on()
-      job.index, job.walk, job.since, job.waiting_since, job.stepped, job.step_aside, job.cleared = job.index + 1, nil, nil, nil, nil, nil, nil
-      job.mining = nil
+      job.index, job.walk, job.since, job.waiting_since, job.down = job.index + 1, nil, nil, nil, nil
     end
     local function skip(g, why)
       job.skipped[#job.skipped + 1] = {name = g.name, why = why}
@@ -452,7 +449,7 @@ local kind_ghosts = {
       if not g.ghost.valid then
         -- (Built or removed by someone else meanwhile: counted either way, never passed over unsaid.)
         count_gone(rec, job, g)
-        job.index, job.walk, job.since = job.index + 1, nil, nil
+        job.index, job.walk, job.since, job.down = job.index + 1, nil, nil, nil
         g = nil
       elseif not g.checked then
         local why = ghost_refusal(rec, job, g.ghost) or unsafe_spot(rec, job, g.ghost)
@@ -480,7 +477,7 @@ local kind_ghosts = {
     end
     if g.made and e.get_item_count({name = g.item, quality = g.quality}) < g.per then
       job.to_robots, job.robots_make = (job.to_robots or 0) + 1, true
-      job.index, job.walk, job.since = job.index + 1, nil, nil
+      job.index, job.walk, job.since, job.down = job.index + 1, nil, nil, nil
       return nil
     end
     local key = g.item .. "/" .. g.quality
@@ -677,37 +674,20 @@ local kind_ghosts = {
       return nil
     end
     job.waiting_since = nil
-    local p = ghost.position
-    if job.step_aside then
-      local moved, aside = pcall(approach, rec, job, job.step_aside, 0.5)
-      if moved and not aside then return nil end
-      job.step_aside, job.walk = nil, nil
-    end
-    local ok, there = pcall(approach, rec, job, p, math.max(e.build_distance - 1, 2))
-    if not ok then return skip(g, type(there) == "table" and there.message or tostring(there)) end
-    if not there then return nil end
     local tile = ghost.type == "tile-ghost"
-    local place = {entity = ghost.ghost_name, position = p, direction = ghost.direction}
-    if not tile then
-      -- Trees, rocks and items in the way first, like place; then out of the footprint if standing in it.
-      if not job.cleared then
-        if put_down.clear(e, job, rec, place) then return nil end
-        job.cleared = true
-      end
-      if not job.stepped and in_the_way(e, place) then
-        job.stepped = true
-        local spot = clear_spot(e, place)
-        if spot then
-          job.step_aside, job.walk = spot, nil
-          return nil
-        end
-      end
-    end
-    local refusal = ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost)
-    if refusal then return skip(g, refusal) end
+    local part = {entity = not tile and ghost.ghost_name or nil, position = ghost.position, direction = ghost.direction, own = job.goal,
+      box = tile and ghost_foot(ghost) or nil, row = "ghosts"}
     local name = g.name
-    local collided, entity, proxy = build_site.revive(e, ghost, true)
-    if collided == nil then
+    local built, no = put_down.tick(rec, job, part, {
+      -- (Whose ghost it is, what places it, and whether it is dangerous there now.)
+      look = function() return ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost) end,
+      build = function()
+        local collided, entity, proxy = build_site.revive(e, ghost, true)
+        return collided and {entity = entity, proxy = proxy} or nil
+      end})
+    if not (built or no) then return nil end
+    if no and no.code ~= "game" then return skip(g, no.why) end
+    if no then
       if g.again then
         -- (The game has said no: GROUND names what stands there, a car that only passes by too.)
         local entity = ghost.type == "entity-ghost"
@@ -723,6 +703,7 @@ local kind_ghosts = {
       table.insert(job.todo, at, g)
       return go_on()
     end
+    local entity, proxy = built.entity, built.proxy
     e.remove_item({name = g.item, count = per, quality = g.quality})
     job.built[name] = (job.built[name] or 0) + 1
     job.tries[key] = 0

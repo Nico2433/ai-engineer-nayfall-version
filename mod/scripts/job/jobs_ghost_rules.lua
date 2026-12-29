@@ -174,6 +174,7 @@ P.GHOST_TICKS = GHOST_TICKS
 P.GHOST_TRIES = GHOST_TRIES
 P.GHOST_TYPES = GHOST_TYPES
 P.GHOST_WAIT = GHOST_WAIT
+P.ghost_foot = ghost_foot
 P.ghost_refusal = ghost_refusal
 P.unsafe_spot = unsafe_spot
 P.ghost_unobtainable = ghost_unobtainable

@@ -3088,6 +3088,7 @@
     "GHOST_TRIES": "number",
     "GHOST_TYPES": "table",
     "GHOST_WAIT": "number",
+    "ghost_foot": "function",
     "ghost_refusal": "function",
     "ghost_unobtainable": "function",
     "unsafe_spot": "function"
@@ -3884,7 +3885,6 @@
     "prune": "function"
   },
   "put_down": {
-    "clear": "function",
     "next_in_the_way": "function",
     "tick": "function"
   },

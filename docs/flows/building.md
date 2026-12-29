@@ -113,7 +113,7 @@ flowchart TD
 | `over` | `job/kind_ghosts.lua` `hand_over`; `job/jobs_ghost_rules.lua` `robots_share` | `tasks/ghosts-robots` |
 | `may`, `skip` | `job/jobs_ghost_rules.lua` `ghost_refusal`, `ghost_reserved`; `core/access.lua` `ghost_allowed` | `game/reserved-ghosts`, `players/whose-build-ghosts` |
 | `held`, `get` | `job/jobs_ghost_rules.lua` `ghost_unobtainable`; `auto/autopilot_acquire.lua` `get_items` | `game/blueprint-materials`, `far-stock/quality` |
-| `put` | `job/kind_ghosts.lua` `start`, `tick` | `game/ghosts`, `game/ghosts-over-water`, `game/ghosts-under-a-car` |
+| `put` | `job/kind_ghosts.lua` `tick`; `job/put_down.lua` `tick` | `game/ghosts`, `game/ghosts-over-water`, `game/ghosts-under-a-car` |
 
 A ghost the game won't let it build yet is tried once more after the rest: the landfill under it may come later in the list, or somebody stands there for a moment. Landfill left to the robots is laid too late for that.
 
