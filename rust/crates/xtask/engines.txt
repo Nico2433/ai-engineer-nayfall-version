@@ -188,7 +188,6 @@
 1 raw-count production/outside: what planning counts: the index is added while unread
 1 raw-count tool/tools_action: hands to_hand to the job engine
 2 look-clock combat/clear_stages: a clear's own wait for its makes, longer than one look: not yet moved
-1 look-clock combat/defense_upkeep: asks whether it is read, no clock of its own
 1 look-clock combat/door: asks whether it was all read, to say so
 4 look-clock job/jobs_supply: the errand's own ticks for its wait: not yet moved
 1 look-clock job/kind_ghosts: asks whether it is read, no clock of its own

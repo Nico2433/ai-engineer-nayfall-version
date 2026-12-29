@@ -261,7 +261,7 @@ pub(super) mod tests {
                 let tool = tool.split([':', ' ']).next().expect("a tool");
                 door.contains(&format!("  {tool} = function("))
             } else if why.starts_with("pass") {
-                file.contains("supply.ready(")
+                file.contains("supply.look_over(")
             } else {
                 why.starts_with("part") && file.contains("part = true")
             };

@@ -441,7 +441,7 @@ local function restock(rec, k)
   local function add(x)
     if x.have >= x.want then return end
     -- (Not read yet: the pass ends here, nothing made and nothing rested, and the next one looks again.)
-    if unread or not supply.ready(rec) then unread = true return end
+    if unread or not supply.look_over(rec) then unread = true return end
     local n = #steps
     supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear_near"})
     for i = n + 1, #steps do steps[i].tag, steps[i].bundle = "kit", i end

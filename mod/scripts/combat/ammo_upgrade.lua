@@ -184,7 +184,7 @@ function M.fetch_rounds(rec, t, count)
 end
 -- Finished rounds better than `ctx`'s that the base already has: the takes for `count` of them, or nil. Taking them is never held back.
 local function from_base(rec, ctx, than, count)
-  if not supply.ready(rec) then return nil end -- (not read: nothing to say of the chests yet)
+  if not supply.look_over(rec) then return nil end -- (not read: nothing to say of the chests yet)
   local found
   local name = best(ctx, than, function(n)
     local steps = {}
@@ -229,7 +229,7 @@ local function make(rec, e, d, choice)
   local plan = choice.plan
   if not plan then
     -- (A better kind may lie in a chest not read yet: chosen at a later look, not made here meanwhile.)
-    if not supply.ready(rec) then return end
+    if not supply.look_over(rec) then return end
     local keep = shared.kit and shared.kit.targets(rec).ammo or GUN_KEEPS
     local ctx = arms.turret_ctx(e.force, choice.turret.prototype, {enemies = threat.enemies(e.surface, e.force, e.position, threat.AT_TURRET)})
     ctx.holder, ctx.loaded = e, choice.loaded

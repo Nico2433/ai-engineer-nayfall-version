@@ -149,6 +149,13 @@ fn scenes() -> Vec<Scene> {
             "T.cut=nil local was=J.on_task_interrupted J.on_task_interrupted=function(r,j,x) if j.task==902 then T.cut=true end return was(r,j,x) end storage.base_supply=nil tool('defense',{action='arm'}) J.start_after(rec,'steps',{steps={{action='walk_to',x=60,y=0}}}) rec.job.then_job.task=902 tool('clear',{x=90,y=0})",
             &["T.cut"],
         ),
+        // (An engineer on the move never has the base read: the pass waits as long as any look, then says what is missing.)
+        scene(
+            "a dry turret is told of once the look has had its time, read or not",
+            "",
+            "T.turret=own(rec,put('gun-turret',6,-6)) rec.defense={kit_on=false} storage.base_supply=nil rec.own_view=nil B.ready(rec) for _,v in pairs(storage.base_supply.views) do v.began=v.began-B.LOOK_TICKS-1 end mod('defense').upkeep_turn(rec) T.told=rec.defense.short~=nil",
+            &["T.told"],
+        ),
         scene(
             "a shell its chests may hold isn't called missing before they are read",
             "fed(20.5,0.5,'explosive-cannon-shell',50) put('tank',4,4).get_inventory(defines.inventory.car_trunk).insert{name='cannon-shell',count=600}",

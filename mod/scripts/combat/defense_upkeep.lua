@@ -319,7 +319,7 @@ local function upkeep(rec, e)
     return
   end
   -- (Nothing is made or called missing while the base isn't read: the next pass sees what it holds.)
-  if (next(need_craft) or lacking) and not base_supply.ready(rec) then return end
+  if (next(need_craft) or lacking) and not base_supply.look_over(rec) then return end
   local makes = sorted.keys(need_craft)
   -- Crafting is for a real shortage only: not while the pack already holds as many as would be made (it is held, the turrets just aren't taking
   -- it), and not again after a craft until the held count is back to what it was before that craft (nothing loaded it, so another
