@@ -380,7 +380,7 @@ pub(super) async fn loadout(server: &Server) -> R<()> {
         .lua(&format!("local s=game.surfaces[1] local e={E} for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end e.clear_items_inside() e.teleport({{40,40}}) e.insert{{name='submachine-gun',count=1}} e.insert{{name='piercing-rounds-magazine',count=50}} e.insert{{name='teslagun',count=1}} e.insert{{name='tesla-ammo',count=20}} \
              s.create_entity{{name='stone-wall',position={{46,40}},force='player'}} for i=1,5 do local u=s.create_entity{{name='medium-biter',position={{e.position.x+7+(i%3)*0.8,e.position.y+(i%2)}},force='enemy'}} u.disabled_by_script=true end rcon.print(1)"))
         .await?;
-    let pick = modl(server, "local K=mod('kit') local r=storage.engineers[0] local e=r.entity K.select(r) local list=K.slot_roles(e) local o={} for _,s in ipairs(list) do o[#o+1]=s.gun..':'..tostring(s.area) end rcon.print(e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index].name..' | '..table.concat(o,','))").await?;
+    let pick = modl(server, "local K=mod('kit') local r=storage.engineers[0] local e=r.entity mod('engineer').select_gun(r) local list=K.slot_roles(e) local o={} for _,s in ipairs(list) do o[#o+1]=s.gun..':'..tostring(s.area) end rcon.print(e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index].name..' | '..table.concat(o,','))").await?;
     println!("loadout tesla: {}", pick.trim());
     check!(
         "defense/loadout",

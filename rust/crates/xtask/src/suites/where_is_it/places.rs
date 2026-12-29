@@ -152,7 +152,7 @@ pub(super) const PLACES: &[(&str, &str, bool, &str)] = &[
         "own chest, other quality",
         "quality",
         false,
-        "if prototypes.quality.uncommon then SRC=has(own(rec,chest(12.5,0.5,IT,N,'uncommon'))) else NA=true end",
+        "if prototypes.quality.uncommon then local c=own(rec,chest(12.5,0.5,IT,N,'uncommon')) SRC=function() return c.valid and c.get_item_count({name=IT,quality='uncommon'}) or -1 end else NA=true end",
     ),
     (
         "own chest marked to be removed",

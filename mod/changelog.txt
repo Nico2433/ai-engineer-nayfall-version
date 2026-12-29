@@ -47,6 +47,9 @@ Date: 26. 12. 2026
     - It costs the game less in fights, in big bases, while feeding machines and when idle.
     - Outposts and lines are planned far sooner: a small outpost takes a few seconds instead of a minute and a half.
   Changes:
+    - It judges fights on foot better: fewer it takes are lost, but it now turns down some shotgun and spitter fights it used to win.
+    - A hunt it turns down says what it expects to lose. If you insist, it goes, unless that would kill it.
+    - Before a build it gets everything it takes in one go, what it moves aside included, instead of waiting for its crafts and then gathering again.
     - A bug in the mod no longer stops the game: the chat and the log say what broke, and play goes on.
     - Asked about turrets, it says which guard your base and which were left out after a fight, and says so when taking one leaves a place with none.
     - After a raid takes the power, it collects the plates left in its ore lines' furnaces and rebuilds much sooner.
@@ -105,6 +108,11 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - What it has written in the chat window (its corpse, gear it can't put away) isn't said again by the AI, and its corpse lines follow your language (English, Spanish).
+    - A wall lost doesn't count as a fight going badly; your base is told of apart from the engineer itself. When it stands still waiting for what it asked of you, it says so, and what it asks reaches the game chat while its window is shut.
+    - It speaks once when a fight starts and once more if it goes badly, not at every bite, and says how a bad one ended.
+    - Turrets it can't load are reported once, not every five minutes.
+    - A mining outpost short of power or fuel is no longer paused in your name for a drill you took out.
     - With "Take from the force's production" on, it no longer says your chests lack something before it has looked through them.
     - Better turret ammo is no longer held back for ever by a destroyed thing or a guard turret that can't be put up: after 5 minutes with nothing lost or restored, it is made.
     - A destroyed building with a better one of its kind already in its place no longer starts an empty job over and over.
@@ -116,6 +124,7 @@ Date: 26. 12. 2026
     - A siege's stand is measured for the side it stands on: a worm behind the nest no longer makes it refuse for want of range.
     - Turrets put down when bitten on a fetch or a craft during a clear are picked up again.
     - A clear that falls back says so at once, and goes back for its turrets once it's away and safe.
+    - Getting away, it no longer shoots another force's player who hasn't hit it, and throws nothing at one.
     - A clear counts its ammo however it ends, a hunt that fled or ran out of rounds says so, and turrets a reaction puts down after a failed clear are picked up.
     - Told to go to the base or a remembered place whose middle is walled in by buildings, it goes to ground beside it.
     - A turret or artillery piece it can't load no longer stops it from repairing, or from making its armor and supplies.

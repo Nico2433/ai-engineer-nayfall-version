@@ -6,7 +6,6 @@ local sorted = require("scripts.core.sorted")
 local how_near = require("scripts.knowledge.calm")
 local grids = require("scripts.core.grid")
 local arms = require("scripts.knowledge.arms")
-local threat = require("scripts.knowledge.threat")
 local gui = require("scripts.ui.gui")
 local worn_hand = require("scripts.crew.worn")
 
@@ -49,7 +48,7 @@ end
 local function better(e, product, name, kind)
   local p = product and prototypes.item[product]
   if not p then return false end
-  if kind == "armor" then return p.type == "armor" and threat.outclasses(product, name) end
+  if kind == "armor" then return p.type == "armor" and arms.outclasses(product, name) end
   if kind == "gun" then return p.type == "gun" and arms.gun_value(e.force, product) > arms.gun_value(e.force, name) end
   return alike(product, name)
 end

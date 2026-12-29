@@ -16,8 +16,10 @@ const BESIDE: &[&str] = &[
     "game",
     "gun",
     "hung",
+    "kit",
     "look",
     "making",
+    "none",
     "turrets_there",
     "way",
 ];

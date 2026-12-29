@@ -4,7 +4,6 @@
 -- platform goes with it aboard (`lost`). The job that does the trip is `job/kind_travel.lua`.
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
-local crafts = require("scripts.crew.crafts")
 local sorted = require("scripts.core.sorted")
 local memory = require("scripts.crew.memory")
 local engineer = require("scripts.crew.engineer")
@@ -295,7 +294,6 @@ function M.lost(rec)
   rec.travel = nil
   local dropped = body.lost_job(rec)
   rec.died_on = t.from
-  crafts.reset(rec)
   -- (What was kept for the planet it comes back to is there again; the ship's goes with the ship.)
   local at = rec.auto_at or t.at
   if at and at ~= t.from then

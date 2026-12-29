@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local arms = require("scripts.knowledge.arms")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
+local walkable = require("scripts.core.walkable")
 local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
@@ -105,8 +106,7 @@ local function announce(rec, job, plan, group)
     against = nests .. " nests and " .. worms .. " worms at " .. geometry.short_text(util.pos(alive(group)[1].position))
   else against = "the loose units there" end
   job.set_off = "Setting off against " .. against .. ": " .. how .. "." .. (risk and (" Risk: " .. risk .. ".") or "")
-  local owner = locate.owner_player(rec)
-  if owner and owner.connected then gui.log(rec.id, rec.name or "Engineer", job.set_off, true) end
+  gui.tell(rec, job.set_off)
   return job.set_off
 end
 -- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)
@@ -276,20 +276,26 @@ local walk_raw, safe_spot
 local function pick_up(rec, job, near)
   local e = rec.entity
   job.seen = nil -- (what comes back to the pack with a turret wasn't fired; one that can't be picked up is watched again)
+  local kept = {} -- (one taken back is off the list: what goes invalid on it was lost)
   for _, t in ipairs(job.turrets) do
-    if t.valid and (not near or e.can_reach_entity(t)) and e.mine_entity(t) then job.recovered = job.recovered + 1 end
+    if t.valid and (not near or e.can_reach_entity(t)) and e.mine_entity(t) then job.recovered = job.recovered + 1
+    else kept[#kept + 1] = t end
   end
+  local took = #job.turrets - #kept
+  job.turrets = kept
+  return took
 end
 -- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
 -- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused
 -- when there is no way round.
 local function walk(rec, job, to, check, dashing, radius, loose)
   -- (A siege's straight step (clear_siege) can end shut in between its own turrets: before it walks anywhere else it takes back
-  -- those in its hands' reach.)
-  if job.shut then
+  -- those in its hands' reach. While the siege fires those hold the waves off: only when there is no way out of where it
+  -- stands, asked as a walk begins.)
+  if job.shut and (job.stage ~= "siege_fire" or not job.current and not walkable.flood(walkable.survey(rec.entity)).out) then
     job.shut = nil
     tally(job)
-    pick_up(rec, job, true)
+    if pick_up(rec, job, true) > 0 and job.stage == "siege_fire" then job.siege.took = true end
   end
   -- (A walk to a spot the job never set - the safe one of a hunt - goes to one found now, kept for the job.)
   if not to then to = safe_spot(rec); job.safe = job.safe or to end

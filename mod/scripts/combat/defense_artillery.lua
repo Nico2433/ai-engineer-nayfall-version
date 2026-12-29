@@ -8,8 +8,7 @@ local handcraft = require("scripts.core.handcraft")
 local copies = require("scripts.core.copy")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
-local supply_given = require("scripts.job.supply_given")
-local jobs_chests = require("scripts.job.jobs_chests")
+local supply = require("scripts.job.supply")
 local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
@@ -56,18 +55,39 @@ local function flare_name()
   local names = sorted.keys(prototypes.get_entity_filtered{{filter = "type", type = "artillery-flare"}})
   return names[1]
 end
--- What the guns can be given and what is on hand. The pack and the chests the owner gave count (jobs.allowed_chests).
-local function holdings(rec)
-  local e, chests = rec.entity, jobs.allowed_chests(rec, nil, nil, true)
-  local _, held = supply_given.holdings(chests)
-  return chests, function(name) return e.get_item_count(name) + held(name) end
+local SHELLS_EACH, HOLD_SLOTS, HOLD_ASK = 10, 12, 200
+-- How many of `item` are on hand for `need`: in the pack and where the engine says they are had; and its answer.
+local function on_hand(rec, item, need)
+  local held = rec.entity.get_item_count(item)
+  local a = M.supplies(rec, item, math.max(need - held, 1))
+  return held + M.supply_brings(a), a
 end
--- Steps that take `need` of `item` into the pack: what the pack lacks, from the chests in turn.
-local function take_steps(chests, item, have, need, steps)
-  for _, st in ipairs(jobs_chests.take_from(chests, item, need - math.min(have, need), "shells")) do
-    st.bundle = #steps + 1
-    steps[#steps + 1] = st
+-- The same as a lookup, for who only weighs one kind against another.
+local function holdings(rec, need)
+  return function(name) return (on_hand(rec, name, need)) end
+end
+-- Steps that take `need` of `item` into the pack: what the pack lacks, from where it is had.
+local function take_steps(rec, item, need, steps)
+  local lacking = need - rec.entity.get_item_count(item)
+  if lacking <= 0 then return end
+  local _, a = on_hand(rec, item, need)
+  M.supply_takes(rec, a, item, lacking, steps, "shells")
+end
+-- What an ask says of `item` when none is had but some lies somewhere: " <where and why>", or "".
+local function not_fetched(rec, item, need)
+  local said = M.supply_said(rec, M.supplies(rec, item, need), item, need)
+  return said and (". " .. said) or ""
+end
+-- The same for whatever shell the guns of `cats` take.
+local function no_shells(rec, cats, need)
+  if not supply.look_over(rec) then supply.refuse() end
+  for _, a in ipairs(arms.ammo_list()) do
+    if cats[a.category] then
+      local said = not_fetched(rec, a.name, need)
+      if said ~= "" then return said end
+    end
   end
+  return ""
 end
 -- Shells it takes to destroy the nests and worms `targets` (volley.entries; units die of the blast and aren't counted): each one's health over
 -- what one shell does to it after its resistances and the force's research, with threat.KILL_MARGIN over. 2 when there are none.
@@ -114,25 +134,25 @@ M.top_up_guns = top_up
 
 -- How many shells to take along of the `needed` ones: what is to be had and the pack has room for. A shell can take a whole slot, so when turrets,
 -- ammo and walls are to be fetched too (`hold`) HOLD_SLOTS slots are left for them.
-local SHELLS_EACH, HOLD_SLOTS = 10, 12
-local function shells_to_carry(rec, shell, needed, total, hold)
+local function shells_to_carry(rec, shell, needed, hold)
   local e = rec.entity
   local room = e.get_main_inventory().get_insertable_count(shell)
   if hold then room = math.max(room - HOLD_SLOTS * prototypes.item[shell].stack_size, math.min(room, SHELLS_EACH)) end
-  return math.min(needed, total(shell), e.get_item_count(shell) + room)
+  return math.min(needed, (on_hand(rec, shell, needed)), e.get_item_count(shell) + room)
 end
 -- The guns that reach `target` (`guns`) topped up before they fire, when together they hold fewer shells than `needed`: a steps job takes shells
 -- from the pack and the chests the owner gave (jobs.allowed_chests), puts them in, and then goes on with `fire` (on_defense_finished). Each gun
 -- up to its share, at least SHELLS_EACH, as far as it takes them (its ammo inventory says, not the prototype). nil when nothing is to be loaded,
 -- and why when there are no shells to be had.
 local function load_artillery(rec, guns, needed, fire)
-  local e = rec.entity
-  local chests, total = holdings(rec)
+  local total = holdings(rec, SHELLS_EACH)
   local held = 0
   for _, g in ipairs(guns) do held = held + ammo_count(g) end
   if #guns == 0 or held >= needed then return nil end
   local item = shell_choice(rec, arms.turret_categories(guns[1]), total)
-  if not item then return nil, "no artillery shells in the pack or in the chests you gave me" end
+  if not item then
+    return nil, "no artillery shells in the pack or anywhere I may take them from" .. no_shells(rec, arms.turret_categories(guns[1]), SHELLS_EACH)
+  end
   local to = math.max(SHELLS_EACH, math.ceil(needed / #guns))
   local want, fill, need = {}, {}, 0
   for _, g in ipairs(guns) do
@@ -140,8 +160,8 @@ local function load_artillery(rec, guns, needed, fire)
     if room > 0 then want[#want + 1], fill[#fill + 1], need = g, room, need + room end
   end
   local steps = {}
-  need = shells_to_carry(rec, item, need, total, fire.hold)
-  take_steps(chests, item, e.get_item_count(item), need, steps)
+  need = shells_to_carry(rec, item, need, fire.hold)
+  take_steps(rec, item, need, steps)
   local given, left = 0, need
   for k, g in ipairs(want) do
     local n = math.min(fill[k], left)
@@ -170,6 +190,14 @@ local function turret_on_hand(total)
     local item = ok and items and items[1] and (items[1].name or items[1])
     if item and total(item) > 0 then return proto, item end
   end
+end
+local function no_turret(rec)
+  for _, name in ipairs(sorted.keys(prototypes.get_entity_filtered{{filter = "type", type = "artillery-turret"}})) do
+    local item = prototypes.entity[name].items_to_place_this
+    local said = item and not_fetched(rec, item[1].name or item[1], 1) or ""
+    if said ~= "" then return said end
+  end
+  return ""
 end
 -- Spots round `target` from the outer range inwards, the base's side first. Each must take the turret and be safe (danger.assess).
 local SPOT_STEP, ANGLE_STEP, ASSESS_MAX, BASE_SEARCH = 10, 20, 12, 24
@@ -286,6 +314,7 @@ end
 -- can come or the gun is already defended. How many turrets it gets is fortify's to size (by the wave, coverage and walls); here only whether
 -- it can hold at all, with the loaded ones that stand there counted: it refuses (util.fail) under the least when `force` isn't set.
 local function hold_check(rec, at, target, args, total, units)
+  total = holdings(rec, HOLD_ASK) -- (turrets' magazines: more than the shells' lookup asks for)
   local e = rec.entity
   if args.hold == false or units == 0 then return nil end
   local standing = loaded_turrets_near(e, at)
@@ -320,14 +349,15 @@ end
 local GUN_SLACK = 8
 function M.fortified_gun(rec, args)
   local e, center = rec.entity, {x = args.x, y = args.y}
-  local chests, total = holdings(rec)
+  local total = holdings(rec, SHELLS_EACH)
   local there, at
   for _, g in ipairs(artillery_of(e)) do if not there and util.distance(g.position, center) <= GUN_SLACK then there, at = g, util.pos(g.position) end end
   local proto, turret_item = turret_on_hand(total)
   local steps = {}
   if not there then
     if not proto then
-      util.fail("I have no artillery turret in the pack or in the chests you gave me. Get one (craft it if the research is done), or call fortify without artillery for the turrets and walls alone")
+      if not supply.look_over(rec) then supply.refuse() end
+      util.fail("I have no artillery turret in the pack or anywhere I may take one from. Get one (craft it if the research is done), or call fortify without artillery for the turrets and walls alone" .. no_turret(rec))
     end
     at = e.surface.find_non_colliding_position(proto.name, center, GUN_SLACK, 1, true)
     if not at then util.fail("No free spot for the " .. turret_item .. " within " .. GUN_SLACK .. " tiles of " .. serpent.line(util.pos(center))) end
@@ -344,7 +374,7 @@ function M.fortified_gun(rec, args)
       end
       if off then at = off else claims.say_taken(rec, proto.name, at) end
     end
-    take_steps(chests, turret_item, e.get_item_count(turret_item), 1, steps)
+    take_steps(rec, turret_item, 1, steps)
   end
   local _, manual = proto_ranges(there and there.prototype or proto, e.force)
   local targets = volley.entries(enemies_of.near(e.surface, e.force, at, manual, enemies_of.BASE_TYPES))
@@ -352,8 +382,8 @@ function M.fortified_gun(rec, args)
   local carry = 0
   if shell then
     local needed = math.max(shells_needed(rec, targets, shell, there and there.name or proto.name), SHELLS_EACH)
-    carry = shells_to_carry(rec, shell, needed, total, true)
-    take_steps(chests, shell, e.get_item_count(shell), carry, steps)
+    carry = shells_to_carry(rec, shell, needed, true)
+    take_steps(rec, shell, carry, steps)
   end
   if not there then steps[#steps + 1] = {action = "place", item = turret_item, x = at.x, y = at.y, tag = "artillery"} end
   local fill = math.min(carry, SHELLS_EACH - (there and ammo_count(there) or 0))
@@ -368,20 +398,22 @@ function M.fortified_gun(rec, args)
   rec.job.then_fortify = round
   return {started = (there and "loading the artillery that stands at " or ("taking " .. turret_item .. " and placing it at ")) .. serpent.line(util.pos(at)) ..
       ", then the turrets and walls round it", shells_carried = carry, range = {manual = math.floor(manual)}, nests_and_worms_in_range = #targets,
-    note = (shell and "" or "There are no artillery shells in the pack or in the chests you gave me: it will stand empty. ") .. "job_done says what stands; then clear shells the nests in its range."}
+    note = (shell and "" or "There are no artillery shells in the pack or anywhere I may take them from" .. no_shells(rec, arms.proto_categories(proto), SHELLS_EACH) .. ": it will stand empty. ") .. "job_done says what stands; then clear shells the nests in its range."}
 end
 local SPOT_NEAR = 12
 local function plan_emplacement(rec, target, args)
   local e = rec.entity
-  local chests, total = holdings(rec)
+  local total = holdings(rec, SHELLS_EACH)
   local proto, turret_item = turret_on_hand(total)
   if not proto then
-    util.fail("No artillery reaches " .. serpent.line(util.pos(target)) .. " and I have no artillery turret in the pack or in the chests you gave me to place one. " ..
-      "Get one (craft it if the research is done) and ask again")
+    if not supply.look_over(rec) then supply.refuse() end
+    util.fail("No artillery reaches " .. serpent.line(util.pos(target)) .. " and I have no artillery turret in the pack or anywhere I may take one from to place one. " ..
+      "Get one (craft it if the research is done) and ask again" .. no_turret(rec))
   end
   local shell = shell_choice(rec, arms.proto_categories(proto), total)
   if not shell then
-    util.fail("No artillery reaches " .. serpent.line(util.pos(target)) .. " and there are no artillery shells in the pack or in the chests you gave me")
+    local none = no_shells(rec, arms.proto_categories(proto), SHELLS_EACH)
+    util.fail("No artillery reaches " .. serpent.line(util.pos(target)) .. " and there are no artillery shells in the pack or anywhere I may take them from" .. none)
   end
   local targets = volley.group_of(e, target)
   -- (`spot`, or a `count` of shells: what stands at that point alone.)
@@ -402,11 +434,11 @@ local function plan_emplacement(rec, target, args)
   fire.group = not blind and spot or nil
   local needed = math.max(shells_needed(rec, targets, shell, proto.name), args.count or 1)
   -- (One trip: the turret and the shells together; what the pack has no room for stays where it is, and the pack has to hold the turret.)
-  local carry = shells_to_carry(rec, shell, needed, total, fire.hold)
+  local carry = shells_to_carry(rec, shell, needed, fire.hold)
   if carry <= 0 then util.fail("No room in my pack for the artillery shells: free some space first") end
   local steps = {}
-  take_steps(chests, turret_item, e.get_item_count(turret_item), 1, steps)
-  take_steps(chests, shell, e.get_item_count(shell), carry, steps)
+  take_steps(rec, turret_item, 1, steps)
+  take_steps(rec, shell, carry, steps)
   steps[#steps + 1] = {action = "place", item = turret_item, x = at.x, y = at.y, tag = "artillery"}
   if blind then steps[#steps + 1] = {action = "insert", item = shell, count = math.min(carry, SHELLS_EACH), x = at.x, y = at.y, tag = "shells", bundle = #steps + 1} end
   local distance = util.distance(at, target)
@@ -493,7 +525,7 @@ local function fire_at_group(rec, target, args)
   local guns = volley.guns_in_reach(e, target)
   local gun = guns[1]
   if not gun then return nil end
-  local _, total = holdings(rec)
+  local total = holdings(rec, SHELLS_EACH)
   local item = shell_choice(rec, arms.turret_categories(gun), total)
   for _, g in ipairs(guns) do if ammo_count(g) > 0 then gun = g break end end
   if ammo_count(gun) == 0 and not item then return nil end
@@ -517,7 +549,7 @@ function M.shell_blast(rec, list)
   local widest = 0
   if #list == 0 then
     -- (No gun yet: what the shells it would bring throw.)
-    local _, total = holdings(rec)
+    local total = holdings(rec, SHELLS_EACH)
     local proto = turret_on_hand(total)
     local shell = proto and shell_choice(rec, arms.proto_categories(proto), total)
     if shell then widest = math.max(widest, next(threat.ammo(shell).damage) == nil and 6 or threat.ammo(shell).radius) end

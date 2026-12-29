@@ -214,7 +214,15 @@ function stages.siege_fire(rec, job)
     next_stage(job, "recover")
     return
   end
-  if #standing(job) == 0 then siege_end(rec, job) return finish(rec, job, "the waves took every turret of the siege") end
+  if #standing(job) == 0 then
+    siege_end(rec, job)
+    -- (Not lost where it took them back itself to get out: they go up again, twice at most.)
+    if not (job.siege.took and e.get_item_count(plan.turret) > 0) then return finish(rec, job, "the waves took every turret of the siege") end
+    job.siege.took, job.siege.relaid = nil, (job.siege.relaid or 0) + 1
+    if job.siege.relaid > 2 then return finish(rec, job, "I kept getting shut in between my own turrets and took them back") end
+    job.siege.closing, job.siege.straight = nil, nil
+    return next_stage(job, "siege_approach")
+  end
   if not defense.kit.hold(rec, job, plan.gun, plan.ammo) then
     siege_end(rec, job)
     job.siege.short = e.get_item_count(plan.ammo) == 0 and clear_estimate.siege_short(e, plan, left) or nil
@@ -444,6 +452,13 @@ function stages.atomic_flee(rec, job)
   job.atomic.hurt = math.max(job.atomic.health_before - e.health, 0)
   job.since = game.tick
   next_stage(job, "pick")
+end
+-- What a siege keeps back of its ammo, said on the job (beside `job.holds`) for whoever reserves it (engineer.reserved): false
+-- for a plan that keeps nothing, nil with no plan yet (then the clear set aside under it is asked).
+function M.keeps(job)
+  local plan = job.plan
+  if not plan then job.keeps = nil return end
+  job.keeps = job.stage ~= "hunt" and not job.over and plan.method == "siege" and {ammo = plan.ammo, mags = plan.mags} or false
 end
 
 return M

@@ -85,13 +85,22 @@ pub async fn run() -> R<()> {
     with_session("migration", async |s: &Session| {
         let only = filter(
             "CASE",
-            &["gone", "again", "fetch", "mend", "robotsleft", "stopmarks"],
+            &[
+                "gone",
+                "again",
+                "fetch",
+                "mend",
+                "robotsleft",
+                "stopmarks",
+                "arming",
+            ],
         )?;
         if !only.names("again")
             && !only.names("fetch")
             && !only.names("mend")
             && !only.names("robotsleft")
             && !only.names("stopmarks")
+            && !only.names("arming")
         {
             gone::run(s).await?;
         }
@@ -102,6 +111,7 @@ pub async fn run() -> R<()> {
             && !only.names("mend")
             && !only.names("robotsleft")
             && !only.names("stopmarks")
+            && !only.names("arming")
         {
             again::run(s).await?;
         }

@@ -72,6 +72,7 @@ Data decides, words only tell (docs/architecture.md).
 | `crew/engineer_kit.lua` | The starting kit, by planet |
 | `crew/engineer_migrate.lua` | Old saves: engineers get ids, and a home that is another planet's becomes one of its own planet |
 | `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
+| `crew/shot.lua` | What it fires at and with which gun: the gun in hand, the priority target; doesn't shoot when it would hit its own, nor by itself at a player who hasn't struck it |
 | `crew/roster.lua` | Selection, creation, removal, naming, assignment and `/ai color` for the selected engineer's owner |
 | `crew/memory.lua` | Chests by role, vehicles, places with a radius, ship, orders, notes; `followed` checks a guest's access |
 | `crew/memory_stores.lua` | Which chest takes or gives an item (arm, stow, returns) |
@@ -140,6 +141,7 @@ To add a job kind:
 | `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request; a craft the owner asked for also takes from the chests given for gear (the kit chest) |
 | `job/supply.lua` | THE one look for an item: its own, given chests, the force's production, landing pads and far chests gathered (`plan`, `find`, `take_steps`). While the base isn't read, `count` and the takes refuse, `so_far` says only what there is, `by_index` answers planning from the index |
+| `job/supply_count.lua` | The engine's counts, installed on `supply`: `count` and `so_far` for who weighs kinds, `have(rec, row)` (what a take by that row would bring), `by_index` while the base is unread |
 | `job/supply_decide.lua` | The working out of supply's choice, by one table of who asks (`ROWS`): handed facts, gives the places; reads nothing of the game |
 | `job/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
 | `job/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |
@@ -388,7 +390,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/storm.lua` | Shelter from lightning |
 | `combat/kit.lua` | Facade: the gear it always carries |
 | `combat/kit_shared.lua` | The kit's table |
-| `combat/kit_roles.lua` | Its gun slots: which gun is in hand, the fill and the grenade scans |
+| `combat/kit_roles.lua` | Its gun slots' roles, the fill and the grenade scans |
 | `combat/gear.lua` | GEAR: which guns it carries, in which role, with which rounds and how many; reads the game and asks `gear_decide` |
 | `combat/gear_decide.lua` | GEAR's working-out: the roles and the feeds from handed facts, with nothing of the game |
 | `combat/wear.lua` | Which gun and which ammo go into which slot now: asks `gear`, moves through `crew/worn` |
@@ -413,7 +415,6 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
 | `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight |
 | `combat/defense_reaction.lua` | What it does when attacked: the hits on it and its vehicle, and getting away |
-| `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
 | `combat/defense_vehicle.lua` | Vehicle weapons and loading; buildings a vehicle of ours ran into are noted |
 | `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |

@@ -46,7 +46,6 @@
 2 said crew/engineer_body: sentences returned, to words/ with its folder (why-codes 2e)
 3 said crew/ship: sentences returned, to words/ with its folder (why-codes 2e)
 6 said job/base_supply: sentences returned, to words/ with its folder (why-codes 2d)
-5 said job/base_supply_hand: sentences returned, to words/ with its folder (why-codes 2d)
 3 said job/blueprint_place: sentences returned, to words/ with its folder (why-codes 2d)
 1 said job/blueprint_source: sentences returned, to words/ with its folder (why-codes 2d)
 1 said job/build_site: sentences returned, to words/ with its folder (why-codes 2d)

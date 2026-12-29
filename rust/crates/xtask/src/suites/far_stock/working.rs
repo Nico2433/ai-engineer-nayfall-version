@@ -94,7 +94,7 @@ async fn kept(server: &Server) -> R<()> {
 
 async fn craft_gears(server: &Server, setup: &str) -> R<(u64, u64)> {
     let game = server.game("test-app");
-    game.tool("stop", json!({})).await?;
+    super::halt(server).await?;
     server.lua(&format!("{FIELD}{setup}")).await?;
     wait_ticks(server, 120).await?;
     let mut held = Value::Null;

@@ -3,7 +3,6 @@
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
-local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
@@ -101,7 +100,7 @@ local function strip_grid(worn, main)
   end
   return pieces
 end
-local grid_cells, outclasses = threat.grid_cells, threat.outclasses
+local grid_cells, outclasses = arms.grid_cells, arms.outclasses
 -- Whether the worn armor may be changed for `name` now. In the air, taking off the armor it hovers in kills the engineer - over water, a wall
 -- or bare ground alike (tried) - unless what goes on flies too. Whoever changes worn armor asks here; care and the kit ask again once it landed.
 function M.may_wear(e, name)
@@ -130,8 +129,7 @@ function M.wear_best(rec)
   carried.pieces = strip_grid(worn, main)
   worn_hand.exchange(main, worn, best)
   if equipped and worn.grid then grid_fill(worn.grid, main, nil, carried) end
-  local player = locate.owner_player(rec)
-  if player and player.connected then gui.note(rec.id, "Put on " .. name .. ".") end
+  gui.note(rec.id, "Put on " .. name .. ".")
   return name
 end
 engineer.wear_best = M.wear_best
@@ -281,11 +279,18 @@ function M.arm(rec, args)
   -- (Without what a craft took off, nothing is chosen for that slot: it is coming back or giving way.)
   local swapping = rec.swap
   if swapping and swapping.product and crafts.pending(rec, swapping.product) then crafting[#crafting + 1] = swapping.product end
+  -- (Only one it would wear is made, and none it holds already: see wear.wanted. Asked once, and only when there is one to make.)
+  local wanted
+  local function would_wear(g)
+    wanted = wanted or wear.wanted(e, enemies)
+    for _, w in ipairs(wanted) do if w.name == g then return true end end
+    return false
+  end
   handcraft.look(e, function()
     for _, g in ipairs(swapping and {} or arms.hand_guns()) do
       -- (Cheapest question first: unlocked, then what it is worth, then whether there is what it takes.)
       local v = handcraft.can(e, g) and worth(g)
-      if v and v > best_worth and gear_swap.can(rec, g) then better, best_worth = g, v end
+      if v and v > best_worth and main.get_item_count(g) == 0 and gear_swap.can(rec, g) and would_wear(g) then better, best_worth = g, v end
     end
   end)
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end

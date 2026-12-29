@@ -11,6 +11,7 @@ mod look;
 mod named;
 mod orders;
 mod ore;
+mod prep;
 mod quality;
 mod resumed;
 mod said;
@@ -80,9 +81,19 @@ async fn until(server: &Server, seconds: u64, done: impl Fn(&Value) -> bool) -> 
 /// The name of the job a `craft` short of materials takes while the base round the engineer isn't looked through.
 const LOOKING: &str = "looking through the base for what wooden-chest lacks";
 
+/// Ends whatever goes on between two scenes. A Stop holds work on goals until the next message or tool call: a scene that adds its goal
+/// from inside goes through neither, so it is let go of here.
+pub(super) async fn halt(server: &Server) -> R<()> {
+    server.game("test-app").tool("stop", json!({})).await?;
+    server
+        .lua("__ai-engineer-nayfall__ storage.engineers[0].still=nil rcon.print(1)")
+        .await?;
+    Ok(())
+}
+
 /// Asks for 30 chests at a spot whose base isn't looked through, with the game paused so the look can't end first.
 async fn ask_unread(server: &Server, game: &Game, ready: &str, setup: &str) -> R<()> {
-    game.tool("stop", json!({})).await?;
+    halt(server).await?;
     server
         .lua(&format!("{ready}{setup} storage.base_supply=nil storage.events={{}} game.tick_paused=true rcon.print(1)"))
         .await?;
@@ -172,6 +183,13 @@ async fn body(server: &Server) -> R<()> {
         println!("FAR STOCK TEST PASSED: a chest gone only");
         return Ok(());
     }
+    if crate::case::selector("CASE").is_some_and(|c| c == "prep") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        prep::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: prep only");
+        return Ok(());
+    }
     if crate::case::selector("CASE").is_some_and(|c| c == "unread") {
         game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
             .await?;
@@ -235,7 +253,7 @@ async fn body(server: &Server) -> R<()> {
             "rec.entity.teleport({-30,25}) rcon.print(1)",
         ),
     ] {
-        game.tool("stop", json!({})).await?;
+        halt(server).await?;
         server.lua(&format!("{ready}{spot}")).await?;
         let asked = game
             .tool("craft", json!({"recipe":"wooden-chest","count":30}))
@@ -295,7 +313,7 @@ async fn body(server: &Server) -> R<()> {
             "Can't craft wooden-chest, short 400 wood: nothing near has more, nor do a few chests farther off",
         ),
     ] {
-        game.tool("stop", json!({})).await?;
+        halt(server).await?;
         let emptied = if label == "part" {
             ""
         } else {
@@ -336,7 +354,7 @@ async fn body(server: &Server) -> R<()> {
     }
     craft_while_looking(server, &game, ready).await?;
     // A job of somebody's running: it is told so, as when what to fetch is known, and nothing is made.
-    game.tool("stop", json!({})).await?;
+    halt(server).await?;
     server.lua(&format!("{ready}game.surfaces[1].find_entity('steel-chest',{{100.5,0.5}}).insert{{name='wood',count=500}} rcon.print(1)")).await?;
     game.tool_ok("walk_to", json!({"x":40,"y":30})).await?;
     let busy = game
@@ -360,7 +378,7 @@ async fn body(server: &Server) -> R<()> {
         covered.result,
         covered.error
     );
-    game.tool("stop", json!({})).await?;
+    halt(server).await?;
 
     // A chest that isn't fed is nobody's output: left alone, and said so.
     let said = server
@@ -434,7 +452,7 @@ async fn place_chest(server: &Server) -> R<()> {
     let game = server.game("test-app");
     let mut seen = Vec::new();
     for on in [true, false] {
-        game.tool("stop", json!({})).await?;
+        halt(server).await?;
         server
             .lua(&format!("__ai-engineer-nayfall__ settings.global['ai-engineer-use-force-production']={{value={on}}} {PLACE}"))
             .await?;

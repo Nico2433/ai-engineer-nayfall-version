@@ -94,6 +94,13 @@ pub(super) async fn combatfix(server: &Server) -> R<()> {
         "8 0",
         "an earlier ping of the owner's names its chests (none in the current request): {recalled}"
     );
+    let engine = modl(server, "local r=storage.engineers[0] local a=mod('supply').where(r,{item='firearm-magazine',need=5,row='supplies',anyway=true}) rcon.print(tostring(a.lines[1]~=nil))").await?;
+    check_eq!(
+        "defense/combatfix",
+        engine.trim(),
+        "true",
+        "a mend's, a gun's and a vehicle's supplies are had from a chest of an earlier ping: {engine}"
+    );
     let plain = modl(
         server,
         "local r=storage.engineers[0] rcon.print(#mod('jobs').allowed_chests(r))",

@@ -418,17 +418,18 @@ local function upgrade(rec, w)
         end
       end
       if plan then
-        local action, waiting, steps = epair_build(rec, w, plan, "electric drill on " .. pair.ore)
-        if not steps then return action, waiting end
-        local dx, dy = xy(pair.drill)
-        steps[#steps + 1] = {action = "pick_up", x = dx, y = dy}
-        local out = pair.furnace or pair.chest
-        if out and out.valid then
-          local fx, fy = xy(out)
-          steps[#steps + 1] = {action = "pick_up", x = fx, y = fy}
+        -- (The old one comes out once the new one is up.)
+        local old = {}
+        for _, x in ipairs({pair.drill, pair.furnace or pair.chest}) do
+          if x.valid then
+            local ox, oy = xy(x)
+            old[#old + 1] = {action = "pick_up", x = ox, y = oy}
+          end
         end
+        local action, waiting, steps, more = epair_build(rec, w, plan, "electric drill on " .. pair.ore, old)
+        if not steps then return action, waiting end
         return {kind = "steps", args = {steps = steps}, describe = "replacing a burner drill on " .. pair.ore .. " with an electric drill",
-          fix = fix, upgrade = pair.ore}
+          fix = fix, upgrade = not more and pair.ore or nil, partial = more or nil}
       end
       s.fails[fix] = 2 -- no room for one near it: leave this pair
     end
