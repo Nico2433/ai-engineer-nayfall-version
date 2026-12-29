@@ -312,11 +312,21 @@ async fn kite_trace_run(server: &Server, enemy: &str, count: i32, bonus: f64) ->
 }
 
 /// Lets `biters` loose and watches until they are dead (30 s at most): how close to `storage.refuge` it came, and its health.
-async fn run_from(server: &Server, biters: &str) -> R<(f64, f64)> {
+/// The nearest it came to `storage.refuge`, its health at the end, and what the reaction said it was making for: whether it ran
+/// at all, and whether ever to the turret at (-150, -168).
+async fn run_from(server: &Server, biters: &str) -> R<(f64, f64, bool, bool)> {
+    // (An earlier run's reaction may still hold its own answer: only what is chosen from here on counts.)
+    let from = num(server, "rcon.print(game.tick)").await?;
     server.lua(biters).await?;
     let mut closest: f64 = 1e9;
+    let (mut ran, mut headed) = (false, false);
     for _ in 0..60 {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let said = modl(server, &format!("local r=storage.engineers[0] local j=mod('core.job_chain').find(r,function(j) return j.kind=='evade' end) local to=0 \
+            for _,f in pairs({{j and j.refuge, r.defense and r.defense.refuge}}) do if f.tick>{from} and (f.at.x+150)^2+(f.at.y+168)^2<9 then to=1 end end \
+            rcon.print((j and 1 or 0)..' '..to)")).await?;
+        ran |= said.trim().starts_with('1');
+        headed |= said.trim().ends_with('1');
         let d = num(server, &format!("local e={E} local t=storage.refuge rcon.print(t.valid and math.sqrt((e.position.x-t.position.x)^2+(e.position.y-t.position.y)^2) or -1)")).await?;
         if d >= 0.0 {
             closest = closest.min(d);
@@ -332,7 +342,7 @@ async fn run_from(server: &Server, biters: &str) -> R<(f64, f64)> {
         }
     }
     let health = num(server, &format!("local e={E} rcon.print(e.health)")).await?;
-    Ok((closest, health))
+    Ok((closest, health, ran, headed))
 }
 
 /// Against small biters, faster than the engineer on foot: it doesn't run circles. It puts down the turrets it carries, or goes to
@@ -379,13 +389,15 @@ pub(super) async fn chased(server: &Server) -> R<()> {
     server
         .mod_lua("local r=storage.engineers[0] r.built=r.built or {} local t=game.surfaces[1].find_entities_filtered{type='ammo-turret',position={-150,-168},radius=2}[1] r.built[t.unit_number]=t rcon.print(1)")
         .await?;
-    let (closest, health) = run_from(server, &biters).await?;
-    println!("to the standing turret: closest {closest:.1} tiles (started 18), health {health:.0}");
-    // (How near it is when the last biter dies varies: 11.7 to 14.6 seen. One that doesn't head for the turret stays at 18.)
+    let (closest, health, ran, headed) = run_from(server, &biters).await?;
+    println!(
+        "to the standing turret: closest {closest:.1} tiles (started 18), health {health:.0}, made for it: {headed}"
+    );
+    // (How near it comes can't tell heading there from kiting past it: what the reaction says it makes for does.)
     check!(
         "defense/chased",
-        closest <= 16.0,
-        "it heads for its loaded turret (18 away): closest {closest:.1}"
+        ran && headed,
+        "it heads for its loaded turret (18 away): ran {ran}, closest {closest:.1}"
     );
     check!("defense/chased", health > 0.0, "and survives");
 
@@ -397,12 +409,11 @@ pub(super) async fn chased(server: &Server) -> R<()> {
     server
         .mod_lua("local r=storage.engineers[0] r.built=r.built or {} local t=game.surfaces[1].find_entities_filtered{type='ammo-turret',position={-150,-168},radius=2}[1] r.built[t.unit_number]=t rcon.print(1)")
         .await?;
-    let (closest, _) = run_from(server, &biters).await?;
+    let (closest, _, ran, headed) = run_from(server, &biters).await?;
     check!(
         "defense/chased",
-        // (Kiting takes it a tile or so nearer; one that heads for it comes within 15.)
-        (16.0..1e8).contains(&closest),
-        "an empty turret off to the side isn't run to (18 away): closest {closest:.1}"
+        ran && !headed,
+        "an empty turret off to the side isn't run to (18 away): ran {ran}, made for it {headed}, closest {closest:.1}"
     );
     server.lua("game.speed=5 rcon.print(1)").await?;
     Ok(())
