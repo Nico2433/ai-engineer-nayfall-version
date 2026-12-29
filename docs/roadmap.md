@@ -48,6 +48,7 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 - **Landfill by robots.** Where robots lay the landfill and the engineer places the building on it, the building can still be skipped (`job/kind_ghosts.lua`).
 - **A herd close in front.** Enemies within about 10 to 20 tiles ahead, with the spot past them, count as already on the engineer: it warns and goes. Ask "not ahead" of units within reach too (`knowledge/calm_walk.lua`).
 - **Siege or assault.** A siege with 3 turrets is taken before an assault with 12 wherever it can be done at all; in a line of four nests the lowest health was 84 against 212 (no deaths). The choice should weigh what it costs the engineer, not only whether it can be done (`combat/clear_estimate.lua`).
+- **A siege walled off by its own turret.** Its time for the last tiles can run out a hair short of the gun's reach, and the siege then ends "no shot" with nests standing (1 of 12 plays of a line of four nests). Taking another spot, as for one that can't be walked to, was tried: each new spot lays its walls again, they stay, and in `defense/siege-short` it ended shut in by them (`combat/clear_siege.lua`). It would have to take the walls back, or lay none, before it moves.
 - **Reload under attack.** Eight medium biters at four empty turrets 50 tiles away still killed the engineer about half the time in the reported trial. Compare the walk time with how long the empty turrets will last (`combat/reload_safety.lua`).
 
 ## Production
