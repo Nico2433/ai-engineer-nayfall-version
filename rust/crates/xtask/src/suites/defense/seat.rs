@@ -34,7 +34,7 @@ const NOW: &str = "local e=storage.engineers[0].entity rcon.print((e.vehicle and
 
 async fn seat_reload(server: &Server) -> R<()> {
     let case = "defense/seatreload";
-    let _feed = kitnext::world(server).await?;
+    let mut feed = kitnext::world(server).await?;
     server.lua("game.speed=4 rcon.print(1)").await?;
 
     park(server, -60, true).await?;
@@ -71,6 +71,32 @@ async fn seat_reload(server: &Server) -> R<()> {
             until(server, "it fetches plates, makes rounds and loads", right).await?;
         }
     }
+
+    // (Two empty, one with a worm by it: it goes for the other and says once that one waits.)
+    park(server, -60, false).await?;
+    feed.poll().await?;
+    feed.events.clear();
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface \
+        local t=s.create_entity{name='gun-turret',position={80,3},force=e.force} r.built[t.unit_number]=t storage.far=t \
+        s.create_entity{name='medium-worm-turret',position={92,3},force='enemy'}.disabled_by_script=true rcon.print(1)").await?;
+    until(server, "it loads the one with a safe way", "loaded").await?;
+    wait_ticks(server, 900).await?;
+    feed.poll().await?;
+    let left: Vec<_> = feed
+        .of("defense_ammo_short")
+        .iter()
+        .map(|v| v["data"]["turrets_low"].clone())
+        .collect();
+    let far = say(
+        server,
+        "rcon.print(tostring(storage.far.get_inventory(defines.inventory.turret_ammo).is_empty()))",
+    )
+    .await?;
+    check!(
+        case,
+        far == "true" && left == [json!(1)],
+        "the turret by the worm stays empty, and is said once: empty {far}, said {left:?}"
+    );
 
     // (Beside the turret it parked at nothing is walked: the seat reaches it.)
     park(server, 3, true).await?;
