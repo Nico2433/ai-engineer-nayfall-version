@@ -1,6 +1,7 @@
 -- Keeping machines running: refuel and collect plates (maintenance), the boilers' fuel, stuck drills.
 
 local containers = require("scripts.core.containers")
+local supply = require("scripts.job.supply")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local crafts = require("scripts.crew.crafts")
@@ -138,7 +139,7 @@ local function maintenance(rec, w, refuel_only, own_only)
   -- This world's fuel: coal where the map makes it, else its own (Lignumis: peat); this round coal all the same when there is none
   -- of that in hand and coal is, in the pack or its chests.
   local world = goals.fuel_item(e.surface, e.force)
-  local fuel_item = own_only and world or goals.work_fuel(e, 1, function() return stocked(rec)("coal") end)
+  local fuel_item = own_only and world or goals.work_fuel(e, 1, function() return stocked(rec)("coal") + supply.by_index(rec, "coal") end)
   local coal = e.get_item_count(fuel_item)
   local todo, may_visit = {}, visits_to(rec, {w.burners, w.furnaces, w.plate_chests})
   local urgent = false
@@ -360,7 +361,7 @@ function P.ammo_waits(rec)
   if keep_busy and s and s.opened and s.home and ap_core.on_nauvis(rec) then
     pollution.status(rec, s.home)
     for _, guard in ipairs(places.spots(e.surface_index, e.force.index)) do
-      if guard.near and not guards.covered(rec, guard.place) then return "a guard turret is missing" end
+      if guard.near and guards.holds_rounds(rec, guard.place, rebuild.HOLD) then return "a guard turret is missing" end
     end
   end
 end

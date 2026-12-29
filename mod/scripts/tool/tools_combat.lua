@@ -11,6 +11,8 @@ local memory = require("scripts.crew.memory")
 local marks = require("scripts.crew.marks")
 local deaths = require("scripts.crew.deaths")
 local how_near = require("scripts.knowledge.calm")
+local look = require("scripts.job.look")
+require("scripts.combat.door") -- (the job an order waits in)
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
 local number_arg = common.number_arg
@@ -71,7 +73,13 @@ tools.drive = function(rec, args)
   end
   return drive(rec, copy)
 end
-tools.clear = function(rec, args) return clear.tool(rec, args) end
+-- It judges the fight by what is at hand, so it waits until that can be counted. (With enemies on it, or an order waiting, it goes with
+-- the pack.)
+tools.clear = function(rec, args)
+  local may_fetch = not (rec.starter or rec.held_order or defense.kit.chased(rec))
+  return may_fetch and look.wait(rec, "clear", args, "look", "looking over the base for what clearing takes",
+    "Then I judge the fight and go; job_done says what was cleared, job_failed what is missing.") or clear.tool(rec, args)
+end
 
 tools.recover_corpse = function(rec, args)
   if args.forget then

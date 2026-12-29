@@ -190,7 +190,7 @@ local kind_mine = {
         -- (Planning remembers sources as present for a while: it looks again next time.)
         if job.item then sources.forget(e.surface, job.item) end
         if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "nothing left nearby"}, job) end
-        if job.unreached then util.fail("None of it can be reached: " .. job.unreached.why) end
+        if job.unreached then util.fail("None of it can be reached: " .. job.unreached.why, job.unreached.walk) end
         -- Only plants still growing: say when they're ready (the build order waits that long, M.finished).
         local soon, plant = sources.grown_in(e.surface, job.names, job.home)
         if soon then
@@ -212,6 +212,7 @@ local kind_mine = {
       job.unreached = job.unreached or {n = 0, spots = {}}
       job.unreached.spots[#job.unreached.spots + 1] = {x = target.position.x, y = target.position.y}
       job.unreached.n, job.unreached.why = job.unreached.n + 1, type(there) == "table" and there.message or tostring(there)
+      job.unreached.walk = util.walk_no(there)
       job.unreached.row = (job.unreached.row or 0) + 1
       job.skip[target.position.x .. "," .. target.position.y] = true
       job.target, job.walk, job.stalled_since = nil, nil, nil
@@ -220,7 +221,7 @@ local kind_mine = {
       local why = (job.last_try and ("what is left lies by the " .. (#job.unreached.spots - 1) .. " spot(s) I couldn't walk to") or
         (UNREACHED .. " spots in a row can't be reached")) .. ", so it is given up: " .. job.unreached.why
       if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = why}, job) end
-      util.fail(why)
+      util.fail(why, job.unreached.walk)
     end
     if not there then return nil end
     if job.unreached then job.unreached.row = 0 end

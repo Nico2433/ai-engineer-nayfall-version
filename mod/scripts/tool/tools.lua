@@ -205,7 +205,10 @@ function M.run(id, name, args)
   local result = dispatch(id, name, args)
   say_started(id, before, result)
   local after = engineer.rec(id)
-  if after and began(after, name, args, before, result) then stopped.moved_on(after) end
+  if after and began(after, name, args, before, result) then
+    stopped.moved_on(after)
+    if trait(name).asks then stopped.asked(after, trait(name).asks) end
+  end
   -- (A Stop or a new order that cut a clear says what it leaves standing, whichever handler made the reply.)
   local owned = engineer.rec(id)
   local _, turrets = jobs.cut_turrets(owned or {})

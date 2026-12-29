@@ -4,7 +4,7 @@
 |---|---|
 | tool `defense` | `arm`, `gun` |
 | tool `fortify` | `fortify` |
-| kind `look` | `looks` |
+| kind `door` | `looks`, `waits` |
 | kind `equip` | `equip` |
 | kind `volley` | `volley` |
 | kind `repair` | `mend` |
@@ -42,8 +42,8 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `arm`, `near` | `combat/defense_status.lua` `run`, `arm_up`; `combat/kit_stock.lua` `chased` | `defense/arm`, `defense/chased` |
-| `wear` | `combat/defense_status.lua` `equip_all`; `combat/defense_arm.lua` `arm`, `wear_best`; `combat/kit_roles.lua` `fill_guns` | `defense/arm`, `defense/kit` |
-| `seen`, `waits` | `combat/defense_look.lua` `arm_first`; a clear judges its fight again by itself (`combat/clear_stages.lua` `gather`) | `far-stock/look` |
+| `wear` | `combat/defense_status.lua` `equip_all`; `combat/defense_arm.lua` `arm`, `wear_best`; `combat/wear.lua` `first`, `others`; `crew/worn.lua` `load` | `defense/arm`, `defense/kit` |
+| `seen`, `waits` | `job/look.lua` `wait`; a clear waits there before it takes its loadout (`tool/tools_combat.lua` `clear`) | `far-stock/look`, `far-stock/unread` |
 | `wants` | `combat/kit_fetch.lua` `fetch_plan` | `defense/armchests`, `defense/kitchests` |
 | `far`, `ride` | `combat/defense_status.lua` `arm_up` | `defense/c79-ride` |
 | `walk`, `take` | `combat/defense_status.lua` `arm_up` | `defense/armchests` |
@@ -80,7 +80,7 @@ flowchart TD
 | `idle` | `combat/kit_stock.lua` `tick`, `step_all` | `defense/kit-idle` |
 | `over`, `chest` | `combat/kit_stock.lua` `give_back_idle`, `hoard`, `stow` | `defense/c79-hoard` |
 | `left`, `fetch` | `combat/kit_stock.lua` `fetch_left`; `crew/left_pack.lua` `here` | `travel-flight` |
-| `wear` | `combat/defense_arm.lua` `arm`; `combat/kit_roles.lua` `fill_guns` | `defense/kit` |
+| `wear` | `combat/defense_arm.lua` `arm`; `combat/wear.lua` `others`, `fill_ammo` | `defense/kit` |
 | `raw`, `restock` | `combat/kit_stock.lua` `restock`; `job/supply.lua` `take_steps` | `audit/kit_restock`, `far-stock/look` |
 | `make`, `craft` | `combat/kit_stock.lua` `deficits` | `defense/crafted`, `defense/kit-surplus` |
 | `rest` | `combat/kit_stock.lua` `signature`, `in_own_chests` | `defense/kit-idle` |
@@ -116,7 +116,7 @@ flowchart TD
 |---|---|---|
 | `fortify` | `combat/defense_status.lua` `fortify_tool`; `combat/defense_fortify.lua` `fortify` | `defense/fortify`, `defense/ring` |
 | `gun`, `place1` | `combat/defense_artillery.lua` `fortified_gun` | `defense/guns` |
-| `look`, `looks` | `combat/defense_look.lua` `first`, `over` | `far-stock/look` |
+| `look`, `looks` | `combat/defense_status.lua` `fortify_tool`; `job/look.lua` `wait` | `far-stock/look` |
 | `size` | `combat/defense_expect.lua` `wave`; `combat/defense_layout.lua` `choose`; `combat/defense_fortify.lua` `size_shape` | `defense/c79-layout`, `defense/choice`, `defense/layers` |
 | `turret`, `no` | `combat/defense_fortify.lua` `fortify` | `audit/fortify_bare` |
 | `spot`, `planned` | `combat/defense_fortify.lua` `find_spot`; `production/claims.lua` `claimed_in`, `say_taken` | `defense/ground` |

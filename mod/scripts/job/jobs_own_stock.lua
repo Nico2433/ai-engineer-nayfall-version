@@ -21,7 +21,7 @@ local feeders = require("scripts.core.feeders")
 local choice = require("scripts.knowledge.supply_choice")
 local marks = require("scripts.crew.marks")
 local chest_spare = require("scripts.job.chest_spare")
-local SUPPLY_RADIUS, SUPPLY_SCAN_TICKS, owned, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.SUPPLY_SCAN_TICKS, jobs_supply.owned, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
+local SUPPLY_RADIUS, owned, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.owned, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 
 local P = {}
 
@@ -150,11 +150,6 @@ local function stocked(rec, exclude, given_only, no_kit)
   end
 end
 
--- Whether a wait for the look at the base is over, THE one test: the force's production around the
--- engineer looked through lately (or not used), or SUPPLY_SCAN_TICKS gone since the first ask (`since`).
-local function base_ready(rec, since)
-  return base_supply.ready(rec) or game.tick - since > SUPPLY_SCAN_TICKS
-end
 
 -- Advances collecting from job.collect until the engineer holds `target` (default job.count); true once
 -- done. With several machines making it (an order's three drill-fed furnaces), it goes round them: at each
@@ -238,7 +233,6 @@ local kind_collect = {
   end,
 }
 
-P.base_ready = base_ready
 P.collected = collected
 P.kept_view = kept_view
 P.arm_lag = arm_lag

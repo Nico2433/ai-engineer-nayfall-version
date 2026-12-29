@@ -11,7 +11,7 @@ local handcraft = require("scripts.core.handcraft")
 local engineer = require("scripts.crew.engineer")
 local crafts = require("scripts.crew.crafts")
 local base_supply = require("scripts.job.base_supply")
-local base_ready = require("scripts.job.jobs_own_stock").base_ready
+local supply = require("scripts.job.supply")
 
 local P = {}
 
@@ -26,11 +26,11 @@ local kind_fetch_craft = {
     if game.tick % 10 ~= 0 then return nil end -- (what is coming is a walk down the recipes)
     local coming = shared.facade.craft_coming(rec, recipe, job.wanted)
     if coming and crafts.awaits(rec, job, coming) then
-      job.started, job.describe = game.tick, crafts.wait_text(rec, coming)
+      job.describe = crafts.wait_text(rec, coming)
       return nil
     end
-    if not base_ready(rec, job.started) then return nil end
-    local steps, short, scanning, told = shared.facade.plan_fetch(rec, recipe, job.wanted, nil, job.ordered, true)
+    if not supply.look_over(rec) then return nil end
+    local steps, short, scanning, told = shared.facade.plan_fetch(rec, recipe, job.wanted, nil, job.ordered, true, true)
     local count, note = job.wanted, told
     if short then
       local missing = {}

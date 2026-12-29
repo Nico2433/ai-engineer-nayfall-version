@@ -38,7 +38,7 @@ flowchart TD
 | `gather` | `job/supply.lua` `where`; `job/jobs_own_stock.lua` `own_sources`; `job/jobs_chests.lua` `allowed_chests` | `far-stock/place`, `far-stock/orders` |
 | `on`, `base` | `job/base_supply.lua` `on`, `classify`; `job/base_supply_view.lua` `holders` | `far-stock/off`, `far-stock/coal` |
 | `pick`, `all`, `go` | `job/supply_decide.lua` `decide`; `knowledge/supply_choice.lua` `pick`, `route` | `far-stock/choice` |
-| `looked`, `wait` | `job/jobs_supply.lua` `supply_done`; `job/jobs_own_stock.lua` `base_ready` | `far-stock/craft` |
+| `looked`, `wait` | `job/jobs_supply.lua` `supply_done`; `job/base_supply_view.lua` `look_over` (the one clock of a wait, from when the look began) | `far-stock/craft` |
 | `far`, `again` | `job/supply.lua` `where`; `job/supply_decide.lua` `decide`; `job/base_supply_view.lua` `far` | `far-stock/trips`, `far-stock/chest` |
 | `part` | `job/supply.lua` `take_steps` | `far-stock/choice` |
 

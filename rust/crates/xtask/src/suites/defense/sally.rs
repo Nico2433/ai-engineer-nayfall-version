@@ -211,7 +211,7 @@ pub(super) async fn sally(server: &Server, feed: &mut Feed) -> R<()> {
         }
         if why == "stopped" {
             server
-                .mod_lua("mod('crafts').stop(storage.engineers[0]) rcon.print(1)")
+                .mod_lua("mod('bridge_chat').player_says({index=0,name='Owner',force=game.forces.player,surface=game.surfaces[1],valid=true,connected=true,print=function() end},'stop',0) rcon.print(1)")
                 .await?;
         }
         bite(40.0, name, n).await?;
@@ -238,7 +238,7 @@ pub(super) async fn sally(server: &Server, feed: &mut Feed) -> R<()> {
         }
         server
             .mod_lua(
-                "local r=storage.engineers[0] if r.crafts then r.crafts.held=nil end rcon.print(1)",
+                "local r=storage.engineers[0] mod('stopped').let_go(r) mod('crafts').resume(r) rcon.print(1)",
             )
             .await?;
     }

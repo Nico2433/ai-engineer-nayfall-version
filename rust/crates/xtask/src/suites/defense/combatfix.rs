@@ -122,7 +122,7 @@ pub(super) async fn combatfix(server: &Server) -> R<()> {
         "a kit chest in memory brings its adjacent group: {kit}"
     );
     // The arm fetch draws from the far end of the row (outside the old 4-tile ping radius) and says which chests it used.
-    let wants = modj(server, "local r=storage.engineers[0] local w=mod('kit').fetch_plan(r) local o={} for _,x in ipairs(w) do o[#o+1]={item=x.item,x=x.x} end rcon.print(helpers.table_to_json(o))").await?;
+    let wants = modj(server, "local r=storage.engineers[0] do local B=mod('base_supply') B.ready(r) for _=1,200 do if storage.base_supply then B.build_views(storage.base_supply) end end end local w=mod('kit').fetch_plan(r) local o={} for _,x in ipairs(w) do o[#o+1]={item=x.item,x=x.x} end rcon.print(helpers.table_to_json(o))").await?;
     println!("combatfix fetch plan: {wants}");
     check!(
         "defense/combatfix",
@@ -160,7 +160,7 @@ pub(super) async fn combatfix(server: &Server) -> R<()> {
     let guns = |ammo: u32| {
         format!(
             "local e={E} e.clear_items_inside() local m=e.get_main_inventory() m.insert{{name='rocket-launcher',count=1}} m.insert{{name='submachine-gun',count=1}} m.insert{{name='piercing-rounds-magazine',count=50}} {} \
-             mod('kit').fill_guns(storage.engineers[0], e, {{ammo=50}}) local g=e.get_inventory(defines.inventory.character_guns) local o={{}} for i=1,#g do if g[i].valid_for_read then o[#o+1]=g[i].name end end table.sort(o) rcon.print(table.concat(o,','))",
+             mod('defense').arm(storage.engineers[0],{{quiet=true}}) local g=e.get_inventory(defines.inventory.character_guns) local o={{}} for i=1,#g do if g[i].valid_for_read then o[#o+1]=g[i].name end end table.sort(o) rcon.print(table.concat(o,','))",
             if ammo > 0 {
                 format!("m.insert{{name='rocket',count={ammo}}}")
             } else {
@@ -178,14 +178,14 @@ pub(super) async fn combatfix(server: &Server) -> R<()> {
     );
     // 2c. Held ammo goes into the gun: poor ammo left in the slot (5 darts) makes way for better held ammo; an area gun's ammo kept out next to
     // our buildings is said, not "no ammo".
-    let swapped = modl(server, "local e=storage.engineers[0].entity e.clear_items_inside() e.teleport({0,0}) local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) g[1].set_stack{name='submachine-gun'} a[1].set_stack{name='firearm-magazine',count=5} e.get_main_inventory().insert{name='piercing-rounds-magazine',count=50} mod('kit').fill_guns(storage.engineers[0], e, {ammo=50}) rcon.print(a[1].name..' '..a[1].count)").await?;
+    let swapped = modl(server, "local e=storage.engineers[0].entity e.clear_items_inside() e.teleport({0,0}) local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) g[1].set_stack{name='submachine-gun'} a[1].set_stack{name='firearm-magazine',count=5} e.get_main_inventory().insert{name='piercing-rounds-magazine',count=50} mod('kit').fill_ammo(storage.engineers[0], e, {ammo=50}) rcon.print(a[1].name..' '..a[1].count)").await?;
     println!("combatfix slot ammo: {swapped}");
     check!(
         "defense/combatfix",
         swapped.starts_with("piercing-rounds-magazine"),
         "five poor rounds in the slot make way for the held better ammo: {swapped}"
     );
-    let text = modl(server, "local e=storage.engineers[0].entity e.clear_items_inside() e.teleport({20.5,38.5}) local g=e.get_inventory(defines.inventory.character_guns) g[1].set_stack{name='rocket-launcher'} e.get_main_inventory().insert{name='explosive-rocket',count=20} mod('kit').fill_guns(storage.engineers[0], e, {ammo=50}) local a=e.get_inventory(defines.inventory.character_ammo) local slot='no launcher' for i=1,#g do if g[i].valid_for_read and g[i].name=='rocket-launcher' then slot=a[i].valid_for_read and a[i].name or 'empty' end end rcon.print(slot..' | '..table.concat(mod('defense').h.weapons_text(e),'; '))").await?;
+    let text = modl(server, "local e=storage.engineers[0].entity e.clear_items_inside() e.teleport({20.5,38.5}) local g=e.get_inventory(defines.inventory.character_guns) g[1].set_stack{name='rocket-launcher'} e.get_main_inventory().insert{name='explosive-rocket',count=20} mod('kit').fill_ammo(storage.engineers[0], e, {ammo=50}) local a=e.get_inventory(defines.inventory.character_ammo) local slot='no launcher' for i=1,#g do if g[i].valid_for_read and g[i].name=='rocket-launcher' then slot=a[i].valid_for_read and a[i].name or 'empty' end end rcon.print(slot..' | '..table.concat(mod('defense').h.weapons_text(e),'; '))").await?;
     println!("combatfix unloaded area gun: {text}");
     check!(
         "defense/combatfix",
@@ -200,7 +200,7 @@ pub(super) async fn combatfix(server: &Server) -> R<()> {
         .await?;
 
     // 2d. No flip-flop: with two ammos held and nobody to shoot, arm and the kit's fill (both run while idle) change a gun's ammo at most once.
-    let flips = modl(server, "local r=storage.engineers[0] local e=r.entity e.clear_items_inside() e.teleport({0,0}) local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) g[1].set_stack{name='submachine-gun'} a[1].set_stack{name='firearm-magazine',count=40} local m=e.get_main_inventory() m.insert{name='piercing-rounds-magazine',count=100} m.insert{name='firearm-magazine',count=100} local last=a[1].name local n=0 for i=1,40 do mod('defense').arm(r,{surplus=true,quiet=true}) mod('kit').fill_guns(r,e,{ammo=40}) if a[1].valid_for_read and a[1].name~=last then n=n+1 last=a[1].name end end rcon.print(n..' '..last)").await?;
+    let flips = modl(server, "local r=storage.engineers[0] local e=r.entity e.clear_items_inside() e.teleport({0,0}) local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) g[1].set_stack{name='submachine-gun'} a[1].set_stack{name='firearm-magazine',count=40} local m=e.get_main_inventory() m.insert{name='piercing-rounds-magazine',count=100} m.insert{name='firearm-magazine',count=100} local last=a[1].name local n=0 for i=1,40 do mod('defense').arm(r,{surplus=true,quiet=true}) mod('kit').fill_ammo(r,e,{ammo=40}) if a[1].valid_for_read and a[1].name~=last then n=n+1 last=a[1].name end end rcon.print(n..' '..last)").await?;
     println!("combatfix ammo changes over 40 idle passes: {flips}");
     let n: u32 = flips
         .split_whitespace()
@@ -258,7 +258,7 @@ pub(super) async fn combatfix(server: &Server) -> R<()> {
              c.insert{name='piercing-rounds-magazine',count=2000} c.insert{name='firearm-magazine',count=2000} c.insert{name='repair-pack',count=60} c.insert{name='grenade',count=100} c.insert{name='submachine-gun',count=1} rcon.print(1)")
         .await?;
     ping_at(server, 20.6, 40.9).await?;
-    let sized = modj(server, "local r=storage.engineers[0] local K=mod('kit') local at={x=80,y=0} local sz=mod('defense').job_sizer(r, at) local base=K.fetch_plan(r, {turrets=12,turret_ammo=10}) local big=K.fetch_plan(r, {turrets=12,turret_ammo=10,sizer=sz}) local function by(w) local o={} for _,x in ipairs(w) do o[x.item]=(o[x.item] or 0)+x.count end return o end rcon.print(helpers.table_to_json({base=by(base), sized=by(big), why=big.sized or {}, health=sz and sz.health, units=sz and sz.units}))").await?;
+    let sized = modj(server, "local r=storage.engineers[0] do local B=mod('base_supply') B.ready(r) for _=1,200 do if storage.base_supply then B.build_views(storage.base_supply) end end end local K=mod('kit') local at={x=80,y=0} local sz=mod('defense').job_sizer(r, at) local base=K.fetch_plan(r, {turrets=12,turret_ammo=10}) local big=K.fetch_plan(r, {turrets=12,turret_ammo=10,sizer=sz}) local function by(w) local o={} for _,x in ipairs(w) do o[x.item]=(o[x.item] or 0)+x.count end return o end rcon.print(helpers.table_to_json({base=by(base), sized=by(big), why=big.sized or {}, health=sz and sz.health, units=sz and sz.units}))").await?;
     println!("combatfix sized fetch: {sized}");
     let packs = |v: &Value| v["repair-pack"].as_f64().unwrap_or(0.0);
     let rounds = |v: &Value| {
@@ -304,7 +304,7 @@ pub(super) async fn combatfix(server: &Server) -> R<()> {
         ))
         .await?;
     ping_at(server, 20.6, 40.9).await?;
-    let long = modj(server, "local r=storage.engineers[0] local K=mod('kit') local sz=mod('defense').job_sizer(r, {x=80,y=40}) local w=K.fetch_plan(r, {turrets=12,turret_ammo=10,sizer=sz}) local o={} for _,x in ipairs(w) do if x.item:find('turret') then o[#o+1]=x.item end end rcon.print(helpers.table_to_json({turrets=o, why=w.sized or {}}))").await?;
+    let long = modj(server, "local r=storage.engineers[0] do local B=mod('base_supply') B.ready(r) for _=1,200 do if storage.base_supply then B.build_views(storage.base_supply) end end end local K=mod('kit') local sz=mod('defense').job_sizer(r, {x=80,y=40}) local w=K.fetch_plan(r, {turrets=12,turret_ammo=10,sizer=sz}) local o={} for _,x in ipairs(w) do if x.item:find('turret') then o[#o+1]=x.item end end rcon.print(helpers.table_to_json({turrets=o, why=w.sized or {}}))").await?;
     println!("combatfix out-ranging worm: {long}");
     check!(
         "defense/combatfix",

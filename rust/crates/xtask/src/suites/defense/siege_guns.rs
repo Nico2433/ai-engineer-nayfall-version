@@ -31,6 +31,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("siegepocket") {
         session.server(options(), siege_pocket).await?;
     }
+    if wanted("siegeshut") {
+        session.server(options(), siege_shut).await?;
+    }
     if wanted("siegesecond") {
         session.server(options(), siege_second).await?;
     }
@@ -169,19 +172,19 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
         .replace("e.position.x-8", "e.position.x-14");
     let mut spat: Option<String> = None;
     server.lua("game.speed=1 rcon.print(1)").await?;
-    let mut seen = String::new();
-    let mut down: Option<String> = None;
+    // (The rockets held on the tick the last of the nest dies, noted by the game: a poll can come after the job has ended.)
+    modl(server, &format!(
+        "local e={E} storage.down=nil script.on_nth_tick(1, function() for _,t in ipairs(storage.nest) do if t.valid then return end end \
+        storage.down=e.get_item_count('rocket') script.on_nth_tick(1, nil) end) rcon.print(1)"
+    ))
+    .await?;
     let begin = std::time::Instant::now();
     let mut shot: Option<String> = None;
     while feed.count("job_done") == done && feed.count("job_failed") == failed {
         if begin.elapsed().as_secs() > 150 {
             break;
         }
-        seen = modl(server, look).await?.trim().to_string();
-        let now: Vec<&str> = seen.split_whitespace().collect();
-        if now.len() == 4 && now[1] == "0" && down.is_none() {
-            down = Some(now[3].to_string());
-        }
+        modl(server, look).await?;
         if shot.is_none() && modl(server, close).await?.trim() == "laid" {
             wait_ticks(server, 120).await?;
             shot = Some(modl(server, hurt).await?.trim().to_string());
@@ -192,6 +195,13 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
         }
         feed.poll().await?;
     }
+    let seen = modl(server, look).await?.trim().to_string();
+    let down = modl(
+        server,
+        "script.on_nth_tick(1, nil) rcon.print(tostring(storage.down))",
+    )
+    .await?;
+    let down = down.trim();
     check_eq!(
         case,
         shot.as_deref(),
@@ -208,8 +218,8 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
     // (The biters behind are past the other gun's reach until it walks back to them: nothing of the heavy gun goes to them.)
     check!(
         case,
-        v.len() == 4 && v[1] == "0" && down.as_deref() == Some(v[3]),
-        "the nest down and no rocket spent on the biters after it: rockets when it fell {down:?}, last (nests, whole biters, rockets) {seen} ({:?})",
+        v.len() == 4 && v[1] == "0" && down == v[3],
+        "the nest down and no rocket spent on the biters after it: rockets when it fell {down}, last (nests, whole biters, rockets) {seen} ({:?})",
         feed.of("job_failed").last().map(|e| e["data"].to_string())
     );
     Ok(())
@@ -483,7 +493,14 @@ async fn laid_over(server: &Server, case: &str, set: &str) -> R<(bool, f64, Stri
         feed.count("job_done") > done,
         turrets,
         last.trim().to_string(),
-        format!("{:?}", feed.of("job_failed").last()),
+        format!(
+            "{:?} {}",
+            feed.of("job_failed").last(),
+            feed.of("job_done")
+                .last()
+                .map(|e| e["data"]["result"].to_string())
+                .unwrap_or_default()
+        ),
     ))
 }
 
@@ -550,6 +567,40 @@ pub(super) async fn siege_pocket(server: &Server) -> R<()> {
         done && turrets == 0.0 && last == "0",
         "out of the pocket, the last nest falls and the turrets come back: {turrets} standing, nest left {last}, {failed}"
     );
+    Ok(())
+}
+
+/// A straight step on the last tiles leaves a doubt: maybe shut in between its own turrets. With a way out, the walk to the next
+/// nest leaves them firing; with none it takes them back, and they go up again: no siege the waves took.
+pub(super) async fn siege_shut(server: &Server) -> R<()> {
+    let case = "defense/siegeshut";
+    // (The turrets round the engineer: four in front of it with the way round them open, or a closed ring of eight.)
+    let set = |spots: &str| {
+        format!(
+            "local r=storage.engineers[0] local e=r.entity local j=r.job if not (j and j.stage=='siege_fire') then rcon.print('') return end \
+        local s=e.surface local x,y=math.floor(e.position.x),math.floor(e.position.y) e.teleport({{x,y}}) local at={{{spots}}} \
+        for i=#j.turrets+1,#at do j.turrets[i]=s.create_entity{{name='gun-turret',position={{x-20,y+2*i}},force=e.force}} j.placed=j.placed+1 end \
+        for i,t in ipairs(j.turrets) do local p=at[i] t.teleport(p and {{x+p[1],y+p[2]}} or {{x-10,y+3*i}}) end \
+        for _,v in pairs(s.find_entities_filtered{{force='enemy'}}) do v.destroy() end local R=math.floor(j.plan.range) \
+        local last=s.create_entity{{name='biter-spawner',position={{x+R+5,y}},force='enemy'}} last.disabled_by_script=true \
+        j.group={{last}} j.siege.target=nil j.shut=true storage.last=last settings.global['ai-engineer-teleport-when-stuck']={{value=false}} \
+        rcon.print(#j.turrets..' turrets, the nest '..math.floor(last.position.x-x)..' off, reach '..R)"
+        )
+    };
+    for (what, spots) in [
+        ("with a way out", "{4,-1},{4,1},{6,-1},{6,1}"),
+        (
+            "with none",
+            "{2,0},{-2,0},{0,2},{0,-2},{2,2},{-2,2},{2,-2},{-2,-2}",
+        ),
+    ] {
+        let (done, turrets, last, ended) = laid_over(server, case, &set(spots)).await?;
+        check!(
+            case,
+            done && turrets == 0.0 && last == "0" && ended.contains("\"turrets_lost\":0"),
+            "shut in {what}: the last nest falls and no turret is lost: {turrets} standing, nest left {last}, {ended}"
+        );
+    }
     Ok(())
 }
 

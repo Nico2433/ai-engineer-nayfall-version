@@ -29,7 +29,7 @@ local gunproto = require("scripts.core.gun_proto")
 local how_near = require("scripts.knowledge.calm")
 local gear = require("scripts.combat.gear")
 local stopped = require("scripts.crew.stopped")
-local fill_guns = kit_roles.fill_guns
+local make_gun = kit_roles.make_gun
 local heal_names = kit_roles.heal_names
 local is_kit = kit_roles.is_kit
 local pick = kit_roles.pick
@@ -440,15 +440,18 @@ end
 local RESTOCKED = {rods = true, packs = true, turret = true, heals = true, capsules = true, turret_ammo = true} -- (robots go with a roboport, fitted by arm)
 local function restock(rec, k)
   if stopped.holds(rec, "kit") then return false end
-  local steps = {}
+  local steps, unread = {}, false
   local function add(x)
     if x.have >= x.want then return end
+    -- (Not read yet: the pass ends here, nothing made and nothing rested, and the next one looks again.)
+    if unread or not supply.look_over(rec) then unread = true return end
     local n = #steps
     supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear_near"})
     for i = n + 1, #steps do steps[i].tag, steps[i].bundle = "kit", i end
   end
   for _, x in ipairs(deficits(k)) do if RESTOCKED[x.key] then add(x) end end
   for _, l in ipairs(k.leaves) do add(l) end
+  if unread then return true end
   if #steps == 0 then return false end
   while #steps > 6 do table.remove(steps) end
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit"})
@@ -685,7 +688,7 @@ local STAGES = {
     defense.arm(rec, {surplus = true, quiet = true, unread = true})
   end,
   function(rec, e)
-    fill_guns(rec, e, M.targets(rec))
+    make_gun(rec, e)
   end,
   function(rec, e, d, run)
     local k = inventory(rec, e)

@@ -1,4 +1,5 @@
 -- Looking after itself: light armor, fish, healing (jobs.tick calls care every 15 ticks).
+local worn_hand = require("scripts.crew.worn")
 local threat = require("scripts.knowledge.threat")
 local crafts = require("scripts.crew.crafts")
 local gui = require("scripts.ui.gui")
@@ -61,7 +62,7 @@ function M.care(rec, engaged)
     end
     if pick and held then
       local stack = e.get_main_inventory().find_item_stack(pick)
-      if stack and armor[1].transfer_stack(stack) then
+      if stack and worn_hand.exchange(e.get_main_inventory(), armor[1], stack) then
         gui.note(rec.id, "Put on " .. pick .. ".")
       end
     elseif pick and not engaged and not crafts.pending(rec, pick) and not defense.plates_for_rounds(rec) then
