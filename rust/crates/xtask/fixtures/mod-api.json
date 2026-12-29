@@ -9,6 +9,7 @@
     "default_model": "function",
     "find_engineer": "function",
     "find_player": "function",
+    "ghost_allowed": "function",
     "may_talk": "function",
     "may_use": "function",
     "may_work": "function",
@@ -491,6 +492,7 @@
   "autopilot_rebuild": {
     "finished": "function",
     "news": "function",
+    "owed": "function",
     "rebuild": "function"
   },
   "autopilot_routes": {
@@ -928,7 +930,8 @@
     "held_stack": "function",
     "in_place": "function",
     "place": "function",
-    "registered": "function"
+    "registered": "function",
+    "revive": "function"
   },
   "built": {
     "add": "function",
@@ -937,6 +940,7 @@
     "forget_surface": "function",
     "here": "function",
     "of": "function",
+    "own": "function",
     "prune": "function",
     "remove": "function",
     "replaced": "function",
@@ -2421,6 +2425,7 @@
     "output_spots": "function",
     "outside": "table",
     "over": "function",
+    "part_ahead": "function",
     "part_built": "function",
     "part_placed": "function",
     "part_rebuilt": "function",
@@ -2583,7 +2588,6 @@
   },
   "ground": {
     "at": "function",
-    "box": "function",
     "movable": "function",
     "reserved": "function",
     "said": "function"
@@ -2967,8 +2971,6 @@
     "from_patch": "function",
     "fuel_note": "function",
     "get_items": "function",
-    "ghost_allowed": "function",
-    "ghost_item": "function",
     "ghost_preflight": "function",
     "ghost_reserved": "function",
     "ghosts_in": "function",
@@ -3030,12 +3032,11 @@
     "resolve": "function",
     "restore_aim": "function",
     "resume": "function",
-    "robots_count": "function",
     "robots_cover": "function",
+    "robots_leave": "function",
     "robots_mend": "function",
-    "robots_owed": "function",
-    "robots_rebuild": "function",
     "robots_share": "function",
+    "robots_would": "function",
     "row_of": "function",
     "saving_plates": "function",
     "start": "function",
@@ -3848,6 +3849,7 @@
     "energy_kind": "function",
     "field": "function",
     "fluid_tiles": "function",
+    "ghost_item": "function",
     "gives_fluid": "function",
     "held_fuel": "function",
     "item_names": "function",

@@ -6,5 +6,4 @@ kit_on combat/defense_vehicle: turns the kit on at a hit; the switch is combat/d
 fortify knowledge/guard_places: a migration marks an old ring as recorded; the order is combat/defense_fortify's: stays while old saves load
 next_upkeep combat/defense_fortify: it ends everybody's jobs and sets the upkeep's wait: each job gets its own end (the sieges' and feeding's designs)
 kit_next combat/defense_fortify: it ends everybody's jobs and sets the kit's wait: each job gets its own end (arming's design)
-robots combat/mend: forgets it when nothing is damaged; job/jobs_ghost_rules' record: repairing's design
 taken job/jobs_group: a group's take notes what was taken on purpose, as job/kind_take does: no design takes it out yet

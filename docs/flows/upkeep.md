@@ -106,7 +106,7 @@ flowchart TD
 | `gone` | `auto/autopilot_rebuild.lua` `rebuild`, `adopt`; `knowledge/parts.lua` `lost` | `audit/part_died`, `lines-race/pairs-back` |
 | `spot`, `drop` | `auto/autopilot_rebuild.lua` `rebuild`, `dry_at` | no case |
 | `later` | `auto/autopilot_rebuild.lua` `rebuild`; `knowledge/danger.lua` `assess` | no case |
-| `robots`, `ghost`, `did` | `job/jobs_ghost_rules.lua` `robots_rebuild`, `patient`, `under_attack` | `audit/robots_rebuild`, `audit/robots_overtaken`, `audit/robots_turret` |
+| `robots`, `ghost`, `did` | `job/jobs_ghost_rules.lua` `robots_would`, `robots_leave`, `patient`, `under_attack` | `audit/robots_rebuild`, `audit/robots_overtaken`, `audit/robots_turret` |
 | `hand`, `done` | `auto/autopilot_rebuild.lua` `trip`, `held` | `audit/robots_rebuild` |
 | `ok`, `leave` | `auto/autopilot_rebuild.lua` `finished` | no case |
 

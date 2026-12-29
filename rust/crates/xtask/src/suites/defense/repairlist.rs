@@ -25,6 +25,12 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("ammoback") {
         session.server(options(), read::ammo_back).await?;
     }
+    if wanted("askonly") {
+        session.server(options(), read::ask_only).await?;
+    }
+    if wanted("owedleft") {
+        session.server(options(), read::owed_left).await?;
+    }
     if wanted("ownpack") {
         session.server(options(), read::own_pack).await?;
     }

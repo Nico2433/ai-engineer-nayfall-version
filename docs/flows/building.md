@@ -111,7 +111,7 @@ flowchart TD
 |---|---|---|
 | `hand`, `next`, `done` | `job/kind_ghosts.lua` `start`, `tick`, `ghost_result`, `count_gone` | `game/ghosts`, `tasks/ghosts-others` |
 | `over` | `job/kind_ghosts.lua` `hand_over`; `job/jobs_ghost_rules.lua` `robots_share` | `tasks/ghosts-robots` |
-| `may`, `skip` | `job/jobs_ghost_rules.lua` `ghost_refusal`, `ghost_reserved`, `ghost_allowed` | `game/reserved-ghosts`, `players/whose-build-ghosts` |
+| `may`, `skip` | `job/jobs_ghost_rules.lua` `ghost_refusal`, `ghost_reserved`; `core/access.lua` `ghost_allowed` | `game/reserved-ghosts`, `players/whose-build-ghosts` |
 | `held`, `get` | `job/jobs_ghost_rules.lua` `ghost_unobtainable`; `auto/autopilot_acquire.lua` `get_items` | `game/blueprint-materials`, `far-stock/quality` |
 | `put` | `job/kind_ghosts.lua` `start`, `tick` | `game/ghosts`, `game/ghosts-over-water`, `game/ghosts-under-a-car` |
 

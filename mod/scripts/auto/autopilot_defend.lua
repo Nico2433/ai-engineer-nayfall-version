@@ -37,6 +37,7 @@ local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local pole_rules = require("scripts.knowledge.poles")
 local guards = require("scripts.combat.guards")
+local jobs = require("scripts.job.jobs")
 local defense = require("scripts.combat.defense")
 local footprint = ap_footprint.footprint
 local POLE = ap_core.POLE
@@ -198,6 +199,8 @@ local function defend(rec, w)
   -- Where turrets go and how many is combat/guards's to say; the spots are found and the trip made here.
   local with = kit()
   local answer = guards.next(rec, {by = "autopilot", kit = with, threatened = threatened})
+  -- (What it counted as the robots' is left to them, whatever else comes of the answer.)
+  for _, x in ipairs(answer.leave or {}) do jobs.robots_leave(rec, x.holder, x.lost) end
   local task = answer.under_way
   if not (task and task.by == rec.id and task.n) then return nil end
   local place, turret, proto, ammo = task.place, with.turret, with.proto, task.ammo or with.ammo
