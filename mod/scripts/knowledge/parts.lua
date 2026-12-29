@@ -1,6 +1,7 @@
 -- The parts of the engineer's goals and of keep-busy's own works, and what becomes of one that goes, for lines, columns,
 -- outposts, farms, fluid lines and blocks hung from a bus. What a player takes out stays out (docs/decisions.md): it is never put back, their owner is told
 -- once, and the goal pauses only when nothing can come of it without the part. What died is built again, as before.
+-- It is the engine of what a missing part does to its goal; it lives under knowledge/ because folders stay.
 -- This file alone decides "taken out by a person", "destroyed" and "put back". Outposts, fluid lines and farms keep
 -- unit tables of their own to verify what stands (and a fluid line `F.removed`, written from here): they follow.
 --
@@ -278,7 +279,7 @@ function M.works_news(works)
       " taken out" .. (news.by and (" by " .. news.by) or " by hand")) .. ": not put back, the rest goes on. To have it back, put it back or turn autopilot off and on"
 end
 
--- What a build of `goal` may place of `places` ({item, {position, ...}}, autopilot_place.place_all): nothing a player
+-- What a build of `goal` may place of `places` ({item, {position, ...}}, autopilot_place.stage): nothing a player
 -- took out, and where they put another tier, that one. The engineer's own buildings found standing are bound.
 function M.filter(rec, goal, places)
   if not goal then return places end

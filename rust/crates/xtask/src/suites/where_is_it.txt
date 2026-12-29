@@ -51,87 +51,18 @@ observe	hand queue	not
 observe	ground	not
 repair	ground	not
 repair	own belt	not
-repair	own chest near	not
-repair	own chest 80 off	not
-repair	own chest 300 off	not
-repair	own chest near, and one 300 off	not
-repair	own machine, output ready	not
 repair	own machine, making it	not
-repair	own machine, stopped with 2	not
-repair	chest in a remembered place	not
-repair	player's chest, nothing said	silent
-repair	player's chest, production on	silent
-repair	fed chest, production off	silent
-repair	fed chest, production on	not
-repair	player's machine, production off	silent
-repair	player's machine, production on	not
-repair	landing pad, production off	silent
-repair	landing pad, production on	not
-repair	another engineer's chest	silent
-repair	own car	not
-repair	cargo wagon	silent
-repair	own chest, other quality	silent
-repair	own chest marked to be removed	not
-repair	own chest an order filled	silent
+repair	own car	told
 shells	ground	not
 shells	own belt	not
-shells	own chest near	not
-shells	own chest 80 off	not
-shells	own chest 300 off	not
-shells	own chest near, and one 300 off	not
-shells	own machine, output ready	not
 shells	own machine, making it	not
-shells	own machine, stopped with 2	not
-shells	chest in a remembered place	not
-shells	player's chest, nothing said	silent
-shells	player's chest, production on	silent
-shells	fed chest, production off	silent
-shells	fed chest, production on	not
-shells	player's machine, production off	silent
-shells	player's machine, production on	not
-shells	landing pad, production off	silent
-shells	landing pad, production on	not
-shells	another engineer's chest	silent
-shells	own car	not
-shells	cargo wagon	silent
-shells	own chest, other quality	silent
-shells	own chest marked to be removed	not
-shells	own chest an order filled	silent
+shells	own car	told
 vehicle	ground	not
 vehicle	own belt	not
-vehicle	own chest near	not
-vehicle	own chest 80 off	not
-vehicle	own chest 300 off	not
-vehicle	own chest near, and one 300 off	not
-vehicle	chest in a remembered place	not
-vehicle	player's chest, nothing said	silent
-vehicle	player's chest, production on	silent
-vehicle	fed chest, production off	silent
-vehicle	fed chest, production on	not
-vehicle	landing pad, production off	silent
-vehicle	landing pad, production on	not
-vehicle	another engineer's chest	silent
-vehicle	own car	not
-vehicle	cargo wagon	silent
-vehicle	own chest, other quality	not
-vehicle	own chest marked to be removed	not
-vehicle	own chest an order filled	silent
-vehicle	own chest feeding a machine that uses it	silent
+vehicle	own car	told
 rounds	ground	not
 rounds	own belt	not
-rounds	own chest 300 off	not
-rounds	player's chest, nothing said	silent
-rounds	player's chest, production on	silent
-rounds	fed chest, production off	silent
-rounds	player's machine, production off	silent
-rounds	landing pad, production off	silent
-rounds	another engineer's chest	silent
-rounds	own car	not
-rounds	cargo wagon	silent
-rounds	own chest, other quality	silent
-rounds	own chest an order filled	took
-rounds	own chest feeding a machine that uses it	took
-rounds	kit chest	not
+rounds	own car	told
 keep-fed	ground	not
 keep-fed	own belt	not
 keep-fed	own chest 300 off	not

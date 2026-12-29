@@ -1,7 +1,6 @@
 -- Running an outpost: its parts, evaluation, fuel, M.decide and removals.
 -- Part of outpost (facade): this file's functions are installed on the facade table by init(M, shared).
 
-local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local ledger = require("scripts.knowledge.parts")
 local goals = require("scripts.production.goals")
@@ -177,7 +176,8 @@ function P.init(M, shared)
     O.measured = rate or O.measured_before
     if rate then O.measured_before = rate end
     -- (Too little, over a window that began once the belt had filled and the arms got going: a new line gives less at first.)
-    if out > 0 and rate and goal.status == "ACTIVE" and rate < VERIFY_SHARE * O.expect_s
+    -- (Nor while a drill lacks power or fuel: then too little arriving isn't the taken part's doing.)
+    if out > 0 and rate and not reason and goal.status == "ACTIVE" and rate < VERIFY_SHARE * O.expect_s
         and s[1].tick - (O.whole_since or game.tick) >= settle(O) then
       goal_parts.give_up(rec.id, goal, "without what was taken out only " .. util.rate_text(rate * 60) .. " of the " ..
         util.rate_text(O.expect_s * 60) .. " " .. O.product .. " arrives")
@@ -325,9 +325,9 @@ function P.init(M, shared)
         end
         if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
       end
-      local action, waiting, steps = h.place_all(rec, w, O.places, extra, goal.item .. " outpost")
-      if not steps then return action, waiting end
-      if #steps == 0 then
+      local how, steps, partial = h.stage(rec, w, {label = goal.item .. " outpost", places = O.places, extra = extra, row = "try", as_stands = true})
+      if how == "wait" then return steps, partial end
+      if how == "done" then
         O.placed = true
       else
         -- Materials in hand: a build beside the site meanwhile that would feed or drain it stops the work (before anything more
@@ -346,7 +346,6 @@ function P.init(M, shared)
           end
           return nil, text
         end
-        local partial = steps_job.cap(steps)
         return {kind = "steps", describe = "building the " .. goal.item .. " outpost", args = {steps = steps},
           info = {goal_id = goal.id, origin = goal.origin, label = goal.item .. " outpost", partial = partial}}
       end

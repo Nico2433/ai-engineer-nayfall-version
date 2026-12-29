@@ -4,4 +4,3 @@
 1 combat/clear_fleet
 2 combat/clear_job
 1 combat/defense_artillery
-2 combat/vehicle

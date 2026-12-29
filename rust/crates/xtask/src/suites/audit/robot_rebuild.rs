@@ -91,9 +91,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         parts.bind(rec.id, goal, m) parts.died(m) m.destroy()
         e.insert{name = "wooden-chest", count = 1} store.insert{name = "wooden-chest", count = 1}
         rec.deciding_goal = goal
-        local a, why, steps = mod('autopilot_place').place_all(rec, {}, places, nil, "x")
+        local state, a, why = mod('autopilot_place').stage(rec, {}, {label = "x", places = places, row = 'try', as_stands = true})
         rec.deciding_goal = nil storage.goals = {}
-        assert(not a and not steps and why and why:find("robots"), "placed by hand too: " .. serpent.line({a, why, steps}))"#,
+        assert(state == "wait" and not a and why and why:find("robots"), "placed by hand too: " .. serpent.line({state, a, why}))"#,
     )
     .await?;
     // Damaged: theirs with a repair pack in the network, else the engineer's.

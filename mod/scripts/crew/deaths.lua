@@ -273,10 +273,51 @@ function M.folding(rec)
   return f ~= nil and f.count >= 2 and game.tick - f.last <= M.WINDOW
 end
 
+-- Whether a bite now is said: as a fight starts, and once more when it goes `bad`ly. Its body's fight (`of` = "body": the seat it is in
+-- too) and its base's ("base") are two: one far off says nothing of the other. `lost`: what of the base fell, counted for the closing word.
+function M.says(rec, of, bad, lost)
+  local d = rec.deaths or {}
+  rec.deaths = d
+  d.bites = d.bites or {}
+  local b = d.bites[of]
+  if not b or game.tick - b.last > M.WINDOW then b = {first = game.tick} d.bites[of] = b end
+  b.last = game.tick
+  if lost then
+    b.lost = b.lost or {}
+    b.lost[lost] = (b.lost[lost] or 0) + 1
+  end
+  -- (Its own deaths, folded, are told by `tick`: they say nothing of the base.)
+  if of == "body" and M.folding(rec) or b.told and (b.bad or not bad) then return false end
+  b.told, b.bad = true, bad and true or nil
+  return true
+end
+
+-- One closing word for what went badly, its body's fight and its base's together, once both are quiet: none for a fight it died in.
+local function close(rec, id)
+  local bites, bad, told = rec.deaths and rec.deaths.bites, {}, {}
+  for _, of in ipairs({"body", "base"}) do
+    local b = bites and bites[of]
+    if b and b.bad then
+      if game.tick - b.last < M.QUIET then return end
+      bad[of] = b
+      -- (It is over: what comes after is said again as soon as it goes badly.)
+      told[of] = {first = game.tick, last = b.last, told = true}
+    end
+  end
+  if not next(bad) then return end
+  for of, b in pairs(told) do bites[of] = b end
+  local f = rec.deaths.fold
+  if bad.body and f and f.last >= bad.body.first then bad.body = nil end
+  if next(bad) and rec.entity and rec.entity.valid then
+    util.emit(id, "attack_over", {fell_back = bad.body and true, lost = bad.base and bad.base.lost})
+  end
+end
+
 -- Every couple of seconds: the folded deaths told in ONE event (kind engineer_died, with `count`), once the fight has been quiet for
 -- a while or has gone on for long; a told fight is closed after WINDOW with no death.
 function M.tick()
   util.each_engineer("the fight summary", function(rec, id)
+    close(rec, id)
     local f = rec.deaths and rec.deaths.fold
     if f then
       local quiet = game.tick - f.last >= M.QUIET

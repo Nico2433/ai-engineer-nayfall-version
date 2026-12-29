@@ -283,6 +283,7 @@ function M.lost(rec)
   -- work cut: nothing of the player's was, and the queue goes on.)
   local waiting = asked and M.on_stopped and M.on_stopped(rec)
   if asked then asked.freed, asked.queue_paused = down, waiting and true or nil end
+  crafts.reset(rec) -- (the craft queue went with the body too)
   return asked
 end
 local engineer_body = require("scripts.crew.engineer_body")

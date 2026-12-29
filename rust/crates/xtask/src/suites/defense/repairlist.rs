@@ -33,6 +33,10 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("owedleft") {
         session.server(options(), read::owed_left).await?;
     }
+    if wanted("mendpack") {
+        session.server(options(), mend_pack).await?;
+        session.server(options(), mend_many).await?;
+    }
     if wanted("ownpack") {
         session.server(options(), read::own_pack).await?;
     }
@@ -254,5 +258,154 @@ async fn mend_held(server: &Server) -> R<()> {
             "{what}: the gun stays low and the wall is mended: {got}"
         );
     }
+    Ok(())
+}
+
+/// A trip for a repair pack never keeps it from defending: a bite at home gets it before it sets off, early on the way and far out
+/// (past the 100 tiles sally comes from), and the mend goes on by itself after. (The wall is past its gun from where it starts: else
+/// it shoots them from where it stands and nobody is asked to go.)
+async fn mend_pack(server: &Server) -> R<()> {
+    let case = "defense/mendpack";
+    let _feed = super::kitnext::world(server).await?;
+    server.lua(&flat(340, true)).await?;
+    const JOB: &str = "local j=storage.engineers[0].job rcon.print(j and (j.sally and 'sally' or j.kind) or 'none')";
+    const STATE: &str = "local r=storage.engineers[0] local j=r.job local u=game.surfaces[1].count_entities_filtered{force='enemy',type='unit'} \
+        rcon.print(helpers.table_to_json({job=j and (j.sally and 'sally' or j.kind) or 'none',x=r.entity.position.x,units=u, \
+        mended=storage.t_wall.health==storage.t_wall.max_health,why=r.defense.last_repair and r.defense.last_repair.why}))";
+    for (what, out) in [
+        ("before it sets off", None),
+        ("early on the way", Some(40.0)),
+        ("far out", Some(160.0)),
+    ] {
+        super::holds::field(server, "").await?;
+        modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface storage.sally=nil storage.sally_weighed=nil \
+            r.memory=nil r.defense={kit_on=true} e.destructible=true e.force.recipes['repair-pack'].enabled=false \
+            e.get_inventory(defines.inventory.character_guns)[1].set_stack{name='submachine-gun'} \
+            e.get_inventory(defines.inventory.character_ammo)[1].set_stack{name='firearm-magazine',count=200} \
+            local c=s.create_entity{name='steel-chest',position={300.5,0.5},force=e.force} c.insert{name='repair-pack',count=20} mod('core.built').add(r,c) \
+            local w=s.create_entity{name='stone-wall',position={-39.5,0.5},force=e.force} mod('core.built').add(r,w) storage.t_wall=w rcon.print(1)").await?;
+        const BITE: &str = "local s=game.surfaces[1] local first for i=1,3 do local u=s.create_entity{name='small-biter',position={-43,i-1},force='enemy'} \
+            u.disabled_by_script=true first=first or u end storage.t_wall.damage(60,game.forces.enemy,'physical',first) rcon.print(1)";
+        if let Some(out) = out {
+            // (Hurt long ago, so nobody is called: only the mend's own errand takes it out.)
+            modl(server, "storage.t_wall.health=100 mod('guard_places').damaged(storage.t_wall) rcon.print(1)").await?;
+            server
+                .until(
+                    &format!("{case}: {what}: it is on the way"),
+                    60.0,
+                    async || {
+                        let now = modj(server, STATE).await?;
+                        Ok(
+                            (now["job"] == "repair" && now["x"].as_f64().unwrap_or(0.0) > out)
+                                .then_some(()),
+                        )
+                    },
+                )
+                .await?;
+        }
+        modl(server, BITE).await?;
+        server
+            .until(
+                &format!("{case}: {what}: it goes for them"),
+                30.0,
+                async || Ok((server.mod_lua(JOB).await?.trim() == "sally").then_some(())),
+            )
+            .await?;
+        let done = server
+            .until(
+                &format!("{case}: {what}: they are dead and the wall is mended"),
+                180.0,
+                async || {
+                    let now = modj(server, STATE).await?;
+                    Ok((now["units"] == 0 && now["mended"] == true).then_some(now))
+                },
+            )
+            .await?;
+        println!("mendpack, {what}: {done}");
+    }
+    Ok(())
+}
+
+/// Twelve walls near gone and forty packs in its own chest 60 tiles off: one trip brings what they all take. And a car with an empty tank, the
+/// base not looked through yet: it says so (it raised: the file's own `supply` hid the engine's).
+async fn mend_many(server: &Server) -> R<()> {
+    let case = "defense/mendpack";
+    let _feed = super::kitnext::world(server).await?;
+    server.lua(&flat(120, true)).await?;
+    super::holds::field(server, "").await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface r.memory=nil r.defense={kit_on=false} \
+        e.force.recipes['repair-pack'].enabled=false storage.t_walls={} \
+        local c=s.create_entity{name='steel-chest',position={60.5,0.5},force=e.force} c.insert{name='repair-pack',count=40} mod('core.built').add(r,c) \
+        storage.t_packs=c for i=1,12 do local w=s.create_entity{name='stone-wall',position={-12.5+i,6.5},force=e.force} mod('core.built').add(r,w) \
+        w.health=10 storage.t_walls[i]=w mod('guard_places').damaged(w) end rcon.print(1)").await?;
+    let first = server
+        .until(&format!("{case}: many: the first take"), 60.0, async || {
+            let left = modl(
+                server,
+                "rcon.print(storage.t_packs.get_item_count('repair-pack'))",
+            )
+            .await?;
+            Ok((left.trim() != "40").then(|| left.trim().to_string()))
+        })
+        .await?;
+    let whole = server
+        .until(&format!("{case}: many: all are mended"), 90.0, async || {
+            let now = modl(server, "local n=0 for _,w in ipairs(storage.t_walls) do if w.health<w.max_health then n=n+1 end end \
+                rcon.print(n..' '..storage.t_packs.get_item_count('repair-pack'))").await?;
+            Ok(now.trim().strip_prefix("0 ").map(str::to_string))
+        })
+        .await?;
+    check!(
+        case,
+        first == whole,
+        "one trip brings them all: {first} left after the first take, {whole} at the end"
+    );
+    // (A base too big to be read in the call that asks: else it counts as read at once.)
+    modl(server, "settings.global['ai-engineer-use-force-production']={value=true} local e=storage.engineers[0].entity for x=0,49 do for y=0,29 do local c=e.surface.create_entity{name='wooden-chest',position={20+x*1.5,20+y*1.5},force=e.force} \
+        c.insert{name='iron-plate',count=1} end end rcon.print(1)").await?;
+    let said = modl(server, "local r=storage.engineers[0] local e=r.entity r.job=nil e.surface.create_entity{name='car',position={e.position.x+4,e.position.y+4},force=e.force} \
+        storage.base_supply=nil local ok,x=pcall(mod('tools').run,0,'drive',{x=0,y=40}) rcon.print(tostring(ok)..' '..(type(x)=='table' and x.message or tostring(x)))").await?;
+    println!(
+        "mendpack, many: {first} left; a dry car, unread: {}",
+        said.trim()
+    );
+    check!(
+        case,
+        said.contains("still looking"),
+        "a dry car while the base is unread: {}",
+        said.trim()
+    );
+    // Told to drive a fuelled car with an empty gun, the only rounds far off in its own chest: it drives, and doesn't run for them.
+    server.lua(&flat(320, true)).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface r.job=nil \
+        for _,x in pairs(s.find_entities_filtered{name={'car','steel-chest','stone-wall','wooden-chest'}}) do x.destroy() end e.clear_items_inside() e.teleport({0,0}) \
+        local v=s.create_entity{name='car',position={4,4},force=e.force} v.get_fuel_inventory().insert{name='coal',count=20} \
+        local c=s.create_entity{name='steel-chest',position={280.5,0.5},force=e.force} c.insert{name='firearm-magazine',count=400} mod('core.built').add(r,c) rcon.print(1)").await?;
+    server
+        .until(
+            &format!("{case}: many: the base is read"),
+            60.0,
+            async || {
+                let got = modl(
+                    server,
+                    "rcon.print(tostring(mod('base_supply').look_over(storage.engineers[0])))",
+                )
+                .await?;
+                Ok((got.trim() == "true").then_some(()))
+            },
+        )
+        .await?;
+    let drive = server
+        .until(&format!("{case}: many: it answers"), 60.0, async || {
+            let got = modl(server, "local ok,x=pcall(mod('tools').run,0,'drive',{x=0,y=40}) rcon.print(tostring(ok)..' '..serpent.line(x))").await?;
+            Ok((!got.contains("still looking")).then(|| got.trim().to_string()))
+        })
+        .await?;
+    println!("mendpack, many: a fuelled car, rounds 280 off: {drive}");
+    check!(
+        case,
+        drive.starts_with("true") && !drive.contains("fetching"),
+        "it drives without going 280 tiles for rounds: {drive}"
+    );
     Ok(())
 }

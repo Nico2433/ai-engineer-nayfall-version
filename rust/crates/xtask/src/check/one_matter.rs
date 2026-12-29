@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 /// (what, pattern, a line it catches, what is said of another)
 #[rustfmt::skip]
 const ROWS: &[(&str, &str, &str, &str)] = &[
-    ("tell", r"\butil\.(?:say|emit)\(|\bgui\.(?:log|note)\(", "util.say(rec,text)", "an engine says what it lacks in its answer; telling is the asker's"),
+    ("tell", r"\butil\.(?:say|emit)\(|\bgui\.(?:log|note|tell)\(", "util.say(rec,text)", "an engine says what it lacks in its answer; telling is the asker's"),
     ("job", r"\bjobs\.(?:start|start_after|over|abandon|go_on|finish|fail_waiting|wait_behind|release|cancel|stop)\(", "jobs.start(rec,kind,{})", "an engine answers; the procedure starts and ends jobs"),
     ("craft", r"\bcrafts\.(?:order|cancel|abort|stop|resume|reset|give_way|give_way_for)\(", "crafts.order(rec,name,1)", "what has to be crafted is in the answer; the procedure asks crew/crafts"),
     ("goal", r"\bgoals\.(?:pause|take_up|news|evaluate)\(", "M.goals.pause(owner,goal,why)", "Knowledge informs: the goals judge, pause and tell"),

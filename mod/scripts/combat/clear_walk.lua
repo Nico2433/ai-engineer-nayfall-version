@@ -106,8 +106,7 @@ local function announce(rec, job, plan, group)
     against = nests .. " nests and " .. worms .. " worms at " .. geometry.short_text(util.pos(alive(group)[1].position))
   else against = "the loose units there" end
   job.set_off = "Setting off against " .. against .. ": " .. how .. "." .. (risk and (" Risk: " .. risk .. ".") or "")
-  local owner = locate.owner_player(rec)
-  if owner and owner.connected then gui.log(rec.id, rec.name or "Engineer", job.set_off, true) end
+  gui.tell(rec, job.set_off)
   return job.set_off
 end
 -- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)

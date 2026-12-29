@@ -73,7 +73,7 @@
 1 G production/bus: the belts of its science row
 2 G production/bus_feed: the belt at the far end of each line where its walk starts, and one past it where its item goes on
 1 G production/bus_meter: the belt on its lane tile
-1 G production/cells_build: its layout's own box and machines
+1 G production/cells_bus: its layout's own box and machines
 3 G production/cells_geometry: is the ground of its layout clear
 1 G production/cells_labs: its own lab and part at their spots
 2 G production/farm_loop: its plants in its area

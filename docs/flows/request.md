@@ -81,7 +81,7 @@ flowchart TD
 | `admit`, `no` | `net/bridge.lua` `admit`, `handle` | `ids/refusals` |
 | `bind` | `core/access.lua` `bind_speaker`, `asking` | `game/cheats`, `roster/viewers` |
 | `what`, `halt` | `engineer-core/src/runner/tick.rs` `round`; `engineer-core/src/runner.rs` `stop`, `apply_reset` | `engineer-core/tests/runner/turns.rs` `stop_aborts_the_running_turn`, `clearing_the_chat_stops_the_turn_and_starts_a_new_conversation` |
-| `wake`, `ride` | `engineer-core/src/runner/tick.rs` `round`; `engineer-core/src/runner/turn.rs` `describe_event` | `engineer-core/tests/runner/turns.rs` `finished_research_waits_for_the_next_turn_the_owner_dying_wakes_the_engineer`; `engineer-core/tests/runner/busy.rs` `the_mods_own_corpse_trips_dont_wake_the_ai_they_ride_along_with_the_next_turn` |
+| `wake`, `ride` | `engineer-core/src/runner/tick.rs` `round`; `engineer-core/src/runner/events.rs` `describe_event` | `engineer-core/tests/runner/turns.rs` `finished_research_waits_for_the_next_turn_the_owner_dying_wakes_the_engineer`; `engineer-core/tests/runner/busy.rs` `the_mods_own_corpse_trips_dont_wake_the_ai_they_ride_along_with_the_next_turn` |
 | `free`, `after`, `left`, `paused` | `engineer-core/src/runner/tick.rs` `round`; `engineer-core/src/agent.rs` `metered` | `engineer-core/tests/runner/turns.rs` `job_events_wake_the_ai_but_only_a_limited_number_of_times_per_owner_message`; `engineer-core/tests/runner/busy.rs` `keep_busy_mode_automatic_turns_arent_limited` |
 | `busy`, `join` | `engineer-core/src/runner/turn.rs` `take_messages` | `engineer-core/tests/guest_cheats.rs` `a_message_arriving_during_a_turn_counts` |
 | `turn` | `engineer-core/src/runner/turn.rs` `start_turn`, `run_turn_task` | `game-agent/world`, `game-agent/wake` |

@@ -141,6 +141,7 @@ To add a job kind:
 | `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request; a craft the owner asked for also takes from the chests given for gear (the kit chest) |
 | `job/supply.lua` | THE one look for an item: its own, given chests, the force's production, landing pads and far chests gathered (`plan`, `find`, `take_steps`). While the base isn't read, `count` and the takes refuse, `so_far` says only what there is, `by_index` answers planning from the index |
+| `job/supply_count.lua` | The engine's counts, installed on `supply`: `count` and `so_far` for who weighs kinds, `have(rec, row)` (what a take by that row would bring), `by_index` while the base is unread |
 | `job/supply_decide.lua` | The working out of supply's choice, by one table of who asks (`ROWS`): handed facts, gives the places; reads nothing of the game |
 | `job/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
 | `job/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |
@@ -285,6 +286,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/cells_plan.lua` | Finding a goal's site, a share a call: belt line, fluid line, outpost, farm (the decision, and every tick between) |
 | `production/cells_places.lua` | A goal's planned places: ground still free, what still has to go up |
 | `production/cells_build.lua` | Building it |
+| `production/cells_bus.lua` | A column on the main bus: its slot given back, the smelting area's end it takes over |
 | `production/cells_feed.lua` | Feeding it by hand |
 | `production/mall_stock.lua` | How many of each building the mall keeps made: what a build asks for, and a reserve by what one costs |
 | `production/cells_labs.lua` | Labs, and science brought to them |
@@ -357,7 +359,8 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_hand.lua` | Making it by hand as the last resort |
 | `auto/autopilot_actions.lua` | The jobs it starts; the round, the one way a list of machines is walked, and whether a stop may be gone to |
 | `auto/autopilot_failed.lua` | Which part of a goal can't go up: its tries, and it goes behind the others |
-| `auto/autopilot_place.lua` | Placing a step's parts |
+| `auto/autopilot_place.lua` | Placing a step's parts, and the stage: a plan's next trip |
+| `auto/autopilot_stage_decide.lua` | The rows of the stage and the trip's cut, from facts alone |
 | `auto/autopilot_layout.lua` | Where they fit |
 | `auto/autopilot_rebuild.lua` | What enemies destroyed of keep-busy's own lines, power and labs, put back |
 | `auto/autopilot_rebuild_decide.lua` | What becomes of one lost part, from facts alone: the table |
