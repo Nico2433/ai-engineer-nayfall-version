@@ -212,6 +212,24 @@ function M.ammo(name)
   return out
 end
 
+-- Whether a shot of `info` (M.ammo's) is pellets: fired in a direction (`line`), several hits a shot. (A single bullet or beam fired in
+-- a direction is not.)
+function M.pellets(info)
+  if not info.line then return false end
+  for _, h in ipairs(info.hits or {}) do
+    if h.count > 1 then return true end
+  end
+  return false
+end
+-- Of a shot's pellets, the share that hits one target `d` tiles off (measured with the vanilla shotgun: all to 4 tiles, 0.6 at 8, 0.4 at
+-- 10, 0.25 from 14). 1 for a shot that isn't pellets.
+function M.landed(info, d)
+  if d <= 4 or not M.pellets(info) then return 1 end
+  if d <= 10 then return 1 - 0.1 * (d - 4) end
+  if d <= 14 then return 0.4 - 0.0375 * (d - 10) end
+  return 0.25
+end
+
 -- What an entity prototype's own attack does (a unit's bite, a worm's spit, a turret's gun with no ammo item).
 function M.attack(proto)
   local ok, ap = pcall(function() return gunproto.attack(proto) end)
@@ -767,29 +785,6 @@ function M.priority(list, at, resist, held, range)
   end
   if kept and kept * KEEP >= best_score then return holding, best end
   return best, best
-end
-
-function M.grid_cells(name)
-  local grid = prototypes.item[name].equipment_grid
-  return grid and grid.width * grid.height or 0
-end
--- Whether armor `a` is at least as good as `b` in every resistance and in grid cells, and better somewhere. (No damage mix in it,
--- so it never takes off what `arm` chose against the enemies at hand.)
-function M.outclasses(a, b)
-  local ra, rb = M.resistances(prototypes.item[a]), M.resistances(prototypes.item[b])
-  local better = M.grid_cells(a) > M.grid_cells(b)
-  if M.grid_cells(a) < M.grid_cells(b) then return false end
-  local kinds = {}
-  for k in pairs(ra) do kinds[k] = true end
-  for k in pairs(rb) do kinds[k] = true end
-  for k in pairs(kinds) do
-    for _, field in ipairs({"decrease", "percent"}) do
-      local x, y = ra[k] and ra[k][field] or 0, rb[k] and rb[k][field] or 0
-      if x < y then return false end
-      better = better or x > y
-    end
-  end
-  return better
 end
 
 return M

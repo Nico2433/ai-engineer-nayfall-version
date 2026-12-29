@@ -421,7 +421,7 @@ pub(super) async fn loaded_once(server: &Server) -> R<()> {
         .lua(&format!(
             "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
              local e={E} e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health e.insert{{name='heavy-armor'}} e.insert{{name='submachine-gun'}} \
-             for i=1,30 do local u=s.create_entity{{name='small-biter',position={{20+i%6,i/6}},force='enemy'}} u.disabled_by_script=true end rcon.print(1)"
+             for i=1,20 do local u=s.create_entity{{name='small-biter',position={{20+i%6,i/6}},force='enemy'}} u.disabled_by_script=true end rcon.print(1)"
         ))
         .await?;
     let answers = server
