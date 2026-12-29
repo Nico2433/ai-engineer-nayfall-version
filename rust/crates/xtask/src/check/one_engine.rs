@@ -31,6 +31,7 @@ const LAST: &[(&str, &str)] = &[
     ("so-far", "job/base_supply_view.look_over"),
     ("teleport", "job/jobs_walking.unstick"),
     ("evade", "combat/defense_reaction.engaged"),
+    ("refuge", "knowledge/refuge.of"),
     ("ground", "job/ground.at"),
     ("put-down", "job/put_down.tick"),
     ("create", "job/build_site.create"),
