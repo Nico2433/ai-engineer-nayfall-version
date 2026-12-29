@@ -258,7 +258,12 @@ pub(super) async fn check_coal_gone(w: &World<'_>) -> R<String> {
             S.there, S.start_fuel, R.fuel_for = there, start, dear storage.fuel_items = nil rcon.print(ok and out or out)"#
         ))
         .await?;
-    check_eq!(case, kept, "1800 18000 1800", "how long a fuel found is kept");
+    check_eq!(
+        case,
+        kept,
+        "1800 18000 1800",
+        "how long a fuel found is kept"
+    );
     Ok(format!("coal gone: {got}"))
 }
 
