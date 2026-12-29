@@ -545,11 +545,12 @@ pub(super) async fn atomic(server: &Server) -> R<()> {
     Ok(())
 }
 
-// Walls all round it the tick it flees (two rings: the step is probed 1.6 tiles out, past one). Records whether it walks then.
+// Walls all round it the tick it flees, stopped on the middle of its tile (two rings: the step is probed 1.6 tiles out, past one; off
+// the middle it finds a way between them). Records whether it walks then.
 const WALLED: &str = r#"local K = mod('jobs').kinds.clear local was = K.tick storage.walled = {looks = 0, walking = 0}
  K.tick = function(rec, job) local r = was(rec, job) local e = rec.entity
  if job.stage ~= 'atomic_flee' then for _, w in ipairs(storage.walls or {}) do if w.valid then w.destroy() end end storage.walls = nil
- elseif not job.walled then job.walled, storage.walls = true, {} e.teleport({math.floor(e.position.x) + 0.5, math.floor(e.position.y) + 0.5})
+ elseif not job.walled then job.walled, storage.walls = true, {} e.teleport({math.floor(e.position.x) + 0.5, math.floor(e.position.y) + 0.5}) e.walking_state = {walking = false}
   for x = -2, 2 do for y = -2, 2 do if x ~= 0 or y ~= 0 then storage.walls[#storage.walls + 1] = e.surface.create_entity{name = 'stone-wall', position = {e.position.x + x, e.position.y + y}, force = e.force} end end end
  elseif game.tick % 3 == 0 and game.tick - job.fired_tick < job.plan.flight_ticks + 30 then local w = storage.walled w.looks = w.looks + 1
   if e.walking_state.walking then w.walking = w.walking + 1 end end
