@@ -341,6 +341,7 @@ async fn judges(server: &Server) -> R<()> {
         ("small worm 27 off", worm(27)),
         ("3 biters at 30", biters(3, 30)),
         ("3 biters at 45", biters(3, 45)),
+        ("7 biters at 30", biters(7, 30)),
         ("12 biters at 30", biters(12, 30)),
         ("12 biters at 45", biters(12, 45)),
     ];

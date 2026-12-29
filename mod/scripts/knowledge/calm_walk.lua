@@ -116,7 +116,8 @@ local function estimate(e, to, back, list, path, had)
       local oks, moves = pcall(function() return proto.speed end)
       local theirs = oks and moves and moves * 60 or 0
       local on = not (fixed or not bite or bite.unread) and here <= range + theirs
-      local leaving = here <= notice and (on and geometry.distance(to, f.position) > here
+      -- (And one that comes back leaves nobody behind.)
+      local leaving = not back and here <= notice and (on and geometry.distance(to, f.position) > here
         or not on and geometry.along(from, to, f.position) <= 0)
       if not tiles then
       elseif fixed and (not bite or bite.unread) then
@@ -129,22 +130,24 @@ local function estimate(e, to, back, list, path, had)
         local ends_in = geometry.distance(to, f.position) <= notice
         local seconds
         if not fixed and theirs > speed then
-          -- (Faster than it: once on it, it stays on it to the end of the way, and on the way out until it is out of sight. One ahead,
-          -- by where the way comes into its sight, runs at it as it runs at them; one beside or behind has to catch it up.)
+          -- (Faster than it: once on it, it stays on it to the end, out and back when it comes back: it doesn't give up what it sees.
+          -- But it stops to bite and has to catch up again: a runner is bitten only for the share of time its extra speed buys.)
+          -- (One ahead, by where the way comes into its sight, runs at it as it runs at them; one beside or behind has to catch
+          -- it up, or meets it on the way back.)
           local start = {x = from.x + (to.x - from.x) * (len > 0 and begins / len or 0), y = from.y + (to.y - from.y) * (len > 0 and begins / len or 0)}
           local closing = geometry.along(start, to, f.position) > 0 and theirs + speed or theirs - speed
           local caught = math.max(0, geometry.distance(f.position, start) - range) / closing
-          seconds = math.max(0, (len - begins + (back and ends_in and notice or 0)) / speed - caught)
-          -- (It gives the chase up past its pursuit.)
-          local okp, pursue = pcall(function() return proto.max_pursue_distance end)
-          if okp and pursue then seconds = math.min(seconds, pursue / theirs) end
+          local turn = len / speed
+          if back and caught > turn then caught = math.min(caught, turn + math.max(0, geometry.distance(f.position, to) - theirs * turn - range) / (theirs + speed)) end
+          seconds = math.max(0, (back and 2 * len or len - begins) / speed - caught)
         else
           local near = fixed and tiles or (within(from, to, f.position, range + 1) or 0)
           seconds = near / speed * (back and ends_in and 2 or 1)
         end
         -- (Met, however briefly: that is a risky way. Hurt: only while there is time to.)
         do
-          local damage = threat.unit_dps(proto, resist) * seconds
+          local keeps = not fixed and theirs > speed and 1 - speed / theirs or 1
+          local damage = threat.unit_dps(proto, resist) * seconds * keeps
           local away = geometry.distance(to, f.position)
           if not out.nearest or away < out.nearest.away then out.nearest = {name = f.name, away = away} end
           seconds = math.max(seconds, 0)
@@ -154,7 +157,7 @@ local function estimate(e, to, back, list, path, had)
           else
             out.units, sample = out.units + 1, sample or proto
             health = health + proto.get_max_health()
-            coming[#coming + 1] = {dps = threat.unit_dps(proto, resist), seconds = seconds}
+            coming[#coming + 1] = {dps = threat.unit_dps(proto, resist) * keeps, seconds = seconds}
           end
         end
       end
