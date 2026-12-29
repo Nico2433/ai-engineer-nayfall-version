@@ -20,6 +20,9 @@ pub(super) async fn cases(session: &Session, options: impl Fn() -> StartOptions)
     if wanted("calmfetch") {
         session.server(options(), fetched).await?;
     }
+    if wanted("calmend") {
+        session.server(options(), ends_among).await?;
+    }
     Ok(())
 }
 
@@ -169,6 +172,45 @@ async fn fetched(server: &Server) -> R<()> {
         case,
         got.ok && !said.contains("sure death"),
         "fetched from: {said} ({figures})"
+    );
+    Ok(())
+}
+
+/// What the sum says of a walk 60 tiles east with `end` small biters where it ends and `beside` of them off its middle.
+async fn said_of(server: &Server, end: u32, beside: u32) -> R<(String, f64)> {
+    let got = say(server, &format!(
+        "local e=storage.engineers[0].entity local made={{}} \
+         for _,g in ipairs({{{{{end},62,4}},{{{beside},30,20}}}}) do for i=1,g[1] do local at={{g[2]+((i-1)%6)*0.6,g[3]+math.floor((i-1)/6)*0.6}} \
+           local u=e.surface.create_entity{{name='small-biter',position=at,force='enemy'}} u.disabled_by_script=true made[#made+1]=u end end \
+         local level,v=mod('knowledge.calm').walk(e,{{x=60,y=0}}) for _,u in ipairs(made) do u.destroy() end rcon.print(level..' '..v.damage)"
+    ))
+    .await?;
+    println!("calmend: {end} at the end, {beside} beside: {got}");
+    let (level, damage) = got.split_once(' ').unwrap_or((&got, "0"));
+    Ok((level.to_string(), damage.parse().unwrap_or(0.0)))
+}
+
+/// Whoever has the end of the way within its reach isn't left behind: it arrives among them, so no share for their bites.
+async fn ends_among(server: &Server) -> R<()> {
+    let case = "defense/calmend";
+    let light = "e.get_inventory(defines.inventory.character_armor).insert{name='light-armor'}";
+    let _feed = sized(server, light, "small-biter", 0, 0, 0, 0).await?;
+    // (At 200 the 30 it leaves behind aren't death with the share, and would be at four times as much without.)
+    modl(
+        server,
+        "storage.engineers[0].entity.health=200 rcon.print(1)",
+    )
+    .await?;
+    let end = said_of(server, 30, 0).await?;
+    check!(case, end.0 == "death", "30 where the way ends: {end:?}");
+    let beside = said_of(server, 0, 30).await?;
+    check!(case, beside.0 == "risky", "30 it leaves behind: {beside:?}");
+    let (one, rest) = (said_of(server, 1, 0).await?, said_of(server, 0, 29).await?);
+    let both = said_of(server, 1, 29).await?;
+    check!(
+        case,
+        (both.1 - one.1 - rest.1).abs() < 1.0,
+        "each by its own: {both:?} of {one:?} and {rest:?}"
     );
     Ok(())
 }

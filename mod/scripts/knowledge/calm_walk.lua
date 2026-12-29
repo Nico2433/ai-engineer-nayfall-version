@@ -146,7 +146,9 @@ local function estimate(e, to, back, list, path, had)
         end
         -- (Met, however briefly: that is a risky way. Hurt: only while there is time to.)
         do
-          local keeps = not fixed and theirs > speed and 1 - speed / theirs or 1
+          -- (The share is for those left behind: one that has the end of the way within its reach or a second's run isn't.)
+          local left = not fixed and theirs > speed and geometry.distance(to, f.position) > range + theirs
+          local keeps = left and 1 - speed / theirs or 1
           local damage = threat.unit_dps(proto, resist) * seconds * keeps
           local away = geometry.distance(to, f.position)
           if not out.nearest or away < out.nearest.away then out.nearest = {name = f.name, away = away} end
