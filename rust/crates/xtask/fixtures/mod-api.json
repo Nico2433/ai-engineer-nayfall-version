@@ -2966,6 +2966,7 @@
     "group_job": "function",
     "group_tick": "function",
     "hand_over": "function",
+    "have": "function",
     "hold_order": "function",
     "home_of": "function",
     "import_note": "function",

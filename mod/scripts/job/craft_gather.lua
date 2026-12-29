@@ -154,5 +154,7 @@ end
 
 -- (For the kinds in this folder: a fetch asked again, kind_steps; an order's stock, jobs_chests.)
 jobs.fetch_steps = supply.take_steps
+-- (For a blueprint's bill and observe's ghosts: what a take would bring, so what they promise is what the job fetches.)
+jobs.have = supply.have
 
 return P
