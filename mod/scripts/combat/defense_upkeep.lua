@@ -233,6 +233,14 @@ local function upkeep(rec, e)
     if #empty == 0 then d.held = true return end
     low = empty
   end
+  -- (Asked only as a trip is about to start: whether it may get out for the way to every turret it would load.)
+  local function keeps_seat()
+    if stays then return true end
+    for _, l in ipairs(low) do
+      if not engineer.may_get_out(rec, l.t.position) then return true end
+    end
+    return false
+  end
   -- Held ammo, then ammo out of the gear chests and wherever supply finds it (kit.at_hand), then crafting.
   places.dry(rec, low, false) -- (till nothing below finds rounds for them)
   local steps, need_craft, for_guard = {}, {}, {} -- (for_guard: the magazines wanted for the guard's turrets, over what the kit keeps)
@@ -283,7 +291,7 @@ local function upkeep(rec, e)
   for _, item in ipairs(sorted.keys(bring)) do M.kit.take(rec, hand, item, bring[item], steps, "ammo") end
   for _, f in ipairs(fed) do serve(steps, f.l, f.insert) end
   if #steps > 0 then
-    if stays then d.held = true return end -- (it holds rounds for them and stays where it is)
+    if keeps_seat() then d.held = true return end -- (it holds rounds for them and stays where it is)
     -- (Past 20 steps the rest waits for the next round.)
     steps_job.cap(steps)
     jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "loading ammo into " .. #low .. " turret(s)"})
@@ -319,6 +327,7 @@ local function upkeep(rec, e)
   if lacking then
     local fetch, name = ammo_upgrade.fetch_rounds(rec, lacking, math.min(lacks, 20))
     if fetch then
+      if keeps_seat() then d.held = true return end
       jobs.start(rec, "steps", {steps = fetch, tolerant = true, defense = "upkeep", describe = "fetching what it takes to make " .. name .. " for the turrets"})
       d.short, d.next_upkeep = nil, game.tick + 300
       return
