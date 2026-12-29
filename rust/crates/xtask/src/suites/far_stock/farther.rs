@@ -73,7 +73,7 @@ async fn finish(server: &Server) -> R<(Vec<String>, String)> {
 }
 
 // (How often the way is judged.)
-const COUNTED: &str = "local S,C=mod('supply'),mod('calm') local walk,n=C.walk,0 C.walk=function(...) n=n+1 return walk(...) end";
+const COUNTED: &str = "settings.global['ai-engineer-use-force-production']={value=false} local S,C=mod('supply'),mod('calm') local walk,n=C.walk,0 C.walk=function(...) n=n+1 return walk(...) end";
 const TOLD: &str = "C.walk=walk rcon.print(n)";
 
 pub(super) async fn cases(server: &Server) -> R<()> {
@@ -245,7 +245,10 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     println!("cost twenty dead chests: {}", walks.trim());
     check!(
         "far-stock/farther",
-        walks.trim().parse::<u32>().is_ok_and(|n| n <= 4),
+        walks
+            .trim()
+            .parse::<u32>()
+            .is_ok_and(|n| (1..=4).contains(&n)),
         "after four dead ways it looks no farther: {walks} judged"
     );
     Ok(())
