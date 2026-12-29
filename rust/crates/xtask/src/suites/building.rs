@@ -19,9 +19,16 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 44] = [
+pub(super) const CASES: [(&str, &str, bool); 48] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
+    ("lostrows", "ok", false),
+    ("betterstands", "no job, 0 lost", false),
+    (
+        "heldlong",
+        "works waits rounds waits; column waits rounds waits; block waits rounds waits; guard waits rounds waits",
+        false,
+    ),
     ("lastone", "others up", false),
     ("linetaken", "NO_PLACEMENT at once", false),
     ("lostblock", "forgotten", false),
@@ -35,6 +42,7 @@ pub(super) const CASES: [(&str, &str, bool); 44] = [
     ("ownspot", "placed", false),
     ("goalchest", "left", false),
     ("turnedback", "failed once", false),
+    ("linesmay", "own alone", false),
     ("minechest", "built", false),
     ("goalpole", "no job fails", false),
     ("wallsin", "outside", false),
@@ -212,6 +220,9 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             }
             "groundrows" => lua(server, include_str!("building/ground.lua")).await,
             "givenback" => lua(server, include_str!("building/back.lua")).await,
+            "lostrows" => lua(server, include_str!("building/lost.lua")).await,
+            "betterstands" => lua(server, include_str!("building/betterstands.lua")).await,
+            "heldlong" => lua(server, include_str!("building/heldlong.lua")).await,
             "lostblock" => goal::lost_block(server).await,
             "quality" => goal::quality(server).await,
             "settings" => goal::settings(server).await,
@@ -223,6 +234,7 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "ownspot" => site::own_spot(server).await,
             "goalchest" => site::goal_chest(server).await,
             "turnedback" => site::turned_back(server).await,
+            "linesmay" => lua(server, include_str!("building/lines.lua")).await,
             "minechest" => mine::mine_chest(server).await,
             "goalpole" => mine::goal_pole(server).await,
             "coldmany" => site::cold_many(server).await,
