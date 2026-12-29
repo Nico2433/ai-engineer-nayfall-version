@@ -1,0 +1,62 @@
+//! A save with engineers stopped before there was one mark (`keep_held`, `corpse_held`, 0.2.80): each holds what it held, plus
+//! mending. `CASE=stopmarks` runs only this.
+use super::{CASE, lua, no_errors};
+use crate::harness::Session;
+use crate::server::{Server, StartOptions};
+use crate::suites::ports;
+use crate::suites::util::OwnSave;
+use crate::{R, check};
+use std::path::PathBuf;
+
+/// Three engineers of the owner's: one stopped in the chat, one by the model's `stop` with autopilot off, one by it and then dead.
+const STOP: &str = "game.tick_paused=true local s=game.surfaces[1] \
+    mod('bridge_chat').player_says({index=0,name='Owner',force=game.forces.player,surface=s,valid=true,connected=true,print=function() end},'stop',0) \
+    mod('tools').run(3,'stop',{}) mod('tools').run(5,'stop',{}) storage.engineers[5].entity.die() rcon.print('ok')";
+
+/// The two fields of before, or what the one mark holds.
+const OLD: &str = "local out={} for _,id in ipairs({0,3,5}) do local r=storage.engineers[id] \
+    out[#out+1]=id..':'..(r.keep_held and ' orders' or '')..(r.corpse_held and ' corpse' or '')..(r.entity and r.entity.valid and '' or ' dead') end rcon.print(table.concat(out,', '))";
+const NEW: &str = "local S=mod('stopped') local out={} for _,id in ipairs({0,3,5}) do local r=storage.engineers[id] \
+    out[#out+1]=id..':'..(S.holds(r,'orders') and ' orders' or '')..(S.holds(r,'corpse') and ' corpse' or '')..(S.holds(r,'mending') and ' mending' or '')..(r.entity and r.entity.valid and '' or ' dead')..((r.keep_held or r.corpse_held) and ' OLD FIELDS' or '') end \
+    rcon.print(table.concat(out,', '))";
+
+pub(super) async fn run(session: &Session, old_mod: PathBuf) -> R<()> {
+    let save = OwnSave::new("migration-save-stopped")?;
+    let mut o = StartOptions::port(ports::MIGRATION);
+    o.mod_dir = Some(old_mod);
+    session
+        .server(o, async |server: &Server| {
+            let app = server.game("mig-a");
+            server.lua("rcon.print(1)").await?;
+            app.test_spawn(Some((0.0, 0.0)), None, Some(0)).await?;
+            app.test_engineer(0, 3, Some("Beta"), Some((20.0, 0.0)))
+                .await?;
+            app.test_engineer(0, 5, Some("Gamma"), Some((40.0, 40.0)))
+                .await?;
+            lua(server, STOP).await?;
+            let held = lua(server, OLD).await?;
+            check!(
+                CASE,
+                held == "0: orders corpse, 3: corpse, 5: corpse dead",
+                "what the old mod held: {held}"
+            );
+            no_errors(server)?;
+            server.keep_save(&save).await
+        })
+        .await?;
+    let mut o = StartOptions::port(ports::MIGRATION_2);
+    o.save = Some(save.to_path_buf());
+    o.mod_version = Some("0.2.99".into());
+    session
+        .server(o, async |server: &Server| {
+            let loaded = lua(server, NEW).await?;
+            println!("stopped before the one mark, loaded: {loaded}");
+            check!(
+                CASE,
+                loaded == "0: orders corpse mending, 3: corpse mending, 5: corpse mending dead",
+                "each holds what it held, plus mending: {loaded}"
+            );
+            no_errors(server)
+        })
+        .await
+}
