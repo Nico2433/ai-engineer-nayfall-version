@@ -99,6 +99,20 @@ const SCENES: &[Scene] = &[
             "e.get_item_count({name='gun-turret',quality='uncommon'})==0",
             "said:find('submachine-gun with',1,true)~=nil",
             "said:find('attempt to',1,true)==nil",
+            "said:find(T.uncommon..' uncommon gun-turret',1,true)~=nil",
+            "said:find('I fetch the normal quality only',1,true)~=nil",
+        ],
+    },
+    Scene {
+        name: "arm says what of a better quality a gear chest keeps",
+        on: false,
+        setup: "local c=chest(6.5,0.5,nil,nil,'iron-chest') M.designate(rec,c,'kit') c.insert{name='submachine-gun',count=1,quality='uncommon'}",
+        act: "SAID=helpers.table_to_json(mod('tools').run(0,'defense',{action='arm'}))",
+        meanwhile: "",
+        want: &[
+            "thing(6.5,0.5).get_item_count({name='submachine-gun',quality='uncommon'})==1",
+            "said:find('1 uncommon submachine-gun',1,true)~=nil",
+            "said:find('I fetch the normal quality only',1,true)~=nil",
         ],
     },
 ];
