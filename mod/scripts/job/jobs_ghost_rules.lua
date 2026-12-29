@@ -449,6 +449,10 @@ end
 -- Of the damaged buildings `entities`, those the robots mend: {[unit_number] = true}.
 function M.robots_mend(rec, entities)
   local d = rec.defense
+  if #entities == 0 then
+    if d then d.robots = nil end
+    return {}
+  end
   if not any_robots(rec, rec.entity.surface) then d.robots = nil return {} end
   local old = d.robots
   local state = {left = {}, since = {}, gave_up = {}, health = {}}
