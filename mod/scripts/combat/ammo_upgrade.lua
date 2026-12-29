@@ -182,17 +182,38 @@ function M.fetch_rounds(rec, t, count)
     if name then return steps, name end
   end
 end
--- Finished rounds better than `ctx`'s that the base already has: the takes for `count` of them, or nil. Taking them is never held back.
+-- Finished rounds better than `ctx`'s that the base already has: the takes for up to `count` of them, their name and how many; else
+-- nil and, of each better kind it found none to take of, {item, n, no = the engine's refusal}. Taking them is never held back.
 local function from_base(rec, ctx, than, count)
   if not supply.look_over(rec) then return nil end -- (not read: nothing to say of the chests yet)
-  local found
+  local found, refused = {}, {}
   local name = best(ctx, than, function(n)
     local steps = {}
-    local _, got = supply.take_steps(rec, n, count, steps, {row = "any"})
-    if got > 0 then found = found or {}; found[n] = steps end
+    local _, got, _, _, _, no = supply.take_steps(rec, n, count, steps, {row = "rounds"})
+    if got > 0 then found[n] = {steps, got}
+    else refused[#refused + 1] = {item = n, n = count, no = no} end
     return got
   end)
-  return name and found[name], name
+  if name then return found[name][1], name, found[name][2] end
+  return nil, refused
+end
+-- Says where the first of `refused` (from_base's) lies and why it isn't taken: the sentence is made here. Told once: again when it is
+-- another reason, kind or place, not for a count that moved. ("none" is no reason: the engine says it of the same chest between looks
+-- that name one.)
+local function tell_refused(rec, d, refused)
+  for _, r in ipairs(refused) do
+    local said = shared.supply_said(rec, r, r.item, r.n)
+    if said then
+      local at, was = r.no and r.no.at or {}, d.told_rounds or {}
+      local now = {code = r.no and r.no.code, item = r.item, x = at.x, y = at.y}
+      local again = was.item ~= now.item or now.code ~= "none" and was.code ~= "none" and (was.code ~= now.code or was.x ~= now.x or was.y ~= now.y)
+      if now.code ~= "none" or was.item ~= now.item then d.told_rounds = now end
+      if again then
+        gui.tell(rec, "Better rounds for the turrets: " .. said)
+      end
+      return
+    end
+  end
 end
 -- What else needs the engineer, and whether it is only its other work: keep-busy's reading of the base (rec.auto.ammo_waits).
 local function waiting(rec)
@@ -241,7 +262,7 @@ local function make(rec, e, d, choice)
       name, recipe, times, fetch = M.better_ammo(rec, ctx, choice.loaded, count, held)
       if name then break end
     end
-    if not recipe then return end
+    if not recipe then return tell_refused(rec, d, choice.refused or {}) end
     -- The engineer never stands at this: smelting is set going and collected on a later look, what is fetched is crafted on the next,
     -- and the craft is one of those that keep-busy's work goes on beside.
     plan = {name = name, recipe = recipe.name, times = times, walk = {}, smelting = 0}
@@ -370,10 +391,11 @@ function M.upgrade(rec, e, all)
   if not weakest or d.better_at then return end
   local rounds = math.min(holding[weakest.loaded] * defense_ammo.AMMO_FILL, MOST)
   local want = rounds + keep
-  local taken, made = from_base(rec, weakest, weakest.loaded, want)
+  local taken, made, got = from_base(rec, weakest, weakest.loaded, want)
   if taken then
     d.next_better = game.tick + LOOK
-    jobs.start(rec, "steps", {steps = taken, tolerant = true, defense = "upkeep", describe = "fetching " .. made .. " for the turrets"})
+    local short = got < want and " (" .. got .. " of " .. want .. ": no more is to be had)" or ""
+    jobs.start(rec, "steps", {steps = taken, tolerant = true, defense = "upkeep", describe = "fetching " .. made .. " for the turrets" .. short})
     return
   end
   -- (Its plates are still in the furnace: collected when they are out. The next batch is planned once this one is in, whatever
@@ -383,7 +405,8 @@ function M.upgrade(rec, e, all)
   for _, kind in ipairs(kinds) do
     if kind.loaded == weakest.loaded then turret = turret or kind.turret end
   end
-  d.choice = {tick = game.tick, turret = turret, loaded = weakest.loaded, shares = math.ceil(rounds / defense_ammo.AMMO_FILL), kinds = kinds, foe = foe, foe_in = at and at.loaded}
+  d.choice = {tick = game.tick, turret = turret, loaded = weakest.loaded, shares = math.ceil(rounds / defense_ammo.AMMO_FILL), kinds = kinds, foe = foe, foe_in = at and at.loaded,
+    refused = made}
   d.next_better = game.tick + SOON
 end
 
