@@ -107,6 +107,7 @@ Date: 26. 12. 2026
   Bugfixes:
     - A clear that falls back says so at once, and goes back for its turrets once it's away and safe.
     - A clear counts its ammo however it ends, a hunt that fled or ran out of rounds says so, and turrets a reaction puts down after a failed clear are picked up.
+    - Told to go to the base or a remembered place whose middle is walled in by buildings, it goes to ground beside it.
     - A turret or artillery piece it can't load no longer stops it from repairing, or from making its armor and supplies.
     - Saving while it was still planning an electric outpost no longer stops the game with an error.
     - A siege that may run short of rounds says so before it starts; one that does takes its turrets back and says what is left and how many more it needs.

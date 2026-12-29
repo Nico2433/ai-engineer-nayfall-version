@@ -8,9 +8,11 @@ local deaths = require("scripts.crew.deaths")
 local enemies = require("scripts.core.enemies")
 local shut_in = require("scripts.job.shut_in")
 local gui = require("scripts.ui.gui")
+local locate = require("scripts.core.where")
 local how_near = require("scripts.knowledge.calm")
 
 local P = {}
+local on_point -- (below: step_walk is above it)
 
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
 
@@ -70,7 +72,7 @@ end
 -- What is walked of `walk`'s path from `from`: up to where it comes within reach of the target, which is where it would
 -- stand (a furnace inside a gun's range may be fed from outside it). A leg round something is walked to its end.
 local function walked(from, walk)
-  local points, last, target = {from}, from, walk.target
+  local points, last, target = {from}, from, walk.goal or walk.target
   for i = walk.index or 1, #walk.path do
     local p = walk.path[i].position
     if not walk.by and util.distance(p, target) <= walk.radius then
@@ -139,7 +141,7 @@ local function request_path(rec, walk)
     end
   end
   walk.request = e.surface.request_path{bounding_box = proto.collision_box, collision_mask = mask,
-    start = flying and e.position or path_start(e), goal = walk.by or walk.target, force = e.force, radius = walk.by and 3 or math.max(walk.radius - 0.5, 0.5),
+    start = flying and e.position or path_start(e), goal = walk.by or walk.goal or walk.target, force = e.force, radius = walk.by and 3 or math.max(walk.radius - 0.5, 0.5),
     entity_to_ignore = e, can_open_gates = true, pathfind_flags = {cache = false}}
   storage.path_requests[walk.request] = rec
 end
@@ -211,7 +213,7 @@ local function step_walk(rec, walk, job)
     if not shut_in.tick(rec) then walk.path, walk.no_path, walk.blocked, walk.stuck = nil, nil, nil, nil end
     return nil
   end
-  if util.distance(e.position, walk.target) <= walk.radius then
+  if util.distance(e.position, walk.target) <= walk.radius or walk.goal and util.distance(e.position, walk.goal) <= walk.radius then
     e.walking_state = {walking = false}
     return "arrived"
   end
@@ -231,10 +233,20 @@ local function step_walk(rec, walk, job)
   end
   if walk.no_path then
     e.walking_state = {walking = false}
-    local t = util.pos(walk.target)
     local why = shut_in.crowd(rec)
-    return "No path to (" .. t.x .. "," .. t.y .. ") from here" ..
-      (why and (": " .. why) or " (no way there on foot: water, lava, cliffs or buildings in between)")
+    -- (A named place: free ground round it will do, core/where.beside.)
+    if not why and walk.named then
+      local spot, tried = locate.beside(e.surface, "character", walk.target, e.position, walk.tried or 0)
+      if spot then
+        walk.goal, walk.tried, walk.no_path, walk.blocked = spot, tried, nil, nil
+        return nil
+      end
+    end
+    local t = util.pos(walk.target)
+    local thing = not why and on_point(e.surface, walk.target)[1]
+    return "No path to (" .. t.x .. "," .. t.y .. ") from here" .. (why and (": " .. why) or thing and
+      (" (the point itself is taken by the " .. thing.name .. " there, and there is no way on foot to the ground beside it)")
+      or " (no way there on foot: water, lava, cliffs or buildings in between)")
   end
   if not walk.path then
     e.walking_state = {walking = false}
@@ -255,7 +267,7 @@ local function step_walk(rec, walk, job)
         rest = {}
         for i = walk.index, #walk.path do rest[#rest + 1] = walk.path[i] end
       end
-      local by = danger.way_round(e.surface, e.force, rest, e.position, walk.by or walk.target)
+      local by = danger.way_round(e.surface, e.force, rest, e.position, walk.by or walk.goal or walk.target)
       if by then
         walk.by, walk.path, walk.detours = e.surface.find_non_colliding_position("character", by, 8, 0.5) or by, nil, (walk.detours or 0) + 1
         return nil
@@ -268,13 +280,13 @@ local function step_walk(rec, walk, job)
     walk.index = walk.index + 1
     waypoint = walk.path[walk.index]
   end
-  e.walking_state = {walking = true, direction = util.direction_to(e.position, waypoint and waypoint.position or walk.target)}
+  e.walking_state = {walking = true, direction = util.direction_to(e.position, waypoint and waypoint.position or walk.goal or walk.target)}
   walk.checked = walk.checked or game.tick
   if game.tick - walk.checked >= 30 then
     walk.checked = game.tick
     -- Stuck is no progress toward the waypoint, not only no movement: a character pressed against a wall slides along it, back and forth,
     -- moving more than 0.15 each check and never arriving (a live-test run stood 532000 ticks beside a ruin that way).
-    local goal = waypoint and waypoint.position or walk.target
+    local goal = waypoint and waypoint.position or walk.goal or walk.target
     local d = util.distance(e.position, goal)
     if walk.best_index ~= walk.index or not walk.best_d or d < walk.best_d - 0.3 then
       walk.best_index, walk.best_d, walk.best_tick = walk.index, d, game.tick
@@ -325,7 +337,7 @@ local function approach(rec, job, position, radius, strict)
   if job.turned then position, radius, strict = job.turned, 3, false end
   local walk = job.walk
   if not walk or walk.target.x ~= position.x or walk.target.y ~= position.y or walk.radius ~= radius then
-    walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil}
+    walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil, named = not job.turned and job.named or nil}
     job.walk = walk
   end
   local result = step_walk(rec, walk, job)
@@ -362,12 +374,21 @@ local function check_safe(rec, position, short)
   util.fail(line .. (near and ". That's where your corpse is: recover_corpse goes in and out for it" or ""))
 end
 
+-- The solid things on `target`.
+function on_point(surface, target)
+  local out = {}
+  for _, other in ipairs(surface.find_entities_filtered{position = target}) do
+    if other.type ~= "character" and other.prototype.collision_mask.layers.player then out[#out + 1] = other end
+  end
+  return out
+end
+
 -- How close walk_to has to get: 1.5, or beside whatever solid thing covers the target. (No spot within a tile of a
 -- 3x3 building's center is free, so the pathfinder said "no path" to every such building.)
 local function walk_radius(surface, target)
   local radius = 1.5
-  for _, other in ipairs(surface.find_entities_filtered{position = target}) do
-    if other.type ~= "character" and other.type ~= "cliff" and other.prototype.collision_mask.layers.player then
+  for _, other in ipairs(on_point(surface, target)) do
+    if other.type ~= "cliff" then
       local box = other.bounding_box
       radius = math.max(radius, 1.5 + math.max(box.right_bottom.x - box.left_top.x, box.right_bottom.y - box.left_top.y) / 2)
     end
