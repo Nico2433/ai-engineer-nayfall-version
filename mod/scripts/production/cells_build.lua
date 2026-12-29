@@ -187,8 +187,9 @@ function P.init(M, shared)
     -- (The machine is fuelled right after it goes up, so a batch cut short still fuels it.)
     local fill = fuel and e.get_item_count(fuel) > 0 and {item = F.machine.item, step = {action = "insert", item = fuel,
       count = math.min(FLUID_FUEL, e.get_item_count(fuel)), x = F.machine.position.x, y = F.machine.position.y}} or nil
-    local how, steps, partial = h.stage(rec, w, {label = goal.item .. " fluid line", places = fluid_line.places(b, e.surface, e.force, goal, rec), extra = extra, row = "try", as_stands = true, behind = fill})
+    local how, steps, partial = h.stage(rec, w, {label = goal.item .. " fluid line", places = fluid_line.places(b, e.surface, e.force, goal, rec), extra = extra, row = "goal", behind = fill})
     if how == "wait" then return steps, partial end
+    if how == "taken" then return ground_taken(goal, steps) end
     if #steps == 0 then
       local ok, why = fluid_line.built(rec, goal)
       -- (nil: the sweep it asks for goes on a slice a tick; the line is checked once it's done.)
@@ -644,13 +645,19 @@ function P.init(M, shared)
       local move, why = move_site(rec, goal, h, b, list)
       if move ~= false then return move, why end
     end
-    local how, first, second = h.stage(rec, w, {label = "machines for " .. goal.item, places = block_places(b, list), row = "goal"})
+    local room, back
+    if b.bus then room, back = bus_ends(rec, h) end
+    local how, first, second = h.stage(rec, w, {label = "machines for " .. goal.item, places = block_places(b, list), row = "goal", before = room})
     if how == "taken" then return ground_taken(goal, first) end
     local action, waiting, steps, partial
     if how == "wait" then action, waiting = first, second else steps, partial = first, second end
-    if b.bus then
-      local mine, first, why = bus_ends(rec, w, goal, h, steps)
-      if mine then return first, why end
+    if how == "wait" and back and back[1] then
+      local ends, put, why = h.stage(rec, w, {label = "plate chests", places = back, row = "goal"})
+      if ends == "wait" then return put, why end
+      if ends == "trip" then
+        return {kind = "steps", describe = "putting the plate chests back at the smelting area's end until the bus is built",
+          args = {steps = put}, info = {label = "main bus for " .. goal.item, partial = true}}
+      end
     end
     if not steps then
       -- Waiting for plates to build with: the other goals' machines aren't fed plates meanwhile, or they'd

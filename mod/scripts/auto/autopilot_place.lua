@@ -131,9 +131,17 @@ local REPLANS = 3
 local function taken(rec, steps, t)
   local s, row = ap_core.state(rec), t.row
   s.replans = s.replans or {}
+  -- (What `t.before` picks up is gone by the time the part goes there.)
+  local function leaving(step)
+    local proto = prototypes.item[step.item].place_result
+    for _, x in ipairs(t.before or {}) do
+      if x.action == "pick_up" and geometry.within(x, geometry.footprint(proto, {x = step.x, y = step.y}, step.direction or 0, 0)) then return true end
+    end
+    return false
+  end
   local facts, clear = {}, 0
   for i, step in ipairs(steps) do
-    local stays = step.action == "place"
+    local stays = step.action == "place" and not leaving(step)
       and ap_footprint.ground(rec, {step.item, {x = step.x, y = step.y}, step.direction}, row == "goal" and "goal" or nil).by
     facts[i] = {step = step, stays = stays or nil}
     if stays and decide.ROWS[row].ends then break end
@@ -163,7 +171,7 @@ end
 
 -- The next trip of a plan: what is in its parts' way moved, all it takes got in one go, at most a steps job's 20. `t`: {label, places, extra,
 -- works, opts = the getting's, row = "plan" (its owner makes it anew when a spot is taken: `key` counts that), "goal" (stays where it is, moves
--- nothing) or "try", after = steps that go
+-- nothing) or "try", before = steps that go ahead of the parts, after = steps that go
 -- with the last trip, as_stands = the ground is taken as it stands (not asked, nothing moved), behind = {item, step}: that step goes right
 -- behind the first part of that item}. Keeps nothing but that count. Gives a state and:
 --   "wait": the action or nil, why it waits, and (while things are got) what it gets
@@ -201,7 +209,7 @@ function P.stage(rec, w, t)
   if busy then return "wait", action, waiting, list end
   -- (In a row: the count ends when a trip goes, not at a look taken while things are still being got.)
   if t.row == "plan" then ap_core.state(rec).replans[t.key] = nil end
-  if #steps == 0 and (out or not after[1]) then
+  if #steps == 0 and not (t.before and t.before[1]) and (out or not after[1]) then
     steps.out = out
     return "done", steps
   end
@@ -212,6 +220,7 @@ function P.stage(rec, w, t)
       break
     end
   end
+  for i, step in ipairs(t.before or {}) do table.insert(steps, i, step) end
   local n, all = decide.cut(#steps, rest and 0 or #after)
   while #steps > n do table.remove(steps) end
   all = all and not rest

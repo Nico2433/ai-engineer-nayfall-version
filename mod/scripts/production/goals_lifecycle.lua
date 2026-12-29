@@ -113,6 +113,15 @@ function P.init(M, shared)
     M.block(rec, goal, "ENEMY_NEAR", guns.words .. ": it goes on by itself once that gun is gone", guns.by)
   end
 
+  -- What a goal whose part has something on its spot, which stays, answers: nil and why. One being built is blocked (no nest is blamed for
+  -- it); a finished one only says it.
+  function M.ground_taken(rec, goal, why)
+    why = why .. ": clear it, then resume goal " .. goal.id
+    goal.ground_taken = game.tick
+    if goal.status == "ACTIVE" then M.block(rec, goal, "NO_PLACEMENT", why) end
+    return nil, why
+  end
+
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
   -- `gun`: {x, y} of another force's gun that a walk for it was refused for.
   function M.block(rec, goal, code, text, gun)
