@@ -181,9 +181,8 @@ function M.engage(rec)
   local d = util.distance(e.position, target.position)
   -- What each gun is worth against it, whether or not it reaches yet.
   local function value_of(s)
-    -- (A shell's pellets spread: only those that land at this distance count.)
-    local per = threat.per_shot(s.info, tresist, s.stats.mult) * threat.landed(s.info, d)
-    local value = math.min(per, hp) * s.stats.rate + threat.over_time(s.info, tresist, s.stats.mult)
+    local value = arms.gun_value(e.force, s.gun, {{resist = tresist, health = hp, weight = 1, at = d}}, s.ammo)
+    if value <= arms.NOTHING * 1.01 then value = 0 end -- (it can't hurt it: not a gun to take)
     -- (Rounds left: a gun nearly out is the priority target's, and loses the rest.)
     local rounds = s.count * (prototypes.item[s.ammo].magazine_size or 1)
     if rounds < 10 and target ~= best then value = value * rounds / 10 end
