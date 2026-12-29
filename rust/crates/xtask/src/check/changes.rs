@@ -40,6 +40,7 @@ pub(super) const ROWS: &[Row] = &[
     ("drill-target", "drop_target", "drill.drop_target=e", "core/proto", "where a drill drops is core/proto's"),
     ("spill", "spill_item_stack", "surface.spill_item_stack{}", "", "no engine says what is dropped on the ground yet: don't add another place"),
     ("facing", "direction", "placed.direction=d", "job/build_site", "which way a building faces is job/build_site's, as it puts it down"),
+    ("paste", "copy_settings", "mine.copy_settings(ghost)", "job/build_site", "a lost part's settings are copied by job/build_site, as it is put back"),
     ("color", "color", "entity.color=c", "crew/engineer_body", "the engineer's colour is crew/engineer_body's"),
     ("ghost-tags", "tags", "ghost.tags=t", "knowledge/parts", "a ghost's tags are knowledge/parts'"),
     ("compat-props", "temperature time_to_live time_to_next_effect rocket_parts", "heater.temperature=HOT", "compat/*", "what another mod's entity holds is its pack's (compat/)"),
