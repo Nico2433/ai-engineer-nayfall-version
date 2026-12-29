@@ -20,7 +20,7 @@ fn scenes() -> Vec<Scene> {
         scene(
             "arm (the control: it waits already)",
             "fed(20.5,0.5,'firearm-magazine',150) e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
-            "storage.base_supply=nil tool('defense',{action='arm'}) local j=rec.job T.look=j~=nil and j.steps~=nil and j.steps[1].action=='look'",
+            "storage.base_supply=nil tool('defense',{action='arm'}) local j=rec.job T.look=j~=nil and j.kind=='door'",
             &["T.look", "e.get_item_count('firearm-magazine')>0"],
         ),
         // (The turret goes up in the act: a pass before it would load it.)
@@ -37,7 +37,7 @@ fn scenes() -> Vec<Scene> {
         scene(
             "a clear looks before it judges the fight",
             "fed(20.5,0.5,'gun-turret',20) fed(20.5,8.5,'firearm-magazine',200) s.create_entity{name='biter-spawner',position={90,0},force='enemy'}",
-            "storage.base_supply=nil rec.own_view=nil tool('clear',{x=90,y=0}) local j=rec.job T.look=j~=nil and (j.kind=='look' or j.steps~=nil and j.steps[1].action=='look')",
+            "storage.base_supply=nil rec.own_view=nil tool('clear',{x=90,y=0}) local j=rec.job T.look=j~=nil and j.kind=='door'",
             &["T.look"],
         ),
     ]
