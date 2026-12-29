@@ -164,7 +164,7 @@ local function dispatch(id, name, args)
   end
   if #read == 0 then return handler(rec, args) end
   local note = "(" .. table.concat(read, "; ") .. ")"
-  local ok, result = pcall(handler, rec, args)
+  local ok, result = util.try(handler, rec, args)
   if not ok then
     if type(result) == "table" and type(result.message) == "string" then result.message = result.message .. " " .. note end
     error(result, 0)
