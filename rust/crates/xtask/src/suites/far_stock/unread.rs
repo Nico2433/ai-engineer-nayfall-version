@@ -138,6 +138,17 @@ async fn refused(server: &Server) -> R<()> {
             && !log.contains("of the test raised an unexpected error"),
         "a count before the base is read stops nothing and is in the log: {got} {after}"
     );
+    // (A tool: whoever asked is told the sentence.)
+    let tool = server
+        .lua(&format!(
+            "{PRE} storage.base_supply=nil local t=mod('tools_common').tools t.early=function(r) S.count(r,{{row='gear',exclude={{}}}}) end local ok,why=pcall(mod('tools').run,0,'early',{{}}) t.early=nil rcon.print(tostring(ok)..' '..tostring(type(why)=='table' and why.message or why))"
+        ))
+        .await?;
+    check!(
+        "far-stock/unread",
+        tool.starts_with("false") && tool.contains("still looking"),
+        "a tool that counts too early says so: {tool}"
+    );
     // (No guard at all: the game must print it and go on.)
     let bare = server
         .lua(&format!(
