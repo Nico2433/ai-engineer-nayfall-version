@@ -86,27 +86,43 @@ local function walked(from, walk)
   return points
 end
 
+-- MOVEMENT's no. `code`: "gun" (another force's gun reaches the place or the way there), "danger" (too dangerous to be sent or
+-- to build there) or "way" (no getting there on foot). `at`: the place refused. `by`: what is in the way, when one thing
+-- is: {x, y, name, owner (a player's name, or nil)}. `words`: what the player and the model read; a gun's are made from its
+-- facts, the other two's still come whole from who judged (calm, danger, shut_in).
+local function no(code, words, where, by)
+  return {code = code, words = words, at = {x = where.x, y = where.y}, by = by}
+end
+
+local function gun_words(said)
+  local by, at = said.by, util.pos(said.by)
+  return (by.owner and (by.owner .. "'s ") or "Enemy ") .. by.name .. " at (" .. at.x .. ", " .. at.y .. ") reaches " ..
+    (said.reaches == "place" and "that place" or "the way there")
+end
+
+local function refuse(said)
+  util.fail(said.words, said)
+end
+
 -- A way that still goes under another force's fixed gun (core/enemies.gun_over), once no way round is left, isn't walked: the
--- job ends here, saying whose gun and where. `rec.guns_refused` keeps the gun for who asked (a goal waits for it to be gone),
--- `rec.guns_left` the spot, which autopilot leaves out while the gun stands.
+-- job ends here, saying whose gun and where (who asked waits for it to be gone, by the no's `by`), and `rec.guns_left` the spot, which autopilot leaves out while the gun stands.
 local function refuse_guns(rec, walk)
   local e = rec.entity
   local gun, where = enemies.gun_over(e.surface, e.force, walked(e.position, walk))
   if not gun then return end
   if walk.by then where = "way" end
   local owner = gun.force.players[1]
-  local at = util.pos(gun.position)
-  local message = (owner and (owner.name .. "'s ") or "Enemy ") .. gun.name .. " at (" .. at.x .. ", " .. at.y .. ") reaches " ..
-    (where == "place" and "that place" or "the way there")
-  rec.guns_refused = {message = message, x = gun.position.x, y = gun.position.y}
+  local said = no("gun", nil, walk.target, {x = gun.position.x, y = gun.position.y, name = gun.name, owner = owner and owner.name or nil})
+  said.reaches = where
+  said.words = gun_words(said)
   local key = walk.target.x .. "," .. walk.target.y
   local from = where == "way" and {x = e.position.x, y = e.position.y} or nil
   rec.guns_left = rec.guns_left or {}
   if not rec.guns_left[key] and rec.job and rec.job.auto then
-    gui.note(rec.id, message .. ": I leave (" .. util.pos(walk.target).x .. ", " .. util.pos(walk.target).y .. ") out while it stands.")
+    gui.note(rec.id, said.words .. ": I leave (" .. util.pos(walk.target).x .. ", " .. util.pos(walk.target).y .. ") out while it stands.")
   end
   rec.guns_left[key] = {x = gun.position.x, y = gun.position.y, from = from}
-  util.fail(message)
+  refuse(said)
 end
 
 -- Where a path is asked from. (Pressed against water its box reaches over the shore, and the pathfinder answers "no path" to
@@ -376,7 +392,7 @@ local function approach(rec, job, position, radius, strict)
     if job.turned then util.fail(job.turned.why) end
     return true
   end
-  if result then util.fail(result) end
+  if result then refuse(no("way", result, position)) end
   return false
 end
 
@@ -387,7 +403,7 @@ local CORPSE_NEAR = 8
 local function check_spot(rec, position)
   local a = danger.assess(rec.entity.surface, position, rec.entity.force)
   if a.level == "deadly" then
-    util.fail(serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")")
+    refuse(no("danger", serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")", position))
   end
 end
 
@@ -402,7 +418,7 @@ local function check_safe(rec, position, short)
     local bare = how_near.outrun(rec.entity, position)
     return spot, bare and (line and (line .. ". " .. bare) or bare) or line
   end
-  util.fail(line .. (near and ". That's where your corpse is: recover_corpse goes in and out for it" or ""))
+  refuse(no("danger", line .. (near and ". That's where your corpse is: recover_corpse goes in and out for it" or ""), position))
 end
 
 -- The solid things on `target`.
@@ -430,10 +446,14 @@ end
 P.approach = approach
 P.turn_back = turn_back
 
--- The nest or worm that holds the ground at `position` (core/enemies) and would be on the engineer there now (knowledge/danger), if any.
+-- The no to building at `position` because a nest or worm holds the ground there (core/enemies) and would be on the engineer
+-- there now (knowledge/danger), or nil.
 function P.nest_on(e, position)
   local base = enemies.base_near(enemies.enemy_bases(e.surface, position, 64, e.force), position)
-  if base and danger.assess(e.surface, position, e.force).base then return base end
+  if base and danger.assess(e.surface, position, e.force).base then
+    return no("danger", "an enemy " .. base.name .. " at " .. math.floor(base.position.x) .. "," .. math.floor(base.position.y) ..
+      " is too close to build at " .. serpent.line(util.pos(position)) .. ": destroy it (the clear tool there, or turrets)", position, {x = base.position.x, y = base.position.y, name = base.name})
+  end
 end
 P.wait_for_robots = wait_for_robots
 P.check_safe, P.check_spot = check_safe, check_spot

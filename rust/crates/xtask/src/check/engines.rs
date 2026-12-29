@@ -64,6 +64,7 @@ pub(super) const ROWS: &[Row] = &[
     ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle* crew/vehicle_route", "driving and boarding are the vehicle engine's (combat/vehicle*, crew/vehicle_route)"),
     ("evade", r#"\bkind="evade""#, r#"{kind="evade"}"#, "combat/defense_reaction", "getting out of a fight is the reaction's to start: ask it (defense.look, defense.fall_back)"),
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
+    ("walk-no", r#"\b(?:refused_by_gun|guns_refused)\b|[:.](?:find|match)\([^\n]*["'][^\n]*(?:reaches (?:that place|the way)|too dangerous for|too close to build|No path to|couldn't walk)"#, r#"why:find("reaches the way",1,true)"#, "job/jobs_walking", "why a walk was refused is in its no (util.walk_no, job.no): read its code, never its words"),
     // Building and taking down.
     ("ground", r"\bgeometry\.in_the_way\(|\bgoals\.reservation\(", "goals.reservation(rec,s,box)", "job/ground", "what keeps a building from a spot is GROUND's to say: ask ground.at"),
     ("put-down", r"\bshut_in\.stand\(|\bnext_in_the_way\(|\bbuild_site\.place\(", "shut_in.stand(e,box)", "job/put_down", "who walks to a spot, clears it, steps out of the way and builds is job/put_down: hand it the part. build_site.place puts up at once, within reach, for what has no time for that"),
