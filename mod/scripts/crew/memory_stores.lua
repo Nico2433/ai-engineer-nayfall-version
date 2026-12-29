@@ -7,24 +7,24 @@ local util = require("scripts.core.util")
 local P = {}
 
 function P.init(M)
-  -- How many of `item` a chest still takes, less what `taken[unit]` ({[item] = n}) was already promised to it: its own room for the
-  -- item (partial stacks and empty slots), less the slots the other promised items will need.
-  local function room(chest, item, taken)
+  -- How many of `it` ({item, quality}) a chest still takes, less what `taken[unit]` ({{item, quality, n}, ...}) was already promised to
+  -- it: its own room for it (partial stacks and empty slots), less the slots the other promised ones will need.
+  local function room(chest, it, taken)
     local inv = chest.get_inventory(defines.inventory.chest)
     if not inv then return 0 end
-    local mine = (taken and taken[chest.unit_number]) or {}
-    local free = inv.get_insertable_count(item)
-    local stack = math.max(prototypes.item[item].stack_size or 1, 1)
-    for other, n in pairs(mine) do
-      free = free - (other == item and n or math.ceil(n / math.max(prototypes.item[other].stack_size or 1, 1)) * stack)
+    local free = inv.get_insertable_count({name = it.item, quality = it.quality or "normal"})
+    local stack = math.max(prototypes.item[it.item].stack_size or 1, 1)
+    for _, o in ipairs(taken[chest.unit_number] or {}) do
+      local same = o.item == it.item and o.quality == it.quality
+      free = free - (same and o.n or math.ceil(o.n / math.max(prototypes.item[o.item].stack_size or 1, 1)) * stack)
     end
     return math.max(free, 0)
   end
 
-  -- Where `items` ({{item, count}}) go among `tiers` (lists of chest entities, any role: the caller says which, best first): within a tier
+  -- Where `items` ({{item, count, quality (when not normal)}}) go among `tiers` (lists of chest entities, any role: the caller says which, best first): within a tier
   -- each item goes to a chest that already holds it and has room, else to the first with room, nearest the engineer first; what a tier
-  -- can't take goes on to the next tier. Returns the placements {{item, count, chest}} and what no chest took {{item, count}}; nothing
-  -- is moved.
+  -- can't take goes on to the next tier. Returns the placements {{item, count, quality, chest}} and what no chest took {{item, count,
+  -- quality}}; nothing is moved.
   function M.store_plan(rec, tiers, items)
     local from = rec.entity.position
     local sorted = {}
@@ -40,21 +40,22 @@ function P.init(M)
       for _, list in ipairs(sorted) do
         -- (Holders first, then the rest, each in distance order.)
         local order = {}
-        for _, c in ipairs(list) do if c.get_item_count(it.item) > 0 then order[#order + 1] = c end end
-        for _, c in ipairs(list) do if c.get_item_count(it.item) == 0 then order[#order + 1] = c end end
+        local which = {name = it.item, quality = it.quality or "normal"}
+        for _, c in ipairs(list) do if c.get_item_count(which) > 0 then order[#order + 1] = c end end
+        for _, c in ipairs(list) do if c.get_item_count(which) == 0 then order[#order + 1] = c end end
         for _, c in ipairs(order) do
           if want <= 0 then break end
-          local n = math.min(want, room(c, it.item, taken))
+          local n = math.min(want, room(c, it, taken))
           if n > 0 then
-            placed[#placed + 1] = {item = it.item, count = n, chest = c}
+            placed[#placed + 1] = {item = it.item, count = n, quality = it.quality, chest = c}
             local t = taken[c.unit_number] or {}
-            t[it.item] = (t[it.item] or 0) + n
+            t[#t + 1] = {item = it.item, quality = it.quality, n = n}
             taken[c.unit_number] = t
             want = want - n
           end
         end
       end
-      if want > 0 then left[#left + 1] = {item = it.item, count = want} end
+      if want > 0 then left[#left + 1] = {item = it.item, count = want, quality = it.quality} end
     end
     return placed, left
   end

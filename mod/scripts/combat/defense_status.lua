@@ -269,7 +269,7 @@ jobs.kinds.equip = {
     local origin = {}
     for _, w in ipairs(step.wants) do origin[w.unit] = not w.step or nil end -- (what came from elsewhere ends in a gear chest)
     local items = {}
-    for _, s in ipairs(M.kit.surplus(rec, step.wants.feeds)) do items[#items + 1] = {item = s.item, count = s.count} end
+    for _, s in ipairs(M.kit.surplus(rec, step.wants.feeds)) do items[#items + 1] = {item = s.item, count = s.count, quality = s.quality} end
     -- (Where it came from, then the kit chests, then the rest: a full chest passes it on; with every one full it says so once.)
     local returns, left = M.kit.give_back(rec, items, origin, "return")
     for _, st in ipairs(returns) do

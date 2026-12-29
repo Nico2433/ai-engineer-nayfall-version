@@ -1,8 +1,9 @@
 //! A given chest's items at another quality: a blueprint's bill counts the uncommon inserters in it, and the ghosts are built
 //! with them. And a thing of another quality in the base's chests stops nobody from arming.
-use super::scenes::{Scene, run};
+use super::scenes::{CLEAN, PRE, Scene, ready, run};
 use crate::server::Server;
-use crate::{R, check_eq};
+use crate::suites::util::wait_ticks;
+use crate::{R, check, check_eq};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -75,6 +76,18 @@ const SCENES: &[Scene] = &[
         ],
     },
     Scene {
+        name: "stow carries the quality",
+        on: false,
+        setup: "M.designate(rec,chest(6.5,0.5,nil,nil,'iron-chest'),'storage') local p=e.get_main_inventory() p.insert{name='pistol',count=2,quality='uncommon'} p.insert{name='pistol',count=1}",
+        act: "tool('defense',{action='stow'})",
+        meanwhile: "",
+        want: &[
+            "e.get_main_inventory().get_item_count({name='pistol',quality='uncommon'})==0",
+            "thing(6.5,0.5).get_item_count({name='pistol',quality='uncommon'})==2",
+            "thing(6.5,0.5).get_item_count('pistol')==1",
+        ],
+    },
+    Scene {
         name: "arm with turrets of another quality in the base's chest",
         on: true,
         setup: "fed(20.5,0.5,'gun-turret',60).insert{name='gun-turret',count=30,quality='uncommon'} fed(20.5,4.5,'firearm-magazine',150) e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
@@ -90,8 +103,37 @@ const SCENES: &[Scene] = &[
     },
 ];
 
+/// The idle give-back of gear beyond the loadout: it runs by itself, so the case waits for it.
+async fn give_back(server: &Server) -> R<()> {
+    server
+        .lua(&format!(
+            "{PRE}{CLEAN} settings.global['ai-engineer-use-force-production']={{value=false}} M.designate(rec,chest(6.5,0.5,nil,nil,'iron-chest'),'kit') \
+             e.get_main_inventory().insert{{name='pistol',count=2,quality='uncommon'}} rec.defense={{kit_on=true}} rcon.print(1)"
+        ))
+        .await?;
+    ready(server).await?;
+    let held = format!(
+        "{PRE} rcon.print(e.get_main_inventory().get_item_count({{name='pistol',quality='uncommon'}})..' '..thing(6.5,0.5).get_item_count({{name='pistol',quality='uncommon'}}))"
+    );
+    let mut now = server.lua(&held).await?;
+    for _ in 0..80 {
+        if now.starts_with("0 ") && now.trim() != "0 0" {
+            break;
+        }
+        wait_ticks(server, 60).await?;
+        now = server.lua(&held).await?;
+    }
+    check!(
+        "far-stock/quality",
+        now.starts_with("0 ") && now.trim() != "0 0",
+        "the idle give-back puts the uncommon pistol it doesn't wear in the kit chest: in pack, in chest = {now}"
+    );
+    Ok(())
+}
+
 pub(super) async fn arms(server: &Server) -> R<()> {
-    run(server, "far-stock/quality", SCENES).await
+    run(server, "far-stock/quality", SCENES).await?;
+    give_back(server).await
 }
 
 pub(super) async fn cases(server: &Server) -> R<()> {
