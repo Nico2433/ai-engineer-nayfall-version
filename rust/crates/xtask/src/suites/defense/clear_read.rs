@@ -15,6 +15,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         o.space_age = true;
         o
     };
+    if wanted("clearmaking") {
+        session.server(options(), clear_making).await?;
+    }
     if wanted("noround") {
         session.server(options(), no_round).await?;
     }
@@ -621,6 +624,60 @@ async fn judges(server: &Server) -> R<()> {
             .await?;
             println!("table\tjudges\t{name}\t{body}\t{said}");
         }
+    }
+    Ok(())
+}
+
+/// Biters on it while it makes what a clear lacks: the turrets put down against them are picked up when the fight is over, as
+/// in the clear's own fight, so what was made for it is still at hand.
+async fn clear_making(server: &Server) -> R<()> {
+    let case = "defense/clearmaking";
+    let mut feed = kitnext::world(server).await?;
+    say(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface e.clear_items_inside() \
+         e.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} \
+         e.insert{name='submachine-gun'} e.insert{name='gun-turret',count=1} e.insert{name='firearm-magazine',count=8} \
+         local c=s.create_entity{name='steel-chest',position={0.5,-5.5},force='player'} c.insert{name='iron-plate',count=900} c.insert{name='copper-plate',count=300} \
+         mod('memory').designate(r,c,'storage') r.own_view=nil \
+         for _,n in ipairs({{'biter-spawner',60,-6},{'biter-spawner',60,6},{'small-worm-turret',56,0},{'small-worm-turret',66,0}}) do s.create_entity{name=n[1],position={n[2],n[3]},force='enemy'}.disabled_by_script=true end \
+         rcon.print(1)").await?;
+    feed.poll().await?;
+    tool(&feed, "clear", json!({"x": 60, "y": 0})).await?;
+    // (Bitten while the clear's making is under way.)
+    until(server, "the making", 60.0, "local r=storage.engineers[0] local e=r.entity local j=r.job if not (j and j.kind=='steps' and j.then_job) then rcon.print('') return end \
+         for i=1,4 do local u=e.surface.create_entity{name='small-biter',position={e.position.x+14,e.position.y+i*2-5},force='enemy'} u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.none} end \
+         rcon.print('true')").await?;
+    let look = "local r=storage.engineers[0] local j=r.job local n=0 while j do if j.kind=='evade' then n=1 end j=j.aside end \
+         rcon.print(n..' '..game.surfaces[1].count_entities_filtered{type='ammo-turret'})";
+    let (mut evaded, mut up) = (false, 0);
+    let begin = std::time::Instant::now();
+    loop {
+        let said = say(server, look).await?;
+        let n: Vec<u32> = said
+            .split_whitespace()
+            .filter_map(|w| w.parse().ok())
+            .collect();
+        if n.first() == Some(&1) {
+            evaded = true;
+            up = up.max(n.get(1).copied().unwrap_or(0));
+        } else if evaded {
+            println!(
+                "clearmaking: {up} turrets up against them, {:?} after",
+                n.get(1)
+            );
+            check!(case, up > 0, "it puts turrets down");
+            check!(
+                case,
+                n.get(1) == Some(&0),
+                "and picks them up: {said} standing"
+            );
+            break;
+        }
+        check!(
+            case,
+            begin.elapsed().as_secs() < 90,
+            "no fight and its end: {said}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     Ok(())
 }

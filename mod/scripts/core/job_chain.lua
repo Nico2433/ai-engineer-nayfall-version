@@ -25,6 +25,11 @@ function M.find(rec, fn)
   return look(rec, "held_order")
 end
 
+-- The first of the jobs under `job` (set aside, or waiting for it) that `fn` answers true for; else nil.
+function M.under(job, fn)
+  return (M.find({job = job}, function(j) return j ~= job and fn(j) end))
+end
+
 -- The same as a list.
 function M.jobs(rec)
   local out = {}
