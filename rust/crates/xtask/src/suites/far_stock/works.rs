@@ -190,6 +190,8 @@ async fn chest(server: &Server, fed: bool) -> R<()> {
 async fn halves(server: &Server) -> R<()> {
     const CASE: &str = "far-stock/halves";
     let fill = "local c=thing(20.5,8.5) c.insert{name='iron-plate',count=1000-c.get_item_count('iron-plate')} B.ready(rec)";
+    // (An engineer an earlier case left, its kit on, would restock out of this chest: CLEAN resets only two.)
+    server.lua(&format!("{PRE} for _,r in pairs(storage.engineers) do pcall(J.cancel,r) r.defense={{kit_on=false}} end rcon.print(1)")).await?;
     // Filled by hand, and a loader draws on it: onto twenty belts from the first order on, some 150 plates.
     server
         .lua(&format!("{PRE}{CLEAN} settings.global['ai-engineer-use-force-production']={{value=true}} {LOADER} rcon.print(1)"))

@@ -137,7 +137,9 @@ function M.have(rec, item)
   for _, c in ipairs(chests.list) do
     if c.valid then n = n + c.get_item_count(item) end
   end
-  if base_supply.on() then return n + base_supply.available(rec, item, nil, chests.seen) end
+  if base_supply.on() then
+    return n + base_supply.available(rec, item, nil, chests.seen) + supply.by_index(rec, item, nil, chests.seen)
+  end
   local locked
   for _, pad in ipairs(base_supply.pads(e.surface, e.force)) do
     local k = pad.get_item_count(item)

@@ -288,8 +288,20 @@ function M.by_script(result, what)
   return result
 end
 
-function M.fail(message)
-  error({expected = true, message = message}, 0)
+-- (A localised string as well: raised where nothing guards - a script typed at the console - the game prints it; a table it can't read
+-- aborts the game.)
+function M.expected(message, fields)
+  local err = {"", message, expected = true, message = message}
+  for k, v in pairs(fields or {}) do err[k] = v end -- (into a table: the order is no decision)
+  return err
+end
+
+-- `walk`: MOVEMENT's no (job/jobs_walking), {code, words, at, by}, when the failure is one. Who builds new words round a
+-- caught failure passes it on (M.walk_no), and who wants to know why reads it, never the words.
+function M.fail(message, walk) error(M.expected(message, {walk = walk}), 0) end
+
+function M.walk_no(err)
+  return type(err) == "table" and err.walk or nil
 end
 
 -- `fn(...)` with `t[key] = value` for as long as it runs, then the old value again, whatever happens; its error is raised again. For what a
@@ -315,6 +327,15 @@ end
 -- machine and not another.
 local logged = {}
 function M.log_fault(said, err)
+  -- (A count asked before the base was read: an expected refusal, but its asker forgot to wait. The log says which.)
+  if type(err) == "table" and err.not_read then
+    local line = said .. ": not_read, asked for a count before the base was read"
+    if not logged[line] then
+      logged[line] = true
+      log("[ai-engineer] " .. line)
+    end
+    return false
+  end
   if type(err) == "table" and (err.expected or err.pending) then return false end
   local text = said .. " raised an unexpected error: " .. (type(err) == "table" and serpent.line(err) or tostring(err))
   if not logged[text] then
@@ -334,7 +355,7 @@ end
 -- player's game. (Whatever reaches this far is said, an error of util.fail's too.) False after a fault, else true and fn's first answer.
 function M.guarded(what, id, fn, ...)
   local ok, out = pcall(fn, ...)
-  if not ok then M.unexpected(what .. " of engineer #" .. id, M.words(out), id, what) return false end
+  if not ok then M.unexpected(what .. " of engineer #" .. id, type(out) == "table" and out.not_read and out or M.words(out), id, what) return false end
   return true, out
 end
 

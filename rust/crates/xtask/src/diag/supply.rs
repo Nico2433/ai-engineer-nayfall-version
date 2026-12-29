@@ -98,7 +98,7 @@ async fn round(server: &Server, where_: &str) -> R<()> {
             (
                 "stock and 20 items",
                 ITEMS,
-                "local st=S.stock(rec,{}) for _,it in ipairs(items) do st(it) end",
+                "local st=S.so_far(rec,{}) for _,it in ipairs(items) do st(it) end",
             ),
             ("left, a plate", "", "S.left(rec,'iron-plate',50)"),
             (

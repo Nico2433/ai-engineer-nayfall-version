@@ -73,12 +73,12 @@ local function clear(e, st, rec, part)
   return true
 end
 
--- A tick of the walk to `spot`: true once there; false and MOVEMENT's words when it says it can't. (A bug is raised as it came.)
+-- A tick of the walk to `spot`: true once there; false, MOVEMENT's words and its no when it says it can't. (A bug is raised as it came.)
 local function walk(rec, job, spot, radius)
   local ok, there = pcall(approach, rec, job, spot, radius)
   if ok then return there end
   if type(there) ~= "table" or not there.expected then error(there, 0) end
-  return false, there.message
+  return false, there.message, there.walk
 end
 
 local function ground_of(rec, part)
@@ -99,14 +99,14 @@ end
 -- look(rec, job): its last look, in the tick it builds: nil, or why not;
 -- build(rec, job): builds it: what was built, nil when the game said no.
 -- Returns nil while at it; what was built; or nil and a no {code, why (words), answer (GROUND's)}:
--- "way" (MOVEMENT's words), GROUND's code, "look", "game".
+-- "way" (MOVEMENT's words, and its no as `walk`), GROUND's code, "look", "game".
 function M.tick(rec, job, part, ask)
   local e, st = rec.entity, job.down
   if not st then st = {} job.down = st end
   if st.aside then
-    local there, why = walk(rec, job, st.aside, 0.5)
+    local there, why, said = walk(rec, job, st.aside, 0.5)
     -- (An order fails with the walk; a ghost is built from where it stands.)
-    if why and part.row == "order" then return nil, {code = "way", why = why} end
+    if why and part.row == "order" then return nil, {code = "way", why = why, walk = said} end
     if not (there or why) then return nil end
     st.aside, job.walk = nil, nil
     if why then st.out, st.stepped = nil, true end
@@ -114,8 +114,8 @@ function M.tick(rec, job, part, ask)
   -- (Pulled away since it stepped aside: it starts over.)
   if not (st.out and util.distance(e.position, st.out) <= 1) then
     if st.out then st.out, st.stepped = nil, nil end
-    local there, why = walk(rec, job, part.position, near(e))
-    if why then return nil, {code = "way", why = why} end
+    local there, why, said = walk(rec, job, part.position, near(e))
+    if why then return nil, {code = "way", why = why, walk = said} end
     if not there then return nil end
   end
   if ask.held and not ask.held(rec, job) then return nil end

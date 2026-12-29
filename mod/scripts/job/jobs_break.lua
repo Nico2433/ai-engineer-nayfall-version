@@ -18,7 +18,7 @@
 --   4 its own      keep_busy (the goals and an order's drills too; it asks the keep-fed order's action itself), pack, refill (turrets low),
 --                  better_ammo, repairs, kit and kit_pass. Among these no order but the clocks: keep-busy and the turrets' upkeep take
 --                  turns (defense.upkeep_turn), upkeep, repairs and kit share a clock and go in that order (events_ticks, `upkeep`)
--- A Stop (crew/stopped) is a fact read here, as the paused queue is: it holds corpse, replace, keep_fed and repairs; the kit's walks ask it
+-- A Stop (crew/stopped) is a fact read here, as the paused queue is: it holds corpse, replace, keep_fed, repairs, pack and sally; the kit's walks ask it
 -- themselves (kit_stock).
 -- Without walk or job, so in no order: rod (a lightning rod beside it), armour, leave_seat (its own work may get it out of a vehicle).
 -- fall_back: getting away from what it can't meet, at once: over any job but one that gets away already.
@@ -89,7 +89,7 @@ local TAKES = {
   keep_busy = function(rec) return not (rec.job or rec.crafting or talking(rec)) and "free" or nil end,
   -- (Keep-busy's look sends for the turrets: free as that is.)
   guard = function(rec) return not (rec.job or rec.crafting or talking(rec) or locate.aboard(rec)) and "free" or nil end,
-  pack = function(rec) return hands(rec) and not (kit_off(rec) or crafts.held(rec) or locate.aboard(rec)) and "free" or nil end,
+  pack = function(rec) return hands(rec) and not (kit_off(rec) or stopped.holds(rec, "pack") or locate.aboard(rec)) and "free" or nil end,
   -- (In a seat too: it loads what the seat reaches. Its crafting goes on while it walks: ammo goes first in the craft queue.)
   refill = function(rec) return idle(rec) and "free" or nil end,
   better_ammo = function(rec) return idle(rec) and not crafts.busy(rec) and "free" or nil end,
@@ -141,7 +141,7 @@ function M.may_break(rec, why, other)
   local kind = job and kinds[job.kind]
   local says = kind and kind.fighting and kind.fighting(rec, job)
   if why == "hit" and says == "fighting" then return nil, "fighting" end
-  if why == "sally" and (locate.aboard(rec) or kit_off(rec) or crafts.held(rec) or (other and not idle(rec))) then return nil end
+  if why == "sally" and (locate.aboard(rec) or kit_off(rec) or stopped.holds(rec, "sally") or (other and not idle(rec))) then return nil end
   -- (In a vehicle's seat nothing is done on foot: only a hit on the vehicle itself has it drive off.)
   if vehicle and why ~= "vehicle_hit" then return nil end
   if not job then return "free" end

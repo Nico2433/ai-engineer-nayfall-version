@@ -82,6 +82,126 @@ end
 local function outruns(e, en)
   return not ranged(en) and faster(e, en.prototype)
 end
+-- Where a flight goes: one answer, from where they are, where turrets with rounds are and where home is, kept while it is good.
+-- Turrets first, then home, then open ground away from them. A place is given up for a reason - they are between it and the body,
+-- or it got home and they are on it still, or the turrets fell - and isn't taken again this flight: going back and forth goes
+-- nowhere and is bitten all the while. A turret right beside is taken whatever was given up, unless the flight is from turrets
+-- that couldn't hold (`job.keep`: a fall back, a withdrawal): there, turrets they are on are given up too. Biters that catch it
+-- bar no turrets by being on the way to them: they bite wherever it runs, and only turrets end that chase.
+local BESIDE = 12 -- tiles: at home, this near they are on it; a turret this near covers it
+-- Whether they are between the body and `at`: more than half of them are ahead on that way and nearer to the body than it is.
+-- (Asked of every turret in reach: arithmetic on `spots`, not reads.)
+local function between(e, at, list)
+  local p, n = e.position, 0
+  local px, py, ax, ay = p.x, p.y, at.x, at.y
+  local dx, dy = ax - px, ay - py
+  local len = dx * dx + dy * dy
+  for i = 1, #list do
+    local q = list[i].position
+    local ex, ey = q.x - px, q.y - py
+    local d, on = ex * ex + ey * ey, ex * dx + ey * dy
+    if d < len and on > 0 and 4 * on * on > d * len and (q.x - ax) ^ 2 + (q.y - ay) ^ 2 < len then
+      n = n + 1
+      if 2 * n > #list then return true end
+    end
+  end
+  return false
+end
+-- Where they stand, read once a decision: all of them, and those that don't catch it.
+local function spots(e, list)
+  local all, slow, catches = {}, {}, {}
+  for i, en in ipairs(list) do
+    local name = en.name
+    if catches[name] == nil then catches[name] = outruns(e, en) end
+    all[i] = {position = en.position}
+    if not catches[name] then slow[#slow + 1] = all[i] end
+  end
+  return all, slow
+end
+-- Whether the body has ground to stand on at `p`.
+local function standable(e, p)
+  local free = e.surface.find_non_colliding_position("character", p, 0.5, 0.25)
+  return free ~= nil and util.distance(free, p) < 0.5
+end
+-- Whether there is ground to walk on along the heading `a`.
+local function ground(e, a)
+  for d = 2, 10, 2 do
+    local p = {x = e.position.x + math.cos(a) * d, y = e.position.y + math.sin(a) * d}
+    if not standable(e, p) then return false end
+  end
+  return true
+end
+local function ahead(e, a) return {x = e.position.x + math.cos(a) * 40, y = e.position.y + math.sin(a) * 40} end
+-- A point to run for when there is no place to: along the heading held in `job.away`, first taken from their middle and turned
+-- only as far as it takes to have ground ahead and them not on it; taken again only when that stops being so.
+local function open_way(e, job, list)
+  local a = job.away
+  if a and ground(e, a) and not between(e, ahead(e, a), list) then return ahead(e, a) end
+  local x, y = 0, 0
+  for _, en in ipairs(list) do x, y = x + en.position.x, y + en.position.y end
+  local from = #list > 0 and math.atan2(e.position.y - y / #list, e.position.x - x / #list) or a or 0
+  job.away = from
+  for k = 0, 15 do
+    local turned = from + (k % 2 == 0 and 1 or -1) * math.ceil(k / 2) * math.pi / 8
+    if ground(e, turned) and not between(e, ahead(e, turned), list) then job.away = turned break end
+  end
+  return ahead(e, job.away)
+end
+-- Whether the turret `t` is no place to go now, by those of `list` on the way to it (`ahead`: all of them, or only the slow).
+local function barred(e, job, t, list, ahead)
+  if not job.keep then return util.distance(e.position, t.position) > BESIDE and between(e, t.position, ahead) end
+  if between(e, t.position, ahead) then return true end
+  local near = geometry.nearest(list, t.position)
+  return near ~= nil and util.distance(t.position, near.position) < util.distance(e.position, near.position)
+end
+-- The point to flee to and what it is, `list` the attackers about; `job` keeps what was chosen (`refuge`) and given up (`spent`).
+local function flee_to(rec, job, list, now)
+  local e, slow = rec.entity, nil
+  list, slow = spots(e, list)
+  job.spent = job.spent or {}
+  local kept = job.refuge
+  local fell = kept and kept.turret and not (kept.turret.valid and arms.can_fire(kept.turret))
+  -- (Looked for once a second: the farther search is wide.)
+  if not kept or fell or now - kept.tick >= 60 then
+    kept = {tick = now}
+    job.refuge = kept
+    -- (Falling back, turrets with none of them on the way first: those that catch it come from the ones it leaves.)
+    local tries = {{slow, 60}, {slow, REFUGE_FAR}}
+    if job.keep and #slow < #list then tries = {{list, 60}, {list, REFUGE_FAR}, tries[1], tries[2]} end
+    for _, try in ipairs(tries) do
+      local ahead, within = try[1], try[2]
+      local best, nearest
+      for _, t in ipairs(arms.defenders(e.surface, e.force, e.position, within)) do
+        local d = util.distance(e.position, t.position)
+        if (not nearest or d < nearest) and (d <= BESIDE and not job.keep or not job.spent[t.unit_number])
+          and not barred(e, job, t, list, ahead) then
+          best, nearest = t, d
+        end
+      end
+      if best then kept.turret = best break end
+    end
+  end
+  local function toward(at, where)
+    kept.at = at -- (where it is making for, read beside the job)
+    return at, where
+  end
+  local turret = kept.turret
+  if turret then
+    if not barred(e, job, turret, list, slow) then return toward(turret.position, "its loaded turrets") end
+    job.spent[turret.unit_number], kept.turret = true, nil
+  end
+  if not job.spent.home then
+    local home = locate.home_or_spawn(rec)
+    local caught = false
+    if util.distance(e.position, home) <= 6 then
+      for _, en in ipairs(list) do caught = caught or util.distance(e.position, en.position) <= BESIDE end
+    end
+    if not (caught or between(e, home, list)) then return toward(home, "home") end
+    job.spent.home = true
+  end
+  return toward(open_way(e, job, list), "away from them")
+end
+M.flee_to = flee_to
 local function attackers(hostile)
   local out = {}
   for _, en in ipairs(hostile) do if en.type ~= "unit-spawner" and enemies.can_fire(en) then out[#out + 1] = en end end
@@ -184,9 +304,8 @@ local function probe(e, fires)
   for i, d in ipairs(STEP_DIRS) do
     local a = math.rad(d[1])
     local target = {x = e.position.x + math.cos(a) * 1.6, y = e.position.y + math.sin(a) * 1.6}
-    local free = e.surface.find_non_colliding_position("character", target, 0.5, 0.25)
     local entry = {a = a, dir = defines.direction[d[2]], free = false, cost = 0}
-    if free and util.distance(free, target) < 0.5 then
+    if standable(e, target) then
       local on = burning(fires, target, 1.6)
       local beyond = burning(fires, {x = e.position.x + math.cos(a) * 3.6, y = e.position.y + math.sin(a) * 3.6}, 1.6)
       entry.free, entry.cost = true, (inside and 2 or 1.5) * math.min(on, 3) + (inside and 1 or 0.5) * math.min(beyond, 3)
@@ -592,17 +711,7 @@ jobs.kinds.evade = {
             local nearest = nearest_of(e, list)
             job.dropped, job.put = drop_turrets(rec, nearest and nearest.position)
           elseif turret or job.stance == "retreating" then
-            -- (Looked for once a second: the farther search is wide.)
-            if not job.refuge or now - job.refuge.tick >= 60 then
-              local p, w = refuge(rec)
-              job.refuge = {tick = now, at = p, where = w}
-            end
-            local at, where = job.refuge.at, job.refuge.where
-            -- (Home near the threat would lead it there; home or a turret nearer the threat than it stands is no way out: away, then.)
-            local near = nearest_of(e, list)
-            if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or (where == "home" and util.distance(at, near.position) < 30)) then
-              at, where = geometry.toward(e.position, near.position, -40), "away from them (home is on their side)"
-            end
+            local at, where = flee_to(rec, job, list, now)
             job.to = where
             if util.distance(e.position, at) > (where == "its loaded turrets" and 3.5 or 6) then
               job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)

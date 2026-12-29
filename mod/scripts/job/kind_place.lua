@@ -415,11 +415,8 @@ local kind_place = {
     -- ground and deadly by it now: behind our turrets, or by a quiet spawner, a standing line is still put back.)
     local auto = rec.job and rec.job.auto
     if auto and auto.goal_id and not job.ground_checked then
-      local base = jobs_walking.nest_on(e, job.position)
-      if base then
-        util.fail("an enemy " .. base.name .. " at " .. math.floor(base.position.x) .. "," .. math.floor(base.position.y) ..
-          " is too close to build at " .. serpent.line(util.pos(job.position)) .. ": destroy it (the clear tool there, or turrets)")
-      end
+      local nest = jobs_walking.nest_on(e, job.position)
+      if nest then util.fail(nest.words, nest) end
       job.ground_checked = true
     end
     local part = {entity = job.entity, position = job.position, direction = job.direction, own_tower = job.own_tower,
@@ -430,7 +427,7 @@ local kind_place = {
     if no.code == "goal" then util.fail(reserved_refusal(rec, job, no.answer.goal)) end
     if no.code == "mod" then util.fail("Not placed: " .. no.why) end
     if no.code == "game" then blocked(rec, job, no.answer) end
-    util.fail(no.why)
+    util.fail(no.why, no.walk)
   end,
 }
 

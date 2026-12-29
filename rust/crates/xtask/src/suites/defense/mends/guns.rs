@@ -437,3 +437,80 @@ pub(super) async fn gungoal(server: &Server, feed: &mut Feed) -> R<()> {
     modl(server, "local r=storage.engineers[0] for _,g in ipairs(mod('goals').list(0)) do g.status='CANCELLED' end mod('jobs').cancel(r) rcon.print(1)").await?;
     Ok(())
 }
+
+/// Every way a walk's no for a gun reaches who reads it, the words built round it or not: the goal each job is for blocks on
+/// that gun, and a corpse remembers it.
+pub(super) async fn gcodes(server: &Server, feed: &mut Feed) -> R<()> {
+    modl(server, &format!("{} {RIVAL} local c=s.create_entity{{name='wooden-chest',position={{56,0}},force='player'}} c.insert{{name='iron-ore',count=50}} local f=s.create_entity{{name='stone-furnace',position={{56,4}},force='player'}} for x=55,57 do for y=-6,-4 do s.create_entity{{name='coal',position={{x,y}},amount=100}} end end rcon.print(1)", stage("{'coal',20},{'stone-furnace',2}"))).await?;
+    feed.poll().await?;
+    let r = feed
+        .game
+        .tool("goal", json!({"item": "iron-plate", "per_minute": 6}))
+        .await?;
+    check!("defense/gcodes", r.ok, "the goal is taken: {}", r.error);
+    let take = "{action='take',x=56,y=0,item='iron-ore',count=5}";
+    let insert = "{action='insert',x=56,y=4,item='coal',count=5}";
+    let walk = "{action='walk_to',x=0,y=6}";
+    for (name, kind, args) in [
+        (
+            "take",
+            "take",
+            "{x=56,y=0,item='iron-ore',count=5}".to_string(),
+        ),
+        (
+            "insert",
+            "insert",
+            "{x=56,y=4,item='coal',count=5}".to_string(),
+        ),
+        (
+            "place",
+            "place",
+            "{item='stone-furnace',x=56,y=8}".to_string(),
+        ),
+        ("mine", "mine", "{name='coal',count=5}".to_string()),
+        (
+            "second step",
+            "steps",
+            format!("{{steps={{{walk},{take}}}}}"),
+        ),
+        ("round", "steps", format!("{{steps={{{insert},{take}}}}}")),
+    ] {
+        modl(server, &format!("local r=storage.engineers[0] local J=mod('jobs') J.cancel(r) r.guns_left=nil r.entity.teleport({{0,0}}) local g=mod('goals').list(0) g=g[#g] g.status='ACTIVE' g.reason=nil g.blockers=nil r.last_end=nil J.start(r,'{kind}',{args},{{goal_id=g.id,label='probe'}}) rcon.print(1)")).await?;
+        server
+            .until(name, 30.0, async || {
+                Ok((say(
+                    server,
+                    "local r=storage.engineers[0] rcon.print(tostring(r.last_end~=nil))",
+                )
+                .await?
+                    == "true")
+                    .then_some(()))
+            })
+            .await?;
+        let got = say(server, "local r=storage.engineers[0] local g=mod('goals').list(0) g=g[#g] rcon.print(g.status..' | '..tostring(g.reason)..' | '..tostring(r.last_end.why))").await?;
+        println!("gcodes [{name}]: {got}");
+        // (A round passes that machine over and goes on: it is no failure, and nothing waits for the gun.)
+        let want = if name == "round" {
+            got.ends_with("| nil") && !got.contains("gun-turret")
+        } else {
+            got.starts_with("BLOCKED") && got.contains("gun-turret at (")
+        };
+        check!("defense/gcodes", want, "{name}: {got}");
+    }
+    modl(server, "local r=storage.engineers[0] local J=mod('jobs') J.cancel(r) for _,g in ipairs(mod('goals').list(0)) do g.status='CANCELLED' end local e=r.entity e.teleport({0,0}) local c=e.surface.create_entity{name='character-corpse',position={56,-12},inventory_size=10} c.get_inventory(defines.inventory.character_corpse).insert{name='iron-plate',count=5} r.corpses={{entity=c,position={x=56,y=-12},surface=e.surface.name,tick=game.tick,items=5,gear={}}} storage.c=r.corpses[1] r.last_end=nil J.start(r,'recover',{quiet=true,corpse=c}) rcon.print(1)").await?;
+    server
+        .until("corpse", 40.0, async || {
+            Ok((say(
+                server,
+                "local r=storage.engineers[0] rcon.print(tostring(r.last_end~=nil))",
+            )
+            .await?
+                == "true")
+                .then_some(()))
+        })
+        .await?;
+    let got = say(server, "local r=storage.engineers[0] local c=r.corpses[1] rcon.print(tostring(c.gun and (c.gun.x..','..c.gun.y))..' | '..tostring(r.last_end.why))").await?;
+    println!("gcodes [corpse]: {got}");
+    check!("defense/gcodes", !got.starts_with("nil"), "corpse: {got}");
+    Ok(())
+}

@@ -3,7 +3,6 @@
 # shrink: `cargo xtask standing --write` lowers the numbers; raising one is done by hand.
 3 auto/autopilot_hand: the engineer's own hand machine or lab at the spot it noted, by unit number or its fuel; another one there isn't it
 1 auto/autopilot_ore_growth: fine, the drill fit that follows refuses a player's drill standing there
-1 auto/autopilot_rebuild: fine, the part's name is the tier now recorded
 1 compat/lignumis: that mod's silo at its rocket's place: it has one kind
 1 job/ground: only the planned name will do here: a goal's gate, as its plan asked; a part upgraded since is the row's own (`upgrade`)
 1 job/kind_ghosts: whether what a ghost planned stands there by that name; an upgraded one counts as missing (open: parts.served)

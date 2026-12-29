@@ -145,7 +145,8 @@ end
 -- What the hand loads the gun `gun` with, of what `ctx.holder` holds, by the gun's role in the plan: the area gun what its blast does to
 -- a group, the priority gun its shot against the toughest, any other the most damage against `ctx.enemies` and no blast while there is
 -- plain ammo. `ctx`: arms.pick's, with `slot_count`, how much of `loaded` is in the slot. Returns the name (nil: nothing to load) and
--- the area ammo kept off for its blast. (The plan is only worked out when two answers differ: it costs about a millisecond.)
+-- the area ammo kept off for its blast. `ctx.plan`: gives the plan the caller goes by (one for one arming, made before a gun is
+-- moved). (The plan is only worked out when two answers differ: it costs about a millisecond.)
 function M.load(e, gun, ctx)
   local loaded = ctx.loaded
   local function rounds(name, n)
@@ -171,7 +172,7 @@ function M.load(e, gun, ctx)
   local roles
   local function is(key)
     -- (Over what it holds, as the hand has it: a gun it could only make takes no role from one in a slot.)
-    roles = roles or M.roles(e, function(n) return e.get_item_count(n) end, ctx.enemies)
+    roles = roles or ctx.plan and ctx.plan() or M.roles(e, function(n) return e.get_item_count(n) end, ctx.enemies)
     return roles[key] ~= nil and roles[key].name == gun
   end
   local off = area_off or plain_off
