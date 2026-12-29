@@ -248,6 +248,22 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
         1,
         "eleven minutes dry: said once"
     );
+    // (What it is short of coming and going changes the counts in the reason, not the reason.)
+    for count in ["insert", "remove_item"] {
+        server
+            .lua(&format!(
+                "{E}.{count}{{name=\"uranium-238\",count=1}} rcon.print(1)"
+            ))
+            .await?;
+        wait_ticks(server, 900).await?;
+    }
+    feed.poll().await?;
+    check_eq!(
+        "defense/short",
+        feed.count("defense_ammo_short"),
+        1,
+        "counts that changed: nothing more"
+    );
     // Iron plates: it crafts magazines and loads. They are the turret's from the tick they come (nothing else uses them up first), also
     // when the ammo it named as short needs something it still lacks.
     let theirs = modl(
@@ -286,7 +302,7 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
     })
     .await?;
     server
-        .mod_lua("storage.engineers[0].defense.short_told = 'another reason' rcon.print(1)")
+        .mod_lua("storage.engineers[0].defense.short_told = {another = true} rcon.print(1)")
         .await?;
     feed.until(server, "another reason said", 120.0, |f| {
         f.count("defense_ammo_short") > 2

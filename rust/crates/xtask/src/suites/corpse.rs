@@ -459,6 +459,13 @@ async fn told_stopped(server: &Server, feed: &mut Feed, die: &str) -> R<()> {
         G.tell = function(_, text) storage.said[#storage.said + 1] = type(text) == 'table' and text[1] or text end W.owner_player = function() return {{connected = true}} end \
         {die}G.tell, W.owner_player = tell, who mod('deaths').QUIET = 60 rcon.print(1)")).await?;
     let alone = mod_ctx(server, NOTE).await?;
+    let read = mod_ctx(server, "local n for _, ev in ipairs(storage.events) do if ev.engineer == 0 and ev.kind == 'engineer_died' then n = tostring(ev.data.told_owner) .. ' ' .. tostring(ev.data.act) end end rcon.print(n or '')").await?;
+    check_eq!(
+        "corpse/stopped-told",
+        read.trim(),
+        "true true",
+        "the line is read, and there is still something to do"
+    );
     let said = mod_ctx(
         server,
         "rcon.print(table.concat(storage.said, ' | ')) storage.said = nil",

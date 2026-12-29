@@ -266,7 +266,7 @@ local function upkeep(rec, e)
   local hand, bring, fed = nil, {}, {} -- (`hand`: looked at once, for the first turret the pack has nothing for)
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
-  local missing_kind, to_make, lacking, lacks
+  local missing_kind, missing, to_make, lacking, lacks
   local without = {} -- (one gun of each kind it can make nothing for)
   for _, l in ipairs(low) do
     local pack = pack_for(rec, e, l)
@@ -302,7 +302,10 @@ local function upkeep(rec, e)
           without[l.t.name] = l.t
           local named = arms.makeable(e.force, ctx)
           to_make = to_make or named
-          missing_kind = missing_kind or (named and why_not(e, named) or ("nothing makes ammo for " .. l.t.name))
+          if not missing_kind then
+            if named then missing_kind, missing = why_not(e, named)
+            else missing_kind, missing = "nothing makes ammo for " .. l.t.name, "none " .. l.t.name end
+          end
         end
       end
     end
@@ -355,8 +358,11 @@ local function upkeep(rec, e)
   -- Nothing to load and nothing to make.
   places.dry(rec, low, true)
   d.short = {turrets_low = #low, make = to_make, guns = without, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
-  if d.short_told ~= d.short.why then -- (once for a reason, until no turret is low)
-    d.short_told = d.short.why
+  -- (Each reason once, until no turret is low.)
+  missing = missing or "makings"
+  d.short_told = type(d.short_told) == "table" and d.short_told or {} -- (a time, up to 0.2.80)
+  if not d.short_told[missing] then
+    d.short_told[missing] = true
     util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why,
       note = "Bring or make ammo" .. (to_make and (" (" .. to_make .. ")") or "") .. " and I load the turrets again by myself."})
   end

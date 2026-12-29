@@ -71,20 +71,20 @@ local function owned(rec, types)
   table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
   return out
 end
--- Why `name` can't be made now: not researched (and what unlocks it) or the ingredients short.
+-- Why `name` can't be made now: not researched (and what unlocks it) or the ingredients short. Second, which of them, without its counts.
 local function why_not(e, name)
   local recipe = handcraft.named(e, name)
-  if not recipe then return name .. " doesn't exist in this game" end
+  if not recipe then return name .. " doesn't exist in this game", "unknown " .. name end
   if not recipe.enabled then
     local tech = techs.opening(e.force, name)
-    return name .. " isn't researched" .. (tech and (": research " .. techs.text(tech)) or "")
+    return name .. " isn't researched" .. (tech and (": research " .. techs.text(tech)) or ""), "locked " .. name
   end
   local short = {}
   for _, i in ipairs(recipe.ingredients) do
     local have = e.get_item_count(i.name)
     if have < i.amount then short[#short + 1] = i.amount .. " " .. i.name .. " (have " .. have .. ")" end
   end
-  return name .. " needs " .. (#short > 0 and table.concat(short, ", ") or "ingredients made first")
+  return name .. " needs " .. (#short > 0 and table.concat(short, ", ") or "ingredients made first"), "short " .. name
 end
 local function can_craft(e, name)
   return handcraft.count(e, name) > 0

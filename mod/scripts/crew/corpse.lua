@@ -51,9 +51,11 @@ function M.post_died(event)
       local told, fate = rec.dying_told, deaths.fate(game.surfaces[event.surface_index].name, entry, full) -- (no key of the save)
       if told then
         rec.dying_told = nil
+        local held = stopped.holds(rec, "corpse") and fate.kind == "ground" or nil -- (left there for its owner to say)
         util.emit(rec.id, "engineer_died", {position = told.position, surface = told.surface, cause = told.cause,
-          note = deaths.note(fate, stopped.holds(rec, "corpse")), corpse_seconds_left = entry and deaths.seconds_left(entry)})
-        if stopped.holds(rec, "corpse") and fate.kind == "ground" then gui.tell(rec, {"ai-engineer-chat.corpse-held"}) end
+          note = deaths.note(fate, stopped.holds(rec, "corpse")), corpse_seconds_left = entry and deaths.seconds_left(entry),
+          told_owner = held, act = held})
+        if held then gui.tell(rec, {"ai-engineer-chat.corpse-held"}, true) end
       else
         deaths.fold_fate(rec, fate)
       end

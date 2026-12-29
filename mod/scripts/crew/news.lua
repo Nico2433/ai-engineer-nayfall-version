@@ -28,12 +28,12 @@ function M.note(rec, text, told)
   if not told then gui.note(rec.id, "build order: " .. text) end
 end
 
--- Tell the owner in the chat window (as a grey progress line), and keep it for observe.
-function M.tell(rec, text)
+-- Tell the owner in the chat window (as a grey progress line; `asks`: gui.tell's), and keep it for observe.
+function M.tell(rec, text, asks)
   local s = M.state(rec)
   s.news = text
   M.note(rec, text, true)
-  gui.tell(rec, text)
+  gui.tell(rec, text, asks)
 end
 
 -- The same failure said once: again only when the reason is another (what was given up is tried again after a while).

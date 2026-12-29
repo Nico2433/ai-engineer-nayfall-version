@@ -4,7 +4,7 @@ use super::{APP, got, job, place, same_world, started, step, toggle_window, valu
 use crate::server::{Client, Server};
 use crate::suites::roster::setting;
 use crate::suites::util::Feed;
-use crate::{R, check};
+use crate::{R, check, check_eq};
 use serde_json::json;
 use std::time::Duration;
 
@@ -161,6 +161,41 @@ pub(super) async fn two_players(
         &format!("{frame} ~= nil and {frame}.tags.guest == nil and {frame}.tags.shown == {theirs}"),
     )
     .await?;
+    // A grey line that asks goes to the game chat of that engineer's owner alone, and only with its window shut.
+    let open = value(
+        server,
+        &format!("game.get_player({}).gui.screen.aie_panel ~= nil", ann.index),
+    )
+    .await?
+        == "true";
+    if open {
+        toggle_window(server, ann, false).await?;
+    }
+    let their: i64 = theirs.parse().map_err(|_| "bob's engineer")?;
+    let asked = async |engineer: i64| -> R<String> {
+        let out = server
+            .mod_lua(&format!(
+                "local G, W = mod('gui'), mod('where') local who, got = W.owner_player, {{}} \
+                 W.owner_player = function(rec) local p = who(rec) return p and {{index = p.index, connected = true, print = function(m) got[#got + 1] = p.index p.print(m) end}} end \
+                 local r = storage.engineers[{engineer}] G.tell(r, 'a question', true) G.tell(r, 'no question') \
+                 G.tell({{id = r.id, owner = 0, name = r.name}}, 'nobody to ask', true) W.owner_player = who rcon.print(table.concat(got, ' '))"
+            ))
+            .await?;
+        Ok(out.trim().to_string())
+    };
+    toggle_window(server, bob, false).await?;
+    check_eq!(C, asked(id).await?, ann.index.to_string(), "ann's asks ann");
+    check_eq!(
+        C,
+        asked(their).await?,
+        bob.index.to_string(),
+        "bob's asks bob"
+    );
+    toggle_window(server, bob, true).await?;
+    check_eq!(C, asked(their).await?, "", "read in its open window");
+    if open {
+        toggle_window(server, ann, true).await?;
+    }
     bob.say("/ai only mine").await?;
     other
         .until(server, "bob's words at bob's app", 20.0, |f| {

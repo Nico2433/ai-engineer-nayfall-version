@@ -88,7 +88,14 @@ pub(super) fn describe_event(item: &PollItem) -> String {
         "base_attacked" => {
             let near = [
                 word("attackers").map(|n| format!("{n} attacker(s) near")),
-                word("what").map(|w| format!("{w} was hit")),
+                word("what").map(|w| {
+                    let how = if truthy("destroyed") {
+                        "destroyed"
+                    } else {
+                        "hit"
+                    };
+                    format!("{w} was {how}")
+                }),
             ];
             let turrets = word("turrets").map(|n| {
                 let loaded = word("turrets_loaded")
@@ -124,9 +131,13 @@ pub(super) fn describe_event(item: &PollItem) -> String {
         }
         // (Facts only from the mod: the sentence is made here.)
         "attack_over" => {
+            let lost = data.get("lost").and_then(Value::as_object).map(|o| {
+                let of = |(name, n): (&String, &Value)| format!("{n} {name}");
+                format!("lost: {}", o.iter().map(of).collect::<Vec<_>>().join(", "))
+            });
             let went = [
                 truthy("fell_back").then(|| "I had to fall back".to_string()),
-                word("lost").map(|w| format!("a {w} was destroyed")),
+                lost,
             ];
             let went = went.into_iter().flatten().collect::<Vec<_>>().join(", ");
             format!(
@@ -208,9 +219,9 @@ mod tests {
         assert_eq!(
             said(
                 "attack_over",
-                json!({"fell_back": true, "lost": "stone-wall"})
+                json!({"fell_back": true, "lost": {"gun-turret": 2, "stone-wall": 14}})
             ),
-            "attack_over: the attack is over (I had to fall back, a stone-wall was destroyed). Tell your owner in a sentence how it went."
+            "attack_over: the attack is over (I had to fall back, lost: 2 gun-turret, 14 stone-wall). Tell your owner in a sentence how it went."
         );
         assert_eq!(
             said("attack_over", json!({})),

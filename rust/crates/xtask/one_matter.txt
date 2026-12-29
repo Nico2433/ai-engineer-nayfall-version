@@ -7,7 +7,7 @@
 1 tell combat/mend: the missing pack is its own answer: once, until there is one
 2 tell combat/kit_stock: only it knows what found no chest
 4 job combat/kit_stock: its own fetch and store jobs are a procedure's, through obtain: arming's design
-3 tell crew/engineer_body: a body's end and return happen here
+4 tell crew/engineer_body: a body's end and return happen here
 4 job combat/defense_artillery: shells, gun and ring are obtain's, building's and fortify's: the sieges' design
 1 tell crew/roster: it opens a new conversation: it is no event
 1 job crew/roster: removing an engineer is a procedure

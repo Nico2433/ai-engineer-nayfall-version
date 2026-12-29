@@ -92,12 +92,14 @@ function M.note_attack(entity, cause, destroyed)
       if d.last.attackers > 0 and (not worst or d.last.attackers > worst.attackers or game.tick - worst.tick > defense_expect.RECALL_TICKS) then
         d.worst = {attackers = d.last.attackers, tick = game.tick, kinds = defense_expect.kinds_near(entity.surface, entity.force, entity.position, 40)}
       end
-      if deaths.says(rec, destroyed and entity.type ~= "character" and {lost = entity.name} or nil) then
+      -- (Walls are there to be bitten through: one lost is counted, and isn't a fight going badly.)
+      local lost = destroyed and entity.type ~= "character" and entity.name or nil
+      if deaths.says(rec, "base", lost and entity.type ~= "wall", lost) then
         local turrets = owned(rec, arms.DEFENDER_SET)
         local loaded = 0
         for _, t in ipairs(turrets) do if arms.can_fire(t) then loaded = loaded + 1 end end
         local guns = e.get_inventory(defines.inventory.character_guns)
-        util.emit(rec.id, "base_attacked", {position = util.pos(entity.position), what = entity.name,
+        util.emit(rec.id, "base_attacked", {position = util.pos(entity.position), what = entity.name, destroyed = lost and true,
           attackers = d.last.attackers,
           turrets = #turrets, turrets_loaded = loaded, armed = guns and not guns.is_empty() or false,
           note = M.hunt_note(rec, entity) or "Call fortify (urgent true, x, y) to arm and put loaded turrets there, or without urgent for a bigger ring."})

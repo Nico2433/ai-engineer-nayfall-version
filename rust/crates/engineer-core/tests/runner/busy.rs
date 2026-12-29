@@ -288,6 +288,20 @@ async fn polls_tell_the_mod_while_a_turn_runs_so_the_build_order_waits_for_it() 
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn what_the_owner_has_read_still_wakes_the_ai_when_there_is_something_to_do() {
+    local(async {
+        let t = setup(vec![end("Hi."), end("Okay.")]);
+        t.tick().await;
+        t.say("hi").await; // (an event starts a turn only after its owner has spoken)
+        t.game.push("engineer_respawned", json!({"position": {"x": 1, "y": 2}, "note": "Came back far from the base.", "told_owner": true, "act": true}));
+        t.turn().await;
+        assert_eq!(t.api.request_count(), 2);
+        assert!(t.input(1).contains("has read this in the chat window"));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn the_estimated_cost_is_added_up_and_shown_in_the_status() {
     local(async {
         let t = setup(vec![json!({
@@ -325,13 +339,14 @@ async fn the_engineers_name_is_told_once_on_the_next_turn_and_again_after_a_rena
 #[tokio::test(flavor = "current_thread")]
 async fn the_mods_own_corpse_trips_dont_wake_the_ai_they_ride_along_with_the_next_turn() {
     local(async {
-        let t = setup(vec![end("Okay.")]);
+        let t = setup(vec![end("Hi."), end("Okay.")]);
         t.tick().await;
+        t.say("hi").await; // (an event starts a turn only after its owner has spoken)
         t.game.push("corpse_unsafe", json!({"position": {"x": 1, "y": 2}, "danger": "deadly: within reach of an enemy medium-worm-turret", "told_owner": true}));
         t.turn().await;
-        assert_eq!(t.api.request_count(), 0);
+        assert_eq!(t.api.request_count(), 1);
         t.say("what happened?").await;
-        assert!(t.input(0).contains("corpse_unsafe"));
+        assert!(t.input(1).contains("corpse_unsafe"));
     })
     .await;
 }

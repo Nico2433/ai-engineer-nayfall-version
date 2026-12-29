@@ -601,8 +601,17 @@ pub(super) async fn fight_told(server: &Server, feed: &mut Feed) -> R<()> {
     check_eq!(
         c,
         said(feed, "base_attacked").await? - base,
+        1,
+        "a wall lost is no fight going badly"
+    );
+    for _ in 0..2 {
+        run("s.create_entity{name = 'gun-turret', position = {6, 3}, force = e.force}.die(game.forces.enemy, biter())").await?;
+    }
+    check_eq!(
+        c,
+        said(feed, "base_attacked").await? - base,
         2,
-        "a wall lost, and no third"
+        "a turret lost, and no third"
     );
     run(&format!("{clear}r.deaths = nil")).await?;
     let bite = "e.health = e.max_health e.damage(1, game.forces.enemy, 'physical', biter())";
@@ -667,7 +676,7 @@ pub(super) async fn fight_told(server: &Server, feed: &mut Feed) -> R<()> {
     run("mod('deaths').QUIET = 90 * 60").await?;
     check_eq!(c, closed, 1, "one closing word");
     run(&format!(
-        "r.deaths.bites.last = game.tick - mod('deaths').WINDOW - 1 r.defense.hit_told = nil {bite}"
+        "r.deaths.bites.body.last = game.tick - mod('deaths').WINDOW - 1 r.defense.hit_told = nil {bite}"
     ))
     .await?;
     check_eq!(
@@ -675,6 +684,27 @@ pub(super) async fn fight_told(server: &Server, feed: &mut Feed) -> R<()> {
         said(feed, "engineer_attacked").await? - hit,
         3,
         "quiet for long, bitten again: said again"
+    );
+    // The base's fight is another: its first loss is said though the body's was just told, and after the closing word the next one too.
+    let lose = "s.create_entity{name = 'gun-turret', position = {6, 3}, force = e.force}.die(game.forces.enemy, biter())";
+    let base = said(feed, "base_attacked").await?;
+    run(lose).await?;
+    check_eq!(
+        c,
+        said(feed, "base_attacked").await? - base,
+        1,
+        "a turret lost just after its body was bitten"
+    );
+    run("mod('deaths').QUIET = 120").await?;
+    wait_ticks(server, 600).await?;
+    said(feed, "attack_over").await?;
+    run("mod('deaths').QUIET = 90 * 60").await?;
+    run(lose).await?;
+    check_eq!(
+        c,
+        said(feed, "base_attacked").await? - base,
+        2,
+        "a loss after the closing word"
     );
     run(&format!(
         "{clear}mod('jobs').stop(r) r.deaths = nil e.health = e.max_health game.speed = 5"

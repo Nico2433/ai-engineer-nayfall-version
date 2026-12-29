@@ -51,9 +51,14 @@ function M.log(id, who, text, progress)
   push(id, {who = who, text = text, progress = progress or nil, color = rec and rec.name == who and util.chat_color(rec) or "0.6,0.85,1"})
 end
 
--- A grey line in the engineer's own name, kept whether or not its owner is there to read it now.
-function M.tell(rec, text)
+-- A grey line in the engineer's own name, kept whether or not its owner is there to read it now. `asks`: it waits for what they
+-- do, so with their window shut it goes to the game chat too, as its replies do.
+function M.tell(rec, text, asks)
   M.log(rec.id, rec.name or "Engineer", text, true)
+  local owner = asks and locate.owner_player(rec)
+  if not (owner and owner.connected) then return end
+  for _, v in ipairs(window.viewers(rec.id)) do if v.player.index == owner.index then return end end
+  owner.print({"", "[color=" .. (util.chat_color(rec) or "1,1,1") .. "]", rec.name or {"ai-engineer.engineer"}, ":[/color] ", text})
 end
 
 -- `speaker` (its owner or a guest) said `text` to engineer `id`: a line of its shared conversation, by name.

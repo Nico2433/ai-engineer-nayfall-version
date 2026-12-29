@@ -555,10 +555,10 @@ local function give_back_due(d)
     d.clear_target and d.clear_target.tick + GIVE_BACK_CLEAR or 0)
 end
 -- Gear it can't put away, said once: in the window, and to the model as read there.
-local function kept(rec, d, line, note, items)
+local function kept(rec, d, line, note, items, asks)
   if d.hoard_told then return end
   d.hoard_told = game.tick
-  gui.tell(rec, line)
+  gui.tell(rec, line, asks)
   util.emit(rec.id, "kit_gear_kept", {note = note, items = items, told_owner = true})
 end
 local function give_back_idle(rec, e, d)
@@ -569,7 +569,7 @@ local function give_back_idle(rec, e, d)
   if #items == 0 then return false end
   local kits = memory.chests(rec, "kit")
   if #kits == 0 then
-    kept(rec, d, {"ai-engineer-chat.gear-no-chest"}, "Gear beyond my loadout is in my pack and no kit chest is known to put it in: tell me which chest is the kit chest.", #items)
+    kept(rec, d, {"ai-engineer-chat.gear-no-chest"}, "Gear beyond my loadout is in my pack and no kit chest is known to put it in: tell me which chest is the kit chest.", #items, true)
     return false
   end
   -- (What the kit chests take, by the one rule that picks a chest: memory.store_plan.)

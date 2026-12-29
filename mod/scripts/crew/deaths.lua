@@ -273,28 +273,43 @@ function M.folding(rec)
   return f ~= nil and f.count >= 2 and game.tick - f.last <= M.WINDOW
 end
 
--- Whether what bites it or its base now is said: as a fight starts, and once more when it goes badly. `bad`: what
--- went badly, {fell_back = true} or {lost = name}.
-function M.says(rec, bad)
+-- Whether a bite now is said: as a fight starts, and once more when it goes `bad`ly. Its body's fight (`of` = "body": the seat it is in
+-- too) and its base's ("base") are two: one far off says nothing of the other. `lost`: what of the base fell, counted for the closing word.
+function M.says(rec, of, bad, lost)
   local d = rec.deaths or {}
   rec.deaths = d
-  local b = d.bites
-  if not b or game.tick - b.last > M.WINDOW then b = {first = game.tick} d.bites = b end
+  d.bites = d.bites or {}
+  local b = d.bites[of]
+  if not b or game.tick - b.last > M.WINDOW then b = {first = game.tick} d.bites[of] = b end
   b.last = game.tick
-  if bad then b.fell_back, b.lost = b.fell_back or bad.fell_back, b.lost or bad.lost end
-  if M.folding(rec) or b.told and (b.bad or not bad) then return false end
+  if lost then
+    b.lost = b.lost or {}
+    b.lost[lost] = (b.lost[lost] or 0) + 1
+  end
+  -- (Its own deaths, folded, are told by `tick`: they say nothing of the base.)
+  if of == "body" and M.folding(rec) or b.told and (b.bad or not bad) then return false end
   b.told, b.bad = true, bad and true or nil
   return true
 end
 
--- One closing word for a fight that went badly, once it is quiet: none where a death of it was told.
+-- One closing word for what went badly, its body's fight and its base's together, once both are quiet: none for a fight it died in.
 local function close(rec, id)
-  local b = rec.deaths and rec.deaths.bites
-  if not b or b.closed or not (b.fell_back or b.lost) or game.tick - b.last < M.QUIET then return end
-  b.closed = true
+  local bites, bad, told = rec.deaths and rec.deaths.bites, {}, {}
+  for _, of in ipairs({"body", "base"}) do
+    local b = bites and bites[of]
+    if b and b.bad then
+      if game.tick - b.last < M.QUIET then return end
+      bad[of] = b
+      -- (It is over: what comes after is said again as soon as it goes badly.)
+      told[of] = {first = game.tick, last = b.last, told = true}
+    end
+  end
+  if not next(bad) then return end
+  for of, b in pairs(told) do bites[of] = b end
   local f = rec.deaths.fold
-  if not (f and f.last >= b.first) and rec.entity and rec.entity.valid then
-    util.emit(id, "attack_over", {fell_back = b.fell_back, lost = b.lost})
+  if bad.body and f and f.last >= bad.body.first then bad.body = nil end
+  if next(bad) and rec.entity and rec.entity.valid then
+    util.emit(id, "attack_over", {fell_back = bad.body and true, lost = bad.base and bad.base.lost})
   end
 end
 
