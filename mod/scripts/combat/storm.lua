@@ -126,6 +126,7 @@ end
 
 jobs.kinds.shelter = {
   start = function(_, args) return args end,
+  finished = function(rec, job) jobs.go_on(rec, job.aside) return true end, -- (over: what it was doing goes on)
   tick = function(rec, job)
     local e = rec.entity
     local surface = e.surface

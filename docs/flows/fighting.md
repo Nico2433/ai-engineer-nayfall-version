@@ -35,7 +35,7 @@ flowchart TD
 |---|---|---|
 | `hit` | `combat/defense_reaction.lua` `engineer_hit`, `engaged`; `combat/defense_vehicle.lua` `real_attack` | `defense/attacked`, `defense/kitetrace` |
 | `may`, `on` | `job/jobs_break.lua` `may_break`; `crew/engineer_reflex.lua` `defend` | `tasks/cuts` |
-| `evade`, `calm` | `job/jobs.lua` `over`; `combat/defense_fortify.lua` `on_defense_finished` | `defense/attacked` |
+| `evade`, `calm` | `job/jobs.lua` `over`; `combat/defense_reaction.lua` `kinds.evade.finished` | `defense/attacked` |
 | `how` | `combat/defense_reaction.lua` `stance`, `under_guns` | `defense/comes-through`, `defense/outmatched` |
 | `kite` | `combat/defense_reaction.lua` `kite_vector`, `kite` | `defense/kiting`, `defense/acid` |
 | `back` | `combat/defense_reaction.lua` `refuge`, `loaded_turret` | `defense/outmatched` |

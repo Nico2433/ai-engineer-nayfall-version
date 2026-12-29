@@ -425,6 +425,12 @@ jobs.kinds.clear = {
     if job.volley then volley.release(job.volley) end
   end,
   ended = function(job) if job.fleet then fleet.release(job) end end,
+  -- (A hunt it went on by itself, a sally: what it was doing goes on, and the sally told its own end.)
+  finished = function(rec, job)
+    if not job.sally then return false end
+    jobs.go_on(rec, job.aside)
+    return true
+  end,
   put_down = function(job)
     local all = {}
     for _, list in ipairs({job.turrets or {}, job.guard_turrets or {}}) do

@@ -133,8 +133,8 @@ end
 local function go(rec, s, n)
   local e = rec.entity
   local job = clear_walk.hunt_job(s.position, n)
-  -- (`defense = "evade"`: when it ends, what was set aside goes on. `urgent`: its robots being out doesn't hold it.)
-  job.defense, job.sally, job.sally_what, job.urgent, job.stage = "evade", s.key, s.what, true, "sally_arm"
+  -- (`defense = "sally"`: an errand of its own, nobody's order. `urgent`: its robots being out doesn't hold it.)
+  job.defense, job.sally, job.sally_what, job.urgent, job.stage = "sally", s.key, s.what, true, "sally_arm"
   job.describe = "hunting " .. n .. " biters at the " .. s.what .. " " .. serpent.line(util.pos(s.position))
   -- (What bites there, not what lives at a nest farther off: that one ended the hunt as "a survivor that ran to its nest".)
   job.kind, job.hunt_radius = "clear", RADIUS

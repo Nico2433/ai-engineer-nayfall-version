@@ -508,6 +508,8 @@ end
 jobs.kinds.evade = {
   start = function(_, args) return args end,
   put_down = function(job) return job.put end, -- (a reaction in a clear's fight: those are the clear's)
+  -- (Ended by itself, fended off or given up on: what it was doing goes on from where it was. A Stop never comes here.)
+  finished = function(rec, job) jobs.go_on(rec, job.aside) return true end,
   tick = function(rec, job)
     local e = rec.entity
     -- In a vehicle: off, away from whatever is hitting it (the driver's fire is engineer.defend's).
