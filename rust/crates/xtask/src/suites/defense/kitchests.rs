@@ -13,7 +13,7 @@ pub(super) async fn kit_chests(server: &Server, feed: &mut Feed) -> R<()> {
          chest('steel-chest',-126,{{{{'heavy-armor',1}},{{'firearm-magazine',100}}}},'kit','kitB') rcon.print(1)"
     )).await?;
     // The plan visits both, each only for what it holds: no third stop, nothing taken twice.
-    let plan = modj(server, "local r=storage.engineers[0] local o={} local seen={} for _,w in ipairs(mod('kit').fetch_plan(r)) do o[#o+1]={item=w.item,count=w.count,x=w.x} seen[w.x]=true end local n=0 for _ in pairs(seen) do n=n+1 end rcon.print(helpers.table_to_json({stops=n,wants=o}))").await?;
+    let plan = modj(server, "local r=storage.engineers[0] do local B=mod('base_supply') B.ready(r) for _=1,200 do if storage.base_supply then B.build_views(storage.base_supply) end end end local o={} local seen={} for _,w in ipairs(mod('kit').fetch_plan(r)) do o[#o+1]={item=w.item,count=w.count,x=w.x} seen[w.x]=true end local n=0 for _ in pairs(seen) do n=n+1 end rcon.print(helpers.table_to_json({stops=n,wants=o}))").await?;
     let wants = plan["wants"].as_array().cloned().unwrap_or_default();
     let from = |item: &str| {
         wants

@@ -233,6 +233,7 @@ local function stop_holds(rec, lacking)
   if lacking == nil then lacking = (rec.defense or {}).kit_on ~= false end
   local held = {}
   if stopped.holds(rec, "mending") and places.broken(rec, true)[1] then held[#held + 1] = "mending what is damaged" end
+  if stopped.holds(rec, "goals") and goals.any_player_goal(rec) then held[#held + 1] = "work on your goals" end
   if stopped.holds(rec, "orders") and (memory.keeping(rec)[1] or memory.replacing(rec)) then held[#held + 1] = "standing orders" end
   if stopped.holds(rec, "corpse") and deaths.any(rec) then held[#held + 1] = "the walk back to your corpse" end
   if stopped.holds(rec, "kit") and lacking then held[#held + 1] = "going to your chests for ammo and the rest of your kit" end

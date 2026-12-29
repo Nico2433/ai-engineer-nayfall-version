@@ -41,8 +41,9 @@ pub(super) async fn shore(server: &Server, feed: &mut Feed) -> R<()> {
         "1",
         "set up"
     );
-    let verdict =
-        "local _, rec = next(storage.engineers) rcon.print(tostring(mod('shut_in').start(rec)))";
+    // (Open ground past the fine flood is looked at a share a call: asked until there is an answer.)
+    let verdict = "local _, rec = next(storage.engineers) local a = 'looking' \
+        for _ = 1, 400 do if a == 'looking' then a = mod('shut_in').start(rec) end end rcon.print(tostring(a))";
     check_eq!(
         "tasks/shore",
         server.mod_lua(verdict).await?.trim(),

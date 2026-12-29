@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 /// Four engineers of the owner's: one stopped in the chat, one by the model's `stop` with autopilot off, one by it and then dead, one
-/// with Autopilot on after `/ai clear` with things on the ground (only the walk to them was held).
+/// with Autopilot on after `/ai clear` with things on the ground (a new chat holds nothing now).
 const STOP: &str = "game.tick_paused=true local s=game.surfaces[1] \
     mod('bridge_chat').player_says({index=0,name='Owner',force=game.forces.player,surface=s,valid=true,connected=true,print=function() end},'stop',0) \
     mod('tools').run(3,'stop',{}) mod('tools').run(5,'stop',{}) storage.engineers[5].entity.die() \
@@ -83,7 +83,7 @@ pub(super) async fn run(session: &Session, old_mod: PathBuf) -> R<()> {
             check!(
                 CASE,
                 loaded == if notes {
-                    "0: orders corpse mending, 3: orders corpse mending, 5: orders corpse mending dead, 7: corpse"
+                    "0: orders corpse mending, 3: orders corpse mending, 5: orders corpse mending dead, 7:"
                 } else {
                     "0:, 3:, 5: dead, 7:"
                 },

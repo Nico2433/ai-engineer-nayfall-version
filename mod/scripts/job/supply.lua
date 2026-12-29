@@ -174,6 +174,12 @@ local function deadly(rec, p)
   return view.ways[at], new
 end
 
+P.look_over = base_supply.look_over
+P.ready = base_supply.ready
+local NOT_READ = "I'm still looking through the base, ask me again in a moment"
+local function refuse() error(util.expected(NOT_READ, {not_read = true}), 0) end
+P.refuse = refuse
+
 -- P.where's long way: `ask.exclude` (a unit number or a set) is left out of the round and of the force's; a unit number, of the makers too.
 local function long(rec, ask)
   local item, need = ask.item, ask.need or 1
@@ -297,7 +303,7 @@ end
 -- lookup `stock(item)` -> how many, each kind asked of P.plan when it is first looked up; what stands in any place at all (a set of names: only these
 -- may be there); and whether the base is still being looked through. `opts`: exclude (a set of unit numbers); the rows are the gear's.
 local ALL = 1000000
-function P.stock(rec, opts)
+local function stock(rec, opts)
   opts = opts or {}
   local e, names, looking, known = rec.entity, {}, nil, {}
   local function see(m)
@@ -334,6 +340,76 @@ function P.stock(rec, opts)
     end
     return n
   end, names, looking
+end
+
+-- How many of an item supply could bring: `of(item)`, the items' names, and whether not all could be read in time. Refused while
+-- the look isn't over: "not read yet" is never "none". Who may wait asks `look_over` (or waits at job/look) first.
+function P.count(rec, opts)
+  if not base_supply.look_over(rec) then refuse() end
+  return stock(rec, opts)
+end
+
+-- For who may not wait: `some(item)`, a number above 0, or nil, which says nothing until `looking` is false.
+function P.so_far(rec, opts)
+  local of, names, looking = stock(rec, opts)
+  return function(item)
+    local n = of(item)
+    return n > 0 and n or nil
+  end, names, looking or not base_supply.ready(rec)
+end
+
+-- What P.by_index found this tick, for the next who asks in it (a plan asks of the same few items again and again): {tick, unit, by, of}.
+local asked = {}
+
+-- While the index has no reading: the chests holding `item`, each looked into once a tick.
+local function stored_in(surface, force, item)
+  if not asked.by then
+    local by = {} -- (kept only when whole: a fill that raised leaves nothing for one who joins later not to have)
+    for _, type in ipairs(containers.CHEST_TYPES) do
+      for _, m in ipairs(base_supply.standing(surface, force, type)) do
+        local inv = m.valid and inventory_of(m)
+        for _, stack in ipairs(inv and inv.get_contents() or {}) do
+          local list = by[stack.name] or {}
+          by[stack.name] = list
+          if list[#list] ~= m then list[#list + 1] = m end -- (its other qualities)
+        end
+      end
+    end
+    asked.by = by
+  end
+  return asked.by[item] or {}
+end
+
+-- For planning, which answers in one call and may not wait: what base_supply.available will say of `item` once the base is read, by the
+-- index's reading (a minute old at most), each place read again now: the force's production within supply's reach past what each keeps
+-- for what draws on it. Its own and given places are the asker's to count. 0 once the view is read and with the setting off; what the
+-- index hasn't seen yet is missed. `skip`: unit numbers counted already.
+function P.by_index(rec, item, quality, skip)
+  if not base_supply.on() or base_supply.ready(rec) then return 0 end
+  local e, id = rec.entity, item .. "|" .. (quality or "normal")
+  if asked.tick ~= game.tick or asked.unit ~= e.unit_number then asked = {tick = game.tick, unit = e.unit_number, of = {}} end
+  local found = asked.of[id]
+  if not found then
+    found = {n = 0, at = {}}
+    local held, look = index.get(e.surface, e.force), {}
+    local function add(m)
+      if m.valid and not found.at[m.unit_number] and util.distance(m.position, e.position) <= base_supply.RADIUS
+          and not base_supply.barred(rec, m) then
+        local _, _, entry = base_supply.may_take(rec, m, nil, look)
+        local n = entry and base_supply.now(entry, item, quality) or 0
+        found.n, found.at[m.unit_number] = found.n + n, n
+      end
+    end
+    if held then
+      for _, r in ipairs(held.stores[item] or {}) do add(r.entity) end
+    else
+      for _, m in ipairs(stored_in(e.surface, e.force, item)) do add(m) end
+    end
+    asked.of[id] = found
+  end
+  local n = found.n
+  for unit in pairs(skip or {}) do n = n - (found.at[unit] or 0) end -- (a sum: no order in it)
+  return n
 end
 
 -- The building it has or was given to go to first for `need` of `item` of `quality` (P.plan), one that keeps none of it for what it feeds, or
@@ -501,7 +577,11 @@ function P.take_steps(rec, item, left, steps, opts)
   local at = last and (last.from or last.x and last) or nil
   local row = opts.row or "any"
   local a = P.where(rec, {item = item, need = left, row = row, exclude = opts.exclude, at = at, anyway = opts.anyway})
-  if a.state == "wait" then return left, 0, true end
+  if a.state == "wait" then
+    -- (Nothing brought is not "none": only who says so (`opts.part`) may go on with it.)
+    if not opts.part then refuse() end
+    return left, 0, true
+  end
   local stops = a.lines
   if not a.round then choice.route(stops, at or rec.entity.position) end
   local fetched, far = 0, 0
@@ -566,7 +646,7 @@ end
 local COMES = 5 * 3600
 function base_supply.before_drills(rec, item, n, steps, exclude, what)
   local takes = {}
-  if P.take_steps(rec, item, n, takes, {row = "before_drills", exclude = exclude}) <= 0 then
+  if P.take_steps(rec, item, n, takes, {row = "before_drills", exclude = exclude, part = true}) <= 0 then
     for _, s in ipairs(steps and takes or {}) do steps[#steps + 1] = s end
     return "fetch"
   end

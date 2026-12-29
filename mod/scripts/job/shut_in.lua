@@ -8,16 +8,20 @@ local built = require("scripts.core.built")
 local inventory = require("scripts.core.inventory")
 local geometry = require("scripts.core.geometry")
 local walkable = require("scripts.core.walkable")
+local engineer = require("scripts.crew.engineer")
 local memory = require("scripts.crew.memory")
 local build_site = require("scripts.job.build_site")
 local ground = require("scripts.job.ground")
 local compat = require("scripts.compat.loader")
+local how_near = require("scripts.knowledge.calm")
 
 local M = {}
 
 local STEP, N, SIDE = walkable.STEP, walkable.N, walkable.SIDE
 local index, free, survey, flood, open = walkable.index, walkable.free, walkable.survey, walkable.flood, walkable.open
 local CANDIDATES = 10
+local FAR = 64 -- tiles each way the pocket is looked for past the fine ground: a ring 128 wide
+local SHARE = 500 -- tiles of that a tick: some 2 ms
 
 -- What can be put back as it was.
 -- (A pipe only when empty, as anything with a fluid: what it held can't be put back exactly.)
@@ -66,10 +70,10 @@ local function whose(rec, c)
   return by and (by.name .. "'s") or "your force's"
 end
 
--- The cheapest one, else two, of `list` whose going opens the way.
-local function choose(grid, list)
+-- The cheapest one, else two, of `list` whose going opens the way: `opens(gone)` says, `gone` keyed by each one's `key`.
+local function choose(opens, list, key)
   for _, a in ipairs(list) do
-    if open(grid, {[a.n] = true}) then return {a} end
+    if opens({[a[key]] = true}) then return {a} end
   end
   local pairs_of = {}
   for i = 1, #list do
@@ -77,7 +81,7 @@ local function choose(grid, list)
   end
   table.sort(pairs_of, function(a, b) if a.cost ~= b.cost then return a.cost < b.cost end return a.order < b.order end)
   for _, p in ipairs(pairs_of) do
-    if open(grid, {[p[1].n] = true, [p[2].n] = true}) then return {p[1], p[2]} end
+    if opens({[p[1][key]] = true, [p[2][key]] = true}) then return {p[1], p[2]} end
   end
 end
 
@@ -111,41 +115,205 @@ local function way_out(grid, chosen, inside)
   return #out > 0 and out or nil
 end
 
+local function named_walls(rec, walls)
+  local named = {}
+  for i = 1, math.min(#walls, 5) do
+    named[i] = walls[i].name .. " (" .. whose(rec, walls[i]) .. ") at " .. geometry.short_text(walls[i].position)
+  end
+  return table.concat(named, ", ") .. (#walls > 5 and (" and " .. (#walls - 5) .. " more") or "")
+end
+
+-- What closes it in of `touched`, and what of that may come down, cheapest then nearest first ({entity, cost}). With enemies
+-- about, no wall or gate of the defence does: `held` says one was passed over for that. `enough`: `touched` is nearest first,
+-- and no more than that many are priced (a wide ring has hundreds).
+local function candidates(rec, touched, enough)
+  local e = rec.entity
+  local beset = rec.engage ~= nil or how_near.foe(e.surface, e.force, e.position, "turn_back", nil, true) ~= nil
+  local walls, list, held = {}, {}, false
+  for _, c in ipairs(touched) do
+    if c.type ~= "cliff" and c.type ~= "tree" and c.force.name ~= "neutral" then
+      walls[#walls + 1] = c
+      local price = not (enough and #list >= enough) and cost(rec, c)
+      if price and beset and (c.type == "wall" or c.type == "gate") then
+        held = true
+      elseif price then
+        list[#list + 1] = {entity = c, cost = price, unit = c.unit_number, far = util.distance(e.position, c.position)}
+      end
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.cost ~= b.cost then return a.cost < b.cost end
+    if a.far ~= b.far then return a.far < b.far end
+    return a.unit < b.unit
+  end)
+  for i = #list, CANDIDATES + 1, -1 do list[i] = nil end
+  return walls, list, held
+end
+
+local HELD = "; enemies are near, so I'm not opening a wall of the defence: send me again when it is quiet"
+local STUCK = ", and taking one or two of mine down wouldn't get me out"
+
+local function escape(rec, chosen, things, out, near)
+  local e, take = rec.entity, {}
+  for i, c in ipairs(chosen) do
+    local entity = things and things[c.n].entity or c.entity
+    local of = whose(rec, entity)
+    -- (Somebody's by hand, not its own building: the job's result says whose.)
+    take[i] = {entity = entity, whose = of ~= "yours" and of ~= "your force's" and of or nil}
+  end
+  rec.escape = {unit = e.unit_number, surface = e.surface.index, list = take, at = 0, out = out, step = 1, near = near,
+    step_near = near and 1 or nil}
+  return true
+end
+
+-- The points of the tiles from where `run` began to `k`: those where it turns, and the last.
+local function way(ground, run, k)
+  local path = {}
+  while k and k ~= 0 do
+    local x, y = walkable.tile(ground, k)
+    path[#path + 1] = {x = x + 0.5, y = y + 0.5}
+    k = run.seen[k]
+  end
+  local out = {}
+  for i = #path, 1, -1 do
+    local a, b, c = path[i + 1], path[i], path[i - 1]
+    if not (a and c) or b.x - a.x ~= c.x - b.x or b.y - a.y ~= c.y - b.y then out[#out + 1] = b end
+  end
+  return out
+end
+
+-- What stands of `things`, nearest first: each one's place is asked once.
+local function nearest_first(from, things)
+  local by = {}
+  for _, c in ipairs(things) do
+    if c.valid then by[#by + 1] = {c = c, far = util.distance(from, c.position), order = #by} end
+  end
+  table.sort(by, function(a, b) if a.far ~= b.far then return a.far < b.far end return a.order < b.order end)
+  for i, x in ipairs(by) do by[i] = x.c end
+  return by
+end
+
+-- Why it can't get out of the pocket `look` found: where, and by what.
+local function why_stuck(rec, look)
+  local box = look.shut.box
+  return "I'm shut in at " .. geometry.tiles_text(geometry.box(box[1], box[2], box[3] + 1, box[4] + 1)) .. " by " ..
+    named_walls(rec, nearest_first(rec.entity.position, look.walls)) .. (look.held and HELD or STUCK)
+end
+
+-- What may be tried: each one, then each two, cheapest first; as lists of places in `list`.
+local function sets_of(list)
+  local sets, two = {}, {}
+  for i = 1, #list do sets[i] = {i} end
+  for i = 1, #list do
+    for j = i + 1, #list do two[#two + 1] = {i, j, cost = list[i].cost + list[j].cost, order = #two} end
+  end
+  table.sort(two, function(a, b) if a.cost ~= b.cost then return a.cost < b.cost end return a.order < b.order end)
+  for _, p in ipairs(two) do sets[#sets + 1] = {p[1], p[2]} end
+  return sets
+end
+
+-- What the look does next with a flood that is done. Returns what `start` answers, when it is over.
+local function looked(rec, look)
+  local ground, run = look.ground, look.run
+  if look.stage == "shut" then
+    if run.out then return true, nil end
+    look.shut = {seen = run.seen, box = run.box}
+    look.walls, look.list, look.held = candidates(rec, nearest_first(rec.entity.position, run.touched), 3 * CANDIDATES)
+    if #look.walls == 0 then return true, nil end
+    look.stage, look.sets, look.at = "choose", sets_of(look.list), 0
+  elseif look.stage == "choose" then
+    if run.out then
+      look.chosen = {}
+      for _, i in ipairs(look.sets[look.at]) do look.chosen[#look.chosen + 1] = look.list[i] end
+      for _, c in ipairs(look.chosen) do
+        if not c.entity.valid then return true, "looking" end
+      end
+      -- (Up to a tile beside the first of them, inside; then from there to a tile outside, clear of what goes back.)
+      look.stage, look.run = "approach", walkable.tiles_from(ground, nil, {beside = look.chosen[1].entity.bounding_box})
+      return false
+    end
+  elseif look.stage == "approach" then
+    if not run.found then return true, why_stuck(rec, look) end
+    local gone, boxes = {}, {}
+    for _, c in ipairs(look.chosen) do
+      if not c.entity.valid then return true, "looking" end
+      gone[c.unit], boxes[#boxes + 1] = true, c.entity.bounding_box
+    end
+    look.stage, look.approach = "out", run
+    look.run = walkable.tiles_from(ground, gone, {beyond = look.shut.seen, boxes = boxes}, run.found)
+    return false
+  else
+    if not run.found then return true, why_stuck(rec, look) end
+    for _, c in ipairs(look.chosen) do
+      if not c.entity.valid then return true, "looking" end
+    end
+    return true, escape(rec, look.chosen, nil, way(ground, run, run.found), way(ground, look.approach, look.approach.found))
+  end
+  -- (The next of the sets to try.)
+  look.at = look.at + 1
+  local set = look.sets[look.at]
+  if not set then return true, why_stuck(rec, look) end
+  local gone = {}
+  for _, i in ipairs(set) do gone[look.list[i].unit] = true end
+  look.run = walkable.tiles_from(ground, gone)
+  return false
+end
+
+-- A pocket too wide for the fine ground (a ring round a field): the same question and the same way out, in tiles. "looking"
+-- while at it, else as start. A tick floods a share or decides on a flood that is done, never both; the first only begins
+-- (the fine look was its work). `M.start` drops a `rec.looking` that was left.
+local function far_look(rec)
+  local e, look = rec.entity, rec.looking
+  engineer.halt(rec)
+  if not look then
+    look = {unit = e.unit_number, surface = e.surface.index, from = {x = e.position.x, y = e.position.y},
+      ground = walkable.ground_of(e, FAR), stage = "shut"}
+    look.run = walkable.tiles_from(look.ground)
+    rec.looking, look.tick = look, game.tick
+    return "looking"
+  end
+  look.tick = game.tick
+  if not look.run.done then
+    walkable.tiles_run(look.ground, e, look.run, SHARE)
+    return "looking"
+  end
+  local over, answer = looked(rec, look)
+  if not over then return "looking" end
+  rec.looking = nil
+  return answer
+end
+
 -- After the pathfinder said no. nil: not closed in by anything built (the pathfinder's answer is about something else);
--- true: on its way out (`rec.escape`); else the reason it can't get out, naming what closes it in.
+-- true: on its way out (`rec.escape`); "looking": ask again next tick; else the reason it can't get out, naming what closes it in.
 function M.start(rec)
   local e = rec.entity
   if rec.escape or e.vehicle then return nil end
+  -- (A look goes on while it is asked every tick. It may be moved meanwhile, by a belt: the pocket is the same.)
+  local look = rec.looking
+  if look then
+    if look.unit == e.unit_number and look.surface == e.surface.index and game.tick - look.tick <= 1
+        and util.distance(e.position, look.from) <= 8 then
+      return far_look(rec)
+    end
+    rec.looking = nil
+  end
   local grid = survey(e, false, true)
   local shut = flood(grid)
-  if shut.out then return nil end
-  local walls, list = {}, {}
+  if shut.out then return far_look(rec) end
+  local touched, numbers = {}, {}
   for n, thing in ipairs(grid.things) do
-    local c = thing.entity
-    if shut.touched[n] and c and c.type ~= "cliff" and c.type ~= "tree" and c.force.name ~= "neutral" then
-      walls[#walls + 1] = c
-      local price = cost(rec, c)
-      if price then list[#list + 1] = {n = n, cost = price, unit = c.unit_number} end
-    end
+    if shut.touched[n] and thing.entity then touched[#touched + 1], numbers[thing.entity] = thing.entity, n end
   end
+  local walls, list, held = candidates(rec, touched)
   if #walls == 0 then return nil end
-  table.sort(list, function(a, b) if a.cost ~= b.cost then return a.cost < b.cost end return a.unit < b.unit end)
-  for i = #list, CANDIDATES + 1, -1 do list[i] = nil end
-  local chosen = choose(grid, list)
+  for _, c in ipairs(list) do c.n = numbers[c.entity] end
+  local chosen = choose(function(gone) return open(grid, gone) end, list, "n")
   local out = chosen and way_out(grid, chosen, shut.seen)
   if not out then
     table.sort(walls, geometry.nearer(e.position))
-    local named = {}
-    for i = 1, math.min(#walls, 5) do
-      named[i] = walls[i].name .. " (" .. whose(rec, walls[i]) .. ") at " .. geometry.short_text(walls[i].position)
-    end
-    return "I'm shut in by " .. table.concat(named, ", ") .. (#walls > 5 and (" and " .. (#walls - 5) .. " more") or "") ..
-      ", and taking one or two of mine down wouldn't get me out"
+    return "I'm shut in by " .. named_walls(rec, walls) .. (held and HELD or STUCK)
   end
-  local take = {}
-  for i, c in ipairs(chosen) do take[i] = {entity = grid.things[c.n].entity} end
-  rec.escape = {unit = e.unit_number, surface = e.surface.index, list = take, at = 0, out = out, step = 1}
-  return true
+  return escape(rec, chosen, grid.things, out)
 end
 
 -- Why it can't get out, when it takes the characters standing round it to close it in; else nil.
@@ -233,7 +401,7 @@ local function finish(rec)
   for i = #esc.list, 1, -1 do
     local x = esc.list[i]
     if down(x) then
-      names[#names + 1] = x.saved.name .. " at " .. geometry.short_text(x.saved.position)
+      names[#names + 1] = (x.whose and (x.whose .. " ") or "") .. x.saved.name .. " at " .. geometry.short_text(x.saved.position)
       if not put_back(rec, x.saved) then kept[#kept + 1] = names[#names] end
     end
   end
@@ -272,6 +440,17 @@ function M.tick(rec)
   if not esc then return false end
   if esc.unit ~= e.unit_number then rec.escape = nil return false end
   esc.since = esc.since or game.tick
+  -- (A far one is walked up to first: what is taken down must be within reach.)
+  local near = esc.near and esc.near[esc.step_near]
+  while near and util.distance(e.position, near) < 0.3 do
+    esc.step_near = esc.step_near + 1
+    near = esc.near[esc.step_near]
+  end
+  if near and game.tick - esc.since <= util.DIG_TICKS then
+    e.walking_state = {walking = true, direction = util.direction_to(e.position, near)}
+    return true
+  end
+  if esc.near then esc.near, esc.step_near, esc.since = nil, nil, game.tick end
   local next = esc.list[esc.at + 1]
   if next then
     local c = next.entity

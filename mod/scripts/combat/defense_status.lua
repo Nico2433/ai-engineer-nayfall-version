@@ -16,7 +16,7 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
 local gear = require("scripts.combat.gear")
-local defense_look = require("scripts.combat.defense_look")
+local look = require("scripts.job.look")
 local AMMO_LOW = defense_ammo.AMMO_LOW
 local ammo_count = defense_ammo.ammo_count
 local owned = defense_ammo.owned
@@ -113,9 +113,8 @@ end
 local LOOKING = "the base round here is still being looked through: call arm again in a moment for what it may hold"
 local RIDE_MIN = 60 -- tiles: farther than this to the chests and a vehicle by it, it rides
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
--- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once. `into`: the arm job that waited for the
--- look over the base, which goes on with what is found.
-function M.arm_up(rec, args, into)
+-- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
+function M.arm_up(rec, args)
   -- `held_only` (a caller that starts its own job at once: clear) and enemies within 40 tiles (a trip to the chests, a swap, a give-back or a
   -- walk to a vehicle would lead them there): no fetch, swap, give-back, ride or vehicle trip - straight to equipping with what is carried.
   local chased = M.kit.chased(rec)
@@ -126,8 +125,9 @@ function M.arm_up(rec, args, into)
   end
   local free = not (rec.starter or rec.held_order) -- (an order that waits: nothing is fetched over it)
   -- (Nothing is called missing while the base is still being looked through. A clear judges its fight again by itself: clear_stages.gather.)
-  local looking = free and not (into or args.more) and defense_look.arm_first(rec, args)
-  if looking then return looking end
+  local waiting = free and not args.more and look.wait(rec, "arm", args, "arm", "looking over the base for what to arm myself with",
+    "Then I take what it has for me and equip it; job_done says what's equipped and what is missing. Nothing is missing until then.")
+  if waiting then return waiting end
   local swap = free and M.kit.swap_steps(rec) or {}
   local wants = free and M.kit.fetch_plan(rec, args.more, args.vehicle, nil, swap) or {}
   if free and not args.unread then wants.left_better = M.kit.left_better(rec) end
@@ -193,10 +193,6 @@ function M.arm_up(rec, args, into)
   end
   steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y, vehicle = args.vehicle, tell = args.tell}, wants = wants, before = before,
     vehicle = vehicle and vehicle.entity or nil}
-  if into then
-    for _, st in ipairs(steps) do into.steps[#into.steps + 1] = st end
-    return nil
-  end
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
   started.guns_considered = wants.guns_considered
@@ -257,11 +253,6 @@ jobs.kinds.equip = {
   start = function(_, step) return {step = step, describe = "equipping"} end,
   tick = function(rec, sub)
     local step, job = sub.step, rec.job
-    -- (The base is looked through: what arming takes now, as steps after this one, or all done at once.)
-    if step.plan then
-      job.arm_report = M.arm_up(rec, step.args, job)
-      return {planned = true}
-    end
     if not beside_vehicle(rec, sub) then return nil end
     -- (Equipping, then the report and what goes back in the next tick: together they took 100 ms in a big base.)
     if not sub.report then
@@ -344,8 +335,15 @@ function M.fortify_tool(rec, args)
   copy.x, copy.y = x, y
   if args.artillery then return M.fortified_gun(rec, copy) end
   -- (Nothing is called missing while the base is still being looked through.)
-  local looking = defense_look.first(rec, copy)
-  if looking then return looking end
+  -- (In a hurry with a turret in the pack it uses the pack.)
+  local function packed(name) return util.turret_spare(rec.entity, name) end
+  local turret = args.urgent and arms.item_for(rec.entity.force, "ammo-turret", packed, rec.entity)
+  if not (turret and packed(turret) > 0) then
+    local at = serpent.line(util.pos(copy))
+    local waiting = look.wait(rec, "fortify", copy, "look", "looking over the base for what fortifying " .. at .. " takes",
+      "Then I plan the turrets and walls round " .. at .. " and build them; job_done says what stands, job_failed what is missing.")
+    if waiting then return waiting end
+  end
   if args.urgent then
     copy.default_radius, copy.walls = 6, args.walls == true
     local armed = M.arm(rec, {x = x, y = y})

@@ -170,7 +170,7 @@ pub(super) async fn kit_fuel(server: &Server) -> R<()> {
         ),
     )
     .await?;
-    let fuels = "local r=storage.engineers[0] local o={} for _,w in ipairs(mod('kit').fetch_plan(r)) do local p=prototypes.item[w.item] if p.fuel_value>0 then o[#o+1]=w.item end end table.sort(o) rcon.print(table.concat(o,','))";
+    let fuels = "local r=storage.engineers[0] do local B=mod('base_supply') B.ready(r) for _=1,200 do if storage.base_supply then B.build_views(storage.base_supply) end end end local o={} for _,w in ipairs(mod('kit').fetch_plan(r)) do local p=prototypes.item[w.item] if p.fuel_value>0 then o[#o+1]=w.item end end table.sort(o) rcon.print(table.concat(o,','))";
     let best = modl(server, fuels).await?;
     check_eq!(
         case,
@@ -274,7 +274,7 @@ pub(super) async fn craft_sources(server: &Server) -> R<()> {
         ),
     )
     .await?;
-    let own = modl(server, "local r=storage.engineers[0] local steps=mod('craft_gather').plan(r, r.entity.force.recipes['wooden-chest'], 20, true) rcon.print(tostring(steps==nil))").await?;
+    let own = modl(server, "local r=storage.engineers[0] local steps=mod('craft_gather').plan(r, r.entity.force.recipes['wooden-chest'], 20, true, nil, nil, true) rcon.print(tostring(steps==nil))").await?;
     check_eq!(
         case,
         own.trim(),
