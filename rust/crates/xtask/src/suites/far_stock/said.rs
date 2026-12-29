@@ -135,17 +135,141 @@ fn scenes() -> Vec<Scene> {
                 "not T.say('map settings')",
             ],
         ),
+        // (An order goes far when nothing near has it and the walk is worth it, to the force's chests too.)
         scene(
-            "a production chest too far for an insert",
+            "a take that leaves a fed machine's chest empty names the machine",
+            false,
+            beside!(
+                "local c=chest(6.5,4.5,'iron-plate',8) M.designate(rec,c,'build') put('burner-inserter',7.5,4.5,defines.direction.west).disabled_by_script=true put('assembling-machine-1',9.5,4.5).set_recipe('iron-gear-wheel')"
+            ),
+            put,
+            "",
+            &[
+                "at(4.5,4.5)==8",
+                "said:find('left the assembling-machine-1 at',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "one that leaves some in it names nothing",
+            false,
+            beside!(
+                "local c=chest(6.5,4.5,'iron-plate',2000) M.designate(rec,c,'build') put('burner-inserter',7.5,4.5,defines.direction.west).disabled_by_script=true put('assembling-machine-1',9.5,4.5).set_recipe('iron-gear-wheel')"
+            ),
+            put,
+            "",
+            &["at(4.5,4.5)==8", "not said:find('without',1,true)"],
+        ),
+        scene(
+            "a chest that feeds a belt: nothing to name",
+            false,
+            beside!(
+                "local c=chest(6.5,4.5,'iron-plate',8) M.designate(rec,c,'build') put('burner-inserter',7.5,4.5,defines.direction.west).disabled_by_script=true put('transport-belt',8.5,4.5)"
+            ),
+            put,
+            "",
+            &["at(4.5,4.5)==8", "not said:find('without',1,true)"],
+        ),
+        scene(
+            "a chest that feeds nothing: nothing to name",
+            false,
+            beside!("local c=chest(6.5,4.5,'iron-plate',8) M.designate(rec,c,'build') "),
+            put,
+            "",
+            &["at(4.5,4.5)==8", "not said:find('without',1,true)"],
+        ),
+        scene(
+            "the kit chest isn't touched while another has enough",
+            false,
+            beside!(
+                "M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') M.designate(rec,chest(12.5,4.5,'iron-plate',8),'build') "
+            ),
+            put,
+            "",
+            &[
+                "at(4.5,4.5)==8",
+                "at(8.5,4.5)==8",
+                "at(12.5,4.5)==0",
+                "not said:find('kit chest',1,true)",
+            ],
+        ),
+        scene(
+            "the kit chest alone is taken from for its owner, and that is said",
+            false,
+            beside!("M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') "),
+            put,
+            "",
+            &[
+                "at(4.5,4.5)==8",
+                "at(8.5,4.5)==0",
+                "said:find('8 iron-plate from the kit chest.',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "a guest's order leaves the kit chest, and is told why",
+            false,
+            beside!(
+                "M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') rec.speaker={index=99,tick=game.tick} "
+            ),
+            put,
+            "",
+            &[
+                "at(4.5,4.5)==0",
+                "at(8.5,4.5)==8",
+                "said:find('the kit chest is kept for arming',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "a guest's list stays a guest's when the owner speaks on the way",
+            false,
+            beside!(
+                "M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') rec.speaker={index=99,tick=game.tick} "
+            ),
+            "local ok,r=pcall(J.start,rec,'steps',{steps={{action='walk_to',x=-30,y=0},{action='insert',item='iron-plate',count=8,x=4.5,y=4.5}}}) SAID=ok and '' or tostring(r) ",
+            "if not T.done and e.position.x<-10 then T.done=true rec.speaker=nil end",
+            &[
+                "T.done",
+                "at(4.5,4.5)==0",
+                "at(8.5,4.5)==8",
+                "said:find('the kit chest is kept for arming',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "the owner's list stays the owner's when a guest speaks on the way",
+            false,
+            beside!("M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') "),
+            "local ok,r=pcall(J.start,rec,'steps',{steps={{action='walk_to',x=-30,y=0},{action='insert',item='iron-plate',count=8,x=4.5,y=4.5}}}) SAID=ok and '' or tostring(r) ",
+            "if not T.done and e.position.x<-10 then T.done=true rec.speaker={index=99,tick=game.tick} end",
+            &["T.done", "at(4.5,4.5)==8", "at(8.5,4.5)==0"],
+        ),
+        scene(
+            "a guest's order waiting for drills stays a guest's",
+            false,
+            beside!(
+                "M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') rec.speaker={index=99,tick=game.tick} "
+            ),
+            "pcall(J.wait_for_drills,rec,'it lacks iron plates',{{ore='iron-ore',kind='pair',target=3,count=1,item='iron-plate',need=8}},{kind='insert',args={item='iron-plate',count=8,x=4.5,y=4.5}}) local st=rec.starter rec.speaker=nil rec.starter=nil mod('autopilot').start_order(rec,st) ",
+            "",
+            &[
+                "at(4.5,4.5)==0",
+                "at(8.5,4.5)==8",
+                "said:find('the kit chest is kept for arming',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "the same with it off: a production chest farther off stays",
+            false,
+            beside!("fed(110.5,0.5,'iron-plate',800)"),
+            put,
+            "",
+            &["at(110.5,0.5)==800"],
+        ),
+        scene(
+            "a production chest farther off is gone to for an insert",
             true,
             beside!("fed(110.5,0.5,'iron-plate',800)"),
             put,
             "",
-            &[
-                "T.say('800 iron-plate in the chest at (110.5,0.5)')",
-                "T.say('tiles off')",
-                "not T.say('a stock')",
-            ],
+            &["at(110.5,0.5)==700", "not T.say('a stock')"],
         ),
         scene(
             "another engineer's line, production off",

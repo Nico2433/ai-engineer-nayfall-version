@@ -222,6 +222,12 @@ pub(super) const ALSO_RIGHT: &[(&str, &str, &str, &str)] = &[
         "arming carries two stacks of ammo, and the pack has twenty rounds",
     ),
     (
+        "kit",
+        "own chest near, and one 300 off",
+        "took",
+        "arm, by order: the near chest has twenty rounds of the two stacks it carries, so it goes for the far ones too",
+    ),
+    (
         "craft raw",
         "own chest 300 off",
         "told",

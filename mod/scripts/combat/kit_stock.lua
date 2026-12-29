@@ -431,14 +431,14 @@ function M.summary(rec)
     by = "carried and crafted by hand from spare materials; nothing here is automatic production"}
 end
 -- Takes what the stock lacks, and the raw materials it is made of, from where supply finds them, quietly. (Not out of the gear chests: what
--- lies there is for arming.)
+-- lies there is for arming; and nothing far off: a long walk is an order's.)
 local RESTOCKED = {rods = true, packs = true, turret = true, heals = true, capsules = true, turret_ammo = true} -- (robots go with a roboport, fitted by arm)
 local function restock(rec, k)
   local steps = {}
   local function add(x)
     if x.have >= x.want then return end
     local n = #steps
-    supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear"})
+    supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear_near"})
     for i = n + 1, #steps do steps[i].tag, steps[i].bundle = "kit", i end
   end
   for _, x in ipairs(deficits(k)) do if RESTOCKED[x.key] then add(x) end end

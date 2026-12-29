@@ -98,6 +98,21 @@ function M.asking(rec)
   return nil, "lapsed"
 end
 
+-- Who asks now, to be kept with what they ordered, and `fn` run as theirs (pcall): what the newest message says by then is another matter.
+function M.asker(rec)
+  local p, state = M.asking(rec)
+  return {index = state == "guest" and p.index or (state == "lapsed" and -1 or nil)}
+end
+function M.as(rec, asker, fn, ...)
+  -- (Only the table M.asker gives: a walk in an older save kept a player's number under that name.)
+  if type(asker) ~= "table" then return pcall(fn, ...) end
+  local was = rec.task_asker
+  rec.task_asker = asker
+  local ok, out = pcall(fn, ...)
+  rec.task_asker = was
+  return ok, out
+end
+
 -- The requester is bound when the app TAKES messages, not when they are sent: `events` are the raw queue events a poll hands to the app in one
 -- batch, each message carrying `speaker` (the player index; 0: the owner). The turn that answers the batch is that speaker's. A batch with no
 -- message leaves it as it was (a job's event is not a request). A batch mixing speakers goes to the guest, the first one in it: of the

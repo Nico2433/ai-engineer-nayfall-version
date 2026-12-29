@@ -26,9 +26,7 @@ local kind_walk = {
   start = function(rec, args)
     -- (To a base not yet read over: the engineer stands those ticks. `since`: a base found before it was asked for.)
     if args.base then
-      local asker = util.asking(rec)
-      local by = asker and asker.index
-      return {asker = by, since = game.tick, describe = "walking to the base", order = args.external}
+      return {since = game.tick, describe = "walking to the base", order = args.external}
     end
     local job = {order = args.external}
     head_for(rec, job, args)
@@ -37,7 +35,8 @@ local kind_walk = {
   tick = function(rec, job)
     if not job.target then
       job.since = job.since or game.tick -- (a job set aside loses it: waited for anew)
-      local base, reading = locate.base(rec, job.asker and game.get_player(job.asker), job.since)
+      -- (A walk's tick runs as whoever ordered it, a list's later step too.)
+      local base, reading = locate.base(rec, (util.asking(rec)), job.since)
       if reading then return end
       if not base then util.fail(locate.no_base(rec.entity)) end
       head_for(rec, job, base)

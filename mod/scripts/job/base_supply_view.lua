@@ -408,8 +408,9 @@ end
 -- The force's chests on the surface (and burner drills in a ring) that may be taken from, hold some of `item` past their floor and are near
 -- enough for what they'd bring, nearest first, up to one that brings `need` by itself: a list for the choice (`avail`: M.worth). And why
 -- the nearest chest holding it was refused, when none may be taken from. `skip`: unit numbers left out. `among(surface, force, item)`: the
--- force's chests that hold it when that is known, or nil: then every chest is read.
-function M.far(rec, item, need, skip, among)
+-- force's chests that hold it when that is known, or nil: then every chest is read. `apart`: a look without
+-- places the way to which is no way, kept apart from the answer for all.
+function M.far(rec, item, need, skip, among, apart)
   if not M.on() then return {} end
   skip = skip or {}
   local e, now = rec.entity, game.tick
@@ -417,7 +418,7 @@ function M.far(rec, item, need, skip, among)
   d_.far_look = d_.far_look or {}
   local looks = d_.far_look[rec.id] or {}
   d_.far_look[rec.id] = looks
-  local key = e.surface.index .. "|" .. item
+  local key = e.surface.index .. "|" .. item .. (apart or "")
   local here = e.position
   -- (`entry`: what it is, once that is read: what it keeps goes by that.)
   local function source(m, entry)
