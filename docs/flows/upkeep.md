@@ -119,7 +119,7 @@ What becomes of one lost part is one table, `auto/autopilot_rebuild_decide.lua`,
 | it stands there, or a better one of its kind | `bind` | no | no |
 | a drill's spot with nothing left under it | `drop` | no | no |
 | the base's robots have it | `robots` | no | no |
-| given up on for a while: three failed tries, or a bus block that said so | `left` | no | no |
+| a part of the works, given up on for a while after three failed tries | `left` | no | no |
 | deadly there by a nest or a worm | `deadly` | no | no |
 | deadly there by what roams | `soon` | no | yes |
 | something that stays on its spot | `taken`: left out, and said | no | no |
@@ -127,7 +127,7 @@ What becomes of one lost part is one table, `auto/autopilot_rebuild_decide.lua`,
 | only what is its own to move is there | `clear`: in a trip of its own | yes | yes |
 | nothing | `hand` | yes | yes |
 
-A lost part of a column or a belt line has no mark for "given up": it goes on holding the rounds up.
+Whoever's part it is (the works, a column or line, a bus block): 5 minutes with nothing of theirs lost or put back, and what is still down holds the rounds up no longer, until the next loss (`building/heldlong`).
 
 While this waits for plates that the ore lines no longer make, drill and furnace pairs go up to make them, and stay until the lines do again (`put_back` in `auto/autopilot_decide.lua`, `lines-race/coal-cut`). A line's furnace with ore but no fuel makes none. Plates go to those pairs first, then to what was destroyed, then to other builds.
 

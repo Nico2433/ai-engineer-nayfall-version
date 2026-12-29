@@ -8,7 +8,6 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local goals = require("scripts.production.goals")
-local block_build = require("scripts.production.block_build")
 local decide = require("scripts.auto.autopilot_rebuild_decide")
 local danger = require("scripts.knowledge.danger")
 local parts = require("scripts.knowledge.parts")
@@ -23,6 +22,9 @@ local P = {}
 
 local FIRST = {first = 1} -- (its parts go before what another build has set plates aside for)
 local TRIP = steps_job.MAX -- parts a trip (a steps job's most)
+-- Ticks the turrets' rounds wait after the last part went down or came back: long enough for plates to be smelted and crafts to end; what
+-- is still down then may never be had (a player's chest on its spot, a worm over it, nothing to make it of), and rounds would wait for ever.
+local HOLD = 5 * 3600
 local FAILS = "part:" -- (with the part's tile: its count in the state's `fails`)
 -- What everything else runs on. (A belt that carried fuel goes with them, `part.fuel`, and the coal belt as planned.)
 local POWER = {["electric-pole"] = true, ["offshore-pump"] = true, pipe = true, ["pipe-to-ground"] = true, boiler = true, generator = true}
@@ -152,8 +154,9 @@ end
 -- Whether something is down that the hand will put back, of the works and of the goals that run or are hurt. Asks: changes nothing.
 function P.owed(rec)
   local keep_busy = (storage.keep_busy or {})[rec.id] == true
-  -- (`ask` gives a part's facts: the works' are left or deadly, a goal's are left when its block gave up on them.)
+  -- (`ask` gives a part's facts. Nothing lost and nothing put back for HOLD ticks: the rest can't be had now, and holds nothing up.)
   local function down(holder, ask)
+    if game.tick - (holder.lost_at or 0) > HOLD then return false end
     local lost = parts.lost(holder)
     local robots = jobs.robots_would(rec, holder, lost)
     for _, x in ipairs(lost) do
@@ -168,12 +171,7 @@ function P.owed(rec)
       and down(works, function(robots, key, part) return works_facts(rec.auto, near, rec, key, part, robots) end) then return true end
   for _, list in ipairs({goals.runnable(rec, keep_busy), goals.hurt(rec, keep_busy)}) do
     for _, goal in ipairs(list) do
-      local function ask(robots, key)
-        local f = facts(robots, key)
-        f.left = block_build.gave_up(rec.id, goal.id)
-        return f
-      end
-      if goal.lost and down(goal, ask) then return true end
+      if goal.lost and down(goal, facts) then return true end
     end
   end
   return false

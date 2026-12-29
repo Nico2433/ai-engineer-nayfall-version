@@ -134,12 +134,20 @@ local function free_arms()
   if not next(all) then storage.parts.arms = nil end
 end
 
+-- A part of `goal` has just gone down (`down`), or one that was down is up again: `lost_at` is since when nothing of that kind has
+-- happened (auto/autopilot_rebuild: what stays down that long holds nothing up).
+local function stirred(goal, down)
+  goal.lost_at = game.tick
+  if down then goal.lost = true end
+end
+
 -- `entity` is goal's part now.
 function M.bind(owner, goal, entity)
   if not (entity and entity.valid and entity.unit_number) or goal.surface ~= entity.surface.name then return end
   local key = tile_key(entity.position)
   goal.parts = goal.parts or {}
   local old = goal.parts[key]
+  if old and not old.unit then stirred(goal) end
   if old and old.unit and old.unit ~= entity.unit_number then store().units[old.unit] = nil end
   local part = {name = entity.name, type = entity.type, x = entity.position.x, y = entity.position.y,
     dir = entity.direction, unit = entity.unit_number, quality = entity.quality.name}
@@ -175,7 +183,8 @@ function M.plan(owner, works, pl, out)
   if works.parts[key] then return end
   local part = {name = proto.name, type = proto.type, x = at.position.x, y = at.position.y, dir = (at.direction or 0) * 4,
     recipe = at.recipe, belt_type = at.belt_type}
-  works.parts[key], works.lost = part, true
+  works.parts[key] = part
+  stirred(works, true)
   index(owner, works, key, part)
   if not out then return end
   part.removed = true
@@ -232,7 +241,8 @@ function M.lost(works)
         local owner = works.works and works.owner or owner_of(works, key)
         local now = M.on_spot(game.surfaces[works.surface], force_of(owner, works), part.name, part, (part.dir or 0) / 4)
         if not now or now.unit_number ~= part.unit and works.fluid and M.fluid_built(works, now, part) then
-          part.unit, works.lost = nil, true
+          part.unit = nil
+          stirred(works, true)
         elseif now.unit_number ~= part.unit and owner then
           M.bind(owner, works, now)
           adopt(works, now)
@@ -616,7 +626,8 @@ function M.died(entity)
       local rec = storage.engineers[x[1].owner]
       x[2].mine = rec ~= nil and (rec.built or {})[entity.unit_number] ~= nil
       if x[1].goal.works then note(x[2], entity) end
-      x[1].goal.lost, x[1].goal.parts_checked = true, nil -- (Looked at now, not at the next ten minutes' look.)
+      stirred(x[1].goal, true)
+      x[1].goal.parts_checked = nil -- (Looked at now, not at the next ten minutes' look.)
       -- (Patience for the robots starts anew.)
       local robots, key = x[1].goal.robots, tile_key(entity.position)
       if robots then robots.since[key], robots.gave_up[key] = nil, nil end
@@ -680,7 +691,7 @@ function M.restore(goal)
   for _, part in pairs(goal.parts or {}) do
     if part.removed then
       part.removed = nil
-      if goal.works or goal.hung then goal.lost = true end
+      if goal.works or goal.hung then stirred(goal, true) end
       if goal.farm and part.type == "agricultural-tower" then goal.farm.unit, goal.farm.at = nil, nil end
     end
   end
