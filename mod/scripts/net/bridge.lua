@@ -77,7 +77,7 @@ end
 function M.handle(req)
   local op = type(req) == "table" and ops[req.op]
   if not op then return {ok = false, error = "Unknown request"} end
-  local ok, result = pcall(function()
+  local ok, result = util.try(function()
     admit(req, req.op)
     return op(req)
   end)

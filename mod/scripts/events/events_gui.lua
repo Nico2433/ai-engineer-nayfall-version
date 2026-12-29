@@ -67,7 +67,7 @@ guard.on(defines.events.on_gui_click, function(event)
     local tags = element.tags
     local id = mine()
     if not id then return end
-    local ok, err = pcall(function()
+    local ok, err = util.try(function()
       if not id then return end
       if tags.aie_queue then tasks.act(id, tags.aie_queue)
       elseif tags.aie_task then tasks.act(id, tags.act, tags.aie_task)

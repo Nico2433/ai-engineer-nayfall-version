@@ -204,10 +204,17 @@ local function defend(rec, w)
   local task = answer.under_way
   if not (task and task.by == rec.id and task.n) then return nil end
   local place, turret, proto, ammo = task.place, with.turret, with.proto, task.ammo or with.ammo
+  -- The best quality of this turret lost here: what goes up again asks for it, from what is held (build_site.held_stack).
+  local lost_quality
+  for _, part in pairs(place.down and place.down.parts or {}) do
+    if part.name == proto.name and (not lost_quality or prototypes.quality[part.quality].level > prototypes.quality[lost_quality].level) then
+      lost_quality = part.quality
+    end
+  end
   -- Two turrets (`b` nil: one) with a few magazines each.
   local function turrets_at(a, b)
     local spots, at = {a, b}, {}
-    for i, p in ipairs(spots) do at[i] = {turret, {position = p}} end
+    for i, p in ipairs(spots) do at[i] = {turret, {position = p, back = lost_quality}} end
     -- (The magazines its own gun keeps are on top of what the turrets get: kit.total.)
     local rounds = defense.kit.total(rec, ammo, #spots * AMMO_START)
     local how, action, waiting, list = ap_place.stage(rec, w, {label = "turrets", places = at, extra = {{ammo, rounds}}, row = "try", as_stands = true, opts = {urgent = true}})

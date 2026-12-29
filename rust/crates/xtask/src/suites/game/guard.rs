@@ -41,6 +41,8 @@ pub(super) async fn a_broken_handler_goes_on(c: &Ctx<'_>) -> R<()> {
             "u.unexpected('second thing', '__m__/scripts/x.lua:5: on purpose same line') ",
             "u.unexpected('an end', {expected = true, message = 'on purpose end'}) ",
             "mod('guard').call_local('local work', function() u.unexpected('inner', 'on purpose inner') end) ",
+            // (Thrown inside a module of ours and caught in a pass, told to nobody: the log alone says the way there.)
+            "mod('guard').call_local('local work', function() u.guarded('the deep pass', 0, function() u.during({}, 'k', 1, error, 'on purpose deep') end) end) ",
             "mod('bridge').handle = function() error('on purpose aie') end ",
             "rcon.print('{}')"
         ),
@@ -126,6 +128,31 @@ pub(super) async fn a_broken_handler_goes_on(c: &Ctx<'_>) -> R<()> {
             "{what}: {faults}"
         );
     }
+    let log = c.server.log();
+    let line = |what: &str| {
+        let what = format!("{what} raised an unexpected error");
+        log.lines().find(|l| l.contains(&what)).unwrap_or_default()
+    };
+    for (what, frame) in [
+        ("request tool observe", "bridge.lua:"),
+        ("the deep pass of engineer #0", "util.lua:"),
+    ] {
+        check!(
+            "game/guard-says-where",
+            line(what)
+                .split(" | from ")
+                .nth(1)
+                .is_some_and(|way| way.contains(frame)),
+            "{what}: {}",
+            line(what)
+        );
+    }
+    check!(
+        "game/guard-says-where",
+        !asked.error.contains(" | from "),
+        "in the log only: {}",
+        asked.error
+    );
     check!(
         "game/guard-nothing-else",
         faults

@@ -157,7 +157,7 @@ function M.tick()
         if t.status == "queued" and (not t.surface or t.surface == e.surface.name) then
           local before = rec.job
           rec.task_asker = {index = t.asker}
-          local ok, err = pcall(M.run_tool, eid, t.tool, t.args)
+          local ok, err = util.try(M.run_tool, eid, t.tool, t.args)
           if not ok then util.unexpected("task " .. t.tool, err) end
           rec.task_asker = nil
           if ok and rec.job and rec.job ~= before then
