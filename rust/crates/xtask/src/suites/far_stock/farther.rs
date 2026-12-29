@@ -233,5 +233,20 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         walks.trim() == "1",
         "two things in one far chest are one way, judged once: {walks}"
     );
+    // (Twenty far chests behind sure death: no more than four are judged.)
+    let walks = server
+        .lua(&format!(
+            "{FIELD}s.request_to_generate_chunks({{-300,0}},3) s.force_generate_chunk_requests() s.peaceful_mode=false \
+             for i=0,19 do local c=put('steel-chest',-300.5,0.5+2*i) c.insert{{name='transport-belt',count=20}} mod('built').add(rec,c) end \
+             for i=0,29 do s.create_entity{{name='behemoth-biter',position={{-285+(i%3)*2,-8+math.floor(i/3)*6}},force='enemy'}} end {COUNTED} \
+             S.where(rec,{{item='transport-belt',need=5,row='order'}}) for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end s.peaceful_mode=true {TOLD}"
+        ))
+        .await?;
+    println!("cost twenty dead chests: {}", walks.trim());
+    check!(
+        "far-stock/farther",
+        walks.trim().parse::<u32>().is_ok_and(|n| n <= 4),
+        "after four dead ways it looks no farther: {walks} judged"
+    );
     Ok(())
 }

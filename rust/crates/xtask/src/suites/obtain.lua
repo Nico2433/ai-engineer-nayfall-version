@@ -160,6 +160,7 @@ is("made by hand: one isn't worth 300 tiles", said("order", 1, {}, {far = {far(a
 is("made by hand: two hundred are", said("order", 200, {}, {far = {far(at(1, "o", 300, 200))}, stack = 100, made = true}), "done 1:200")
 is("made by hand: the force's too, weighed as they come", said("order", 1, {}, {far = {far(at(1, "f", 300, 100))}, stack = 100, made = true}), "no short 1")
 is("not made by hand: one is worth a stack", said("order", 1, {}, {far = {far(at(1, "o", 300, 100))}, stack = 100}), "done 1:100")
+is("sure death: after four dead ways it looks no farther", said("order", 5, {}, {far = {far(at(1, "o", 300, 20)), far(at(2, "o", 310, 20)), far(at(3, "o", 320, 20)), far(at(4, "o", 330, 20)), far(at(5, "o", 340, 20))}, stack = 100, deadly = dead(1, 2, 3, 4)}) .. " judged " .. judged, "no short 5 judged 4")
 -- What was given: after them, one far off only when worth it.
 local function given(list, have, need)
   local t = {}

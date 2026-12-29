@@ -31,6 +31,7 @@ local LOOKS = 24 -- its own machines asked for their arms, in one answer
 local MAKERS, MAKER_LOOKS = 5, 24 -- the long way: its own it goes round, and how many are asked for their arms to tell which
 local TRIPS = 10 -- the long way: the force's places it goes to, one a trip
 local ROUNDS = 4 -- choices read live at most
+local DEAD = 4 -- far ways found sure death in one answer: after so many it looks no farther, and says what it lacks
 
 -- The choice among `list` for `need` (choice.pick), its places read again: `now(place)`, how many it gives by now, nil when that is known. One that has
 -- less counts for what it has, and the choice is made again. What gives nothing any more is no stop.
@@ -105,16 +106,16 @@ function D.decide(ask, facts)
   if not farther then return answer(false, lines, covers) end
   local near, more, why = #list, facts.far()
   for _, p in ipairs(more) do add(p) end
-  local gone = {}
-  while #list > near do
+  local gone, dead_ways = {}, 0
+  while #list > near and dead_ways < DEAD do
     local round, all = chosen()
     -- (No round brings it all: a row that goes for a part goes for the one that brings most.)
     if not all and row.far ~= "part" then break end
     -- (A far stop whose way is sure death is no stop: judged only of those it would go to, each once.)
     local dead = false
     for _, p in ipairs(row.calm and round or {}) do
-      if p.far and not p.safe then
-        if facts.deadly(p) then gone[p.unit], dead = true, true else p.safe = true end
+      if p.far and not p.safe and dead_ways < DEAD then
+        if facts.deadly(p) then gone[p.unit], dead, dead_ways = true, true, dead_ways + 1 else p.safe = true end
       end
     end
     if not dead then return answer(false, round, true, not all and why or nil) end
