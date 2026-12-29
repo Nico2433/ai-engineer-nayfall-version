@@ -378,9 +378,9 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     println!("far look: {ms}");
 
-    // Off: by hand, as before.
+    // Off: by hand, as before. (`still`: the goal is added from inside, so nothing lets go of the `stop` above, which holds goals.)
     server
-        .lua("__ai-engineer-nayfall__ settings.global['ai-engineer-use-force-production']={value=false} local rec=storage.engineers[0] local e=rec.entity for _,n in ipairs({'wood','small-electric-pole','wooden-chest'}) do e.remove_item{name=n,count=10000} end for _,g in ipairs(mod('goals').list(rec.id)) do if g.status~='CANCELLED' then mod('goals').cancel(rec.id,g) end end for _,i in ipairs({{'assembling-machine-1',4},{'inserter',8},{'iron-plate',600},{'copper-plate',100}}) do e.insert{name=i[1],count=i[2]} end mod('goals').add(rec,'copper-cable',6,'PLAYER') rcon.print(1)")
+        .lua("__ai-engineer-nayfall__ settings.global['ai-engineer-use-force-production']={value=false} local rec=storage.engineers[0] rec.still=nil local e=rec.entity for _,n in ipairs({'wood','small-electric-pole','wooden-chest'}) do e.remove_item{name=n,count=10000} end for _,g in ipairs(mod('goals').list(rec.id)) do if g.status~='CANCELLED' then mod('goals').cancel(rec.id,g) end end for _,i in ipairs({{'assembling-machine-1',4},{'inserter',8},{'iron-plate',600},{'copper-plate',100}}) do e.insert{name=i[1],count=i[2]} end mod('goals').add(rec,'copper-cable',6,'PLAYER') rcon.print(1)")
         .await?;
     let before = look(server).await?;
     let off = until(server, 90, |v| {
