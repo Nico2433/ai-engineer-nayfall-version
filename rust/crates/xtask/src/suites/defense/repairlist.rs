@@ -2,12 +2,78 @@
 use super::*;
 use std::time::Duration;
 
+mod read;
+
+/// The cases about mending that have a server of their own.
+pub(super) async fn cases(session: &Session) -> R<()> {
+    let options = || {
+        let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+        o.space_age = true;
+        o
+    };
+    // (With FACTORIO_MODS these two are played with the owner's modpack: what is heard is read from its prototypes.)
+    let packed = || match std::env::var_os("FACTORIO_MODS") {
+        Some(_) => super::super::combat_dump::combat_options("nauvis", ports::DEFENSE_LOADOUT),
+        None => Ok(options()),
+    };
+    if wanted("mendheld") {
+        session.server(options(), mend_held).await?;
+    }
+    if wanted("mendorder") {
+        session.server(options(), read::mend_order).await?;
+    }
+    if wanted("ammoback") {
+        session.server(options(), read::ammo_back).await?;
+    }
+    if wanted("ownpack") {
+        session.server(options(), read::own_pack).await?;
+    }
+    if wanted("bittensilo") {
+        let mut o = packed()?;
+        o.fixture_mods = vec![read::loader_fixture_mod()];
+        // (The filters are built from the prototypes: a second machine loading the save, as a player who joins does, has to
+        // register the same ones.)
+        let save = crate::suites::util::OwnSave::new("bittensilo-save")?;
+        let first = std::cell::RefCell::new(String::new());
+        session
+            .server(o.clone(), async |server: &Server| {
+                read::bitten_silo(server).await?;
+                *first.borrow_mut() = modl(server, read::FILTERS).await?;
+                server.keep_save(&save).await
+            })
+            .await?;
+        o.save = Some(save.to_path_buf());
+        session
+            .server(o, async |server: &Server| {
+                let joined = modl(server, read::FILTERS).await?;
+                let first = first.borrow();
+                check!(
+                    "defense/bittensilo",
+                    joined == *first
+                        && joined.contains("fusion-reactor")
+                        && joined.contains("loader"),
+                    "a loading registers the same filters: {first} / {joined}"
+                );
+                println!("read\tbittensilo\tfilters after a loading, the same\t{joined}");
+                Ok(())
+            })
+            .await?;
+    }
+    if wanted("stopmend") {
+        session.server(packed()?, read::stop_mend).await?;
+    }
+    if wanted("robotsask") {
+        session.server(options(), read::robots_ask).await?;
+    }
+    Ok(())
+}
+
 /// `rec`, `e`, `s`, `d`, `P` (the places' record), flat ground with nothing of ours, a wall (`storage.t_wall`, 10 health) noted, `listed()`.
 const PRELUDE: &str = "local rec = storage.engineers[0] local e = rec.entity local s = e.surface local d = rec.defense or {} rec.defense = d \
 local P = mod('guard_places') local function listed() return P.damaged_unit(rec, storage.t_wall.unit_number) end ";
 
 const SETUP: &str = "mod('jobs').cancel(rec) for _, x in pairs(s.find_entities_filtered{force = {e.force, 'enemy'}}) do if x.valid and x.type ~= 'character' then x.destroy() end end \
-e.clear_items_inside() e.teleport({0, 0}) rec.memory = nil e.force.recipes['repair-pack'].enabled = false d.kit_on = false d.low = nil d.last_repair = nil d.next_repair = nil \
+e.clear_items_inside() e.teleport({0, 0}) rec.memory = nil e.force.recipes['repair-pack'].enabled = false d.kit_on = false d.low = nil d.last_repair = nil d.next_repair = nil rec.still = nil \
 local w = s.create_entity{name = 'stone-wall', position = {6.5, 0.5}, force = e.force} w.health = 10 storage.t_wall = w storage.guard = nil P.damaged(w) ";
 
 pub(super) async fn repair_list(server: &Server) -> R<()> {
@@ -105,7 +171,7 @@ pub(super) async fn repair_list(server: &Server) -> R<()> {
 
 /// A gun it can't load holds no mending: an own artillery piece with no shells to be had, and an empty turret among worms it won't
 /// walk to with magazines in the pack.
-pub(super) async fn mend_held(server: &Server) -> R<()> {
+async fn mend_held(server: &Server) -> R<()> {
     let case = "defense/mendheld";
     let _feed = kitnext::world(server).await?;
     let ask = async |code: &str| modj(server, &format!("{PRELUDE} {code}")).await;

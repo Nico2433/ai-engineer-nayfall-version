@@ -9,6 +9,7 @@ local M = shared.facade
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local goals = require("scripts.production.goals")
+local ground = require("scripts.job.ground")
 local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
 local crafts = require("scripts.crew.crafts")
@@ -31,7 +32,7 @@ local P = {}
 -- tools.lua), then the ghost is revived, which keeps its direction, quality and settings (recipe, filters).
 -- Only ghosts placed by the owner, a player who may talk to this engineer, or no player (last_user nil: a
 -- script's or planner's ghost, or one whose player was removed from the save); never in a tower's planting
--- area, a goal's area, or where it would freeze without heat: those are reported. Each ghost is checked when
+-- area or a goal's area: those are reported (what would freeze without heat is built, and said at the end). Each ghost is checked when
 -- its turn comes (at most GHOST_CHECKS a tick), so a big blueprint never stalls a tick.
 
 local GHOST_TYPES = {"entity-ghost", "tile-ghost"}
@@ -78,10 +79,9 @@ end
 
 -- The goal reservation the ghost is in (goals.reservation), read live, or nil.
 function M.ghost_reserved(rec, ghost, own)
-  return goals.reservation(rec, rec.entity.surface.name, ghost_foot(ghost), own)
+  return ground.reserved(rec, ghost_foot(ghost), own)
 end
 
--- Why a ghost can't be built here whatever the engineer holds (owner's intent and the planet), else nil.
 -- Why the engineer isn't to build at `ghost`, or nil. A chunk with nothing near it is judged once (`job.safe`); else each ghost
 -- at its own place, and a refusal holds for REASK: enemies come and go. An order is told once of a risky way (`job.warning`).
 local REASK = 60 * 60
@@ -111,20 +111,14 @@ local function unsafe_spot(rec, job, ghost)
   job.spots[key] = {why = why, till = game.tick + REASK}
   return why
 end
+-- Why a ghost can't be built whatever the engineer holds, or nil: whose it is, its item, and what GROUND says of its ground. Not
+-- whether it is dangerous there: unsafe_spot, asked after this.
 local function ghost_refusal(rec, job, ghost)
   if not M.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
-  local e, p = rec.entity, ghost.position
   if not M.ghost_item(ghost) then return "no item places it" end
-  local reserved = M.ghost_reserved(rec, ghost, job.goal)
-  if reserved then return reserved.why end
-  if ghost.type == "entity-ghost" then
-    local proto, dir = ghost.ghost_prototype, util.direction_index(ghost.direction) or 0
-    if site.tower_refusal(e.surface, e.force, proto.name, p, dir) then return "in an agricultural tower's planting area" end
-    if not site.stays_warm(e.surface, proto.name, p, dir) then
-      return "it would freeze there: no heat source reaches it"
-    end
-  end
-  return unsafe_spot(rec, job, ghost)
+  local entity = ghost.type == "entity-ghost"
+  return ground.said(ground.at(rec, {name = entity and ghost.ghost_name or nil, position = ghost.position,
+    direction = entity and util.direction_index(ghost.direction) or 0, own = job.goal, box = not entity and ghost_foot(ghost) or nil}, "ghosts"))
 end
 
 -- How many of each item an expansion left free for a smelt (jobs.can_gather): the pack's rest (`avail`), and the chests'
@@ -199,6 +193,7 @@ P.GHOST_TRIES = GHOST_TRIES
 P.GHOST_TYPES = GHOST_TYPES
 P.GHOST_WAIT = GHOST_WAIT
 P.ghost_refusal = ghost_refusal
+P.unsafe_spot = unsafe_spot
 P.ghost_unobtainable = ghost_unobtainable
 
 -- Which of `things` (ghosts, or things marked for deconstruction) construction robots can do without the engineer: each must lie in the

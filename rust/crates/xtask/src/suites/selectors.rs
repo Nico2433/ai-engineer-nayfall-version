@@ -76,6 +76,7 @@ pub fn selectors(suite: &str) -> Selectors {
         "spider-clear" => vec![("CASE", named(spider_clear::SCENES))],
         "vehicle-seat" => vec![("SEAT", named(vehicle_seat::NAMES))],
         "wear-ends" => vec![("CASE", named(wear_ends::CASES.iter().copied()))],
+        "building" => vec![("ONLY", named(building::CASES.map(|c| c.0)))],
         "ghost-order" => vec![("GHOST_ORDER_CASE", named(ghost_order::NAMES))],
         "block-bus" => vec![("BLOCK_BUS_CASE", named(block_bus::names()))],
         "cold" => vec![("PLANET", named(cold::ALL))],

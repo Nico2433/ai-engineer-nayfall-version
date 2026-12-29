@@ -11,7 +11,7 @@ use crate::server::Server;
 use crate::suites::util::modl;
 
 /// A clean engineer, a kit for columns, and `apply`: a job's `place` steps put down by script (at most `rec.t_most`).
-pub(super) const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
+pub(in crate::suites) const RUN: &str = r#"local cells, h = mod('cells'), mod('autopilot_helpers').H
   rec.t_most = nil -- (kept on the record from one case to the next)
   local function clean(r) for _, x in pairs(s.find_entities_filtered{area = {{-r, -r}, {r, r}}}) do if x ~= e then x.destroy() end end end
   -- (Ore put down by script tells nobody: what was read of the ground before goes.)

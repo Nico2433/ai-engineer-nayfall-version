@@ -212,7 +212,7 @@ async fn logged(server: &Server) -> R<()> {
         end)
         -- The guard and the kit: the engineer loses that look, the game goes on.
         local defense = mod('combat.defense')
-        with(defense.kit, "tick", boom("a guard"), defense.tick)
+        with(defense.kit, "tick", boom("a guard"), defense.guns_and_kit)
         -- A chest marked for an order that waits for its drills.
         local chest = put("steel-chest", 5.5, 5.5)
         rec.starter = {order = {kind = "insert", args = {item = "iron-plate", count = 5, x = 5.5, y = 5.5}}}
@@ -246,7 +246,7 @@ async fn kept(server: &Server) -> R<()> {
         -- A ghost whose place can't be judged: no enemies are blamed. (`safe` false: something is near its chunk, so its place is asked about.)
         local ghost = s.create_entity{name = "entity-ghost", inner_name = "steel-chest", position = {5.5, 5.5}, force = f}
         with(mod('knowledge.danger'), "assess", boom("a ghost"), function()
-          local why = mod('job.jobs_ghost_rules').ghost_refusal(rec, {safe = {[mod('core.geometry').chunk_key(ghost.position)] = false}}, ghost)
+          local why = mod('job.jobs_ghost_rules').unsafe_spot(rec, {safe = {[mod('core.geometry').chunk_key(ghost.position)] = false}}, ghost)
           want(why and not why:find("enemies", 1, true), "the ghost: " .. tostring(why))
         end)
         ghost.destroy()

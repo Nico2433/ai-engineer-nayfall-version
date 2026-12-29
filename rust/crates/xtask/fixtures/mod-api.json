@@ -70,6 +70,7 @@
     "turret_room": "function",
     "turret_set": "function",
     "turret_unsafe_ammo": "function",
+    "unload": "function",
     "unload_unsafe": "function",
     "value": "function",
     "vehicle_items": "function",
@@ -251,8 +252,9 @@
     "init": "function",
     "insert": "function",
     "mine": "function",
-    "route": "function",
+    "round": "function",
     "take": "function",
+    "visits_to": "function",
     "xy": "function"
   },
   "autopilot_again": {
@@ -318,7 +320,6 @@
     "DRILL": "string",
     "EAST": "number",
     "FILL": "number",
-    "FUEL_STOP": "string",
     "FURNACE": "string",
     "GEAR": "string",
     "GEAR_BATCH": "number",
@@ -384,6 +385,11 @@
     "init": "function",
     "power_load": "function"
   },
+  "autopilot_failed": {
+    "last": "function",
+    "over": "function",
+    "trip": "function"
+  },
   "autopilot_fields": {
     "GROW_ROWS": "number",
     "area_clear": "function",
@@ -398,13 +404,12 @@
     "clear_way": "function",
     "cleared": "function",
     "footprint": "function",
-    "own_pole": "function",
-    "part_fits": "function",
+    "ground": "function",
+    "movable": "function",
     "pole_bypass": "function",
     "pole_swap": "function",
     "snap": "function",
-    "spent_poles": "function",
-    "taken": "function"
+    "spent_poles": "function"
   },
   "autopilot_hand": {
     "FUEL_RESERVE": "number",
@@ -546,6 +551,7 @@
   "autopilot_steam": {
     "belt_drill_spot": "function",
     "coal_mine": "function",
+    "drill_removable": "function",
     "feed_boilers": "function",
     "first_places": "function",
     "init": "function",
@@ -588,6 +594,7 @@
     "report_stuck_drills": "function"
   },
   "base_supply": {
+    "ASKED_TICKS": "number",
     "CELL": "number",
     "CELLS_PER_TICK": "number",
     "DRILL_REACH": "number",
@@ -671,6 +678,7 @@
   "base_supply_view": {
     "<module>": "function"
   },
+  "base_types": {},
   "belt_line": {
     "TRIES": "number",
     "fuel_chest": "function",
@@ -1439,12 +1447,14 @@
     "engineer_hit": "function",
     "equipment": "function",
     "fill_vehicle": "function",
+    "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1604,12 +1614,14 @@
     "engineer_hit": "function",
     "equipment": "function",
     "fill_vehicle": "function",
+    "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1669,6 +1681,10 @@
     "terrain": "function",
     "wall_loop": "function"
   },
+  "defense_look": {
+    "first": "function",
+    "over": "function"
+  },
   "defense_reaction": {
     "HIT_TOLD": "number",
     "any_hostile": "function",
@@ -1710,12 +1726,14 @@
     "engineer_hit": "function",
     "equipment": "function",
     "fill_vehicle": "function",
+    "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1787,12 +1805,14 @@
     "engineer_hit": "function",
     "equipment": "function",
     "fill_vehicle": "function",
+    "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
     "fuel_categories": "function",
     "fuel_for": "function",
     "fuel_in": "function",
+    "guns_and_kit": "function",
     "h": "table",
     "held_for": "function",
     "hostile_near": "function",
@@ -1846,7 +1866,7 @@
     "turret_ctx": "function"
   },
   "defense_vehicle": {
-    "repairs": "function"
+    "<module>": "boolean"
   },
   "defense_volley": {
     "BLAST_MIN": "number",
@@ -2084,6 +2104,7 @@
     "into": "function",
     "loaders": "function",
     "on": "function",
+    "span": "function",
     "stuck": "function",
     "taking": "function",
     "tiles": "function"
@@ -2187,7 +2208,8 @@
     "ROLE_KEYS": "table",
     "feed_gun": "function",
     "feed_turrets": "function",
-    "hits_area": "function",
+    "held": "function",
+    "load": "function",
     "note_priority": "function",
     "priority_line": "function",
     "roles": "function",
@@ -2197,8 +2219,10 @@
     "ENOUGH": "number",
     "area_radius": "function",
     "feed": "function",
+    "group_score": "function",
     "gun": "function",
-    "roles": "function"
+    "roles": "function",
+    "tier": "function"
   },
   "gear_swap": {
     "ask": "function",
@@ -2480,6 +2504,7 @@
     "areas_on": "function",
     "book": "function",
     "boxes_of": "function",
+    "crop_kept": "function",
     "each": "function",
     "fuel_chest": "function",
     "get": "function",
@@ -2540,6 +2565,18 @@
     "refuel": "function",
     "take_to": "function"
   },
+  "ground": {
+    "at": "function",
+    "box": "function",
+    "movable": "function",
+    "reserved": "function",
+    "said": "function"
+  },
+  "ground_decide": {
+    "ROWS": "table",
+    "decide": "function",
+    "movable": "function"
+  },
   "group": {
     "GAP": "number",
     "MACHINE_TYPES": "table",
@@ -2599,7 +2636,6 @@
     "dry": "function",
     "due": "function",
     "fill": "function",
-    "forget_damage": "function",
     "gathered": "function",
     "ghost_taken": "function",
     "held": "function",
@@ -2991,6 +3027,7 @@
     "start_after": "function",
     "starter_fuel": "function",
     "starter_set": "function",
+    "still": "function",
     "stop": "function",
     "stop_moving": "function",
     "take_back": "function",
@@ -3031,7 +3068,8 @@
     "GHOST_TYPES": "table",
     "GHOST_WAIT": "number",
     "ghost_refusal": "function",
-    "ghost_unobtainable": "function"
+    "ghost_unobtainable": "function",
+    "unsafe_spot": "function"
   },
   "jobs_group": {},
   "jobs_machines": {
@@ -3226,6 +3264,7 @@
     "targets": "function",
     "tick": "function",
     "total": "function",
+    "unload_bombs": "function",
     "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function",
     "warm": "function"
@@ -3281,6 +3320,7 @@
     "targets": "function",
     "tick": "function",
     "total": "function",
+    "unload_bombs": "function",
     "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function",
     "warm": "function"
@@ -3317,6 +3357,7 @@
     "targets": "function",
     "tick": "function",
     "total": "function",
+    "unload_bombs": "function",
     "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function",
     "warm": "function"
@@ -3499,6 +3540,9 @@
     "vehicle_at": "function",
     "vehicle_by_id": "function"
   },
+  "mend": {
+    "look": "function"
+  },
   "milestones": {
     "CHECK_TICKS": "number",
     "HAND_UNITS": "number",
@@ -3630,6 +3674,7 @@
     "moved": "function",
     "of_goal": "function",
     "of_other_goal": "function",
+    "of_works": "function",
     "on_spot": "function",
     "ordered": "function",
     "placed": "function",
@@ -3646,6 +3691,7 @@
     "tick": "function",
     "tier_at": "function",
     "tile_key": "function",
+    "turned": "function",
     "works_news": "function"
   },
   "pins": {
@@ -3964,6 +4010,7 @@
     "FARM_ADJACENT": "number",
     "blocking": "function",
     "cold": "function",
+    "cold_note": "function",
     "footprint": "function",
     "freezing": "function",
     "frozen_hint": "function",
@@ -4168,6 +4215,7 @@
     "AROUND": "number",
     "AT_TURRET": "number",
     "AT_VEHICLE": "number",
+    "BOMB_BLAST": "number",
     "KEEP": "number",
     "KEEP_TICKS": "number",
     "KILL_MARGIN": "number",
@@ -4180,6 +4228,7 @@
     "attack": "function",
     "bite": "function",
     "blast": "function",
+    "bomb": "function",
     "capsule": "function",
     "category": "function",
     "cloud": "function",
@@ -4194,6 +4243,7 @@
     "heal": "function",
     "heal_items": "function",
     "healing": "function",
+    "hits_area": "function",
     "incoming": "function",
     "outclasses": "function",
     "over_time": "function",
@@ -4203,9 +4253,11 @@
     "resistances": "function",
     "robot_context": "function",
     "robot_worth": "function",
+    "rounds_for": "function",
     "rounds_to_kill": "function",
     "shield_of": "function",
     "shot_stats": "function",
+    "skips": "function",
     "splash": "function",
     "thrown": "function",
     "too_big": "function",

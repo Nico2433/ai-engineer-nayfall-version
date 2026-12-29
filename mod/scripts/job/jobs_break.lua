@@ -17,7 +17,7 @@
 --                  turrets back doesn't wait for the pack, better ammo, a repair or the kit. A turret running low is loaded all the same.
 --   4 its own      keep_busy (the goals and an order's drills too; it asks the keep-fed order's action itself), pack, refill (turrets low),
 --                  better_ammo, repairs, kit and kit_pass. Among these no order but the clocks: keep-busy and the turrets' upkeep take
---                  turns (defense.upkeep_turn), upkeep, repairs and kit share a clock and go in that order (events_ticks, defense.tick)
+--                  turns (defense.upkeep_turn), upkeep, repairs and kit share a clock and go in that order (events_ticks, `upkeep`)
 -- Without walk or job, so in no order: rod (a lightning rod beside it), armour, leave_seat (its own work may get it out of a vehicle).
 -- fall_back: getting away from what it can't meet, at once: over any job but one that gets away already.
 -- A new claimant that holds others back counts as due only while its own look will take the engineer, or put it off: whatever its
@@ -112,7 +112,7 @@ local TAKES = {
   -- (In a seat too: it loads what the seat reaches. Its crafting goes on while it walks: ammo goes first in the craft queue.)
   refill = function(rec) return idle(rec) and "free" or nil end,
   better_ammo = function(rec) return idle(rec) and not crafts.busy(rec) and "free" or nil end,
-  repairs = function(rec) return hands(rec) and "free" or nil end,
+  repairs = function(rec) return hands(rec) and not M.still(rec) and "free" or nil end,
   kit = function(rec) return hands(rec) and not (kit_off(rec) or locate.aboard(rec)) and "free" or nil end,
   -- (A pass under way, or gear to put back: it may be crafting for it.)
   kit_pass = function(rec) return idle(rec) and not (rec.entity.vehicle or kit_off(rec) or locate.aboard(rec)) and "free" or nil end,

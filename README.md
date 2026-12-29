@@ -28,7 +28,7 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 | Command | What it does |
 |---|---|
-| `/ai stop` | Cancels the job and hand crafts, pauses the task queue, goals, keep-fed orders, vehicle replacement and automatic corpse recovery, and turns off autopilot |
+| `/ai stop` | Cancels the job and hand crafts, pauses the task queue, goals, keep-fed orders, vehicle replacement, mending of damaged buildings and automatic corpse recovery, and turns off autopilot |
 | `/ai clear` | Cancels the job and starts a new conversation; its memory and goals stay |
 | `/ai autopilot` | Autopilot on or off |
 | `/ai model [name]` | Lists your models, or switches |

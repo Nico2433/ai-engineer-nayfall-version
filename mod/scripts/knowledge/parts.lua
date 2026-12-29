@@ -340,6 +340,12 @@ function M.served(surface, force, name, position, dir)
   return old ~= nil and not util.lower(old, name)
 end
 
+-- What was turned from the plan: the building that could be `name` at `position` were it facing `dir` (0-3), or nil.
+function M.turned(surface, force, name, position, dir)
+  if not dir or M.stands_at(surface, force, name, position, dir) then return nil end
+  return M.stands_at(surface, force, name, position)
+end
+
 -- The name and quality of the part `goal` has at `position` (what stands, or stood, there), or nil.
 function M.tier_at(goal, position)
   local part = goal.parts and goal.parts[tile_key(position)]
@@ -365,6 +371,14 @@ end
 
 -- Whether the building `unit` is a part of a goal, not of keep-busy's own works.
 function M.of_goal(unit) return #M.goals_of(unit) > 0 end
+
+-- Whether it is a part of keep-busy's own works.
+function M.of_works(unit)
+  for _, x in ipairs(live(storage.parts and storage.parts.units[unit])) do
+    if x[2].unit == unit and x[1].goal.works then return true end
+  end
+  return false
+end
 
 -- The goals the building `unit` is a part of (not keep-busy's own works).
 function M.goals_of(unit)

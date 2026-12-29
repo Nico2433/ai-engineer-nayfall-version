@@ -108,7 +108,7 @@ local function vehicle_gun(rec, group, v, fighting, load, shared)
         local loss = math.floor(incoming * seconds / 2)
         why = string.format("%d units and %d %s would destroy the %s: about %d damage, it has %d. What works: artillery with turrets round it", units, worms, worm_name, route.name(v), loss, math.floor(v.health))
       -- (Asked of one not yet in it only, as for wrecking: mid-fight it fires what is left, it doesn't quit holding it.)
-      elseif not fighting and seconds * rate * 1.5 > usable_rounds(held_report(rec, v, gun, slot, nil, load)) then
+      elseif not fighting and threat.rounds_for(slot.name, seconds * rate * 1.5) > usable_rounds(held_report(rec, v, gun, slot, nil, load)) then
         why = "not enough " .. slot.name .. " for the " .. route.name(v) .. " (" .. held_text(held_report(rec, v, gun, slot, group, load)) .. ")"
       elseif not best or seconds < best.seconds then
         best = {vehicle = v, range = range, ammo = slot.name, gun = i, seconds = seconds, min = ap.min_range or 0, blast = blast,
@@ -162,7 +162,7 @@ local function fleet_guns(rec, group, members)
       m.blast = blast
       usable[#usable + 1], ammo[#ammo + 1] = m, plan.ammo
       speed = speed + 1 / plan.seconds
-      covered = covered + plan.rounds / (plan.seconds * plan.rate * 1.5)
+      covered = covered + plan.rounds / threat.rounds_for(plan.ammo, plan.seconds * plan.rate * 1.5)
       range = math.min(range or plan.range, plan.range)
       min = math.max(min, plan.min)
       rate = math.min(rate or plan.rate, plan.rate)

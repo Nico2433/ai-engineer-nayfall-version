@@ -418,6 +418,12 @@ function M.heat_help(surface, p)
     (near and ("; nearest heat: " .. near.name .. " at " .. serpent.line(util.pos(near.position))) or "; no heat source nearby")
 end
 
+-- What is said of a building that was put where it freezes.
+function M.cold_note(surface, p)
+  return "It needs heat here and no heat source reaches it, so it will freeze" .. M.heat_help(surface, p) ..
+    ". An ordinary furnace or boiler doesn't heat nearby buildings" .. (#M.heaters() == 0 and "; build a heat source such as a heating tower" or "")
+end
+
 -- What a frozen machine is told in observe.
 function M.frozen_hint(surface, p)
   return "frozen: needs heat" .. M.heat_help(surface, p)

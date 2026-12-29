@@ -465,7 +465,7 @@ pub(super) async fn c79_ammo(server: &Server, feed: &mut Feed) -> R<()> {
         .await?;
     let n: f64 = modl(
         server,
-        &format!("mod('defense').tick() rcon.print({E}.get_inventory(defines.inventory.character_ammo)[1].count)"),
+        &format!("mod('defense').guns_and_kit() rcon.print({E}.get_inventory(defines.inventory.character_ammo)[1].count)"),
     )
     .await?
     .trim()

@@ -25,6 +25,7 @@ local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_claims = require("scripts.auto.autopilot_claims")
+local job_ground = require("scripts.job.ground")
 local plan_changed = ap_claims.plan_changed
 local ap_electric = require("scripts.auto.autopilot_electric")
 local by_type = require("scripts.core.built")
@@ -179,11 +180,12 @@ local function field_more(e, line, ore, taken, rec)
     local p = at(t0 + line.fwd * i, 0)
     if not unclaimed(taken, BELT, p, dir) then return nil end
     if not can_place(e.surface, e.force, BELT, p, dir) then
-      local fits, _, blockers = ap_footprint.part_fits(e.surface, e.force, {BELT, p, dir})
-      if not fits then
-        if not rec or #blockers == 0 then return nil end
-        for _, x in ipairs(blockers) do
-          if not ap_footprint.own_pole(rec, x) then
+      local answer = ap_footprint.ground(rec or {entity = e}, {BELT, p, dir})
+      if answer.no then
+        if not rec or #answer.things == 0 then return nil end
+        for _, t in ipairs(answer.things) do
+          local x = t.entity
+          if not (x.name == POLE and job_ground.movable(rec, x)) then
             return nil, nil, x.type == "electric-pole" and "a " .. x.name .. " at " .. serpent.line(util.pos(x.position)) or nil
           end
         end

@@ -37,7 +37,7 @@ local SCIENCE = ap_steps.SCIENCE
 local INSERTER = ap_steps.INSERTER
 local ASSEMBLER = ap_steps.ASSEMBLER
 local insert = ap_actions.insert
-local route = ap_actions.route
+local round = ap_actions.round
 local can_place = ap_layout.can_place
 local offsets = ap_layout.offsets
 local get_items = ap_acquire.get_items
@@ -525,7 +525,7 @@ local function feed_science(rec, w)
       end
     end
   end
-  if #todo > 0 then return route(rec, todo, "filling the science assembler") end
+  if #todo > 0 then return round(rec, todo, "filling the science assembler") end
   if #list > 0 then
     local action, waiting, busy = get_items(rec, w, list, "science assembler")
     if busy then return action, waiting end

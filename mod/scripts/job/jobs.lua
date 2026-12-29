@@ -320,17 +320,17 @@ function M.cancel(rec)
   return had and had.describe
 end
 
--- Stop, new chat, removal: that, and an order still waiting for its drills. Whoever stops is not overruled: a kind's `stopped`
--- takes what its job had still to do off the list that would start it again (a cut by anything else leaves the list alone).
+-- Whether a Stop holds it: until a new message, or Autopilot turned on.
+function M.still(rec) return rec.still == true end
+
+-- Stop, new chat, removal: that, and an order still waiting for its drills.
 -- `hold`: whether it goes back for no corpse by itself from now on, later deaths' too, until a message, the autopilot or recover_corpse lets
 -- it (true: the player's own Stop; false: the model ending what is being done under the autopilot). Nil: only for one lying now, or left by
 -- the body it is without.
 function M.stop(rec, hold)
+  if hold then rec.still = true end -- (a Stop: a new chat and a removal hand no `hold`)
   if hold == nil then hold = deaths.any(rec) or not (rec.entity and rec.entity.valid) end
   if hold then rec.corpse_held = true end
-  for _, job in ipairs(chain.jobs(rec)) do
-    if kinds[job.kind].stopped then kinds[job.kind].stopped(rec, job) end
-  end
   local st, had = rec.starter, M.cancel(rec)
   if st then
     M.drop_starter(rec, true)
@@ -484,7 +484,9 @@ local function end_job(rec, job, ok, result)
   -- (A hung block's: no word to the model, its goal speaks for it; the block reads `last_end` at its next step.)
   if job.block then return end
   -- defense.lua's jobs (upkeep: no word to the AI; fortify: its own record and the result it built): true when it said it all.
-  if job.defense and M.on_defense_finished and M.on_defense_finished(rec, job, ok, result) then
+  local own = kinds[job.kind] and kinds[job.kind].finished -- (the kind's own end; true, as below: it said it all)
+  if (own and own(rec, job, ok, result))
+    or (job.defense and M.on_defense_finished and M.on_defense_finished(rec, job, ok, result)) then
     -- (A queued one: its task goes on with what it started next (the turrets round a gun), else ends with it.)
     if job.task and rec.job and not rec.job.auto then M.give_task(rec, job.task)
     elseif job.task and M.on_task_finished then M.on_task_finished(rec, job, ok, result) end

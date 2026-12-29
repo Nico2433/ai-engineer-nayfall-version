@@ -4,6 +4,7 @@
 |---|---|
 | tool `defense` | `arm`, `gun` |
 | tool `fortify` | `fortify` |
+| kind `look` | `looks` |
 | kind `equip` | `equip` |
 | kind `volley` | `volley` |
 | kind `repair` | `mend` |
@@ -88,7 +89,10 @@ One part of one engineer's kit is looked at each tick. Any job stops it.
 flowchart TD
   fortify([Fortify a place]):::start --> gun{With artillery in the middle?}:::ask
   gun -->|yes| place1[Puts the artillery up first]:::act
-  gun -->|no| size
+  gun -->|no| look{"Is the base looked through, or is it urgent with a turret in the pack?"}:::ask
+  look -->|no| looks[Waits for the look, ten seconds at most]:::act
+  look -->|yes| size
+  looks --> size
   place1 --> size["Counts the enemies to expect; picks turrets, ammo and a ring, a square or a line"]:::act
   size --> turret{Any turret it can have?}:::ask
   turret -->|no| no([Refused: what to research or bring]):::bad
@@ -108,6 +112,7 @@ flowchart TD
 |---|---|---|
 | `fortify` | `combat/defense_status.lua` `fortify_tool`; `combat/defense_fortify.lua` `fortify` | `defense/fortify`, `defense/ring` |
 | `gun`, `place1` | `combat/defense_artillery.lua` `fortified_gun` | `defense/guns` |
+| `look`, `looks` | `combat/defense_look.lua` `first`, `over` | `far-stock/look` |
 | `size` | `combat/defense_expect.lua` `wave`; `combat/defense_layout.lua` `choose`; `combat/defense_fortify.lua` `size_shape` | `defense/c79-layout`, `defense/choice`, `defense/layers` |
 | `turret`, `no` | `combat/defense_fortify.lua` `fortify` | `audit/fortify_bare` |
 | `spot`, `planned` | `combat/defense_fortify.lua` `find_spot`; `production/claims.lua` `claimed_in`, `say_taken` | `defense/ground` |
@@ -159,7 +164,7 @@ A shot is called off when something of its own comes into the blast after the or
 ```mermaid
 flowchart TD
   hurt([Something of the base is damaged by an attack, or by its own vehicle]):::start --> note[Remembered at its place, for whoever is free first]:::act
-  note --> idle{Idle, and the turrets loaded?}:::ask
+  note --> idle{Idle, not stopped, and the turrets loaded?}:::ask
   idle -->|no| wait([Stays remembered]):::good
   idle -->|yes| robots{Can robots mend it?}:::ask
   robots -->|yes| theirs([Left to them]):::good
@@ -178,11 +183,11 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `hurt`, `note` | `knowledge/guard_places.lua` `damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/hit`, `defense/damagescope` |
-| `idle`, `wait` | `combat/defense_vehicle.lua` `repairs` | `defense/hit` |
-| `robots`, `theirs` | `combat/defense_vehicle.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
-| `held`, `said` | `combat/defense_vehicle.lua` `packs_to_be_had`, `repairs` | `defense/nopacks`, `defense/repair-list` |
-| `mend`, `done` | `combat/defense_vehicle.lua` `repair_pack` | `defense/hit` |
-| `pack`, `stop` | `combat/defense_vehicle.lua` `repair_pack`; `combat/defense_fortify.lua` `on_defense_finished` | `audit/packs_out`, `defense/repair-list` |
+| `hurt`, `note` | `knowledge/base_types.lua` (the types watched) and `events/events_combat.lua`; `knowledge/guard_places.lua` `damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/bittensilo`, `defense/hit`, `defense/damagescope` |
+| `idle`, `wait` | `combat/mend.lua` `repairs`; `job/jobs.lua` `still` (a Stop holds mending) | `defense/hit`, `defense/stopmend` |
+| `robots`, `theirs` | `combat/mend.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
+| `held`, `said` | `combat/mend.lua` `packs_to_be_had`, `repairs` | `defense/nopacks`, `defense/repair-list` |
+| `mend`, `done` | `combat/mend.lua` `repair_pack` | `defense/hit` |
+| `pack`, `stop` | `combat/mend.lua` `repair_pack`, `finished` | `audit/packs_out`, `defense/repair-list` |
 
 Only what an attack or its own vehicle damaged is remembered. Health is given by script at the repair pack's own speed, since the game does nothing for a character without a player.

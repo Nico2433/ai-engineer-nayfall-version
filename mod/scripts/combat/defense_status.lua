@@ -15,6 +15,7 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
 local gear = require("scripts.combat.gear")
+local defense_look = require("scripts.combat.defense_look")
 local AMMO_LOW = defense_ammo.AMMO_LOW
 local ammo_count = defense_ammo.ammo_count
 local owned = defense_ammo.owned
@@ -63,7 +64,7 @@ local function equip_all(rec, args)
   -- (`args.unread`: the caller takes nothing back, so none of the report is worked out.)
   if args.unread then return {} end
   local roles = {}
-  for _, s in ipairs(M.kit.slot_roles(e)) do
+  for _, s in ipairs(M.kit.slot_roles(e, M.foes(rec))) do
     roles[#roles + 1] = {role = s.role, gun = s.gun, ammo = s.ammo and (s.ammo .. " x" .. s.count) or unloaded_text(e, s.gun)}
     if not s.ammo and s.area then
       result.note = result.note .. " " .. s.gun .. ": its ammo stays in the pack next to your buildings (the blast); it's loaded once away."
@@ -71,7 +72,7 @@ local function equip_all(rec, args)
   end
   result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
   -- (Every gun held weighed, what it came to and why: a gun left out says so here.)
-  result.guns_considered = (by or gear.roles(e)).considered
+  result.guns_considered = (by or gear.roles(e, nil, M.foes(rec))).considered
   -- Vehicles that are only items in the pack or in a chest I may take from: said, with how they are used.
   local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
   result.vehicle_items = #items > 0 and items or nil
@@ -304,6 +305,9 @@ function M.fortify_tool(rec, args)
   local copy = copies.shallow(args)
   copy.x, copy.y = x, y
   if args.artillery then return M.fortified_gun(rec, copy) end
+  -- (Nothing is called missing while the base is still being looked through.)
+  local looking = defense_look.first(rec, copy)
+  if looking then return looking end
   if args.urgent then
     copy.default_radius, copy.walls = 6, args.walls == true
     local armed = M.arm(rec, {x = x, y = y})
