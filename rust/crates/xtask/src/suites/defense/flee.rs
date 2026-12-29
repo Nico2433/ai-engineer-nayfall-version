@@ -111,6 +111,10 @@ async fn ways(server: &Server) -> R<()> {
             "turret(30,0) local w=ask(20,0,{{25,3},{25,-3}}) row('turret beside',w=='its loaded turrets',w) fresh()",
         ),
         (
+            "fallen back from turrets they are on",
+            "turret(22,0) local w=ask(20,0,{{23,0},{23,1}},{keep='retreating'}) row('fell back',w~='its loaded turrets',w) fresh()",
+        ),
+        (
             "the turrets fell",
             "local t=turret(20,30) local j={} local a=ask(20,0,{{35,0}},j) t.get_inventory(defines.inventory.turret_ammo).clear() local b=ask(20,0,{{35,0}},j) row('turrets fell',a=='its loaded turrets' and b=='home',a..' then '..b) fresh()",
         ),

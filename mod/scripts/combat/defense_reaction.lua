@@ -62,7 +62,8 @@ end
 -- Where a flight goes: one answer, from where they are, where turrets with rounds are and where home is, kept while it is good.
 -- Turrets first, then home, then open ground away from them. A place is given up for a reason - they are between it and the body,
 -- or it got home and they are on it still, or the turrets fell - and isn't taken again this flight: going back and forth goes
--- nowhere and is bitten all the while. A turret right beside is taken whatever was given up.
+-- nowhere and is bitten all the while. A turret right beside is taken whatever was given up, unless the flight is from turrets
+-- that couldn't hold (`job.keep`: a fall back, a withdrawal): there, turrets they are on are given up too.
 local BESIDE = 12 -- tiles: at home, this near they are on it; a turret this near covers it
 -- Whether they are between the body and `at`: more than half of them are ahead on that way and nearer to the body than it is.
 local function between(e, at, list)
@@ -105,6 +106,12 @@ local function open_way(e, job, list)
   end
   return ahead(e, job.away)
 end
+-- Whether the turret `t` is no place to go now.
+local function barred(e, job, t, list)
+  if not job.keep then return util.distance(e.position, t.position) > BESIDE and between(e, t.position, list) end
+  local near = geometry.nearest(list, t.position)
+  return between(e, t.position, list) or near ~= nil and util.distance(t.position, near.position) < util.distance(e.position, near.position)
+end
 -- The point to flee to and what it is, `list` the attackers about; `job` keeps what was chosen (`refuge`) and given up (`spent`).
 local function flee_to(rec, job, list, now)
   local e = rec.entity
@@ -119,7 +126,8 @@ local function flee_to(rec, job, list, now)
       local best, nearest
       for _, t in ipairs(arms.defenders(e.surface, e.force, e.position, within)) do
         local d = util.distance(e.position, t.position)
-        if (not nearest or d < nearest) and (d <= BESIDE or not job.spent[t.unit_number] and not between(e, t.position, list)) then best, nearest = t, d end
+        local open = (d <= BESIDE and not job.keep or not job.spent[t.unit_number]) and not barred(e, job, t, list)
+        if open and (not nearest or d < nearest) then best, nearest = t, d end
       end
       if best then kept.turret = best break end
     end
@@ -130,9 +138,7 @@ local function flee_to(rec, job, list, now)
   end
   local turret = kept.turret
   if turret then
-    if util.distance(e.position, turret.position) <= BESIDE or not between(e, turret.position, list) then
-      return toward(turret.position, "its loaded turrets")
-    end
+    if not barred(e, job, turret, list) then return toward(turret.position, "its loaded turrets") end
     job.spent[turret.unit_number], kept.turret = true, nil
   end
   if not job.spent.home then
