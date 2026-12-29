@@ -355,7 +355,7 @@ async fn run_from(server: &Server, biters: &str) -> R<Ran> {
             rcon.print((j and 1 or 0)..' '..to..' '..there..' '..past..' '..off)")).await?;
         let said: Vec<&str> = said.split_whitespace().collect();
         let [j, to, there, past, off] = said[..] else {
-            return Err(format!("unexpected answer: {said:?}").into());
+            return Err(format!("unexpected answer: {said:?}"));
         };
         r.ran |= j == "1";
         r.headed |= to == "1";
