@@ -377,7 +377,6 @@ function stages.recover(rec, job)
   next_stage(job, "pick")
 end
 local function cease(rec)
-  local e = rec.entity
   engineer.aim(rec, {hold = true})
   motion.step(rec, nil)
 end
