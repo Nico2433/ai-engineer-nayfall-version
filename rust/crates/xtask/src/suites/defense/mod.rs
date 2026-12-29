@@ -31,6 +31,7 @@ mod clear;
 mod clear_ends;
 mod clear_read;
 mod combatfix;
+mod corpse_read;
 mod fights;
 mod fortify;
 mod ground;
@@ -526,50 +527,8 @@ pub async fn run() -> R<()> {
         siege_guns::cases(session).await?;
         clear_ends::cases(session).await?;
         clear_read::cases(session).await?;
-        if wanted("gunsupplies") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            o.fixture_mods = vec![siege_supplies::gears_fixture()];
-            session.server(o, siege_supplies::siege_supplies).await?;
-        }
-        if wanted("gunground") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            session.server(o, siege_supplies::siege_ground).await?;
-        }
-        if wanted("gundry") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            session.server(o, siege_supplies::siege_dry).await?;
-        }
-        if wanted("guntrees") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            o.fixture_mods = vec![siege_supplies::stopped_fixture()];
-            session.server(o, siege_supplies::siege_trees).await?;
-        }
-        if wanted("gunbehind") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            // (Turrets can't be put near a nest, so only the siege is left.)
-            o.fixture_mods = vec![
-                siege_supplies::long_fixture(),
-                siege_supplies::creep_fixture(),
-            ];
-            session.server(o, siege_supplies::siege_behind).await?;
-        }
-        if wanted("guncreep") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            o.fixture_mods = vec![siege_supplies::creep_fixture()];
-            session.server(o, siege_supplies::siege_creep).await?;
-        }
-        if wanted("gunfollow") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            o.fixture_mods = vec![siege_supplies::creep_fixture()];
-            session.server(o, siege_supplies::siege_follow).await?;
-        }
+        corpse_read::cases(session).await?;
+        siege_supplies::cases(session).await?;
         keepout::cases(session).await?;
         holds::cases(session).await?;
         armlevels::cases(session).await?;

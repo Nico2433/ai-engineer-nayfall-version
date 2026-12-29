@@ -1033,6 +1033,7 @@
     "gear": "number",
     "ghosts": "number",
     "give_back": "number",
+    "gun_at": "function",
     "mine": "number",
     "ordered": "function",
     "outrun": "function",
@@ -1053,7 +1054,8 @@
     "would_help": "function"
   },
   "calm_walk": {
-    "<module>": "function"
+    "carries": "function",
+    "estimate": "function"
   },
   "capsule": {
     "auto": "boolean",
@@ -2222,7 +2224,8 @@
   },
   "fuel": {
     "coal_burns": "function",
-    "fuel_item": "function"
+    "fuel_item": "function",
+    "instead": "function"
   },
   "gear": {
     "ROLE_KEYS": "table",
@@ -2923,7 +2926,8 @@
   },
   "job_chain": {
     "find": "function",
-    "jobs": "function"
+    "jobs": "function",
+    "under": "function"
   },
   "jobs": {
     "AI_QUIET_TICKS": "number",
@@ -3267,6 +3271,7 @@
     "hoard": "function",
     "hold": "function",
     "kit_chest": "function",
+    "left_better": "function",
     "line": "function",
     "remember_kit_chest": "function",
     "select": "function",
@@ -3323,6 +3328,7 @@
     "hoard": "function",
     "hold": "function",
     "kit_chest": "function",
+    "left_better": "function",
     "line": "function",
     "remember_kit_chest": "function",
     "select": "function",
@@ -3360,6 +3366,7 @@
     "hoard": "function",
     "hold": "function",
     "kit_chest": "function",
+    "left_better": "function",
     "line": "function",
     "remember_kit_chest": "function",
     "select": "function",
@@ -4193,6 +4200,7 @@
     "row": "function"
   },
   "supply_given": {
+    "better": "function",
     "holdings": "function",
     "list": "function"
   },
@@ -4541,6 +4549,7 @@
   "where": {
     "aboard": "function",
     "base": "function",
+    "beside": "function",
     "builder": "function",
     "home": "function",
     "home_or_spawn": "function",
@@ -4548,6 +4557,7 @@
     "owner_player": "function",
     "player_of": "function",
     "seen_ground": "function",
+    "short_of": "function",
     "tick": "function"
   },
   "working_stock": {
