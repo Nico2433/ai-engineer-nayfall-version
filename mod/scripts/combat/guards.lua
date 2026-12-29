@@ -198,7 +198,8 @@ local function tell(rec, p, answer)
 end
 
 -- How many of the turrets that died at `p` the base's robots see to: not back yet and left to them, or put back by them and not loaded
--- yet (the upkeep's). Second: how many of those are of the middle it has now.
+-- yet (the upkeep's). Second: how many of those are of the middle it has now. Third: what of theirs is down, for who leaves it to
+-- them (only asked here: M.next's `leave`).
 function M.robots_turrets(rec, p)
   local down = p.down
   local surface = down and game.surfaces[down.surface]
@@ -218,8 +219,8 @@ function M.robots_turrets(rec, p)
     end
   end
   table.sort(lost, function(x, y) return x[1] < y[1] end)
-  for key in pairs(jobs.robots_leave(rec, down, lost)) do add(down.parts[key]) end
-  return n, here
+  for key in pairs(jobs.robots_would(rec, down, lost)) do add(down.parts[key]) end
+  return n, here, lost
 end
 
 -- Whether anything of ours but a character stands round `p`.
@@ -285,8 +286,8 @@ local function awaits_first(rec, p)
   return not first_pair(p) and not abandoned(p)
 end
 
--- What stands at `p` now and what it would take.
-local function look(rec, p, kit, threats)
+-- What stands at `p` now and what it would take. `leave` gets what was found down there.
+local function look(rec, p, kit, threats, leave)
   local e = rec.entity
   local surface, force = e.surface, e.force
   p.looked, p.due = game.tick, nil
@@ -310,7 +311,11 @@ local function look(rec, p, kit, threats)
   local here = p.here_fire + p.here_empty
   if p.stood and here >= p.stood then p.stood, p.down = nil, nil end -- (as many as stood there stand again)
   local theirs, theirs_here = 0, 0
-  if p.down then theirs, theirs_here = M.robots_turrets(rec, p) end
+  if p.down then
+    local lost
+    theirs, theirs_here, lost = M.robots_turrets(rec, p)
+    if lost then leave[#leave + 1] = {holder = p.down, lost = lost} end
+  end
   local stand = p.fire + p.empty + theirs
   -- (The pairs after the first are paid for once they stand.)
   local owed = p.paying
@@ -451,17 +456,18 @@ function M.next(rec, ask)
     return {no = "no_turret", why = "I can't make a turret yet.", needs = ask.needs or "Research for gun turrets would."}
   end
   local reading = rec.pollution
+  local leave = {} -- (what the looks of this call found down: the asker leaves it to the robots)
   local threats = reading and reading.surface == surface and reading.threats or nil
   -- (A pair on its way: seen whether it stands.)
   for _, p in ipairs(places.list(surface, force)) do
-    if p.paying and near(rec, p) then look(rec, p, kit, threats) end
+    if p.paying and near(rec, p) then look(rec, p, kit, threats, leave) end
   end
   -- One place a pass: of those something happened at, the one looked at longest ago.
   local due
   for _, p in ipairs(places.list(surface, force)) do
     if near(rec, p) and (p.due or (p.looked and game.tick - p.looked >= AGAIN)) and (not due or (p.looked or 0) < (due.looked or 0)) then due = p end
   end
-  if due then look(rec, due, kit, threats) end
+  if due then look(rec, due, kit, threats, leave) end
   local clouds = ask.threatened and game.tick >= ((rec.auto or {}).guard_retry or 0)
   -- Those this asker has something to do with.
   local function wanted(p)
@@ -484,13 +490,13 @@ function M.next(rec, ask)
   for _, p in ipairs(list) do
     if (p.want == nil or p.stand == nil) and p.looked ~= game.tick and looks < LOOKS then
       looks = looks + 1
-      look(rec, p, kit, threats)
+      look(rec, p, kit, threats, leave)
     end
     if p.want and p.stand and not p.gone then
       local answer = answer_for(rec, p, kit, first_waits)
       -- (Before anything is sent: what stands there now.)
       if goes(rec, answer) and p.looked ~= game.tick then
-        look(rec, p, kit, threats)
+        look(rec, p, kit, threats, leave)
         answer = p.gone and {done = true} or answer_for(rec, p, kit, first_waits)
       end
       if goes(rec, answer) then
@@ -501,6 +507,7 @@ function M.next(rec, ask)
           p.paid_till = game.tick + PAID_FOR
         end
         answer.under_way.place, answer.under_way.each, answer.under_way.ammo = p, p.each, p.ammo
+        answer.leave = leave
         return answer
       end
       if answer.short then p.short = game.tick end
@@ -509,6 +516,7 @@ function M.next(rec, ask)
       last = answer
     end
   end
+  last.leave = leave
   return last
 end
 
