@@ -48,4 +48,44 @@ return {
   no_pole_line = function(r)
     return "no pole line from the powered network reaches the field (" .. r.tried .. " starting poles tried)"
   end,
+
+  -- Why a fluid line's part isn't put at its spot. `name`: what stands there (other_part_there: the part's own name);
+  -- `at`: where it stands.
+  part_removed = function()
+    return "the owner removed it"
+  end,
+  other_part_there = function(r)
+    return "another " .. r.name .. " that isn't the line's stands there"
+  end,
+  spot_taken = function(r)
+    return "a " .. r.name .. " that isn't this part stands at its spot at " .. serpent.line(r.at)
+  end,
+  pair_gone = function()
+    return "its pair is gone from the plan"
+  end,
+  mate_removed = function()
+    return "the owner removed its mate"
+  end,
+  lane_taken = function(r)
+    return "a " .. r.name .. " of someone else stands in its lane at " .. serpent.line(r.at)
+  end,
+  mate_spot_taken = function(r)
+    return "its mate's spot holds a " .. r.name .. " that isn't the line's"
+  end,
+  surface_joins_other = function(r)
+    return "a " .. r.name .. " of another network stands at its surface connection at " .. serpent.line(r.at)
+  end,
+  beside_other_network = function(r)
+    return "a " .. r.name .. " of another network stands beside it at " .. serpent.line(r.at)
+  end,
+  connection_joins_other = function(r)
+    return "a " .. r.name .. " of another network stands at its connection at " .. serpent.line(r.at)
+  end,
+  goal_gone = function()
+    return "its goal is gone"
+  end,
+  -- `status`: the goal's.
+  goal_stopped = function(r)
+    return "its goal is " .. r.status:lower()
+  end,
 }

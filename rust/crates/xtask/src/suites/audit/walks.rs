@@ -234,6 +234,18 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           {{code = "no_drill_power", resource = "coal", electric = true, unfuelled = "burner-mining-drill", because = {code = "poles_apart"}}, "the electric drills can't be powered (no room for the poles to join across the field), and nothing here fuels a burner-mining-drill"},
           {{code = "field_unpowered", resource = "coal", because = {code = "poles_miss"}}, "the coal field's electric drills can't be powered: a pole can't reach every drill and inserter"},
           {{code = "no_pole_line", tried = 3}, "no pole line from the powered network reaches the field (3 starting poles tried)"},
+          {{code = "part_removed"}, "the owner removed it"},
+          {{code = "other_part_there", name = "pipe"}, "another pipe that isn't the line's stands there"},
+          {{code = "spot_taken", name = "pipe", at = {x = 1.5, y = 2}}, "a pipe that isn't this part stands at its spot at {x = 1.5, y = 2}"},
+          {{code = "pair_gone"}, "its pair is gone from the plan"},
+          {{code = "mate_removed"}, "the owner removed its mate"},
+          {{code = "lane_taken", name = "pipe", at = {x = 1, y = 2}}, "a pipe of someone else stands in its lane at {x = 1, y = 2}"},
+          {{code = "mate_spot_taken", name = "pipe-to-ground"}, "its mate's spot holds a pipe-to-ground that isn't the line's"},
+          {{code = "surface_joins_other", name = "pipe", at = {x = 1, y = 2}}, "a pipe of another network stands at its surface connection at {x = 1, y = 2}"},
+          {{code = "beside_other_network", name = "pipe", at = {x = 1, y = 2}}, "a pipe of another network stands beside it at {x = 1, y = 2}"},
+          {{code = "connection_joins_other", name = "pipe", at = {x = 1, y = 2}}, "a pipe of another network stands at its connection at {x = 1, y = 2}"},
+          {{code = "goal_gone"}, "its goal is gone"},
+          {{code = "goal_stopped", status = "BLOCKED"}, "its goal is blocked"},
         }) do
           assert(words.say(row[1]) == row[2], words.say(row[1]))
         end"#,

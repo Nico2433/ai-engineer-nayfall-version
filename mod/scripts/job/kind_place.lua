@@ -1,4 +1,5 @@
 -- Job part, job kind place (validation and placing a building).
+local words = require("scripts.words.init")
 local shared = require("scripts.job.jobs_shared")
 local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
@@ -169,7 +170,7 @@ function PLACING.look(rec, job)
   -- the part, during the walk: goals.place_guard, set as M.place_guard by control.lua.)
   if job.guard and M.place_guard then
     local safe, why = M.place_guard(rec, job.guard)
-    if not safe then return "Not placing the " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. ": " .. tostring(why) end
+    if not safe then return "Not placing the " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. ": " .. words.say(why) end
   end
   -- A chest that went to a drill's output tile: still that drill's, on this surface, with that output free (it may have been picked up, turned
   -- or taken by someone else during the walk).

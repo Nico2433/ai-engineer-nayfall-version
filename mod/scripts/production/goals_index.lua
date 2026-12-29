@@ -455,13 +455,13 @@ function P.init(M)
   -- Right before the engineer creates a part of a fluid line (jobs' place, `guard` carried by the place step): the goal is
   -- still its owner's and running, and the part is still safe to put there (fluid_line.safe_part: not removed by the owner,
   -- nothing foreign at the spot, no foreign endpoint in a pair's lane, no other network's pipe beside a pipe). True, or false
-  -- and why.
+  -- and why (a reason).
   function M.place_guard(rec, guard)
     -- (A guard saved by 0.2.40 names its engineer `owner`: its key is the migrated id.)
     local goal = M.get(guard.engineer or guard.owner, guard.goal)
     local b = goal and goal.block
-    if not (b and b.fluid) or goal.status == "CANCELLED" then return false, "its goal is gone" end
-    if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return false, "its goal is " .. goal.status:lower() end
+    if not (b and b.fluid) or goal.status == "CANCELLED" then return false, {code = "goal_gone"} end
+    if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return false, {code = "goal_stopped", status = goal.status} end
     local e = rec.entity
     return fluid_line.safe_part(e.surface, e.force, b, guard.kind, guard.name, {x = guard.x, y = guard.y}, guard.gi, guard.slot)
   end
