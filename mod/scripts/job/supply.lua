@@ -177,8 +177,7 @@ end
 P.look_over = base_supply.look_over
 P.ready = base_supply.ready
 local NOT_READ = "I'm still looking through the base, ask me again in a moment"
--- (Also a localised string: one that reaches the game with no guard is printed, where a table it can't read aborts it.)
-local function refuse() error({"", NOT_READ, expected = true, not_read = true, message = NOT_READ}, 0) end
+local function refuse() error(util.expected(NOT_READ, {not_read = true}), 0) end
 P.refuse = refuse
 
 -- P.where's long way: `ask.exclude` (a unit number or a set) is left out of the round and of the force's; a unit number, of the makers too.
