@@ -41,7 +41,7 @@ flowchart TD
 |---|---|---|
 | `place`, `can`, `no` | `job/kind_place.lua` `start`, `tick`; `knowledge/site.lua` `tower_refusal`; `job/jobs_find.lua` `can_have` | `game/place`, `game/drill` |
 | `get` | `job/kind_place.lua` `start`, `tick`; `job/jobs_gather.lua` `start_gathering` | `game/drill` |
-| `walk`, `clear` | `job/kind_place.lua` `start`, `tick`; `job/jobs_place_spot.lua` `clear_nature` | `tasks/walled-build` |
+| `walk`, `clear` | `job/put_down.lua` `tick`, `clear` | `tasks/walled-build` |
 | `free`, `blocked` | `job/kind_place.lua` `free_spot`; `core/geometry.lua` `in_the_way` | `tasks/tower-spot`, `tasks/big-blocker` |
 | `aside` | `job/jobs_place_spot.lua` `clear_spot` | no case |
 | `shut`, `out` | `job/shut_in.lua` `would_shut` | `tasks/ring-leaves` |

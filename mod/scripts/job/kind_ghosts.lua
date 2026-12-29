@@ -13,7 +13,8 @@ local base_supply = require("scripts.job.base_supply")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
-local clear_nature, clear_spot, in_the_way = jobs_place_spot.clear_nature, jobs_place_spot.clear_spot, jobs_place_spot.in_the_way
+local clear_spot, in_the_way = jobs_place_spot.clear_spot, jobs_place_spot.in_the_way
+local put_down = require("scripts.job.put_down")
 local jobs_policy = require("scripts.job.jobs_policy")
 local HAND_MAX, by_itself, from_patch, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.by_itself, jobs_policy.from_patch, jobs_policy.too_much_by_hand
 local build_site = require("scripts.job.build_site")
@@ -690,7 +691,7 @@ local kind_ghosts = {
     if not tile then
       -- Trees, rocks and items in the way first, like place; then out of the footprint if standing in it.
       if not job.cleared then
-        if clear_nature(e, job, rec, place) then return nil end
+        if put_down.clear(e, job, rec, place) then return nil end
         job.cleared = true
       end
       if not job.stepped and in_the_way(e, place) then

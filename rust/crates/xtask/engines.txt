@@ -14,7 +14,8 @@
 1 can-place crew/engineer_body: where a character can stand
 1 can-place job/ground: the game's own yes, asked before what stands there is named
 2 can-place job/jobs_place_spot: where a character can stand, and the drill spot search (a manual-build check)
-4 can-place job/kind_place: the player's own build check, for the spot it then clears and builds
+2 can-place job/kind_place: the player's own build check, for the spot it then clears and builds
+1 can-place job/put_down: whether the spot is free for what is about to be built there: the player's build check, until GROUND has its gate
 1 can-place job/shut_in: putting back its own part: the player's build check
 1 can-place production/bus_read: reads whether a belt could stand there (the ground)
 1 can-place production/fluid_line_search: a pump spot, then warmth checked
@@ -41,7 +42,7 @@
 2 destroy crew/vehicle_route: the stand-in passenger it made
 1 destroy job/blueprint_place: ghosts it placed, on undo
 2 destroy job/build_site: the copy a mod dropped of what it took as it was built (the pack still holds the thing itself), and a lost part's ghost, once its settings are on one of the quality held
-1 destroy job/jobs_place_spot: the item entity it just moved into the pack
+1 destroy job/put_down: the item entity it just moved into the pack
 1 destroy job/kind_place: the drill it placed this tick when its chest can't go in; the item was not taken
 4 destroy job/travel_ride: its own copy rocket, and the pod on arrival
 2 destroy production/block_build: the block's own ghosts

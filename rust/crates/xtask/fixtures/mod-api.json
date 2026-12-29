@@ -927,6 +927,7 @@
   "build_site": {
     "create": "function",
     "finish": "function",
+    "ghost": "function",
     "held_stack": "function",
     "in_place": "function",
     "place": "function",
@@ -3133,13 +3134,11 @@
     "CONTAINERS": "table",
     "check_drill_spot": "function",
     "chest_item": "function",
-    "clear_nature": "function",
     "clear_spot": "function",
     "container_at_drill": "function",
     "drill_output_note": "function",
     "furnace_input_note": "function",
     "in_the_way": "function",
-    "next_in_the_way": "function",
     "own_drill": "function",
     "set_furnace": "function",
     "snapped": "function",
@@ -3883,6 +3882,11 @@
     "kept_back": "function",
     "mark": "function",
     "prune": "function"
+  },
+  "put_down": {
+    "clear": "function",
+    "next_in_the_way": "function",
+    "tick": "function"
   },
   "raids": {
     "group": "function",
