@@ -357,10 +357,10 @@ function P.init(M, shared)
     local action, why = get(c)
     if action == nil and why == nil and todo.stuck then why = "waiting: can't get " .. todo.stuck .. " for the sorting cell" end
     if action ~= false then return nil, action, why end
-    local a, waiting, steps = h.place_all(rec, c.w, places, {}, "recycler")
-    if not steps then return nil, a, waiting end
+    local how, steps, why = h.stage(rec, c.w, {label = "recycler", places = places, row = "try", as_stands = true})
+    if how == "wait" then return nil, steps, why end
     -- (A job with nothing to place is no try.)
-    if #steps == 0 then return o end
+    if how == "done" then return o end
     return nil, {kind = "steps", describe = "setting up the sorting cell near home", args = {steps = steps}, spot = o, tries = true}
   end
 

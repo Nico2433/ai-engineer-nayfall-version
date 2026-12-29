@@ -284,6 +284,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/cells_plan.lua` | Finding a goal's site, a share a call: belt line, fluid line, outpost, farm (the decision, and every tick between) |
 | `production/cells_places.lua` | A goal's planned places: ground still free, what still has to go up |
 | `production/cells_build.lua` | Building it |
+| `production/cells_bus.lua` | A column on the main bus: its slot given back, the smelting area's end it takes over |
 | `production/cells_feed.lua` | Feeding it by hand |
 | `production/mall_stock.lua` | How many of each building the mall keeps made: what a build asks for, and a reserve by what one costs |
 | `production/cells_labs.lua` | Labs, and science brought to them |
@@ -356,7 +357,8 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_hand.lua` | Making it by hand as the last resort |
 | `auto/autopilot_actions.lua` | The jobs it starts; the round, the one way a list of machines is walked, and whether a stop may be gone to |
 | `auto/autopilot_failed.lua` | Which part of a goal can't go up: its tries, and it goes behind the others |
-| `auto/autopilot_place.lua` | Placing a step's parts |
+| `auto/autopilot_place.lua` | Placing a step's parts, and the stage: a plan's next trip |
+| `auto/autopilot_stage_decide.lua` | The rows of the stage and the trip's cut, from facts alone |
 | `auto/autopilot_layout.lua` | Where they fit |
 | `auto/autopilot_rebuild.lua` | What enemies destroyed of keep-busy's own lines, power and labs, put back |
 | `auto/autopilot_rebuild_decide.lua` | What becomes of one lost part, from facts alone: the table |

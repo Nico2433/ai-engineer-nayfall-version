@@ -17,7 +17,6 @@ local ap_layout = require("scripts.auto.autopilot_layout")
 local ap_claims = require("scripts.auto.autopilot_claims")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_build = require("scripts.auto.autopilot_build")
-local place_all = ap_place.place_all
 local key = ap_core.key
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
@@ -94,7 +93,7 @@ local function epair_spot(rec, pair)
   end)
 end
 
--- place_all's answer for an electric pair `plan` (epair_spot's), its furnace's coal among the steps.
+-- The trip for an electric pair `plan` (epair_spot's), its furnace's coal among the steps: nil, nil and the steps, or the action or why it waits.
 local function epair_build(rec, w, plan, label)
   local places = {}
   for _, p in ipairs(plan.line) do places[#places + 1] = {plan.line_item or POLE, {position = p}} end
@@ -104,9 +103,10 @@ local function epair_build(rec, w, plan, label)
   else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
   local fuel = plan.furnace and goals.carried_fuel(prototypes.entity[FURNACE], rec.entity, state(rec).home, 5)
   if plan.furnace and not fuel then return nil, label .. ": nothing that burns in a furnace can be had here" end
-  local action, waiting, steps = place_all(rec, w, places, plan.furnace and {{fuel, 5}} or nil, label)
-  if steps and plan.furnace then steps[#steps + 1] = {action = "insert", item = fuel, count = 5, x = plan.furnace.x, y = plan.furnace.y} end
-  return action, waiting, steps
+  local how, steps, why = ap_place.stage(rec, w, {label = label, places = places, extra = plan.furnace and {{fuel, 5}} or nil, row = "try", as_stands = true})
+  if how == "wait" then return steps, why end
+  if plan.furnace then steps[#steps + 1] = {action = "insert", item = fuel, count = 5, x = plan.furnace.x, y = plan.furnace.y} end
+  return nil, nil, steps
 end
 
 -- How much of what the power near `home` can produce is drawn (power.load); nil when nothing there produces.

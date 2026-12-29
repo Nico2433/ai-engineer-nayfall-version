@@ -19,8 +19,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           local places = {{'transport-belt', {position = {x = 20.5, y = 20.5}, direction = 1}},
             {'underground-belt', {position = {x = 20.5, y = 20.5}, direction = 2, belt_type = 'input'}}}
           local w = ap.survey(rec)
-          local action, why, steps = place.place_all(rec, w, places, nil, 'ore lines')
-          assert(not steps and not action, 'it goes on to build a plan with two parts on one tile')
+          local state, action, why = place.stage(rec, w, {label = 'ore lines', places = places, row = 'try', as_stands = true})
+          assert(state == 'wait' and not action, 'it goes on to build a plan with two parts on one tile')
           assert(tostring(why):find('two parts on one spot'), tostring(why))
           st.ore_plan = {done = false, surface = s.name, places = places, parts = {}}
           local _, said = lines.ore_lines(rec, w)
@@ -99,7 +99,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         -- (What a goal's build does with its plan.)
         local function step()
           goal.block = goal.block or {}
-          U.during(rec, 'deciding_goal', goal, place.place_all, rec, mod('autopilot').survey(rec), places, nil, goal.item .. ' line')
+          U.during(rec, 'deciding_goal', goal, place.stage, rec, mod('autopilot').survey(rec), {label = goal.item .. ' line', places = places, row = 'try', as_stands = true})
           return C.doubled_plan(rec, goal)
         end
         local ok, err = pcall(function()

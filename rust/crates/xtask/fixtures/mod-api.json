@@ -131,7 +131,6 @@
     "burner_machines": "function",
     "can_gather": "function",
     "carry_out": "function",
-    "clear_way": "function",
     "coal_first": "function",
     "cut_for_fuel": "function",
     "describe": "function",
@@ -407,7 +406,6 @@
   "autopilot_footprint": {
     "UNIT": "table",
     "clear_way": "function",
-    "cleared": "function",
     "footprint": "function",
     "ground": "function",
     "movable": "function",
@@ -487,8 +485,7 @@
   },
   "autopilot_place": {
     "doubled": "function",
-    "gather": "function",
-    "place_all": "function",
+    "stage": "function",
     "unlocked": "function"
   },
   "autopilot_rebuild": {
@@ -558,6 +555,12 @@
     "search_center": "function",
     "seed_pending": "function",
     "vanilla_here": "function"
+  },
+  "autopilot_stage_decide": {
+    "MAX": "number",
+    "ROWS": "table",
+    "cut": "function",
+    "trip": "function"
   },
   "autopilot_steam": {
     "belt_drill_spot": "function",
@@ -1120,6 +1123,9 @@
     "wire_reach": "function"
   },
   "cells_build": {
+    "init": "function"
+  },
+  "cells_bus": {
     "init": "function"
   },
   "cells_feed": {

@@ -14,7 +14,6 @@
 -- coal belt can't reach the boiler, and for the boilers the belt doesn't feed: two drills per boiler.
 
 local locate = require("scripts.core.where")
-local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local claims = require("scripts.production.claims")
@@ -55,7 +54,6 @@ local owner_clear = ap_layout.owner_clear
 local offsets = ap_layout.offsets
 local look, SPOT, WAY = ap_layout.look, ap_layout.SPOT, ap_layout.WAY
 local unlocked = ap_place.unlocked
-local place_all = ap_place.place_all
 local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
 local rotate = ap_claims.rotate
@@ -142,23 +140,18 @@ local function steam(rec, w)
   end
   local fuel = goals.carried_fuel(prototypes.entity["boiler"], e, s.home, 20)
   if not fuel then return nil, "steam power: nothing that burns in a boiler can be had here" end
-  local action, waiting, steps = place_all(rec, w, places, {{fuel, 20}}, STEAM.label, s.works)
-  if not steps then return action, waiting end
-  if #steps == 0 and steps.out then return nil, steps.out end
-  -- (What has come to stand on any part's spot since: moved if it is the engineer's to move, else the plant is planned beside it at once.)
-  local all, stuck
-  steps, all, stuck = ap_footprint.cleared(rec, steps, places, STEAM.count)
-  if not steps then
+  -- (The fuel goes in with the last of its parts. What has come to stand on a part's spot since is moved if it is the engineer's to move, else
+  -- the plant is planned beside it at once.)
+  local how, a, b = ap_place.stage(rec, w, {label = STEAM.label, places = places, extra = {{fuel, 20}}, works = s.works, row = "plan", key = STEAM.count,
+    after = {{action = "insert", item = fuel, count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y}}})
+  if how == "wait" then return a, b end
+  if how == "done" then return nil, a.out end
+  if how == "taken" then
     s.plant = nil
     goals.bump(e.surface.name)
-    return nil, "steam power: planned again (" .. all .. ")", stuck
+    return nil, "steam power: planned again (" .. a .. ")", b
   end
-  local got, got_why, busy = ap_place.gather(rec, w, steps, STEAM.label)
-  if busy then return got, got_why end
-  -- (A steps job holds 20: the fuel comes with the last of them.)
-  all = all and #steps < 20
-  if all then steps[#steps + 1] = {action = "insert", item = fuel, count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y} end
-  return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = steps}, partial = not all}
+  return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = a}, partial = b}
 end
 
 -- Positions in the plant's frame: a tiles further back from the water than the first boiler, c to its
@@ -357,8 +350,8 @@ local function more_power(rec, w, load, limited)
     for _, m in ipairs(s.pole_moves) do
       for _, p in ipairs(m.to) do places[#places + 1] = {POLE, {position = p}} end
     end
-    local action, waiting, steps = place_all(rec, w, places, nil, "moving a pole for the power plant", s.works)
-    if not steps then return action, waiting end
+    local how, steps, why = ap_place.stage(rec, w, {label = "moving a pole for the power plant", places = places, works = s.works, row = "try", as_stands = true})
+    if how == "wait" then return steps, why end
     for _, m in ipairs(s.pole_moves) do steps[#steps + 1] = {action = "pick_up", x = m.from.x, y = m.from.y} end
     return {kind = "steps", args = {steps = steps}, describe = "moving a pole out of the power plant's way", fix = "power"}
   end
@@ -387,12 +380,12 @@ local function more_power(rec, w, load, limited)
   end
   local fuel = boiler and goals.carried_fuel(prototypes.entity["boiler"], e, s.home, 20)
   if boiler and not fuel then return nil end
-  local action, waiting, steps = place_all(rec, w, places, boiler and {{fuel, 20}} or nil, "more steam power", s.works)
-  if not steps then return action, waiting end
-  -- (A steps job holds 20: the way to a plant sited anew may take more, the rest follows.)
-  local partial = #steps > 19
-  while #steps > 19 do table.remove(steps) end
-  if boiler and not partial then steps[#steps + 1] = {action = "insert", item = fuel, count = 20, x = boiler.x, y = boiler.y} end
+  -- (The way to a plant sited anew may take more than a trip: the fuel goes with the last of them.)
+  local fill = boiler and {action = "insert", item = fuel, count = 20, x = boiler.x, y = boiler.y}
+  local how, steps, more = ap_place.stage(rec, w, {label = "more steam power", places = places, extra = boiler and {{fuel, 20}} or nil, works = s.works, row = "try", as_stands = true, after = {fill or nil}})
+  if how == "wait" then return steps, more end
+  if how == "done" then steps[#steps + 1] = fill or nil end
+  local partial = how == "trip" and more
   return {kind = "steps", args = {steps = steps}, describe = "adding to the power plant (power at " .. math.floor(load * 100) .. "%)",
     fix = "power", grow_power = not partial or nil, partial = partial}
 end
@@ -577,17 +570,13 @@ local function feed_boilers(rec, w, limited)
       or "adding an electric drill to the coal belt") .. " (" .. (w.belt_boilers or 0) .. " boilers on it)"
   end
   if #places == 0 then return nil end
-  local action, waiting, steps = place_all(rec, w, places, nil, describe, s.works)
-  if not steps then return action, waiting end
-  if #steps == 0 then
+  local how, a, b = ap_place.stage(rec, w, {label = describe, places = places, works = s.works, row = "try"})
+  if how == "wait" then return a, b end
+  if how == "done" then
     s.belt_drill = nil
     return nil
   end
-  steps = M.clear_way(rec, steps, places)
-  local got, got_why, busy = ap_place.gather(rec, w, steps, describe)
-  if busy then return got, got_why end
-  steps_job.cap(steps)
-  return {kind = "steps", args = {steps = steps}, describe = describe, fix = "feed_boilers"}
+  return {kind = "steps", args = {steps = a}, describe = describe, fix = "feed_boilers"}
 end
 
 -- What counts as clear for a drill on the coal belt: of the poles and the coal mine's drills, chests and poles (a longer belt over the
@@ -644,13 +633,12 @@ local function coal_mine(rec, w)
   places[#places + 1] = {POLE, {position = plan.pole}}
   places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
   places[#places + 1] = {CHEST, {position = plan.chest}}
-  local action, waiting, steps = place_all(rec, w, places, nil, "coal mine", s.works)
-  if not steps then return action, waiting end
-  if #steps == 0 then
+  local how, steps, partial = ap_place.stage(rec, w, {label = "coal mine", places = places, works = s.works, row = "try", as_stands = true})
+  if how == "wait" then return steps, partial end
+  if how == "done" then
     s.mine_plan = nil
     return nil
   end
-  local partial = steps_job.cap(steps)
   return {kind = "steps", args = {steps = steps}, describe = "building an electric coal drill into a chest for the boilers",
     fix = "coal_mine", partial = partial, mine = true}
 end

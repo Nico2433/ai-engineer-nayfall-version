@@ -34,7 +34,6 @@ local owner_clear = ap_layout.owner_clear
 local offsets = ap_layout.offsets
 local REACH = 20 -- tiles: how far offsets() reaches each way
 local get_items = ap_acquire.get_items
-local place_all = ap_place.place_all
 local H = ap_helpers.H
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -398,10 +397,9 @@ function P.burner_lab(rec, w, name)
     spot = {x = p.x, y = p.y, name = name}
     s.burner_lab = spot
   end
-  local action, waiting, steps = place_all(rec, w, {{item.name, {position = {x = spot.x, y = spot.y}}}}, fuel_item and {{fuel_item, 5}} or nil, "lab",
-    not rec.deciding_goal and s.works or nil)
-  if not steps then return action, waiting end
-  if #steps == 0 and steps.out then return nil, steps.out end
+  local how, steps, why = ap_place.stage(rec, w, {label = "lab", places = {{item.name, {position = {x = spot.x, y = spot.y}}}}, extra = fuel_item and {{fuel_item, 5}} or nil, works = not rec.deciding_goal and s.works or nil, row = "try", as_stands = true})
+  if how == "wait" then return steps, why end
+  if how == "done" and steps.out then return nil, steps.out end
   if fuel_item then steps[#steps + 1] = {action = "insert", item = fuel_item, count = 5, x = spot.x, y = spot.y} end
   return {kind = "steps", describe = "building a " .. name .. " near home", args = {steps = steps}}
 end

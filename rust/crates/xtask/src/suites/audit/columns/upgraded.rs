@@ -192,8 +192,8 @@ const MADE_LOGISTIC: &str = r#"goal.recycle.sort = nil
   c.insert{name = 'copper-plate', count = 7}
   goal.evaluated = nil G.evaluate(rec, goal)
   assert(goal.recycle.collected >= 1, 'what the provider holds is not counted')
-  local _, _, steps = h.place_all(rec, mod('autopilot').survey(rec), {{'wooden-chest', {position = at}}}, nil, 'test')
-  assert(steps and #steps == 0, 'a wooden chest planned on the provider: ' .. tostring(steps and #steps))
+  local state, steps = h.stage(rec, mod('autopilot').survey(rec), {label = 'test', places = {{'wooden-chest', {position = at}}}, row = 'try', as_stands = true})
+  assert(state == 'done' and #steps == 0, 'a wooden chest planned on the provider: ' .. tostring(state))
   -- (A way under the ground is not the belt on it.)
   put('underground-belt', at.x, at.y + 6)
   assert(not mod('parts').on_spot(s, f, 'transport-belt', {x = at.x, y = at.y + 6}), 'an underground belt taken for a belt')"#;
