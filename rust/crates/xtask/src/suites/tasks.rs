@@ -26,11 +26,14 @@ use ending::{line, over_build_order, stopped};
 use line_whose::line_whose;
 use pair::pair;
 use shut_in::{hold_mod, kept_rings, pipe_rings, placed, shore, shut_in};
-use waiting::{by_a_tower, goal_parts, made_for_insert, obstructed, short_orders, waits_on_crafts};
+use waiting::{
+    by_a_tower, goal_parts, made_for_insert, obstructed, short_orders, spoken_orders,
+    waits_on_crafts,
+};
 
 /// The parts `CASE` takes; without it all run.
-pub(super) const ONLY: [&str; 9] = [
-    "chain", "cuts", "hands", "inside", "lines", "made", "pair", "rings", "short",
+pub(super) const ONLY: [&str; 10] = [
+    "chain", "cuts", "hands", "inside", "lines", "made", "pair", "rings", "short", "spoken",
 ];
 
 pub async fn run() -> R<()> {
@@ -150,6 +153,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if only.names("short") {
         return short_orders(server, &mut feed).await;
+    }
+    if only.names("spoken") {
+        return spoken_orders(server, &mut feed).await;
     }
     if only.names("rings") {
         return kept_rings(server, &mut feed).await;
@@ -324,6 +330,7 @@ async fn body(server: &Server) -> R<()> {
     waits_on_crafts(server, &mut feed).await?;
     made_for_insert(server, &mut feed).await?;
     short_orders(server, &mut feed).await?;
+    spoken_orders(server, &mut feed).await?;
     pair(server, &mut feed).await?;
     line(server, &mut feed).await?;
     line_whose(server, &mut feed).await?;

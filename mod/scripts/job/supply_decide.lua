@@ -9,7 +9,7 @@ local D = {}
 -- `again`: the row a take that fell short is asked again by, where it isn't its own. (One for each way it was asked before; they go with their askers.)
 -- `calm`: a far place whose way is sure death isn't gone to.
 -- `given = "anywhere"`: a given place is gone to however far, and not where the way there is sure death. `kit = "given"` (rounds): the kit chests count among them.
--- `kit = "first"` or "last": a kit chest comes before or after all else (`last`: only for its owner's ask), not among what was given. (No round has one: the gatherer lists none.) `waits`: it stands at a maker for its share. `belts = "left"`: a chest of its own keeps what an arm takes from it onto a belt too. `lists = false`: of these two a list of takes has neither. For the long way alone (D.long): `beside`: it goes at all only when a given chest or the force has some.
+-- `kit = "first"` or "last": a kit chest comes before or after all else (`last`: only for its owner's ask), not among what was given. (No gathering has one: the gatherer lists none.) `waits`: it stands at a maker for its share. `belts = "left"`: a chest of its own keeps what an arm takes from it onto a belt too. `lists = false`: of these two a list of takes has neither. For the long way alone (D.long): `beside`: it goes at all only when a given chest or the force has some.
 D.ROWS = {
   any = {own = true, given = true, force = true, far = true, calm = true}, -- keep-fed, better rounds, a clear's ammo, a craft's raw parts
   order = {own = true, given = true, force = true, far = "part", waits = true, calm = true, kit = "last", lists = false}, -- give, insert, place
@@ -32,6 +32,8 @@ D.ROWS = {
   feed_order = {own = true, given = true, force = true, far = true, calm = true}, -- a player's standing order
   -- a mend's repair pack, the artillery's shells, a vehicle's fuel and rounds
   supplies = {own = true, given = "anywhere", force = true, far = "part", keeps = "left", put_away = "left", calm = true, kit = "given"},
+  -- better rounds for the turrets
+  rounds = {own = true, given = "anywhere", force = true, far = "part", keeps = "left", put_away = "left", calm = true, kit = "first"},
 }
 
 -- The row `name`, or its `_order` when somebody asked for it (`by`: whose order it is; nil: its own work). So no asker chooses between the two.

@@ -121,15 +121,21 @@ function M.wanted(e, foes)
   return wanted_of(e, r), r
 end
 
+-- Whether the pack holds a gun that no slot has: only then does wearing ask M.wanted (which is dear).
+function M.unworn(e)
+  local main, guns = e.get_main_inventory(), e.get_inventory(defines.inventory.character_guns)
+  for _, g in ipairs(arms.hand_guns()) do
+    if main.get_item_count(g) > 0 and guns.get_item_count(g) == 0 then return true end
+  end
+  return false
+end
+
 -- Guns from the pack into the slots, then ammo into every slot, by `plan` (over what it holds). A slot a fight holds is left alone.
-function M.others(rec, e, count, foes, plan)
+-- `wanted`: gives M.wanted's list as the arming found it before it ordered anything.
+function M.others(rec, e, count, foes, plan, wanted)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  -- (`wanted` is dear, and only a gun in the pack that no slot has needs it.)
-  local want = {}
-  for _, g in ipairs(arms.hand_guns()) do
-    if main.get_item_count(g) > 0 and guns.get_item_count(g) == 0 then want = M.wanted(e, foes) break end
-  end
+  local want = M.unworn(e) and wanted() or {}
   -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held
   -- (the arm job puts them in the kit chest).
   -- (A gun of the same kind in a second slot is not a second role: only the first slot of a wanted gun is kept when another wanted gun waits

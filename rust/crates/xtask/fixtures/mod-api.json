@@ -1418,6 +1418,7 @@
     "let_go": "function",
     "live": "function",
     "on_the_way": "function",
+    "ordered_away": "function",
     "release": "function",
     "reserve": "function",
     "spare": "function",
@@ -1940,6 +1941,7 @@
     "reserved": "function",
     "respawn": "function",
     "respawn_dead": "function",
+    "running": "function",
     "safe_respawn_spot": "function",
     "select_gun": "function",
     "selected": "function",
@@ -2004,6 +2006,7 @@
     "lock": "function",
     "locked": "function",
     "reserved": "function",
+    "running": "function",
     "sight": "function",
     "unlock": "function",
     "vehicle_range": "function"
@@ -3909,6 +3912,16 @@
   "reach_salvage": {
     "<module>": "function"
   },
+  "refuge": {
+    "FAR": "number",
+    "RANGED": "number",
+    "behind": "function",
+    "of": "function",
+    "outruns": "function",
+    "range_of": "function",
+    "ranged": "function",
+    "standable": "function"
+  },
   "reload_safety": {
     "ask": "function",
     "far_side": "function"
@@ -4487,6 +4500,7 @@
     "threat": "function",
     "tile": "function",
     "tower_ok": "function",
+    "try": "function",
     "turn": "function",
     "turret_spare": "function",
     "turret_total": "function",
@@ -4580,6 +4594,7 @@
     "make_gun": "function",
     "others": "function",
     "unload_bombs": "function",
+    "unworn": "function",
     "wanted": "function"
   },
   "where": {

@@ -22,11 +22,16 @@ local sorted = require("scripts.core.sorted")
 local gui = require("scripts.ui.gui")
 local M = {}
 local AUTOMATIC = {kit = true, upkeep = true, autopilot = true}
-local PRIORITY = {care = 5, upkeep = 4, request = 3, autopilot = 2, kit = 1}
+local PRIORITY = {storm = 5, care = 5, upkeep = 4, request = 3, autopilot = 2, kit = 1}
 local URGENT = PRIORITY.upkeep -- (this and above interrupt a lower craft that runs)
 
 -- The kinds that give way to an order that would else be refused. Never upkeep or care.
 local GIVES_WAY = {kit = true, autopilot = true}
+
+-- The kinds that leave alone what a player's or the model's orders still need (a build order's crafts among them), queued or running. Not upkeep (turret rounds, repair
+-- packs, the gun's own with enemies near): that is the fight's, and held back it would leave turrets dry in a raid for some gears. Nor storm:
+-- the rod that keeps lightning off it.
+local AFTER_ORDERS = {kit = true, care = true, autopilot = true}
 
 -- {by, tick} while automatic crafting is stopped, else nil.
 function M.held(rec)
@@ -43,6 +48,7 @@ local TTL = 3 * 60 * 60 -- (a shortfall nobody read is let go after this)
 -- for a build, `own` being true for that build's crafts).
 -- `mine`: the order's own job crafts it (at keep-busy's rank).
 local function refused(rec, recipe, count, by, own, mine)
+  if AFTER_ORDERS[by] and spoken.ordered_away(rec, recipe, count) then return true end
   if not AUTOMATIC[by] then return false end
   if M.held(rec) or GIVES_WAY[by] and not mine and rec.crafts and rec.crafts.yielded then return true end
   -- (upkeep is survival, like care: turrets are low, reservations don't hold it back)
@@ -280,6 +286,11 @@ function M.available(rec, recipe, by, want)
   if n < want and by ~= "autopilot" then
     local worn = gear.ask(rec, recipe, want)
     if worn then n = math.max(n, worn.n) end
+  end
+  if AFTER_ORDERS[by] then
+    while n > 0 and spoken.ordered_away(rec, recipe, n) do n = math.floor(n / 2) end
+    -- (What an order's running craft would hand back, it needs again.)
+    if rec.crafts and rec.crafts.now and rec.crafts.now.by == "request" then return n end
   end
   if n >= want or not preempts(rec, by) then return n end
   local back = owed(e)

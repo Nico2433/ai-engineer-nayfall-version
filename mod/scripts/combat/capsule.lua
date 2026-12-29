@@ -4,7 +4,7 @@
 -- A character without a player has no cursor to throw from: the game's own throw is called on the held stack (M.throw).
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
-local faster = require("scripts.combat.faster")
+local faster = require("scripts.knowledge.faster")
 local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")

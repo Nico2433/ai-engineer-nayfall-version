@@ -302,6 +302,22 @@ async fn what_the_owner_has_read_still_wakes_the_ai_when_there_is_something_to_d
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn of_a_death_only_what_stays_on_the_corpse_has_been_read() {
+    local(async {
+        let t = setup(vec![end("Hi."), end("Okay.")]);
+        t.tick().await;
+        t.say("hi").await;
+        t.game.push("engineer_died", json!({"cause": "a biter", "note": "My things stay on my corpse.", "told_owner": true, "act": true}));
+        t.turn().await;
+        assert_eq!(t.api.request_count(), 2);
+        let said = t.input(1);
+        assert!(said.contains("don't repeat that part; that you died they haven't read"), "{said}");
+        assert!(!said.contains("don't repeat it"), "{said}");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn the_estimated_cost_is_added_up_and_shown_in_the_status() {
     local(async {
         let t = setup(vec![json!({
