@@ -74,7 +74,6 @@
 2 said production/goals_index: sentences returned, to words/ with its folder (why-codes 2a)
 5 said production/lines: sentences returned, to words/ with its folder (why-codes 2a)
 1 said production/outpost_run: sentences returned, to words/ with its folder (why-codes 2a)
-5 said production/outpost_search: sentences returned, to words/ with its folder (why-codes 2a)
 8 said production/salvage: sentences returned, to words/ with its folder (why-codes 2a)
 5 said production/salvage_sort: sentences returned, to words/ with its folder (why-codes 2a)
 1 said production/stash: sentences returned, to words/ with its folder (why-codes 2a)

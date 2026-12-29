@@ -3,6 +3,7 @@
 
 
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local gone = require("scripts.core.gone")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
@@ -114,8 +115,9 @@ function P.init(M, shared)
   end
 
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
-  -- `gun`: {x, y} of another force's gun that a walk for it was refused for.
+  -- `text`: a reason, or its sentence. `gun`: {x, y} of another force's gun that a walk for it was refused for.
   function M.block(rec, goal, code, text, gun)
+    text = words.say(text) -- (a reason or the sentence itself: kept as words, for the goal's status)
     local nest, resource
     if SITELESS[code] then nest, resource = nest_in_the_way(rec, goal) end
     if nest then

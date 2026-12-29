@@ -14,6 +14,7 @@ Data decides, words only tell (docs/architecture.md).
 |---|---|
 | `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
 | `words/job_words.lua` | The templates of job/'s codes |
+| `words/production_words.lua` | The templates of production/'s codes |
 
 ## core: shared helpers, reached through `util`
 

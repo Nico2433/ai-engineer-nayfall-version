@@ -221,7 +221,22 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         local ok, err = pcall(util.fail, growing)
         assert(not ok and err.message == said and util.walk_no(err) == growing, serpent.line(err))
         assert(words.say({code = "gun", words = "a gun"}) == "a gun", "a code with its words beside it")
-        assert(words.say("no room for it") == "no room for it", "an old save's sentence")"#,
+        assert(words.say("no room for it") == "no room for it", "an old save's sentence")
+        for _, row in ipairs({
+          {{code = "no_resource", item = "wood"}, "no resource gives wood"},
+          {{code = "mine_needs_fluid", name = "uranium-ore", fluid = "sulfuric-acid"}, "uranium-ore needs sulfuric-acid to mine, which an outpost doesn't bring yet"},
+          {{code = "mine_no_products", name = "rock"}, "rock gives no products to put in an outpost's chest"},
+          {{code = "mine_not_one_item", name = "rock", many = true}, "rock gives more than one product, not all items, not the one item an ore-only chest takes"},
+          {{code = "mine_not_one_item", name = "well", many = false}, "well gives a fluid, not the one item an ore-only chest takes"},
+          {{code = "mine_mixed", name = "rock", products = {"stone", "coal"}}, "rock gives more than one product (stone, coal): an outpost's belt, outlet, rate sizing and output check handle one item only, so mixed output isn't supported yet; by hand instead: place (item a drill that mines it, on the patch, output = \"chest\"), one drill and chest, not an outpost: you keep it fueled or powered, no rate promised (the chest collects the mix)"},
+          {{code = "no_patch_near_home", name = "coal", tiles = 800}, "no coal patch within 800 tiles of home"},
+          {{code = "no_drill_power", resource = "coal", electric = false}, "no powered electric network within 200 tiles of the coal patch (and no electric drill can mine it), and no burner drill for coal can be made here yet"},
+          {{code = "no_drill_power", resource = "coal", electric = true, unfuelled = "burner-mining-drill", because = {code = "poles_apart"}}, "the electric drills can't be powered (no room for the poles to join across the field), and nothing here fuels a burner-mining-drill"},
+          {{code = "field_unpowered", resource = "coal", because = {code = "poles_miss"}}, "the coal field's electric drills can't be powered: a pole can't reach every drill and inserter"},
+          {{code = "no_pole_line", tried = 3}, "no pole line from the powered network reaches the field (3 starting poles tried)"},
+        }) do
+          assert(words.say(row[1]) == row[2], words.say(row[1]))
+        end"#,
     )
     .await?;
 
