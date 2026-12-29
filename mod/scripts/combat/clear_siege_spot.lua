@@ -22,6 +22,11 @@ local function takes(e, proto, at)
   return not e.surface.is_chunk_generated({math.floor(at.x / 32), math.floor(at.y / 32)}) or turret_spot(e, proto, at) ~= nil
 end
 
+-- Whether a character stands on the ground within `r` of `p`. Ground not there yet counts.
+local function stands(e, p, r)
+  return not e.surface.is_chunk_generated({math.floor(p.x / 32), math.floor(p.y / 32)}) or e.surface.find_non_colliding_position("character", p, r, 0.5) ~= nil
+end
+
 -- How near a nest its biters (the kind it mostly sends now) take notice; 0 for what is no nest.
 local function notice_of(t)
   if t.type ~= "unit-spawner" then return 0 end
@@ -52,7 +57,8 @@ local M = {}
 -- `opts`: proto (the turrets': the ground is asked), bad (spots that took none), ammo and gun (the long gun's: what is in its
 -- way is counted, `blocked` the rounds to break it), range (the long gun's: a way round it reaches from goes before one it
 -- doesn't; with none it reaches from, the least deep; and on a way it reaches from, it stands out of the biters' notice, or as
--- far that way as it reaches). Nil: no way round takes turrets.
+-- far that way as it reaches, or as far as there is ground to stand on; a way that holds it all goes before one that doesn't),
+-- again (a way's `way`: that one first, no farther out than out of every reach). Nil: no way round takes turrets.
 -- Of the ways round, in order from the engineer's own side: the first the gun reaches from with the fewest rounds in its way. A
 -- shallower one farther round is no better for the gun, and is a longer walk past the nest.
 function M.positions(e, group, opts)
@@ -65,15 +71,25 @@ function M.positions(e, group, opts)
   local f = first.position
   local ux, uy = e.position.x - f.x, e.position.y - f.y
   local ways, far = {}, 0
+  local function add(turn, ox, oy, again)
+    local side = {x = f.x + ox, y = f.y + oy}
+    local out = geometry.toward(f, side, 1)
+    local dx, dy = out.x - f.x, out.y - f.y
+    local must = depth_along(group, f, dx, dy, keep, types)
+    local dist, short = must, 0
+    if opts.range and not again then
+      local want = math.max(must, math.min(depth_along(group, f, dx, dy, keep, types, true), opts.range - 1))
+      dist = want
+      while dist > must and not stands(e, geometry.toward(f, side, dist), 1) do dist = math.max(dist - 1, must) end
+      short = want - dist
+    end
+    far = math.max(far, dist)
+    ways[#ways + 1] = {turn = turn, side = side, dist = dist, must = must, short = short, again = again, way = {x = dx, y = dy}, reached = not opts.range or must + 1 <= opts.range}
+  end
+  if opts.again then add(true, opts.again.x, opts.again.y, true) end
   for _, turn in ipairs(TURNS) do
     local c, n = math.cos(math.rad(turn)), math.sin(math.rad(turn))
-    local side = {x = f.x + ux * c - uy * n, y = f.y + ux * n + uy * c}
-    local out = geometry.toward(f, side, 1)
-    local must = depth_along(group, f, out.x - f.x, out.y - f.y, keep, types)
-    local dist = must
-    if opts.range then dist = math.max(must, math.min(depth_along(group, f, out.x - f.x, out.y - f.y, keep, types, true), opts.range - 1)) end
-    far = math.max(far, dist)
-    ways[#ways + 1] = {turn = turn, side = side, dist = dist, reached = not opts.range or must + 1 <= opts.range}
+    add(turn, ux * c - uy * n, ux * n + uy * c)
   end
   local info = opts.ammo and threat.ammo(opts.ammo)
   local scenery, mult
@@ -86,9 +102,14 @@ function M.positions(e, group, opts)
   for _, way in ipairs(ways) do
     local turn, side, dist = way.turn, way.side, way.dist
     local pos = {first = first, stand = geometry.toward(f, side, dist), at = geometry.toward(f, side, dist - SIEGE_FRONT),
-      safe = geometry.toward(f, side, dist + 14), depth = dist, blocked = 0, reached = way.reached}
+      safe = geometry.toward(f, side, dist + 14), depth = dist, blocked = 0, reached = way.reached, must = way.must, short = way.short, way = way.way}
     local ok = not opts.proto or takes(e, opts.proto, pos.at)
-    for _, p in ipairs(opts.bad or {}) do ok = ok and util.distance(p, pos.at) > BAD_NEAR end
+    if opts.range then
+      ok = ok and stands(e, pos.stand, 3)
+      if not stands(e, pos.safe, 3) then pos.safe = pos.stand end
+    end
+    -- (The way taken again, shallower, may be a few tiles from the spot that failed.)
+    for _, p in ipairs(opts.bad or {}) do ok = ok and util.distance(p, pos.at) > (way.again and 1 or BAD_NEAR) end
     -- (Round to another side, another group's worm may reach there.)
     if ok and opts.proto and turn ~= 0 then
       for _, w in ipairs(enemies.near(e.surface, e.force, pos.stand, 60)) do
@@ -99,10 +120,10 @@ function M.positions(e, group, opts)
       if scenery then pos.blocked = arms_line.rounds_to_clear(scenery, pos.stand, group, info, mult) end
       local better = not best
       if best and pos.reached ~= best.reached then better = pos.reached
-      elseif best and pos.reached then better = pos.blocked < best.blocked
+      elseif best and pos.reached then better = pos.blocked < best.blocked or pos.blocked == best.blocked and pos.short < best.short
       elseif best then better = pos.depth < best.depth end
       if better then best = pos end
-      if best.reached and best.blocked == 0 then break end
+      if best.reached and (way.again or best.blocked == 0 and best.short == 0) then break end
     end
   end
   return best

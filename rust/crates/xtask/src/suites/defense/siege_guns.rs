@@ -22,6 +22,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("siegeclose") {
         session.server(options(), siege_close).await?;
     }
+    if wanted("siegewalk") {
+        session.server(options(), siege_walk).await?;
+    }
     Ok(())
 }
 
@@ -487,6 +490,41 @@ pub(super) async fn siege_close(server: &Server) -> R<()> {
                 == "0",
         "the last nest falls and the turrets come back: {turrets} standing, {:?}",
         feed.of("job_failed").last()
+    );
+    Ok(())
+}
+
+/// A stand on an island in the water, ground all right and no way there: that spot is left and another taken, and the nest falls.
+pub(super) async fn siege_walk(server: &Server) -> R<()> {
+    let case = "defense/siegewalk";
+    let mut feed = kitnext::world(server).await?;
+    let nest = NEST.replace("{E}", E);
+    gear(server, 60, 100).await?;
+    let moat = modl(server, &format!("{nest} e.insert{{name='gun-turret',count=14}} e.insert{{name='piercing-rounds-magazine',count=400}} \
+        local p=mod('clear_siege_spot').positions(e,storage.nest,{{range=36}}) local tiles={{}} \
+        for x=-10,10 do for y=-10,10 do local d=math.sqrt(x*x+y*y) if d>4 and d<=7 then tiles[#tiles+1]={{name='water',position={{math.floor(p.stand.x)+x,math.floor(p.stand.y)+y}}}} end end end \
+        s.set_tiles(tiles) rcon.print(string.format('%.0f,%.0f, %.0f off the nest',p.stand.x,p.stand.y,p.depth))")).await?;
+    println!("siegewalk: water round the first stand at {moat}");
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    server.lua("game.speed=4 rcon.print(1)").await?;
+    feed.until(server, "the siege to end", 150.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let left = modl(
+        server,
+        "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)",
+    )
+    .await?;
+    check!(
+        case,
+        feed.count("job_done") > done && left.trim() == "0",
+        "the nest falls from another spot: {} left, {:?} {:?}",
+        left.trim(),
+        feed.of("job_failed").last(),
+        feed.of("job_done").last()
     );
     Ok(())
 }

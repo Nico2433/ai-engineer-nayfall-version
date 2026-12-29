@@ -54,6 +54,33 @@ end
 local function siege_unfilter(job)
   if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
 end
+local WALK_TRIES = 4 -- spots round a nest tried before it gives the siege up: a path request each, answered in the walk's own time
+local function no_way(s)
+  return "no place to lay the siege from can be walked to (" .. s.tries .. (s.tries == 1 and " spot" or " spots") .. " tried, the nearest at " ..
+    serpent.line(util.pos(s.nearest)) .. "): " .. s.walk_why
+end
+-- To the siege's waiting spot or stand. One that can't be walked to is a bad spot, not the end: the same way round out of every
+-- reach and no farther, then the other ways. True once there.
+local function to_spot(rec, job, spot)
+  local ok, there, why = pcall(walk, rec, job, spot, true)
+  if ok then
+    if why then finish(rec, job, why) end
+    return there
+  end
+  if type(there) == "table" and there.pending then error(there, 0) end
+  util.unexpected("clear siege walk", there)
+  local s, e = job.siege, rec.entity
+  engineer.halt(rec)
+  job.current, job.detour = nil, nil
+  s.tries = (s.tries or 0) + 1
+  s.walk_why = tostring(type(there) == "table" and there.message or there)
+  if not s.nearest or util.distance(e.position, spot) < util.distance(e.position, s.nearest) then s.nearest = {x = spot.x, y = spot.y} end
+  s.bad = s.bad or {}
+  s.bad[#s.bad + 1] = s.at
+  s.again = s.way
+  if s.anchor then s.anchors[s.anchor] = nil end -- (it never fired from there)
+  if s.tries >= WALK_TRIES then finish(rec, job, no_way(s)) else next_stage(job, "siege_prepare") end
+end
 function stages.siege_prepare(rec, job)
   local e, plan = rec.entity, job.plan
   for _, want in ipairs({{plan.turret, plan.n}, {plan.tammo, plan.n * plan.each}, {plan.ammo, plan.mags}}) do
@@ -63,10 +90,14 @@ function stages.siege_prepare(rec, job)
   local left = alive(job.group)
   if #left == 0 then next_stage(job, "pick") return end -- (the last fell while it picked its turrets up)
   job.siege = job.siege or {moves = 0}
-  local pos = siege_positions(e, left, {proto = plan.proto, bad = job.siege.bad, ammo = plan.ammo, gun = plan.gun_name, range = plan.range})
-  if not (pos and pos.reached) then return finish(rec, job, "no turret could be placed at any spot round the nest") end
+  local s = job.siege
+  local pos = siege_positions(e, left, {proto = plan.proto, bad = s.bad, ammo = plan.ammo, gun = plan.gun_name, range = plan.range, again = s.again})
+  s.again = nil
+  if not (pos and pos.reached) then return finish(rec, job, s.tries and no_way(s) or "no turret could be placed at any spot round the nest") end
+  s.way = pos.depth > pos.must and pos.way or nil
   job.siege.placed, job.siege.closing = false, nil
   job.siege.anchors = job.siege.anchors or {}
+  s.anchor = not job.siege.anchors[pos.first.unit_number] and pos.first.unit_number or nil
   job.siege.anchors[pos.first.unit_number] = true
   job.siege.at, job.siege.first = pos.at, {x = pos.first.position.x, y = pos.first.position.y}
   job.stand, job.safe, job.first, job.at = ground(e, pos.stand), ground(e, pos.safe), job.siege.first, pos.at
@@ -74,9 +105,7 @@ function stages.siege_prepare(rec, job)
   next_stage(job, "siege_muster")
 end
 function stages.siege_muster(rec, job)
-  local there, why = walk(rec, job, job.safe, true)
-  if why then return finish(rec, job, why) end
-  if there then next_stage(job, "siege_approach") end
+  if to_spot(rec, job, job.safe) then next_stage(job, "siege_approach") end
 end
 -- Walls an arc in front of the turrets (as many as the pack has), then the front turrets and the support ones behind the engineer.
 local function fortify_siege(rec, job)
@@ -124,9 +153,8 @@ local function fortify_siege(rec, job)
 end
 function stages.siege_approach(rec, job)
   if hurt(rec, job) then return end
-  local there, why = walk(rec, job, job.stand, true)
-  if why then return finish(rec, job, why) end
-  if not there then return end
+  if not to_spot(rec, job, job.stand) then return end
+  job.siege.tries, job.siege.nearest = nil, nil
   if not fortify_siege(rec, job) then
     if job.taken then return finish(rec, job, clear_walk.TAKEN) end
     -- (The next spot round the nest; siege_prepare gives up when none is left.)

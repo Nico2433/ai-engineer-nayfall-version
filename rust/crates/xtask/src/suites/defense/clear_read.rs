@@ -695,5 +695,26 @@ async fn siege_depth(server: &Server) -> R<()> {
             && (n[8], n[9]) == (28.0, 1.0),
         "the wish where the gun reaches it: {rows}"
     );
+    // Water where the wish would put it: a way round that holds the whole wish on land; with water all round, the last land that
+    // way, never under what is out of every reach. The stand and where it waits are on land.
+    let rows = say(server, "local e=storage.engineers[0].entity local s=e.surface local S=mod('clear_siege_spot') \
+         local group={} for _,t in ipairs(s.find_entities_filtered{force='enemy'}) do group[#group+1]=t end \
+         local function water(keep) local tiles={} for x=-10,180 do for y=-100,100 do if keep(x+0.5,y+0.5) then tiles[#tiles+1]={name='water',position={x,y}} end end end s.set_tiles(tiles,true,false) end \
+         local function land(p) return s.find_non_colliding_position('character',p,1,0.5) and 1 or 0 end local out={} \
+         local function ask() e.teleport({20,0}) local p=S.positions(e,group,{range=1000}) out[#out+1]=string.format('%.1f %d %d',p.depth,land(p.stand),land(p.safe)) end \
+         water(function(x,y) return x<50 and math.abs(y)<12 end) ask() \
+         water(function(x,y) return (x-80)^2+y^2>32.5^2 end) ask() rcon.print(table.concat(out,' '))").await?;
+    let n: Vec<f64> = rows.split(' ').filter_map(|w| w.parse().ok()).collect();
+    println!(
+        "siegedepth\twater on one side, then all round: depth, stand and waiting spot on land: {rows}"
+    );
+    check!(
+        case,
+        n.len() == 6
+            && (n[0], n[1], n[2]) == (35.0, 1.0, 1.0)
+            && (21.0..=34.0).contains(&n[3])
+            && (n[4], n[5]) == (1.0, 1.0),
+        "on land: {rows}"
+    );
     Ok(())
 }
