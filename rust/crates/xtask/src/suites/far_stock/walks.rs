@@ -9,7 +9,7 @@ use serde_json::Value;
 const SETUP: &str = concat!(
     "__ai-engineer-nayfall__ settings.global['ai-engineer-use-force-production']={value=true} ",
     "local s=game.surfaces[1] local f=game.forces.player local rec=storage.engineers[0] local e=rec.entity ",
-    "for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end ",
+    "for _,g in ipairs(mod('goals').list(rec.id)) do if g.status~='CANCELLED' then mod('goals').cancel(rec.id,g) end end ",
     "for _,x in pairs(s.find_entities_filtered{force=f}) do if x.type~='character' then x.destroy() end end ",
     "for _,x in pairs(s.find_entities_filtered{type={'tree','resource'}}) do x.destroy() end ",
     // (The same column goes up on the same spot scene after scene: not one that doesn't stay, knowledge/churn.lua.)
@@ -68,7 +68,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     }
     half_way(server).await?;
     server
-        .lua("__ai-engineer-nayfall__ settings.global['ai-engineer-teleport-when-stuck']={value=true} game.surfaces[1].peaceful_mode=true for n,on in pairs(BETTER) do game.forces.player.recipes[n].enabled=on end mod('job/jobs').tick=WALKS_TICK for _,g in ipairs(mod('goals').list(0)) do g.status='CANCELLED' end rcon.print('ok')")
+        .lua("__ai-engineer-nayfall__ settings.global['ai-engineer-teleport-when-stuck']={value=true} game.surfaces[1].peaceful_mode=true for n,on in pairs(BETTER) do game.forces.player.recipes[n].enabled=on end mod('job/jobs').tick=WALKS_TICK for _,g in ipairs(mod('goals').list(0)) do if g.status~='CANCELLED' then mod('goals').cancel(0,g) end end rcon.print('ok')")
         .await?;
     Ok(())
 }
@@ -129,7 +129,7 @@ async fn half_way(server: &Server) -> R<()> {
         ))
         .await?;
     server
-        .lua("__ai-engineer-nayfall__ WALKS.goal.status='CANCELLED' WALKS.round=nil mod('jobs').start(storage.engineers[0],'supply',{item='copper-plate',count=150}) rcon.print('ok')")
+        .lua("__ai-engineer-nayfall__ mod('goals').cancel(storage.engineers[0].id,WALKS.goal) WALKS.round=nil mod('jobs').start(storage.engineers[0],'supply',{item='copper-plate',count=150}) rcon.print('ok')")
         .await?;
     wait_ticks(server, 1800).await?;
     let seen = server.lua_json(LOOK).await?;

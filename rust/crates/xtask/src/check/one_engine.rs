@@ -71,6 +71,7 @@ const LAST: &[(&str, &str)] = &[
     ("burner", "job/shut_in.put_back"),
     ("drill-target", "core/proto.drill_target"),
     ("facing", "job/build_site.create"),
+    ("paste", "job/build_site.revive"),
     ("color", "crew/engineer_body.set_color"),
     ("ghost-tags", "knowledge/parts.post_died"),
     ("compat-props", "folder"),
