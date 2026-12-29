@@ -72,6 +72,9 @@ local function far(x, units)
   return units
 end
 row("the crowd that is too much", {}, with(biters(1, 1), far(100, biters(30, 0.3))), "apart", false, "damage against", 30)
+-- 35 tiles round the first one, not from one to the next.
+row("two bunches 34 apart", {}, with(biters(3, 0), far(34, biters(3, 0))), "apart", false, "damage against", 6)
+row("two bunches 36 apart", {}, with(biters(3, 0), far(36, biters(3, 0))), "apart", true)
 -- One at a time, whole shots: none is bitten by what is dead before it arrives; run-in only up to the gun's reach.
 row("one from far", {}, biters(1, 300), "together", true)
 -- What bites is shot before what spits, whoever gets there first: the spitters live until the biters are dead.

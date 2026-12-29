@@ -183,41 +183,27 @@ local function outmatched(rec, units)
   if short then return short, math.huge end
   return why, risk
 end
--- Tiles from one unit to the next within which they stand together and are met as one crowd. Chosen, not read from the game (a
--- unit's prototype has no call radius): a standing crowd's units are a few tiles apart, hunts were won against groups 15 and more apart.
-local TOGETHER = 10
+-- Tiles round the first unit of a crowd within which the others are met with it. Chosen from hunts played, not read from the game: with
+-- 30 or less, some it said yes to were sure deaths (they see 30 tiles).
+local TOGETHER = 35
 -- Whether the engineer comes through each crowd in `units`, met one at a time (the units of a whole radius don't come at once):
--- nil when it does, else why not and the crowd it is.
+-- nil when it does, else why not, the crowd it is and its share.
 local function outmatched_crowd(rec, units)
-  local cells, taken = {}, {}
-  local function cell(x, y) return x .. "," .. y end
+  local taken = {}
   for i, u in ipairs(units) do
-    local k = cell(math.floor(u.position.x / TOGETHER), math.floor(u.position.y / TOGETHER))
-    cells[k] = cells[k] or {}
-    table.insert(cells[k], i)
-  end
-  for first, unit in ipairs(units) do
-    if not taken[first] then
-      taken[first] = true
-      local crowd, at = {unit}, 1
-      while crowd[at] do
-        local p = crowd[at].position
-        local x, y = math.floor(p.x / TOGETHER), math.floor(p.y / TOGETHER)
-        for dx = -1, 1 do
-          for dy = -1, 1 do
-            for _, i in ipairs(cells[cell(x + dx, y + dy)] or {}) do
-              local q = units[i].position
-              if not taken[i] and (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 <= TOGETHER ^ 2 then
-                taken[i] = true
-                crowd[#crowd + 1] = units[i]
-              end
-            end
+    if not taken[i] then
+      local one, p = {u}, u.position
+      for j = i + 1, #units do
+        if not taken[j] then
+          local q = units[j].position
+          if (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 <= TOGETHER ^ 2 then
+            taken[j] = true
+            one[#one + 1] = units[j]
           end
         end
-        at = at + 1
       end
-      local why = outmatched(rec, crowd)
-      if why then return why, crowd end
+      local why, risk = outmatched(rec, one)
+      if why then return why, one, risk end
     end
   end
 end
