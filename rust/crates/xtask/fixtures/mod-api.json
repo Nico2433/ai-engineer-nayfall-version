@@ -4559,6 +4559,7 @@
     "STEP": "number",
     "flood": "function",
     "free": "function",
+    "ground_of": "function",
     "index": "function",
     "open": "function",
     "spot": "function",
@@ -4566,6 +4567,9 @@
     "straight": "function",
     "straight_out": "function",
     "survey": "function",
+    "tile": "function",
+    "tiles_from": "function",
+    "tiles_run": "function",
     "with": "function"
   },
   "warm": {
