@@ -11,6 +11,7 @@ local gunproto = require("scripts.core.gun_proto")
 local calm = require("scripts.knowledge.calm")
 local arms = require("scripts.knowledge.arms")
 local defense = require("scripts.combat.defense")
+local calm = require("scripts.knowledge.calm")
 local clear_estimate = require("scripts.combat.clear_estimate")
 local match = require("scripts.combat.match")
 local clear_walk = require("scripts.combat.clear_walk")
@@ -95,7 +96,7 @@ local function pick(s)
       units = units or clear_estimate.fired_at(rec.entity, clear_estimate.roamers(rec.entity, s.position, RADIUS))
       if #units == 0 then return true end
       local rank = util.distance(rec.entity.position, s.position) + (own and 0 or 10000)
-      if (not best or rank < best_rank) and match.meets(rec, units, "apart") then best, best_rank = rec, rank end
+      if (not best or rank < best_rank) and match.meets(rec, units, "apart") and calm.walk(rec.entity, s.position) ~= "death" then best, best_rank = rec, rank end
     end
   end)
   return best, units and #units or 0

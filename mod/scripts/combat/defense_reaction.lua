@@ -154,6 +154,46 @@ local function barred(e, job, t, list, ahead)
   local near = geometry.nearest(list, t.position)
   return near ~= nil and util.distance(t.position, near.position) < util.distance(e.position, near.position)
 end
+local GROUP, PAST = 8, 4 -- tiles: the turrets that stand together; how far beyond their middle it stops
+-- Where to stand by `turret`: beyond it and those with it, seen from what chases it, so they pass the turrets to get at it. Chosen
+-- once and kept, until their side turns by more than a right angle (or it would dance round them). Nil: the turret's own place,
+-- with no ground out there, or when it made no way for half a second.
+local function behind(e, job, turret, list, now)
+  local b = job.behind
+  local x, y = 0, 0
+  for _, en in ipairs(list) do x, y = x + en.position.x, y + en.position.y end
+  if #list > 0 then x, y = x / #list, y / #list end
+  if not b or b.turret ~= turret.unit_number or #list > 0 and (b.x - x) * b.dx + (b.y - y) * b.dy < 0 then
+    if #list == 0 then return nil end
+    local group, mx, my = arms.defenders(e.surface, e.force, turret.position, GROUP), 0, 0
+    for _, t in ipairs(group) do mx, my = mx + t.position.x, my + t.position.y end
+    mx, my = mx / #group, my / #group
+    local dx, dy = mx - x, my - y
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len < 0.1 then return nil end
+    dx, dy = dx / len, dy / len
+    local far = PAST
+    for _, t in ipairs(group) do far = math.max(far, (t.position.x - mx) * dx + (t.position.y - my) * dy + 2) end
+    local at = {x = mx + dx * far, y = my + dy * far}
+    -- (That point, or a free one near it on that side: {farther, aside}.)
+    local free
+    for _, o in ipairs({{0, 0}, {0, 1}, {0, -1}, {1, 0}, {0, 2}, {0, -2}, {2, 0}}) do
+      local p = {x = at.x + dx * o[1] - dy * o[2], y = at.y + dy * o[1] + dx * o[2]}
+      if standable(e, p) then free = p break end
+    end
+    b = {turret = turret.unit_number, x = mx, y = my, dx = dx, dy = dy, at = free}
+    job.behind = b
+  end
+  if b.at and util.distance(e.position, b.at) > 1 then
+    if not b.seen then
+      b.seen = {x = e.position.x, y = e.position.y, tick = now}
+    elseif now - b.seen.tick >= 30 then
+      if util.distance(e.position, b.seen) < 1 then b.at = nil end
+      b.seen = {x = e.position.x, y = e.position.y, tick = now}
+    end
+  end
+  return b.at
+end
 -- The point to flee to and what it is, `list` the attackers about; `job` keeps what was chosen (`refuge`) and given up (`spent`).
 local function flee_to(rec, job, list, now)
   local e, slow = rec.entity, nil
@@ -181,13 +221,17 @@ local function flee_to(rec, job, list, now)
       if best then kept.turret = best break end
     end
   end
-  local function toward(at, where)
+  -- (`near`: this close, it has arrived.)
+  local function toward(at, where, near)
     kept.at = at -- (where it is making for, read beside the job)
-    return at, where
+    return at, where, near or 6
   end
   local turret = kept.turret
   if turret then
-    if not barred(e, job, turret, list, slow) then return toward(turret.position, "its loaded turrets") end
+    if not barred(e, job, turret, list, slow) then
+      local spot = behind(e, job, turret, list, now)
+      return toward(spot or turret.position, "its loaded turrets", spot and 1 or 3.5)
+    end
     job.spent[turret.unit_number], kept.turret = true, nil
   end
   if not job.spent.home then
@@ -696,6 +740,7 @@ jobs.kinds.evade = {
       if job.stance == "fighting" then
         rec.defense = rec.defense or {}
         local dx, dy = kite_vector(rec, hostile, fires)
+        engineer.running(rec, job, nil)
         if dx then
           -- (Turning is bounded, so changing side or backing off is an arc, not a flip; in a puddle the way out can't wait.)
           local want = math.atan2(dy, dx)
@@ -711,16 +756,18 @@ jobs.kinds.evade = {
         end
       elseif full then
         job.move, job.alt, job.frac, job.heading, job.to, job.way = nil, nil, nil, nil, nil, nil
+        engineer.running(rec, job, nil)
         if job.stance == "to turrets" or job.stance == "retreating" then
           local turret = loaded_turret(rec, 60)
           if not turret and job.stance == "to turrets" and not job.dropped then
             local nearest = nearest_of(e, list)
             job.dropped, job.put = drop_turrets(rec, nearest and nearest.position)
           elseif turret or job.stance == "retreating" then
-            local at, where = flee_to(rec, job, list, now)
+            local at, where, near = flee_to(rec, job, list, now)
             job.to = where
-            if util.distance(e.position, at) > (job.refuge.turret and 3.5 or 6) then
+            if util.distance(e.position, at) > near then
               job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
+              engineer.running(rec, job, job.refuge.turret and at or nil)
               if util.distance(e.position, at) > 12 and wedged(e, job, now) then job.way = {x = at.x, y = at.y} end
             end
           end
