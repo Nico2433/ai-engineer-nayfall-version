@@ -109,6 +109,7 @@ Date: 26. 12. 2026
     - A siege stands out of the sight of the nests' biters where its gun reaches that far.
     - A siege whose place can't be walked to takes another instead of ending the clear; its stand is on ground that can be stood on.
     - A siege's stand is measured for the side it stands on: a worm behind the nest no longer makes it refuse for want of range.
+    - Turrets put down when bitten on a fetch or a craft during a clear are picked up again.
     - A clear that falls back says so at once, and goes back for its turrets once it's away and safe.
     - A clear counts its ammo however it ends, a hunt that fled or ran out of rounds says so, and turrets a reaction puts down after a failed clear are picked up.
     - A turret or artillery piece it can't load no longer stops it from repairing, or from making its armor and supplies.
