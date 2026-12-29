@@ -2086,6 +2086,7 @@
   },
   "feed": {
     "may": "function",
+    "put": "function",
     "wants": "function"
   },
   "feed_decide": {

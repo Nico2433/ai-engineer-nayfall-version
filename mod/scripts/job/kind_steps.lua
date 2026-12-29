@@ -145,7 +145,7 @@ local function fail_unbrought(job)
   local first
   for _, s in ipairs(job.skipped) do
     if s.action == "insert" then
-      if not s.unbrought then return end
+      if s.no ~= "none" and not s.unbrought then return end
       first = first or s
     end
   end
@@ -163,7 +163,7 @@ local function skip_step(rec, job, step, result)
   local message = type(result) == "table" and result.message or tostring(result)
   job.skipped[#job.skipped + 1] = {step = job.index, action = step.action, tag = step.tag, item = step.item,
     x = step.x, y = step.y, why = message,
-    unbrought = step.action == "insert" and rec.entity.get_item_count(step.item) == 0 or nil}
+    no = type(result) == "table" and result.no or nil}
   if step.bundle then job.dead[step.bundle] = true end
   M.release(job.current) -- (a ride still calling its vehicle by remote lets it go)
   job.current = nil
@@ -232,7 +232,10 @@ local kind_steps = {
         (crafts.busy(rec) and (", " .. crafts.size(rec) .. " crafts queued: " .. crafts.stands(rec)) or "") .. ")"
       if job.tolerant and job.current and not job.steps[job.index].must then
         -- (A tolerant job - a long ride or walk to far chests - skips what is stuck, halts, and goes on with the next step.)
-        skip_step(rec, job, job.steps[job.index], why)
+        -- (Stuck with none of an insert's item held: that says `none` too, as the kind's own failures do.)
+        local stuck = job.steps[job.index]
+        local none = stuck.action == "insert" and e.get_item_count(stuck.item) == 0
+        skip_step(rec, job, stuck, none and {message = why, no = "none"} or why)
         engineer.halt(rec)
       else
         step_failure(job, why)

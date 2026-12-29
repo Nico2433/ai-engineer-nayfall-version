@@ -57,4 +57,30 @@ is("a tower", wants("agricultural-tower", true, 0), "10")
 is("a drill whose slot takes none of it", wants("mining-drill", false, 0), "nil")
 is("an assembler with no count: what is held", wants("assembling-machine", true, 0), "nil")
 
+-- 4. The hand, over a furnace and an inserter put down here, the items out of a chest that stands for the pack.
+local F, s, force = mod("feed"), game.surfaces[1], game.forces.player
+local made = {}
+local function place(name, x)
+  local m = assert(s.create_entity{name = name, position = {x, 40.5}, force = force}, name)
+  made[#made + 1] = m
+  return m
+end
+local pack, furnace, arm = place("wooden-chest", 40.5), place("stone-furnace", 44), place("burner-inserter", 48.5)
+local rec = {entity = pack}
+local function put(machine, item, count)
+  local a = F.put(rec, machine, item, count)
+  return a.inserted and ("in " .. a.inserted) or (a.no .. (a.holds and (" " .. a.holds) or ""))
+end
+is("put with none held", put(furnace, "coal", 5), "none")
+pack.insert{name = "coal", count = 3}
+is("put of 5 with 3 held", put(furnace, "coal", 5), "in 3")
+furnace.get_fuel_inventory().insert{name = "coal", count = 100}
+pack.insert{name = "coal", count = 3}
+is("put into a full fuel slot", put(furnace, "coal", 1), "full 50")
+pack.insert{name = "iron-gear-wheel", count = 3}
+is("put of what it takes none of", put(furnace, "iron-gear-wheel", 1), "takes")
+is("an inserter's goes to its fuel slot", put(arm, "coal", 2), "in 2")
+is("and is there", tostring(arm.get_fuel_inventory().get_item_count("coal")), "2")
+for _, m in ipairs(made) do m.destroy() end
+
 rcon.print(#out == 0 and ("ok " .. n .. " rows") or table.concat(out, "; "))

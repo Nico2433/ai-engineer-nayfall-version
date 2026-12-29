@@ -1,7 +1,9 @@
 -- FEED: what a machine of ours takes by hand.
--- Reads the game and hands the facts to job/feed_decide.lua, which works the answer out. It tells nobody, starts no job, fetches
--- nothing and writes nothing of its own: whoever wants to put something into a machine asks here and does the rest.
+-- Reads the game and hands the facts to job/feed_decide.lua, which works the answer out, and `put` is the hand that moves it. It
+-- tells nobody, starts no job, fetches nothing and writes nothing of its own: whoever wants to put something into a machine asks
+-- here and does the rest.
 local containers = require("scripts.core.containers")
+local inventory = require("scripts.core.inventory")
 local core_proto = require("scripts.core.proto")
 local fuel = require("scripts.knowledge.fuel")
 local ledger = require("scripts.knowledge.goals_ledger")
@@ -63,6 +65,22 @@ function M.wants(rec, machine, item, quality)
   if not slot then return nil end
   local held = slot.get_item_count(item)
   return D.wants({type = machine.type, slot = slot.can_insert({name = item, quality = quality, count = 1}), held = held}), held
+end
+
+-- Up to `n` of `item` (of `quality`) from the engineer into `machine`, an inserter's into its fuel slot (LuaEntity.insert put it in the
+-- inserter's hand, which dropped it into the chest it serves: wood in a farm's chest). {inserted = n}, or why nothing went in:
+-- {no = "full", holds = k} its fuel slot is full of it, {no = "none"} none of it is held, {no = "takes"} it takes none.
+function M.put(rec, machine, item, n, quality)
+  local e = rec.entity
+  local into = machine.type == "inserter" and machine.get_fuel_inventory() or machine
+  local inserted = n > 0 and inventory.move_from(e, into, item, quality, n) or 0
+  if inserted > 0 then return {inserted = inserted} end
+  local fuel_slot = n > 0 and machine.get_fuel_inventory()
+  if fuel_slot and fuel_slot.get_item_count(item) > 0 and not fuel_slot.can_insert({name = item, quality = quality, count = 1}) then
+    return {no = "full", holds = fuel_slot.get_item_count(item)}
+  end
+  if e.get_item_count(quality and {name = item, quality = quality} or item) == 0 then return {no = "none"} end
+  return {no = "takes"}
 end
 
 return M
