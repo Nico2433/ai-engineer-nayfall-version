@@ -17,7 +17,7 @@ pub(super) async fn shapes(server: &Server) -> R<()> {
     // (Each shape waits a game minute for the lines to fill: a minute of the clock too at speed 1.)
     modj(server, "game.speed = 30 rcon.print('{}')").await?;
     let read = "local s = game.surfaces[1] local f = game.forces.player local R = mod('bus_read') local b, why = R.read(s, f, {x = 0.5, y = 0.5}) \
-        local out = {why = why, lines = {}} if b then out.said = R.describe(b) for _, l in ipairs(b.lines) do out.lines[#out.lines + 1] = {from = l.from + b.o.x, to = l.to + b.o.x, row = l.y + b.o.y} end end rcon.print(helpers.table_to_json(out))";
+        local out = {why = why and mod('words.init').say(why), lines = {}} if b then out.said = R.describe(b) for _, l in ipairs(b.lines) do out.lines[#out.lines + 1] = {from = l.from + b.o.x, to = l.to + b.o.x, row = l.y + b.o.y} end end rcon.print(helpers.table_to_json(out))";
     let build = "local s = game.surfaces[1] local f = game.forces.player local function make(name, x, y, dir) return assert(s.create_entity{name = name, position = {x, y}, direction = dir or defines.direction.east, force = f}, name) end \
         local function take(x, y) for _, e in ipairs(s.find_entities_filtered{type = 'transport-belt', position = {x, y}}) do e.destroy() end end \
         local y0, y1 = 0.5, 1.5 ";
@@ -363,7 +363,7 @@ const BEING_BUILT: &str = r#"local s, f = game.surfaces[1], game.forces.player l
     local one = {totals = {['iron-plate'] = {made = 15, taken = 0, lines = 1, smelted = true}}, left = {['iron-plate'] = 15}}
     assert(s.create_entity{name = 'construction-robot', position = {10.5, 0.5}, force = f})
     local under = R.world(s, f, bus)(R.tile_of(bus, {x = 10.5, y = 0.5}))
-    rcon.print(helpers.table_to_json({lines = #bus.lines, said = R.further_text(bus, 'it takes coal'), ghosts = ghosts,
+    rcon.print(helpers.table_to_json({lines = #bus.lines, said = R.further_text(bus, 'it takes coal'), ghosts = mod('words.init').say(ghosts),
       water = net and net.fluid, under = under and under.kind, before = Site.lines_for(fake, block, 1, 0)[1], past = Site.lines_for(fake, block, 1, 40)[1], beyond = select(2, Site.lines_for(fake, block, 1, 80)),
       many = B.cure(many, 'iron-plate'), one = B.cure(one, 'iron-plate')}))"#;
 
