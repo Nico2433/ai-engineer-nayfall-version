@@ -342,7 +342,7 @@ local function take_back(rec, job)
   job.put = nil
   return left
 end
--- Before the first hit: `target` comes within reach (`look`, every 15 ticks). What a
+-- Before the first hit: its gun has `target` in reach (`look`, every 15 ticks). What a
 -- player does is not stand and trade shots but keep the distance while shooting, so the same reaction as under a hit begins now
 -- (the running job set aside and resumed after), unless nothing can be gained by moving: enemies that outrun it with no turret to
 -- fall back to ("standing"), a clear job (it has its own movement), a vehicle (it drives), a reaction just ended.
@@ -360,21 +360,9 @@ function M.engaged(rec, target)
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now, early = true,
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
-local MOVING = {"character", table.unpack(enemies.ROAMING_TYPES)}
--- The look, on the tick the engineer's own defence has (job/jobs.lua): the nearest thing on the move that would attack it
--- (enemies.attackers), within the reach of the gun in hand, 15 tiles without one (a gun without rounds is none). What the trigger
--- would fire at isn't asked: a gun that is empty, or held back by its own wall, is no reason to work on until the first bite.
-jobs.look = function(rec)
-  local e = rec.entity
-  if (e.vehicle and e.vehicle.valid) or engineer.locked(rec.job) or not jobs.may_break(rec, "near") then return end
-  local would = {}
-  for _, name in ipairs(enemies.attackers(e.surface, e.force)) do would[name] = true end
-  local list = {}
-  for _, en in ipairs(enemies.near(e.surface, e.force, e.position, armed(e) and gun_reach(e) or 15, MOVING)) do
-    if would[en.force.name] then list[#list + 1] = en end
-  end
-  local near = nearest_of(e, list)
-  if near then M.engaged(rec, near) end
+-- The look before the trigger, on the tick the engineer's own defence has (job/jobs.lua): `target` is what that is about to fire at.
+jobs.look = function(rec, target)
+  if target then M.engaged(rec, target) end
 end
 -- A clear that can't meet what comes: away, over whatever it is at, which goes on after. Whether it went.
 function M.fall_back(rec, why)

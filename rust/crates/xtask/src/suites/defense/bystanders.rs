@@ -247,6 +247,48 @@ pub(super) async fn bystanders(server: &Server) -> R<()> {
         red.extend(artillery_shot(server, &mut feed, who).await.err());
         red.extend(atomic_shot(server, &mut feed, who).await.err());
     }
+    red.extend(standing_rival(server).await.err());
+    red.extend(still_biter(server).await.err());
     check!("defense/bystanders", red.is_empty(), "{}", red.join("\n"));
+    Ok(())
+}
+
+/// An unarmed player of a force not at peace with ours, standing in the gun's reach and doing nothing: not shot at by itself.
+async fn standing_rival(server: &Server) -> R<()> {
+    scene(server, "{'submachine-gun',1},{'firearm-magazine',40}").await?;
+    modl(server, "if not game.forces.rivals then game.create_force('rivals') end \
+        storage.by=game.surfaces[1].create_entity{name='character',position={17,0},force='rivals'} rcon.print(1)").await?;
+    wait_ticks(server, 900).await?;
+    let after = modl(server, "local r=storage.engineers[0] local by=storage.by rcon.print((by.valid and by.health==by.max_health and 'unhurt' or 'shot')..' '..(r.job and r.job.kind or 'idle'))").await?;
+    check_eq!(
+        "defense/bystanders",
+        after.trim(),
+        "unhurt idle",
+        "a rival's player who only stands there"
+    );
+    Ok(())
+}
+
+/// A still biter 13 tiles off doesn't stop an unarmed engineer's belts: it is no reason to leave the work while it doesn't come.
+async fn still_biter(server: &Server) -> R<()> {
+    scene(server, "{'transport-belt',40}").await?;
+    modl(server, "local e=storage.engineers[0].entity local s=e.surface e.character_running_speed_modifier=0 \
+        for i=-10,9 do s.create_entity{name='entity-ghost',inner_name='transport-belt',position={-2.5,i+0.5},force=e.force} end \
+        s.create_entity{name='small-biter',position={11,0},force='enemy'}.disabled_by_script=true \
+        mod('tools').run(0,'build_ghosts',{x=-2,y=0,radius=16,by_hand=true}) rcon.print(1)").await?;
+    let mut now = String::new();
+    for _ in 0..60 {
+        wait_ticks(server, 60).await?;
+        now = modl(server, "local r=storage.engineers[0] local s=r.entity.surface rcon.print(s.count_entities_filtered{name='transport-belt'}..' '..(r.job and r.job.kind or 'idle'))").await?;
+        if now.starts_with("20 ") || now.contains("evade") {
+            break;
+        }
+    }
+    check!(
+        "defense/bystanders",
+        now.starts_with("20 "),
+        "a biter that stands 13 tiles off doesn't stop the belts: belts and job {}",
+        now.trim()
+    );
     Ok(())
 }
