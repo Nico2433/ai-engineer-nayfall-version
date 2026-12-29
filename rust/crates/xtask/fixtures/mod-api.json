@@ -2116,6 +2116,15 @@
   "faster": {
     "<module>": "function"
   },
+  "feed": {
+    "may": "function",
+    "put": "function",
+    "wants": "function"
+  },
+  "feed_decide": {
+    "may": "function",
+    "wants": "function"
+  },
   "feeders": {
     "FAR_REACH": "number",
     "MAX_REACH": "number",
@@ -2356,7 +2365,6 @@
     "come_back": "function",
     "counted_chests": "function",
     "describe": "function",
-    "drill_refuses": "function",
     "drop_job": "function",
     "drop_plans": "function",
     "ensure_farm": "function",
