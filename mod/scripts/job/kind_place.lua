@@ -203,11 +203,7 @@ function PLACING.build(rec, job)
     if e.get_item_count(job.out_chest) > 0 and util.can_build(e.surface, e.force, staged_proto.name, staged_tile, 0) then
       -- (At once: the drill is already down, and its chest goes in the same tick or neither does.)
       local spot = {entity = staged_proto.name, position = staged_tile}
-      local thing = put_down.next_in_the_way(e, spot, rec)
-      while thing do
-        if not e.mine_entity(thing, false) then break end
-        thing = put_down.next_in_the_way(e, spot, rec)
-      end
+      put_down.clear_at_once(e, spot, rec)
     end
     if e.get_item_count(job.out_chest) > 0 and e.surface.can_place_entity(spec)
         and not ahead_refusal(rec, {item = job.out_chest, entity = staged_proto.name, position = staged_tile, direction = defines.direction.north}) then

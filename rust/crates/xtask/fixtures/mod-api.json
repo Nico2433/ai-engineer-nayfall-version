@@ -3883,7 +3883,7 @@
     "prune": "function"
   },
   "put_down": {
-    "next_in_the_way": "function",
+    "clear_at_once": "function",
     "tick": "function"
   },
   "raids": {

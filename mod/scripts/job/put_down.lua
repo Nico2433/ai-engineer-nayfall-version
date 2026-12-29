@@ -13,7 +13,7 @@ local M = {}
 -- The next thing to take by hand off the spot of `part`, or nil when it is clear; items lying there go into the pack on the way.
 -- `skip`: things the mining couldn't take ({[unit_number] = true}).
 -- (Not geometry.in_the_way: this picks what to clear by hand, plants and items included whether or not the building collides with them.)
-function M.next_in_the_way(e, part, rec, skip)
+local function next_in_the_way(e, part, rec, skip)
   local box = prototypes.entity[part.entity].collision_box
   local w, h = box.right_bottom.x, box.right_bottom.y
   if part.direction == defines.direction.east or part.direction == defines.direction.west then w, h = h, w end
@@ -35,6 +35,15 @@ function M.next_in_the_way(e, part, rec, skip)
   end
 end
 
+-- The spot of `part` cleared at once, for what goes in the same tick as the building before it or not at all (a drill's chest).
+function M.clear_at_once(e, part, rec)
+  local thing = next_in_the_way(e, part, rec)
+  while thing do
+    if not e.mine_entity(thing, false) then break end
+    thing = next_in_the_way(e, part, rec)
+  end
+end
+
 -- One tick of clearing the spot, as a player does it: the character mines each tree or rock itself (mining_state on the selected
 -- thing, upkept every tick like kind pickup; the game takes the mining time, gives the products to the character's inventory and
 -- raises the events). True while something is still being mined, false when the spot is clear. A thing the mining doesn't finish in
@@ -42,7 +51,7 @@ end
 local function clear(e, st, rec, part)
   local target = st.mining
   if not (target and target.valid) then
-    target = M.next_in_the_way(e, part, rec, st.unclearable)
+    target = next_in_the_way(e, part, rec, st.unclearable)
     st.mining, st.mining_since = target, game.tick
     if not target then return false end
   end
