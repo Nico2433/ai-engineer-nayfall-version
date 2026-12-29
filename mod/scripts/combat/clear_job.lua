@@ -242,14 +242,13 @@ function stages.leave(rec, job)
   if job.leave_why then return finish(rec, job, job.leave_why) end
   next_stage(job, "pick")
 end
--- A sally's arming, from what is held, a tick each (a few ms apiece, and apart from the weighing that sent it): the gun, its ammo
--- and the armor, then the other gun slots.
+-- A sally's arming, from what is held, in a tick of its own (a few ms, apart from the weighing that sent it).
 function stages.sally_arm(rec, job)
   defense.arm(rec, {unread = true, quiet = true, x = job.hunt_from.x, y = job.hunt_from.y}) -- (against what bites there)
   next_stage(job, "sally_fill")
 end
-function stages.sally_fill(rec, job)
-  defense.kit.fill_guns(rec, rec.entity)
+-- (Arming does it all: the stage stays because a save can stand in it.)
+function stages.sally_fill(_, job)
   next_stage(job, "sally_go")
 end
 -- A sally's way there: walked (the hunt itself finds no path) until what bites is near, then hunted.

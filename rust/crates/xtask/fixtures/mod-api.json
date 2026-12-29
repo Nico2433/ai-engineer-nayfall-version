@@ -1174,6 +1174,7 @@
     "adopt": "function",
     "detour_via": "function",
     "gap_for": "function",
+    "keeps": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1214,6 +1215,7 @@
     "adopt": "function",
     "detour_via": "function",
     "gap_for": "function",
+    "keeps": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1253,6 +1255,7 @@
     "adopt": "function",
     "detour_via": "function",
     "gap_for": "function",
+    "keeps": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1261,6 +1264,7 @@
     "adopt": "function",
     "detour_via": "function",
     "gap_for": "function",
+    "keeps": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1888,6 +1892,7 @@
     "decorate": "function",
     "defend": "function",
     "first_of": "function",
+    "forget_gone": "function",
     "get": "function",
     "give_kit": "function",
     "halt": "function",
@@ -1897,6 +1902,7 @@
     "lock": "function",
     "locked": "function",
     "may_get_out": "function",
+    "may_shoot": "function",
     "migrate": "function",
     "offers_cheats": "function",
     "owned": "function",
@@ -1914,6 +1920,7 @@
     "sight": "function",
     "spawn": "function",
     "spawn_at": "function",
+    "struck": "function",
     "tag_plans": "function",
     "unlock": "function",
     "use_capsules": "function",
@@ -2183,7 +2190,6 @@
     "ask": "function",
     "bad_moment": "function",
     "can": "function",
-    "exchange": "function",
     "finish": "function",
     "lifted": "function",
     "said": "function",
@@ -3193,7 +3199,6 @@
     "fetch_left": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
-    "fill_guns": "function",
     "forget_missing": "function",
     "give_back": "function",
     "hoard": "function",
@@ -3201,6 +3206,7 @@
     "kit_chest": "function",
     "left_better": "function",
     "line": "function",
+    "make_gun": "function",
     "remember_kit_chest": "function",
     "select": "function",
     "slot_roles": "function",
@@ -3225,9 +3231,9 @@
   "kit_roles": {
     "ROBOTS_MAX": "number",
     "fill_ammo": "function",
-    "fill_guns": "function",
     "heal_names": "function",
     "is_kit": "function",
+    "make_gun": "function",
     "pick": "function",
     "roboport_items": "function",
     "roboport_score": "function",
@@ -3250,7 +3256,6 @@
     "fetch_left": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
-    "fill_guns": "function",
     "forget_missing": "function",
     "give_back": "function",
     "hoard": "function",
@@ -3258,6 +3263,7 @@
     "kit_chest": "function",
     "left_better": "function",
     "line": "function",
+    "make_gun": "function",
     "remember_kit_chest": "function",
     "select": "function",
     "slot_roles": "function",
@@ -3288,7 +3294,6 @@
     "fetch_left": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
-    "fill_guns": "function",
     "forget_missing": "function",
     "give_back": "function",
     "hoard": "function",
@@ -3296,6 +3301,7 @@
     "kit_chest": "function",
     "left_better": "function",
     "line": "function",
+    "make_gun": "function",
     "remember_kit_chest": "function",
     "select": "function",
     "slot_roles": "function",
@@ -3966,7 +3972,10 @@
   },
   "shot": {
     "clear_to_fire": "function",
-    "reaches_from": "function"
+    "forget_gone": "function",
+    "may_shoot": "function",
+    "reaches_from": "function",
+    "struck": "function"
   },
   "shut_in": {
     "crowd": "function",
@@ -4504,6 +4513,17 @@
     "recycled": "function",
     "seeded": "function"
   },
+  "wear": {
+    "choose": "function",
+    "fill_ammo": "function",
+    "first": "function",
+    "held": "function",
+    "hold": "function",
+    "load": "function",
+    "make_gun": "function",
+    "others": "function",
+    "unload_bombs": "function"
+  },
   "where": {
     "aboard": "function",
     "base": "function",
@@ -4591,5 +4611,13 @@
     "source_summary": "function",
     "status": "function",
     "summary": "function"
+  },
+  "worn": {
+    "change": "function",
+    "exchange": "function",
+    "held": "function",
+    "load": "function",
+    "take_off": "function",
+    "unload_bombs": "function"
   }
 }

@@ -1,8 +1,6 @@
 -- Kit roles: prototype scans for guns, capsules and robots, select, engage and the guns' ammo fill. (Which gun has which role is combat/gear's.)
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local util = require("scripts.core.util")
-local job_chain = require("scripts.core.job_chain")
-local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
@@ -15,6 +13,7 @@ local M = require("scripts.combat.kit_shared")
 local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
 local gear = require("scripts.combat.gear")
+local wear = require("scripts.combat.wear")
 
 local pick = handcraft.pick
 local sorted_items = proto.item_names
@@ -288,67 +287,13 @@ function M.engage(rec)
   rec.engage.seen = game.tick
   return rec.engage
 end
--- What a running fight holds until it ends, one gun slot and its ammo, said on its job (one set aside under an evade still holds it).
-local function held_ammo(rec, i)
-  local j = job_chain.find(rec, function(job) return job.holds and job.holds.slot == i end)
-  return j and j.holds
-end
-local function is(slot, name, quality) return slot.valid_for_read and slot.name == name and (not quality or slot.quality.name == quality) end
--- A slot brought to hold `name` (what else is in it back to the pack), up to `count` rounds of it.
-local function load(e, i, name, count, quality)
-  local main, slot = e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo)[i]
-  if slot.valid_for_read and not is(slot, name, quality) then util.move_stack(slot, main) end
-  if slot.valid_for_read and (not is(slot, name, quality) or slot.count >= count) then return end
-  local stack = main.find_item_stack(quality and {name = name, quality = quality} or name)
-  if stack then slot.transfer_stack(stack, math.min(stack.count, count - (slot.valid_for_read and slot.count or 0))) end
-end
--- A fight's word for its gun: `ammo` in slot `i` until `job` ends. Loads it (the one way a fight loads a gun) and says whether it is in.
-function M.hold(rec, job, i, ammo, count, quality)
-  job.holds = {slot = i, ammo = ammo, quality = quality}
-  load(rec.entity, i, ammo, count or 20, quality)
-  return is(rec.entity.get_inventory(defines.inventory.character_ammo)[i], ammo, quality)
-end
--- A bomb in a gun slot comes out into the pack, unless a running fight holds it there (M.hold): a clear's atomic plan loads its own
--- and fires it. (The game loads one by itself when it is put into a character, and a plan called off left it in.)
-local function unload_bombs(rec)
-  local e = rec.entity
-  local ammo = e.get_inventory(defines.inventory.character_ammo)
-  for i = 1, #ammo do
-    if ammo[i].valid_for_read and threat.bomb(ammo[i].name) then
-      local held = held_ammo(rec, i)
-      if not (held and held.ammo == ammo[i].name) then arms.unload(ammo[i], e.get_main_inventory()) end
-    end
-  end
-end
-M.unload_bombs = unload_bombs
--- Ammo into every gun slot from the pack, the best by what it does to the enemies of the place armed for (arms.pick, the very choice arm
--- makes, so the two never trade a gun's ammo back and forth; the enemies are read only when two ammos are weighed), up to `t.ammo` a slot
--- and never past what is held. Area ammo comes out with something of ours in its blast. Nothing is crafted or swapped: this is what a
--- fight tops up between shots (defense_upkeep), and the last step of fill_guns.
+-- What goes into which slot is combat/wear's; the kit's names stay for whoever calls them.
+M.hold = wear.hold
+M.unload_bombs = wear.unload_bombs
+-- (What it holds, to the number a slot takes, against those of the place armed for.)
 local function fill_ammo(rec, e, t)
   local foes = defense.foes(rec)
-  t = t or defense.kit.targets(rec)
-  local main = e.get_main_inventory()
-  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  unload_bombs(rec)
-  for i = 1, #guns do
-    if guns[i].valid_for_read then
-      -- (What a fight holds counts while there is some of it, in the slot or the pack.)
-      local held = held_ammo(rec, i)
-      if held and (is(ammo[i], held.ammo, held.quality)
-          or main.find_item_stack(held.quality and {name = held.ammo, quality = held.quality} or held.ammo)) then
-        load(e, i, held.ammo, t.ammo, held.quality)
-      else
-        local cats = arms.categories(gunproto.attack(guns[i].prototype))
-        local slot = ammo[i]
-        -- (Area ammo comes out with something of ours in its blast. A fight's own stays: its blast guard holds the fire.)
-        arms.unload_unsafe(e, slot, main, e.position)
-        local name = gear.load(e, guns[i].name, {holder = main, cats = cats, hand = true, e = e, at = e.position, enemies = foes,
-          loaded = slot.valid_for_read and slot.name or nil, slot_count = slot.valid_for_read and slot.count or 0})
-        if name then load(e, i, name, t.ammo) end
-      end
-    end
-  end
+  wear.fill_ammo(rec, e, (t or defense.kit.targets(rec)).ammo, foes)
 end
 M.fill_ammo = fill_ammo
 -- The magazines of `name` the kit keeps for the engineer's own guns (its target in each that fires them: fill_ammo), and what
@@ -374,74 +319,13 @@ function M.total(rec, name, n)
   if spare >= n then return have end
   return have + n - spare + math.max(keep - (held or keep), 0)
 end
--- Guns into the slots for the roles that are missing and ammo into every slot (the best by damage; area ammo not near own buildings).
-local function fill_guns(rec, e, t)
-  t = t or defense.kit.targets(rec)
-  local main = e.get_main_inventory()
-  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local r = gear.roles(e, nil, defense.foes(rec))
-  local want = {}
-  local function add(info) if info then for _, w in ipairs(want) do if w.name == info.name then return end end want[#want + 1] = info end end
-  -- (A gun is kept and equipped in a role only with its ammo in hand (fetched by arm, held, or makeable now). A gun whose ammo stayed in a chest is left.)
-  for _, key in ipairs(gear.ROLE_KEYS) do
-    local info = r[key]
-    if info and (e.get_item_count(info.ammo) > 0 or handcraft.count(e, info.ammo) > 0) then add(info) end
-  end
-  -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held
-  -- (the arm job puts them in the kit chest).
-  -- (A gun of the same kind in a second slot is not a second role: only the first slot of a wanted gun is kept when another wanted gun waits
-  -- in the pack, and a hidden one - a vehicle's gun item - is never kept in a character's slot.)
-  local first_slot = {}
-  for i = 1, #guns do
-    if guns[i].valid_for_read and not first_slot[guns[i].name] then first_slot[guns[i].name] = i end
-  end
-  for i = 1, #guns do
-    if guns[i].valid_for_read then
-      local keep = false
-      for _, x in ipairs(want) do if x.name == guns[i].name and first_slot[x.name] == i then keep = true end end
-      local waiting = false
-      for _, x in ipairs(want) do
-        local held = main.get_item_count(x.name) > 0
-        local placed = false
-        for j = 1, #guns do if guns[j].valid_for_read and guns[j].name == x.name then placed = true end end
-        waiting = waiting or (held and not placed)
-      end
-      if not keep and (waiting or guns[i].prototype.hidden) then
-        if ammo[i].valid_for_read then util.move_stack(ammo[i], main) end
-        util.move_stack(guns[i], main)
-      end
-    end
-  end
-  local crafted
-  for _, w in ipairs(want) do
-    local equipped = false
-    for i = 1, #guns do if guns[i].valid_for_read and guns[i].name == w.name then equipped = true end end
-    if not equipped then
-      local stack = main.find_item_stack(w.name)
-      if stack then
-        -- A free slot, else the slot of a gun that isn't wanted.
-        local slot
-        for i = 1, #guns do if not guns[i].valid_for_read then slot = i break end end
-        if not slot then
-          for i = 1, #guns do
-            local keep = false
-            for _, x in ipairs(want) do if x.name == guns[i].name and first_slot[x.name] == i then keep = true end end
-            if not keep then slot = i break end
-          end
-        end
-        if slot then
-          if guns[slot].valid_for_read then guns[slot].swap_stack(stack) else guns[slot].transfer_stack(stack, 1) end
-        end
-      elseif not crafted and not crafts.busy(rec) and H.can_craft(e, w.name) and H.surplus_ok(rec, w.name) and H.craft(rec, w.name, 1, true, "kit") > 0 then
-        crafted = w.name
-      end
-    end
-  end
-  M.fill_ammo(rec, e, t)
-  -- (Second: the roles it went by, for a caller that reports on them - not after a craft, which changes what the pack can make.)
-  return crafted, not crafted and r or nil
+-- A gun it lacks for a role is made from spare materials (the arming itself puts guns into slots: defense.arm).
+local function make_gun(rec, e)
+  return wear.make_gun(rec, e, defense.foes(rec), function(name)
+    return H.can_craft(e, name) and H.surplus_ok(rec, name) and H.craft(rec, name, 1, true, "kit") > 0
+  end)
 end
-M.fill_guns = fill_guns
+M.make_gun = make_gun
 -- The prototype memos a pass reads, built ahead a slice a call after a load (knowledge/warm.lua): the first pass would otherwise build
 -- them in one tick, tens of ms with many mods. Returns whether all are built.
 local function each(kind, step)
@@ -484,4 +368,4 @@ local function is_kit(name)
 end
 
 local ROBOTS_MAX = 100 -- the most construction robots fetched for a roboport's limit (two stacks)
-return {ROBOTS_MAX = ROBOTS_MAX, fill_ammo = fill_ammo, fill_guns = fill_guns, heal_names = heal_names, is_kit = is_kit, pick = pick, roboport_items = roboport_items, robot_items = robot_items, roboport_score = roboport_score, robot_limit = robot_limit, robot_score = robot_score, slot_roles = slot_roles, thrown_score = thrown_score, usable_capsules = usable_capsules}
+return {ROBOTS_MAX = ROBOTS_MAX, fill_ammo = fill_ammo, make_gun = make_gun, heal_names = heal_names, is_kit = is_kit, pick = pick, roboport_items = roboport_items, robot_items = robot_items, roboport_score = roboport_score, robot_limit = robot_limit, robot_score = robot_score, slot_roles = slot_roles, thrown_score = thrown_score, usable_capsules = usable_capsules}

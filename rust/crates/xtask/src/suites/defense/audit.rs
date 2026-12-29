@@ -47,7 +47,7 @@ pub(super) async fn audit(server: &Server) -> R<()> {
 async fn arm_changes_nothing_in_a_look(server: &Server, feed: &Feed) -> R<()> {
     let case = "defense/audit-look";
     ask(server, "_G.look_seen = {calls = {}, inside = {}} _G.look_was = {} \
-        for _, at in ipairs({{'crafts', 'order'}, {'gear_swap', 'exchange'}, {'util', 'move_stack'}, {'arms', 'unload_unsafe'}}) do \
+        for _, at in ipairs({{'crafts', 'order'}, {'worn', 'exchange'}, {'util', 'move_stack'}, {'arms', 'unload_unsafe'}}) do \
           local m, name = mod(at[1]), at[2] local f = m[name] _G.look_was[#_G.look_was + 1] = {m, name, f} \
           m[name] = function(...) _G.look_seen.calls[name] = true if rawget(mod('handcraft'), 'looking') then _G.look_seen.inside[name] = true end return f(...) end end \
         rcon.print(helpers.table_to_json({ok = true}))").await?;
