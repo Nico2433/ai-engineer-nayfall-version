@@ -41,20 +41,31 @@ local function range_of(proto)
   return ok and ap and ap.range or 0
 end
 
--- The farthest any worm or enemy gun, and any unit, of the game reaches, AROUND with it: how wide a look past a figure has to be,
--- and only for those kinds. From the prototypes, so the same in every game of a set of mods.
-local farthest
-local function far()
-  if not farthest then
-    farthest = {guns = 0, units = 0}
+-- The farthest any worm or enemy gun ("guns"), any unit ("units") and any unit sees ("sight"), that a force hostile to `force` has anywhere reaches, AROUND with
+-- it, when that is past `least`; else `least`: how wide a look past a figure has to be, and only for those kinds. (Only what they
+-- have: one mod's gun of 224 tiles, which nobody but players builds, made every look five times as wide.)
+local reaching -- the kinds that reach anywhere, by class, the farthest first
+local function far(force, class, least)
+  if not reaching then
+    reaching = {guns = {}, units = {}, sight = {}}
     for _, t in ipairs(ARMS) do
-      local class = t == "unit" and "units" or "guns"
-      for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = t}}) do
-        farthest[class] = math.max(farthest[class], range_of(p) + AROUND)
+      local list = reaching[t == "unit" and "units" or "guns"]
+      for name, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = t}}) do
+        list[#list + 1] = {name = name, reach = range_of(p) + AROUND}
+        if t == "unit" then reaching.sight[#reaching.sight + 1] = {name = name, reach = p.vision_distance or 0} end
       end
     end
+    for _, list in pairs(reaching) do table.sort(list, function(a, b) return a.reach > b.reach or a.reach == b.reach and a.name < b.name end) end
   end
-  return farthest
+  local hostile = {}
+  for _, name in ipairs(enemies.forces(force)) do hostile[#hostile + 1] = game.forces[name] end
+  for _, kind in ipairs(reaching[class]) do
+    if kind.reach <= least then return least end
+    for _, f in ipairs(hostile) do
+      if f.get_entity_count(kind.name) > 0 then return kind.reach end
+    end
+  end
+  return least
 end
 
 -- The first hostile to `force` that counts at `at` for `purpose` (a name of M's), of `types` (default: all); nil: calm.
@@ -79,8 +90,8 @@ function M.foe(surface, force, at, purpose, types, attacking)
   end
   -- (Worms and guns by their own reach alone, whatever the figure; units past it only when some kind reaches that far.)
   for class, list in pairs({guns = fixed, units = moving}) do
-    local reach = far()[class]
-    if (class == "guns" or reach > figure) and list[1] then
+    local reach = list[1] and far(force, class, class == "guns" and 0 or figure) or 0
+    if (class == "guns" or reach > figure) and reach > 0 then
       for _, f in ipairs(enemies.near(surface, force, at, reach, list)) do
         local range = range_of(f.prototype)
         if range > 0 and counts(f) and geometry.distance(f.position, at) <= range + AROUND and (not enemies.is_gun(f.type) or enemies.can_fire(f)) then
@@ -98,7 +109,7 @@ local function about(e, to, path)
   for _, name in ipairs(enemies.attackers(e.surface, e.force)) do attackers[name] = true end
   if not next(attackers) then return nil end
   local from = e.position
-  local radius = math.max(M.corpse, far().units, far().guns)
+  local radius = far(e.force, "guns", far(e.force, "units", far(e.force, "sight", M.corpse)))
   local d = geometry.distance(from, to)
   local steps = math.max(1, math.ceil(d / radius))
   -- (Circles `radius` apart and this wide cover everything within `radius` of the way, halfway between two of them too.)
@@ -117,7 +128,7 @@ local function about(e, to, path)
   end
   -- (And the guns that reach the path walked, where it leaves that way: guns alone are judged along it.)
   if path then
-    local reach, since = far().guns, 0
+    local reach, since = math.max(far(e.force, "guns", 0), AROUND), 0
     local function read(at) take(enemies.near(e.surface, e.force, at, reach * 1.12, GUNS)) end
     for i = 2, #path do
       local a, b = path[i - 1], path[i]
