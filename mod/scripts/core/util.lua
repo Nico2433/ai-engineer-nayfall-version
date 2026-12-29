@@ -295,7 +295,14 @@ function M.expected(message, fields)
   for k, v in pairs(fields or {}) do err[k] = v end -- (into a table: the order is no decision)
   return err
 end
-function M.fail(message) error(M.expected(message), 0) end
+
+-- `walk`: MOVEMENT's no (job/jobs_walking), {code, words, at, by}, when the failure is one. Who builds new words round a
+-- caught failure passes it on (M.walk_no), and who wants to know why reads it, never the words.
+function M.fail(message, walk) error(M.expected(message, {walk = walk}), 0) end
+
+function M.walk_no(err)
+  return type(err) == "table" and err.walk or nil
+end
 
 -- `fn(...)` with `t[key] = value` for as long as it runs, then the old value again, whatever happens; its error is raised again. For what a
 -- module keeps outside `storage` for the length of a call: left behind by an error, a player who joins later has another value.

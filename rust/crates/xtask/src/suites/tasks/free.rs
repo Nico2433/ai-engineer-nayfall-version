@@ -109,7 +109,7 @@ row("a corpse left on another planet holds nothing back", function(rec, e)
   return ok and right, what
 end)
 row("a corpse it was stopped from holds no round back", function(rec, e)
-  ammo_due(rec, e) corpse_due(rec, e) mod('stopped').hold(rec, 'chat') upkeep_look()
+  ammo_due(rec, e) corpse_due(rec, e) mod('stopped').hold(rec, 'passed') upkeep_look()
   return rec.job ~= nil and rec.job.defense == "upkeep"
 end)
 row("a vehicle owed comes before a round", function(rec, e)

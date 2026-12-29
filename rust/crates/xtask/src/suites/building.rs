@@ -6,6 +6,7 @@ mod big;
 mod goal;
 mod hand;
 mod mine;
+mod ring;
 mod site;
 
 use super::audit::{HEAD, RUN};
@@ -18,9 +19,16 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 36] = [
+pub(super) const CASES: [(&str, &str, bool); 48] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
+    ("lostrows", "ok", false),
+    ("betterstands", "no job, 0 lost", false),
+    (
+        "heldlong",
+        "works waits rounds waits; column waits rounds waits; block waits rounds waits; guard waits rounds waits",
+        false,
+    ),
     ("lastone", "others up", false),
     ("linetaken", "NO_PLACEMENT at once", false),
     ("lostblock", "forgotten", false),
@@ -34,6 +42,7 @@ pub(super) const CASES: [(&str, &str, bool); 36] = [
     ("ownspot", "placed", false),
     ("goalchest", "left", false),
     ("turnedback", "failed once", false),
+    ("linesmay", "own alone", false),
     ("minechest", "built", false),
     ("goalpole", "no job fails", false),
     ("wallsin", "outside", false),
@@ -51,6 +60,14 @@ pub(super) const CASES: [(&str, &str, bool); 36] = [
     ("bigways", "built", false),
     ("bigreach", "built", false),
     ("oddtree", "built", false),
+    ("ringplace", "out", false),
+    ("ringghost", "out", false),
+    ("ringwide", "out", false),
+    ("ringothers", "said, with where", false),
+    ("ringopened", "out", false),
+    ("ringcar", "out", false),
+    ("ringbiters", "waits, says why", false),
+    ("ringtoowide", "no path", false),
     ("nestghost", "refused", false),
     ("wallghost", "named", false),
     ("coldpaste", "built, says cold", true),
@@ -203,6 +220,9 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             }
             "groundrows" => lua(server, include_str!("building/ground.lua")).await,
             "givenback" => lua(server, include_str!("building/back.lua")).await,
+            "lostrows" => lua(server, include_str!("building/lost.lua")).await,
+            "betterstands" => lua(server, include_str!("building/betterstands.lua")).await,
+            "heldlong" => lua(server, include_str!("building/heldlong.lua")).await,
             "lostblock" => goal::lost_block(server).await,
             "quality" => goal::quality(server).await,
             "settings" => goal::settings(server).await,
@@ -214,6 +234,7 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "ownspot" => site::own_spot(server).await,
             "goalchest" => site::goal_chest(server).await,
             "turnedback" => site::turned_back(server).await,
+            "linesmay" => lua(server, include_str!("building/lines.lua")).await,
             "minechest" => mine::mine_chest(server).await,
             "goalpole" => mine::goal_pole(server).await,
             "coldmany" => site::cold_many(server).await,
@@ -232,6 +253,14 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "bigways" => big::big_ways(server).await,
             "bigreach" => big::big_reach(server).await,
             "oddtree" => big::odd_tree(server).await,
+            "ringplace" => ring::closed_by(server, false).await,
+            "ringghost" => ring::closed_by(server, true).await,
+            "ringwide" => ring::wide(server).await,
+            "ringothers" => ring::others(server, false).await,
+            "ringopened" => ring::others(server, true).await,
+            "ringcar" => ring::with_car(server).await,
+            "ringbiters" => ring::with_biters(server).await,
+            "ringtoowide" => ring::too_wide(server).await,
             "lakenever" => hand::lake_never(server).await,
             "lakeothers" => hand::lake_others(server).await,
             _ => hand::lake(server).await,

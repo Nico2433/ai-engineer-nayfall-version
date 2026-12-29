@@ -260,7 +260,7 @@ const STOPS: [(&str, &str, &str, bool); 6] = [
         false,
     ),
     ("stop crafting", "mod('crafts').stop(rec)", SAID, false),
-    // (A new chat is no Stop, also with a corpse on record, which it does hold the engineer back from.)
+    // (A new chat is no Stop, also with a corpse on record.)
     (
         "a new chat, a death on record",
         "local c=s.create_entity{name='character-corpse',position={30,30}} rec.corpses={{entity=c,position={x=30,y=30},surface=s.name,tick=game.tick,items=0,gear={}}} \

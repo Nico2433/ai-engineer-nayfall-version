@@ -284,13 +284,6 @@ function M.gun_at(surface, force, position)
   return false
 end
 
--- Whether `result` (a job's failure) is the walk refused for a gun that `rec.guns_refused` holds.
-function M.refused_by_gun(rec, result)
-  local guns = rec.guns_refused
-  local text = type(result) == "table" and result.message or result
-  return guns and tostring(text):find(guns.message, 1, true) and guns or nil
-end
-
 local MOVED = 8 -- tiles
 -- Whether autopilot leaves the machine at (x, y) out: a walk to it was refused for a gun that still stands.
 function M.left_out(rec, x, y)

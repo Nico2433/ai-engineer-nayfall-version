@@ -50,7 +50,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/built.lua` | The engineer's own buildings (`rec.built`, every planet's) and their groups by surface and type (`rec.built_index`): the one place that writes both. Readers get those of the surface the engineer stands on; `everywhere` gives all |
 | `core/sorted.lua` | Tables in a fixed order |
 | `core/where.lua` | Where an engineer works from (`home`), where the base is as whoever asks means it (`base`, read off the force's buildings and kept in `storage.bases`), and who owns it |
-| `core/walkable.lua` | The ground one can walk on round a spot, flooded from its middle: whether a way leads out, where a new body may stand |
+| `core/walkable.lua` | The ground one can walk on round a spot, flooded from its middle: whether a way leads out, where a new body may stand; a wide pocket in tiles, a share a tick |
 | `core/catalog.lua` | Every tool's name, description and schema |
 
 ## crew: the engineers
@@ -104,8 +104,8 @@ To add a job kind:
 | `job/jobs.lua` | Facade, the only writer of `rec.job`: start, set aside, resume, finish, and every way a job ends; the registry of kinds |
 | `job/jobs_shared.lua` | The tables the parts share |
 | `job/jobs_policy.lua` | The hand-mining limit, notes on fuel and home |
-| `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
-| `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
+| `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets; why a walk was refused, as a code with its words |
+| `job/shut_in.lua` | The engineer closed in by buildings, in a gap or in a ring whose walls are all within 64 tiles: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests are given to it (`allowed_chests`, `given_chests`, `given`), chest groups, `/ai supply` |
 | `job/jobs_break.lua` | Who has the engineer (`may_break`): what may cut its job (danger, a reload, a sally) and what takes it when free, in one order (corpse, queue and blocks, standing orders, turrets after a loss, its own rounds); each part says when it is due (`deaths.due`, `jobs.queued`, `memory.replace_due`, `memory.keep_due`, `guard_places.due`) |
 | `job/jobs_group.lua` | `take` round a line of machines until it has the count |
@@ -350,6 +350,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_place.lua` | Placing a step's parts |
 | `auto/autopilot_layout.lua` | Where they fit |
 | `auto/autopilot_rebuild.lua` | What enemies destroyed of keep-busy's own lines, power and labs, put back |
+| `auto/autopilot_rebuild_decide.lua` | What becomes of one lost part, from facts alone: the table |
 | `auto/autopilot_footprint.lua` | What a part occupies and may clear |
 | `auto/autopilot_claims.lua` | Ground it has planned |
 | `auto/autopilot_build.lua` | Drills with their furnaces; putting back what was destroyed |

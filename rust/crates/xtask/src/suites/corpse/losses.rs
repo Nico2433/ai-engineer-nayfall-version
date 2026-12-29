@@ -3,7 +3,7 @@
 use crate::R;
 use crate::server::Server;
 use crate::suites::util::{flat, modj, modl, wait_ticks};
-use crate::{check, check_eq};
+use crate::{check, check_eq, timing};
 use serde_json::json;
 
 /// A player no headless server has: the owner 7 of engineers 711 and 712, standing at the spawn.
@@ -286,22 +286,27 @@ async fn unmade(server: &Server) -> R<()> {
 
 /// Finding the spot is cheap: twenty bodies asked for in one place take no time anybody notices.
 async fn cost(server: &Server) -> R<()> {
-    let took = modl(server, "local B, s = mod('engineer_body'), game.surfaces[1] local p = helpers.create_profiler() \
-        for id = 771, 790 do B.create(id - 700, s, game.forces.player, {x = 20.5, y = -30.5}, {1, 1, 1}, 'Q' .. id, id) end p.stop() \
-        for id = 771, 790 do storage.engineers[id].entity.destroy() storage.engineers[id] = nil end storage.engineer_order = nil \
-        rcon.print({'', p})").await?;
-    let ms: f64 = took
-        .rsplit(' ')
-        .next()
-        .and_then(|w| w.trim().strip_suffix("ms"))
-        .and_then(|w| w.parse().ok())
-        .ok_or_else(|| format!("no time in {took:?}"))?;
-    check!(
-        "losses/cost",
-        ms < 150.0,
-        "twenty bodies cost {ms} ms to place (a flood for each took over 300)"
-    );
-    Ok(())
+    // (The host's time, not the game's: over the limit it is measured again, then recorded `slow` (timing.rs).)
+    timing::retrying(async || {
+        let took = modl(server, "local B, s = mod('engineer_body'), game.surfaces[1] local p = helpers.create_profiler() \
+            for id = 771, 790 do B.create(id - 700, s, game.forces.player, {x = 20.5, y = -30.5}, {1, 1, 1}, 'Q' .. id, id) end p.stop() \
+            for id = 771, 790 do storage.engineers[id].entity.destroy() storage.engineers[id] = nil end storage.engineer_order = nil \
+            rcon.print({'', p})").await?;
+        let ms: f64 = took
+            .rsplit(' ')
+            .next()
+            .and_then(|w| w.trim().strip_suffix("ms"))
+            .and_then(|w| w.parse().ok())
+            .ok_or_else(|| format!("no time in {took:?}"))?;
+        println!("  losses/cost: {ms} ms (limit 150)");
+        timing::check(
+            "losses/cost",
+            "losses/cost",
+            ms < 150.0,
+            format!("twenty bodies cost {ms} ms to place (a flood for each took over 300)"),
+        )
+    })
+    .await
 }
 
 /// What the pack really gained is what is said to be got back: not what fell to the ground from a full one, and armour that

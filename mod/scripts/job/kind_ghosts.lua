@@ -426,7 +426,7 @@ local kind_ghosts = {
       table.sort(up)
       for i = job.index, #job.todo do if job.todo[i].ghost.valid then left = left + 1 end end
       util.fail((type(why) == "table" and why.message or tostring(why)) .. ". Built: " .. (up[1] and table.concat(up, ", ") or "nothing") ..
-        "; " .. left .. (left == 1 and " ghost" or " ghosts") .. " left: call build_ghosts again for them")
+        "; " .. left .. (left == 1 and " ghost" or " ghosts") .. " left: call build_ghosts again for them", util.walk_no(why))
     end
     if job.retry_at and game.tick < job.retry_at then return nil end
     job.retry_at = nil

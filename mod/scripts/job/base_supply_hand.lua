@@ -20,7 +20,7 @@ local HANDS_OFF, GONE, SURFACE = "it is for its owner to load and empty", "it is
 local OTHER_FORCE = "it is another force's"
 -- Each sentence of the hand as a code (a `no`'s: words are made of those, never read back).
 local CODES = {[ANOTHERS] = "anothers", [KIT] = "kit", [RESERVED] = "reserved", [NOT_FED] = "storage", [FEEDS] = "feeds", [KEPT] = "kept",
-  [TOLD_NO] = "told_no", [FUEL] = "fuel", [HANDS_OFF] = "hands_off", [GONE] = "gone", [SURFACE] = "gone", [OTHER_FORCE] = "anothers"}
+  [TOLD_NO] = "told_no", [FUEL] = "fuel", [HANDS_OFF] = "hands_off", [GONE] = "gone", [SURFACE] = "off_surface", [OTHER_FORCE] = "other_force"}
 
 return function(M, H)
   H.NOT_FED, H.KEPT = NOT_FED, KEPT

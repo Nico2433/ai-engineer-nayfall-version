@@ -362,7 +362,7 @@ end
 
 -- Stop, new chat, removal: that, and an order still waiting for its drills.
 -- `by`: whose word holds what it does by itself from now on (crew/stopped's). Nil: none (the model ending what is being done under the
--- autopilot, a removal, a new chat with nothing lying).
+-- autopilot, a removal, a new chat).
 function M.stop(rec, by)
   if by then stopped.hold(rec, by) end
   local st, had = rec.starter, M.cancel(rec)
@@ -499,7 +499,7 @@ end
 
 local function end_job(rec, job, ok, result)
   local churned = churn.judge(rec, job, ok)
-  if churned then ok, result = false, churned end
+  if churned then ok, result, job.no = false, churned, nil end
   M.log(rec, ok and "done" or "failed", job)
   M.release(job)
   rec.job = nil
@@ -634,6 +634,7 @@ local function tick_one(rec, eid)
       if not (type(result) == "table" and result.expected) then
         log("[ai-engineer] job " .. tostring(job.kind) .. " raised an unexpected error: " .. serpent.line(result))
       end
+      job.no = util.walk_no(result) -- (only the words go on: who asks why reads this)
       finish(rec, job, false, type(result) == "table" and result.message or tostring(result))
     elseif result then
       finish(rec, job, true, result)

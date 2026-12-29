@@ -354,6 +354,7 @@ end
 -- `starts`: which calls are the next thing after a Stop the model passed on, which ends it (tool/tools.lua). A call that leaves
 -- another job is one without saying so. `false`: never; `true`: always; else by action, `true` or the arguments one of which it
 -- needs. `bare`: with no action, giving this argument adds. `queued`: nothing starts while the queue is paused.
+-- `asks`: what of a Stop (crew/stopped) is asked for by name with it, so that this goes on after the player's own Stop too.
 local ITEM, RECIPE, SOURCE = {"item"}, {"recipe"}, {"item", "entity", "fluid", "tile"}
 M.TRAITS = {
   observe = {aboard = true}, inventory = {aboard = true}, stop = {aboard = true}, memory = {aboard = true, starts = {order = {"keep", "replace"}}},
@@ -368,7 +369,7 @@ M.TRAITS = {
   build_ghosts = {busy = true, names = {name = {"entity", "item", "tile"}}}, blueprint = {busy = true, placed = true},
   fortify = {busy = true, placed = true}, drive = {busy = true, placed = true, attack = true},
   clear = {busy = true, placed = true, attack = true}, find = {names = {name = SOURCE}},
-  goal = {starts = {add = true, resume = true}, bare = "item", names = {item = {"item", "fluid"}, recipe = RECIPE}},
+  goal = {starts = {add = true, resume = true}, bare = "item", asks = "goals", names = {item = {"item", "fluid"}, recipe = RECIPE}},
   mine_patch = {starts = true, names = {resource = {"item", "entity"}}},
   queue = {starts = {add = true, resume = true}, bare = "tool", queued = true},
   -- (Arming answers a danger, mostly with no word from the player: a Stop holds through it.)
