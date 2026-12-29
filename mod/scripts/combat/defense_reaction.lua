@@ -57,7 +57,7 @@ end
 local REFUGE_FAR = 250
 local function refuge(rec)
   local turret = loaded_turret(rec, 60) or loaded_turret(rec, REFUGE_FAR)
-  if turret then return turret.position, "its loaded turrets" end
+  if turret then return turret.position, "its loaded turrets", true end
   return locate.home_or_spawn(rec), "home"
 end
 local RANGED = 4
@@ -594,17 +594,17 @@ jobs.kinds.evade = {
           elseif turret or job.stance == "retreating" then
             -- (Looked for once a second: the farther search is wide.)
             if not job.refuge or now - job.refuge.tick >= 60 then
-              local p, w = refuge(rec)
-              job.refuge = {tick = now, at = p, where = w}
+              local p, w, turrets = refuge(rec)
+              job.refuge = {tick = now, at = p, where = w, turrets = turrets}
             end
-            local at, where = job.refuge.at, job.refuge.where
+            local at, where, turrets = job.refuge.at, job.refuge.where, job.refuge.turrets
             -- (Home near the threat would lead it there; home or a turret nearer the threat than it stands is no way out: away, then.)
             local near = nearest_of(e, list)
             if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or (where == "home" and util.distance(at, near.position) < 30)) then
-              at, where = geometry.toward(e.position, near.position, -40), "away from them (home is on their side)"
+              at, where, turrets = geometry.toward(e.position, near.position, -40), "away from them (home is on their side)", nil
             end
             job.to = where
-            if util.distance(e.position, at) > (where == "its loaded turrets" and 3.5 or 6) then
+            if util.distance(e.position, at) > (turrets and 3.5 or 6) then
               job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
               if util.distance(e.position, at) > 12 and wedged(e, job, now) then job.way = {x = at.x, y = at.y} end
             end

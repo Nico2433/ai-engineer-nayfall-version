@@ -667,7 +667,8 @@ function M.fortify(rec, args)
     util.fail("Nothing to build at " .. serpent.line(util.pos(center)) .. ": " ..
       (#existing >= want and (#existing .. " turret(s) are already within " .. radius .. " tiles and loaded") or
         (#skipped_plan > 0 and ("no free spot on the " .. shape_name .. (unpowered and " where a pole with power reaches (" .. turret .. " needs power)" or "")) or "no turret can be afforded")) ..
-      (planned.kept and ("; " .. planned.kept) or "") .. (#notes > 0 and ("; " .. table.concat(notes, "; ")) or ""))
+      (planned.kept and ("; " .. planned.kept) or "") .. (#notes > 0 and ("; " .. table.concat(notes, "; ")) or ""),
+      #existing >= want and {code = "turrets_there"} or nil)
   end
   local describe = "fortifying " .. serpent.line(util.pos(center)) .. " (" .. shape_name .. ") size " .. radius .. ": " .. #spots .. " " .. turret ..
     (wall_count > 0 and (", " .. wall_count .. " " .. wall_item) or "")

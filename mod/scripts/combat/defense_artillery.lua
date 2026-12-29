@@ -473,7 +473,8 @@ function M.start_volley(rec, fire, job)
       return nil
     end
     local why = tostring(type(res) == "table" and res.message or res)
-    fire.held = {not_built = (not why:find("already within", 1, true)) and why:sub(1, 200) or nil}
+    local no = util.walk_no(res)
+    fire.held = {not_built = not (no and no.code == "turrets_there") and why:sub(1, 200) or nil}
   end
   -- Held by nothing and not forced: not fired, said so. (The loaded turrets that stand there count, whoever built them.)
   if fire.hold and not fire.force and loaded_turrets_near(e, at) == 0 then

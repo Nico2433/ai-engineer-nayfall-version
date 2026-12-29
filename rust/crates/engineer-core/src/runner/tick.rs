@@ -458,7 +458,7 @@ impl Runner {
                         return Err(RoundError::Own(e));
                     }
                 }
-                self.set_status(if poll.busy { "Working..." } else { "" })
+                self.set_status(if poll.busy { Busy::Working } else { Busy::No })
                     .await
                     .map_err(RoundError::Own)?;
             }

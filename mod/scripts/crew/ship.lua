@@ -87,7 +87,7 @@ function M.find(rec, name, exact_only)
   if exact then return exact end
   if exact_only then return nil end
   if #partial == 1 then return partial[1] end
-  return nil, (#partial > 1 and "Several ships match '" or "No ship called '") .. tostring(name) .. "'. Ships: " .. M.list_text(rec)
+  return nil, (#partial > 1 and "Several ships match '" or "No ship called '") .. tostring(name) .. "'. Ships: " .. M.list_text(rec), #partial > 1
 end
 
 -- The ship it remembers as the one it travels on (memory action ship), or nil.

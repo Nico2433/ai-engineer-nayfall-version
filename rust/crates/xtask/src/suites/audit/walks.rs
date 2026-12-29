@@ -210,6 +210,21 @@ pub(super) async fn walks(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A reason's sentence, made from its code and facts (words/): each template's is the one the mod said before.
+    at_once(
+        server,
+        "words_said",
+        r#"local words, util = mod('words.init'), mod('core.util')
+        local growing = {code = "growing", plant = "tree-plant", secs = 30}
+        local said = "tree-plant near home still growing, ready in 30 s; call remind_me(seconds=35) and mine it then"
+        assert(words.say(growing) == said, words.say(growing))
+        local ok, err = pcall(util.fail, growing)
+        assert(not ok and err.message == said and util.walk_no(err) == growing, serpent.line(err))
+        assert(words.say({code = "gun", words = "a gun"}) == "a gun", "a code with its words beside it")
+        assert(words.say("no room for it") == "no room for it", "an old save's sentence")"#,
+    )
+    .await?;
+
     // Plants still growing are no failure: it waits till they are grown, said once.
     at_once(
         server,

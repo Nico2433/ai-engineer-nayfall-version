@@ -14,6 +14,12 @@ Engine          decides by rules, permissions, queues and priorities
 The game        touched by the engine alone
 ```
 
+## Data decides, words only tell
+
+A reason is a code and its facts (names, numbers, positions; never a piece of a sentence; a nested reason as `because`),
+plain saveable data. Its sentence is made from them in the last place, by the template in `mod/scripts/words/`. Nothing
+decides by reading a sentence. `check`'s "data decides, words only tell" counts what doesn't yet (`rust/crates/xtask/reasons.txt`).
+
 ## The layers
 
 | Layer | It does | It never does |
