@@ -18,8 +18,8 @@ local KIND_NAMES = {walk_to = "walk", pick_up = "pickup"}
 local STEP_KINDS = {}
 for _, action in ipairs(catalog.STEP_ACTIONS) do STEP_KINDS[action] = KIND_NAMES[action] or action end
 M.STEP_ACTIONS = STEP_KINDS
--- "craft" and "collect" come from give's and insert's plans (make_steps), "ride" and "equip" from arm's, "look" from fortify's.
-local OWN_STEPS = {craft = true, collect = true, equip = true, ride = true, look = true}
+-- "craft" and "collect" come from give's and insert's plans (make_steps), "ride" and "equip" from arm's.
+local OWN_STEPS = {craft = true, collect = true, equip = true, ride = true}
 
 local STEP_TICKS = crafts.PATIENCE -- a step that got nowhere for this long is stuck somewhere: end it, saying where
 
@@ -203,7 +203,7 @@ local function ask_again(rec, job)
   local opts = again.opts or again -- (a job of an older save kept its max_tier alone)
   local long = game.tick - again.since > jobs_supply.SUPPLY_SCAN_TICKS
   if (job.asks or 0) < ASKS then
-    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), anyway = long})
+    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), anyway = long, part = true})
   end
   if looking and not long then return "wait" end
   job.again = nil

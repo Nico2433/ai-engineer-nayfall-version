@@ -52,6 +52,7 @@ util.owners_hear = hear
 local function one_line(err) return (util.words(err):gsub("\n%s*", " | ")) end
 
 local function broke(what, err, caller)
+  if type(err) == "table" and err.not_read then return util.log_fault(what, err) end
   local words = one_line(err)
   if util.log_fault(what, words) then hear(what, nil, words, caller) end
 end

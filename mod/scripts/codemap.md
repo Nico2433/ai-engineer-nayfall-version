@@ -115,6 +115,8 @@ To add a job kind:
 | `job/jobs_machines.lua` | What a machine makes, holds and is blocked by |
 | `job/jobs_own_stock.lua` | Where every order looks for an item: its own machines and chests, the chests given to it, the force's production (`collected`, `stocked`, `kind_collect`) |
 | `job/jobs_supply.lua` | Trips to take from the base's production |
+| `job/look.lua` | The wait in front of an order that needs the base counted (arm, fortify, clear) |
+| `combat/door.lua` | The job it waits in: then the call runs as made, by who made it |
 | `job/feed.lua` | FEED: what a machine of ours takes by hand (`may`, `wants`, `put`); reads the game, asks `job/feed_decide` |
 | `job/feed_decide.lua` | FEED's working out from facts; reads nothing of the game |
 | `job/obtain.lua` | An order's fetch (give, insert, place): walks what supply says, an action a line |
@@ -127,7 +129,7 @@ To add a job kind:
 | `job/kind_craft.lua` | Hand-crafting |
 | `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request; a craft the owner asked for also takes from the chests given for gear (the kit chest) |
-| `job/supply.lua` | THE one look for an item: its own, given chests, the force's production, landing pads and far chests gathered (`plan`, `find`, `take_steps`) |
+| `job/supply.lua` | THE one look for an item: its own, given chests, the force's production, landing pads and far chests gathered (`plan`, `find`, `take_steps`). While the base isn't read, `count` and the takes refuse, `so_far` says only what there is, `by_index` answers planning from the index |
 | `job/supply_decide.lua` | The working out of supply's choice, by one table of who asks (`ROWS`): handed facts, gives the places; reads nothing of the game |
 | `job/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
 | `job/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |
@@ -381,7 +383,6 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense.lua` | Facade: the `defense` and `fortify` tools |
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
-| `combat/defense_look.lua` | The look over the base a fortify or an arm waits for |
 | `combat/defense_arm.lua` | Arming itself |
 | `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
 | `combat/defense_equipment.lua` | Armor and vehicle grids, by power |

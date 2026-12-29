@@ -290,7 +290,7 @@ local function craft(rec, args)
     local busy = jobs.asked(rec)
     local steps
     local coming = gather.coming(rec, recipe, wanted)
-    if not coming then steps, short, scanning, told = gather.plan(rec, recipe, wanted, busy, ordered) end
+    if not coming then steps, short, scanning, told = gather.plan(rec, recipe, wanted, busy, ordered, nil, true) end
     for _, step in ipairs(steps or {}) do
       if step.action == "craft" and step.recipe == recipe.name then step.worn = args.worn end
     end

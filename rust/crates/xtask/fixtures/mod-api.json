@@ -610,6 +610,7 @@
     "FAR_TRIES": "number",
     "FLOOR": "table",
     "KIT": "string",
+    "LOOK_TICKS": "number",
     "MAX_AGE": "number",
     "NEAR": "number",
     "OFF": "number",
@@ -640,6 +641,7 @@
     "kit": "function",
     "lasting": "function",
     "left_alone": "function",
+    "look_over": "function",
     "may_take": "function",
     "may_tap": "function",
     "now": "function",
@@ -1699,11 +1701,6 @@
     "terrain": "function",
     "wall_loop": "function"
   },
-  "defense_look": {
-    "arm_first": "function",
-    "first": "function",
-    "over": "function"
-  },
   "defense_reaction": {
     "any_hostile": "function",
     "armed": "function",
@@ -1909,6 +1906,9 @@
     "player_left": "function",
     "tick": "function",
     "timelapse_command": "function"
+  },
+  "door": {
+    "<module>": "boolean"
   },
   "drills": {
     "fed": "function",
@@ -2999,6 +2999,7 @@
     "grab_under_fire": "function",
     "group_job": "function",
     "group_tick": "function",
+    "hand_over": "function",
     "hold_order": "function",
     "home_of": "function",
     "import_note": "function",
@@ -3132,7 +3133,6 @@
   },
   "jobs_own_stock": {
     "arm_lag": "function",
-    "base_ready": "function",
     "collected": "function",
     "kept_view": "function",
     "kind_collect": "table",
@@ -3459,6 +3459,11 @@
     "site_bonus": "function",
     "tick": "function",
     "tips": "function"
+  },
+  "look": {
+    "again": "function",
+    "migrate": "function",
+    "wait": "function"
   },
   "machine_off": {
     "NO_BODY_FOR": "number",
@@ -4195,12 +4200,17 @@
     "tick": "function"
   },
   "supply": {
+    "by_index": "function",
+    "count": "function",
     "find": "function",
     "left": "function",
+    "look_over": "function",
     "machines_with": "function",
     "plan": "function",
+    "ready": "function",
+    "refuse": "function",
+    "so_far": "function",
     "step": "function",
-    "stock": "function",
     "take_steps": "function",
     "upto": "function",
     "where": "function"
