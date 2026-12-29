@@ -342,7 +342,7 @@ local function take_back(rec, job)
   job.put = nil
   return left
 end
--- Before the first hit: the engineer's own defence (engineer.defend, every 15 ticks) found `target` within its gun's reach. What a
+-- Before the first hit: its gun has `target` in reach (`look`, every 15 ticks). What a
 -- player does is not stand and trade shots but keep the distance while shooting, so the same reaction as under a hit begins now
 -- (the running job set aside and resumed after), unless nothing can be gained by moving: enemies that outrun it with no turret to
 -- fall back to ("standing"), a clear job (it has its own movement), a vehicle (it drives), a reaction just ended.
@@ -360,7 +360,10 @@ function M.engaged(rec, target)
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now, early = true,
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
-engineer.engaged = M.engaged
+-- The look before the trigger, on the tick the engineer's own defence has (job/jobs.lua): `target` is what that is about to fire at.
+jobs.look = function(rec, target)
+  if target then M.engaged(rec, target) end
+end
 -- A clear that can't meet what comes: away, over whatever it is at, which goes on after. Whether it went.
 function M.fall_back(rec, why)
   if not jobs.may_break(rec, "fall_back") then return false end
