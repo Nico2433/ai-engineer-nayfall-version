@@ -214,7 +214,15 @@ function stages.siege_fire(rec, job)
     next_stage(job, "recover")
     return
   end
-  if #standing(job) == 0 then siege_end(rec, job) return finish(rec, job, "the waves took every turret of the siege") end
+  if #standing(job) == 0 then
+    siege_end(rec, job)
+    -- (Not lost where it took them back itself to get out: they go up again, twice at most.)
+    if not (job.siege.took and e.get_item_count(plan.turret) > 0) then return finish(rec, job, "the waves took every turret of the siege") end
+    job.siege.took, job.siege.relaid = nil, (job.siege.relaid or 0) + 1
+    if job.siege.relaid > 2 then return finish(rec, job, "I kept getting shut in between my own turrets and took them back") end
+    job.siege.closing, job.siege.straight = nil, nil
+    return next_stage(job, "siege_approach")
+  end
   if not defense.kit.hold(rec, job, plan.gun, plan.ammo) then
     siege_end(rec, job)
     job.siege.short = e.get_item_count(plan.ammo) == 0 and clear_estimate.siege_short(e, plan, left) or nil

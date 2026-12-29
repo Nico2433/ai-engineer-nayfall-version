@@ -185,7 +185,7 @@ fn orders() -> Vec<Order> {
 /// How many things of the player's one order took, and what was said.
 async fn run(server: &Server, order: &Order, on: bool) -> R<(i64, String)> {
     let game = server.game("test-app");
-    game.tool("stop", json!({})).await?;
+    super::halt(server).await?;
     let ready = format!(
         "{FIELD}{BASE}storage.request_points=nil settings.global['ai-engineer-use-force-production']={{value={on}}} {} ",
         order.setup

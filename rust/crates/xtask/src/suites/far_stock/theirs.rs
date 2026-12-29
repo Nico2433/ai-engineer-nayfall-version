@@ -32,7 +32,7 @@ struct Asked {
 
 async fn ask(server: &Server, setup: &str, tool: &str, args: Value) -> R<Asked> {
     let game = server.game("test-app");
-    game.tool("stop", json!({})).await?;
+    super::halt(server).await?;
     server
         .lua(&format!(
             "{FIELD}{THEIRS}storage.find_index=nil {setup} rcon.print(1)"

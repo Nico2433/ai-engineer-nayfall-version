@@ -151,7 +151,7 @@ pub(super) async fn arms(server: &Server) -> R<()> {
 }
 
 pub(super) async fn cases(server: &Server) -> R<()> {
-    server.game("test-app").tool("stop", json!({})).await?;
+    super::halt(server).await?;
     let got: Value = server.lua_json(SETUP).await?;
     check_eq!(
         "far-stock/quality",
@@ -174,7 +174,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "built from the chest"
     );
     // And from the base's production, through the supply engine.
-    server.game("test-app").tool("stop", json!({})).await?;
+    super::halt(server).await?;
     server.lua(BASE).await?;
     let mut built = server.lua(BUILT).await?;
     for _ in 0..60 {

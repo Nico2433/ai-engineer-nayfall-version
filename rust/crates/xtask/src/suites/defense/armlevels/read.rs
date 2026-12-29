@@ -2,6 +2,8 @@
 //! tab-separated after `read`, and fail only when a scene can't be made; the step that mends a fault makes its case assert.
 use super::*;
 
+mod hand;
+
 /// The foes at (0, 70) a table is read against; "nobody" has none.
 const FOES: [(&str, &str, u32); 3] = [
     ("nobody", "", 0),
@@ -439,8 +441,8 @@ async fn waits(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()>
 const SLOTS: &str = "local e=storage.engineers[0].entity local g,a=e.get_inventory(defines.inventory.character_guns),e.get_inventory(defines.inventory.character_ammo) \
     local out={} for i=1,#g do out[i]=g[i].valid_for_read and (g[i].name..'('..(a[i].valid_for_read and a[i].name or 'empty')..')') or 'empty' end rcon.print(table.concat(out,' '))";
 
-/// `fortify urgent` with a launcher and turrets in the pack: which gun slots are filled as soon as the tool answers.
-async fn urgent(server: &Server, feed: &mut Feed) -> R<()> {
+/// `fortify urgent` with a launcher and turrets in the pack: the launcher is in a slot and loaded when the tool answers.
+async fn urgent(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     reset(server, feed).await?;
     give(server, "{{'submachine-gun',1},{'firearm-magazine',100}}").await?;
     server
@@ -457,6 +459,9 @@ async fn urgent(server: &Server, feed: &mut Feed) -> R<()> {
         answer["armed"],
         answer["arm_missing"]
     );
+    if !slots.contains("rocket-launcher(rocket)") {
+        bad.push(format!("armurgent: {}", slots.trim()));
+    }
     feed.game.tool("stop", json!({})).await?;
     Ok(())
 }
@@ -590,13 +595,22 @@ async fn alone(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
-/// The five scenes, run with the other cases of `armlevels`.
+/// The eight scenes, run with the other cases of `armlevels`.
 pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     if wanted("armwaits") {
         waits(server, feed, bad).await?;
     }
     if wanted("armurgent") {
-        urgent(server, feed).await?;
+        urgent(server, feed, bad).await?;
+    }
+    if wanted("armheld") {
+        hand::held(server, feed, bad).await?;
+    }
+    if wanted("armfull") {
+        hand::full(server, feed, bad).await?;
+    }
+    if wanted("kitmade") {
+        hand::made_once(server, feed, bad).await?;
     }
     if wanted("armmade") {
         made(server, feed).await?;
