@@ -2216,6 +2216,10 @@
     "unvec": "function",
     "vec": "function"
   },
+  "fuel": {
+    "coal_burns": "function",
+    "fuel_item": "function"
+  },
   "gear": {
     "ROLE_KEYS": "table",
     "feed_gun": "function",

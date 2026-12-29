@@ -195,6 +195,7 @@ To add a job kind:
 | `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
 | `knowledge/turret_posts.lua` | Which turrets guard a place of ours and which stand out in the open, and which places taking some leaves bare |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
+| `knowledge/fuel.lua` | What burns on a world: `fuel_item`, the fuel carried to burner machines there; `instead`, what is held where nothing is to be had |
 | `knowledge/imports.lua` | What a planet can never give, and who does |
 | `knowledge/ways.lua` | How a thing is had here by recipe or recycling: the one answer for goal refusals, find and plan |
 | `knowledge/power.lua` | Water, and steam power laid out beside it; which power plant stands, the engineer's own boilers, and the coal on the belt |
@@ -246,7 +247,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/pipe_net.lua` | What a pipe net makes and takes of its fluid, and where one pipe can join it |
 | `production/piped_column.lua` | A column of machines powered by a piped fluid, joined to the force's own net |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
-| `production/goals_capabilities.lua` | Power, machines, the cell kit and fuel: `fuel_item` for the map, `work_fuel` for the engineer, `burner_fuel` and `carried_fuel` for a given burner |
+| `production/goals_capabilities.lua` | Power, machines, the cell kit and fuel: `work_fuel` for the engineer, `burner_fuel` and `carried_fuel` for a given burner |
 | `production/goal_kit.lua` | The one place a saved goal's kit is read, with the parts of goals saved without one |
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
