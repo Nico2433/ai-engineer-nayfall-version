@@ -346,7 +346,7 @@ function M.halt(rec)
   M.mine(e)
   -- A vehicle it was driving stops (a job ended or stopped leaves no pedal held and nowhere to walk to); not one it only rides in.
   local v = e.vehicle
-  if v and v.valid and v.get_driver() == e then route.stop(v) end
+  if v and v.valid and v.get_driver() == e then motion.stop(v) end
 end
 
 -- Whether work nobody asked for this moment may take it out of the vehicle it sits in: never when it was told to get in and stay
@@ -362,12 +362,7 @@ end
 function M.leave_vehicle(rec)
   rec.stay_in = nil
   local e = rec.entity
-  local v = e and e.valid and e.vehicle
-  if v and v.valid then
-    if v.get_driver() == e then route.stop(v) end
-    v.set_driver(nil)
-    return v
-  end
+  if e and e.valid then return route.out(e) end
 end
 
 return M

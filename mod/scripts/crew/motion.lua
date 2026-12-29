@@ -1,5 +1,5 @@
--- How an engineer's body moves: the one place that writes a step (docs/decisions.md). Where to is chosen by who asks (the walk, the
--- way out of a box, a fight); this carries it out.
+-- How an engineer's body and its vehicles move: the one place that writes a step, a pedal or a spidertron's way (docs/decisions.md).
+-- Where to is chosen by who asks (the walk, the drive, the way out of a box, a fight); this carries it out.
 local util = require("scripts.core.util")
 
 local M = {}
@@ -30,6 +30,39 @@ function M.along(rec, points, i, near, last)
   at = at and (at.position or at) or last
   if at then M.step(rec, util.direction_to(p, at)) end
   return i, at
+end
+
+-- A car or tank's pedals (numbers of `defines.riding`; no direction: straight on).
+function M.pedals(v, acceleration, direction)
+  v.riding_state = {acceleration = acceleration, direction = direction or defines.riding.direction.straight}
+end
+
+-- A vehicle left going is stopped: a spidertron forgets where it was walking to, a car or tank brakes (an empty one keeps what it
+-- was last told, so it must be told).
+function M.stop(v)
+  if not v.valid then return end
+  if v.type == "spider-vehicle" then v.autopilot_destination = nil
+  elseif v.type == "car" then M.pedals(v, defines.riding.acceleration.braking) end
+end
+
+-- Brakes until it stands, then lets go of the pedal; true once it does. A spidertron stands as soon as its way is gone.
+function M.stopped(v)
+  if v.type == "car" then
+    if math.abs(v.speed) > 0.01 then
+      M.stop(v)
+      return false
+    end
+    M.pedals(v, defines.riding.acceleration.nothing)
+  else
+    M.stop(v)
+  end
+  return true
+end
+
+-- A spidertron's way: to `to` (`send`), or only when it has none (`keep`).
+function M.send(v, to) v.autopilot_destination = to end
+function M.keep(v, to)
+  if not v.autopilot_destination then v.autopilot_destination = to end
 end
 
 return M

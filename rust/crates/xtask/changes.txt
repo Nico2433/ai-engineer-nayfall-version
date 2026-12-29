@@ -11,7 +11,6 @@
 5 filters job/shut_in: keeps what a shut-in arm had in a record (one of the five, the pattern can't tell) and puts it back
 3 filters production/farm_layout: filters the arms of the farm it builds
 3 filters production/salvage_sort: filters the arms of the sorting cell at every look
-1 gunner job/travel_ride: gets out before a ride up, past the route engine (mend L4)
 3 insert core/grid: gives back to the pack what it took out of a grid or a stack
 1 insert core/smelter: feeds a furnace itself
 2 insert crew/engineer_body: the starting gun and ammo of a new engineer

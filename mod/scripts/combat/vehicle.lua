@@ -25,8 +25,9 @@ local wait_for_robots = require("scripts.job.jobs_walking").wait_for_robots
 local containers = require("scripts.core.containers")
 local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
+local motion = require("scripts.crew.motion")
 local M = {}
-local ARRIVE, brake = route.ARRIVE, route.brake
+local ARRIVE = route.ARRIVE
 
 local SEARCH = 80            -- tiles around the engineer where it looks for a vehicle
 local BOARD_REACH = 40   -- a vehicle this near is boarded without a judgement of the ground
@@ -290,8 +291,8 @@ defense.arm_vehicle = function(rec, name)
 end
 defense.vehicle_fuel = fuel_up
 
-local function leave(rec, v)
-  if v and v.valid and v.get_driver() == rec.entity then v.set_driver(nil) end
+local function leave(rec)
+  engineer.leave_vehicle(rec)
   engineer.halt(rec)
 end
 
@@ -358,7 +359,7 @@ function M.orbit(rec, m, v, center, radius, away)
       local angle = math.atan2(dy, dx) + (away and 0 or m.side * 0.7)
       local r = away and math.max(d, radius) + 10 or radius
       -- (A `m.post` set by the job: a spot it chose round the outside of a group, not the circle through the middle of it.)
-      v.autopilot_destination = (not away and m.post) or {x = center.x + math.cos(angle) * r, y = center.y + math.sin(angle) * r}
+      motion.send(v, (not away and m.post) or {x = center.x + math.cos(angle) * r, y = center.y + math.sin(angle) * r})
     end
     return
   end
@@ -419,15 +420,14 @@ function M.orbit(rec, m, v, center, radius, away)
   end
   local straight, left, right = defines.riding.direction.straight, defines.riding.direction.left, defines.riding.direction.right
   if game.tick < (m.reverse_until or 0) then
-    v.riding_state = {acceleration = defines.riding.acceleration.reversing, direction = m.side > 0 and left or right}
+    motion.pedals(v, defines.riding.acceleration.reversing, m.side > 0 and left or right)
     return
   end
   local diff = (((m.want or v.orientation) - v.orientation + 0.5) % 1) - 0.5
   -- As fast as it can still turn that circle in.
   local top = math.max(radius * 2 * math.pi * (v.prototype.rotation_speed or 0.01) * 0.8, 0.08)
-  v.riding_state = {
-    acceleration = (away or m.goal or math.abs(v.speed) < top * 1.25) and defines.riding.acceleration.accelerating or defines.riding.acceleration.nothing,
-    direction = diff > 0.02 and right or diff < -0.02 and left or straight}
+  motion.pedals(v, (away or m.goal or math.abs(v.speed) < top * 1.25) and defines.riding.acceleration.accelerating or defines.riding.acceleration.nothing,
+    diff > 0.02 and right or diff < -0.02 and left or straight)
 end
 defense.combat_drive = M.orbit
 
@@ -562,13 +562,8 @@ jobs.kinds.drive = {
       rec.stay_in = not job.leave and v or nil
       local d = util.distance(v.position, job.target)
       if d <= ARRIVE then
-        if v.type == "spider-vehicle" then
-          v.autopilot_destination = nil
-        else
-          brake(v)
-          if math.abs(v.speed) > 0.01 then return nil end
-        end
-        if job.leave then leave(rec, v) end
+        if not motion.stopped(v) then return nil end
+        if job.leave then leave(rec) end
         return {arrived = true, position = util.pos(v.position), vehicle = route.name(v), left_vehicle = job.leave or nil,
           supplied = job.supplied and #job.supplied > 0 and job.supplied or nil,
           damaged = places.broken(rec, true)[1] and "it hit buildings of yours on the way: they are remembered and I repair them when idle, from repair packs" or nil,
@@ -578,7 +573,7 @@ jobs.kinds.drive = {
           note = (not job.leave) and "Still in the vehicle: call drive with leave true to get out." or nil}
       end
       if v.type == "spider-vehicle" then
-        if not v.autopilot_destination then v.autopilot_destination = job.target end
+        motion.keep(v, job.target)
         return nil
       end
       -- A car or tank: a path for its own size, then steered along it; stuck means back up and ask again.
@@ -586,8 +581,8 @@ jobs.kinds.drive = {
     end)
     if not ok then
       -- A failed drive leaves the vehicle stopped and the engineer on foot.
-      route.stop(v)
-      leave(rec, v)
+      motion.stop(v)
+      leave(rec)
       error(result, 0)
     end
     return result
