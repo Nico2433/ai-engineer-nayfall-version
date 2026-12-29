@@ -72,6 +72,10 @@ const ASKS: &str = "storage.round = {} rec.auto.tries, rec.auto.aside = nil, nil
     local feed = mod('job/feed') local may, n = feed.may, 0 feed.may = function(...) n = n + 1 return may(...) end \
     local ok, err = pcall(plan) feed.may = may if not ok then error(err) end rcon.print(n)";
 
+/// An electric furnace of the engineer's own, coal held.
+const NO_BURNER: &str = "storage.round = {} rec.auto.tries, rec.auto.aside = nil, nil pack(50) own('electric-furnace', 4, 4) \
+    local a = plan() rcon.print(a and a.describe or 'nothing')";
+
 /// Uncommon ore into a boiler, which takes none: refused with the ore in the pack, so it counts against the boiler.
 const REFUSED: &str = "storage.round = {} pack(1) e.insert{name = 'iron-ore', count = 5, quality = 'uncommon'} local b = own('boiler', 4, 4) \
     mod('jobs').start(rec, 'steps', {steps = {{action = 'insert', item = 'iron-ore', quality = 'uncommon', count = 5, x = b.position.x, y = b.position.y}, \
@@ -103,6 +107,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     run(CLEAN).await?;
     let asks = run(ASKS).await?.trim().to_string();
     run(CLEAN).await?;
+    let no_burner = run(NO_BURNER).await?.trim().to_string();
+    run(CLEAN).await?;
     let uncommon = run("rcon.print(prototypes.quality.uncommon and 1 or 0)")
         .await?
         .trim()
@@ -115,7 +121,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         run(CLEAN).await?;
     }
     println!(
-        "  two sides of a square in one pass: {sides}\n  ores asked of FEED: {asks}, uncommon ore refused: {refused}"
+        "  two sides of a square in one pass: {sides}\n  ores asked of FEED: {asks}, an electric furnace: {no_burner}, uncommon ore refused: {refused}"
     );
     println!(
         "  a stop that refuses: {rounds:?}, then {after}\n  26 low burners: {many}\n  wood beside the fuel, drill and furnace: {beside}"
@@ -145,6 +151,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         T,
         asks == "0",
         "FEED is asked only of what burns in the machine: {asks}"
+    );
+    check!(
+        T,
+        no_burner == "nothing",
+        "an electric furnace is no stop of the fuel round: {no_burner}"
     );
     check!(
         T,
