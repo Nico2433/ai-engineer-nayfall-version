@@ -14,7 +14,7 @@ local function far(p) p.far = true return p end
 -- What decide says, in one line: its state, "unit:how many" in order, what is short, and why.
 local function said(row, need, near, f)
   f = f or {}
-  local a = D.decide({row = row, need = need, quality = f.quality or "normal", anyway = f.anyway, near = f.near_only}, {here = {x = 0, y = 0}, at = f.at or {x = 0, y = 0},
+  local a = D.decide({row = row, need = need, quality = f.quality or "normal", anyway = f.anyway, near = f.near_only, most = f.most}, {here = {x = 0, y = 0}, at = f.at or {x = 0, y = 0},
     looking = f.looking or false, stack = f.stack or 50, raw = f.stack == nil, near = near, emptied = f.emptied or function() return false end,
     made = f.made, now = f.now or function() return nil end, deadly = f.deadly or function() return false end, far = f.far and function() return f.far, f.why end or function() return {}, f.why end})
   local t = {a.state}
@@ -32,7 +32,7 @@ end
 -- own near, given near, the force's near, any of them far off, what a chest keeps, what an order put away.
 local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", craft_made = "yyyyny", quality = "yynnyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
   before_drills = "nnnyyy", gear = "yyyynn", gear_part = "yyyynn", gear_near = "yyynnn",
-  supplies = "yyyynn", craft = "yyyyny", build = "yyyynn", build_order = "yyyynn", feed = "yyyyyy"}
+  supplies = "yyyynn", craft = "yyyyny", build = "yyyynn", build_order = "yyyynn", feed = "yyyyyy", craft_order = "yyyyny", feed_order = "yyyyyy"}
 for name in pairs(D.ROWS) do if not TABLE[name] then out[#out + 1] = "the row " .. name .. " has no line here" end end -- (into a list of faults: the order is no matter)
 for name, cells in pairs(TABLE) do
   local function gives(near, f) return said(name, 5, near, f):find("^done") and "y" or "n" end
@@ -43,6 +43,9 @@ for name, cells in pairs(TABLE) do
   end
   is("row " .. name, gives({at(1, "o", 10, 20)}) .. gives({at(1, "g", 10, 20)}) .. gives({at(1, "f", 10, 20)}) .. gives({}, {far = {far(at(1, "o", 150, 20))}, stack = 100})
     .. gives(its({keeps = 20})) .. gives(its({put_away = true})), cells)
+end
+for _, name in ipairs({"build", "craft", "feed"}) do
+  is("whose word it is chooses the row: " .. name, tostring(D.row(name) == D.ROWS[name] and D.row(name, 1) == D.ROWS[name .. "_order"]), "true")
 end
 is("a row there isn't", tostring(pcall(D.decide, {row = "anny", need = 1, quality = "normal"}, {})), "false")
 
@@ -243,6 +246,7 @@ is("supplies: and which chest it is", a.dead and a.dead[1].unit .. " " .. a.dead
 is("supplies: the next one instead", said("supplies", 5, {at(1, "g", 30, 20), at(2, "g", 40, 20)}, {stack = 100, deadly = past({1})}), "done 2:20")
 local _, put = said("supplies", 5, {at(1, "o", 10, 20, {put_away = true})}, {stack = 100})
 is("supplies: what an order put away is left, and told", put.aside and put.aside.unit .. " " .. put.state or "none told", "1 no")
+is("supplies: a count leaves the chest past a nest too", said("supplies", 1000, {at(1, "g", 30, 20), at(2, "g", 40, 7)}, {stack = 100, most = true, deadly = past({1})}), "no 2:7 short 993")
 is("supplies: an order's row isn't judged so", said("order", 5, {at(1, "g", 30, 20)}, {stack = 100, deadly = past({1})}), "done 1:20")
 
 rcon.print(#out == 0 and "ok " .. n or table.concat(out, "\n"))

@@ -11,6 +11,7 @@ local jobs = require("scripts.job.jobs_shared").facade
 
 return function(M, H)
 local given_places, inventory_of, refuse = H.given_places, H.inventory_of, M.refuse
+local by_item, skipped = H.by_item, H.skipped
 
 -- What stands where it would go for it, for who weighs one kind against another before it asks for any (the kit: which gun, whose ammo): a
 -- lookup `stock(item)` -> how many, each kind asked of M.plan when it is first looked up; what stands in any place at all (a set of names: only these
@@ -72,7 +73,7 @@ function M.so_far(rec, opts)
   end, names, looking or not base_supply.ready(rec)
 end
 
--- What M.by_index found this tick, for the next who asks in it (a plan asks of the same few items again and again): {tick, unit, by, of}.
+-- What M.by_index found this tick, for the next who asks in it (a plan asks of the same few items again and again): {tick, unit, by, of, as, look}.
 local asked = {}
 
 -- While the index has no reading: the chests holding `item`, each looked into once a tick.
@@ -80,14 +81,7 @@ local function stored_in(surface, force, item)
   if not asked.by then
     local by = {} -- (kept only when whole: a fill that raised leaves nothing for one who joins later not to have)
     for _, type in ipairs(containers.CHEST_TYPES) do
-      for _, m in ipairs(base_supply.standing(surface, force, type)) do
-        local inv = m.valid and inventory_of(m)
-        for _, stack in ipairs(inv and inv.get_contents() or {}) do
-          local list = by[stack.name] or {}
-          by[stack.name] = list
-          if list[#list] ~= m then list[#list + 1] = m end -- (its other qualities)
-        end
-      end
+      by_item(base_supply.standing(surface, force, type), by)
     end
     asked.by = by
   end
@@ -101,15 +95,19 @@ end
 function M.by_index(rec, item, quality, skip)
   if not base_supply.on() or base_supply.ready(rec) then return 0 end
   local e, id = rec.entity, item .. "|" .. (quality or "normal")
-  if asked.tick ~= game.tick or asked.unit ~= e.unit_number then asked = {tick = game.tick, unit = e.unit_number, of = {}} end
+  if asked.tick ~= game.tick or asked.unit ~= e.unit_number then asked = {tick = game.tick, unit = e.unit_number, of = {}, as = {}, look = {}} end
   local found = asked.of[id]
   if not found then
     found = {n = 0, at = {}}
-    local held, look = index.get(e.surface, e.force), {}
+    local held = index.get(e.surface, e.force)
     local function add(m)
-      if m.valid and not found.at[m.unit_number] and util.distance(m.position, e.position) <= base_supply.RADIUS
-          and not base_supply.barred(rec, m) then
-        local _, _, entry = base_supply.may_take(rec, m, nil, look)
+      if m.valid and not found.at[m.unit_number] and util.distance(m.position, e.position) <= base_supply.RADIUS then
+        -- (What it is as a source is the same for every item: asked once a tick.)
+        local entry = asked.as[m.unit_number]
+        if entry == nil then
+          entry = not base_supply.barred(rec, m) and select(3, base_supply.may_take(rec, m, nil, asked.look)) or false
+          asked.as[m.unit_number] = entry
+        end
         local n = entry and base_supply.now(entry, item, quality) or 0
         found.n, found.at[m.unit_number] = found.n + n, n
       end
@@ -126,21 +124,22 @@ function M.by_index(rec, item, quality, skip)
   return n
 end
 
--- How many of an item a take by `row` would bring: `of(item, need)` (`need`: how many are asked for; nil: all there is). Asked of the taking
--- itself (`take_steps`), so the two can't disagree. `by`: the player whose order it is. While the base isn't read: what shows, with the
--- index's reading of the force's added.
-function M.have(rec, row, by)
+-- How many of an item a take by `row` would bring: `of(item, need)`. `need`: how many are asked for; nil: all that is there to be brought, for who
+-- doesn't know yet (a bill), what is still being made not among it. Asked of the taking itself (`take_steps`), so the two can't disagree. `opts`: `by`
+-- (the player whose order it is), `exclude` (a unit number or a set) and `made_of`, as the take will be asked. While the base isn't read: what shows, with
+-- the index's reading of the force's added, and true (what lies far off isn't in it: "not read yet" is never "none").
+function M.have(rec, row, opts)
+  opts = opts or {}
+  local out, look = opts.exclude, {} -- (one look for all the items of a bill: the lookup is for one decision)
   return function(item, need)
+    local most = not need
     need = need or ALL
-    local a = M.where(rec, {item = item, need = need, row = row})
-    if a.state ~= "wait" then
-      local _, n = M.take_steps(rec, item, need, {}, {row = row, by = by, part = true})
-      return n
-    end
-    local n, seen = 0, {}
-    for _, line in ipairs(a.lines) do n, seen[line.unit] = n + line.avail, true end
-    if decide.row(row).force then n = n + M.by_index(rec, item, "normal", seen) end
-    return math.min(n, need)
+    local _, n, looking = M.take_steps(rec, item, need, nil, {row = row, by = opts.by, exclude = out, most = most, look = look, made_of = opts.made_of, part = true})
+    if not looking then return n, false end
+    local seen = skipped(out)
+    for _, line in ipairs(M.where(rec, {item = item, need = need - n, row = row, exclude = out, most = most, look = look, by = opts.by, made_of = opts.made_of}).lines) do n, seen[line.unit] = n + line.avail, true end
+    if decide.row(row, opts.by).force then n = n + M.by_index(rec, item, "normal", seen) end
+    return math.min(n, need), true
   end
 end
 end
