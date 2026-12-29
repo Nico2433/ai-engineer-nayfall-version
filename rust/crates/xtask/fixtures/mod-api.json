@@ -2071,9 +2071,11 @@
   },
   "feed": {
     "OTHER_FILL": "number",
+    "asked": "function",
     "choose": "function",
     "level": "function",
     "levels": "function",
+    "loop": "function",
     "may": "function",
     "put": "function",
     "room": "function",
