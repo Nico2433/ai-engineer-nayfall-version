@@ -69,8 +69,15 @@ function M.add(rec, entity)
   rec.built[unit] = entity
   if index and new then
     put(index, unit, entity)
-    index.n = index.n + 1
+    index.n, index.added = index.n + 1, (index.added or 0) + 1
   end
+end
+
+-- For who keeps a list made from these: the same two answers, and no building has come to it since (rec.built written past
+-- M.add, by a test or an older version, makes another index).
+function M.stamp(rec)
+  local index = index_of(rec)
+  return index, index.added or 0
 end
 
 -- It is gone.

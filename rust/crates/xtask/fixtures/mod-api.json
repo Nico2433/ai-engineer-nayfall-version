@@ -943,6 +943,7 @@
     "remove": "function",
     "replaced": "function",
     "replacing": "function",
+    "stamp": "function",
     "surveyed": "function"
   },
   "bus": {

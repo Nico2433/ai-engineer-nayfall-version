@@ -357,9 +357,10 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         let out = modl(
             server,
             &format!(
-                "{HEAD}{CLEAR}local c = put('steel-chest', 6.5, 0.5) rec.built[c.unit_number] = c storage.t_chest = c \
+                "{HEAD}{CLEAR}local function near() return #mod('supply').where(rec, {{item = 'iron-plate', need = 10, row = 'gear_near'}}).lines end \
+                 assert(near() == 0) local c = put('steel-chest', 6.5, 0.5) rec.built[c.unit_number] = c storage.t_chest = c \
                  for _, n in ipairs({{'iron-plate', 'copper-plate', 'stone', 'coal', 'wood'}}) do c.insert{{name = n, count = 100}} end \
-                 rec.defense = {{kit_on = true}} rcon.print('ok')"
+                 rec.defense = {{kit_on = true}} rcon.print(near() == 1 and 'ok' or 'its chest built since it last looked is not seen')"
             ),
         )
         .await?;
@@ -380,6 +381,58 @@ pub(super) async fn walks(server: &Server) -> R<()> {
             r#"local left = storage.t_chest.get_item_count("iron-plate")
             assert(left < 100 and e.get_item_count("iron-plate") > 0, "not from the chest: " .. left)
             storage.t_chest = nil mod('jobs').stop(rec) rec.defense = nil e.clear_items_inside()"#,
+        )
+        .await?;
+    }
+
+    // What an order fetches from the kit chest to put somewhere isn't gear it keeps; what it is told to take is.
+    if wanted("fetched_kept") {
+        let out = modl(
+            server,
+            &format!(
+                "{HEAD}{CLEAR}local c = put('steel-chest', 6.5, 0.5) mod('memory').designate(rec, c, 'kit') c.insert{{name = 'firearm-magazine', count = 40}} \
+                 put('gun-turret', 3, 4) rec.defense = {{kit_on = false}} mod('tools').run(0, 'insert', {{x = 3, y = 4, item = 'firearm-magazine', count = 20}}) rcon.print('ok')"
+            ),
+        )
+        .await?;
+        check!("audit", out.trim() == "ok", "fetched_kept: {out}");
+        for (name, order) in [
+            (
+                "fetched_kept",
+                "mod('tools').run(0, 'take', {x = 6.5, y = 0.5, item = 'firearm-magazine', count = 5})",
+            ),
+            ("taken_kept", ""),
+        ] {
+            server
+                .until_every(name, 60.0, Duration::from_millis(250), async || {
+                    let out = modl(
+                        server,
+                        &format!("{HEAD}rcon.print(tostring(rec.job == nil))"),
+                    )
+                    .await?;
+                    Ok((out.trim() == "true").then_some(()))
+                })
+                .await?;
+            let out = modl(
+                server,
+                &format!("{HEAD}rcon.print(tostring((rec.defense.taken or {{}})['firearm-magazine'] ~= nil) .. ' ' .. s.find_entity('gun-turret', {{3, 4}}).get_item_count('firearm-magazine') .. ' ' .. e.get_item_count('firearm-magazine')) {order}"),
+            )
+            .await?;
+            let want = if order.is_empty() {
+                "true 20 5"
+            } else {
+                "false 20 0"
+            };
+            check!(
+                "audit",
+                out.trim() == want,
+                "{name}: marked, in the turret, in the pack: {out}, not {want}"
+            );
+            println!("ok {name}");
+        }
+        modl(
+            server,
+            &format!("{HEAD}rec.defense = nil e.clear_items_inside() rcon.print('ok')"),
         )
         .await?;
     }
