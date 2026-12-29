@@ -1364,7 +1364,6 @@
   },
   "craft_gather": {
     "coming": "function",
-    "from_gear_chests": "function",
     "plan": "function",
     "plan_list": "function"
   },
