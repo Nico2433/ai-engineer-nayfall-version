@@ -19,7 +19,7 @@ local shut_in = require("scripts.job.shut_in")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
 local CONTAINERS, check_drill_spot, chest_item, clear_nature, clear_spot, container_at_drill, drill_output_note, furnace_input_note, in_the_way, own_drill, snapped, tile_of = jobs_place_spot.CONTAINERS, jobs_place_spot.check_drill_spot, jobs_place_spot.chest_item, jobs_place_spot.clear_nature, jobs_place_spot.clear_spot, jobs_place_spot.container_at_drill, jobs_place_spot.drill_output_note, jobs_place_spot.furnace_input_note, jobs_place_spot.in_the_way, jobs_place_spot.own_drill, jobs_place_spot.snapped, jobs_place_spot.tile_of
 local jobs_policy = require("scripts.job.jobs_policy")
-local craft_one, by_build_order = jobs_policy.craft_one, jobs_policy.by_build_order
+local craft_one, by_build_order, by_itself = jobs_policy.craft_one, jobs_policy.by_build_order, jobs_policy.by_itself
 local jobs_gather = require("scripts.job.jobs_gather")
 local obtain = require("scripts.job.obtain")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
@@ -102,10 +102,10 @@ local function drill_chest(rec, fetched)
   return "wooden-chest"
 end
 
--- Why one somebody asked for may not go on a goal's ground (a part of a goal is still to go there), or nil. A step of a goal's own
--- or of keep-busy's carries `auto` and isn't an order.
+-- Why one somebody asked for may not go on a goal's ground (a part of a goal is still to go there), or nil. What the engineer does by
+-- itself (keep-busy's, a block's, a fight's) is no order.
 local function ahead_refusal(rec, job)
-  if job.auto or (rec.job and rec.job.auto) then return nil end
+  if job.auto or by_itself(rec) then return nil end
   local answer = ground.at(rec, {name = job.entity, position = job.position, direction = util.direction_index(job.direction)}, "order")
   if answer.no ~= "goal" then return nil end
   local free, at = free_spot(rec, job), job.position

@@ -102,6 +102,37 @@ pub(super) async fn goal_spot(server: &Server) -> R<String> {
     })
 }
 
+/// The same spot for a job the engineer started itself, a build order's, a fight's and a block's: only the first of these carries `auto`.
+pub(super) async fn own_spot(server: &Server) -> R<String> {
+    let chosen = CHOSEN.replace("RATE", "30");
+    let mut out = vec![];
+    for (who, args, whose) in [("build order", "", ", {origin = 'PLAYER'}"), ("fight", ", defense = 'arty'", ""), ("block", "", ", {block = 999}")] {
+        let said = lua(
+            server,
+            &format!(
+                "clean_scene() {chosen} local at = G.machine_pos(goal.block, 1) e.clear_items_inside() e.insert{{name = 'wooden-chest', count = 1}} \
+                 J.stop(rec) e.teleport({{at.x - 5, at.y}}) local ok, why = pcall(J.start, rec, 'steps', {{steps = {{{{action = 'place', item = 'wooden-chest', x = at.x, y = at.y, exact = true}}}}{args}}}{whose}) \
+                 storage.t_at = at rcon.print(ok and '' or (type(why) == 'table' and why.message or tostring(why)))"
+            ),
+        )
+        .await?;
+        if said.is_empty() {
+            until(server, who, 3600, "rcon.print(not rec.job and 'over' or '')").await?;
+        }
+        let there = lua(server, "rcon.print(s.count_entities_filtered{name = 'wooden-chest', position = storage.t_at, radius = 1})").await?;
+        println!("  ownspot, {who}: chests there {there} {said}");
+        lua(server, "J.stop(rec) storage.goals = {} rcon.print(1)").await?;
+        if there != "1" {
+            out.push(format!("{who}: {said}"));
+        }
+    }
+    Ok(if out.is_empty() {
+        "placed".to_string()
+    } else {
+        out.join("; ")
+    })
+}
+
 pub(super) async fn goal_chest(server: &Server) -> R<String> {
     let v = lua(
         server,
