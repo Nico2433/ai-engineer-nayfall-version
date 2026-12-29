@@ -33,7 +33,7 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `hit` | `combat/defense_vehicle.lua` `engineer_hit`, `real_attack`; `combat/defense_reaction.lua` `engaged` | `defense/attacked`, `defense/kitetrace` |
+| `hit` | `combat/defense_reaction.lua` `engineer_hit`, `engaged`; `combat/defense_vehicle.lua` `real_attack` | `defense/attacked`, `defense/kitetrace` |
 | `may`, `on` | `job/jobs_break.lua` `may_break`; `crew/engineer_reflex.lua` `defend` | `tasks/cuts` |
 | `evade`, `calm` | `job/jobs.lua` `over`; `combat/defense_fortify.lua` `on_defense_finished` | `defense/attacked` |
 | `how` | `combat/defense_reaction.lua` `stance`, `under_guns` | `defense/comes-through`, `defense/outmatched` |

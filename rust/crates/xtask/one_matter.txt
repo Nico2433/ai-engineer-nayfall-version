@@ -3,9 +3,8 @@
 # It may only shrink.
 2 tell combat/defense_upkeep: turrets it can't load: an event nobody asked for: stays until one place tells
 6 job combat/defense_upkeep: turning back is the reaction's, its fetch and loading jobs a procedure's: the obtain design (the fetching) and repairing's (the shared clock)
-2 tell combat/defense_vehicle: hits on the engineer and its seat: events nobody asked for: stay until one place tells
+2 tell combat/defense_reaction: hits on the engineer and its seat: events nobody asked for: stay until one place tells
 1 tell combat/mend: buildings to repair and no packs: an event nobody asked for: stays until one place tells
-2 job combat/defense_vehicle: the evades are the reaction's: the clears' design
 2 tell combat/kit_stock: gear it can't put away: an event nobody asked for: stays until one place tells
 4 job combat/kit_stock: its own fetch and store jobs are a procedure's, through obtain: arming's design
 4 tell crew/engineer_body: the body lost or respawned: events nobody asked for: stay until one place tells
@@ -19,7 +18,7 @@
 1 craft crew/ship: crafts' queue, emptied when the engineer is lost with its ship: no design takes it out yet
 2 tell job/kind_travel: waiting for the ship: an event nobody asked for: stays until one place tells
 1 craft job/kind_travel: crafts' queue, emptied on leaving the planet: no design takes it out yet
-3 job combat/defense_reaction: the evade and the fall back are procedures that danger starts: the clears' design says who starts them
+5 job combat/defense_reaction: the evade and the fall back are procedures that danger starts: the clears' design says who starts them
 2 job combat/vehicle: the drive job is a procedure's: no design takes it out yet
 1 tell job/jobs_ghost_rules: robots putting things back: an event nobody asked for: stays until one place tells
 1 craft job/jobs_ghost_rules: making a craft give way is crafts' and obtain's: the obtain design (the bill)

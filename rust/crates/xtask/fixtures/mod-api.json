@@ -1184,6 +1184,7 @@
     "retarget": "function",
     "roamers": "function",
     "run_speed": "function",
+    "siege_left": "function",
     "siege_positions": "function",
     "siege_short": "function",
     "siege_shots": "function",
@@ -1690,7 +1691,6 @@
     "over": "function"
   },
   "defense_reaction": {
-    "HIT_TOLD": "number",
     "any_hostile": "function",
     "armed": "function",
     "burning": "function",
@@ -1935,6 +1935,7 @@
     "near_route": "function",
     "nearest": "function",
     "note_aggressor": "function",
+    "notice": "function",
     "off_nests": "function",
     "reach": "function",
     "refused_by_gun": "function",
@@ -2909,7 +2910,8 @@
   },
   "job_chain": {
     "find": "function",
-    "jobs": "function"
+    "jobs": "function",
+    "under": "function"
   },
   "jobs": {
     "AI_QUIET_TICKS": "number",

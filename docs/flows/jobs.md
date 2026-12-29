@@ -81,7 +81,7 @@ flowchart TD
 | `want`, `seat`, `next`, `give`, `spared`, `not` | `job/jobs_break.lua` `may_break` | `tasks/cuts` |
 | `drop` | `job/jobs.lua` `start`; `job/tasks.lua` `tick` | `tasks/cuts` |
 | `over` | `job/jobs.lua` `over`, `stop_moving` | `tasks/cuts`, `defense/attacked` |
-| `errand` | `combat/defense_vehicle.lua` `engineer_hit`, `ride_hit`; `combat/sally.lua` `go`; `combat/storm.lua` `shelter`; `combat/defense_upkeep.lua` `upkeep` | `defense/attacked`, `defense/sally`, `defense/storm`, `defense/upkeep` |
+| `errand` | `combat/defense_reaction.lua` `engineer_hit`, `ride_hit`; `combat/sally.lua` `go`; `combat/storm.lua` `shelter`; `combat/defense_upkeep.lua` `upkeep` | `defense/attacked`, `defense/sally`, `defense/storm`, `defense/upkeep` |
 | `on` | `job/jobs.lua` `go_on`, `resume` | `defense/attacked` |
 | `lost` | `job/jobs.lua` `lost` | `tasks/chain` |
 
