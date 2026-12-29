@@ -2,6 +2,7 @@
 -- and the sums it stands on. It reads, and changes nothing. A sally, a hunt and an order ask "apart" (the units of a whole radius
 -- don't come at once: crowd by crowd); what is already coming at it is asked "together".
 local arms = require("scripts.knowledge.arms")
+local geometry = require("scripts.core.geometry")
 local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
 
@@ -141,7 +142,7 @@ local function outmatched(rec, units)
       local unread = threat.bite(proto).unread
       if unread then return "the harm of " .. name .. " can't be read: " .. unread, math.huge end
     end
-    list[i] = {name = name, proto = proto, health = u.health, d = math.sqrt((p.x - at.x) ^ 2 + (p.y - at.y) ^ 2)}
+    list[i] = {name = name, proto = proto, health = u.health, d = geometry.distance(at, p)}
   end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}

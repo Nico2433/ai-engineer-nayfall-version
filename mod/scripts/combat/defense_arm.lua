@@ -99,7 +99,7 @@ local function strip_grid(worn, main)
   end
   return pieces
 end
-local grid_cells, outclasses = threat.grid_cells, threat.outclasses
+local grid_cells, outclasses = arms.grid_cells, arms.outclasses
 -- Whether the worn armor may be changed for `name` now. In the air, taking off the armor it hovers in kills the engineer - over water, a wall
 -- or bare ground alike (tried) - unless what goes on flies too. Whoever changes worn armor asks here; care and the kit ask again once it landed.
 function M.may_wear(e, name)
