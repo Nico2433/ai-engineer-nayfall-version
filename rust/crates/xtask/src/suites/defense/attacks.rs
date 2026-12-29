@@ -426,7 +426,7 @@ pub(super) async fn loaded_once(server: &Server) -> R<()> {
         .await?;
     let answers = server
         .mod_lua(
-            "local rec=storage.engineers[0] local e=rec.entity local out=mod('clear_estimate').outmatched local units=e.surface.find_entities_filtered{name='small-biter'} \
+            "local rec=storage.engineers[0] local e=rec.entity local function out(r,u) if not mod('match').meets(r,u,'together') then return true end end local units=e.surface.find_entities_filtered{name='small-biter'} \
              local slot=e.get_inventory(defines.inventory.character_ammo)[e.selected_gun_index] local pack=e.get_main_inventory() local seen={} local differ={} \
              for n=1,40 do pack.remove{name='firearm-magazine',count=1000} slot.set_stack{name='firearm-magazine',count=n} local a=out(rec,units)==nil \
               slot.set_stack{name='firearm-magazine',count=1} if n>1 then pack.insert{name='firearm-magazine',count=n-1} end local b=out(rec,units)==nil \
@@ -460,7 +460,7 @@ pub(super) async fn comes_through(server: &Server) -> R<()> {
               r.defense.calm_until=nil mod('defense').engaged(r,first) local got=r.job and r.job.stance or 'holds' r.job=nil return got end \
              r.defense=r.defense or {} local few=stance('small-biter',9) local swarm=stance('big-biter',20) \
              for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
-             local out=mod('clear_estimate').outmatched local shielded \
+             local function out(r,u) if not mod('match').meets(r,u,'together') then return true end end local shielded \
              e.clear_items_inside() e.insert{name='modular-armor'} e.insert{name='submachine-gun'} e.insert{name='piercing-rounds-magazine',count=200} e.health=e.max_health \
              local units={} for n=1,40 do units[n]=s.create_entity{name='medium-biter',position={20+n%8,-4+n/8},force='enemy'} units[n].disabled_by_script=true \
               local grid=e.grid grid.clear() local bare=out(r,units)==nil grid.put{name='energy-shield-equipment'} grid.put{name='energy-shield-equipment'} \

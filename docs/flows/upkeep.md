@@ -71,12 +71,12 @@ flowchart TD
 | `guns`, `low` | `combat/defense_upkeep.lua` `upkeep`, `tick` | `defense/upkeep` |
 | `better` | `combat/ammo_upgrade.lua` `upgrade` | `turret-ammo/gun` |
 | `fight`, `urgent`, `wait` | `combat/defense_upkeep.lua` `upkeep`, `topup`; `job/jobs_break.lua` `may_break` | `tasks/cuts` |
-| `safe`, `told` | `combat/reload_safety.lua` `ask`; `combat/defense_upkeep.lua` `reachable`, `turn_back` | `defense/overrun` |
+| `safe`, `told` | `combat/reload_safety.lua` `ask`; `combat/defense_upkeep.lua` `reachable`; `combat/defense_reaction.lua` `watch_reloads`, `turn_back` | `defense/overrun` |
 | `ammo`, `load` | `combat/defense_upkeep.lua` `upkeep`, `serve` | `defense/upkeep`, `defense/reload` |
 | `make`, `crafts` | `combat/defense_upkeep.lua` `upkeep`; `combat/ammo_upgrade.lua` `fetch_rounds` | `defense/turretammo` |
 | `short` | `combat/defense_upkeep.lua` `upkeep` | `defense/upkeep` |
 
-It turns back on the way when the answer to "would it come back" changes. From a vehicle's seat it loads what it can reach, and gets out only for an empty turret. While at a job, too, it says why it leaves a turret it wouldn't come back from.
+It turns back on the way when the answer to "would it come back" changes. From a vehicle's seat it loads what it can reach, and gets out only for an empty turret by a way that is safe to walk; it says once which it leaves. While at a job, too, it says why it leaves a turret it wouldn't come back from.
 
 ## What was destroyed
 

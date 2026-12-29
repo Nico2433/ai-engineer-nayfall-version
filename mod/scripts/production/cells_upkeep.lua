@@ -45,8 +45,20 @@ function P.init(M, shared)
     local belted = s.science_lanes and s.science_lanes["automation-science-pack"]
     -- (One only measured still has to give some: slow can be nothing at all.)
     local gives = red and goals.built_up(red) and (red.status == "COMPLETE" or (red.tasks[#red.tasks].measured or 0) > 0)
+    -- While it does, the build order's red science is "replaced", not given up: autopilot_again leaves that (a save that has `true`
+    -- there is set right here). It falls when what replaced it is gone: its lane released, or its goal cancelled, given up or with a part
+    -- the player took (one being built again or waiting for a lost part is still it).
+    local there = false
+    for _, goal in ipairs(goals.here(rec)) do
+      there = there or goal.item == "automation-science-pack" and (goal.block or {}).bus ~= nil
+        and (goals.running(goal) or goal.status == "PAUSED" or goals.stood(goal) and not goals.blocked_by(goal, "LAYOUT_CONFLICT"))
+    end
+    if keep_busy and gives and belted then
+      s.skipped.science, s.skipped.science_gears, s.skipped.more_science = "replaced", "replaced", "replaced"
+    elseif (s.skipped or {}).science == "replaced" and not (belted and there) then
+      s.skipped.science, s.skipped.science_gears, s.skipped.more_science, s.complete = nil, nil, nil, nil
+    end
     if keep_busy and gives and belted and #w.science > 0 and (s.fails["move:science"] or 0) < 3 then
-      s.skipped.science, s.skipped.science_gears, s.skipped.more_science = true, true, true
       local set, entities = {}, {}
       local function add(ent)
         if ent and ent.valid and ent.unit_number and not set[ent.unit_number] and (rec.built or {})[ent.unit_number] then

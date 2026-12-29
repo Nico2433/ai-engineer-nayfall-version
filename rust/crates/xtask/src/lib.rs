@@ -28,6 +28,8 @@ pub mod modzip;
 mod names;
 pub mod planets;
 pub mod prune;
+#[cfg(test)]
+mod rows_tests;
 pub mod server;
 pub mod size;
 pub mod smoke;

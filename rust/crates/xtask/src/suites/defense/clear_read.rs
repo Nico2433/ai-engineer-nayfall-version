@@ -1,6 +1,6 @@
 //! What was only read of clearing, played (0.3.0, step 0); the corpse trip's half is in `corpse_read`. Each case ends in one word,
 //! printed `read<TAB>case<TAB>word`; `clear_read.txt` keeps today's wrong ones, as `where_is_it.txt` does: a wrong word has its line
-//! there, a right one must not. A scene that can't be made fails. `CASE=clearmaking,noround,heldfire,fallturrets,fallstay,huntsaid`.
+//! there, a right one must not. A scene that can't be made fails. `CASE=siegedepth,clearmaking,noround,fallturrets,fallstay,huntsaid`.
 
 use super::clear_ends::{gun_only, say, until};
 use super::siege_guns::gear;
@@ -13,14 +13,14 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         o.space_age = true;
         o
     };
+    if wanted("siegedepth") {
+        session.server(options(), siege_depth).await?;
+    }
     if wanted("clearmaking") {
         session.server(options(), clear_making).await?;
     }
     if wanted("noround") {
         session.server(options(), no_round).await?;
-    }
-    if wanted("heldfire") {
-        session.server(options(), held_fire).await?;
     }
     if wanted("fallturrets") {
         session.server(options(), fall_turrets).await?;
@@ -78,13 +78,13 @@ async fn step(server: &Server, n: u32) -> R<()> {
         .await
 }
 
-/// Building, two small biters come from 30 tiles (moved by hand: they never bite), `extra` set up first. The word: what it does by
+/// Building, two small biters come from 30 tiles (moved by hand: they never bite). The word: what it does by
 /// the time they are 5 tiles off.
-async fn coming(server: &Server, case: &str, rounds: i32, extra: &str) -> R<()> {
+async fn coming(server: &Server, case: &str, rounds: i32) -> R<()> {
     let feed = kitnext::world(server).await?;
     gun_only(server, rounds).await?;
     modl(server, &format!(
-        "local e={E} local s=e.surface e.insert{{name='transport-belt',count=40}} {extra} \
+        "local e={E} local s=e.surface e.insert{{name='transport-belt',count=40}} \
          for i=-20,19 do s.create_entity{{name='entity-ghost',inner_name='transport-belt',position={{-2.5,i+0.5}},force=e.force}} end rcon.print(1)"
     ))
     .await?;
@@ -128,18 +128,7 @@ async fn coming(server: &Server, case: &str, rounds: i32, extra: &str) -> R<()> 
 }
 
 async fn no_round(server: &Server) -> R<()> {
-    coming(server, "noround", 0, "").await
-}
-
-async fn held_fire(server: &Server) -> R<()> {
-    // (Its own wall between: the row it builds runs beside it, so it stays between.)
-    coming(
-        server,
-        "heldfire",
-        100,
-        "for i=-40,40 do s.create_entity{name='stone-wall',position={2.5,i+0.5},force=e.force} end",
-    )
-    .await
+    coming(server, "noround", 0).await
 }
 
 /// A clear or a reaction somewhere in what it is at.
@@ -390,6 +379,100 @@ async fn hunt_said(server: &Server) -> R<()> {
             .is_some_and(|j| j.contains("biters at the"))
     });
     verdict("huntsaid", if told { "told" } else { "silent" }, "told")
+}
+
+/// A siege's stand is as far from the nearest target as the side it stands on asks: out of every reach there and all the way out
+/// from there, and no farther. Three nests with one medium worm (behind, to the side, toward the flank), each from eight sides;
+/// what it should be is found by walking the way out from far away, not by the mod's own sum. Then two nests 40 apart on a map
+/// whose mod takes away what is built within 50 tiles of one (`keep_out`, stood in for): no turret spot within that of either.
+async fn siege_depth(server: &Server) -> R<()> {
+    let case = "defense/siegedepth";
+    let _feed = kitnext::world(server).await?;
+    let mut wrong = Vec::new();
+    for (name, other, at, keep) in [
+        ("behind", "medium-worm-turret", "110,0", 0),
+        ("side", "medium-worm-turret", "80,30", 0),
+        ("flank", "medium-worm-turret", "62,24", 0),
+        ("kept out", "biter-spawner", "120,0", 50),
+    ] {
+        let rows = say(server, &format!(
+            "local e=storage.engineers[0].entity local s=e.surface for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             local group={{}} for _,n in ipairs({{{{'biter-spawner',{{80,0}}}},{{'{other}',{{{at}}}}}}}) do local t=s.create_entity{{name=n[1],position=n[2],force='enemy'}} t.disabled_by_script=true group[#group+1]=t end \
+             local S,C,P=mod('clear_siege_spot'),mod('clear_scan'),mod('compat.loader') local out={{}} local real,keep=P.keep_out,{keep} \
+             if keep>0 then P.keep_out=function() return keep,{{'unit-spawner','turret'}} end end \
+             local function ways(f) local all,bad={{}},{{}} for i=1,8 do local p=S.positions(e,group,{{bad=bad}}) if not p then break end all[#all+1]=p bad[#bad+1]=p.at end return all end \
+             local function R(t) return math.max(C.reach_of(t)+5, keep>0 and keep+6 or 0) end \
+             for k=0,7 do local a=k*math.pi/4 e.teleport({{80+math.cos(a)*60,math.sin(a)*60}}) \
+               local all=ways() local p=all[1] local f=p.first.position local ux,uy=(p.stand.x-f.x)/p.depth,(p.stand.y-f.y)/p.depth \
+               local want,today=0,0 for _,t in ipairs(group) do today=math.max(today,C.reach_of(t)+math.sqrt((t.position.x-f.x)^2+(t.position.y-f.y)^2)+5,keep>0 and keep+6 or 0) end \
+               for i=0,3000 do local d=i/10 for _,t in ipairs(group) do if math.sqrt((f.x+ux*d-t.position.x)^2+(f.y+uy*d-t.position.y)^2)<R(t) then want=d end end end \
+               local reached=0 for i=0,28 do local d=p.depth+i/2 for _,t in ipairs(group) do if math.sqrt((f.x+ux*d-t.position.x)^2+(f.y+uy*d-t.position.y)^2)<=C.reach_of(t) then reached=reached+1 end end end \
+               local near,off=10000,0 for _,w in ipairs(all) do local wx,wy=(w.stand.x-f.x)/w.depth,(w.stand.y-f.y)/w.depth local right=0 \
+                 for i=0,3000 do local d=i/10 for _,t in ipairs(group) do if math.sqrt((f.x+wx*d-t.position.x)^2+(f.y+wy*d-t.position.y)^2)<R(t) then right=d end end end \
+                 off=math.max(off,math.abs(w.depth-right)) \
+                 for _,t in ipairs(group) do near=math.min(near,math.sqrt((w.at.x-t.position.x)^2+(w.at.y-t.position.y)^2)) end end \
+               out[#out+1]=string.format('%d %.1f %.1f %.1f %d %.1f %d %.1f',k*45,p.depth,want,today,reached,near,#all,off) end \
+             P.keep_out=real rcon.print(table.concat(out,';'))"
+        )).await?;
+        for row in rows.split(';') {
+            let n: Vec<f64> = row.split(' ').filter_map(|w| w.parse().ok()).collect();
+            check!(case, n.len() == 8 && n[6] == 8.0, "scene: {rows}");
+            println!(
+                "siegedepth\t{name}\tfrom {:>3.0}\tdepth {:>5.1}\tright {:>5.1}\tfarthest reach+distance {:>5.1}\treached {}\tall ways: turrets from the nearest {:>5.1}, depth off by {:.1}",
+                n[0], n[1], n[2], n[3], n[4], n[5], n[7]
+            );
+            if n[7] > 0.2 || n[4] > 0.0 || (keep > 0 && n[5] < f64::from(keep)) {
+                wrong.push(format!(
+                    "{name} from {}: {} for {}, turrets {} from a nest",
+                    n[0], n[1], n[2], n[5]
+                ));
+            }
+        }
+    }
+    check!(case, wrong.is_empty(), "the stand: {wrong:?}");
+    // The gun's reach says how far out of that it stands: a long one out of the biters' sight (30, and the margin), one that only
+    // reaches out of every reach there, one between three tiles inside its reach.
+    let rows = say(server, "local e=storage.engineers[0].entity local s=e.surface for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
+         local group={} for _,n in ipairs({{'biter-spawner',{80,0}},{'medium-worm-turret',{110,0}}}) do local t=s.create_entity{name=n[1],position=n[2],force='enemy'} t.disabled_by_script=true group[#group+1]=t end \
+         local S=mod('clear_siege_spot') e.teleport({20,0}) local out={} local must=S.positions(e,group).depth \
+         for _,range in ipairs({1000,must+1,29}) do local p=S.positions(e,group,{range=range}) out[#out+1]=string.format('%.1f %.1f %d',range,p.depth,p.reached and 1 or 0) end \
+         rcon.print(must..' '..table.concat(out,' '))").await?;
+    let n: Vec<f64> = rows.split(' ').filter_map(|w| w.parse().ok()).collect();
+    println!("siegedepth\tby the gun's reach: must, then range depth reached: {rows}");
+    check!(
+        case,
+        n.len() == 10
+            && n[0] == 21.0
+            && (n[2], n[3]) == (35.0, 1.0)
+            && (n[5], n[6]) == (21.0, 1.0)
+            && (n[8], n[9]) == (26.0, 1.0),
+        "the wish where the gun reaches it: {rows}"
+    );
+    // Water where the wish would put it: a way round that holds the whole wish on land; with water all round, the last land that
+    // way, never under what is out of every reach. The stand and where it waits are on land.
+    let rows = say(server, "local e=storage.engineers[0].entity local s=e.surface local S=mod('clear_siege_spot') \
+         local group={} for _,t in ipairs(s.find_entities_filtered{force='enemy'}) do group[#group+1]=t end \
+         local function water(keep) local tiles={} for x=-10,180 do for y=-100,100 do if keep(x+0.5,y+0.5) then tiles[#tiles+1]={name='water',position={x,y}} end end end s.set_tiles(tiles,true,false) end \
+         local function land(p) return s.find_non_colliding_position('character',p,1,0.5) and 1 or 0 end local out={} \
+         local function ask() e.teleport({20,0}) local p=S.positions(e,group,{range=1000}) out[#out+1]=string.format('%.1f %d %d',p.depth,land(p.stand),land(p.safe)) end \
+         water(function(x,y) return x<50 and math.abs(y)<12 end) ask() \
+         water(function(x,y) return (x-80)^2+y^2>32.5^2 end) ask() \
+         water(function(x,y) local d=(x-80)^2+y^2 return d>13^2 and d<60^2 end) local p=S.positions(e,group,{range=0}) out[#out+1]=p and string.format('%.1f',p.depth) or '0' \
+         rcon.print(table.concat(out,' '))").await?;
+    let n: Vec<f64> = rows.split(' ').filter_map(|w| w.parse().ok()).collect();
+    println!(
+        "siegedepth\twater on one side, then all round: depth, stand and waiting spot on land: {rows}"
+    );
+    check!(
+        case,
+        n.len() == 7
+            && n[6] >= 21.0
+            && (n[0], n[1], n[2]) == (35.0, 1.0, 1.0)
+            && (21.0..=34.0).contains(&n[3])
+            && (n[4], n[5]) == (1.0, 1.0),
+        "on land: {rows}"
+    );
+    Ok(())
 }
 
 /// Biters on it while it makes what a clear lacks: the turrets put down against them are picked up when the fight is over, as

@@ -351,9 +351,12 @@ end
 -- order; `aboard`: works in a pod or on a platform; `placed`: takes a remembered place for x, y; `attack`: with a named
 -- player, an order to fight or drive; `defaulted`: required in the schema, but the handler has its own; `names`: the
 -- arguments read as natural names, each with the prototype kinds it takes.
+-- `starts`: which calls are the next thing after a Stop the model passed on, which ends it (tool/tools.lua). A call that leaves
+-- another job is one without saying so. `false`: never; `true`: always; else by action, `true` or the arguments one of which it
+-- needs. `bare`: with no action, giving this argument adds. `queued`: nothing starts while the queue is paused.
 local ITEM, RECIPE, SOURCE = {"item"}, {"recipe"}, {"item", "entity", "fluid", "tile"}
 M.TRAITS = {
-  observe = {aboard = true}, inventory = {aboard = true}, stop = {aboard = true}, memory = {aboard = true},
+  observe = {aboard = true}, inventory = {aboard = true}, stop = {aboard = true}, memory = {aboard = true, starts = {order = {"keep", "replace"}}},
   items = {aboard = true}, remind_me = {aboard = true, defaulted = {seconds = true}},
   marks = {aboard = true, placed = true}, recipes = {aboard = true, names = {item = {"item", "fluid"}}},
   plan = {aboard = true, names = {goal = {"item", "fluid", "technology"}}}, travel = {busy = true, aboard = true},
@@ -365,7 +368,11 @@ M.TRAITS = {
   build_ghosts = {busy = true, names = {name = {"entity", "item", "tile"}}}, blueprint = {busy = true, placed = true},
   fortify = {busy = true, placed = true}, drive = {busy = true, placed = true, attack = true},
   clear = {busy = true, placed = true, attack = true}, find = {names = {name = SOURCE}},
-  goal = {names = {item = {"item", "fluid"}, recipe = RECIPE}}, mine_patch = {names = {resource = {"item", "entity"}}},
+  goal = {starts = {add = true, resume = true}, bare = "item", names = {item = {"item", "fluid"}, recipe = RECIPE}},
+  mine_patch = {starts = true, names = {resource = {"item", "entity"}}},
+  queue = {starts = {add = true, resume = true}, bare = "tool", queued = true},
+  -- (Arming answers a danger, mostly with no word from the player: a Stop holds through it.)
+  defense = {starts = false},
   cheat_items = {names = {item = ITEM}},
 }
 
