@@ -17,7 +17,7 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 26] = [
+pub(super) const CASES: [(&str, &str, bool); 27] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
     ("lostrows", "ok", false),
@@ -35,6 +35,7 @@ pub(super) const CASES: [(&str, &str, bool); 26] = [
     ("ownspot", "placed", false),
     ("goalchest", "left", false),
     ("turnedback", "failed once", false),
+    ("linesmay", "own alone", false),
     ("minechest", "built", false),
     ("goalpole", "no job fails", false),
     ("wallsin", "outside", false),
@@ -204,6 +205,7 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "ownspot" => site::own_spot(server).await,
             "goalchest" => site::goal_chest(server).await,
             "turnedback" => site::turned_back(server).await,
+            "linesmay" => lua(server, include_str!("building/lines.lua")).await,
             "minechest" => mine::mine_chest(server).await,
             "goalpole" => mine::goal_pole(server).await,
             "coldmany" => site::cold_many(server).await,
