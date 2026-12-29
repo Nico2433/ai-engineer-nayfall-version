@@ -24,7 +24,6 @@ local AMMO_LOW = defense_ammo.AMMO_LOW
 local ARTILLERY_TYPES = defense_ammo.ARTILLERY_TYPES
 local SHELL_FILL = defense_ammo.SHELL_FILL
 local SHELL_LOW = defense_ammo.SHELL_LOW
-local SHORT_TOLD = defense_ammo.SHORT_TOLD
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
 local UPKEEP_TICKS = defense_ammo.UPKEEP_TICKS
 local ammo_count = defense_ammo.ammo_count
@@ -189,7 +188,7 @@ local function upkeep(rec, e)
   end
   d.low, d.held = #low > 0 or nil, nil -- (`held`: it won't load them now; what waits for them asks M.plates_for_rounds)
   if #low == 0 then
-    d.short, d.last_craft, d.reload_waits = nil, nil, nil
+    d.short, d.short_told, d.last_craft, d.reload_waits = nil, nil, nil, nil
     if not e.vehicle then ammo_upgrade.upgrade(rec, e, turrets) end
     return
   end
@@ -268,7 +267,7 @@ local function upkeep(rec, e)
   local hand, bring, fed = nil, {}, {} -- (`hand`: looked at once, for the first turret the pack has nothing for)
   local reserved = {}
   local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
-  local missing_kind, to_make, lacking, lacks
+  local missing_kind, missing, to_make, lacking, lacks
   local without = {} -- (one gun of each kind it can make nothing for)
   for _, l in ipairs(low) do
     local pack = pack_for(rec, e, l)
@@ -304,7 +303,10 @@ local function upkeep(rec, e)
           without[l.t.name] = l.t
           local named = arms.makeable(e.force, ctx)
           to_make = to_make or named
-          missing_kind = missing_kind or (named and why_not(e, named) or ("nothing makes ammo for " .. l.t.name))
+          if not missing_kind then
+            if named then missing_kind, missing = why_not(e, named)
+            else missing_kind, missing = "nothing makes ammo for " .. l.t.name, "none " .. l.t.name end
+          end
         end
       end
     end
@@ -359,8 +361,11 @@ local function upkeep(rec, e)
   -- Nothing to load and nothing to make.
   places.dry(rec, low, true)
   d.short = {turrets_low = #low, make = to_make, guns = without, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
-  if game.tick - (d.short_told or -SHORT_TOLD) >= SHORT_TOLD then
-    d.short_told = game.tick
+  -- (Each reason once, until no turret is low.)
+  missing = missing or "makings"
+  d.short_told = type(d.short_told) == "table" and d.short_told or {} -- (a time, up to 0.2.80)
+  if not d.short_told[missing] then
+    d.short_told[missing] = true
     util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why,
       note = "Bring or make ammo" .. (to_make and (" (" .. to_make .. ")") or "") .. " and I load the turrets again by myself."})
   end

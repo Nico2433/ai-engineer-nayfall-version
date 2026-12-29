@@ -10,6 +10,7 @@ require("scripts.knowledge.world")
 local body = require("scripts.crew.engineer_body")
 local kit = require("scripts.crew.engineer_kit")
 local reflex = require("scripts.crew.engineer_reflex")
+local shot = require("scripts.crew.shot")
 local care = require("scripts.crew.engineer_care")
 local migrate = require("scripts.crew.engineer_migrate")
 local M = {}
@@ -41,12 +42,15 @@ M.give_kit = kit.give_kit
 M.vehicle_range = reflex.vehicle_range
 M.sight, M.defend = reflex.sight, reflex.defend
 M.aim, M.lock, M.unlock, M.locked, M.reserved = reflex.aim, reflex.lock, reflex.unlock, reflex.locked, reflex.reserved
+M.shoot_guard, M.select_gun, M.engage = shot.clear_to_fire, shot.select, shot.engage
+M.may_shoot, M.struck, M.forget_gone = shot.may_shoot, shot.struck, shot.forget_gone
 M.care = care.care
 M.SCHEMA = migrate.SCHEMA
 M.tag_plans = migrate.tag_plans
 M.migrate = migrate.migrate
 
 reflex.init(M)
+shot.init(M)
 care.init(M)
 
 return M

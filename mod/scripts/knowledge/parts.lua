@@ -1,6 +1,7 @@
 -- The parts of the engineer's goals and of keep-busy's own works, and what becomes of one that goes, for lines, columns,
 -- outposts, farms, fluid lines and blocks hung from a bus. What a player takes out stays out (docs/decisions.md): it is never put back, their owner is told
 -- once, and the goal pauses only when nothing can come of it without the part. What died is built again, as before.
+-- It is the engine of what a missing part does to its goal; it lives under knowledge/ because folders stay.
 -- This file alone decides "taken out by a person", "destroyed" and "put back". Outposts, fluid lines and farms keep
 -- unit tables of their own to verify what stands (and a fluid line `F.removed`, written from here): they follow.
 --

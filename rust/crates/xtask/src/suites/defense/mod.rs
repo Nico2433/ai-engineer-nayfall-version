@@ -45,6 +45,7 @@ mod kitammo;
 mod kitchests;
 mod kitnext;
 mod layout;
+mod meets;
 mod mends;
 mod natives;
 mod older;
@@ -67,6 +68,7 @@ mod turrets;
 mod upgrades;
 pub(super) mod vehammo;
 mod vehicle;
+mod whofires;
 
 use acid::*;
 use arm::*;
@@ -528,7 +530,9 @@ pub async fn run() -> R<()> {
         }
         siege_guns::cases(session).await?;
         seat::cases(session).await?;
+        whofires::cases(session).await?;
         clear_ends::cases(session).await?;
+        meets::cases(session).await?;
         clear_read::cases(session).await?;
         corpse_read::cases(session).await?;
         siege_supplies::cases(session).await?;
@@ -611,13 +615,13 @@ pub(super) const CASES: &[&str] = &[
     "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
-    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "fewrounds", "farnests", "gunloop", "deadgun", "gungoal", "gpast", "gorder", "gauto", "gdone", "gcodes", "gunseen", "gring", "gleft", "arms", "armchests", "armshort", "armslots", "armkeep", "armcut", "armoff",
+    "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "meets", "meetshunt", "fewrounds", "farnests", "gunloop", "deadgun", "gungoal", "gpast", "gorder", "gauto", "gdone", "gcodes", "gunseen", "gring", "gleft", "arms", "armchests", "armshort", "armslots", "armkeep", "armcut", "armoff",
     "discharge", "keepwait", "fights", "gleba", "storm", "stormwork", "lignumis",
     // (The cases of the default server's body.)
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
-    "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
+    "fighttold", "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "siegeclose", "siegeshut", "siegewalk", "siegespot", "siegepocket", "siegesecond", "seatreload", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "siegedepth", "noround", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmghost", "calmcloser", "calmarm", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armsupport", "armwaits", "armurgent", "armheld", "armfull", "kitmade", "armmade", "armtwo", "armalone", "armbomb", "stoptable", "stopnext", "stopclear", "stopgoal", "stopcraft", "stopbitten", "stopkit", "stoporders",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "siegeclose", "siegeshut", "siegewalk", "siegespot", "siegepocket", "siegesecond", "seatreload", "whofires", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "siegedepth", "noround", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmghost", "calmcloser", "calmarm", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armsupport", "armwaits", "armurgent", "armheld", "armfull", "kitmade", "armmade", "armtwo", "armalone", "armbomb", "stoptable", "stopnext", "stopclear", "stopgoal", "stopcraft", "stopbitten", "stopkit", "stoporders",
     "posts",
     "bystanders",
     "flee",
@@ -661,7 +665,7 @@ async fn start(server: &Server, name: &str) -> R<bool> {
     if asked {
         modl(
             server,
-            "mod('stopped').let_go(storage.engineers[0]) rcon.print(1)",
+            "mod('stopped').let_go(storage.engineers[0]) storage.engineers[0].deaths = nil rcon.print(1)",
         )
         .await?;
     }
@@ -709,6 +713,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if start(server, "attacknote").await? {
         attack_note(server, &mut feed).await?;
+    }
+    if start(server, "fighttold").await? {
+        fight_told(server, &mut feed).await?;
     }
     if start(server, "comesthrough").await? {
         comes_through(server).await?;

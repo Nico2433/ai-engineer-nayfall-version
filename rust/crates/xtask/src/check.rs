@@ -728,6 +728,7 @@ pub fn all() -> R<()> {
     crate::goal_status::RULE.check()?;
     engines::check()?;
     changes::check()?;
+    reasons::check()?;
     one_engine::check()?;
     one_matter::check()?;
     beside::check()?;
@@ -792,6 +793,7 @@ mod kinds;
 pub mod one_engine;
 pub mod one_matter;
 mod poles;
+pub mod reasons;
 pub mod searches;
 #[cfg(test)]
 mod tests;

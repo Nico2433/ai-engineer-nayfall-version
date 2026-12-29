@@ -142,10 +142,10 @@ local kind_travel = {
       if planet then
         target, kind = planet, "planet"
       else
-        local why
-        target, why = ship.find(rec, args.to)
+        local why, several
+        target, why, several = ship.find(rec, args.to)
         if not target then
-          util.fail((why and why:find("^Several") and why or ("No planet or ship called '" .. args.to .. "'. Planets: " .. ship.planets_text() .. ". Ships: " .. ship.list_text(rec))))
+          util.fail((several and why or ("No planet or ship called '" .. args.to .. "'. Planets: " .. ship.planets_text() .. ". Ships: " .. ship.list_text(rec))))
         end
       end
     end

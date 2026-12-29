@@ -248,11 +248,15 @@ pub(super) fn same_goals_and_chat(before: &Value, after: &Value) -> R<()> {
                 .collect()
         };
         check_eq!("migration/goals-chat", g(after), g(before), "goals of {o}");
-        check_eq!(
+        // What was there stays as it was; the mod's own work may add grey lines, kept while the owner is away.
+        let (old, new) = (list(&before["chat"][o]), list(&after["chat"][o]));
+        check!(
             "migration/goals-chat",
-            after["chat"][o],
-            before["chat"][o],
-            "chat of {o}"
+            new.starts_with(&old)
+                && new[old.len()..]
+                    .iter()
+                    .all(|l| l["log"] == true || l["progress"] == true),
+            "chat of {o}: {new:?} after {old:?}"
         );
     }
     Ok(())

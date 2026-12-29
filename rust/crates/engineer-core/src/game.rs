@@ -275,7 +275,8 @@ pub struct WorldReply {
 pub trait Game {
     async fn poll(&self, after: i64, options: PollOptions) -> Result<Poll, String>;
     async fn say(&self, text: &str, progress: bool) -> Result<(), String>;
-    async fn status(&self, text: &str) -> Result<(), String>;
+    /// The status line, and what the engineer is at ("thinking", "working" or ""), which the game reads for its light.
+    async fn status(&self, text: &str, busy: &str) -> Result<(), String>;
     /// A terminal line, shown small and grey in the owner's chat window.
     async fn log(&self, text: &str) -> Result<(), String>;
     async fn tool(&self, name: &str, args: &Value) -> Result<ToolResult, String>;
@@ -575,8 +576,8 @@ impl Game for ScopedGame {
         .await
         .map(|_| ())
     }
-    async fn status(&self, text: &str) -> Result<(), String> {
-        self.call("status", &[("text", json!(text))])
+    async fn status(&self, text: &str, busy: &str) -> Result<(), String> {
+        self.call("status", &[("text", json!(text)), ("busy", json!(busy))])
             .await
             .map(|_| ())
     }

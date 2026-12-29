@@ -6,8 +6,10 @@ use crate::{R, check};
 use serde_json::Value;
 
 const DIE: &str = "r.entity.die()";
-const LOSE_THE_SHIP: &str =
-    "for _, x in pairs(f.platforms) do if x.name == 'Grave' then x.hub.die() end end";
+const LOSE_THE_SHIP: &str = "local CR = mod('crew.crafts') r.entity.insert{name = 'iron-plate', count = 40} \
+     assert(CR.order(r, {recipe = 'iron-gear-wheel', count = 5, by = 'request', quiet = true}), 'no craft') \
+     assert(CR.order(r, {recipe = 'iron-chest', count = 2, by = 'request', quiet = true}), 'no second craft') \
+     for _, x in pairs(f.platforms) do if x.name == 'Grave' then x.hub.die() end end";
 
 /// A new fight: the next death is told at once, not folded into the last one.
 async fn fresh(server: &Server) -> R<()> {
@@ -112,6 +114,16 @@ pub(super) async fn graves(server: &Server) -> R<()> {
             .as_str()
             .is_some_and(|n| n.contains("lost with the ship") && n.contains("no corpse")),
         "a hub destroyed with it aboard leaves nothing to fetch: {died}"
+    );
+    let left = m(
+        server,
+        &format!("local c = {REC}.crafts rcon.print(helpers.table_to_json({{crafts = c ~= nil and (c.now ~= nil or #(c.list or {{}}) > 0)}}))"),
+    )
+    .await?;
+    check!(
+        T,
+        left["crafts"] == false,
+        "the crafts that waited went with the ship: {left}"
     );
 
     // One fight: the deaths after the first are told together, each for what became of its things.

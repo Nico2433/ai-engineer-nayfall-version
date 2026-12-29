@@ -14,6 +14,12 @@ Engine          decides by rules, permissions, queues and priorities
 The game        touched by the engine alone
 ```
 
+## Data decides, words only tell
+
+A reason is a code and its facts (names, numbers, positions; never a piece of a sentence; a nested reason as `because`),
+plain saveable data. Its sentence is made from them in the last place, by the template in `mod/scripts/words/`. Nothing
+decides by reading a sentence. `check`'s "data decides, words only tell" counts what doesn't yet (`rust/crates/xtask/reasons.txt`).
+
 ## The layers
 
 | Layer | It does | It never does |
@@ -44,7 +50,7 @@ Requests go down only. An answer comes back up; a lower layer never calls a high
 7. **Engines don't talk to each other** (owner). Actions talk to engines, and procedures are made of actions. When one engine's answer calls for another's work ("four are to be crafted", "they're in the chest at 12,40"), it only says so, and the procedure's next action asks the other engine. What an engine needs to know of another's matter it reads in Knowledge.
 8. **A procedure may use another.** What several need is written once: getting items is one procedure, used to arm, build, repair and fight.
 9. **An engine does its own matter and nothing more** (owner, 2026-12-27: single responsibility). It has one reason to change, and its matter stands in one sentence at the top of its file. An "and" in that sentence is a hint to look, not the test.
-   - What it lacks to answer it says in its answer. It doesn't fetch it, walk there, craft it, put the job off or tell the player: those are other engines' and the procedure's. When danger or a clock started it and nobody asked, it hands what happened to the one place that tells.
+   - What it lacks to answer it says in its answer. It doesn't fetch it, walk there, craft it, put the job off or tell the player: those are other engines' and the procedure's. When danger or a clock started it and nobody asked, it says what happened itself, once. Whether a fight's bites are said is `crew/deaths`'; what the window has said carries `told_owner`.
    - It may ask another for a fact (is he an enemy, can this be built). It may not ask another engine to act, nor read its private marks.
    - An engine's clock runs its own matter alone.
    - It keeps in `storage` only what its own matter needs, and writes nobody else's.

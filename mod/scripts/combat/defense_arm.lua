@@ -3,7 +3,6 @@
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
-local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
@@ -101,7 +100,7 @@ local function strip_grid(worn, main)
   end
   return pieces
 end
-local grid_cells, outclasses = threat.grid_cells, threat.outclasses
+local grid_cells, outclasses = arms.grid_cells, arms.outclasses
 -- Whether the worn armor may be changed for `name` now. In the air, taking off the armor it hovers in kills the engineer - over water, a wall
 -- or bare ground alike (tried) - unless what goes on flies too. Whoever changes worn armor asks here; care and the kit ask again once it landed.
 function M.may_wear(e, name)
@@ -130,8 +129,7 @@ function M.wear_best(rec)
   carried.pieces = strip_grid(worn, main)
   worn_hand.exchange(main, worn, best)
   if equipped and worn.grid then grid_fill(worn.grid, main, nil, carried) end
-  local player = locate.owner_player(rec)
-  if player and player.connected then gui.note(rec.id, "Put on " .. name .. ".") end
+  gui.note(rec.id, "Put on " .. name .. ".")
   return name
 end
 engineer.wear_best = M.wear_best

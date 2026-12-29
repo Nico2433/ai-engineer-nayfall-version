@@ -44,6 +44,8 @@ flowchart TD
 
 In a vehicle's seat only a hit on the vehicle counts. A ride is then set aside and it drives away from them (`defense/ride-hit`); a drive somewhere goes on.
 
+By itself it fires at another force's player only once that player has hit it or the vehicle it sits in, not for being at war with their force, and not at the rest of their side (`crew/shot.lua`; `defense/whofires`).
+
 ## Lightning
 
 ```mermaid

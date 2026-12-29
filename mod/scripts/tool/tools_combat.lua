@@ -16,6 +16,20 @@ require("scripts.combat.door") -- (the job an order waits in)
 local common = require("scripts.tool.tools_common")
 local tools = common.tools
 local number_arg = common.number_arg
+-- The drive tool's own door: what it was asked, as the drive job.
+local function drive(rec, args)
+  if args.leave and args.x == nil and args.y == nil then return vehicle.leave_now(rec) end
+  if vehicle.is_group(args) and (args.x == nil or args.y == nil) then util.fail("Several together need x and y (or here true): where they should go") end
+  if args.remote and (args.x == nil or args.y == nil) then util.fail("remote needs x and y (or here true: to where I stand): where the vehicle should go to") end
+  -- A vehicle named and no place: get in.
+  if args.x == nil and args.y == nil and not args.leave then
+    local copy = copies.shallow(args)
+    copy.enter = true
+    return jobs.start(rec, "drive", copy)
+  end
+  if type(args.x) ~= "number" or type(args.y) ~= "number" then util.fail("x and y must be numbers: where to drive (or leave true alone to get out)") end
+  return jobs.start(rec, "drive", args)
+end
 -- Defense and vehicles (defense.lua, vehicle.lua).
 tools.defense = function(rec, args) return defense.run(rec, args) end
 -- (A small model took the chest its owner pointed at for the things as the place to hold: told once per request, then done as called.)
@@ -29,7 +43,7 @@ tools.fortify = function(rec, args)
   end
   return defense.fortify_tool(rec, args)
 end
--- `vehicle` may be the name the owner calls one it remembers (memory.lua): vehicle.lua's drive takes that very one by its id.
+-- `vehicle` may be the name the owner calls one it remembers (memory.lua): the drive job takes that very one by its id.
 tools.drive = function(rec, args)
   -- `here`: bring it to me (a point 4 tiles off, so it doesn't stand on the engineer).
   if args.here and args.x == nil and args.y == nil then
@@ -38,10 +52,10 @@ tools.drive = function(rec, args)
     args.x, args.y = p.x + 4, p.y
   end
   local going = args.x ~= nil or args.y ~= nil
-  if args.vehicles or args.selected or args.all then return vehicle.drive(rec, args) end
-  -- (Without a name it's vehicle.lua's choice: the seat it's in, else the nearest.)
+  if args.vehicles or args.selected or args.all then return drive(rec, args) end
+  -- (Without a name it's the job's choice: the seat it's in, else the nearest.)
   local known = args.vehicle and memory.vehicle(rec, args.vehicle)
-  if not known or (not going and args.leave) then return vehicle.drive(rec, args) end
+  if not known or (not going and args.leave) then return drive(rec, args) end
   -- (No place: get into it, walking there first when it stands away.)
   if going then number_arg(args, "x"); number_arg(args, "y") end
   local v, e = known.entity, rec.entity
@@ -57,7 +71,7 @@ tools.drive = function(rec, args)
   elseif e.vehicle and e.vehicle ~= v then
     vehicle.leave_now(rec)
   end
-  return vehicle.drive(rec, copy)
+  return drive(rec, copy)
 end
 -- It judges the fight by what is at hand, so it waits until that can be counted. (With enemies on it, or an order waiting, it goes with
 -- the pack.)

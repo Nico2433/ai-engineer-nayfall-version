@@ -498,14 +498,17 @@ function M.ride_hit(vehicle, event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
+    if e and e.valid and e.vehicle == vehicle then engineer.struck(rec, event.cause) end
     if e and e.valid and driver == e and jobs.may_break(rec, "vehicle_hit") then
       jobs.over(rec, "evade-vehicle", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick,
         describe = "the " .. route.name(vehicle) .. " is under attack: driving off"})
       local guns = containers.ammo_of(vehicle)
-      util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
-        position = util.pos(vehicle.position), attackers = #hostile_near(e, 32), armed = guns ~= nil and not guns.is_empty(),
-        health = math.floor(e.health), max_health = math.floor(e.max_health), reaction = "driving away",
-        note = "The " .. route.name(vehicle) .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
+      if deaths.says(rec, "body") then
+        util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
+          position = util.pos(vehicle.position), attackers = #hostile_near(e, 32), armed = guns ~= nil and not guns.is_empty(),
+          health = math.floor(e.health), max_health = math.floor(e.max_health), reaction = "driving away",
+          note = "The " .. route.name(vehicle) .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
+      end
     end
   end
 end
@@ -525,6 +528,7 @@ function M.engineer_hit(character, event)
     local rec = storage.engineers[id]
     local e = rec.entity
     if e and e.valid and e == character then
+      engineer.struck(rec, event.cause)
       local d = rec.defense or {}
       rec.defense = d
       if d.kit_on == nil then d.kit_on = true end
@@ -563,7 +567,9 @@ function M.engineer_hit(character, event)
         end
         -- (In a fight that keeps killing it, the one report of deaths.tick says it all: no wake per hit.)
         local under = guns and ((#guns.force.players > 0 and "Another player's" or "Enemy") .. " turrets have me in range: getting out of it.")
-        if not deaths.folding(rec) then util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = util.pos(e.position), health = math.floor(e.health),
+        -- (Another force's guns are a warning of their own, said for each place.)
+        local says = deaths.says(rec, "body", now == "retreating")
+        if says or guns and not deaths.folding(rec) then util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = util.pos(e.position), health = math.floor(e.health),
           max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e), needs = needs,
           note = (under or ({fighting = "Fighting back on the move.", standing = "They are faster than me and I have no turret: fighting where I stand.",
             ["to turrets"] = "They are faster than me: going to my turrets (or putting down the ones I carry) and fighting there.",
@@ -713,7 +719,7 @@ jobs.kinds.evade = {
           elseif turret or job.stance == "retreating" then
             local at, where = flee_to(rec, job, list, now)
             job.to = where
-            if util.distance(e.position, at) > (where == "its loaded turrets" and 3.5 or 6) then
+            if util.distance(e.position, at) > (job.refuge.turret and 3.5 or 6) then
               job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
               if util.distance(e.position, at) > 12 and wedged(e, job, now) then job.way = {x = at.x, y = at.y} end
             end

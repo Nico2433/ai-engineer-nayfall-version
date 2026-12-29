@@ -32,6 +32,11 @@ mod words;
 use pause::Pause;
 pub use pause::{PAUSE_FIRST, PAUSE_LAST};
 pub use words::friendly;
+mod events;
+mod status;
+use events::describe_event;
+use status::Busy;
+
 mod turn;
 pub use turn::current_request;
 use turn::*;

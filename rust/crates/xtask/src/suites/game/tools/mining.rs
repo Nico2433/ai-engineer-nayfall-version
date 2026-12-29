@@ -131,6 +131,11 @@ pub(super) async fn mining_and_crafting(c: &Ctx<'_>) -> R<()> {
     c.tool("insert", json!({"x":6,"y":-6,"item":"stone","count":17}))
         .await?;
     done(c, "game/insert", 60_000).await?;
+    // Asked before the first brick: the app is told the same call later can succeed.
+    c.tool("take", json!({"x":6,"y":-6,"item":"stone-brick"}))
+        .await?;
+    let early = c.wait_for(JOB, 60_000).await?;
+    check_eq!("game/take", early["data"]["again"], json!(true), "{early}");
     let take = json!({"x":6,"y":-6,"item":"stone-brick","count":17});
     c.tool("take", take.clone()).await?;
     let left = done(c, "game/take", 120_000).await?;

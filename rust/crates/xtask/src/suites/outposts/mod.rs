@@ -32,7 +32,7 @@ use ownership::*;
 use support::*;
 use waits::*;
 /// The cases in the TS order, with their planet.
-pub(super) const CASES: [(&str, &str); 26] = [
+pub(super) const CASES: [(&str, &str); 28] = [
     ("diagonal", "nauvis"),
     ("half", "nauvis"),
     ("electric", "nauvis"),
@@ -58,6 +58,8 @@ pub(super) const CASES: [(&str, &str); 26] = [
     ("mined-electric", "nauvis"),
     ("mined-paused", "nauvis"),
     ("mined-away", "nauvis"),
+    ("taken-weak", "nauvis"),
+    ("taken-two", "nauvis"),
     ("scrap", "fulgora"),
 ];
 const PORT: u16 = ports::OUTPOSTS;
@@ -142,6 +144,8 @@ async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
                 "reserve" => Box::pin(reserve(w)).await,
                 "owner" => Box::pin(owner(w)).await,
                 "mined" => Box::pin(mined(w)).await,
+                "taken-weak" => Box::pin(taken(w, true)).await,
+                "taken-two" => Box::pin(taken(w, false)).await,
                 "mined-verifying" => Box::pin(mined_verifying(w)).await,
                 "mined-again" => Box::pin(mined_again(w)).await,
                 "mined-electric" => Box::pin(mined_electric(w)).await,

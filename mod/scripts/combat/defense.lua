@@ -21,7 +21,7 @@ local defense_equipment = require("scripts.combat.defense_equipment")
 local defense_arm = require("scripts.combat.defense_arm")
 require("scripts.combat.defense_attack")
 local defense_reaction = require("scripts.combat.defense_reaction")
-require("scripts.combat.defense_fire_guard")
+require("scripts.combat.defense_shared").reaches_from = require("scripts.crew.shot").reaches_from
 require("scripts.combat.defense_vehicle")
 require("scripts.combat.defense_fortify")
 local defense_upkeep = require("scripts.combat.defense_upkeep")

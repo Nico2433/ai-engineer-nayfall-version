@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
+local gui = require("scripts.ui.gui")
 local gone = require("scripts.core.gone")
 local crafts = require("scripts.crew.crafts")
 local gear_swap = require("scripts.crew.gear_swap")
@@ -556,6 +557,13 @@ local function give_back_due(d)
   return math.max((d.busy_at or 0) + GIVE_BACK_IDLE, d.hoard_next or 0, d.last and d.last.tick + GIVE_BACK_ATTACK or 0,
     d.clear_target and d.clear_target.tick + GIVE_BACK_CLEAR or 0)
 end
+-- Gear it can't put away, said once: in the window, and to the model as read there.
+local function kept(rec, d, line, note, items, asks)
+  if d.hoard_told then return end
+  d.hoard_told = game.tick
+  gui.tell(rec, line, asks)
+  util.emit(rec.id, "kit_gear_kept", {note = note, items = items, told_owner = true})
+end
 local function give_back_idle(rec, e, d)
   if game.tick < give_back_due(d) or stopped.holds(rec, "kit") then return false end
   if how_near.at(e, "give_back") then return false end
@@ -564,11 +572,7 @@ local function give_back_idle(rec, e, d)
   if #items == 0 then return false end
   local kits = memory.chests(rec, "kit")
   if #kits == 0 then
-    if not d.hoard_told then
-      d.hoard_told = game.tick
-      util.emit(rec.id, "kit_gear_kept", {note = "Gear beyond my loadout is in my pack and no kit chest is known to put it in: tell me which chest is the kit chest.",
-        items = #items})
-    end
+    kept(rec, d, {"ai-engineer-chat.gear-no-chest"}, "Gear beyond my loadout is in my pack and no kit chest is known to put it in: tell me which chest is the kit chest.", #items, true)
     return false
   end
   -- (What the kit chests take, by the one rule that picks a chest: memory.store_plan.)
@@ -584,10 +588,7 @@ local function give_back_idle(rec, e, d)
     if n then room[#room + 1] = {item = st.item, count = n, quality = st.quality} end
   end
   if #room == 0 then
-    if not d.hoard_told then
-      d.hoard_told = game.tick
-      util.emit(rec.id, "kit_gear_kept", {note = "The kit chests have no room for the gear beyond my loadout; it stays in my pack.", items = #items})
-    end
+    kept(rec, d, {"ai-engineer-chat.gear-no-room"}, "The kit chests have no room for the gear beyond my loadout; it stays in my pack.", #items)
     return false
   end
   d.hoard_told = nil

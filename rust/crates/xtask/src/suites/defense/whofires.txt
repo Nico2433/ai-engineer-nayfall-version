@@ -1,0 +1,128 @@
+# Who fires at what in the scenes of whofires.rs: `scene<TAB>gun in hand > target`. A change that should move nothing leaves it.
+combat-shotgun + flamethrower, small	combat-shotgun > small-biter at 10,0
+combat-shotgun + flamethrower, big	combat-shotgun > big-biter at 10,0
+combat-shotgun + flamethrower, clump	flamethrower > small-biter at 10,0
+combat-shotgun + flamethrower, wall	combat-shotgun > nothing
+combat-shotgun + pistol, small	pistol > small-biter at 10,0
+combat-shotgun + pistol, big	combat-shotgun > big-biter at 10,0
+combat-shotgun + pistol, clump	pistol > small-biter at 10,0
+combat-shotgun + pistol, wall	pistol > small-biter at 10,0
+combat-shotgun + railgun, small	combat-shotgun > small-biter at 10,0
+combat-shotgun + railgun, big	combat-shotgun > big-biter at 10,0
+combat-shotgun + railgun, clump	combat-shotgun > small-biter at 10,0
+combat-shotgun + railgun, wall	combat-shotgun > nothing
+combat-shotgun + rocket-launcher, small	combat-shotgun > small-biter at 10,0
+combat-shotgun + rocket-launcher, big	rocket-launcher > big-biter at 10,0
+combat-shotgun + rocket-launcher, clump	combat-shotgun > small-biter at 10,0
+combat-shotgun + rocket-launcher, wall	rocket-launcher > small-biter at 10,0
+combat-shotgun + shotgun, small	combat-shotgun > small-biter at 10,0
+combat-shotgun + shotgun, big	combat-shotgun > big-biter at 10,0
+combat-shotgun + shotgun, clump	combat-shotgun > small-biter at 10,0
+combat-shotgun + shotgun, wall	combat-shotgun > nothing
+combat-shotgun + submachine-gun, small	submachine-gun > small-biter at 10,0
+combat-shotgun + submachine-gun, big	combat-shotgun > big-biter at 10,0
+combat-shotgun + submachine-gun, clump	submachine-gun > small-biter at 10,0
+combat-shotgun + submachine-gun, wall	submachine-gun > small-biter at 10,0
+combat-shotgun + teslagun, small	combat-shotgun > small-biter at 10,0
+combat-shotgun + teslagun, big	combat-shotgun > big-biter at 10,0
+combat-shotgun + teslagun, clump	teslagun > small-biter at 10,0
+combat-shotgun + teslagun, wall	combat-shotgun > nothing
+flamethrower + pistol, small	pistol > small-biter at 10,0
+flamethrower + pistol, big	pistol > big-biter at 10,0
+flamethrower + pistol, clump	flamethrower > small-biter at 10,0
+flamethrower + pistol, wall	pistol > small-biter at 10,0
+flamethrower + railgun, small	railgun > small-biter at 10,0
+flamethrower + railgun, big	railgun > big-biter at 10,0
+flamethrower + railgun, clump	flamethrower > small-biter at 10,0
+flamethrower + railgun, wall	railgun > nothing
+flamethrower + rocket-launcher, small	rocket-launcher > small-biter at 10,0
+flamethrower + rocket-launcher, big	rocket-launcher > big-biter at 10,0
+flamethrower + rocket-launcher, clump	flamethrower > small-biter at 10,0
+flamethrower + rocket-launcher, wall	rocket-launcher > small-biter at 10,0
+flamethrower + shotgun, small	shotgun > small-biter at 10,0
+flamethrower + shotgun, big	shotgun > big-biter at 10,0
+flamethrower + shotgun, clump	flamethrower > small-biter at 10,0
+flamethrower + shotgun, wall	shotgun > nothing
+flamethrower + submachine-gun, small	submachine-gun > small-biter at 10,0
+flamethrower + submachine-gun, big	submachine-gun > big-biter at 10,0
+flamethrower + submachine-gun, clump	flamethrower > small-biter at 10,0
+flamethrower + submachine-gun, wall	submachine-gun > small-biter at 10,0
+flamethrower + teslagun, small	flamethrower > small-biter at 10,0
+flamethrower + teslagun, big	flamethrower > big-biter at 10,0
+flamethrower + teslagun, clump	teslagun > small-biter at 10,0
+flamethrower + teslagun, wall	flamethrower > small-biter at 10,0
+pistol + railgun, small	pistol > small-biter at 10,0
+pistol + railgun, big	railgun > big-biter at 10,0
+pistol + railgun, clump	pistol > small-biter at 10,0
+pistol + railgun, wall	pistol > small-biter at 10,0
+pistol + rocket-launcher, small	pistol > small-biter at 10,0
+pistol + rocket-launcher, big	rocket-launcher > big-biter at 10,0
+pistol + rocket-launcher, clump	pistol > small-biter at 10,0
+pistol + rocket-launcher, wall	pistol > small-biter at 10,0
+pistol + shotgun, small	pistol > small-biter at 10,0
+pistol + shotgun, big	shotgun > big-biter at 10,0
+pistol + shotgun, clump	pistol > small-biter at 10,0
+pistol + shotgun, wall	pistol > small-biter at 10,0
+pistol + submachine-gun, small	submachine-gun > small-biter at 10,0
+pistol + submachine-gun, big	submachine-gun > big-biter at 10,0
+pistol + submachine-gun, clump	submachine-gun > small-biter at 10,0
+pistol + submachine-gun, wall	submachine-gun > small-biter at 10,0
+pistol + teslagun, small	pistol > small-biter at 10,0
+pistol + teslagun, big	pistol > big-biter at 10,0
+pistol + teslagun, clump	teslagun > small-biter at 10,0
+pistol + teslagun, wall	pistol > small-biter at 10,0
+railgun + rocket-launcher, small	rocket-launcher > small-biter at 10,0
+railgun + rocket-launcher, big	rocket-launcher > big-biter at 10,0
+railgun + rocket-launcher, clump	rocket-launcher > small-biter at 10,0
+railgun + rocket-launcher, wall	rocket-launcher > small-biter at 10,0
+railgun + shotgun, small	shotgun > small-biter at 10,0
+railgun + shotgun, big	shotgun > big-biter at 10,0
+railgun + shotgun, clump	shotgun > small-biter at 10,0
+railgun + shotgun, wall	shotgun > nothing
+railgun + submachine-gun, small	submachine-gun > small-biter at 10,0
+railgun + submachine-gun, big	railgun > big-biter at 10,0
+railgun + submachine-gun, clump	submachine-gun > small-biter at 10,0
+railgun + submachine-gun, wall	submachine-gun > small-biter at 10,0
+railgun + teslagun, small	railgun > small-biter at 10,0
+railgun + teslagun, big	railgun > big-biter at 10,0
+railgun + teslagun, clump	teslagun > small-biter at 10,0
+railgun + teslagun, wall	railgun > nothing
+rocket-launcher + shotgun, small	rocket-launcher > small-biter at 10,0
+rocket-launcher + shotgun, big	rocket-launcher > big-biter at 10,0
+rocket-launcher + shotgun, clump	rocket-launcher > small-biter at 10,0
+rocket-launcher + shotgun, wall	rocket-launcher > small-biter at 10,0
+rocket-launcher + submachine-gun, small	submachine-gun > small-biter at 10,0
+rocket-launcher + submachine-gun, big	rocket-launcher > big-biter at 10,0
+rocket-launcher + submachine-gun, clump	submachine-gun > small-biter at 10,0
+rocket-launcher + submachine-gun, wall	submachine-gun > small-biter at 10,0
+rocket-launcher + teslagun, small	rocket-launcher > small-biter at 10,0
+rocket-launcher + teslagun, big	rocket-launcher > big-biter at 10,0
+rocket-launcher + teslagun, clump	teslagun > small-biter at 10,0
+rocket-launcher + teslagun, wall	rocket-launcher > small-biter at 10,0
+shotgun + submachine-gun, small	submachine-gun > small-biter at 10,0
+shotgun + submachine-gun, big	shotgun > big-biter at 10,0
+shotgun + submachine-gun, clump	submachine-gun > small-biter at 10,0
+shotgun + submachine-gun, wall	submachine-gun > small-biter at 10,0
+shotgun + teslagun, small	shotgun > small-biter at 10,0
+shotgun + teslagun, big	shotgun > big-biter at 10,0
+shotgun + teslagun, clump	teslagun > small-biter at 10,0
+shotgun + teslagun, wall	shotgun > nothing
+submachine-gun + teslagun, small	submachine-gun > small-biter at 10,0
+submachine-gun + teslagun, big	submachine-gun > big-biter at 10,0
+submachine-gun + teslagun, clump	teslagun > small-biter at 10,0
+submachine-gun + teslagun, wall	submachine-gun > small-biter at 10,0
+one gun, a small one nearer than a big one	submachine-gun > small-biter at 10,0
+two guns, a small one nearer than a big one	submachine-gun > big-biter at 16,2
+the priority target past the hand gun	rocket-launcher > behemoth-biter at 30,0
+a job asked for the pistol this tick	pistol > small-biter at 10,0
+a job holds the gun	submachine-gun > nothing
+getting away, a rival who never struck nearer than a biter	submachine-gun > small-biter at 12,0
+getting away from the rival who struck it	submachine-gun > character at 8,0
+cutting in while badly hurt, a rival beside it who never struck	fires at 0,30
+grenades, rivals who never struck in throwing reach	0 thrown
+struck by one rival, another of its side nearer	submachine-gun > character at 10,0
+cutting in while badly hurt, the rival beside it struck it	fires at 3,0
+the car it sat in was shot by a rival	submachine-gun > character at 8,0
+the car it sat in was shot by a rival from theirs	submachine-gun > character at 8,0
+its empty car was shot by a rival	submachine-gun > small-biter at 12,0
+the rival who struck it is dead	0 marks

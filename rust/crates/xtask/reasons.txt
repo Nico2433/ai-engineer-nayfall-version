@@ -1,0 +1,88 @@
+# Sentences still returned, read or taken either way (check/reasons.rs), a file a line: <times> <what> <file under mod/scripts>: <why>.
+# It may only shrink: `cargo xtask reasons --write` lowers the numbers; a new line is written by hand. `either` ends at 0.
+# Two more of obtain's sentence readers are under names the row doesn't know: job/base_supply_hand's NOT_GIVEN prefix
+# (with its `prep`) and job/kind_ghosts' "collecting " (with its `ghosts`).
+1 either auto/autopilot_decide: obtain's: unmade.text, mended with its `getting`
+1 either job/kind_ghosts: words of a caught error, to words/ with job (2d)
+1 either net/bridge_app: a caught error's own shape (expected), not a reason; goes when errors carry reasons (2e)
+1 either production/goals_lifecycle: takes a reason or a sentence: its reader is why-codes 1b's
+8 read auto/autopilot: a sentence read to decide: why-codes 1a
+1 read auto/autopilot_acquire: obtain's: unmade.text, mended with its `getting`
+1 read auto/autopilot_build_order: a sentence read to decide: why-codes 1a
+1 read auto/autopilot_decide: obtain's: unmade.text, mended with its `getting`
+2 read production/block_build: a sentence read to decide: why-codes 1b
+3 read production/block_goal: a sentence read to decide: why-codes 1b
+1 read production/block_parts: a sentence read to decide: why-codes 1b
+1 read production/block_shape: a sentence read to decide: why-codes 1b
+3 read production/cells_build: a sentence read to decide: why-codes 1b
+1 read production/cells_labs: a sentence read to decide: why-codes 1b
+1 read production/cells_upkeep: a sentence read to decide: why-codes 1b
+1 read production/fluid_line_place: a sentence read to decide: why-codes 1b
+1 read production/goals_fluid: a sentence read to decide: why-codes 1b
+4 read production/goals_lifecycle: a sentence read to decide: why-codes 1b
+3 read production/supply_goals: a sentence read to decide: why-codes 1b
+2 said auto/autopilot: sentences returned, to words/ with its folder (why-codes 2b)
+6 said auto/autopilot_acquire: sentences returned, to words/ with its folder (why-codes 2b)
+3 said auto/autopilot_actions: sentences returned, to words/ with its folder (why-codes 2b)
+5 said auto/autopilot_belts: sentences returned, to words/ with its folder (why-codes 2b)
+2 said auto/autopilot_build_order: sentences returned, to words/ with its folder (why-codes 2b)
+14 said auto/autopilot_coal: sentences returned, to words/ with its folder (why-codes 2b)
+1 said auto/autopilot_defend: sentences returned, to words/ with its folder (why-codes 2b)
+5 said auto/autopilot_electric: sentences returned, to words/ with its folder (why-codes 2b)
+1 said auto/autopilot_footprint: sentences returned, to words/ with its folder (why-codes 2b)
+9 said auto/autopilot_hand: sentences returned, to words/ with its folder (why-codes 2b)
+3 said auto/autopilot_layout: sentences returned, to words/ with its folder (why-codes 2b)
+1 said auto/autopilot_ore_growth: sentences returned, to words/ with its folder (why-codes 2b)
+6 said auto/autopilot_ore_lines: sentences returned, to words/ with its folder (why-codes 2b)
+4 said auto/autopilot_routes: sentences returned, to words/ with its folder (why-codes 2b)
+10 said auto/autopilot_science: sentences returned, to words/ with its folder (why-codes 2b)
+11 said auto/autopilot_steam: sentences returned, to words/ with its folder (why-codes 2b)
+4 said combat/capsule: sentences returned, to words/ with its folder (why-codes 2c)
+19 said combat/clear_estimate: sentences returned, to words/ with its folder (why-codes 2c)
+2 said combat/clear_stages: sentences returned, to words/ with its folder (why-codes 2c)
+1 said combat/clear_vehicle: sentences returned, to words/ with its folder (why-codes 2c)
+1 said combat/defense_artillery: sentences returned, to words/ with its folder (why-codes 2c)
+2 said combat/reload_safety: sentences returned, to words/ with its folder (why-codes 2c)
+7 said combat/sally: sentences returned, to words/ with its folder (why-codes 2c)
+2 said core/access: sentences returned, to words/ with its folder (why-codes 2e)
+1 said core/labs: sentences returned, to words/ with its folder (why-codes 2e)
+2 said crew/engineer_body: sentences returned, to words/ with its folder (why-codes 2e)
+3 said crew/ship: sentences returned, to words/ with its folder (why-codes 2e)
+6 said job/base_supply: sentences returned, to words/ with its folder (why-codes 2d)
+3 said job/blueprint_place: sentences returned, to words/ with its folder (why-codes 2d)
+1 said job/blueprint_source: sentences returned, to words/ with its folder (why-codes 2d)
+1 said job/build_site: sentences returned, to words/ with its folder (why-codes 2d)
+2 said job/jobs_break: sentences returned, to words/ with its folder (why-codes 2d)
+2 said job/jobs_making: sentences returned, to words/ with its folder (why-codes 2d)
+2 said job/jobs_place_spot: sentences returned, to words/ with its folder (why-codes 2d)
+1 said job/jobs_policy: sentences returned, to words/ with its folder (why-codes 2d)
+2 said job/travel_ride: sentences returned, to words/ with its folder (why-codes 2d)
+2 said knowledge/poles: sentences returned, to words/ with its folder (why-codes 2e)
+6 said production/belt_line: sentences returned, to words/ with its folder (why-codes 2a)
+2 said production/block_columns: sentences returned, to words/ with its folder (why-codes 2a)
+3 said production/block_plan: sentences returned, to words/ with its folder (why-codes 2a)
+2 said production/block_power: sentences returned, to words/ with its folder (why-codes 2a)
+8 said production/block_shape: sentences returned, to words/ with its folder (why-codes 2a)
+1 said production/block_site: sentences returned, to words/ with its folder (why-codes 2a)
+1 said production/bus_read: sentences returned, to words/ with its folder (why-codes 2a)
+5 said production/bus_taps: sentences returned, to words/ with its folder (why-codes 2a)
+8 said production/cells_build: sentences returned, to words/ with its folder (why-codes 2a)
+4 said production/cells_feed: sentences returned, to words/ with its folder (why-codes 2a)
+2 said production/cells_labs: sentences returned, to words/ with its folder (why-codes 2a)
+2 said production/cells_plan: sentences returned, to words/ with its folder (why-codes 2a)
+15 said production/cells_search: sentences returned, to words/ with its folder (why-codes 2a)
+5 said production/farm_run: sentences returned, to words/ with its folder (why-codes 2a)
+4 said production/farm_site: sentences returned, to words/ with its folder (why-codes 2a)
+2 said production/fluid_line_layout: sentences returned, to words/ with its folder (why-codes 2a)
+2 said production/fluid_line_routes: sentences returned, to words/ with its folder (why-codes 2a)
+10 said production/fluid_line_verify: sentences returned, to words/ with its folder (why-codes 2a)
+17 said production/goals_fluid: sentences returned, to words/ with its folder (why-codes 2a)
+2 said production/goals_index: sentences returned, to words/ with its folder (why-codes 2a)
+5 said production/lines: sentences returned, to words/ with its folder (why-codes 2a)
+1 said production/outpost_run: sentences returned, to words/ with its folder (why-codes 2a)
+5 said production/outpost_search: sentences returned, to words/ with its folder (why-codes 2a)
+11 said production/outpost_site: sentences returned, to words/ with its folder (why-codes 2a)
+8 said production/salvage: sentences returned, to words/ with its folder (why-codes 2a)
+5 said production/salvage_sort: sentences returned, to words/ with its folder (why-codes 2a)
+1 said production/stash: sentences returned, to words/ with its folder (why-codes 2a)
+9 said production/unlock: sentences returned, to words/ with its folder (why-codes 2a)
