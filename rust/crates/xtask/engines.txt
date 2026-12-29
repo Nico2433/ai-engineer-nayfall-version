@@ -178,7 +178,6 @@
 7 feed-trip production/farm_run: a farm's own trip, goes to the round with obtain's step 8
 1 feed-trip production/outpost_run: an outpost's fuel, in its own trip, goes to the round with obtain's step 8
 1 feed-trip production/stash: puts away into storage chests, feeds nothing, stays
-2 fuel-choice production/cells_build: a fluid line's machine and arm, feeding's step 3 (gone with the next commits)
 3 fuel-choice production/goals_capabilities: the fuel a plan counts on for a burner not yet built, building's
 2 fuel-choice auto/autopilot_steam: what a plan carries to a boiler it puts up, building's
 1 fuel-choice auto/autopilot_electric: what a plan carries to a furnace it puts up, building's

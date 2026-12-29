@@ -3,6 +3,7 @@
 -- tells nobody, starts no job, fetches nothing and writes nothing of its own: whoever wants to put something into a machine asks
 -- here and does the rest.
 local containers = require("scripts.core.containers")
+local crafts = require("scripts.crew.crafts")
 local inventory = require("scripts.core.inventory")
 local core_proto = require("scripts.core.proto")
 local fuel = require("scripts.knowledge.fuel")
@@ -95,6 +96,12 @@ end
 --   brought(proto)   what came from elsewhere for this machine, or nil
 --   center()         where its fuel is looked for
 --   kept(machine, name)  only a hand machine of ours makes it, and this is none
+-- The `ask` of one that shares nothing with a round: what is held of the world's fuel, looked for round `center`.
+function M.asked(rec, world, center)
+  return {world = world, spare = {[world] = rec.entity.get_item_count(world)}, quality = {},
+    free = function(name) return crafts.free(rec, name, "kit") end, center = function() return center end}
+end
+
 local function spare(ask, e, name, filter)
   if ask.spare[name] == nil then ask.spare[name] = e.get_item_count(filter or name) end
   return ask.spare[name]

@@ -1,5 +1,5 @@
 //! Two scenes of feeding that need a fluid line, played on the concrete case's (`.local/clean-030/feed-build-0-1.md`, step 0).
-//! They print what came out, tab-separated after `read`, and fail only when a scene can't be made.
+//! They print what came out, tab-separated after `read`; the arm's is checked.
 use super::*;
 
 /// The goal's next action, asked in one tick: its steps in words.
@@ -35,6 +35,21 @@ pub(super) async fn cases(cx: &Cx<'_>) -> R<()> {
     for (case, code) in [("armfuel", ARM), ("feedfree", FREE)] {
         let v = cx.json(&format!("@GOAL@{PLAN}{code}")).await?;
         println!("read\t{case}\t{v}");
+        if case == "armfuel" {
+            let arm = v["arm"]
+                .as_str()
+                .unwrap_or("")
+                .trim_start_matches("arm at ");
+            let burnt = v["steps"].as_array().into_iter().flatten().any(|st| {
+                st.as_str()
+                    .is_some_and(|st| st.contains("rocket-fuel") && st.ends_with(arm))
+            });
+            check!(
+                "fluid-lines",
+                !arm.is_empty() && !burnt,
+                "armfuel: an arm waits for coal, rocket fuel isn't burnt in it: {v}"
+            );
+        }
     }
     Ok(())
 }
