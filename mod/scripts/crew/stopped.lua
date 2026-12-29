@@ -4,18 +4,17 @@
 -- (Hand crafting that was stopped is another question, "may I craft by myself", and crew/crafts keeps it.)
 local M = {}
 
--- "player" (the chat's Stop, the button), "passed" (the model's `stop` with autopilot off: the player's word passed on), "chat"
--- (/ai clear with things lying on the ground). In this order: a weaker one leaves a stronger one.
+-- "player" (the chat's Stop, the button), "passed" (the model's `stop` with autopilot off: the player's word passed on).
+-- In this order: a weaker one leaves a stronger one.
 local HOLDS = {
   player = {corpse = true, orders = true, mending = true, kit = true, sally = true, pack = true},
   passed = {corpse = true, orders = true, mending = true, kit = true, sally = true, pack = true},
-  chat = {corpse = true},
 }
-local RANK = {player = 3, passed = 2, chat = 1}
+local RANK = {player = 2, passed = 1}
 
 -- A Stop `by` that word. What was asked for by name is held again.
 function M.hold(rec, by)
-  local was = rec.still and rec.still.by
+  local was = rec.still and HOLDS[rec.still.by] and rec.still.by -- (a build before marked a new chat too: that holds nothing)
   rec.still = {by = was and RANK[was] > RANK[by] and was or by}
 end
 
@@ -23,7 +22,7 @@ end
 -- "pack": the walk for its left pack).
 function M.holds(rec, what)
   local mark = rec.still
-  return mark ~= nil and HOLDS[mark.by][what] == true and not (mark.asked and mark.asked[what])
+  return mark ~= nil and HOLDS[mark.by] ~= nil and HOLDS[mark.by][what] == true and not (mark.asked and mark.asked[what])
 end
 
 -- `what` was asked for by name: that alone is let go.

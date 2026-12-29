@@ -78,6 +78,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("stopcraft") {
         session.server(options(), stops::stop_craft).await?;
     }
+    if wanted("stopclear") {
+        session.server(options(), stops::stop_clear).await?;
+    }
     if wanted("stopnext") {
         session.server(options(), read::stop_next).await?;
     }

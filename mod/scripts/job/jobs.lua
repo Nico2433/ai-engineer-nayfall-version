@@ -322,7 +322,7 @@ end
 
 -- Stop, new chat, removal: that, and an order still waiting for its drills.
 -- `by`: whose word holds what it does by itself from now on (crew/stopped's). Nil: none (the model ending what is being done under the
--- autopilot, a removal, a new chat with nothing lying).
+-- autopilot, a removal, a new chat).
 function M.stop(rec, by)
   if by then stopped.hold(rec, by) end
   local st, had = rec.starter, M.cancel(rec)
