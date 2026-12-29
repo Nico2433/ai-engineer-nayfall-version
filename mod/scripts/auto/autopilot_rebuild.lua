@@ -129,23 +129,31 @@ local function trip(rec, w, places)
   return {kind = "steps", args = {steps = steps}, describe = "putting back what was destroyed", info = {works = true}}
 end
 
--- Whether the lost part `key` is the hand's to put back: not one the robots take (`robots`: theirs, by key).
-local function hands(key, robots) return not robots[key] end
+-- Whether the lost part `key` of the works is the hand's to put back now: not one the robots take (`robots`: theirs, by key), not one
+-- left a while after MAX_FAILS (autopilot_again takes it up again), not where it is deadly (`near`: by chunk, asked once a call).
+local function hands(s, near, rec, key, part, robots)
+  if robots[key] or (s.fails and s.fails[FAILS .. key] or 0) >= ap_core.MAX_FAILS then return false end
+  local position = {x = part.x, y = part.y}
+  local chunk = geometry.chunk_key(position)
+  if near[chunk] == nil then near[chunk] = danger.assess(rec.entity.surface, position, rec.entity.force).level == "deadly" end
+  return not near[chunk]
+end
 
 -- Whether something is down that the hand will put back, of the works and of the goals that run or are hurt. Asks: changes nothing.
 function P.owed(rec)
   local keep_busy = (storage.keep_busy or {})[rec.id] == true
-  local function down(holder)
+  -- (`works`: what is left alone is the works' alone, a goal's parts are its builder's.)
+  local function down(holder, works)
     local lost = parts.lost(holder)
-    local robots = jobs.robots_would(rec, holder, lost)
+    local robots, near = jobs.robots_would(rec, holder, lost), {}
     for _, x in ipairs(lost) do
-      if hands(x[1], robots) then return true end
+      if not robots[x[1]] and (not works or hands(rec.auto, near, rec, x[1], x[2], robots)) then return true end
     end
     return false
   end
   -- (Only for what will be seen to: keep-busy off, the works are left.)
   local works = keep_busy and ap_core.on_nauvis(rec) and rec.auto and rec.auto.works
-  if works and works.surface == rec.entity.surface.name and down(works) then return true end
+  if works and works.surface == rec.entity.surface.name and down(works, true) then return true end
   for _, list in ipairs({goals.runnable(rec, keep_busy), goals.hurt(rec, keep_busy)}) do
     for _, goal in ipairs(list) do
       if goal.lost and down(goal) then return true end
@@ -163,21 +171,18 @@ function P.rebuild(rec, w)
   if #lost == 0 then return nil end
   local surface, force = e.surface, e.force
   local coal, first, moving, rest, left = coal_tiles(s), {}, {}, {}, {}
-  local near = {} -- (whether it is too dangerous there, by chunk)
+  local near = {} -- (whether it is deadly there, by chunk)
   local robots = jobs.robots_leave(rec, works, lost)
   for _, x in ipairs(lost) do
     local key, part = x[1], x[2]
     local p, item = {x = part.x, y = part.y}, prototypes.entity[part.name].items_to_place_this[1].name
     local standing = util.standing(surface, force, part.name, p)
     local dir = (part.dir or 0) / 4
-    local chunk = geometry.chunk_key(p)
-    if near[chunk] == nil then near[chunk] = danger.assess(surface, p, force).level == "deadly" end
     if standing then
       parts.bind(rec.id, works, standing)
     elseif dry_at(surface, prototypes.entity[part.name], p) then
       parts.drop(works, key)
-    elseif not hands(key, robots) then -- (The base's robots are putting it back: nothing of the engineer's waits for it.)
-    elseif not near[chunk] and (s.fails[FAILS .. key] or 0) < ap_core.MAX_FAILS then
+    elseif hands(s, near, rec, key, part, robots) then -- (Else the robots have it, or it is left a while.)
       local answer = ap_footprint.ground(rec, {item, p, dir})
       local fits, stays = not answer.no, answer.by and answer.by.entity
       local to = stays and part.type == "electric-pole" and ap_footprint.pole_swap(e, {position = p}, {})

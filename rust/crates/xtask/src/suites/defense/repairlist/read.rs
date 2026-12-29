@@ -412,3 +412,51 @@ pub(super) async fn ammo_back(server: &Server) -> R<()> {
     read(case, "after 40 s", &ask(server, now).await?);
     Ok(())
 }
+
+/// Keep-busy on, a belt of its works lost that it leaves alone (given up on after three tries; or lying where a worm makes it
+/// deadly), better rounds to be made from what it holds: they are made.
+pub(super) async fn owed_left(server: &Server) -> R<()> {
+    let case = "owedleft";
+    let _feed = kitnext::world(server).await?;
+    let mut held = Vec::new();
+    for (how, y, then) in [
+        (
+            "given up",
+            8,
+            "st.fails={['part:'..mod('parts').tile_key(at)]=3}",
+        ),
+        (
+            "deadly",
+            60,
+            "local w=s.create_entity{name='big-worm-turret',position={0.5,95.5},force='enemy'} w.disabled_by_script=true",
+        ),
+    ] {
+        fresh(server, &format!(
+            "local works={{works=true,status='BUILT',owner=rec.id,surface=s.name,parts={{}}}} local st=mod('autopilot_core').state(rec) st.works=works rec.built={{}} \
+             local m=made('transport-belt',0.5,{y}.5) mod('parts').bind(rec.id,works,m) local at=m.position mod('parts').died(m) m.destroy() {then} \
+             local t=made('gun-turret',4,0) t.insert{{name='firearm-magazine',count=20}} \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='mech-armor'}} \
+             storage.keep_busy={{[rec.id]=true}}"
+        ))
+        .await?;
+        // (The materials come once it has noted what waits: that is every 5 s, and a craft already queued goes on.)
+        wait_ticks(server, 600).await?;
+        modl(server, "local e=storage.engineers[0].entity for _,i in ipairs({{'iron-plate',200},{'copper-plate',200},{'steel-plate',50},{'firearm-magazine',100}}) do e.insert{name=i[1],count=i[2]} end rcon.print(1)").await?;
+        wait_ticks(server, 2400).await?;
+        let after = ask(server, "local U=mod('autopilot_upkeep') local queue=0 for _,q in ipairs(e.crafting_queue or {}) do if q.recipe=='piercing-rounds-magazine' then queue=queue+q.count end end \
+            local t=s.find_entities_filtered{name='gun-turret'}[1] local inv=t.get_inventory(defines.inventory.turret_ammo)[1] \
+            rcon.print(helpers.table_to_json({piercing=queue+e.get_item_count('piercing-rounds-magazine')+((inv.valid_for_read and inv.name=='piercing-rounds-magazine') and inv.count or 0), \
+            lost=#mod('parts').lost(rec.auto.works),asked=U.ammo_waits(rec) or 'nothing',job=rec.job and rec.job.describe}))").await?;
+        read(case, &format!("{how}: after 40 s"), &after);
+        if after["lost"] != 1 || after["piercing"].as_i64().unwrap_or(0) == 0 {
+            held.push(format!("{how}: {after}"));
+        }
+        modl(server, "storage.keep_busy={} for _,w in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do w.destroy() end rcon.print(1)").await?;
+    }
+    check!(
+        "defense/owedleft",
+        held.is_empty(),
+        "what is left alone holds up no better rounds: {held:?}"
+    );
+    Ok(())
+}
