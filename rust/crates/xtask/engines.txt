@@ -183,7 +183,7 @@
 3 fuel-choice production/goals_capabilities: the fuel a plan counts on for a burner not yet built, building's
 2 fuel-choice auto/autopilot_steam: what a plan carries to a boiler it puts up, building's
 1 fuel-choice auto/autopilot_electric: what a plan carries to a furnace it puts up, building's
-7 fuel-choice combat/vehicle: a vehicle's fuel, the most energy on purpose, arming's step 6 and obtain's step 5
+6 fuel-choice combat/vehicle: a vehicle's fuel, the most energy on purpose, arming's step 6 and obtain's step 5
 1 fuel-choice combat/kit_fetch: the kit's fetch, arming's
 1 fuel-choice core/grid: what an equipment grid burns, arming's
 3 fuel-choice knowledge/fuel: what stands in where the world has nothing to burn: a fact of the world
