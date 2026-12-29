@@ -16,7 +16,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
 /// The engineer at 0,0, one target `d` tiles east: the gun `engage` takes for it. Against a big spitter a shell is worth 144 a
 /// second close up (57 at 10 tiles, 36 at 14), a combat shotgun's twice that, plain magazines 50 at any distance.
 const PICK: &str = "local r=storage.engineers[0] local e=r.entity local s=e.surface \
-    local engage=mod('engineer').engage or mod('kit').engage \
+    local engage=mod('engineer').engage \
     local AMMO={shotgun='shotgun-shell',['combat-shotgun']='shotgun-shell',['submachine-gun']='firearm-magazine'} \
     local function pick(guns,d) for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
       e.teleport({0,0}) r.engage=nil \
