@@ -24,7 +24,7 @@ pub(super) const CASES: [(&str, &str, bool); 28] = [
     ("betterstands", "no job, 0 lost", false),
     (
         "heldlong",
-        "works waits rounds waits; column waits rounds waits; block waits rounds waits",
+        "works waits rounds waits; column waits rounds waits; block waits rounds waits; guard waits rounds waits",
         false,
     ),
     ("lastone", "others up", false),

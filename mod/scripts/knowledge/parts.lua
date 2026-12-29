@@ -134,12 +134,8 @@ local function free_arms()
   if not next(all) then storage.parts.arms = nil end
 end
 
--- A part of `goal` has just gone down (`down`), or one that was down is up again: `lost_at` is since when nothing of that kind has
--- happened (auto/autopilot_rebuild: what stays down that long holds nothing up).
-local function stirred(goal, down)
-  goal.lost_at = game.tick
-  if down then goal.lost = true end
-end
+-- A part of `goal` went down (`down`) or one is up again: `lost_at`, the last time of either (auto/autopilot_rebuild's HOLD).
+local function stirred(goal, down) goal.lost_at, goal.lost = game.tick, down or goal.lost end
 
 -- `entity` is goal's part now.
 function M.bind(owner, goal, entity)

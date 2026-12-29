@@ -25,6 +25,7 @@ local TRIP = steps_job.MAX -- parts a trip (a steps job's most)
 -- Ticks the turrets' rounds wait after the last part went down or came back: long enough for plates to be smelted and crafts to end; what
 -- is still down then may never be had (a player's chest on its spot, a worm over it, nothing to make it of), and rounds would wait for ever.
 local HOLD = 5 * 3600
+P.HOLD = HOLD -- (and as long for a guard place with no turret: autopilot_upkeep)
 local FAILS = "part:" -- (with the part's tile: its count in the state's `fails`)
 -- What everything else runs on. (A belt that carried fuel goes with them, `part.fuel`, and the coal belt as planned.)
 local POWER = {["electric-pole"] = true, ["offshore-pump"] = true, pipe = true, ["pipe-to-ground"] = true, boiler = true, generator = true}

@@ -127,7 +127,7 @@ What becomes of one lost part is one table, `auto/autopilot_rebuild_decide.lua`,
 | only what is its own to move is there | `clear`: in a trip of its own | yes | yes |
 | nothing | `hand` | yes | yes |
 
-Whoever's part it is (the works, a column or line, a bus block): 5 minutes with nothing of theirs lost or put back, and what is still down holds the rounds up no longer, until the next loss (`building/heldlong`).
+Whoever's part it is (the works, a column or line, a bus block): 5 minutes with nothing of theirs lost or put back, and what is still down holds the rounds up no longer, until the next loss. So does a side the pollution cloud nears that no turret has come to (`building/heldlong`).
 
 While this waits for plates that the ore lines no longer make, drill and furnace pairs go up to make them, and stay until the lines do again (`put_back` in `auto/autopilot_decide.lua`, `lines-race/coal-cut`). A line's furnace with ore but no fuel makes none. Plates go to those pairs first, then to what was destroyed, then to other builds.
 

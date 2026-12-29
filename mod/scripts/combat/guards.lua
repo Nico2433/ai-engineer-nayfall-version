@@ -580,6 +580,18 @@ function M.covered(rec, p)
   return (p.short ~= nil and game.tick - p.short < NO_GO) or abandoned(p)
 end
 
+-- Whether the turrets' better rounds wait for a turret at `p`: it isn't covered, and hasn't been for `hold` ticks at most since that was
+-- first asked or something was last lost there. A side no turret comes to (no room, none to be made) would else hold them for ever. The
+-- rounds' alone: what else is held for the side (M.covered) stays.
+function M.holds_rounds(rec, p, hold)
+  if M.covered(rec, p) then
+    p.held_since = nil
+    return false
+  end
+  p.held_since = p.held_since or game.tick
+  return game.tick - math.max(p.held_since, p.lost_at or p.held_since) <= hold
+end
+
 -- The place the cloud's nearest nest is toward, or nil.
 function M.first(rec)
   local spot = places.spots(rec.entity.surface.index, rec.entity.force.index)[1]
