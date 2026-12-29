@@ -289,7 +289,8 @@
     "pair_for": "function",
     "pairs_back": "function",
     "progress": "function",
-    "research": "function"
+    "research": "function",
+    "researched": "function"
   },
   "autopilot_claims": {
     "SIDES": "table",
@@ -1506,6 +1507,7 @@
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
+    "stays_bare": "function",
     "stock_trunk": "function",
     "tick": "function",
     "top_up_guns": "function",
@@ -1674,6 +1676,7 @@
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
+    "stays_bare": "function",
     "stock_trunk": "function",
     "tick": "function",
     "top_up_guns": "function",
@@ -1788,6 +1791,7 @@
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
+    "stays_bare": "function",
     "stock_trunk": "function",
     "tick": "function",
     "top_up_guns": "function",
@@ -1868,6 +1872,7 @@
     "slots_to_fill": "function",
     "start_volley": "function",
     "status": "function",
+    "stays_bare": "function",
     "stock_trunk": "function",
     "tick": "function",
     "top_up_guns": "function",
@@ -4159,6 +4164,7 @@
   },
   "stopped": {
     "asked": "function",
+    "first_time": "function",
     "hold": "function",
     "holds": "function",
     "let_go": "function",
@@ -4348,6 +4354,7 @@
     "at_place": "function",
     "number_arg": "function",
     "off_world": "function",
+    "stop_holds": "function",
     "tools": "table",
     "waiting_output": "function"
   },
