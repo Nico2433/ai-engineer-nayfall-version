@@ -30,6 +30,20 @@ fn scenes() -> Vec<Scene> {
             &["T.lack==T.want or tostring(T.lack)..', not '..T.want"],
         ),
         scene(
+            "plates in its own furnace are materials for a bill: the sweep fetches them",
+            true,
+            "own(rec,made(10,0,'iron-plate',4))",
+            "T.lack=J.bill_lacks(rec,{['iron-gear-wheel']=2})",
+            &["T.lack==nil or T.lack"],
+        ),
+        scene(
+            "a bill asks a far chest for what the getter will: 15 gears, 12 plates in its own furnace, 40 plates 140 tiles off, too far for the 18 left",
+            true,
+            "own(rec,made(-55,-33,'iron-plate',12)) fed(-139.5,-24.5,'iron-plate',40)",
+            "T.lack=J.bill_lacks(rec,{['iron-gear-wheel']=15})",
+            &["T.lack=='18 iron-plate' or tostring(T.lack)"],
+        ),
+        scene(
             "the count says what a take brings, every row and every place",
             true,
             "own(rec,chest(10,0,'iron-plate',5)) chest(-10,0,'iron-plate',7) ping(-10,0) fed(20.5,8.5,'iron-plate',100) fed(120.5,0.5,'iron-plate',100) rec.memory={entries={},places={},vehicles={},next=9,chests={{entity=chest(0,12,'iron-plate',9),role='kit'}}}",

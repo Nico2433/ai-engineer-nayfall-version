@@ -487,13 +487,15 @@ end
 -- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and buildings and,
 -- with its setting on, the force's production (by the index until it has been looked through: supply.by_index). And, as a second
 -- answer, P.can_gather of `rec`, for who asks both (the bills). `made_of`: it isn't on the bill itself, a part is made of it. get_items
--- fetches only the parts out of its own buildings, of the rest what the sweep and the look round the base bring: so is it counted.
+-- fetches only the parts out of its own buildings, of the rest what the sweep (its own furnaces) and the look round the base bring: so
+-- is it counted.
 function P.to_hand(rec)
   local sources, _, _, given, withheld = item_sources(rec)
   local skip, spare = {}, chest_spare.counter(rec)
   for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
   -- (An own building is counted once, as its own: never among the force's, as in the taking.)
   local apart = setmetatable({}, {__index = function(_, unit) return skip[unit] or by_type.own(rec, unit) end})
+  local swept = setmetatable({}, {__index = function(_, unit) return skip[unit] or by_type.of(rec, "furnace")[unit] end})
   -- (Its own buildings that aren't among those, asked as get_items asks them next.)
   local others, look = {}, {}
   for _, set in ipairs({skip, withheld}) do
@@ -505,10 +507,10 @@ function P.to_hand(rec)
       local have = spare(chest, item, given[chest.unit_number], true)
       if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
     end
-    for _, src in ipairs(not made_of and supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines or {}) do
-      n = n + math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item)))
+    for _, src in ipairs(supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines) do
+      if not made_of or src.entity.type == "furnace" then n = n + math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item))) end
     end
-    local seen = made_of and skip or apart
+    local seen = made_of and swept or apart
     return n + M.base.available(rec, item, "normal", seen) + supply.by_index(rec, item, "normal", seen)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
