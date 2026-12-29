@@ -1,6 +1,8 @@
 {
   "access": {
     "SPEAKER_TICKS": "number",
+    "as": "function",
+    "asker": "function",
     "asker_name": "function",
     "asking": "function",
     "bind_speaker": "function",
@@ -603,6 +605,7 @@
     "FAR_TOLD": "number",
     "FAR_TRIES": "number",
     "FLOOR": "table",
+    "KIT": "string",
     "MAX_AGE": "number",
     "NEAR": "number",
     "OFF": "number",
@@ -1134,6 +1137,7 @@
   },
   "chest_spare": {
     "counter": "function",
+    "emptied": "function",
     "half": "function"
   },
   "churn": {
@@ -1682,6 +1686,7 @@
     "wall_loop": "function"
   },
   "defense_look": {
+    "arm_first": "function",
     "first": "function",
     "over": "function"
   },
@@ -3135,6 +3140,7 @@
     "engineer_key": "function",
     "from_patch": "function",
     "home_of": "function",
+    "owners_order": "function",
     "person": "function",
     "person_arg": "function",
     "short_note": "function",
@@ -4363,6 +4369,8 @@
     "SEARCH_UNITS": "number",
     "TICK_UNITS": "number",
     "afford": "function",
+    "as": "function",
+    "asker": "function",
     "asker_name": "function",
     "asking": "function",
     "base_near": "function",
