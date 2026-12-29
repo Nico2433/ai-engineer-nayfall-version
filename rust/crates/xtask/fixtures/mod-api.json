@@ -940,6 +940,7 @@
     "forget_surface": "function",
     "here": "function",
     "of": "function",
+    "own": "function",
     "prune": "function",
     "remove": "function",
     "replaced": "function",

@@ -15,7 +15,6 @@
 1 whose-built auto/autopilot_acquire: asks rec.built itself whether a building is its own
 1 whose-built auto/autopilot_actions: asks rec.built itself whether a building is its own
 3 whose-built auto/autopilot_hand: asks rec.built itself whether a building is its own
-2 whose-built auto/autopilot_rebuild: asks rec.built itself whether a building is its own
 1 whose-built auto/autopilot_sources: asks rec.built itself whether a building is its own
 2 whose-built auto/autopilot_survey: asks rec.built itself whether a building is its own
 3 whose-built core/smelter: may its recipe be changed: only what it built
