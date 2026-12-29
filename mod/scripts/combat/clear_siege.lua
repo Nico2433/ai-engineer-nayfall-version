@@ -60,11 +60,11 @@ local function no_way(s)
     serpent.line(util.pos(s.nearest)) .. "): " .. s.walk_why
 end
 -- To the siege's waiting spot or stand. One that can't be walked to is a bad spot, not the end: the same way round out of every
--- reach and no farther, then the other ways. True once there.
+-- reach and no farther, then the other ways. True once there; else false and, when that ends the clear, its answer.
 local function to_spot(rec, job, spot)
   local ok, there, why = pcall(walk, rec, job, spot, true)
   if ok then
-    if why then finish(rec, job, why) end
+    if why then return false, finish(rec, job, why) end
     return there
   end
   if type(there) == "table" and there.pending then error(there, 0) end
@@ -79,7 +79,8 @@ local function to_spot(rec, job, spot)
   s.bad[#s.bad + 1] = s.at
   s.again = s.way
   if s.anchor then s.anchors[s.anchor] = nil end -- (it never fired from there)
-  if s.tries >= WALK_TRIES then finish(rec, job, no_way(s)) else next_stage(job, "siege_prepare") end
+  if s.tries >= WALK_TRIES then return false, finish(rec, job, no_way(s)) end
+  next_stage(job, "siege_prepare")
 end
 function stages.siege_prepare(rec, job)
   local e, plan = rec.entity, job.plan
@@ -95,7 +96,7 @@ function stages.siege_prepare(rec, job)
   s.again = nil
   if not (pos and pos.reached) then return finish(rec, job, s.tries and no_way(s) or "no turret could be placed at any spot round the nest") end
   s.way = pos.depth > pos.must and pos.way or nil
-  job.siege.placed, job.siege.closing = false, nil
+  job.siege.placed, job.siege.closing, job.siege.straight = false, nil, nil
   job.siege.anchors = job.siege.anchors or {}
   s.anchor = not job.siege.anchors[pos.first.unit_number] and pos.first.unit_number or nil
   job.siege.anchors[pos.first.unit_number] = true
@@ -105,7 +106,9 @@ function stages.siege_prepare(rec, job)
   next_stage(job, "siege_muster")
 end
 function stages.siege_muster(rec, job)
-  if to_spot(rec, job, job.safe) then next_stage(job, "siege_approach") end
+  local there, ended = to_spot(rec, job, job.safe)
+  if there then next_stage(job, "siege_approach") end
+  return ended
 end
 -- Walls an arc in front of the turrets (as many as the pack has), then the front turrets and the support ones behind the engineer.
 local function fortify_siege(rec, job)
@@ -153,7 +156,8 @@ local function fortify_siege(rec, job)
 end
 function stages.siege_approach(rec, job)
   if hurt(rec, job) then return end
-  if not to_spot(rec, job, job.stand) then return end
+  local there, ended = to_spot(rec, job, job.stand)
+  if not there then return ended end
   job.siege.tries, job.siege.nearest = nil, nil
   if not fortify_siege(rec, job) then
     if job.taken then return finish(rec, job, clear_walk.TAKEN) end
@@ -251,12 +255,20 @@ function stages.siege_fire(rec, job)
     if near then
       job.siege.closing = (job.siege.closing or 0) + 1
       engineer.aim(rec, {hold = true})
-      -- (By the path finder: a straight step goes in between its own turrets ahead of it, and no path leads out of there.)
-      -- (No path is no reason to end the siege: the position moves up.)
-      local ok, there, why = pcall(walk, rec, job, geometry.toward(near.position, e.position, plan.range - 3), true)
+      -- (By the path finder: a straight step goes in between its own turrets ahead of it, and no path leads out of there. Straight
+      -- all the same where it finds none, its turrets standing on the very spot, or where that ended a step short. That can leave
+      -- it shut in between them (`job.shut`): the next walk takes back those in reach first, clear_walk.)
+      if job.siege.straight then
+        job.shut = true
+        local way = H.step_toward(e, near.position.x - e.position.x, near.position.y - e.position.y) -- (nil: walled in)
+        e.walking_state = way and {walking = true, direction = way} or {walking = false}
+        return
+      end
+      -- (Not asked whether the way is safe: a few tiles, out of every reach, and a no would end the siege.)
+      local ok, there = pcall(walk, rec, job, geometry.toward(near.position, e.position, plan.range - 3))
       if not ok then util.unexpected("siege close walk", there) end
-      if not ok or there or why then
-        job.siege.closing, job.current = CLOSE_TICKS, nil
+      if not ok or there then
+        job.siege.straight, job.current = true, nil
         engineer.halt(rec)
       end
       return
@@ -282,7 +294,7 @@ function stages.siege_fire(rec, job)
     job.after_recover = "siege_prepare"
     return
   end
-  if job.siege.closing then job.siege.closing, job.current = nil, nil end -- (the walk there is over)
+  if job.siege.closing then job.siege.closing, job.siege.straight, job.current = nil, nil, nil end -- (the walk there is over)
   if job.siege.target ~= target.unit_number then
     job.siege.target = target.unit_number
     siege_unfilter(job)

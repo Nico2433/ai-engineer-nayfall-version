@@ -681,7 +681,7 @@ async fn siege_depth(server: &Server) -> R<()> {
     }
     check!(case, wrong.is_empty(), "the stand: {wrong:?}");
     // The gun's reach says how far out of that it stands: a long one out of the biters' sight (30, and the margin), one that only
-    // reaches out of every reach there, one between as far as it reaches.
+    // reaches out of every reach there, one between three tiles inside its reach.
     let rows = say(server, "local e=storage.engineers[0].entity local s=e.surface for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
          local group={} for _,n in ipairs({{'biter-spawner',{80,0}},{'medium-worm-turret',{110,0}}}) do local t=s.create_entity{name=n[1],position=n[2],force='enemy'} t.disabled_by_script=true group[#group+1]=t end \
          local S=mod('clear_siege_spot') e.teleport({20,0}) local out={} local must=S.positions(e,group).depth \
@@ -695,7 +695,7 @@ async fn siege_depth(server: &Server) -> R<()> {
             && n[0] == 21.0
             && (n[2], n[3]) == (35.0, 1.0)
             && (n[5], n[6]) == (21.0, 1.0)
-            && (n[8], n[9]) == (28.0, 1.0),
+            && (n[8], n[9]) == (26.0, 1.0),
         "the wish where the gun reaches it: {rows}"
     );
     // Water where the wish would put it: a way round that holds the whole wish on land; with water all round, the last land that
@@ -706,14 +706,17 @@ async fn siege_depth(server: &Server) -> R<()> {
          local function land(p) return s.find_non_colliding_position('character',p,1,0.5) and 1 or 0 end local out={} \
          local function ask() e.teleport({20,0}) local p=S.positions(e,group,{range=1000}) out[#out+1]=string.format('%.1f %d %d',p.depth,land(p.stand),land(p.safe)) end \
          water(function(x,y) return x<50 and math.abs(y)<12 end) ask() \
-         water(function(x,y) return (x-80)^2+y^2>32.5^2 end) ask() rcon.print(table.concat(out,' '))").await?;
+         water(function(x,y) return (x-80)^2+y^2>32.5^2 end) ask() \
+         water(function(x,y) local d=(x-80)^2+y^2 return d>13^2 and d<60^2 end) local p=S.positions(e,group,{range=0}) out[#out+1]=p and string.format('%.1f',p.depth) or '0' \
+         rcon.print(table.concat(out,' '))").await?;
     let n: Vec<f64> = rows.split(' ').filter_map(|w| w.parse().ok()).collect();
     println!(
         "siegedepth\twater on one side, then all round: depth, stand and waiting spot on land: {rows}"
     );
     check!(
         case,
-        n.len() == 6
+        n.len() == 7
+            && n[6] >= 21.0
             && (n[0], n[1], n[2]) == (35.0, 1.0, 1.0)
             && (21.0..=34.0).contains(&n[3])
             && (n[4], n[5]) == (1.0, 1.0),

@@ -25,6 +25,15 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("siegewalk") {
         session.server(options(), siege_walk).await?;
     }
+    if wanted("siegespot") {
+        session.server(options(), siege_spot).await?;
+    }
+    if wanted("siegepocket") {
+        session.server(options(), siege_pocket).await?;
+    }
+    if wanted("siegesecond") {
+        session.server(options(), siege_second).await?;
+    }
     Ok(())
 }
 
@@ -440,10 +449,9 @@ pub(super) async fn siege_over(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// The last nest a few tiles out of the gun's reach, with the siege's own turrets two by two right in front: it walks the rest
-/// round them, not into the gap between them, where it gets in and no path leads out.
-pub(super) async fn siege_close(server: &Server) -> R<()> {
-    let case = "defense/siegeclose";
+/// A siege that is firing, its scene laid over by `set` (which answers nothing until it has), played to the job's end: what is
+/// left standing of its turrets and of the last nest (`storage.last`), and the scene as `set` told it.
+async fn laid_over(server: &Server, case: &str, set: &str) -> R<(bool, f64, String, String)> {
     let mut feed = kitnext::world(server).await?;
     let nest = NEST.replace("{E}", E);
     gear(server, 60, 100).await?;
@@ -452,14 +460,6 @@ pub(super) async fn siege_close(server: &Server) -> R<()> {
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
     server.lua("game.speed=4 rcon.print(1)").await?;
-    let set = "local r=storage.engineers[0] local e=r.entity local j=r.job if not (j and j.stage=='siege_fire') then rcon.print('') return end \
-        local s=e.surface local x,y=math.floor(e.position.x),math.floor(e.position.y) e.teleport({x,y}) \
-        for i=#j.turrets+1,4 do j.turrets[i]=s.create_entity{name='gun-turret',position={x-20,y+2*i},force=e.force} end \
-        for i,t in ipairs(j.turrets) do if i<=4 then t.teleport({x+4+2*math.floor((i-1)/2),y-1+2*((i-1)%2)}) else t.teleport({x-10,y+3*i}) end end \
-        for _,v in pairs(s.find_entities_filtered{force='enemy'}) do v.destroy() end \
-        local last=s.create_entity{name='biter-spawner',position={x+math.floor(j.plan.range)+5,y},force='enemy'} last.disabled_by_script=true \
-        j.group={last} j.siege.target=nil storage.last=last \
-        rcon.print(#j.turrets..' turrets, the nest '..math.floor(last.position.x-x)..' off, reach '..math.floor(j.plan.range))";
     let begin = std::time::Instant::now();
     let scene = loop {
         let said = modl(server, set).await?;
@@ -468,7 +468,7 @@ pub(super) async fn siege_close(server: &Server) -> R<()> {
         }
         check!(case, begin.elapsed().as_secs() < 90, "it never fires");
     };
-    println!("siegeclose: {scene}");
+    println!("{case}: {scene}");
     feed.until(server, "the siege to end", 120.0, |f| {
         f.count("job_done") > done || f.count("job_failed") > failed
     })
@@ -478,16 +478,120 @@ pub(super) async fn siege_close(server: &Server) -> R<()> {
         "rcon.print(game.surfaces[1].count_entities_filtered{name='gun-turret'})",
     )
     .await?;
+    let last = modl(server, "rcon.print(storage.last.valid and 1 or 0)").await?;
+    Ok((
+        feed.count("job_done") > done,
+        turrets,
+        last.trim().to_string(),
+        format!("{:?}", feed.of("job_failed").last()),
+    ))
+}
+
+/// The last nest a few tiles out of the gun's reach, with the siege's own turrets two by two right in front: it walks the rest
+/// round them, not into the gap between them, where it gets in and no path leads out.
+pub(super) async fn siege_close(server: &Server) -> R<()> {
+    let case = "defense/siegeclose";
+    let set = "local r=storage.engineers[0] local e=r.entity local j=r.job if not (j and j.stage=='siege_fire') then rcon.print('') return end \
+        local s=e.surface local x,y=math.floor(e.position.x),math.floor(e.position.y) e.teleport({x,y}) \
+        for i=#j.turrets+1,4 do j.turrets[i]=s.create_entity{name='gun-turret',position={x-20,y+2*i},force=e.force} end \
+        for i,t in ipairs(j.turrets) do if i<=4 then t.teleport({x+4+2*math.floor((i-1)/2),y-1+2*((i-1)%2)}) else t.teleport({x-10,y+3*i}) end end \
+        for _,v in pairs(s.find_entities_filtered{force='enemy'}) do v.destroy() end local R=math.floor(j.plan.range) \
+        local last=s.create_entity{name='biter-spawner',position={x+R+5,y},force='enemy'} last.disabled_by_script=true \
+        j.group={last} j.siege.target=nil storage.last=last \
+        rcon.print(#j.turrets..' turrets, the nest '..math.floor(last.position.x-x)..' off, reach '..R)";
+    let (done, turrets, last, failed) = laid_over(server, case, set).await?;
     check!(
         case,
-        feed.count("job_done") > done
-            && turrets == 0.0
-            && modl(server, "rcon.print(storage.last.valid and 1 or 0)")
-                .await?
-                .trim()
-                == "0",
-        "the last nest falls and the turrets come back: {turrets} standing, {:?}",
+        done && turrets == 0.0 && last == "0",
+        "the last nest falls and the turrets come back: {turrets} standing, nest left {last}, {failed}"
+    );
+    Ok(())
+}
+
+/// The siege's own turrets stand all over the spot the last tiles to a nest are aimed at, and the path finder finds no way onto
+/// it: the engineer goes straight up to them, and the nest falls.
+pub(super) async fn siege_spot(server: &Server) -> R<()> {
+    let case = "defense/siegespot";
+    let set = "local r=storage.engineers[0] local e=r.entity local j=r.job if not (j and j.stage=='siege_fire') then rcon.print('') return end \
+        local s=e.surface local x,y=math.floor(e.position.x),math.floor(e.position.y) e.teleport({x,y}) \
+        for i=#j.turrets+1,4 do j.turrets[i]=s.create_entity{name='gun-turret',position={x-20,y+2*i},force=e.force} end \
+        for i=#j.turrets+1,9 do j.turrets[i]=s.create_entity{name='gun-turret',position={x-30,y+2*i},force=e.force} end \
+        for i,t in ipairs(j.turrets) do if i<=9 then t.teleport({x+8+2*((i-1)%3),y-2+2*math.floor((i-1)/3)}) else t.teleport({x-10,y+3*i}) end end \
+        for _,v in pairs(s.find_entities_filtered{force='enemy'}) do v.destroy() end local R=math.floor(j.plan.range) \
+        local last=s.create_entity{name='biter-spawner',position={x+R+6,y},force='enemy'} last.disabled_by_script=true \
+        j.group={last} j.siege.target=nil storage.last=last \
+        rcon.print(#j.turrets..' turrets, the nest '..math.floor(last.position.x-x)..' off, reach '..R)";
+    let (done, turrets, last, failed) = laid_over(server, case, set).await?;
+    check!(
+        case,
+        done && turrets == 0.0 && last == "0",
+        "the last nest falls and the turrets come back: {turrets} standing, nest left {last}, {failed}"
+    );
+    Ok(())
+}
+
+/// Straight up between its own turrets, more of them behind, it is shut in: before it walks anywhere else (here: on, past the
+/// turrets) it takes back those in its hands' reach.
+pub(super) async fn siege_pocket(server: &Server) -> R<()> {
+    let case = "defense/siegepocket";
+    let set = "local r=storage.engineers[0] local e=r.entity local j=r.job if not (j and j.stage=='siege_fire') then rcon.print('') return end \
+        local s=e.surface local x,y=math.floor(e.position.x),math.floor(e.position.y) e.teleport({x,y}) \
+        for i=#j.turrets+1,4 do j.turrets[i]=s.create_entity{name='gun-turret',position={x-20,y+2*i},force=e.force} end \
+        for i,t in ipairs(j.turrets) do if i<=3 then t.teleport(({{x+4,y-1},{x+4,y+1},{x+6,y}})[i]) else t.teleport({x-10,y+3*i}) end end \
+        for _,p in ipairs({{6,-2},{6,2},{4,-3},{4,3}}) do j.turrets[#j.turrets+1]=s.create_entity{name='gun-turret',position={x+p[1],y+p[2]},force=e.force} j.placed=j.placed+1 end \
+        j.siege.straight,j.siege.closing=true,1 j.stand={x=x+14,y=y} settings.global['ai-engineer-teleport-when-stuck']={value=false} \
+        for _,v in pairs(s.find_entities_filtered{force='enemy'}) do v.destroy() end local R=math.floor(j.plan.range) \
+        local last=s.create_entity{name='biter-spawner',position={x+R+4,y},force='enemy'} last.disabled_by_script=true \
+        j.group={last} j.siege.target=nil storage.last=last \
+        rcon.print(#j.turrets..' turrets, the nest '..math.floor(last.position.x-x)..' off, reach '..R)";
+    let (done, turrets, last, failed) = laid_over(server, case, set).await?;
+    check!(
+        case,
+        done && turrets == 0.0 && last == "0",
+        "out of the pocket, the last nest falls and the turrets come back: {turrets} standing, nest left {last}, {failed}"
+    );
+    Ok(())
+}
+
+/// Two groups, the second on dry ground nobody can walk to: with the first fallen the siege ends at once and says why, instead
+/// of standing until nothing has fallen for ten minutes.
+pub(super) async fn siege_second(server: &Server) -> R<()> {
+    let case = "defense/siegesecond";
+    let mut feed = kitnext::world(server).await?;
+    let nest = NEST.replace("{E}", E);
+    gear(server, 100, 100).await?;
+    modl(server, &format!("{nest} e.insert{{name='gun-turret',count=14}} e.insert{{name='piercing-rounds-magazine',count=600}} \
+        for i,t in ipairs(storage.nest) do t.teleport({{t.position.x+140,t.position.y}}) end \
+        for _,n in ipairs({{{{'small-worm-turret',60,0}},{{'biter-spawner',64,6}}}}) do table.insert(storage.nest,1,s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}}) end \
+        s.request_to_generate_chunks({{220,0}},4) s.force_generate_chunk_requests() e.force.chart(s,{{{{0,-70}},{{300,70}}}}) local tiles={{}} \
+        for x=154,286 do for y=-66,66 do if math.max(math.abs(x-220),math.abs(y))>=62 then tiles[#tiles+1]={{name='water',position={{x,y}}}} end end end s.set_tiles(tiles) rcon.print(1)")).await?;
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    tool(&feed, "clear", json!({"x": 140, "y": 0, "radius": 100})).await?;
+    server.lua("game.speed=4 rcon.print(1)").await?;
+    // (The first group is taken down under it once the siege is on: what is judged is what comes after.)
+    let begin = std::time::Instant::now();
+    loop {
+        let said = modl(server, "local j=storage.engineers[0].job if not (j and tostring(j.stage):find('siege')) then rcon.print('') return end \
+            for i=1,2 do if storage.nest[i].valid then storage.nest[i].destroy() end end rcon.print(j.stage)").await?;
+        if !said.trim().is_empty() {
+            break;
+        }
+        check!(case, begin.elapsed().as_secs() < 90, "no siege");
+    }
+    feed.until(server, "the clear to end", 120.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let ended = format!(
+        "{:?} {:?}",
+        feed.of("job_done").last(),
         feed.of("job_failed").last()
+    );
+    check!(
+        case,
+        ended.contains("can be walked to"),
+        "it says why at once: {ended}"
     );
     Ok(())
 }
