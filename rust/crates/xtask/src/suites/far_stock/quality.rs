@@ -1,5 +1,6 @@
 //! A given chest's items at another quality: a blueprint's bill counts the uncommon inserters in it, and the ghosts are built
-//! with them.
+//! with them. And a thing of another quality in the base's chests stops nobody from arming.
+use super::scenes::{Scene, run};
 use crate::server::Server;
 use crate::{R, check_eq};
 use serde_json::{Value, json};
@@ -35,6 +36,24 @@ const BUILT: &str = concat!(
     "local n=0 for _,x in pairs(game.surfaces[1].find_entities_filtered{name='inserter'}) do ",
     "if x.quality.name=='uncommon' then n=n+1 end end rcon.print(n)",
 );
+
+const ARM: Scene = Scene {
+    name: "arm with turrets of another quality in the base's chest",
+    on: true,
+    setup: "fed(20.5,0.5,'gun-turret',60).insert{name='gun-turret',count=30,quality='uncommon'} fed(20.5,4.5,'firearm-magazine',150) e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
+    act: "T.uncommon=0 for _,x in ipairs(B.surplus(rec,1000) or {}) do if x.item:find('/uncommon',1,true) then T.uncommon=x.count end end tool('defense',{action='arm'})",
+    meanwhile: "",
+    want: &[
+        "T.uncommon>0",
+        "e.get_item_count('firearm-magazine')>=100",
+        "said:find('submachine-gun with',1,true)~=nil",
+        "said:find('attempt to',1,true)==nil",
+    ],
+};
+
+pub(super) async fn arms(server: &Server) -> R<()> {
+    run(server, "far-stock/quality", &[ARM]).await
+}
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     server.game("test-app").tool("stop", json!({})).await?;
@@ -76,5 +95,5 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "3",
         "built from the base's production"
     );
-    Ok(())
+    arms(server).await
 }
