@@ -203,12 +203,13 @@ local function wanted(rec, v)
       near = near or threat.enemies(e.surface, e.force, v.position, threat.ARMING)
       return near
     end
+    -- (Rounds only from near: it was told to drive, and drives without them. Fuel, which it can't go without, from farther off too.)
     local function load(name) return 2 * (prototypes.item[name].stack_size or 10) end
     for _, gun in ipairs(empty) do
       local name = arms.pick{cats = arms.categories(gunproto.attack(gun)), enemies = enemies, e = e, at = v.position, ignore = v,
         filter = function(n) return names[n] and e.get_item_count(n) == 0 and next(threat.ammo(n).damage) ~= nil end,
-        count = function(n) return defense.supply_brings(defense.supplies(rec, n, load(n))) end}
-      if name then defense.supply_takes(rec, defense.supplies(rec, name, load(name)), name, load(name), steps, "gear") end
+        count = function(n) return defense.supply_brings(defense.supplies(rec, n, load(n), nil, true)) end}
+      if name then defense.supply_takes(rec, defense.supplies(rec, name, load(name), nil, true), name, load(name), steps, "gear") end
     end
   end
   return steps, fueled, why, unread

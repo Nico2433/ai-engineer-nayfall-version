@@ -116,9 +116,9 @@ end
 ---------------------------------------------------------------------------
 -- A mend's repair pack, a gun's shells and a vehicle's fuel and rounds are had where the engine says (job/supply, row `supplies`).
 
--- supply.where's answer for `need` of `item`: "wait" with no lines while the base is still being looked through.
-function defense.supplies(rec, item, need, quality)
-  return supply.where(rec, {item = item, need = need, quality = quality, row = "supplies", anyway = supply.look_over(rec)})
+-- supply.where's answer for `need` of `item`: "wait" with no lines while the base is still being looked through. `near`: what is near alone.
+function defense.supplies(rec, item, need, quality, near)
+  return supply.where(rec, {item = item, need = need, quality = quality, row = "supplies", near = near, anyway = supply.look_over(rec)})
 end
 -- How many the lines of answer `a` bring.
 function defense.supply_brings(a)
