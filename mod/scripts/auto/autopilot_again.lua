@@ -1,6 +1,7 @@
 -- What keep-busy gave up on is tried again after a while: what failed may have been a biter, a player standing there or a
 -- part that was missing. One thing at a time, half an hour of game after it was given up, doubling each time to two hours.
--- (What forgets by itself is left alone: turrets, growth in hand, storage, the ore lines' plan, goals, and jobs set aside.)
+-- (What forgets by itself is left alone: turrets, growth in hand, storage, the ore lines' plan, goals, and jobs set aside. So is a step
+-- marked "replaced" in `s.skipped`: something better does its work, nothing was given up.)
 local P = {}
 P.FIRST, P.MOST = 30 * 3600, 2 * 60 * 3600
 P.GAP = 5 * 3600 -- between two things taken up again
@@ -18,8 +19,8 @@ local function given_up(s, max_fails, fuel_tries)
     local limit = (k:find("^upgrade:") or k:find("^fix:")) and 2 or max_fails
     if not OWN[k] and not k:find("^goal:") and n >= limit then add("fails", s.fails, key) end
   end
-  for key in pairs(s.skipped or {}) do
-    if not OWN[key] then add("skipped", s.skipped, key) end
+  for key, why in pairs(s.skipped or {}) do
+    if not OWN[key] and why ~= "replaced" then add("skipped", s.skipped, key) end
   end
   for key in pairs(s.skip or {}) do add("spot", s.skip, key) end
   -- (A column's room; a field's is looked for again by itself, its own mark only keeps it from being said twice.)
