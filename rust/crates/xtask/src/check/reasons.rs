@@ -32,8 +32,9 @@ fn hits(file: &str, line: &str) -> Vec<&'static str> {
         return vec![];
     }
     // (One small word is a code already: a sentence has a space, a capital or a mark.)
-    static SAID: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r#"\breturn (?:nil|false), *"[^"]*[^"a-z_]"#).unwrap());
+    static SAID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"\breturn (?:nil|false), *"[^"]*[^"a-z_]"#).unwrap()
+    });
     // (`result` too: a caught error's words. Compared with a string only if that has a space: the rest are codes.)
     static READ: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(&format!(
