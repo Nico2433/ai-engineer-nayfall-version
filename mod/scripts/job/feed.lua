@@ -80,8 +80,7 @@ function M.room(rec, machine, item, quality)
 end
 
 -- The drills that fuel each other round from `machine` back to it, or nil: each drops into the next what it mines, a fuel.
-function M.loop(machine)
-  if machine.type ~= "mining-drill" then return nil end
+local function ring_from(machine)
   local ring, seen, d = {}, {}, machine
   repeat
     -- (An electric drill takes no fuel: no ring with one in it feeds itself.)
@@ -99,11 +98,21 @@ function M.loop(machine)
   return d == machine and ring or nil
 end
 
+-- (`rings`, the asker's, for one round: what was found, so no drill is walked from twice.)
+function M.loop(machine, rings)
+  if machine.type ~= "mining-drill" then return nil end
+  local known = rings and rings[machine.unit_number]
+  if known ~= nil then return known or nil end
+  local ring = ring_from(machine)
+  for _, d in ipairs(rings and (ring or {machine}) or {}) do rings[d.unit_number] = ring or false end
+  return ring
+end
+
 -- What `machine` burns by: how much is in it and when it is low and full (job/feed_decide.levels). Nil: it burns nothing, or its
 -- loop feeds it (the round gives a loop that is all out one coal).
-function M.level(machine)
+function M.level(machine, rings)
   local slot = machine.get_fuel_inventory()
-  if not slot or M.loop(machine) then return nil end
+  if not slot or M.loop(machine, rings) then return nil end
   local l = D.levels(machine.type)
   l.fuel = slot.get_item_count()
   return l
@@ -178,7 +187,7 @@ end
 -- `fill` is the level it is filled to; rank 1: everything electric stops without it, 2: about to go out, nil: a top-up. Nil when
 -- it burns nothing, or nothing fits now.
 function M.wants(rec, machine, what, ask)
-  local level = what == "fuel" and M.level(machine)
+  local level = what == "fuel" and (ask.level or M.level)(machine)
   if not level then return nil end
   local e = rec.entity
   local item = M.choose(rec, machine.prototype, machine, ask)

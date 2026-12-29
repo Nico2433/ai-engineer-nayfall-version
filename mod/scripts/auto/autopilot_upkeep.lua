@@ -129,15 +129,22 @@ local function maintenance(rec, w, refuel_only, own_only)
   local fuel_item = own_only and world or goals.work_fuel(e, 1, function() return stocked(rec)("coal") + supply.by_index(rec, "coal") end)
   local coal = e.get_item_count(fuel_item)
   local todo, may_visit = {}, visits_to(rec, {w.burners, w.furnaces, w.plate_chests})
+  -- (A burner's level, and a drill's ring, are worked out once a round and handed on.)
+  local rings, levels = w.rings or {}, {}
+  local function level_of(b)
+    local k = b.unit_number
+    if levels[k] == nil then levels[k] = feed.level(b, rings) or false end
+    return levels[k] or nil
+  end
   local urgent = false
   for _, b in ipairs(w.burners) do
-    local level = feed.level(b)
+    local level = level_of(b)
     if level and level.fuel < level.low then urgent = true; break end
   end
   -- A loop that went out (all its drills empty) restarts with one coal.
   local dead, seen = {}, {}
   for _, drill in ipairs(w.loops or w.loop_drills) do
-    local ring = not seen[drill.unit_number] and feed.loop(drill)
+    local ring = not seen[drill.unit_number] and feed.loop(drill, rings)
     local out = ring
     for _, d in ipairs(ring or {}) do
       seen[d.unit_number] = true
@@ -153,7 +160,7 @@ local function maintenance(rec, w, refuel_only, own_only)
   if urgent then
     -- Each machine burns what fits its burner (job/feed). Handed in: what may be given of each item, and what is the round's
     -- to know. (One coal stays for the loop that is to go up: P.coal_first.)
-    local ask = {world = fuel_item, spare = {[fuel_item] = math.max(0, coal - (M.coal_first(rec, w) and 1 or 0))}, quality = {},
+    local ask = {level = level_of, world = fuel_item, spare = {[fuel_item] = math.max(0, coal - (M.coal_first(rec, w) and 1 or 0))}, quality = {},
       resource = M.fuel_resource(fuel_item),
       free = function(name) return crafts.free(rec, name, "kit") end,
       brought = goals.outside and function(proto) return goals.outside.brought_fuel(rec, proto) end,
@@ -169,7 +176,7 @@ local function maintenance(rec, w, refuel_only, own_only)
     end
     local low = {}
     for _, b in ipairs(w.burners) do
-      local level = feed.level(b)
+      local level = level_of(b)
       if level and level.fuel < (refuel_only and level.top or level.refuel) then
         low[#low + 1] = {entity = b, fuel = level.fuel, fill = level.fill}
       end
