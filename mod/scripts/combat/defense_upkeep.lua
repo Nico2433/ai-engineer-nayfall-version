@@ -236,18 +236,28 @@ local function upkeep(rec, e)
     if #empty == 0 then d.held = true return end
     low = empty
     -- (Of those, the ones a safe way leads to; with none it stays, and still makes their rounds or says what is short.)
-    -- (Each way judged costs milliseconds: the nearest few, the rest at a later look.)
+    -- (Each way judged costs milliseconds: the nearest few a look, the next goes on where this one ended; said once all are judged.)
     if not stays then
-      local ready, asked = {}, math.min(#low, SEAT_WAYS)
       table.sort(low, function(a, b)
         local x, y = util.distance(e.position, a.t.position), util.distance(e.position, b.t.position)
         return x < y or x == y and a.t.unit_number < b.t.unit_number
       end)
-      for i = 1, asked do
-        if engineer.may_get_out(rec, low[i].t.position) then ready[#ready + 1] = low[i] end
+      local ids = {}
+      for i, l in ipairs(low) do ids[i] = l.t.unit_number end
+      local key, at = table.concat(ids, " "), d.seat_at
+      if not at or at.low ~= key then at = {low = key, judged = 0, unsafe = 0} end
+      local ready, last = {}, math.min(at.judged + SEAT_WAYS, #low)
+      for i = at.judged + 1, last do
+        if engineer.may_get_out(rec, low[i].t.position) then ready[#ready + 1] = low[i]
+        else at.unsafe = at.unsafe + 1 end
       end
-      say_waits(rec, asked - #ready, "enemies about the way there on foot",
-        "I stay in the vehicle's seat for those: told to load them I go, and by myself once the way is clear.")
+      at.judged = last
+      if last == #low then
+        say_waits(rec, at.unsafe, "enemies about the way there on foot",
+          "I stay in the vehicle's seat for those: told to load them I go, and by myself once the way is clear.")
+        at = nil
+      end
+      d.seat_at = at
       if #ready > 0 then low = ready else stays = true end
     end
   end

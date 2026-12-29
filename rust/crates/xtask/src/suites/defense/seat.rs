@@ -98,6 +98,32 @@ async fn seat_reload(server: &Server) -> R<()> {
         "the turret by the worm stays empty, and is said once: empty {far}, said {left:?}"
     );
 
+    // (Four by a worm, all nearer than the one with a safe way: the looks after the first go on to it, and all four are said.)
+    park(server, -90, false).await?;
+    feed.poll().await?;
+    feed.events.clear();
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface \
+        for _,y in ipairs{-5,0,6,11} do local t=s.create_entity{name='gun-turret',position={60,y},force=e.force} r.built[t.unit_number]=t end \
+        s.create_entity{name='medium-worm-turret',position={72,3},force='enemy'}.disabled_by_script=true rcon.print(1)").await?;
+    until(
+        server,
+        "it goes on to the fifth, past four it won't walk to",
+        "loaded",
+    )
+    .await?;
+    wait_ticks(server, 900).await?;
+    feed.poll().await?;
+    let left: Vec<_> = feed
+        .of("defense_ammo_short")
+        .iter()
+        .map(|v| v["data"]["turrets_low"].clone())
+        .collect();
+    check!(
+        case,
+        left == [json!(4)],
+        "the four by the worm are said once: {left:?}"
+    );
+
     // (Beside the turret it parked at nothing is walked: the seat reaches it.)
     park(server, 3, true).await?;
     until(
