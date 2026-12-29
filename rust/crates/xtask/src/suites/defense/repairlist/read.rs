@@ -561,3 +561,65 @@ pub(super) async fn stop_table(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// A Stop the model passed on is over once it starts the next thing; the chat's isn't. What starts nothing (a list, a status, a call
+/// refused, a craft) leaves it, and hand crafting stopped by name stays stopped.
+pub(super) async fn stop_next(server: &Server) -> R<()> {
+    let case = "stopnext";
+    let _feed = kitnext::world(server).await?;
+    let mut wrong = Vec::new();
+    for (how, stop, mends, crafts) in [
+        ("passed", "mod('tools').run(rec.id,'stop',{})", true, false),
+        (
+            "passed, crafting too",
+            "mod('tools').run(rec.id,'stop',{crafting=true})",
+            true,
+            true,
+        ),
+        ("chat", "say('stop')", false, true),
+    ] {
+        fresh(server, "").await?;
+        ask(
+            server,
+            &format!(
+                "{WALLS} {stop} mod('tools').run(rec.id,'walk_to',{{x=-10,y=0}}) rcon.print('{{}}')"
+            ),
+        )
+        .await?;
+        wait_ticks(server, 1800).await?;
+        let got = ask(server, STAND).await?;
+        read(case, how, &got);
+        let done = if mends {
+            whole(&got)
+        } else {
+            got["health"] == serde_json::json!([10, 10, 10])
+        };
+        if !done || got["still"] == mends || got["crafts"] != crafts {
+            wrong.push(format!("{how}: {got}"));
+        }
+    }
+    fresh(server, "").await?;
+    let got = ask(server, "e.insert{name='iron-plate',count=10} local T=mod('tools') local out={} \
+        local function after(name,tool,args) T.run(rec.id,'stop',{}) local ok=pcall(T.run,rec.id,tool,args) out[#out+1]=name..': '..(ok and 'ran' or 'refused')..(mod('stopped').holds(rec,'mending') and ', held' or ', let go') end \
+        after('queue list','queue',{action='list'}) after('goal status','goal',{action='status'}) after('walk_to nowhere','walk_to',{}) \
+        after('craft','craft',{recipe='iron-gear-wheel',count=1}) after('queue add','queue',{tool='walk_to',args={x=-10,y=0}}) after('goal add','goal',{item='iron-gear-wheel'}) \
+        rcon.print(helpers.table_to_json(out))").await?;
+    read(case, "calls", &got);
+    let calls = serde_json::json!([
+        "queue list: ran, held",
+        "goal status: ran, held",
+        "walk_to nowhere: refused, held",
+        "craft: ran, held",
+        "queue add: ran, let go",
+        "goal add: ran, let go"
+    ]);
+    if got != calls {
+        wrong.push(format!("calls: {got}"));
+    }
+    check!(
+        "defense/stopnext",
+        wrong.is_empty(),
+        "the next thing lets a passed stop go: {wrong:?}"
+    );
+    Ok(())
+}

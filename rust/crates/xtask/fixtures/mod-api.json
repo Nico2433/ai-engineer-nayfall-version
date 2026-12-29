@@ -4149,7 +4149,8 @@
     "hold": "function",
     "holds": "function",
     "let_go": "function",
-    "migrate": "function"
+    "migrate": "function",
+    "moved_on": "function"
   },
   "storm": {
     "KIT_RODS": "number",

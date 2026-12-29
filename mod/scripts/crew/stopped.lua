@@ -33,6 +33,11 @@ function M.asked(rec, what)
   mark.asked[what] = true
 end
 
+-- The model started the next thing: the Stop it passed on is over. A player's own isn't, and stopped hand crafting stays stopped.
+function M.moved_on(rec)
+  if rec.still and rec.still.by == "passed" then rec.still = nil end
+end
+
 -- A message, the Autopilot switched on: what a Stop held may go on. (Who lets go asks crew/crafts to resume beside it.)
 function M.let_go(rec) rec.still = nil end
 

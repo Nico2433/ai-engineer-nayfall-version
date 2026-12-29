@@ -36,6 +36,7 @@ local common = require("scripts.tool.tools_common")
 local tool_args = require("scripts.tool.tool_args")
 require("scripts.tool.tools_observe")
 local advice = require("scripts.tool.tools_advice")
+local stopped = require("scripts.crew.stopped")
 require("scripts.tool.tools_recipes")
 require("scripts.tool.tools_research")
 require("scripts.tool.tools_goal")
@@ -184,11 +185,25 @@ local function say_started(id, before, result)
   end
 end
 
+-- Whether a call that wasn't refused began something: another job, or one of the calls that start work without one.
+local STARTS_BY = {queue = {add = true, resume = true}, goal = {add = true, resume = true}}
+local function began(rec, name, args, before, result)
+  if type(result) == "table" and result.started == false then return false end
+  if rec.job and rec.job ~= before or name == "mine_patch" then return true end
+  local actions = STARTS_BY[name]
+  if not actions then return false end
+  args = type(args) == "table" and args or {}
+  -- (With no action, `queue` with a tool and `goal` with an item add.)
+  return actions[args.action or ((args.tool or args.item) and "add")] == true
+end
+
 function M.run(id, name, args)
   local rec = engineer.rec(id)
   local before = rec and rec.job
   local result = dispatch(id, name, args)
   say_started(id, before, result)
+  local after = engineer.rec(id)
+  if after and began(after, name, args, before, result) then stopped.moved_on(after) end
   -- (A Stop or a new order that cut a clear says what it leaves standing, whichever handler made the reply.)
   local owned = engineer.rec(id)
   local _, turrets = jobs.cut_turrets(owned or {})
