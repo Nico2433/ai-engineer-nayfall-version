@@ -69,10 +69,10 @@ async fn near_home(server: &Server) -> R<()> {
 async fn ways(server: &Server) -> R<()> {
     let case = "defense/fleeways";
     let _feed = kitnext::world(server).await?;
-    // ask(x, y, biters, job): the answer and the point, for the body at x, y; `job` carries what it has given up.
+    // ask(x, y, biters, job): the answer and the point (a biter is x, y and a kind, small if none), for the body at x, y; `job` carries what it has given up.
     const ASK: &str = "local r=storage.engineers[0] local e=r.entity local s=e.surface \
         local function ask(x,y,biters,job) e.teleport({x,y}) for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end local list={} \
-          for _,p in ipairs(biters) do list[#list+1]=s.create_entity{name='small-biter',position=p,force='enemy'} end \
+          for _,p in ipairs(biters) do list[#list+1]=s.create_entity{name=p[3] or 'small-biter',position={p[1],p[2]},force='enemy'} end \
           local at,where=mod('defense').flee_to(r,job or {},list,game.tick) return where,at,job end \
         local function turret(x,y) local t=s.create_entity{name='gun-turret',position={x,y},force=e.force} t.insert{name='firearm-magazine',count=10} return t end \
         local function fresh() for _,t in pairs(s.find_entities_filtered{type='ammo-turret'}) do t.destroy() end r.auto=r.auto or {} r.auto.home=nil end \
@@ -103,8 +103,25 @@ async fn ways(server: &Server) -> R<()> {
             "turret(20,30) local w=ask(20,0,{{35,0}}) row('turrets',w=='its loaded turrets',w) fresh()",
         ),
         (
-            "a turret the far side of them",
-            "turret(60,0) local w=ask(20,0,{{35,0},{35,2}}) row('turret past them',w=='home',w) fresh()",
+            "a turret the far side of spitters",
+            "turret(60,0) local w=ask(20,0,{{35,0,'small-spitter'},{35,2,'small-spitter'}}) row('turret past spitters',w=='home',w) fresh()",
+        ),
+        // (They bite wherever it runs: only turrets end that chase. Turned away, bare and with no turret at home, it died.)
+        (
+            "a turret the far side of biters that catch it",
+            "turret(60,0) local w=ask(20,0,{{35,0},{35,2}}) row('turret past biters',w=='its loaded turrets',w) fresh()",
+        ),
+        (
+            "a turret it runs to, the biters ahead of it now",
+            "turret(60,0) local j={} ask(20,0,{{5,0},{5,2}},j) local w=ask(30,0,{{33,0},{33,2}},j) row('overtaken',w=='its loaded turrets',w) fresh()",
+        ),
+        (
+            "falling back, turrets past the biters and turrets behind",
+            "turret(60,0) turret(-60,0) local w,at=ask(20,0,{{35,0},{35,2}},{keep='retreating'}) row('fell back, clear way first',w=='its loaded turrets' and at.x<20,w..' '..at.x) fresh()",
+        ),
+        (
+            "falling back, only turrets past the biters",
+            "turret(60,0) local w,at=ask(20,0,{{35,0},{35,2}},{keep='retreating'}) row('fell back past them',w=='its loaded turrets',w..' '..at.x) fresh()",
         ),
         (
             "a turret beside it, them between",
