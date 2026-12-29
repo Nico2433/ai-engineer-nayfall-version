@@ -342,4 +342,11 @@ function M.surface_ok(proto, surface)
   return true
 end
 
+-- The item (name, count) that places a ghost, or nil.
+function M.ghost_item(ghost)
+  local place = ghost.ghost_prototype.items_to_place_this
+  local first = place and place[1]
+  return first and first.name, first and (first.count or 1)
+end
+
 return M

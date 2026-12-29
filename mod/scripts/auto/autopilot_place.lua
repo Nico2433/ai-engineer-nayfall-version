@@ -69,6 +69,12 @@ local function say_turned(rec, holder, label, turned)
     (holder and holder.id and ("resume goal " .. holder.id) or "turn autopilot off and on") .. ")")
 end
 
+-- The quality of what `holder` lost where its plan has `name`, or nil: nothing of that name was lost there.
+local function was(holder, name, position)
+  local part = holder and holder.parts and holder.parts[parts.tile_key(position)]
+  if part and not part.unit and not part.removed and part.name == name then return part.quality or "normal" end
+end
+
 -- Place steps for `places` ({item, {position, direction, recipe}}), leaving out what's already there (a
 -- build cut short carries on), once the items (and `extra`) are gathered and crafted. Returns the steps,
 -- or nil, the action or why it waits while gathering, nil and what it gathers ({{item, n}..}). `works`: the holder of keep-busy's own works, when it is a step of its own; with
@@ -101,7 +107,8 @@ local function place_all(rec, w, places, extra, label, works, opts)
       if not counts[item] then counts[item] = 0; order[#order + 1] = item end
       counts[item] = counts[item] + 1
       steps[#steps + 1] = {action = "place", item = item, x = at.position.x, y = at.position.y, direction = at.direction, recipe = at.recipe,
-        belt_type = at.belt_type, farm_chest = at.farm_chest, seed = at.seed, guard = at.guard, exact = true}
+        belt_type = at.belt_type, farm_chest = at.farm_chest, seed = at.seed, guard = at.guard, exact = true,
+        back = at.back or was(holder, prototypes.item[item].place_result.name, at.position)}
     else
       local name = prototypes.item[item].place_result.name
       if parts.turned(e.surface, e.force, name, at.position, at.direction) then

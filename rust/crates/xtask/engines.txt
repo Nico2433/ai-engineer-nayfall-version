@@ -77,7 +77,6 @@
 1 free combat/kit_stock: a pass that did nothing is remembered as such, claims nothing
 1 free job/tasks: says once that a task waits for another planet, claims nothing
 1 free tool/tools_deconstruct: a player's tool refusing over an order that runs
-3 ground job/kind_place: the player's own check, and whose ground the spot it clears is: it asks GROUND in Part II
 2 guard combat/clear_walk: a hunt's own job reads the place it goes to
 6 guard combat/sally: the hunt's own list of what bites, until it joins the places' record
 5 guard knowledge/guard_places: an older save's per-engineer lists, taken in once
@@ -93,6 +92,7 @@
 3 powered production/cells_labs: its own column's labs and poles; unconnected means nothing powers it
 1 research production/cells_feed: reads the queue to stock packs
 2 research tool/tools_research: the one asked for, past research_own on purpose (research_own.theirs first); the force refuses a disabled tech
+3 revive job/build_site: a lost part from the ghost it left, by the hand that builds it (the function, its call in create, the revive itself)
 1 robots combat/defense_equipment: the grid owner's network (note only: the robots set is jobs_ghost_rules')
 1 robots events/events_build: hands the job engine the network that built
 1 robots job/jobs_walking: walking's own view of the personal network (note only)

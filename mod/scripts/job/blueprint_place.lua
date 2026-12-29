@@ -1,7 +1,7 @@
 -- Placing a blueprint's ghosts the way a player pastes one, and the checks around it: the bill against what the engineer has, what
 -- can't be had here, and, when the game refuses the whole paste, what is in the way. The ghosts are made by the game's own
 -- `build_blueprint` (surface, force, position, direction, `raise_built` so the game and mods hear of them: script-raised, no
--- player, so `last_user` is nil and `jobs.ghost_allowed` lets the engineer build them); the job `ghosts` (kind_ghosts.lua) then
+-- player, so `last_user` is nil and `access.ghost_allowed` lets the engineer build them); the job `ghosts` (kind_ghosts.lua) then
 -- builds exactly those (`only`), fetching the materials. Nothing here writes a record or marks anything for deconstruction.
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
