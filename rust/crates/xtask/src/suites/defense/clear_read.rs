@@ -2,7 +2,7 @@
 //! `read<TAB>case<TAB>word`; `clear_read.txt` keeps today's wrong ones, as `where_is_it.txt` does: a wrong word has its line there, a
 //! right one must not. A scene that can't be made fails. Two tables are only printed, for their steps to judge: `threeways` (where
 //! each of the three answers sends it) and `judges` (what the two judges of a way say of the same way).
-//! `CASE=noround,heldfire,fallturrets,fallstay,huntsaid,wayout,again,threeways,judges`.
+//! `CASE=siegedepth,noround,heldfire,fallturrets,fallstay,huntsaid,wayout,again,threeways,judges`.
 
 use super::clear_ends::{gun_only, say, until};
 use super::siege_guns::gear;
@@ -15,6 +15,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         o.space_age = true;
         o
     };
+    if wanted("siegedepth") {
+        session.server(options(), siege_depth).await?;
+    }
     if wanted("noround") {
         session.server(options(), no_round).await?;
     }
@@ -622,5 +625,57 @@ async fn judges(server: &Server) -> R<()> {
             println!("table\tjudges\t{name}\t{body}\t{said}");
         }
     }
+    Ok(())
+}
+
+/// A siege's stand is as far from the nearest target as the side it stands on asks: out of every reach there and all the way out
+/// from there, and no farther. Three nests with one medium worm (behind, to the side, toward the flank), each from eight sides;
+/// what it should be is found by walking the way out from far away, not by the mod's own sum. Then two nests 40 apart on a map
+/// whose mod takes away what is built within 50 tiles of one (`keep_out`, stood in for): no turret spot within that of either.
+async fn siege_depth(server: &Server) -> R<()> {
+    let case = "defense/siegedepth";
+    let _feed = kitnext::world(server).await?;
+    let mut wrong = Vec::new();
+    for (name, other, at, keep) in [
+        ("behind", "medium-worm-turret", "110,0", 0),
+        ("side", "medium-worm-turret", "80,30", 0),
+        ("flank", "medium-worm-turret", "62,24", 0),
+        ("kept out", "biter-spawner", "120,0", 50),
+    ] {
+        let rows = say(server, &format!(
+            "local e=storage.engineers[0].entity local s=e.surface for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             local group={{}} for _,n in ipairs({{{{'biter-spawner',{{80,0}}}},{{'{other}',{{{at}}}}}}}) do local t=s.create_entity{{name=n[1],position=n[2],force='enemy'}} t.disabled_by_script=true group[#group+1]=t end \
+             local S,C,P=mod('clear_siege_spot'),mod('clear_scan'),mod('compat.loader') local out={{}} local real,keep=P.keep_out,{keep} \
+             if keep>0 then P.keep_out=function() return keep,{{'unit-spawner','turret'}} end end \
+             local function ways(f) local all,bad={{}},{{}} for i=1,8 do local p=S.positions(e,group,{{bad=bad}}) if not p then break end all[#all+1]=p bad[#bad+1]=p.at end return all end \
+             local function R(t) return math.max(C.reach_of(t)+5, keep>0 and keep+6 or 0) end \
+             for k=0,7 do local a=k*math.pi/4 e.teleport({{80+math.cos(a)*60,math.sin(a)*60}}) \
+               local all=ways() local p=all[1] local f=p.first.position local ux,uy=(p.stand.x-f.x)/p.depth,(p.stand.y-f.y)/p.depth \
+               local want,today=0,0 for _,t in ipairs(group) do today=math.max(today,C.reach_of(t)+math.sqrt((t.position.x-f.x)^2+(t.position.y-f.y)^2)+5,keep>0 and keep+6 or 0) end \
+               for i=0,3000 do local d=i/10 for _,t in ipairs(group) do if math.sqrt((f.x+ux*d-t.position.x)^2+(f.y+uy*d-t.position.y)^2)<R(t) then want=d end end end \
+               local reached=0 for i=0,28 do local d=p.depth+i/2 for _,t in ipairs(group) do if math.sqrt((f.x+ux*d-t.position.x)^2+(f.y+uy*d-t.position.y)^2)<=C.reach_of(t) then reached=reached+1 end end end \
+               local near,off=10000,0 for _,w in ipairs(all) do local wx,wy=(w.stand.x-f.x)/w.depth,(w.stand.y-f.y)/w.depth local right=0 \
+                 for i=0,3000 do local d=i/10 for _,t in ipairs(group) do if math.sqrt((f.x+wx*d-t.position.x)^2+(f.y+wy*d-t.position.y)^2)<R(t) then right=d end end end \
+                 off=math.max(off,math.abs(w.depth-right)) \
+                 for _,t in ipairs(group) do near=math.min(near,math.sqrt((w.at.x-t.position.x)^2+(w.at.y-t.position.y)^2)) end end \
+               out[#out+1]=string.format('%d %.1f %.1f %.1f %d %.1f %d %.1f',k*45,p.depth,want,today,reached,near,#all,off) end \
+             P.keep_out=real rcon.print(table.concat(out,';'))"
+        )).await?;
+        for row in rows.split(';') {
+            let n: Vec<f64> = row.split(' ').filter_map(|w| w.parse().ok()).collect();
+            check!(case, n.len() == 8 && n[6] == 8.0, "scene: {rows}");
+            println!(
+                "siegedepth\t{name}\tfrom {:>3.0}\tdepth {:>5.1}\tright {:>5.1}\tfarthest reach+distance {:>5.1}\treached {}\tall ways: turrets from the nearest {:>5.1}, depth off by {:.1}",
+                n[0], n[1], n[2], n[3], n[4], n[5], n[7]
+            );
+            if n[7] > 0.2 || n[4] > 0.0 || (keep > 0 && n[5] < f64::from(keep)) {
+                wrong.push(format!(
+                    "{name} from {}: {} for {}, turrets {} from a nest",
+                    n[0], n[1], n[2], n[5]
+                ));
+            }
+        }
+    }
+    check!(case, wrong.is_empty(), "the stand: {wrong:?}");
     Ok(())
 }

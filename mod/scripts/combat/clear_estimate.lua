@@ -557,7 +557,7 @@ local function siege_short(e, plan, left)
 end
 local function siege_plan(rec, group)
   local e = rec.entity
-  local pos = siege_positions(e, group)
+  local pos = siege_positions(e, group, {range = 0}) -- (the shallowest way round: what the gun has to reach at least)
   local gun = long_gun(rec, pos.depth + 1, expect_of(e, group).enemies)
   if not gun then return nil, "siege: no loaded gun" end
   local worst = 0
@@ -598,8 +598,8 @@ local function siege_plan(rec, group)
   end
   if not front then return nil, "siege: no turret to hold the waves can be made yet" end
   -- (Asked from where it will be laid: what is in the gun's way there is broken with rounds and seconds of its own.)
-  local spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name})
-  if not spot then
+  local spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range})
+  if not (spot and spot.reached) then
     return nil, "siege: no turret can stand on the ground at " .. math.floor(pos.depth) .. " tiles from the nest, whichever side"
   end
   local rounds = threat.rounds_for(gun.ammo, shots * SIEGE_SPARE) + spot.blocked
@@ -613,7 +613,7 @@ local function siege_plan(rec, group)
   end
   local support = support_plan(e, gun.range, front.turret)
   local result = {shots = shots, blocked = spot.blocked, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
-    n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
+    n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = spot.depth}
   result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
   return result
 end

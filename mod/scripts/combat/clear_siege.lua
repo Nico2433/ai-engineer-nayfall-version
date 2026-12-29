@@ -63,8 +63,8 @@ function stages.siege_prepare(rec, job)
   local left = alive(job.group)
   if #left == 0 then next_stage(job, "pick") return end -- (the last fell while it picked its turrets up)
   job.siege = job.siege or {moves = 0}
-  local pos = siege_positions(e, left, {proto = plan.proto, bad = job.siege.bad, ammo = plan.ammo, gun = plan.gun_name})
-  if not pos then return finish(rec, job, "no turret could be placed at any spot round the nest") end
+  local pos = siege_positions(e, left, {proto = plan.proto, bad = job.siege.bad, ammo = plan.ammo, gun = plan.gun_name, range = plan.range})
+  if not (pos and pos.reached) then return finish(rec, job, "no turret could be placed at any spot round the nest") end
   job.siege.placed, job.siege.closing = false, nil
   job.siege.anchors = job.siege.anchors or {}
   job.siege.anchors[pos.first.unit_number] = true
@@ -228,10 +228,10 @@ function stages.siege_fire(rec, job)
       return
     end
     -- None in reach from here: the position moves up, outside the reaches of what is left.
-    -- (No options: only its depth and the nest or worm it is taken on are read here, and neither depends on the ground or the
-    -- line of fire that choose the side in siege_prepare.)
-    local pos = siege_positions(e, left)
-    if pos.depth + 1 > plan.range then siege_end(rec, job) return finish(rec, job, "what is left of the nest can't be reached from outside its reach with " .. plan.gun_name) end
+    -- (Only whether some way round is within reach, and the nest or worm it is taken on: the ground and the line of fire that
+    -- choose among them are asked in siege_prepare.)
+    local pos = siege_positions(e, left, {range = plan.range})
+    if not pos.reached then siege_end(rec, job) return finish(rec, job, "what is left of the nest can't be reached from outside its reach with " .. plan.gun_name) end
     -- A position taken on the same nest or worm as one before is the same position: never set up twice.
     if (job.siege.anchors or {})[pos.first.unit_number] then -- (none yet: a siege saved by a version before)
       siege_end(rec, job)
