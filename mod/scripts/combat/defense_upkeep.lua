@@ -23,7 +23,6 @@ local AMMO_LOW = defense_ammo.AMMO_LOW
 local ARTILLERY_TYPES = defense_ammo.ARTILLERY_TYPES
 local SHELL_FILL = defense_ammo.SHELL_FILL
 local SHELL_LOW = defense_ammo.SHELL_LOW
-local SHORT_TOLD = defense_ammo.SHORT_TOLD
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
 local UPKEEP_TICKS = defense_ammo.UPKEEP_TICKS
 local ammo_count = defense_ammo.ammo_count
@@ -188,7 +187,7 @@ local function upkeep(rec, e)
   end
   d.low, d.held = #low > 0 or nil, nil -- (`held`: it won't load them now; what waits for them asks M.plates_for_rounds)
   if #low == 0 then
-    d.short, d.last_craft, d.reload_waits = nil, nil, nil
+    d.short, d.short_told, d.last_craft, d.reload_waits = nil, nil, nil, nil
     if not e.vehicle then ammo_upgrade.upgrade(rec, e, turrets) end
     return
   end
@@ -356,8 +355,8 @@ local function upkeep(rec, e)
   -- Nothing to load and nothing to make.
   places.dry(rec, low, true)
   d.short = {turrets_low = #low, make = to_make, guns = without, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
-  if game.tick - (d.short_told or -SHORT_TOLD) >= SHORT_TOLD then
-    d.short_told = game.tick
+  if d.short_told ~= d.short.why then -- (once for a reason, until no turret is low)
+    d.short_told = d.short.why
     util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why,
       note = "Bring or make ammo" .. (to_make and (" (" .. to_make .. ")") or "") .. " and I load the turrets again by myself."})
   end

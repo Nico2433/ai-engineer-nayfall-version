@@ -237,6 +237,17 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
         st["ammo_shortage"]["turrets_low"].as_i64().unwrap_or(0) >= 1,
         "status carries the shortage: {st}"
     );
+    // Once, however long they stay dry.
+    server.lua("game.speed=40 rcon.print(1)").await?;
+    wait_ticks(server, 11 * 3600).await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    feed.poll().await?;
+    check_eq!(
+        "defense/short",
+        feed.count("defense_ammo_short"),
+        1,
+        "eleven minutes dry: said once"
+    );
     // Iron plates: it crafts magazines and loads. They are the turret's from the tick they come (nothing else uses them up first), also
     // when the ammo it named as short needs something it still lacks.
     let theirs = modl(
@@ -263,6 +274,27 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
         held >= 5.0,
         "the gun has its part still: {held}"
     );
+    // Loaded and then dry again: said again.
+    wait_ticks(server, 900).await?;
+    let dry = format!(
+        "local e={E} e.clear_items_inside() e.insert{{name=\"submachine-gun\",count=1}} e.insert{{name=\"firearm-magazine\",count=5}} \
+         game.surfaces[1].find_entities_filtered{{type=\"ammo-turret\"}}[1].get_inventory(defines.inventory.turret_ammo).clear() rcon.print(1)"
+    );
+    server.lua(&dry).await?;
+    feed.until(server, "the shortage said again", 120.0, |f| {
+        f.count("defense_ammo_short") > 1
+    })
+    .await?;
+    server
+        .mod_lua("storage.engineers[0].defense.short_told = 'another reason' rcon.print(1)")
+        .await?;
+    feed.until(server, "another reason said", 120.0, |f| {
+        f.count("defense_ammo_short") > 2
+    })
+    .await?;
+    server
+        .lua("game.surfaces[1].find_entities_filtered{type=\"ammo-turret\"}[1].get_inventory(defines.inventory.turret_ammo).insert{name=\"firearm-magazine\",count=10} rcon.print(1)")
+        .await?;
     // Rounds for a turret whose slot holds no more: it says so, and that is no failure.
     let at = modj(
         server,

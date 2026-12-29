@@ -1530,7 +1530,6 @@
     "RING_SLACK": "number",
     "SHELL_FILL": "number",
     "SHELL_LOW": "number",
-    "SHORT_TOLD": "number",
     "SPACE_FOR_SPLASH": "boolean",
     "TURRET_TYPES": "table",
     "UPKEEP_TICKS": "number",
