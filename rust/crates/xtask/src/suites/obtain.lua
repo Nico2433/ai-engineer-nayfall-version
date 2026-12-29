@@ -165,7 +165,7 @@ is("sure death: after four dead ways it looks no farther", said("order", 5, {}, 
 local function trip(near, ...) return said("gear_part", 50, near, {far = {...}, stack = 50}) end
 is("counting: twenty in its own far chest", trip({}, far(at(1, "o", 200, 20))), "no 1:20 short 30")
 is("counting: fifteen to spare in the force's", trip({}, far(at(1, "f", 200, 15))), "no 1:15 short 35")
-is("counting: three near and twenty far", trip({at(1, "o", 10, 3)}, far(at(2, "o", 200, 20))), "no 1:3 2:20 short 27")
+is("counting: three near and twenty far", trip({at(1, "o", 10, 3)}, far(at(2, "o", 200, 20))), "no 2:20 1:3 short 27")
 is("counting: twelve and eight in two far chests", trip({}, far(at(1, "o", 200, 12)), far(at(2, "o", 210, 8))), "no 1:12 2:8 short 30")
 is("counting: four hundred in the force's", trip({}, far(at(1, "f", 200, 400))), "done 1:400")
 -- What was given: after them, one far off only when worth it.

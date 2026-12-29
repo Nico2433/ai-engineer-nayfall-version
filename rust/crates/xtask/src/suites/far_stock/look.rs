@@ -109,6 +109,8 @@ async fn unasked(server: &Server) -> R<()> {
         near == "40.5" && far == "none",
         "its kit is restocked, unasked, from what is near and not from far off: {near}, {far}"
     );
+    // (Left on, it restocks out of the next cases' chests.)
+    server.lua(&format!("{PRE}{CLEAN} rcon.print(1)")).await?;
     Ok(())
 }
 
