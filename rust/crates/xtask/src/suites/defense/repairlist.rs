@@ -2,6 +2,7 @@
 use super::*;
 use std::time::Duration;
 
+mod bitten;
 mod read;
 mod stops;
 
@@ -80,6 +81,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("stopclear") {
         session.server(options(), stops::stop_clear).await?;
+    }
+    if wanted("stopbitten") {
+        session.server(options(), bitten::stop_bitten).await?;
     }
     if wanted("stopnext") {
         session.server(options(), read::stop_next).await?;

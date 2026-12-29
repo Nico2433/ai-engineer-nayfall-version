@@ -185,16 +185,18 @@ local function say_started(id, before, result)
   end
 end
 
--- Whether a call that wasn't refused began something: another job, or one of the calls that start work without one.
-local STARTS_BY = {queue = {add = true, resume = true}, goal = {add = true, resume = true}}
+-- Whether a call that wasn't refused began the next thing: what each tool's calls are, catalog.TRAITS says (`starts`).
 local function began(rec, name, args, before, result)
-  if type(result) == "table" and result.started == false then return false end
-  if rec.job and rec.job ~= before or name == "mine_patch" then return true end
-  local actions = STARTS_BY[name]
-  if not actions then return false end
+  local t = trait(name)
+  if t.starts == false or type(result) == "table" and result.started == false then return false end
+  if t.queued and jobs.queue_paused(rec) then return false end
+  if rec.job and rec.job ~= before or t.starts == true then return true end
+  if not t.starts then return false end
   args = type(args) == "table" and args or {}
-  -- (With no action, `queue` with a tool and `goal` with an item add.)
-  return actions[args.action or ((args.tool or args.item) and "add")] == true
+  local needs = t.starts[args.action or (t.bare and args[t.bare] and "add")]
+  if type(needs) ~= "table" then return needs == true end
+  for _, key in ipairs(needs) do if args[key] then return true end end
+  return false
 end
 
 function M.run(id, name, args)

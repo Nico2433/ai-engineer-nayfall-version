@@ -25,6 +25,13 @@ function M.holds(rec, what)
   return mark ~= nil and HOLDS[mark.by] ~= nil and HOLDS[mark.by][what] == true and not (mark.asked and mark.asked[what])
 end
 
+-- Whether this Stop, which holds `what`, has yet to say so: once a Stop.
+function M.first_time(rec, what)
+  if not M.holds(rec, what) or rec.still.told then return false end
+  rec.still.told = true
+  return true
+end
+
 -- `what` was asked for by name: that alone is let go.
 function M.asked(rec, what)
   local mark = rec.still
@@ -43,7 +50,8 @@ function M.let_go(rec) rec.still = nil end
 
 -- A save from before there was one mark (up to 0.2.80: `keep_held`, `corpse_held`; a build in between: `still` true).
 function M.migrate(rec)
-  local by = rec.keep_held and "player" or (rec.corpse_held or rec.still == true) and "passed" or nil
+  -- (With the Autopilot on only /ai clear left one, which holds nothing now: the model's `stop` leaves none there.)
+  local by = rec.keep_held and "player" or (rec.corpse_held or rec.still == true) and not (storage.keep_busy or {})[rec.id] and "passed" or nil
   -- (By name: they are fields of no record any more, so on no list of crew/by_planet.)
   for _, old in ipairs({"keep_held", "corpse_held"}) do rec[old] = nil end
   if by then rec.still = {by = by} end
