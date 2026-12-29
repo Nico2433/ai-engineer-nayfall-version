@@ -185,6 +185,11 @@ function P.init(M, shared)
   local function fail(S, code, why) S.stage, S.code, S.why = "fail", code, why .. rej_text(S) end
 
   local function cold_text(surface, extra) return site.cold(surface) and extra or "" end
+  -- (`S.no_shore`: fewer machines wouldn't help, so fluid_line_place offers none.)
+  local function no_shore(S, o, surface)
+    S.no_shore = true
+    fail(S, "NO_FLUID_SITE", "no shore of " .. (o.fluid or "any fluid") .. " near home where a " .. o.pump .. " can be placed" .. cold_text(surface, " and stays warm"))
+  end
 
   -- (The memoed checks; `can` and `warm` keys name the part, spot and direction.)
   local function can_build(S, ctx, name, p, dir)
@@ -250,7 +255,7 @@ function P.init(M, shared)
     end
     local H = R.shore
     if #H.names == 0 then
-      fail(S, "NO_FLUID_SITE", "no shore of " .. (o.fluid or "any fluid") .. " near home where a " .. o.pump .. " can be placed" .. cold_text(surface, " and stays warm"))
+      no_shore(S, o, surface)
       return W
     end
     local home = o.home
@@ -258,7 +263,7 @@ function P.init(M, shared)
     while W > 0 and S.stage == "shore" do
       local r = SHORE_RADII[S.ri]
       if not r or (o.shore_reach and r > o.shore_reach) then
-        fail(S, "NO_FLUID_SITE", "no shore of " .. (o.fluid or "any fluid") .. " near home where a " .. o.pump .. " can be placed" .. cold_text(surface, " and stays warm"))
+        no_shore(S, o, surface)
         break
       end
       local prev = SHORE_RADII[S.ri - 1] or 0

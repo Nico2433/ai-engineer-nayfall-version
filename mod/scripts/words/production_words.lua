@@ -258,6 +258,22 @@ return {
       r.right .. " of it, not " .. r.want .. ". Ask again with one of those sides"
   end,
 
+  -- A fluid line's layout (fluid_line). no_join_end: `to`, the net a merge would end on ({fluid, entity, at}); `net`, the same
+  -- in words, kept by a search saved under an older mod.
+  no_join_end = function(r)
+    local net = r.net or (r.to.fluid .. " net of the " .. r.to.entity .. " at " .. serpent.line(r.to.at))
+    return "no free tile beside the " .. net .. " to join"
+  end,
+  row_room_taken = function(r)
+    return "the room for the row of " .. r.count .. " " .. r.machine .. " was taken by other goals each time it was planned"
+  end,
+  pair_end_taken = function(r)
+    return "an end on a tile of the route or of another pair (" .. r.tile .. ")"
+  end,
+  pair_lanes_overlap = function(r)
+    return "two lanes overlapping on line " .. r.line
+  end,
+
   -- `name`: the resource (all of these until the next blank line).
   no_resource = function(r)
     return "no resource gives " .. r.item

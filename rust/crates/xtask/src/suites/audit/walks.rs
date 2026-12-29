@@ -290,6 +290,10 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           {{code = "held_to", kind = "chests", rate = 1}, "the inserters into the chests holds it to 1.00/s"},
           {{code = "no_poles_way", from = {x = 1.5, y = -2}}, "no way for poles from (1.5,-2) to the block: water, cliffs or buildings in between take no pole"},
           {{code = "wrong_side", heading = "east", left = "north", right = "south", want = "west"}, "the bus heads east, so a block stands north or south of it, not west. Ask again with one of those sides"},
+          {{code = "no_join_end", to = {fluid = "light-oil", entity = "chemical-plant", at = {x = 1, y = 2}}}, "no free tile beside the light-oil net of the chemical-plant at {x = 1, y = 2} to join"},
+          {{code = "row_room_taken", count = 2, machine = "chemical-plant"}, "the room for the row of 2 chemical-plant was taken by other goals each time it was planned"},
+          {{code = "pair_end_taken", tile = "1,2"}, "an end on a tile of the route or of another pair (1,2)"},
+          {{code = "pair_lanes_overlap", line = 3}, "two lanes overlapping on line 3"},
           {{code = "goal_gone"}, "its goal is gone"},
           {{code = "goal_stopped", status = "BLOCKED"}, "its goal is blocked"},
         }) do

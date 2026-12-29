@@ -48,7 +48,7 @@ function P.init(M, shared)
     local s = h.state(rec)
     local home = goal.site or locate.home(rec)
     local b, code, why = fluid_line.step(rec, goal, home, function(near) return keep_out(rec, s, h, nil, near) end, M)
-    if code then return nil, why, true, code end
+    if code then return nil, words.say(why), true, code end
     if not b then return nil, "planning the " .. goal.item .. " fluid line" end
     goal.block = b goals.touch(goal, rec.id)
     local F = b.fluid

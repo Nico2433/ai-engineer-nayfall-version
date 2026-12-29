@@ -1,6 +1,7 @@
 -- M.step (a goal's stepped planning), placing a layout, and finding its machines and parts.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local words = require("scripts.words.init")
 local poles = require("scripts.knowledge.poles")
 local util = require("scripts.core.util")
 local kits = require("scripts.production.goal_kit")
@@ -232,14 +233,15 @@ function P.init(M, shared)
       local hint = ""
       -- (Only want of room or of yield gets better with fewer machines: not a well or a shore that isn't there.)
       if goal.fluid.graph and (goal.fluid.units or 1) > 1 and goal.fluid.ask_rate and FEWER_HELPS[S.code]
-          and not tostring(S.why):find("no shore of", 1, true) then
+          and not S.no_shore then
         -- (A layout of fewer machines: about the rate with one machine less.)
         hint = "; ask for at most " .. util.rate_text_down(goal.fluid.ask_rate * (goal.fluid.units - 1) / goal.fluid.units) .. " (a layout of fewer machines)"
       end
       if variants and variants > 0 then hint = " (" .. (variants + 1) .. " layouts tried)" .. hint end
-      return nil, S.code, (S.row and (S.row.net and ("net " .. S.row.ni .. " of " .. #goal.fluid.nets .. " (the " .. goal.fluid.nets[S.row.ni].fluid .. " of stage " .. goal.fluid.nets[S.row.ni].stage .. "): " .. S.why)
-        or S.row.chain and ("stage " .. S.row.k .. " of " .. (1 + #(goal.fluid.stages or {})) .. " of the chain: " .. S.why)
-        or ("machine " .. S.row.k .. " of " .. (goal.fluid.count or 1) .. " in the row: " .. S.why)) or S.why) .. hint
+      local why = words.say(S.why)
+      return nil, S.code, (S.row and (S.row.net and ("net " .. S.row.ni .. " of " .. #goal.fluid.nets .. " (the " .. goal.fluid.nets[S.row.ni].fluid .. " of stage " .. goal.fluid.nets[S.row.ni].stage .. "): " .. why)
+        or S.row.chain and ("stage " .. S.row.k .. " of " .. (1 + #(goal.fluid.stages or {})) .. " of the chain: " .. why)
+        or ("machine " .. S.row.k .. " of " .. (goal.fluid.count or 1) .. " in the row: " .. why)) or why) .. hint
     end
     if S.stage ~= "done" then return nil end
     -- (The layout found is made into slots in the next call.)
@@ -333,7 +335,7 @@ function P.init(M, shared)
       lanes = C.fluid_lanes and function() return C.fluid_lanes(rec.entity.surface.name) end or nil,
       claims = C.fluid_claims and function() return C.fluid_claims(rec.entity.surface.name) end or nil}
     while S.stage ~= "done" and S.stage ~= "fail" do M.advance(S, ctx, math.huge) end
-    if S.stage == "fail" then return nil, S.code, S.why end
+    if S.stage == "fail" then return nil, S.code, words.say(S.why) end
     M.widen(rec, S.result, o)
     return block_of(rec, goal, S.result, home, pipe, o)
   end
