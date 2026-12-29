@@ -683,7 +683,11 @@ const DOORS: &str = "local c=s.create_entity{name='character-corpse',position=to
     r.corpses,r.corpse_forgotten,r.corpse_held={},nil,nil mod('deaths').add_corpse(r,c) mod('corpse').tick() \
     local itself=(r.job and r.job.kind=='recover') and 'goes' or 'stays' mod('jobs').cancel(r) r.job=nil \
     local ok,said=pcall(mod('jobs').start,r,'recover',{x=60,y=0}) local order=not ok and 'refused' or said.warning and 'goes, said' or 'goes' \
-    mod('jobs').cancel(r) r.job=nil";
+    mod('jobs').cancel(r) r.job=nil \
+    local C,words=mod('knowledge.calm'),{} \
+    local function grave(line,w) if line then words[#words+1]=((line:find('may well kill me: ',1,true) and line:find('What would help: ',1,true)) and 1 or 0)..((w.damage>=0.75*w.pool) and 1 or 0) end end \
+    if ok then local _,w=C.walk(e,to,true) grave(said.warning,w) end \
+    local spot,line=C.ordered(e,to) if spot then local _,w=C.walk(e,to) grave(line,w) end";
 
 /// What `danger.assess_route` and `calm.walk` say of the same way, (0, 0) to (60, 0), with something beside it, for a bare body and
 /// an armored one, and what each door to a corpse at its end answers. One table for whoever starts the trip: by itself it goes a
@@ -714,7 +718,7 @@ async fn judges(server: &Server) -> R<()> {
         ("12 biters at 30", biters(12, 30)),
         ("12 biters at 45", biters(12, 45)),
     ];
-    let mut wrong = Vec::new();
+    let (mut wrong, mut grave) = (Vec::new(), 0);
     println!("table\tjudges\trow\tbody\tdanger\tcalm\titself\torder");
     for (name, setup) in &rows {
         for (body, armor) in [("bare", false), ("armored", true)] {
@@ -725,11 +729,20 @@ async fn judges(server: &Server) -> R<()> {
                  local level,v=mod('knowledge.calm').walk(e,to) \
                  local back=mod('knowledge.calm').walk(e,to,true) \
                  local units=s.count_entities_filtered{{force='enemy',type='unit',area={{{{-50,-50}},{{110,50}}}}}} {DOORS} \
-                 rcon.print(a.level..'\\t'..level..(v and (' '..math.ceil(v.damage)..'/'..math.floor(v.pool)) or '')..'\\t'..itself..'\\t'..order..'\\t'..((back=='safe' and units==0) and 'goes' or 'stays')..'\\t'..(back=='death' and 'refused' or back=='risky' and 'goes, said' or 'goes'))"
+                 rcon.print(a.level..'\\t'..level..(v and (' '..math.ceil(v.damage)..'/'..math.floor(v.pool)) or '')..'\\t'..itself..'\\t'..order..'\\t'..((back=='safe' and units==0) and 'goes' or 'stays')..'\\t'..(back=='death' and 'refused' or back=='risky' and 'goes, said' or 'goes')..'\\t'..table.concat(words,' '))"
             ))
             .await?;
             let cells: Vec<&str> = said.split('\t').collect();
-            check!("defense/judges", cells.len() == 6, "scene: {said}");
+            check!("defense/judges", cells.len() >= 6, "scene: {said}");
+            // Each warning: whether it says it may well die there, and whether the way costs that much.
+            for pair in cells.get(6).unwrap_or(&"").split_whitespace() {
+                grave += usize::from(pair.ends_with('1'));
+                if pair != "00" && pair != "11" {
+                    wrong.push(format!(
+                        "{name}, {body}: the warning is {pair} (said grave, is grave)"
+                    ));
+                }
+            }
             println!("table\tjudges\t{name}\t{body}\t{}", cells[..4].join("\t"));
             for (door, got, want) in [
                 ("by itself", cells[2], cells[4]),
@@ -741,6 +754,11 @@ async fn judges(server: &Server) -> R<()> {
             }
         }
     }
+    check!(
+        "defense/judges",
+        grave > 0,
+        "scene: no way costs three quarters"
+    );
     check!("defense/judges", wrong.is_empty(), "{}", wrong.join("; "));
     Ok(())
 }

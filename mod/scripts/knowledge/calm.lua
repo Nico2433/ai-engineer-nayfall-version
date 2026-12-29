@@ -175,6 +175,13 @@ local function units_by(from, to, list, margin)
   return n
 end
 
+-- The warning of an order that goes by a risky way. From three quarters of what it can take, it says it may well die there, and
+-- what would help: nothing asks and nothing is refused.
+local function warning(v)
+  if v.damage < 0.75 * v.pool then return "A risky way: " .. M.seen(v) end
+  return "A risky way, and it may well kill me: " .. M.seen(v) .. ". What would help: " .. M.would_help(v)
+end
+
 -- A trip of the body `e` to `to` and out again, as it is now, by who starts it: `own`, the mod by itself, which goes only a safe way
 -- with nobody that would attack within `corpse` of it; an order goes any way but a sure death. `died`: the figures a trip there that
 -- ended in death was judged by, or nil; the same way with the same body isn't gone twice. Returns why it isn't begun (nil: it is):
@@ -199,7 +206,7 @@ function M.trip(e, to, own, died)
     return "died", v, "I died on that very trip: " .. so .. " (" .. M.seen(v) .. ")"
   end
   if own then return level, v, "a risky way (" .. M.seen(v) .. ")" end
-  return nil, v, "A risky way: " .. M.seen(v)
+  return nil, v, warning(v)
 end
 
 -- Whether anything has changed since a trip with the figures `was` ended in death: what it would take or what it can.
@@ -271,7 +278,7 @@ local function at(p) return math.floor(p.x) .. ", " .. math.floor(p.y) end
 function M.ordered(e, to, short)
   local level, v = M.walk(e, to)
   if level == "safe" then return to end
-  if level == "risky" then return to, "A risky way: " .. M.seen(v) end
+  if level == "risky" then return to, warning(v) end
   local spot = short and M.short_of(e, to)
   if spot and geometry.distance(spot, e.position) >= STEP_BACK then
     -- (Said from where it stops, not from where it was sent.)
