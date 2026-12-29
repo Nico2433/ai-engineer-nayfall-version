@@ -143,7 +143,9 @@
   },
   "stop": {
     "ok": true,
-    "result": {}
+    "result": {
+      "held": "going to your chests for ammo and the rest of your kit: held since Stop, until a new message or Autopilot turned on"
+    }
   },
   "unpaired": {
     "ok": true,
