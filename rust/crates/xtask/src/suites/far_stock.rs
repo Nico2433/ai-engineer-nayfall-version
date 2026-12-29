@@ -116,7 +116,7 @@ async fn craft_while_looking(server: &Server, game: &Game, ready: &str) -> R<()>
     ask_unread(server, game, ready, "game.surfaces[1].find_entity('steel-chest',{100.5,0.5}).clear_items_inside() rec.entity.teleport({30,-25})").await?;
     // (As if its 600 ticks had passed with the base still unread.)
     server
-        .lua("__ai-engineer-nayfall__ storage.engineers[0].job.started=game.tick-601 game.tick_paused=false rcon.print(1)")
+        .lua("__ai-engineer-nayfall__ local r=storage.engineers[0] storage.base_supply.views[r.entity.unit_number].began=game.tick-601 game.tick_paused=false rcon.print(1)")
         .await?;
     wait_ticks(server, 600).await?;
     let said = server
