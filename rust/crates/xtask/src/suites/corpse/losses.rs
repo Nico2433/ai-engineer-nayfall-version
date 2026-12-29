@@ -21,20 +21,27 @@ async fn two(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Crafts waiting on record `r`'s body: `queue` orders two, `waiting` says whether anything of them is still kept.
+const CRAFTS: &str = "local CR = mod('crew.crafts') \
+    local function waiting(r) local c = r.crafts return c ~= nil and (c.now ~= nil or #(c.list or {}) > 0) end \
+    local function queue(r) r.entity.insert{name = 'iron-plate', count = 40} \
+        assert(CR.order(r, {recipe = 'iron-gear-wheel', count = 5, by = 'request', quiet = true}), 'no craft') \
+        assert(CR.order(r, {recipe = 'iron-chest', count = 2, by = 'request', quiet = true}), 'no second craft') assert(waiting(r), 'nothing waits') end ";
+
 /// Pairing while the selected engineer is dead gives no other a second body; a dead one's chat, autopilot and name are its
 /// record's; a body a script took comes back where it was.
 async fn records(server: &Server) -> R<()> {
-    let got = modj(server, &format!("{PLAYER} local one, two = storage.engineers[711], storage.engineers[712] \
-        local first = one.entity storage.selected = storage.selected or {{}} storage.selected[7] = 712 two.entity.die() \
+    let got = modj(server, &format!("{PLAYER}{CRAFTS} local one, two = storage.engineers[711], storage.engineers[712] queue(two) \
+        local first = one.entity storage.selected = storage.selected or {{}} storage.selected[7] = 712 two.entity.die() local left = waiting(two) \
         storage.pairing['123456'] = {{app = 'losses', tick = game.tick}} \
         local function bodies() return game.surfaces[1].count_entities_filtered{{name = 'character'}} end local n = bodies() \
         local gui = mod('gui') local open = gui.open gui.open = function() end local err = mod('bridge_app').pair(p, '123456') gui.open = open \
         storage.apps.losses = nil \
-        rcon.print(helpers.table_to_json({{err = err ~= nil, more = bodies() - n, same = one.entity == first}}))")).await?;
+        rcon.print(helpers.table_to_json({{err = err ~= nil, more = bodies() - n, same = one.entity == first, crafts = left}}))")).await?;
     check_eq!(
         "losses/pair",
         got,
-        json!({"err": false, "more": 0, "same": true}),
+        json!({"err": false, "more": 0, "same": true, "crafts": false}),
         "pairing with the selected one dead"
     );
     // (712 is dead: what its owner's window does acts on its record.)
@@ -55,12 +62,12 @@ async fn records(server: &Server) -> R<()> {
     modl(server, &format!("{PLAYER} local o = game.create_surface('losses') o.request_to_generate_chunks({{0, 0}}, 2) o.force_generate_chunk_requests() \
         local r = storage.engineers[712] local B = mod('engineer_body') B.respawn(p, r) \
         r.entity.teleport(o.find_non_colliding_position('character', {{0, 0}}, 50, 1), o) mod('ship').sweep() rcon.print(1)")).await?;
-    let got = modj(server, &format!("{PLAYER} local r = storage.engineers[712] r.entity.destroy() mod('engineer_body').respawn(p, r) \
-        rcon.print(helpers.table_to_json({{on = r.entity.surface.name}}))")).await?;
+    let got = modj(server, &format!("{PLAYER}{CRAFTS} local r = storage.engineers[712] queue(r) r.entity.destroy() mod('engineer_body').respawn(p, r) \
+        rcon.print(helpers.table_to_json({{on = r.entity.surface.name, crafts = waiting(r)}}))")).await?;
     check_eq!(
         "losses/vanished",
         got,
-        json!({"on": "losses"}),
+        json!({"on": "losses", "crafts": false}),
         "a body a script took comes back where it was, not where an older death was"
     );
     Ok(())

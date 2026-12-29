@@ -10,7 +10,6 @@ local util = require("scripts.core.util")
 local base_supply = require("scripts.job.base_supply")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
-local copies = require("scripts.core.copy")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local danger = require("scripts.knowledge.danger")
@@ -599,18 +598,6 @@ function M.leave_now(rec)
   return {left_vehicle = true, vehicle = route.name(v), position = util.pos(rec.entity.position)}
 end
 
-function M.drive(rec, args)
-  if args.leave and args.x == nil and args.y == nil then return M.leave_now(rec) end
-  if remote.is_group(args) and (args.x == nil or args.y == nil) then util.fail("Several together need x and y (or here true): where they should go") end
-  if args.remote and (args.x == nil or args.y == nil) then util.fail("remote needs x and y (or here true: to where I stand): where the vehicle should go to") end
-  -- A vehicle named and no place: get in.
-  if args.x == nil and args.y == nil and not args.leave then
-    local copy = copies.shallow(args)
-    copy.enter = true
-    return jobs.start(rec, "drive", copy)
-  end
-  if type(args.x) ~= "number" or type(args.y) ~= "number" then util.fail("x and y must be numbers: where to drive (or leave true alone to get out)") end
-  return jobs.start(rec, "drive", args)
-end
+M.is_group = remote.is_group -- (whether the call means several vehicles)
 
 return M

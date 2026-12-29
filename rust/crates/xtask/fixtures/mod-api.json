@@ -4513,8 +4513,8 @@
   },
   "vehicle": {
     "by_remote": "function",
-    "drive": "function",
     "goes_alone": "function",
+    "is_group": "function",
     "is_named": "function",
     "leave_now": "function",
     "orbit": "function",

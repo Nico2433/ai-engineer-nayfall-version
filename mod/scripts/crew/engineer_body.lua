@@ -2,7 +2,6 @@
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local arms = require("scripts.knowledge.arms")
-local crafts = require("scripts.crew.crafts")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
@@ -189,7 +188,6 @@ local function embody(rec, entity)
     util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The engineer's body was taken out of the world (not killed) and the job ended with it, unfinished."})
   end
   rec.entity = entity
-  crafts.reset(rec)
   kit.give_kit(rec)
   M.arm(rec)
   M.decorate(rec)
