@@ -14,6 +14,7 @@ Data decides, words only tell (docs/architecture.md).
 |---|---|
 | `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
 | `words/job_words.lua` | The templates of job/'s codes |
+| `words/pos_text.lua` | A position in words |
 | `words/rate_text.lua` | A rate in words, per second |
 | `words/production_words.lua` | The templates of production/'s codes |
 

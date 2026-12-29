@@ -297,7 +297,7 @@ pub(super) async fn planned(server: &Server) -> R<()> {
         let block = modj(
             server,
             &format!(
-                "{} local block, why if spec then block, why = Sh.plan(spec) else why = unfit end rcon.print(helpers.table_to_json(block or {{why = why}}))",
+                "{} local block, why if spec then block, why = Sh.plan(spec) else why = unfit end rcon.print(helpers.table_to_json(block or {{why = why and mod('words.init').say(why)}}))",
                 spec_lua(what, bus, can)
             ),
         )
@@ -466,7 +466,7 @@ pub(super) async fn being_built(server: &Server) -> R<()> {
     // At one machine an inserter still short is said as what would help.
     modj(server, FIRST_MACHINE).await?;
     let lua = format!(
-        "{} local block, why if spec then block, why = Sh.plan(spec) else why = unfit end rcon.print(helpers.table_to_json({{why = why or 'built'}}))",
+        "{} local block, why if spec then block, why = Sh.plan(spec) else why = unfit end rcon.print(helpers.table_to_json({{why = why and mod('words.init').say(why) or 'built'}}))",
         spec_lua(
             "iron-gear-wheel",
             &["iron-plate"],
@@ -775,7 +775,7 @@ pub(super) async fn past_one_block(server: &Server) -> R<()> {
         local search, start, step = Sh.start(spec), C.start, C.step C.start = function() return {{}} end \
         C.step = function(w) w.result = {{rate = search.count == 1 and per or search.count * per * 0.75, limit = {{what = 'the inserter', x = 0, y = 0}}}} return true end \
         local ok, err = pcall(function() for _ = 1, 100000 do if Sh.step(search) then break end end end) C.start, C.step = start, step assert(ok, err) \
-        local b = search.block rcon.print(helpers.table_to_json({{rate = b.rate / per, why = b.instead_of.why, want = string.format('%.2f', 1.5 * per)}}))",
+        local b = search.block rcon.print(helpers.table_to_json({{rate = b.rate / per, why = mod('words.init').say(b.instead_of.why), want = string.format('%.2f', 1.5 * per)}}))",
         spec_lua(RED, &["iron-plate", "copper-plate"], "function() return true end"))).await?;
     check!(
         T,

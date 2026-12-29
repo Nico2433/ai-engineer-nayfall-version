@@ -72,8 +72,7 @@ function M.side_of(bus, want)
   for _, side in ipairs({1, -1}) do
     if bus_read.side_name(bus, side) == want then return side end
   end
-  return nil, "the bus heads " .. bus_read.heading(bus) .. ", so a block stands " .. bus_read.side_name(bus, -1) .. " or " ..
-    bus_read.side_name(bus, 1) .. " of it, not " .. want .. ". Ask again with one of those sides"
+  return nil, {code = "wrong_side", heading = bus_read.heading(bus), left = bus_read.side_name(bus, -1), right = bus_read.side_name(bus, 1), want = want}
 end
 
 -- The search for a site by `mark` (a map position), on the side `want` names when one was asked for. `before`: the splitter of ours furthest up these lines, if any. A tap

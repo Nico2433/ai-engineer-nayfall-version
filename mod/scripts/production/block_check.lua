@@ -226,9 +226,9 @@ local function loads(c, errors)
   local demand, best = {}, {rate = math.huge}
   local lane_load, taken, put_load = {}, {}, {}
   local direct = {} -- what a maker hands straight to another machine
-  local function limit(kind, what, e, capacity, load) -- (`kind`: what asks; `what`: the words)
+  local function limit(kind, what, e, capacity, load, item) -- (`kind`: what asks, `item`: of which; `what`: the words)
     if load > 0 and capacity / load < best.rate - 1e-9 then
-      best = {rate = capacity / load, limit = {kind = kind, what = what, x = e.x, y = e.y, capacity = capacity}}
+      best = {rate = capacity / load, limit = {kind = kind, item = item, what = what, x = e.x, y = e.y, capacity = capacity}}
     end
   end
   for _, item in ipairs(c.order) do
@@ -236,7 +236,7 @@ local function loads(c, errors)
     local want = item == c.block.goal and 1 or demand[item] or 0
     for _, m in ipairs(makers) do
       local out = want / #makers
-      limit("machine", "the " .. item .. " machine", m, m.step.yield * m.step.per_s, out)
+      limit("machine", "the " .. item .. " machine", m, m.step.yield * m.step.per_s, out, item)
       local crafts = out / m.step.yield
       for _, need in ipairs(m.step.ins) do
         local r = crafts * need.amount
@@ -332,7 +332,7 @@ local function loads(c, errors)
   end
   for _, n in ipairs(sorted.keys(c.sources)) do
     local s = c.sources[n]
-    if s.rate then limit("line", "what the " .. s.item .. " line has left", s, s.rate, s.load or 0) end
+    if s.rate then limit("line", "what the " .. s.item .. " line has left", s, s.rate, s.load or 0, s.item) end
     s.load = nil
   end
   return best

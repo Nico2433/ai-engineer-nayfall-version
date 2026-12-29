@@ -36,7 +36,7 @@ return function(b, rec)
       end
       found[#found + 1] = {from = pole.position, to = to, d = best}
     end
-    if not found[1] then return nil, "no powered electric pole within " .. POWER_FAR .. " tiles of the block's ground", false, "NO_POWER" end
+    if not found[1] then return nil, {code = "no_pole_near", tiles = POWER_FAR}, false, "NO_POWER" end
     table.sort(found, function(a, c)
       if a.d ~= c.d then return a.d < c.d end
       if a.from.x ~= c.from.x then return a.from.x < c.from.x end
@@ -56,8 +56,7 @@ return function(b, rec)
   local line, item = poles.way(e, poles.usable(e, rec), b.names.pole, from.from, from.to, avoid, nil, true)
   if last then
     b.run = nil
-    return nil, "no way for poles from " .. geometry.short_text(from.from) .. " to the block" ..
-      (line and " that keeps off the ground another plan or goal holds" or ": water, cliffs or buildings in between take no pole"), false, "NO_POWER"
+    return nil, {code = "no_poles_way", from = {x = from.from.x, y = from.from.y}}, false, "NO_POWER"
   end
   if not line then return nil, nil, true end
   b.run = nil

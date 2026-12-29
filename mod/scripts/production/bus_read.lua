@@ -374,12 +374,14 @@ function M.describe(bus)
   return out
 end
 
--- " coal isn't on the bus here: ..." for each item of `further` that `wanted` (a sentence naming items) asks for.
-function M.further_text(bus, wanted)
+-- " coal isn't on the bus here: ..." for each item of `further` that `why` (block_plan's bus_lacks) names.
+function M.further_text(bus, why)
+  local wanted = {[why.item] = true}
+  for _, x in ipairs(why.lacks) do wanted[x.name] = true; if x.of then wanted[x.of] = true end end
   local out = ""
   for _, item in ipairs(sorted.keys(bus.further or {})) do
     local n = bus.further[item]
-    if wanted:find(item, 1, true) then
+    if wanted[item] then
       out = out .. " " .. item .. " isn't on the bus here, but it is " .. math.abs(n) .. " tiles further " ..
         COMPASS[(bus.dir + (n > 0 and 0 or 2)) % 4 + 1] .. ": ping there."
     end

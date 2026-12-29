@@ -1,5 +1,6 @@
 -- The sentences of production/'s reasons (words/init.lua).
 local rates = require("scripts.words.rate_text")
+local pos_text = require("scripts.words.pos_text")
 
 -- (`drill`: the item to put down, where one is known.)
 local function by_hand(drill)
@@ -9,6 +10,11 @@ end
 
 local function a_bus(r)
   return "a bus is two belts or more side by side, going the same way, at most " .. r.gap .. " free tiles apart, each " .. r.run .. " tiles or longer"
+end
+
+local function one_of(items)
+  if #items < 2 then return items[1] end
+  return table.concat(items, ", ", 1, #items - 1) .. " or " .. items[#items]
 end
 
 local function ask(rate)
@@ -153,6 +159,103 @@ return {
   end,
   machine_not_built = function(r)
     return "can't build " .. r.machine .. "s for " .. r.item .. " yet"
+  end,
+
+  -- Why no block is hung from a bus for an item (block_plan, block_columns, block_shape). bus_lacks: `lacks`,
+  -- {{name, of = what takes it, nil: the item}}.
+  recipe_no_step = function(r)
+    return "the recipe " .. r.recipe .. " is no step of making " .. r.item .. " from this bus"
+  end,
+  bus_lacks = function(r)
+    local lacks = {}
+    for _, x in ipairs(r.lacks) do lacks[#lacks + 1] = x.of and (x.name .. " (for " .. x.of .. ")") or x.name end
+    return r.item .. " takes " .. table.concat(lacks, " and ") .. ", which no line of the bus carries"
+  end,
+  not_from_solids = function(r)
+    return r.item .. " (recipe " .. r.recipe .. ") isn't made by an assembling machine from solids: not in a block yet"
+  end,
+  recipe_unresearched = function(r)
+    return "the recipe " .. r.recipe .. " isn't researched yet"
+  end,
+  no_recipe_makes = function(r)
+    return "nothing makes " .. r.item .. " by recipe here"
+  end,
+  already_line = function(r)
+    return r.item .. " is already a line of the bus"
+  end,
+  feeders_dont_fit = function(r)
+    return r.item .. " needs more machines feeding it than fit beside it: with " .. r.item .. " on the bus it can be hung"
+  end,
+  block_items_over = function(r)
+    return "it takes " .. r.count .. " items and a block carries " .. r.max
+  end,
+  -- `bus`: how many more it takes from the bus; `made`: the parts it makes.
+  block_parts_over = function(r)
+    return "it takes " .. r.count .. " parts made here" .. (r.bus > 0 and " beside " .. r.bus .. " from the bus" or "") ..
+      ", more than a block lays: put " .. one_of(r.made) .. " on the bus"
+  end,
+  nothing_by_belt = function(r)
+    return r.item .. " takes nothing a belt brings"
+  end,
+  column_no_reach = function(r)
+    return "no inserter here reaches the " .. r.belt .. " belt from the " .. (r.left and "left" or "right") .. " column"
+  end,
+  no_outer_arm = function(r)
+    return "no inserter puts " .. r.item .. " on the outer belt"
+  end,
+  no_handing_arm = function()
+    return "no inserter to hand parts on"
+  end,
+  no_parts_arm = function()
+    return "no inserter takes the parts off the belt"
+  end,
+  no_product_arm = function()
+    return "no inserter puts the product on its belt"
+  end,
+  no_emptying_arm = function()
+    return "no inserter empties the product belt"
+  end,
+  parts_from_bus = function(r)
+    return "making its parts takes " .. table.concat(r.items, " and ") .. " from the bus, more than a block brings them: put " ..
+      one_of(r.made) .. " on the bus"
+  end,
+  -- (Rates here are a second's.)
+  block_most = function(r)
+    return string.format("one block makes %.2f/s at most: more machines than it takes", r.most)
+  end,
+  lines_most = function(r)
+    return string.format("the lines leave %.2f/s at most: %s", r.most, r.limit)
+  end,
+  lane_most = function(r)
+    return string.format("one lane of %s brings %.2f/s: the block gives %.2f/s at most", r.item, r.lane, r.most)
+  end,
+  -- What holds a drawn block's rate back: `kind` as block_check's limit, `item` of a machine or a line. (Said to the
+  -- player: no tile of the block, which means nothing to them.)
+  held_to = function(r)
+    local what = ({loader = "the loader", inserter = "the inserter", chests = "the inserters into the chests",
+      lane = "a belt lane inside it"})[r.kind] or
+      (r.kind == "machine" and ("the " .. r.item .. " machine") or ("what the " .. r.item .. " line has left"))
+    return string.format("%s holds it to %.2f/s", what, r.rate)
+  end,
+  bigger_block = function(r, to, say)
+    return "a bigger one: " .. say(r.because, to)
+  end,
+  arms_too_slow = function()
+    return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
+      "inserter stack research would make it possible"
+  end,
+  too_many_for_block = function()
+    return "more machines than one block takes"
+  end,
+  no_pole_near = function(r)
+    return "no powered electric pole within " .. r.tiles .. " tiles of the block's ground"
+  end,
+  no_poles_way = function(r)
+    return "no way for poles from " .. pos_text.short(r.from) .. " to the block: water, cliffs or buildings in between take no pole"
+  end,
+  wrong_side = function(r)
+    return "the bus heads " .. r.heading .. ", so a block stands " .. r.left .. " or " ..
+      r.right .. " of it, not " .. r.want .. ". Ask again with one of those sides"
   end,
 
   -- `name`: the resource (all of these until the next blank line).
