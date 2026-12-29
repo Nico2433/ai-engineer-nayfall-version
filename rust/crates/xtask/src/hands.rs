@@ -11,7 +11,10 @@ const HAND: [&str; 3] = ["job/base_supply_hand", "core/inventory", "core/util"];
 const WINDOWS: &str = "ui/";
 /// The supply engine: `base_supply` and its parts, and `supply`.
 fn supply(file: &str) -> bool {
-    file == "job/supply" || file == "job/base_supply" || file.starts_with("job/base_supply_")
+    file == "job/supply"
+        || file == "job/supply_count"
+        || file == "job/base_supply"
+        || file.starts_with("job/base_supply_")
 }
 
 /// The moves and takes, seen in a line.

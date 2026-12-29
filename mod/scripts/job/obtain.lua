@@ -73,6 +73,7 @@ local function plan(rec, st, short)
     local anyway = supply.look_over(rec)
     local a = supply.where(rec, {item = st.item, need = short, row = st.row, exclude = st.exclude, long = true, broke = st.broke, anyway = anyway, by = st.by})
     if a.state == "wait" and (not anyway or a.lines[1]) then return false end
+    st.keeps = a.keeps
     if a.round then
       st.steps = takes(rec, st, a.lines, short)
     elseif a.lines[1] and a.lines[1].whose ~= "force" then

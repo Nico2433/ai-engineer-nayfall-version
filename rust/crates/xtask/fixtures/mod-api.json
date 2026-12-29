@@ -629,6 +629,7 @@
     "chests_holding": "function",
     "choose": "function",
     "classify": "function",
+    "code": "function",
     "drop": "function",
     "enqueue": "function",
     "far": "function",
@@ -2982,6 +2983,7 @@
     "ghost_preflight": "function",
     "ghost_reserved": "function",
     "ghosts_in": "function",
+    "give_back": "function",
     "give_plan": "function",
     "give_task": "function",
     "give_tick": "function",
@@ -3025,6 +3027,7 @@
     "on_task_lost": "function",
     "order_pickup": "function",
     "over": "function",
+    "over_again": "function",
     "owe": "function",
     "patches": "function",
     "path_finished": "function",
@@ -4179,6 +4182,7 @@
     "by_index": "function",
     "count": "function",
     "find": "function",
+    "have": "function",
     "left": "function",
     "look_over": "function",
     "machines_with": "function",
@@ -4203,6 +4207,9 @@
     "pick": "function",
     "route": "function",
     "worth": "function"
+  },
+  "supply_count": {
+    "<module>": "function"
   },
   "supply_decide": {
     "ROWS": "table",
@@ -4437,6 +4444,7 @@
     "energy_kind": "function",
     "engineer_ids": "function",
     "engineer_order": "function",
+    "expected": "function",
     "facing": "function",
     "fail": "function",
     "feed_turret": "function",

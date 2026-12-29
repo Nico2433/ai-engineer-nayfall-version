@@ -206,10 +206,11 @@
 1 so-far job/craft_gather: it tells its asker what is still being looked for
 1 so-far core/kept: a local named part, not the flag
 1 look-clock job/look: the door's own wait for the clock's answer
-2 look-clock job/supply: supply handing the view's answer on as supply.ready
+2 look-clock job/supply_count: the counts' own "is it read", handed on as "still looking"
 2 raw-count job/jobs_own_stock: defines stocked, which counts what the engineer has set up
 4 raw-count job/supply: supply's own facts for a list's next step: obtain waits for the look before them
-2 so-far job/supply: defines so_far; its own early drills go on with what shows
+1 so-far job/supply: its own early drills go on with what shows
+2 so-far job/supply_count: defines so_far; have asks the take what shows, the index added while unread
 1 count job/kind_steps: part: an older step asks again under the take's other name, and waits while it looks
 1 so-far job/kind_steps: a list on its way waits while it looks, then goes on with what shows
 1 raw-count job/supply_given: what is left of a better quality: it says only what there is, as far as looked through

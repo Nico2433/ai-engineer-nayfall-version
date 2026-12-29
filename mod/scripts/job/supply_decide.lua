@@ -9,11 +9,11 @@ local D = {}
 -- `again`: the row a take that fell short is asked again by, where it isn't its own. (One for each way it was asked before; they go with their askers.)
 -- `calm`: a far place whose way is sure death isn't gone to.
 -- `given = "anywhere"`: a given place is gone to however far, and not where the way there is sure death. `kit = "given"` (rounds): the kit chests count among them.
--- For the long way alone (D.long): `kit = "last"`: a kit chest comes after all else, from `kit()`, not among what was given. (No round has one: the gatherer lists none.) `waits`: it stands at a maker for its share. `beside`: it goes at all only when a given chest or the force has some.
+-- `kit = "first"` or "last": a kit chest comes before or after all else (`last`: only for its owner's ask), not among what was given. (No round has one: the gatherer lists none.) `waits`: it stands at a maker for its share. `lists = false`: of these two a list of takes has neither. For the long way alone (D.long): `beside`: it goes at all only when a given chest or the force has some.
 D.ROWS = {
   any = {own = true, given = true, force = true, far = true, calm = true}, -- keep-fed, better rounds, a clear's ammo, a craft's raw parts
-  order = {own = true, given = true, force = true, far = "part", waits = true, calm = true, kit = "last"}, -- give, insert, place
-  order_big = {own = true, given = true, force = true, beside = true, kit = "last"}, -- the same, a big order that drills should make
+  order = {own = true, given = true, force = true, far = "part", waits = true, calm = true, kit = "last", lists = false}, -- give, insert, place
+  order_big = {own = true, given = true, force = true, beside = true, kit = "last", lists = false}, -- the same, a big order that drills should make
   craft_made = {own = true, given = true, force = true, far = true, keeps = "left", calm = true}, -- a craft's made parts
   quality = {own = true, given = true}, -- a ghost's part, at its quality
   own_parts = {own = true}, -- a goal's parts, out of its own buildings
@@ -23,6 +23,11 @@ D.ROWS = {
   gear = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true}, -- arming, the kit
   gear_part = {own = true, given = true, force = true, far = "part", keeps = "left", put_away = "left", calm = true}, -- the same: how much a trip brings
   gear_near = {own = true, given = true, force = true, keeps = "left", put_away = "left"}, -- the same: how much is about
+  -- What the next pieces turn, a cell at a time, each set to what its askers get today:
+  craft = {own = true, given = true, force = true, far = true, keeps = "left", calm = true}, -- a craft's parts (today: craft_made)
+  build = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true}, -- its own works' parts
+  build_order = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true}, -- a player's ghosts
+  feed = {own = true, given = true, force = true, far = true, calm = true}, -- a standing order's, and its goals' machines
   -- a mend's repair pack, the artillery's shells, a vehicle's fuel and rounds
   supplies = {own = true, given = "anywhere", force = true, far = "part", keeps = "left", put_away = "left", calm = true, kit = "given"},
 }

@@ -329,7 +329,11 @@ pub(super) async fn words(server: &Server) -> R<()> {
     );
     // (Some is in the pack: that comes first, and the rest is a note of the reply. Put there: what the engineer happened to
     // have fetched by now varied from run to run, and with none the reply is the note alone.)
-    lua(server, "storage.engineers[0].entity.insert{name = 'coal', count = 5} rcon.print(1)").await?;
+    lua(
+        server,
+        "storage.engineers[0].entity.insert{name = 'coal', count = 5} rcon.print(1)",
+    )
+    .await?;
     let r = game.tool("find", json!({"name": "coal"})).await?;
     check!(
         C,
