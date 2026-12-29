@@ -17,6 +17,7 @@ local bus = require("scripts.production.bus")
 local lines = require("scripts.production.lines")
 local belt_line = require("scripts.production.belt_line")
 local reach = require("scripts.knowledge.reach")
+local feed = require("scripts.job.feed")
 local site = require("scripts.knowledge.site")
 local fluid_line = require("scripts.production.fluid_line")
 local piped = require("scripts.production.piped_column")
@@ -118,14 +119,15 @@ function P.init(M, shared)
   -- (`F.chest_at`). Nil when nothing fuels it now.
   local FLUID_CHEST_CHECK = 600
 
-  local function fluid_fuel(e, goal, proto, home)
+  local function fluid_fuel(rec, goal, proto, home)
+    local e = rec.entity
     local burner = proto.burner_prototype
     if not burner then return nil, false, {} end
     local surface = e.surface
     local fuel = goals.burner_fuel(proto, surface, e.force, home)
     if fuel then return fuel, true, {} end
-    local held, q = reach.held_fuel(burner, e)
-    if held and q == "normal" then return held, false, {} end
+    local held = feed.choose(rec, proto, nil, feed.asked(rec, goals.work_fuel(e, 1), home))
+    if held and e.get_item_count({name = held, quality = "normal"}) > 0 then return held, false, {} end
     local F = goal.block.fluid
     if goal.origin ~= "PLAYER" or game.tick < (F.chest_at or 0) then return nil, false, {} end
     local chests = containers.starters(surface, home)
@@ -165,7 +167,7 @@ function P.init(M, shared)
     local extra, fuel
     if proto.burner_prototype and not standing then
       local made, chests
-      fuel, made, chests = fluid_fuel(e, goal, proto, home)
+      fuel, made, chests = fluid_fuel(rec, goal, proto, home)
       if fuel and e.get_item_count(fuel) < FLUID_FUEL then
         if made then extra = {{fuel, FLUID_FUEL}}
         else
@@ -338,7 +340,7 @@ function P.init(M, shared)
         local m = fluid_line.machine(rec, goal)
         local fi = m and m.prototype.burner_prototype and m.get_fuel_inventory()
         if fi and fi.is_empty() then
-          local fuel, made, chests = fluid_fuel(e, goal, m.prototype, home)
+          local fuel, made, chests = fluid_fuel(rec, goal, m.prototype, home)
           if fuel then
             local held = e.get_item_count(fuel)
             if made and held == 0 then
@@ -357,12 +359,13 @@ function P.init(M, shared)
         local function refuel(ins)
           local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
           if not (ifuel and ifuel.is_empty()) then return false end
-          local burner = ins.prototype.burner_prototype
-          local world = goals.fuel_item(e.surface, e.force)
-          local pick, q = world, "normal"
-          if not (reach.burns(burner, world) and e.get_item_count(world) > 0) then pick, q = reach.held_fuel(burner, e) end
-          if pick then
-            steps[#steps + 1] = {action = "insert", item = pick, quality = q, count = math.min(util.PRIME_FUEL, e.get_item_count({name = pick, quality = q})),
+          -- (The fuel the round would give it: what is held for something else isn't burnt.)
+          local ask = feed.asked(rec, goals.work_fuel(e, 1), ins.position)
+          local pick = feed.choose(rec, ins.prototype, ins, ask)
+          local q = pick and ask.quality[pick] or "normal"
+          local held = pick and e.get_item_count({name = pick, quality = q}) or 0
+          if held > 0 then
+            steps[#steps + 1] = {action = "insert", item = pick, quality = q, count = math.min(util.PRIME_FUEL, held),
               x = ins.position.x, y = ins.position.y, expect_unit = ins.unit_number}
             return true
           end

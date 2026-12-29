@@ -20,7 +20,7 @@
 1 can-place production/fluid_line_search: a pump spot, then warmth checked
 1 can-place production/fluid_line_sites: a pump spot, then warmth checked
 1 can-place production/pipe_net: a pipe spot, then its neighbours
-1 coal job/feed_decide: the drill's rule, moved from goals_capabilities (which owns the row): a drill takes coal or the world's fuel
+2 coal job/feed_decide: the drill's rule, moved from goals_capabilities (which owns the row): a drill takes coal or the world's fuel, and coal is not held back like another kind of fuel
 1 coal job/jobs_making: a coal loop only where the starter fuel is coal
 1 create combat/defense_artillery: the artillery remote's flare (a character needs the remote in the pack to throw it)
 4 create compat/lignumis: Lignumis's rocket ride: the copy silo and its fire
@@ -180,6 +180,15 @@
 7 feed-trip production/farm_run: a farm's own trip, goes to the round with obtain's step 8
 1 feed-trip production/outpost_run: an outpost's fuel, in its own trip, goes to the round with obtain's step 8
 1 feed-trip production/stash: puts away into storage chests, feeds nothing, stays
+3 fuel-choice production/goals_capabilities: the fuel a plan counts on for a burner not yet built, building's
+2 fuel-choice auto/autopilot_steam: what a plan carries to a boiler it puts up, building's
+1 fuel-choice auto/autopilot_electric: what a plan carries to a furnace it puts up, building's
+7 fuel-choice combat/vehicle: a vehicle's fuel, the most energy on purpose, arming's step 6 and obtain's step 5
+1 fuel-choice combat/kit_fetch: the kit's fetch, arming's
+1 fuel-choice core/grid: what an equipment grid burns, arming's
+3 fuel-choice knowledge/fuel: what stands in where the world has nothing to burn: a fact of the world
+3 fuel-choice core/proto: the choice by energy itself, which FEED, a vehicle, a grid and the kit ask
+2 fuel-choice knowledge/reach: the best held of what burns in a burner, which FEED and a plan ask
 3 raw-count auto/autopilot_acquire: defines to_hand, its own count, with the index added while unread; every asker of it is a line here
 1 raw-count auto/autopilot_upkeep: coal for a round, with what the index holds added while unread
 1 raw-count auto/replace: the best vehicle, to_hand's count
@@ -219,3 +228,9 @@
 1 count job/kind_steps: part: an older step asks again under the take's other name, and waits while it looks
 1 so-far job/kind_steps: a list on its way waits while it looks, then goes on with what shows
 1 raw-count job/supply_given: what is left of a better quality: it says only what there is, as far as looked through
+3 fuel-choice auto/autopilot_hand: a hand machine's first fuel, by its own walk through all fuels: FEED's later
+1 fuel-choice production/cells_build: the starter chest a fluid line may take from, a store: obtain's step 8
+1 fuel-choice knowledge/world_facts: what the worlds burn: a fact of the world
+1 fuel-choice production/goals_farms: what a farm's seed loop can burn, the farm's own
+2 fuel-choice production/goals_fixture: the fuel a plan counts on, building's
+1 fuel-choice production/outside: what may be brought from another planet: planning's
