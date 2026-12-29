@@ -107,6 +107,8 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Leaves an ordered deposit alone until the chest has none of that item. This protection doesn't apply when a drill, inserter or loader fills the chest | Automatic supply | `core/put_away.lua` | `keep-fed` → [engine.rs](../rust/crates/xtask/src/suites/keep_fed/engine.rs) `PUT`, `FILLED`, `FAR_PUT`, `AWAY_PUT`, `OLD_CHEST` | tested for ordinary and drill-fed chests |
 | Uses room in an existing stack; chooses another spot if a player removes the storage chest | Automatic storage | `production/stash.lua` | `audit/stash_room`, `audit/stash_taken` | tested |
 | Sets aside what an order took or a build went for, so routine kit and armor crafts don't spend it | Craft reservations | `crew/crafts_spoken.lua` | `audit/sent_for`: 45 plates stay plates; separate counts for orders and builds | tested |
+| Goes on past a machine of a goal or a lab that refuses, and leaves it a while, naming it, without blocking the goal | Feeding | `auto/autopilot_actions.lua`, `auto/autopilot_core.lua` | `keep-fed`: a goal of three machines; a take that fails still ends the trip; a list longer than one job goes on next trip | tested |
+| Leaves what a walk to is sure death, whatever it came to feed, and says so | Feeding | `auto/autopilot_actions.lua` | `keep-fed`: a lab among spitters | tested |
 | Avoids interrupting a storage trip to fetch fuel | Refuelling | `auto/autopilot_upkeep.lua` | `audit/refuel` | tested |
 | Requires confirmation to mine someone else's ordinary chest | `pick_up` with `force` | `job/kind_pickup.lua` | `defense/c79-pickup`: refused with take and `force: true` as the ways out, the chest left standing; mined with `force: true` | tested |
 | Returns input from its stalled recycler; reports a dry furnace | Machine feeding | `core/smelter.lua` | `planets/busy-machines`: aged wait, gears returned | tested |
@@ -175,7 +177,9 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Fires an empty tank's guns remotely | `drive` | `combat/vehicle_remote.lua` | `defense/remote-engine`: no shot, no damage | not there |
 | Moves a spidertron across water | `drive` | `combat/vehicle.lua` | `defense/spider`: within five tiles | tested |
 | Fires rockets from a spidertron's trunk during a clear | `clear` | `combat/defense_vehicle.lua` | `defense/vehammo`, opt-in `spider-trunk` | tested |
+| A Stop holds mending, and what is damaged isn't forgotten: a new message or Autopilot lets it go | Stop | `job/jobs.lua`, `job/jobs_break.lua` | `defense/stopmend` | tested |
 | Uses repair packs after hitting friendly walls | Collision repairs | `combat/mend.lua` | `defense/hit` | tested |
+| A bite on a silo, a tank, a logistic chest or another building of a base is an attack on it, and it is mended | Attack reports and repairs | `events/events_combat.lua`, `combat/mend.lua` | `defense/bittensilo` | tested |
 | Equips one vehicle and remembers which one across a supply trip | `defense arm` | `combat/defense_arm.lua` | `defense/c79-vehicle`, `defense/armchests` | tested |
 | Restores a hidden driver after using the seat | `drive` | `crew/vehicle_route.lua` | `vehicle-seat`: the pilot drives it again | tested |
 | Tracks a named vehicle through an AAI swap | `memory vehicle` | `crew/memory_vehicles.lua` | `vehicle-seat`: still remembered, driven by its name | tested |

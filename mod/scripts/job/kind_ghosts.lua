@@ -21,7 +21,10 @@ local jobs_making = require("scripts.job.jobs_making")
 local drill_fed, raw_for, raw_source, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.raw_source, jobs_making.supplied, jobs_making.wait_for_drills
 local in_store = jobs_making.in_store
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
-local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.ghost_unobtainable
+local ground = require("scripts.job.ground")
+local geometry = require("scripts.core.geometry")
+local site = require("scripts.knowledge.site")
+local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable
 local SOURCES = 6 -- sources one errand for a part goes round
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
@@ -114,6 +117,11 @@ local function ghost_result(job, left)
   if job.to_robots then
     said[#said + 1] = "Left " .. job.to_robots .. " ghosts to the construction robots" ..
       (job.robots_make and ": the base makes what those take into their network." or " now that they cover them (in range, powered and stocked with what they take).")
+  end
+  local cold = job.cold
+  if cold then
+    said[#said + 1] = cold.name .. " at " .. geometry.short_text(cold.position) .. (cold.n > 1 and (" and " .. (cold.n - 1) .. " more") or "") ..
+      ": " .. site.cold_note(game.surfaces[cold.surface], cold.position) .. "."
   end
   if #robots > 0 then said[#said + 1] = "Construction robots built the ones under built_by_robots before the engineer got there." end
   if job.lacks and #job.skipped > 0 then said[#said + 1] = "No drills were built for it: " .. job.lacks .. ". Tell your owner what is missing and ask where to take it from." end
@@ -239,6 +247,26 @@ function M.ghosts_in(rec, args, center, radius)
   return out
 end
 
+-- The result, once all that was built where it may freeze has been asked, a few a tick (GHOST_CHECKS): built where it freezes, as by
+-- hand, it is said once, at the end, when what heats in the same paste stands. Nil while asking: `job.ending` holds what was left.
+local function finish(job, left)
+  local made = job.made or {}
+  local from = job.judged or 0
+  job.judged = math.min(#made, from + GHOST_CHECKS)
+  for i = from + 1, job.judged do
+    local b = made[i]
+    if b.valid and not site.stays_warm(b.surface, b.name, b.position, util.direction_index(b.direction) or 0) then
+      job.cold = job.cold or {name = b.name, surface = b.surface.index, position = b.position, n = 0}
+      job.cold.n = job.cold.n + 1
+    end
+  end
+  if job.judged < #made then
+    job.ending = left or false
+    return nil
+  end
+  return ghost_result(job, left)
+end
+
 -- Ends the job when construction robots can do all that is left (working by hand while they couldn't: a roboport recharging, items
 -- missing). Returns the result, or nil.
 local function hand_over(rec, job)
@@ -255,7 +283,7 @@ local function hand_over(rec, job)
   job.making = nil
   job.to_robots = (job.to_robots or 0) + #rest
   engineer.halt(rec)
-  return ghost_result(job, nil)
+  return finish(job, nil)
 end
 
 local kind_ghosts = {
@@ -336,16 +364,17 @@ local kind_ghosts = {
       job.preflight = nil
       lack_words(job, M.ghost_preflight(rec, job.todo, {x = p.x, y = p.y}, p.radius, p.name, p.keep, p.none))
     end
+    if job.ending ~= nil then return finish(job, job.ending or nil) end
     if game.tick - job.started > GHOST_JOB_TICKS then
       job.making = nil
       engineer.halt(rec)
-      return ghost_result(job, #job.todo - job.index + 1)
+      return finish(job, #job.todo - job.index + 1)
     end
     -- Getting an item (a job from get_items): run it to its end (GHOST_MAKING at most), then look again.
     -- Working by hand while the robots can't (the personal roboport recharging, no free robots): once they cover what is left, hand it over.
     if not job.by_hand and (game.tick - job.started) % GHOST_HANDOVER_TICKS == 0 then
       local result = hand_over(rec, job)
-      if result then return result end
+      if result or job.ending ~= nil then return result end
     end
     if job.first then
       job.making, job.making_since, job.first, job.from_base = kinds.steps.start(rec, {steps = job.first}), game.tick, nil, true
@@ -386,6 +415,17 @@ local kind_ghosts = {
       end
       return nil
     end
+    -- (Turned back: it ends once, where it got back to, as one that failed; no ghost after it is fetched for or walked to.)
+    if job.turned then
+      local ok, why = pcall(approach, rec, job, job.turned, 3)
+      if ok then return nil end
+      local up, left = {}, 0
+      for name, n in pairs(job.built) do up[#up + 1] = n .. " " .. name end
+      table.sort(up)
+      for i = job.index, #job.todo do if job.todo[i].ghost.valid then left = left + 1 end end
+      util.fail((type(why) == "table" and why.message or tostring(why)) .. ". Built: " .. (up[1] and table.concat(up, ", ") or "nothing") ..
+        "; " .. left .. (left == 1 and " ghost" or " ghosts") .. " left: call build_ghosts again for them")
+    end
     if job.retry_at and game.tick < job.retry_at then return nil end
     job.retry_at = nil
     local function go_on()
@@ -404,7 +444,7 @@ local kind_ghosts = {
       g = job.todo[job.index]
       if not g then
         engineer.halt(rec)
-        return ghost_result(job, nil)
+        return finish(job, nil)
       end
       if not g.ghost.valid then
         -- (Built or removed by someone else meanwhile: counted either way, never passed over unsaid.)
@@ -412,7 +452,7 @@ local kind_ghosts = {
         job.index, job.walk, job.since = job.index + 1, nil, nil
         g = nil
       elseif not g.checked then
-        local why = ghost_refusal(rec, job, g.ghost)
+        local why = ghost_refusal(rec, job, g.ghost) or unsafe_spot(rec, job, g.ghost)
         -- (A kind already found wanting is skipped with the one reason.)
         why = why or job.cant[g.item .. "/" .. g.quality]
         if why then skip(g, why); g = nil else g.checked = true end
@@ -433,7 +473,7 @@ local kind_ghosts = {
     if g.robots and not job.by_hand and not job.asked_robots then
       job.asked_robots = true
       local result = hand_over(rec, job)
-      if result then return result end
+      if result or job.ending ~= nil then return result end
     end
     if g.made and e.get_item_count({name = g.item, quality = g.quality}) < g.per then
       job.to_robots, job.robots_make = (job.to_robots or 0) + 1, true
@@ -516,7 +556,7 @@ local kind_ghosts = {
         end
         local o = job.todo[scan.cursor]
         scan.cursor, checks = scan.cursor + 1, checks + 1
-        if o.item == g.item and o.quality == "normal" and not (o.robots and not g.robots) and o.ghost.valid and not ghost_refusal(rec, job, o.ghost) then
+        if o.item == g.item and o.quality == "normal" and not (o.robots and not g.robots) and o.ghost.valid and not (ghost_refusal(rec, job, o.ghost) or unsafe_spot(rec, job, o.ghost)) then
           scan.want = scan.want + o.per
         end
       end
@@ -530,7 +570,7 @@ local kind_ghosts = {
       job.scan_since = job.scan_since or game.tick
       if not base_ready(rec, job.scan_since) then return nil end
       job.scan_since = nil
-      local refusal = ghost_refusal(rec, job, ghost)
+      local refusal = ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost)
       if refusal then return skip(g, refusal) end
       local stock = stocked(rec)
       local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
@@ -660,12 +700,18 @@ local kind_ghosts = {
         end
       end
     end
-    local refusal = ghost_refusal(rec, job, ghost)
+    local refusal = ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost)
     if refusal then return skip(g, refusal) end
     local name = g.name
     local collided, entity, proxy = ghost.revive{raise_revive = true, overflow = e.get_main_inventory()}
     if collided == nil then
-      if g.again then return skip(g, "something is in the way") end
+      if g.again then
+        -- (The game has said no: GROUND names what stands there, a car that only passes by too.)
+        local entity = ghost.type == "entity-ghost"
+        local there = entity and ground.at(rec, {name = ghost.ghost_name, position = ghost.position,
+          direction = util.direction_index(ghost.direction) or 0}, "blueprint")
+        return skip(g, there and there.no == "taken" and "in the way: " .. ground.said(there) or "something is in the way")
+      end
       -- (The landfill under it may come later in the list, or a player or a car stands there for a moment: tried once more after the
       -- rest, but before what is left to the robots, which are handed theirs once nothing else is left.)
       g.again = true
@@ -678,7 +724,13 @@ local kind_ghosts = {
     job.built[name] = (job.built[name] or 0) + 1
     job.tries[key] = 0
     if proxy and proxy.valid then job.requests[name] = (job.requests[name] or 0) + 1 end
-    if entity and entity.valid then build_site.registered(rec, entity) end
+    if entity and entity.valid then
+      build_site.registered(rec, entity)
+      if site.cold(entity.surface) then
+        job.made = job.made or {}
+        job.made[#job.made + 1] = entity
+      end
+    end
     return go_on()
   end,
 }

@@ -139,6 +139,8 @@ Date: 26. 12. 2026
     - A siege stopped or replaced while firing: it lets go of the trigger instead of shooting on until its rounds are gone.
     - Told to clear a nest, it no longer says nothing has the wood or plates it lacks when a chest farther off holds plenty.
     - When it can't make what a fight takes, it says where that lies and what keeps it from taking it.
+    - In a base dense with belts, or with two engineers in it, it no longer looks for materials for ever without taking any.
+    - Told to fortify, it finishes looking through your base for turrets before it says it lacks materials.
     - A chest taken away or destroyed just as an order looks for materials no longer fails the order with an internal error.
     - A drill and its chest placed in one list of steps: the chest now goes to the drill's output instead of beside it, empty.
     - A blueprint or ghosts over water: the buildings are built once their landfill lies, no longer left out.
@@ -259,6 +261,8 @@ Date: 26. 12. 2026
     - Stop, a new order or a death in the middle of a clear now says how many turrets it leaves standing, and where.
     - Falling back from a nest with more work waiting, it now gets away first, not walking on and running off much later.
     - Putting magazines into a turret that already has its fill no longer fails the order.
+    - Krastorio 2's rifle and pistol rounds fly past what is close: it no longer trusts its life to them, and takes a shotgun for what bites.
+    - It no longer fires an atomic bomb left in its launcher at a few biters nearby: only an attack planned with one does.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

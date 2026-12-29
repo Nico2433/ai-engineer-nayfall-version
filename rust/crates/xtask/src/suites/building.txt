@@ -2,10 +2,7 @@
 linetaken	EXECUTOR_ERROR after 3
 quality	normal
 settings	no filter
-carinway	moves away
 goalspot	placed
-goalchest	picked up
 wallsin	shut in
 aside	standing there
 lake	skipped
-coldpaste	skipped

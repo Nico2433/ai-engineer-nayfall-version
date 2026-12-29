@@ -482,7 +482,7 @@ function M.sizer(rec, list)
     local st = threat.shot_stats(e.force, ap, ammo)
     local seconds = fight(all, ammo, st.rate, st.mult, {})
     if not seconds then return nil end
-    return math.ceil(seconds * st.rate * GUN_MARGIN / mag(ammo)), seconds
+    return math.ceil(threat.rounds_for(ammo, seconds * st.rate * GUN_MARGIN) / mag(ammo)), seconds
   end
   -- Turrets: as the plan that judges the fight counts them (turret_need), group by group: the most turrets any group takes, the
   -- magazines of all of them. Never fewer than a siege's front takes: which way a group is taken is only judged once it is armed.

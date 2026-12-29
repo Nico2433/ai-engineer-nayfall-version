@@ -49,6 +49,12 @@ function M.around(surface, x0, y0, x1, y1, force)
   return list, 2
 end
 
+-- The farthest (tiles) from where an inserter picks up to where it drops.
+function M.span()
+  local r = reach()
+  return 2 * math.max(r.near, r.far)
+end
+
 -- The tiles an entity covers, as integer bounds (inclusive).
 function M.tiles(entity)
   local b = entity.bounding_box

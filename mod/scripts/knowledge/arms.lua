@@ -28,6 +28,8 @@
 --   enemies    the list threat.enemies gives, or a function returning it (read only when two ammos are to be compared)
 --   force, ap, turret   the weapon, so the value counts the force's research and the shots a second (else per hit)
 --   e, at, ignore       the engineer, where the ammo is fired from, an entity to leave out of the blast guard
+--   list       the part of `ammo_list` to look through (a caller that has sorted it already)
+--   hand       it goes into a hand gun: no bomb (threat.bomb), loaded or not
 --   loaded     the ammo in the slot now (kept unless another does KEEP more); keep_held: it must also be held (`least`) to be kept
 --   loaded_n, fill      how many are in the slot now, and the most that would go in: another kind counts only when what goes in is worth
 --              KEEP more than what comes out (value times how many), or a few of each would be swapped back and forth for ever
@@ -330,6 +332,8 @@ function M.blast_hit(e, name, at, ignore)
   return radius > 0 and M.own_near(e, at, radius + M.BLAST_MARGIN, ignore) or nil
 end
 
+-- The ammo of a slot goes back into the pack `main`.
+function M.unload(slot, main) util.move_stack(slot, main) end
 -- Area ammo loaded in `slot` comes out into `main` when its blast would reach something of ours round `at` (inserting rockets into a
 -- character loads them straight into the gun's slot). Returns {ammo, hits} when it did.
 function M.unload_unsafe(e, slot, main, at, ignore)
@@ -337,7 +341,7 @@ function M.unload_unsafe(e, slot, main, at, ignore)
   local name = slot.name
   local hit = M.blast_hit(e, name, at, ignore)
   if not hit then return nil end
-  util.move_stack(slot, main)
+  M.unload(slot, main)
   return {ammo = name, hits = hit.name}
 end
 
@@ -378,9 +382,9 @@ function M.gun_value(force, gun, enemies, ammo)
     return hp / math.max(time, 1e-9)
   end
   if ammo then return with_ammo(ammo) end
-  local cats, best = M.categories(ap), 0
+  local cats, best, hand = M.categories(ap), 0, not prototypes.item[gun].hidden -- (a vehicle's gun is a hidden item)
   for _, x in ipairs(M.ammo_list()) do
-    if cats[x.category] then best = math.max(best, with_ammo(x.name)) end
+    if cats[x.category] and not (hand and threat.bomb(x.name)) then best = math.max(best, with_ammo(x.name)) end
   end
   return best
 end
@@ -397,8 +401,8 @@ function M.pick(ctx)
   local count, least = counter(ctx), ctx.least or 1
   local cands, off = {}, nil
   local room = ctx.room or (ctx.turret and M.turret_room(ctx.turret)) or nil
-  for _, a in ipairs(M.ammo_list()) do
-    if ctx.cats[a.category] and (not ctx.filter or ctx.filter(a.name)) then
+  for _, a in ipairs(ctx.list or M.ammo_list()) do
+    if ctx.cats[a.category] and not (ctx.hand and threat.bomb(a.name)) and (not ctx.filter or ctx.filter(a.name)) then
       local n = count(a.name)
       if n >= least then
         local hit = M.blast_hit(ctx.e, a.name, ctx.at, ctx.ignore) or too_wide(a.name, room)
@@ -434,12 +438,13 @@ function M.pick(ctx)
       or (c.tier == best.tier and (c.v > best.v or (c.v == best.v and M.rank(c.name) > M.rank(best.name)))) then best = c end
   end
   if loaded and loaded ~= best.name then
-    if ctx.cats[threat.category(loaded) or ""] then
+    if ctx.cats[threat.category(loaded) or ""] and not (ctx.hand and threat.bomb(loaded)) and (not ctx.filter or ctx.filter(loaded)) then
       local n = count(loaded)
       local tier = ctx.tier and ctx.tier(loaded, n) or 0
       if (not ctx.keep_held or n >= least) and tier >= best.tier and not M.blast_hit(ctx.e, loaded, ctx.at, ctx.ignore) and not too_wide(loaded, room) then
         local lv = M.value(loaded, ctx)
-        if best.v <= lv * M.KEEP then return loaded, lv, n, off end
+        -- (A higher tier wins whatever the values, for what is loaded too, though the pack has no more of it.)
+        if tier > best.tier or best.v <= lv * M.KEEP then return loaded, lv, n, off end
       end
     end
   end

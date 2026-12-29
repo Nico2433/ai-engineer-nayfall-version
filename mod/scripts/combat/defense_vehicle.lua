@@ -386,7 +386,7 @@ function M.stock_trunk(rec, v, ammo)
   local e, trunk = rec.entity, containers.trunk_of(v)
   if not trunk then return nil end
   local main, own, put = e.get_main_inventory(), {}, {}
-  local r = gear.roles(e)
+  local r = gear.roles(e, nil, M.foes(rec))
   for _, key in ipairs(gear.ROLE_KEYS) do if r[key] and r[key].ammo then own[r[key].ammo] = true end end
   for _, name in ipairs(sorted.keys(ammo or {})) do
     local spare = main.get_item_count(name) - (own[name] and prototypes.item[name].stack_size or 0)

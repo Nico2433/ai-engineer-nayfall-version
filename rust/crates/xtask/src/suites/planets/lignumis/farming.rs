@@ -16,6 +16,7 @@ pub(in super::super::super) async fn check_seed_loop(w: &World<'_>, late: bool) 
     } else {
         "planets/seed-loop"
     };
+    begin(w, case).await?;
     let t = "burner-agricultural-tower";
     let ai = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
     let given = [
@@ -446,6 +447,7 @@ pub(in super::super::super) async fn check_gold_outlet(w: &World<'_>) -> R<Strin
 // seeds it started with (the seeds the plant gives back are carried to the tower), and gold-plate comes out of the furnace.
 pub(in super::super::super) async fn check_gold_farm(w: &World<'_>) -> R<String> {
     let case = "planets/gold-farm";
+    begin(w, case).await?;
     let ai = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
     let given = [
         ("burner-agricultural-tower", 1),

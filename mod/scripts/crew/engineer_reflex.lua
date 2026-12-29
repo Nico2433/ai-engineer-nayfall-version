@@ -64,7 +64,7 @@ local function other_gun(rec, slot, foe)
     if i ~= slot and guns[i].valid_for_read and a.valid_for_read and threat.blast(a.name) == 0 then
       local stats = threat.shot_stats(e.force, gunproto.attack(guns[i].prototype), a.name)
       if foe.health <= threat.per_shot(threat.ammo(a.name), resist, stats.mult) * stats.rate * KILL_SECONDS
-          and not guarded(rec, a.name, foe.position) then return i end
+          and util.distance(e.position, foe.position) >= (stats.dead or 0) and not guarded(rec, a.name, foe.position) then return i end
     end
   end
 end

@@ -2,9 +2,10 @@
 -- base_supply's table by base_supply.lua (`install(M, H)`; H: its local helpers), so nothing here requires it back.
 local sorted = require("scripts.core.sorted")
 
-local ASKED_TICKS = 600 -- a scan nobody asked about for this long is dropped
 local KEEP_TICKS = 3600 -- cached cells older than this are dropped
-local SCAN_TYPES = {"furnace", "assembling-machine", "container", "transport-belt", "agricultural-tower", "mining-drill"}
+local SCAN_TYPES = {"furnace", "assembling-machine", "container", "agricultural-tower", "mining-drill"}
+local WITH_BELTS = {"furnace", "assembling-machine", "container", "agricultural-tower", "mining-drill", "transport-belt"}
+local feeders = require("scripts.core.feeders")
 
 return function(M, H)
 local key_of, cell_key, cell_of, classify = H.key_of, H.cell_key, H.cell_of, H.classify
@@ -25,17 +26,22 @@ local function step(d, key, scan, cells, units)
       local c = M.CELL
       local area = {{ch.x * c, ch.y * c}, {ch.x * c + c, ch.y * c + c}}
       if not ch.n then
-        ch.n = surface.count_entities_filtered{area = area, force = force, type = SCAN_TYPES}
-        units, cells = units - 1, cells - 1
+        -- (A belt is a source only where an arm unloads it into a chest: with none within an arm's span the cell's belts, most of what a
+        -- base is made of, aren't read.)
+        local span = feeders.span()
+        ch.belts = surface.count_entities_filtered{area = {{area[1][1] - span, area[1][2] - span}, {area[2][1] + span, area[2][2] + span}},
+          force = force, type = "container", limit = 1} > 0
+        ch.n = surface.count_entities_filtered{area = area, force = force, type = ch.belts and WITH_BELTS or SCAN_TYPES}
+        units, cells = units - 2, cells - 1
       end
       -- (Listed in a tick of its own when it wouldn't fit what's left of this one.)
       local share = math.ceil(ch.n / 2)
-      if ch.n > 0 and share > units and units < M.UNITS_PER_TICK - 1 then break end
+      if ch.n > 0 and share > units and units < M.UNITS_PER_TICK - 2 then break end
       table.remove(scan.queue, 1)
       scan.queued[ch.k] = nil
       local list = {}
       if ch.n > 0 then
-        for _, ent in ipairs(surface.find_entities_filtered{area = area, force = force, type = SCAN_TYPES}) do
+        for _, ent in ipairs(surface.find_entities_filtered{area = area, force = force, type = ch.belts and WITH_BELTS or SCAN_TYPES}) do
           -- (Only those standing in this cell: a building across the edge belongs to one cell. The game lists
           -- them in the same order on every peer; what's chosen from the cache is ordered by unit number.)
           local x, y = cell_of(ent.position)
@@ -85,7 +91,7 @@ function M.tick()
   for k = 0, #keys - 1 do
     local key = keys[(first - 1 + k) % #keys + 1]
     local scan = d.scans[key]
-    if #scan.queue == 0 and not scan.cur and game.tick - scan.asked > ASKED_TICKS then
+    if #scan.queue == 0 and not scan.cur and game.tick - scan.asked > M.ASKED_TICKS then
       d.scans[key] = nil
     elseif units > 0 then
       local c0, u0 = cells, units

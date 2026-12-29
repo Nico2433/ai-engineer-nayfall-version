@@ -10,7 +10,7 @@ local geometry = require("scripts.core.geometry")
 local walkable = require("scripts.core.walkable")
 local memory = require("scripts.crew.memory")
 local build_site = require("scripts.job.build_site")
-local goals = require("scripts.production.goals")
+local ground = require("scripts.job.ground")
 local compat = require("scripts.compat.loader")
 
 local M = {}
@@ -37,7 +37,7 @@ end
 -- On a goal's reserved ground: its parts are known to it by unit number (lines, columns, outposts, farms), and what is put
 -- back is a new one, so nothing there comes down.
 local function reserved(rec, c)
-  return goals.reservation(rec, c.surface.name, c.bounding_box) ~= nil
+  return ground.reserved(rec, c.bounding_box) ~= nil
 end
 
 -- Whether it may be taken down and put back: of the engineer's force, not another player's unless the engineer built it,

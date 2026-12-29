@@ -48,7 +48,8 @@ local function value(c)
   return v
 end
 
--- The corpse the game left (on_post_entity_died): kept when it holds anything worth having. Returns the entry, or nil.
+-- The corpse the game left (on_post_entity_died): kept when it holds anything worth having. Returns the entry, or nil, and true
+-- when that is because the list is full of better ones.
 function M.add_corpse(rec, c)
   local items, gear = inspect(c)
   if not worth(items, gear) then return nil end
@@ -63,7 +64,7 @@ function M.add_corpse(rec, c)
       for i = 2, #list do
         if value(list[i]) < value(list[least]) then least = i end
       end
-      if table.remove(list, least) == entry then return nil end
+      if table.remove(list, least) == entry then return nil, true end
     end
   end
   rec.corpse_forgotten = nil -- (a new death: going back by itself is on again)
@@ -174,12 +175,13 @@ end
 -- A fight that keeps killing it. The first death of a fight is told as always; the deaths after it fold into `rec.deaths.fold` and
 -- are told by `tick` in ONE event with a count, when the fight has been quiet for a while (or long, every few minutes).
 
--- What became of what it carried when it died on `surface`: `entry` is the corpse kept to go back for (add_corpse), if any.
--- {kind = "ground" | "aboard" | "nothing" | "lost" (ship_lost), ship, surface}.
-function M.fate(surface, entry)
-  if not entry then return {kind = "nothing"} end
+-- What became of what it carried when it died on `surface`: `entry` is the corpse kept to go back for (add_corpse), if any;
+-- `full`: the list had no room for it.
+-- {kind = "ground" | "full" | "aboard" | "nothing" | "lost" (ship_lost), ship, surface}.
+function M.fate(surface, entry, full)
+  if not (entry or full) then return {kind = "nothing"} end
   local platform = game.surfaces[surface].platform
-  if not platform then return {kind = "ground"} end
+  if not platform then return {kind = entry and "ground" or "full"} end
   return {kind = "aboard", ship = platform.name, surface = surface}
 end
 
@@ -190,6 +192,8 @@ local ALONE = {
   ground = "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
     "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse).",
   nothing = "It carried nothing worth going back for. It respawns at the starting area.",
+  full = "Its things are in the corpse at that position, but it already has twelve better ones to go back for, so it won't go " ..
+    "for this one by itself (recover_corpse doesn't know it; pick_up at that position takes its things). It respawns at the starting area.",
   aboard = "What it carried is in its corpse aboard the ship %s (a space platform), where nobody walks: it won't go for it. " ..
     "It respawns on a planet.",
   lost = "What it carried was lost with the ship %s: there is no corpse to go back for. It respawns on a planet.",
@@ -199,6 +203,7 @@ local ALONE = {
 -- (In a fight's summary, after "What it carried is ".)
 local AMONG = {
   ground = "in corpses on the ground (recover_corpse takes them once the way is clear; it goes for none by itself while hostile units are near it)",
+  full = "in a corpse it won't go for by itself, because it already has twelve better ones to go back for",
   aboard = "in a corpse aboard the ship %s, which it won't go for",
   lost = "lost with the ship %s, with no corpse",
   stopped = "in corpses on the ground, where they stay because it was stopped: the walk back is " .. M.HELD .. ", or recover_corpse sends it",

@@ -4,7 +4,7 @@
 3 G auto/autopilot_belts: what its own belt can't cross
 4 G auto/autopilot_coal: ground of the coal belt it is laying, beside the engine
 4 G auto/autopilot_fields: ore under, and room for, its own field
-4 G auto/autopilot_footprint: what is in the way of its part
+3 G auto/autopilot_footprint: what is in the way of its part
 2 G auto/autopilot_hand: its hand machines at their spots
 2 N auto/autopilot_keep: no engine: the burners round an order, the arms feeding them
 1 G auto/autopilot_layout: no player-built entity beside its spot
@@ -47,7 +47,8 @@
 1 G crew/roster: a free spot for a rescue chest
 6 G crew/ship: its own questions: silos on a surface, thrusters, landing spots
 1 G events/events_build: what a player's build is about to replace at the cursor
-8 G job/blueprint_place: what stands where the paste goes
+7 G job/blueprint_place: what stands where the paste goes
+2 G job/ground: what lies in a building's box, and water under it
 3 G job/jobs_ghost_rules: its own question: construction networks reaching a ghost (its items) or the spot of a lost part (range alone, asked first); the ghost on that spot
 2 N job/jobs_group: to route: who else holds it (jobs_chests); the point pinged
 1 N job/jobs_making: no engine: its own furnaces

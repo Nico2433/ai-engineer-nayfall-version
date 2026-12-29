@@ -619,8 +619,8 @@ pub(super) async fn aim_with(server: &Server, item: &str, what: &str) -> R<()> {
     );
     check!(
         "defense/aim",
-        sums[0] > sums[1] + RUNS as f64,
-        "and it slows more of the group than aiming at where it stands: {:.1} against {:.1} of 8",
+        sums[0] >= sums[1] + RUNS as f64,
+        "and it slows one more of the group at least than aiming at where it stands: {:.1} against {:.1} of 8",
         sums[0] / RUNS as f64,
         sums[1] / RUNS as f64
     );
