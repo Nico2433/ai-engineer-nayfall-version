@@ -332,7 +332,7 @@ local function loads(c, errors)
   end
   for _, n in ipairs(sorted.keys(c.sources)) do
     local s = c.sources[n]
-    if s.rate then limit("what the " .. s.item .. " line has left", s, s.rate, s.load or 0) end
+    if s.rate then limit("line", "what the " .. s.item .. " line has left", s, s.rate, s.load or 0) end
     s.load = nil
   end
   return best
