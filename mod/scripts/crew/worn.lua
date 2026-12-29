@@ -1,6 +1,9 @@
 -- What the body wears: the one hand on its gun, ammo and armor slots. It moves what it is told and decides nothing.
 -- (In `crew` because gear_swap and engineer_care use it, and `crew` may not require `combat`.)
 local util = require("scripts.core.util")
+local job_chain = require("scripts.core.job_chain")
+local arms = require("scripts.knowledge.arms")
+local threat = require("scripts.knowledge.threat")
 
 local M = {}
 
@@ -38,6 +41,25 @@ end
 function M.take_off(main, guns, ammo, i)
   if ammo[i].valid_for_read then util.move_stack(ammo[i], main) end
   util.move_stack(guns[i], main)
+end
+
+-- What a running fight holds until it ends, one gun slot and its ammo, said on its job (one set aside under an evade still holds it).
+function M.held(rec, i)
+  local j = job_chain.find(rec, function(job) return job.holds and job.holds.slot == i end)
+  return j and j.holds
+end
+
+-- A bomb in a gun slot comes out into the pack, unless a running fight holds it there (M.hold): a clear's atomic plan loads its own
+-- and fires it. (The game loads one by itself when it is put into a character, and a plan called off left it in.)
+function M.unload_bombs(rec)
+  local e = rec.entity
+  local ammo = e.get_inventory(defines.inventory.character_ammo)
+  for i = 1, #ammo do
+    if ammo[i].valid_for_read and threat.bomb(ammo[i].name) then
+      local held = M.held(rec, i)
+      if not (held and held.ammo == ammo[i].name) then arms.unload(ammo[i], e.get_main_inventory()) end
+    end
+  end
 end
 
 return M

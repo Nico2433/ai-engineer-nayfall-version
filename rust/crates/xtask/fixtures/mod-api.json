@@ -4648,7 +4648,9 @@
   "worn": {
     "change": "function",
     "exchange": "function",
+    "held": "function",
     "load": "function",
-    "take_off": "function"
+    "take_off": "function",
+    "unload_bombs": "function"
   }
 }

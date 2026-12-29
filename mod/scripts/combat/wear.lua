@@ -1,24 +1,18 @@
 -- Which gun and which ammo go into which slot now. The choice is combat/gear's, the moving is crew/worn's; whoever calls says which
 -- enemies it is for and how many a slot takes.
-local job_chain = require("scripts.core.job_chain")
 local handcraft = require("scripts.core.handcraft")
 local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.knowledge.arms")
-local threat = require("scripts.knowledge.threat")
 local crafts = require("scripts.crew.crafts")
 local worn = require("scripts.crew.worn")
 local gear = require("scripts.combat.gear")
 
 local M = {}
+-- (What a fight holds and a bomb left in a slot are crew/worn's to read and take out: `crew` asks them too. The names stay here.)
+local held_ammo = worn.held
+M.held, M.unload_bombs = worn.held, worn.unload_bombs
 
 local function holding(e) return function(n) return e.get_item_count(n) end end
-
--- What a running fight holds until it ends, one gun slot and its ammo, said on its job (one set aside under an evade still holds it).
-local function held_ammo(rec, i)
-  local j = job_chain.find(rec, function(job) return job.holds and job.holds.slot == i end)
-  return j and j.holds
-end
-M.held = held_ammo
 
 -- Slot 1 for the plan's general gun over what it holds; with no plain ammo for any gun, its area gun. Returns the gun meant for it
 -- (nil: none held or in hand), the plan over what it holds - the one an arming goes by, made before a gun is moved - and a note when
@@ -67,19 +61,6 @@ function M.hold(rec, job, i, ammo, count, quality)
   load(rec.entity, i, ammo, count or 20, quality)
   return is(rec.entity.get_inventory(defines.inventory.character_ammo)[i], ammo, quality)
 end
--- A bomb in a gun slot comes out into the pack, unless a running fight holds it there (M.hold): a clear's atomic plan loads its own
--- and fires it. (The game loads one by itself when it is put into a character, and a plan called off left it in.)
-function M.unload_bombs(rec)
-  local e = rec.entity
-  local ammo = e.get_inventory(defines.inventory.character_ammo)
-  for i = 1, #ammo do
-    if ammo[i].valid_for_read and threat.bomb(ammo[i].name) then
-      local held = held_ammo(rec, i)
-      if not (held and held.ammo == ammo[i].name) then arms.unload(ammo[i], e.get_main_inventory()) end
-    end
-  end
-end
-
 -- What slot `i`, with `gun` in it, is to be loaded with, of the pack, by the plan `plan` gives: what is in it and may not stay comes
 -- out first (a bomb, area ammo with something of ours in its blast; a fight's own stays: its blast guard holds the fire). Returns the
 -- name (nil: nothing to load) and the area ammo kept off.
