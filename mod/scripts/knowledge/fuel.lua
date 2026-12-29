@@ -20,7 +20,7 @@ end
 
 -- The fuel the engineer carries to burner machines on `surface`: coal where it burns and is there, else the
 -- richest fuel found around the start (Lignumis: peat), else the best a stone furnace (or the first burner
--- furnace by name) can get there now (Fulgora Extended: solid fuel from ruins). Kept 30 s per surface;
+-- furnace by name) can get there now (Fulgora Extended: solid fuel from ruins). Kept per surface (below);
 -- while nothing is found it's "coal" (fuel_for keeps its answer 30 s).
 local function furnace_fuel(surface, force)
   local proto = prototypes.entity["stone-furnace"]
@@ -45,25 +45,30 @@ local function stand_in()
   return prototypes.item.coal and "coal" or sorted.keys(prototypes.get_item_filtered{{filter = "fuel"}})[1]
 end
 
--- (The answer is kept this long, so the wide searches don't run on every refuel, and never longer: what gave the fuel runs out,
--- on any map (Obsidiax: the rocks of its first visit gave the only coal; kept for good, the engineer waited for it for ever).
--- `none`: nothing to burn was found, and `fuel` only stands in. A plain string is what older versions kept: asked again.)
-local KEEP_TICKS = 1800
+-- (The answer is kept a while, so the searches don't run on every refuel, and never for good: what gave the fuel runs out, on any
+-- map (Obsidiax: the rocks of its first visit gave the only coal; kept for good, the engineer waited for it for ever). One found
+-- the dear way, among all that can be made (furnace_fuel: tens of ms in a big pack), is kept longer. `none`: nothing to burn was
+-- found, and `fuel` only stands in. A plain string is what older versions kept: asked again.)
+local KEEP_TICKS, DEAR_TICKS = 1800, 18000
 
 function M.fuel_item(surface, force)
   storage.fuel_items = storage.fuel_items or {}
   local cached = storage.fuel_items[surface.name]
   if type(cached) == "table" and game.tick < cached.till then return cached.fuel end
   local home = force.get_spawn_position(surface)
-  local fuel
+  local fuel, keep = nil, KEEP_TICKS
   if M.coal_burns() and sources.there(force, surface, "coal", home) then
     fuel = "coal"
   else
-    fuel = sources.start_fuel(force, surface, home) or furnace_fuel(surface, force)
+    fuel = sources.start_fuel(force, surface, home)
+    if not fuel then
+      fuel = furnace_fuel(surface, force)
+      if fuel then keep = DEAR_TICKS end
+    end
   end
   local none = not fuel or nil
   fuel = fuel or stand_in()
-  storage.fuel_items[surface.name] = {fuel = fuel, till = game.tick + KEEP_TICKS, none = none}
+  storage.fuel_items[surface.name] = {fuel = fuel, till = game.tick + keep, none = none}
   return fuel
 end
 

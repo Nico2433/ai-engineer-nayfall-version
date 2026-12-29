@@ -247,6 +247,18 @@ pub(super) async fn check_coal_gone(w: &World<'_>) -> R<String> {
         got.starts_with("coal wood wood | insert wood"),
         "coal from a rock, the rock gone: the wood held goes into the furnace: {got}"
     );
+    // How long each way's answer is kept: what's found by the map 30 s, what only the search among all that can be made found 5
+    // minutes, the stand-in 30 s. (The searches are stood in for.)
+    let kept = w
+        .lua(&format!(
+            r#"{PRE}local S, R = mod('knowledge.sources'), mod('knowledge.reach') local there, start, dear = S.there, S.start_fuel, R.fuel_for
+            local function kept(a, b) S.there = function() return false end S.start_fuel = function() return a end R.fuel_for = function() return b end
+              storage.fuel_items = nil mod('goals').fuel_item(s, f) return storage.fuel_items[s.name].till - game.tick end
+            local ok, out = pcall(function() return kept("wood") .. " " .. kept(nil, "wood") .. " " .. kept() end)
+            S.there, S.start_fuel, R.fuel_for = there, start, dear storage.fuel_items = nil rcon.print(ok and out or out)"#
+        ))
+        .await?;
+    check_eq!(case, kept, "1800 18000 1800", "how long a fuel found is kept");
     Ok(format!("coal gone: {got}"))
 }
 

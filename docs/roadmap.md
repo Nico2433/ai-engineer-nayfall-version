@@ -21,6 +21,7 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 
 ## Release follow-up
 
+- **A farm's harvest chest full of its by-product.** Obsidiax, the `iron-rock-bacteria` farm (`planets/farm-supply`'s world, run past the case's 40 minutes): the chest held 800 stone and the tower 957, no bacteria could come in, and the red-science goal waited for them.
 - **Mining near an islet.** With teleporting off, a failed last retry can leave reachable trees within 12 tiles of an unreachable one (`job/kind_mine.lua`; compare `tasks/mine-past`).
 - **Placement.** `knowledge/parts.lua` → `served` accepts the planned name without checking direction; `auto/autopilot_place.lua` can skip a turned part.
 - **Bus retry.** Reproduce a blocked block first requested without a point, then at the bus it found. `production/block_goal.lua` compares the new point with the original request and can cancel the old block.
