@@ -1,4 +1,4 @@
--- Defense vehicles: hits on the vehicle it drives, collisions with own buildings, vehicle weapons.
+-- Defense vehicles: collisions with own buildings, vehicle weapons and what a vehicle is loaded with.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
 local spider_aim = require("scripts.core.spider_aim")
@@ -6,14 +6,12 @@ local route = require("scripts.crew.vehicle_route")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
-local deaths = require("scripts.crew.deaths")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
-local defense_attack = require("scripts.combat.defense_attack")
-local defense_reaction = require("scripts.combat.defense_reaction")
+require("scripts.combat.defense_reaction")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local places = require("scripts.knowledge.guard_places")
 local containers = require("scripts.core.containers")
@@ -21,114 +19,7 @@ local gunproto = require("scripts.core.gun_proto")
 local gear = require("scripts.combat.gear")
 local categories_of = defense_ammo.categories_of
 local BLAST_MARGIN = arms.BLAST_MARGIN
-local ATTACK_NEAR = defense_attack.ATTACK_NEAR
-local HIT_TOLD = defense_reaction.HIT_TOLD
-local armed = defense_reaction.armed
-local carried_turret = defense_reaction.carried_turret
-local hostile_near = defense_reaction.hostile_near
-local loaded_turret = defense_reaction.loaded_turret
-local stance = defense_reaction.stance
 
--- A hostile hit the vehicle it sits in: unless it is already driving or fighting from it, it drives off.
-function M.ride_hit(vehicle, event)
-  local driver = vehicle.get_driver()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
-    local e = rec.entity
-    if e and e.valid and driver == e and jobs.may_break(rec, "vehicle_hit") then
-      jobs.over(rec, "evade-vehicle", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick,
-        describe = "the " .. route.name(vehicle) .. " is under attack: driving off"})
-      local guns = containers.ammo_of(vehicle)
-      util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
-        position = util.pos(vehicle.position), attackers = #hostile_near(e, 32), armed = guns ~= nil and not guns.is_empty(),
-        health = math.floor(e.health), max_health = math.floor(e.max_health), reaction = "driving away",
-        note = "The " .. route.name(vehicle) .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
-    end
-  end
-end
--- This runs for every hit in a base attack: the types that always count first, then whether the cause's prototype shoots, read once
--- per name (from prototypes alone, so the same on every peer).
-local ATTACKER_TYPES = {character = true, car = true, ["spider-vehicle"] = true}
-for _, t in ipairs(enemies.HOSTILE_TYPES) do ATTACKER_TYPES[t] = true end
-local function attack_params_of(cause) return gunproto.attack(cause.prototype) end
-local shoots = {}
-function M.real_attack(entity, event)
-  if not (entity and entity.valid and entity.force) then return false end
-  local cause = event.cause
-  if cause and cause.valid then
-    local force = cause.force
-    if not force then return false end
-    local t = cause.type
-    -- A unit, worm or spawner of any force that hits something of ours is hostile from then on (`enemies.note_aggressor`), even
-    -- where the rest of the tools had it at cease-fire.
-    if enemies.is_roaming(t) or t == "turret" or t == "unit-spawner" then enemies.note_aggressor(entity.force, force) end
-    if not enemies.hostile_force(entity.force, force) then return false end
-    if ATTACKER_TYPES[t] then return true end
-    local name = cause.name
-    if shoots[name] == nil then
-      local ok, ap = pcall(attack_params_of, cause)
-      shoots[name] = ok and ap ~= nil
-    end
-    return shoots[name]
-  end
-  local attacker = event.force
-  if not (attacker and enemies.hostile_force(entity.force, attacker)) then return false end
-  return enemies.nearest(entity.surface, entity.force, entity.position, ATTACK_NEAR) ~= nil
-end
-local GUNS_PLACE = 30 -- tiles within which another gun is the same place, told of already
--- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the hostility rule, core/enemies).
-function M.engineer_hit(character, event)
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
-    local e = rec.entity
-    if e and e.valid and e == character then
-      local d = rec.defense or {}
-      rec.defense = d
-      if d.kit_on == nil then d.kit_on = true end
-      local source = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
-      d.hit = {tick = game.tick, attacker = source and source.name or (event.force and event.force.name) or "something",
-        position = source and util.pos(source.position) or nil}
-      -- (Driving, it keeps driving: the vehicle is its way out.)
-      local breaks_off, why_not_off = jobs.may_break(rec, "hit")
-      if why_not_off == "fighting" then return end
-      -- (Several bites a tick in a swarm: it looks round only when a hit changes something - breaking off, or telling.)
-      if not breaks_off and game.tick - (d.hit_told or -HIT_TOLD) < HIT_TOLD then return end
-      local hostile = hostile_near(e, 32)
-      local now, guns = stance(rec, hostile)
-      if breaks_off then
-        jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now,
-          describe = "under attack by " .. d.hit.attacker .. ": " .. now})
-      end
-      -- (Another force's guns are told once for the place they stand at, not at every return to it.)
-      local told
-      for _, p in ipairs(guns and d.guns_told or {}) do told = told or util.distance(p, guns.position) < GUNS_PLACE end
-      if not told and game.tick - (d.hit_told or -HIT_TOLD) >= HIT_TOLD then
-        d.hit_told = game.tick
-        if guns then
-          d.guns_told = d.guns_told or {}
-          d.guns_told[#d.guns_told + 1] = {x = guns.position.x, y = guns.position.y}
-        end
-        -- Outmatched and falling back: what would make the base hold (the owner or the AI can act on it).
-        local needs
-        if now == "retreating" and not guns then
-          local want = {}
-          if not armed(e) then want[#want + 1] = "arm (defense arm: a gun with ammo and armor)" end
-          if not loaded_turret(rec, 60) then
-            want[#want + 1] = "fortify the base (loaded turrets: " .. (carried_turret(e) and "I carry some" or "turrets and their ammo in the pack or in a chest I may take from") .. ")"
-          end
-          needs = #want > 0 and ("To hold here I need: " .. table.concat(want, "; ")) or "Turrets are loaded nearby: it is more than they and I hold; more turrets or better ammo."
-        end
-        -- (In a fight that keeps killing it, the one report of deaths.tick says it all: no wake per hit.)
-        local under = guns and ((#guns.force.players > 0 and "Another player's" or "Enemy") .. " turrets have me in range: getting out of it.")
-        if not deaths.folding(rec) then util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = util.pos(e.position), health = math.floor(e.health),
-          max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e), needs = needs,
-          note = (under or ({fighting = "Fighting back on the move.", standing = "They are faster than me and I have no turret: fighting where I stand.",
-            ["to turrets"] = "They are faster than me: going to my turrets (or putting down the ones I carry) and fighting there.",
-            retreating = "Too weak or outnumbered: falling back."})[now]) .. " The current job waits and goes on afterwards. Call defense arm if unarmed."}) end
-      end
-    end
-  end
-end
 -- Target filters for support turrets (a siege: long-range turrets that wear the worms and nests down while the front ones take the waves):
 -- the turret shoots only the prototypes named - the first name first - and ignores the rest (LuaEntity.priority_targets and
 -- ignore_unprioritised_targets). `names`: enemy prototype names, in the order to be shot. Returns how many turrets were set.

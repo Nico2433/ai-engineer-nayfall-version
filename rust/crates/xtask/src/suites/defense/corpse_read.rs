@@ -306,7 +306,7 @@ async fn three_ways(server: &Server) -> R<()> {
 /// A corpse of its own at the way's end, and what each door answers now: `itself`, whether the look that starts a trip started one.
 const DOORS: &str = "local c=s.create_entity{name='character-corpse',position=to,inventory_size=20} \
     c.get_inventory(defines.inventory.character_corpse).insert{name='iron-plate',count=400} \
-    r.corpses,r.corpse_forgotten,r.corpse_held={},nil,nil mod('deaths').add_corpse(r,c) mod('corpse').tick() \
+    r.corpses,r.corpse_forgotten={},nil mod('stopped').let_go(r) mod('deaths').add_corpse(r,c) mod('corpse').tick() \
     local itself=(r.job and r.job.kind=='recover') and 'goes' or 'stays' mod('jobs').cancel(r) r.job=nil \
     local ok,said=pcall(mod('jobs').start,r,'recover',{x=60,y=0}) local order=not ok and 'refused' or said.warning and 'goes, said' or 'goes' \
     mod('jobs').cancel(r) r.job=nil \

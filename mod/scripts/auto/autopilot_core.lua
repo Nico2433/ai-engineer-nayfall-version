@@ -106,7 +106,8 @@ function P.tally(rec, what, ok, result, essential, key)
   P.tell(rec, entry.said)
 end
 -- The stops of a round that went on past those that refused, each counted by its place: what keeps refusing rests alone, and it is
--- said. (Not the turrets' and arming's lists, which are no rounds. A stop whose item wasn't brought refused nothing.)
+-- said. (Not the turrets' and arming's lists, which are no rounds. A stop whose item wasn't brought refused nothing: its failure
+-- says `none`. `unbrought`: a step that never ran because its bundle failed, and what a save of the version before says of both.)
 local function stop_key(x, y) return "fuel at " .. x .. "," .. y end -- (saved under this name since 0.2.80)
 function P.tally_stops(rec, job)
   if job.defense then return end
@@ -115,7 +116,7 @@ function P.tally_stops(rec, job)
     if s.action == "insert" then P.tally(rec, "", true, nil, true, stop_key(s.x, s.y)) end
   end
   for _, s in ipairs(job.skipped or {}) do
-    if s.action == "insert" and not s.unbrought then
+    if s.action == "insert" and s.no ~= "none" and not s.unbrought then
       P.tally(rec, "putting " .. s.item .. " into the machine at " .. geometry.short_text(s), false, s.why, true, stop_key(s.x, s.y))
     end
   end

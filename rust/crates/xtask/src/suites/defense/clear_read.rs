@@ -1,6 +1,6 @@
 //! What was only read of clearing, played (0.3.0, step 0); the corpse trip's half is in `corpse_read`. Each case ends in one word,
 //! printed `read<TAB>case<TAB>word`; `clear_read.txt` keeps today's wrong ones, as `where_is_it.txt` does: a wrong word has its line
-//! there, a right one must not. A scene that can't be made fails. `CASE=siegedepth,clearmaking,noround,heldfire,fallturrets,fallstay,huntsaid`.
+//! there, a right one must not. A scene that can't be made fails. `CASE=siegedepth,clearmaking,noround,fallturrets,fallstay,huntsaid`.
 
 use super::clear_ends::{gun_only, say, until};
 use super::siege_guns::gear;
@@ -21,9 +21,6 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("noround") {
         session.server(options(), no_round).await?;
-    }
-    if wanted("heldfire") {
-        session.server(options(), held_fire).await?;
     }
     if wanted("fallturrets") {
         session.server(options(), fall_turrets).await?;
@@ -81,13 +78,13 @@ async fn step(server: &Server, n: u32) -> R<()> {
         .await
 }
 
-/// Building, two small biters come from 30 tiles (moved by hand: they never bite), `extra` set up first. The word: what it does by
+/// Building, two small biters come from 30 tiles (moved by hand: they never bite). The word: what it does by
 /// the time they are 5 tiles off.
-async fn coming(server: &Server, case: &str, rounds: i32, extra: &str) -> R<()> {
+async fn coming(server: &Server, case: &str, rounds: i32) -> R<()> {
     let feed = kitnext::world(server).await?;
     gun_only(server, rounds).await?;
     modl(server, &format!(
-        "local e={E} local s=e.surface e.insert{{name='transport-belt',count=40}} {extra} \
+        "local e={E} local s=e.surface e.insert{{name='transport-belt',count=40}} \
          for i=-20,19 do s.create_entity{{name='entity-ghost',inner_name='transport-belt',position={{-2.5,i+0.5}},force=e.force}} end rcon.print(1)"
     ))
     .await?;
@@ -131,18 +128,7 @@ async fn coming(server: &Server, case: &str, rounds: i32, extra: &str) -> R<()> 
 }
 
 async fn no_round(server: &Server) -> R<()> {
-    coming(server, "noround", 0, "").await
-}
-
-async fn held_fire(server: &Server) -> R<()> {
-    // (Its own wall between: the row it builds runs beside it, so it stays between.)
-    coming(
-        server,
-        "heldfire",
-        100,
-        "for i=-40,40 do s.create_entity{name='stone-wall',position={2.5,i+0.5},force=e.force} end",
-    )
-    .await
+    coming(server, "noround", 0).await
 }
 
 /// A clear or a reaction somewhere in what it is at.

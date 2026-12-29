@@ -13,13 +13,14 @@
 1 can-place core/walkable: asks whether a character fits, not a building
 1 can-place crew/engineer_body: where a character can stand
 1 can-place job/ground: the game's own yes, asked before what stands there is named
-2 can-place job/jobs_place_spot: where a character can stand, and the drill spot search (a manual-build check)
-4 can-place job/kind_place: the player's own build check, for the spot it then clears and builds
+1 can-place job/jobs_place_spot: the drill spot search (a manual-build check)
+2 can-place job/kind_place: the player's own build check, for the free spot a no names and for the drill's chest
 1 can-place job/shut_in: putting back its own part: the player's build check
 1 can-place production/bus_read: reads whether a belt could stand there (the ground)
 1 can-place production/fluid_line_search: a pump spot, then warmth checked
 1 can-place production/fluid_line_sites: a pump spot, then warmth checked
 1 can-place production/pipe_net: a pipe spot, then its neighbours
+1 coal job/feed_decide: the drill's rule, moved from goals_capabilities (which owns the row): a drill takes coal or the world's fuel
 1 coal job/jobs_making: a coal loop only where the starter fuel is coal
 1 create combat/defense_artillery: the artillery remote's flare (a character needs the remote in the pack to throw it)
 4 create compat/lignumis: Lignumis's rocket ride: the copy silo and its fire
@@ -27,8 +28,6 @@
 1 create crew/engineer_body: a new character; no engine builds one
 1 create crew/roster: the rescue chest of a removed player's engineer
 1 create job/blueprint_place: a ghost, spot checked by util.can_build
-1 create job/jobs_ghost_rules: a ghost for the robots, not a building
-1 create job/shut_in: the ghost left for a part that couldn't go back
 1 create production/block_build: a block's ghosts, spot checked by util.can_build
 1 create production/block_parts: a block's ghosts, spot checked by util.can_build
 1 create ui/director: the parked body was removed: a new one
@@ -43,7 +42,7 @@
 2 destroy crew/vehicle_route: the stand-in passenger it made
 1 destroy job/blueprint_place: ghosts it placed, on undo
 2 destroy job/build_site: the copy a mod dropped of what it took as it was built (the pack still holds the thing itself), and a lost part's ghost, once its settings are on one of the quality held
-1 destroy job/jobs_place_spot: the item entity it just moved into the pack
+1 destroy job/put_down: the item entity it just moved into the pack
 1 destroy job/kind_place: the drill it placed this tick when its chest can't go in; the item was not taken
 4 destroy job/travel_ride: its own copy rocket, and the pod on arrival
 2 destroy production/block_build: the block's own ghosts
@@ -82,7 +81,7 @@
 6 guard combat/sally: the hunt's own list of what bites, until it joins the places' record
 5 guard knowledge/guard_places: an older save's per-engineer lists, taken in once
 1 item-recipe tool/tools_recipes: the last fallback, for a recipe's own name typed as an item
-2 job-chain combat/defense_upkeep: the escape alone cuts a reload: that one slot is read
+2 job-chain combat/defense_reaction: the escape alone cuts a reload: that one slot is read
 1 job-chain job/tasks: mends a save from before 0.2.80, whose chain had that shape
 1 mods net/bridge_ops: its own version, told in the hello
 1 orders job/blueprint_place: takes back the marks this blueprint made, on undo
@@ -91,9 +90,13 @@
 1 powered core/smelter: by id on purpose: a network with nothing producing still counts
 1 powered knowledge/power: the power engine's own side
 3 powered production/cells_labs: its own column's labs and poles; unconnected means nothing powers it
+2 put-down combat/clear_siege: walls and turrets put up in a fight, at once and within reach: no walk, no clearing
+1 put-down combat/clear_walk: a turret put up in a fight, at once and within reach
+1 put-down combat/defense_reaction: a turret put up in a fight, at once and within reach
+1 put-down combat/storm: a rod put up in a storm, at once and within reach
+3 put-down production/block_taps: swaps a belt of a running bus, in one tick or not at all
 1 research production/cells_feed: reads the queue to stock packs
 2 research tool/tools_research: the one asked for, past research_own on purpose (research_own.theirs first); the force refuses a disabled tech
-3 revive job/build_site: a lost part from the ghost it left, by the hand that builds it (the function, its call in create, the revive itself)
 1 robots combat/defense_equipment: the grid owner's network (note only: the robots set is jobs_ghost_rules')
 1 robots events/events_build: hands the job engine the network that built
 1 robots job/jobs_walking: walking's own view of the personal network (note only)
@@ -105,7 +108,7 @@
 1 setting net/bridge_chat: /ai help shows the settings as they stand
 1 stock-key combat/defense_equipment: its own key for a grid's pieces, not the stock's
 1 stock-key job/jobs_ghost_rules: its own key for a robot network's ghosts, not the stock's
-8 stock-key job/kind_ghosts: its own keys for a ghost's part and the pack, not the stock's
+9 stock-key job/kind_ghosts: its own keys for a ghost's part and the pack, not the stock's
 2 teleport crew/ship: out of a platform hub: the game gives a character no way to walk out
 1 teleport job/travel_ride: set down on arrival, as the cargo pod does
 2 teleport ui/director: the watcher's camera, not the engineer

@@ -12,6 +12,7 @@ local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_upkeep = require("scripts.auto.autopilot_upkeep")
 local sorted = require("scripts.core.sorted")
+local stopped = require("scripts.crew.stopped")
 local LAB_LOW = ap_core.LAB_LOW
 local P = {}
 
@@ -100,7 +101,7 @@ end
 
 -- The action the standing keep-fed orders ask for now, or nil. Looks at most every CHECK_TICKS.
 function P.action(rec)
-  if not rec.memory or rec.keep_held or game.tick < (rec.keep_at or 0) then return nil end
+  if not rec.memory or stopped.holds(rec, "orders") or game.tick < (rec.keep_at or 0) then return nil end
   local orders = memory.keeping(rec)
   if #orders == 0 then return nil end
   rec.keep_at = game.tick + P.CHECK_TICKS

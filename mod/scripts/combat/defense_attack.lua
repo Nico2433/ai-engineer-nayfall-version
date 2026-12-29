@@ -1,9 +1,10 @@
--- Defense attack events: note_attack (the base_attacked event) and what counts as a real attack.
+-- Defense attack events: what counts as a real attack, and note_attack (the base_attacked event).
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
+local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.knowledge.arms")
 local M = require("scripts.combat.defense_shared")
 local defense_expect = require("scripts.combat.defense_expect")
@@ -109,10 +110,39 @@ function M.note_attack(entity, cause)
 end
 
 ---------------------------------------------------------------------------
--- The engineer itself under attack: told to the app, the job set aside, fight or retreat, then the job goes on
 -- Whether damage to (or the death of) `entity` is a real attack: an enemy force's own attacker did it (`event.cause`, read by what it is: a
 -- prototype with an attack, a spawner, a driven vehicle or a character - never by name), or, with no cause, an enemy military entity is near
 -- enough to have done it. A script's explosion or projectile made with an enemy force and no attacker (a mod's crash-ship at the start) isn't.
 local ATTACK_NEAR = 40
 
-return {ATTACK_NEAR = ATTACK_NEAR, nearest_enemy = nearest_enemy}
+-- This runs for every hit in a base attack: the types that always count first, then whether the cause's prototype shoots, read once
+-- per name (from prototypes alone, so the same on every peer).
+local ATTACKER_TYPES = {character = true, car = true, ["spider-vehicle"] = true}
+for _, t in ipairs(enemies.HOSTILE_TYPES) do ATTACKER_TYPES[t] = true end
+local function attack_params_of(cause) return gunproto.attack(cause.prototype) end
+local shoots = {}
+function M.real_attack(entity, event)
+  if not (entity and entity.valid and entity.force) then return false end
+  local cause = event.cause
+  if cause and cause.valid then
+    local force = cause.force
+    if not force then return false end
+    local t = cause.type
+    -- A unit, worm or spawner of any force that hits something of ours is hostile from then on (`enemies.note_aggressor`), even
+    -- where the rest of the tools had it at cease-fire.
+    if enemies.is_roaming(t) or t == "turret" or t == "unit-spawner" then enemies.note_aggressor(entity.force, force) end
+    if not enemies.hostile_force(entity.force, force) then return false end
+    if ATTACKER_TYPES[t] then return true end
+    local name = cause.name
+    if shoots[name] == nil then
+      local ok, ap = pcall(attack_params_of, cause)
+      shoots[name] = ok and ap ~= nil
+    end
+    return shoots[name]
+  end
+  local attacker = event.force
+  if not (attacker and enemies.hostile_force(entity.force, attacker)) then return false end
+  return enemies.nearest(entity.surface, entity.force, entity.position, ATTACK_NEAR) ~= nil
+end
+
+return {nearest_enemy = nearest_enemy}

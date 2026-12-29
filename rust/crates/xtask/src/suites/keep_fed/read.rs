@@ -353,9 +353,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             && safe["told"] == 1,
         "feedsafe: the lab the walk to is sure death is left, and that is said once: {safe}"
     );
-    let red = feedfar(server).await;
+    feedfar(server).await?;
     feednone(server).await?;
-    red?;
     keeploop(server).await?;
     keeplabfuel(server).await?;
     keeplabs(server).await?;
