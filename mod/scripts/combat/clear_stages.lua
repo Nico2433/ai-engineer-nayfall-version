@@ -12,6 +12,7 @@ local jobs = require("scripts.job.jobs")
 local route = require("scripts.crew.vehicle_route")
 local crafts = require("scripts.crew.crafts")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local defense = require("scripts.combat.defense")
 local H = defense.h
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -154,7 +155,7 @@ end
 function stages.guard(rec, job)
   local e = rec.entity
   move(rec, job)
-  if not job.dodge then e.walking_state = {walking = false} end
+  if not job.dodge then motion.step(rec, nil) end
   if game.tick % 30 ~= 0 then return end
   local nearest, nd
   for _, u in ipairs(defense.hostile_near(e, 50)) do
@@ -273,7 +274,7 @@ function stages.wait(rec, job)
   if not move(rec, job) then
     local there = job.walked_off or walk(rec, job, job.safe)
     job.walked_off = there or nil
-    if there then e.walking_state = {walking = false} end
+    if there then motion.step(rec, nil) end
   end
   if game.tick % 30 ~= 0 then return end
   local turrets = standing(job)
@@ -378,7 +379,7 @@ end
 local function cease(rec)
   local e = rec.entity
   engineer.aim(rec, {hold = true})
-  e.walking_state = {walking = false}
+  motion.step(rec, nil)
 end
 -- The job is ending with turrets of its own standing: once it is fit to go back and nothing is on it, they are picked up
 -- (`recover`); after OVER_WAIT, or when the way is no way, the report says how many stay and where. Meanwhile it is an engineer like
@@ -510,7 +511,7 @@ function stages.fight(rec, job)
       job.move = H.step_toward(e, target.position.x - e.position.x, target.position.y - e.position.y)
     else job.move = nil end
   end
-  if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
+  motion.step(rec, job.move)
   local area = gun == plan.gun and (plan.blast or 0) > 0 and plan.ammo or nil
   if area and shot and game.tick % 5 == 0 then
     if not engineer.shoot_guard or engineer.shoot_guard(rec, area, shot.position) then job.blocked_since = nil

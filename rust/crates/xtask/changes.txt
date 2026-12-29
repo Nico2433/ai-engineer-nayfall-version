@@ -28,9 +28,4 @@
 1 splitter production/block_taps: sets the side as it taps a bus
 1 stacks core/grid: what the pack took of a stack is taken off it
 1 stacks job/base_supply: a record of what a lane holds, not a stack: the pattern can't tell
-1 stop-walking combat/clear_job: a clear stops itself (mend L2)
-4 stop-walking combat/clear_siege: the siege stops itself (mend L2)
-4 stop-walking combat/clear_stages: a fight's stages stop themselves (mend L2)
-1 stop-walking combat/defense_reaction: the evade stops itself (mend L2)
-1 stop-walking ui/director: the camera parks the owner's own character, not an engineer
 2 turret-targets core/enemies: clears a turret's priorities after a siege, beside the defense's own

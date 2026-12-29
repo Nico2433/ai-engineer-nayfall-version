@@ -215,3 +215,4 @@
 1 count job/kind_steps: part: an older step asks again under the take's other name, and waits while it looks
 1 so-far job/kind_steps: a list on its way waits while it looks, then goes on with what shows
 1 raw-count job/supply_given: what is left of a better quality: it says only what there is, as far as looked through
+1 walking ui/director: parks the owner's own character while they watch, not an engineer

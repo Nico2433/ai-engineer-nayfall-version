@@ -2,7 +2,6 @@
 # The mend is its number in the two-deciders audit, `none` where none is written. It may only shrink: nothing writes it.
 setting none: a union, each setting has its one reader
 job-chain L15: written by job/jobs, walked by core/job_chain: one engine in two files by layer
-walking L2: the fights and the evade write their own steps beside crew/motion
 steps none: not an engine: who may choose a step of its own (the walk, the way out of a box, the fights, halt); crew/motion writes it
 free L3: job/jobs_break has the order, crew/crafts says whether the hands are free
 driving L4: combat/vehicle and crew/vehicle_route both drive, the fleet sends its own

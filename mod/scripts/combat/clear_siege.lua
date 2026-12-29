@@ -11,6 +11,7 @@ local build_site = require("scripts.job.build_site")
 local threat = require("scripts.knowledge.threat")
 local gunproto = require("scripts.core.gun_proto")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local defense = require("scripts.combat.defense")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
@@ -254,7 +255,7 @@ function stages.siege_fire(rec, job)
     -- (With biters on it, it goes on keeping them off: walking back for the reach at the same time, the two cancelled each other
     -- tick by tick and it stood there being bitten.)
     if job.move then
-      e.walking_state = {walking = true, direction = job.move}
+      motion.step(rec, job.move)
       engineer.aim(rec, {slot = plan.gun, at = job.biter, may_cut = job.cut})
       return
     end
@@ -269,7 +270,7 @@ function stages.siege_fire(rec, job)
       if job.siege.straight then
         job.shut = true
         local way = H.step_toward(e, near.position.x - e.position.x, near.position.y - e.position.y) -- (nil: walled in)
-        e.walking_state = way and {walking = true, direction = way} or {walking = false}
+        motion.step(rec, way)
         return
       end
       -- (Not asked whether the way is safe: a few tiles, out of every reach, and a no would end the siege.)
@@ -313,7 +314,7 @@ function stages.siege_fire(rec, job)
     job.siege.order = job.siege.order or {}
     job.siege.order[#job.siege.order + 1] = target.name
   end
-  if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
+  motion.step(rec, job.move)
   engineer.aim(rec, {slot = plan.gun, at = target.position, may_cut = job.cut or ON_IT})
 end
 
@@ -394,7 +395,7 @@ function stages.atomic_fire(rec, job)
       why = "no other way beat this group: " .. (plan.others or ""),
       health_before = e.health, fetched = job.atomic_fetched}
     engineer.aim(rec, {hold = true})
-    e.walking_state = {walking = true, direction = H.step_toward(e, plan.escape.x - e.position.x, plan.escape.y - e.position.y)}
+    motion.step(rec, H.step_toward(e, plan.escape.x - e.position.x, plan.escape.y - e.position.y))
     engineer.unlock(job)
     next_stage(job, "atomic_flee")
     return
@@ -408,7 +409,7 @@ function stages.atomic_fire(rec, job)
   local blocked = clear_estimate.in_blast(e, plan.impact, plan.radius)
   if blocked then
     if not stand_by(rec, job, plan) then cease(rec) end
-    e.walking_state = {walking = false}
+    motion.step(rec, nil)
     job.blocked_since = job.blocked_since or game.tick
     if game.tick - job.blocked_since > BLAST_WAIT then
       engineer.unlock(job)
@@ -430,24 +431,24 @@ function stages.atomic_fire(rec, job)
   if util.distance(e.position, plan.impact) > plan.range - 0.75 and (job.closing or 0) < 600 then
     job.closing, job.since = (job.closing or 0) + 1, job.since + 1
     engineer.aim(rec, {hold = true})
-    e.walking_state = {walking = true, direction = H.step_toward(e, plan.impact.x - e.position.x, plan.impact.y - e.position.y)}
+    motion.step(rec, H.step_toward(e, plan.impact.x - e.position.x, plan.impact.y - e.position.y))
     return
   end
-  e.walking_state = {walking = false}
+  motion.step(rec, nil)
   engineer.aim(rec, {at = plan.impact})
 end
 function stages.atomic_flee(rec, job)
   local e, plan = rec.entity, job.plan
   local since = game.tick - job.fired_tick
   if game.tick % 3 == 0 and since < plan.flight_ticks + 30 then
-    e.walking_state = {walking = true, direction = H.step_toward(e, e.position.x - plan.impact.x, e.position.y - plan.impact.y)}
+    motion.step(rec, H.step_toward(e, e.position.x - plan.impact.x, e.position.y - plan.impact.y))
   end
   if since == plan.flight_ticks then
     job.atomic.distance_at_landing = util.distance(e.position, plan.impact)
     job.atomic.margin_tiles = job.atomic.distance_at_landing - plan.radius
   end
   if since < plan.flight_ticks + 120 then return end
-  e.walking_state = {walking = false}
+  motion.step(rec, nil)
   job.atomic.health_after = e.health
   job.atomic.hurt = math.max(job.atomic.health_before - e.health, 0)
   job.since = game.tick
