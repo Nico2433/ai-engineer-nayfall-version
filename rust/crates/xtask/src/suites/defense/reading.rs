@@ -9,7 +9,7 @@ fn stage(gear: &str) -> String {
         "local r=storage.engineers[0] local e=r.entity local s=e.surface mod('jobs').cancel(r) r.job=nil r.held_order=nil r.starter=nil r.memory=nil r.auto=nil r.defense={{kit_on=false}} storage.goals={{}} storage.sally=nil \
          if e.vehicle then e.vehicle.set_driver(nil) end \
          for _,x in pairs(s.find_entities_filtered{{}}) do if x.valid and x~=e and (x.force==e.force or x.force.name=='enemy') then x.destroy() end end \
-         while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end r.crafts=nil r.fall_back=nil \
+         while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end r.crafts=nil \
          e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health game.speed=1 game.forces.enemy.set_evolution_factor(0.3,s) e.force.set_cease_fire('enemy',false) \
          e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} for _,i in ipairs({{{gear}}}) do e.insert{{name=i[1],count=i[2]}} end "
     )
@@ -80,7 +80,7 @@ pub(super) async fn reading(server: &Server) -> R<()> {
 /// A turret clear broken off: what stays is told, without a promise no clear keeps.
 async fn left_behind(server: &Server) -> R<()> {
     let out = modl(server, &format!("{} local W=mod('clear_walk') local t=s.create_entity{{name='gun-turret',position={{5,5}},force=e.force}} \
-        local left=W.finish({{groups={{}},all={{}},total=0,spawners=0,placed=1,recovered=0,lost=0,ammo_used=0,flares=0,methods={{}},turrets={{t}},over=true}},'x') \
+        local left=W.finish(storage.engineers[0],{{groups={{}},all={{}},total=0,spawners=0,placed=1,recovered=0,lost=0,ammo_used=0,flares=0,methods={{}},turrets={{t}},over=true}},'x') \
         rcon.print(left.left_behind)", stage(""))).await?;
     check!(
         "defense/reading-left",
@@ -92,7 +92,7 @@ async fn left_behind(server: &Server) -> R<()> {
 
 /// A hunt that killed some and was cut short is no failure with nothing done.
 async fn hunt_cut_short(server: &Server) -> R<()> {
-    let out = modl(server, &format!("{} local W=mod('clear_walk') local hunt=W.hunt_job({{x=0,y=0}},9) hunt.killed=5 local ok,got=pcall(W.finish,hunt,'falling back') \
+    let out = modl(server, &format!("{} local W=mod('clear_walk') local hunt=W.hunt_job({{x=0,y=0}},9) hunt.killed=5 local ok,got=pcall(W.finish,storage.engineers[0],hunt,'falling back') \
         rcon.print(ok and tostring(got.units_killed) or (type(got)=='table' and got.message or tostring(got)))", stage(""))).await?;
     check_eq!(
         "defense/reading-hunt",
