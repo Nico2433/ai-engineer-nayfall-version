@@ -103,6 +103,12 @@ pub(super) async fn wide(server: &Server) -> R<String> {
     Ok(leave(server, 40, 20, "stone-wall", walls(40, 20)).await?.0)
 }
 
+/// A ring longer than it looks: not known to be shut in, so the plain words of no way there, not those of a pocket.
+pub(super) async fn too_wide(server: &Server) -> R<String> {
+    scene(server, "ring(140, 9) e.teleport({3.5, 4.5})").await?;
+    Ok(leave(server, 140, 9, "stone-wall", walls(140, 9)).await?.0)
+}
+
 /// A ring of lamps, none of them a thing it takes down. Then one is gone, and the same walk goes by itself.
 pub(super) async fn others(server: &Server, then_opened: bool) -> R<String> {
     let n = walls(20, 9);

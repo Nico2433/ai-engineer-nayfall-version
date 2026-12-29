@@ -19,7 +19,7 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 43] = [
+pub(super) const CASES: [(&str, &str, bool); 44] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
     ("lastone", "others up", false),
@@ -59,6 +59,7 @@ pub(super) const CASES: [(&str, &str, bool); 43] = [
     ("ringopened", "out", false),
     ("ringcar", "out", false),
     ("ringbiters", "waits, says why", false),
+    ("ringtoowide", "no path", false),
     ("nestghost", "refused", false),
     ("wallghost", "named", false),
     ("coldpaste", "built, says cold", true),
@@ -247,6 +248,7 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "ringopened" => ring::others(server, true).await,
             "ringcar" => ring::with_car(server).await,
             "ringbiters" => ring::with_biters(server).await,
+            "ringtoowide" => ring::too_wide(server).await,
             "lakenever" => hand::lake_never(server).await,
             "lakeothers" => hand::lake_others(server).await,
             _ => hand::lake(server).await,
