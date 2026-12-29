@@ -105,7 +105,7 @@ function M.group_job(rec, args, list, floor, as)
   local job = {group = list, floor = floor, as = as, name = name, item = args.item, count = args.count, got = 0, visited = {}, progress_at = game.tick,
     round_at = game.tick,
     label = #list .. " " .. name, own_limit = true, describe = "collecting " .. args.item .. " from " .. #list .. " " .. name,
-    on_purpose = args.tag == nil or nil}
+    on_purpose = not (args.tag or args.passing) or nil}
   job.hint = chest_hint(rec, job)
   return job
 end

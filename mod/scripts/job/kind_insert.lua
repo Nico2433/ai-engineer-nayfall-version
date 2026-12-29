@@ -44,7 +44,7 @@ local AMMO_SLOTS = {["ammo-turret"] = true, ["artillery-turret"] = true, ["artil
 
 -- The end of an insert that found the machine with what it needs.
 local function has_it(job, held, why)
-  return {inserted = 0, item = job.item, into = job.target.name, full = true, from_base = job.from_base,
+  return {inserted = 0, item = job.item, into = job.target.name, full = true, from_base = job.from_base, leaves_without = job.leaves_without, from_kit = job.from_kit,
     note = job.target.name .. " already holds " .. held .. " " .. job.item .. ": " .. why}
 end
 -- Whether an insert that only fills up to a number finds it there.
@@ -269,7 +269,8 @@ function M.insert_plan(rec, job, args)
       job.describe = "getting " .. args.item .. " for the " .. target.name
     elseif args.count and have < math.min(args.count, INSERT_BATCH) then
       -- Plates, bricks or anything hand-crafted: made as give makes them ("put 100 plates in a chest").
-      local steps, why, ores, ask = M.make_steps(rec, args.item, math.min(args.count, INSERT_BATCH), nil, args.drills_ready, target.unit_number)
+      local steps, why, ores, ask = M.make_steps(rec, args.item, math.min(args.count, INSERT_BATCH), nil, args.drills_ready, target.unit_number,
+        not jobs_policy.owners_order(rec))
       if ask then util.fail("Not started: " .. why) end
       if steps then
         table.remove(steps) -- the give: these go into the building instead
@@ -338,7 +339,7 @@ function M.insert_tick(rec, job)
       if wait and (job.target.burner or job.target.energy > 0) and game.tick - job.progress_at < smelter.patience(job.target) then return nil end
       why_not = job.target.name .. (wait and " " or " won't accept " .. job.item .. ": ") .. why_not
       if not wait then util.fail(why_not) end
-      return {inserted = done, item = job.item, into = job.target.name, busy = true, from_base = job.from_base,
+      return {inserted = done, item = job.item, into = job.target.name, busy = true, from_base = job.from_base, leaves_without = job.leaves_without, from_kit = job.from_kit,
         note = "Not all put in: the " .. why_not .. ". Try again later."}
     end
     -- (`swap`, the turrets' upkeep: a turret with one slot takes another kind only once the old one is out.)
@@ -397,7 +398,7 @@ function M.insert_tick(rec, job)
       end
     end
     return {inserted = job.done, item = job.item, into = job.target.name, mined_first = job.mined,
-      now_holds = job.target.get_item_count(job.item), full = full or nil, note = note, from_base = job.from_base}
+      now_holds = job.target.get_item_count(job.item), full = full or nil, note = note, from_base = job.from_base, leaves_without = job.leaves_without, from_kit = job.from_kit}
   end
 end
 

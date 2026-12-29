@@ -157,15 +157,6 @@ function M.clear_target_filter(turrets)
     end
   end
 end
--- A job ended because something it can't meet is coming (clear's roaming-enemy alarm): the engineer falls back from it at once.
-jobs.on_fall_back = function(rec)
-  local why = rec.fall_back and rec.fall_back.why
-  rec.fall_back = nil
-  if not jobs.may_break(rec, "fall_back") then return end
-  rec.defense = rec.defense or {}
-  jobs.over(rec, "fall-back", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = "retreating", keep = "retreating",
-    describe = "falling back: " .. tostring(why)})
-end
 -- What observe says while it lasts.
 function M.attack_state(rec)
   local job = rec.job

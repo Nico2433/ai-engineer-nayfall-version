@@ -58,7 +58,7 @@ function M.keep(item) return about(item).keep end
 local function alarmed(rec)
   local hit = (rec.defense or {}).hit
   local e = rec.entity
-  return rec.fall_back ~= nil or (hit and game.tick - hit.tick < ALARM) or jobs.at_fight(rec)
+  return (hit and game.tick - hit.tick < ALARM) or jobs.at_fight(rec)
     or how_near.at(e, "take")
 end
 

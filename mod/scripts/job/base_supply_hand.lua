@@ -18,6 +18,7 @@ local NOT_GIVEN, FUEL = "it is neither the engineer's own nor given to it", "it 
 
 return function(M, H)
   H.NOT_FED, H.KEPT = NOT_FED, KEPT
+  M.KIT = KIT
   -- Whether `m` is one of the engineer's own buildings.
   function M.owned(rec, m)
     return m.unit_number ~= nil and (rec.built or {})[m.unit_number] == m

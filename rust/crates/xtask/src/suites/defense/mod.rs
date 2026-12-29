@@ -29,7 +29,9 @@ mod calm;
 mod capsules;
 mod clear;
 mod clear_ends;
+mod clear_read;
 mod combatfix;
+mod corpse_read;
 mod fights;
 mod fortify;
 mod ground;
@@ -58,6 +60,7 @@ mod siege;
 mod siege_guns;
 mod siege_supplies;
 mod targets;
+mod trip_ways;
 mod turrets;
 mod upgrades;
 pub(super) mod vehammo;
@@ -523,54 +526,14 @@ pub async fn run() -> R<()> {
         }
         siege_guns::cases(session).await?;
         clear_ends::cases(session).await?;
-        if wanted("gunsupplies") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            o.fixture_mods = vec![siege_supplies::gears_fixture()];
-            session.server(o, siege_supplies::siege_supplies).await?;
-        }
-        if wanted("gunground") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            session.server(o, siege_supplies::siege_ground).await?;
-        }
-        if wanted("gundry") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            session.server(o, siege_supplies::siege_dry).await?;
-        }
-        if wanted("guntrees") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            o.fixture_mods = vec![siege_supplies::stopped_fixture()];
-            session.server(o, siege_supplies::siege_trees).await?;
-        }
-        if wanted("gunbehind") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            // (Turrets can't be put near a nest, so only the siege is left.)
-            o.fixture_mods = vec![
-                siege_supplies::long_fixture(),
-                siege_supplies::creep_fixture(),
-            ];
-            session.server(o, siege_supplies::siege_behind).await?;
-        }
-        if wanted("guncreep") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            o.fixture_mods = vec![siege_supplies::creep_fixture()];
-            session.server(o, siege_supplies::siege_creep).await?;
-        }
-        if wanted("gunfollow") {
-            let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
-            o.space_age = true;
-            o.fixture_mods = vec![siege_supplies::creep_fixture()];
-            session.server(o, siege_supplies::siege_follow).await?;
-        }
+        clear_read::cases(session).await?;
+        corpse_read::cases(session).await?;
+        siege_supplies::cases(session).await?;
         keepout::cases(session).await?;
         holds::cases(session).await?;
         armlevels::cases(session).await?;
         calm::cases(session).await?;
+        trip_ways::cases(session).await?;
         if wanted("bystanders") {
             session
                 .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)
@@ -650,7 +613,7 @@ pub(super) const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearresists", "clearfleet", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmghost", "calmcloser", "calmarm", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armwaits", "armurgent", "armmade", "armtwo", "armalone", "armbomb",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "noround", "heldfire", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmghost", "calmcloser", "calmarm", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armwaits", "armurgent", "armmade", "armtwo", "armalone", "armbomb",
     "posts",
     "bystanders",
 ];

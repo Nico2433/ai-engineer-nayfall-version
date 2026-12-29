@@ -26,25 +26,26 @@ local kind_walk = {
   start = function(rec, args)
     -- (To a base not yet read over: the engineer stands those ticks. `since`: a base found before it was asked for.)
     if args.base then
-      local asker = util.asking(rec)
-      local by = asker and asker.index
-      return {asker = by, since = game.tick, describe = "walking to the base", order = args.external}
+      return {since = game.tick, describe = "walking to the base", order = args.external, named = true}
     end
-    local job = {order = args.external}
+    local job = {order = args.external, named = args.named}
     head_for(rec, job, args)
     return job
   end,
   tick = function(rec, job)
     if not job.target then
       job.since = job.since or game.tick -- (a job set aside loses it: waited for anew)
-      local base, reading = locate.base(rec, job.asker and game.get_player(job.asker), job.since)
+      -- (A walk's tick runs as whoever ordered it, a list's later step too.)
+      local base, reading = locate.base(rec, (util.asking(rec)), job.since)
       if reading then return end
       if not base then util.fail(locate.no_base(rec.entity)) end
       head_for(rec, job, base)
     end
     -- (`loose`, for a walk inside another job: no definite "no path" ends it, it heads straight and the stuck handling decides.)
     if approach(rec, job, job.target, job.radius or 1.5, not job.loose) then
-      return {position = util.pos(rec.entity.position)}
+      local at = rec.entity.position
+      return {position = util.pos(at),
+        note = util.distance(at, job.target) > job.radius + 4 and job.walk.goal and locate.short_of(job.target, at) or nil}
     end
   end,
 }

@@ -1,7 +1,7 @@
 //! The look over the base round an engineer ends however dense the base is, costs nothing for belts that can't be a source, and isn't gone on
 //! with for an engineer nobody asks for; what lies far off counts for what a trip brings; `fortify` waits for it before it calls anything missing.
 use super::super::util::wait_ticks;
-use super::scenes::{CLEAN, PRE, Scene, run};
+use super::scenes::{CLEAN, PRE, Scene, ready, run};
 use crate::server::Server;
 use crate::{R, check};
 use serde_json::Value;
@@ -73,6 +73,47 @@ async fn views(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Where its own restocking of the kit, unasked, goes first: that place's x, or "none" when 600 ticks pass without one.
+async fn restocks(server: &Server, setup: &str) -> R<String> {
+    server
+        .lua(&format!(
+            "{PRE}{CLEAN} settings.global['ai-engineer-use-force-production']={{value=true}} {setup} rcon.print(1)"
+        ))
+        .await?;
+    ready(server).await?;
+    server
+        .lua(&format!(
+            "{PRE} f.recipes['gun-turret'].enabled=true rec.defense={{kit_on=true}} rcon.print(1)"
+        ))
+        .await?;
+    for _ in 0..60 {
+        let to = server
+            .lua(&format!(
+                "{PRE} B.ready(rec) local j=rec.job local st=j and j.defense=='kit' and j.steps[1] rcon.print(st and tostring((st.from or st).x) or 'none')"
+            ))
+            .await?;
+        if to.trim() != "none" {
+            return Ok(to.trim().into());
+        }
+        wait_ticks(server, 10).await?;
+    }
+    Ok("none".into())
+}
+
+async fn unasked(server: &Server) -> R<()> {
+    let near = restocks(server, "fed(40.5,0.5,'iron-plate',2000)").await?;
+    let far = restocks(server, "fed(140.5,0.5,'iron-plate',2000)").await?;
+    println!("look: restocks its kit from {near} with a chest near, {far} with one far off");
+    check!(
+        "far-stock/look",
+        near == "40.5" && far == "none",
+        "its kit is restocked, unasked, from what is near and not from far off: {near}, {far}"
+    );
+    // (Left on, it restocks out of the next cases' chests.)
+    server.lua(&format!("{PRE}{CLEAN} rcon.print(1)")).await?;
+    Ok(())
+}
+
 fn scenes() -> Vec<Scene> {
     let scene = |name, setup, act, want| Scene {
         name,
@@ -96,6 +137,12 @@ fn scenes() -> Vec<Scene> {
             &["S.stock(rec,{exclude={}})('gun-turret')==20"],
         ),
         scene(
+            "a far chest of the force's with less than a stack counts for what it gives (5 stay)",
+            "fed(100.5,0.5,'gun-turret',30)",
+            "",
+            &["S.stock(rec,{exclude={}})('gun-turret')==25"],
+        ),
+        scene(
             "a few near don't hide the far ones",
             "fed(10.5,8.5,'gun-turret',8) fed(100.5,0.5,'gun-turret',300)",
             "",
@@ -109,6 +156,27 @@ fn scenes() -> Vec<Scene> {
                 "T.job:find('looking over the base',1,true)~=nil",
                 "s.count_entities_filtered{type='ammo-turret',position={15,0},radius=16}>=2",
                 "said:find('turrets_loaded',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "arm waits for the look and goes for the rounds",
+            "fed(40.5,0.5,'firearm-magazine',150) e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
+            "storage.base_supply=nil tool('defense',{action='arm'}) T.job=rec.job and rec.job.describe or SAID",
+            &[
+                "T.job:find('looking over the base',1,true)~=nil",
+                "e.get_item_count('firearm-magazine')>=100",
+                "said:find('submachine-gun with',1,true)~=nil",
+                "said:find('still being looked through',1,true)==nil",
+            ],
+        ),
+        scene(
+            "with nothing to arm with it says so after the look",
+            "",
+            "storage.base_supply=nil tool('defense',{action='arm'}) T.job=rec.job and rec.job.describe or SAID",
+            &[
+                "T.job:find('looking over the base',1,true)~=nil",
+                "said:find('equipped',1,true)~=nil",
+                "said:find('still being looked through',1,true)==nil",
             ],
         ),
         scene(
@@ -134,5 +202,6 @@ fn scenes() -> Vec<Scene> {
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     views(server).await?;
-    run(server, "far-stock/look", &scenes()).await
+    run(server, "far-stock/look", &scenes()).await?;
+    unasked(server).await
 }

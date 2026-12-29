@@ -229,7 +229,7 @@ function M.far_note(rec, item, per_minute, plain, order)
   if left.quality then
     why = "I fetch the normal quality only"
   elseif order then
-    why = why or (left.off and (left.off .. " tiles off, farther than I go by myself for this: ") or "") .. "take it from there first"
+    why = why or left.death and "the way there is sure death" or (left.off and (left.off .. " tiles off, farther than I go by myself for this: ") or "") .. "take it from there first"
   else
     local lasts = ""
     if per_minute and per_minute > 0 then

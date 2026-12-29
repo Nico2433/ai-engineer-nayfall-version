@@ -64,6 +64,7 @@ guard.on(defines.events.on_entity_died, function(event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if rec.entity == entity then
+      local trip = corpse.trip(rec) -- (a trip to a corpse is read before it ends with the rest)
       local dropped = jobs.lost(rec)
       rec.died_on = entity.surface.name
       crafts.reset(rec)
@@ -71,7 +72,7 @@ guard.on(defines.events.on_entity_died, function(event)
       -- (On a trip: the schedule stop it asked for goes, and `rec.travel` with it: the sweep must not report a second death.)
       ship.died(rec)
       local cause = event.cause and event.cause.valid and event.cause.name or nil
-      corpse.died(rec, entity, cause, dropped)
+      corpse.died(rec, entity, cause, trip)
       -- A death soon after another is one fight: told once, with a count, by deaths.tick (not a wake per death).
       local joined = deaths.record(rec, entity.position, cause, entity.surface.name)
       -- The job it was on ended with it, unfinished: said as a failure, so nobody takes it for done (a model told its owner "the nests
@@ -87,6 +88,7 @@ guard.on(defines.events.on_entity_died, function(event)
         util.emit(rec.id, "job_failed", {job = dropped.describe, reason = "The engineer died" .. (cause and (" (killed by " .. cause .. ")") or "") ..
           " at " .. serpent.line(util.pos(entity.position)) .. " and the job ended with it, unfinished: nothing it was doing is done" ..
           (left and (" (" .. left .. ")") or "") .. ". Do not report it as done." ..
+          (dropped.over_why and (" The clear was over before that: " .. dropped.over_why .. ".") or "") ..
           (turrets and (" " .. turrets) or "") ..
           (dropped.task and " Its queued task waits at the front of the queue, which is paused." or
             dropped.queue_paused and " The queue is paused: the tasks in it wait." or "") .. (dropped.freed and (" " .. dropped.freed) or "")})

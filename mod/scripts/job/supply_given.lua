@@ -3,6 +3,7 @@
 -- order of the owner's may take from it.
 local base_supply = require("scripts.job.base_supply")
 local shared = require("scripts.job.jobs_shared")
+local sorted = require("scripts.core.sorted")
 require("scripts.job.jobs_chests") -- (defines the facade's given_chests and chest_group)
 
 local P = {}
@@ -41,6 +42,27 @@ function P.holdings(chests)
     end
   end
   return rows, function(name, quality) return sums[name .. "/" .. (quality or "normal")] or 0 end
+end
+
+-- What a plan that takes normal ones only leaves of a better quality, of the items `is_wanted(name)` says: {{name, quality, count}, ...}
+-- by name and quality. Looked at: `chests` (a caller's list) and the base's stock beside them, as far as it has been looked through.
+function P.better(rec, chests, is_wanted)
+  local found, counted = {}, {}
+  for _, c in ipairs(chests) do counted[c.unit_number] = true end
+  local function add(name, quality, n)
+    if quality == "normal" or n <= 0 or not is_wanted(name) then return end
+    found[name] = found[name] or {}
+    found[name][quality] = (found[name][quality] or 0) + n
+  end
+  for _, s in ipairs(base_supply.surplus(rec, math.huge) or {}) do
+    if s.quality then add(s.item, s.quality, base_supply.available(rec, s.item, s.quality, counted)) end
+  end
+  for _, s in ipairs((P.holdings(chests))) do add(s.name, s.quality, s.count) end
+  local out = {}
+  for _, name in ipairs(sorted.keys(found)) do
+    for _, quality in ipairs(sorted.keys(found[name])) do out[#out + 1] = {name = name, quality = quality, count = found[name][quality]} end
+  end
+  return out
 end
 
 return P
