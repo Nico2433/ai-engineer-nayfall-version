@@ -49,7 +49,6 @@ local tell = ap_core.tell
 local can_place = ap_layout.can_place
 local offsets = ap_layout.offsets
 local get_items = ap_acquire.get_items
-local place_all = ap_place.place_all
 local box_at = ap_claims.box_at
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -211,8 +210,8 @@ local function defend(rec, w)
     for i, p in ipairs(spots) do at[i] = {turret, {position = p}} end
     -- (The magazines its own gun keeps are on top of what the turrets get: kit.total.)
     local rounds = defense.kit.total(rec, ammo, #spots * AMMO_START)
-    local action, waiting, steps, list = place_all(rec, w, at, {{ammo, rounds}}, "turrets", nil, {urgent = true})
-    if not steps then
+    local how, action, waiting, list = ap_place.stage(rec, w, {label = "turrets", places = at, extra = {{ammo, rounds}}, row = "try", as_stands = true, opts = {urgent = true}})
+    if how == "wait" then
       if action then
         action.guard = place.key
       -- (Nothing to fetch, mine or smelt meanwhile and materials lack, or hand crafting is stopped: the pair waits for them.)
@@ -221,6 +220,7 @@ local function defend(rec, w)
       end
       return action, waiting
     end
+    local steps = action
     guards.supplied(place)
     for _, p in ipairs(spots) do
       steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, upto = true, x = p.x, y = p.y, tag = "ammo"}
@@ -375,8 +375,8 @@ local function radar(rec, w)
     end
     s.radar_spot = spot
   end
-  local action, waiting, steps = place_all(rec, w, {{RADAR, {position = spot}}}, nil, "radar", s.works)
-  if not steps then return action, waiting end
+  local how, steps, why = ap_place.stage(rec, w, {label = "radar", places = {{RADAR, {position = spot}}}, works = s.works, row = "try", as_stands = true})
+  if how == "wait" then return steps, why end
   -- (A radar stands there that isn't the engineer's, a player's better one, say: it is the base's.)
   if #steps == 0 then return nil end
   return {kind = "steps", args = {steps = steps}, describe = "putting up a radar in the middle of the base", fix = "radar"}

@@ -19,9 +19,10 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 48] = [
+pub(super) const CASES: [(&str, &str, bool); 50] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
+    ("stagerows", "ok", false),
     ("lostrows", "ok", false),
     ("betterstands", "no job, 0 lost", false),
     (
@@ -37,6 +38,7 @@ pub(super) const CASES: [(&str, &str, bool); 48] = [
     ("turned", "said", false),
     ("carinway", "goes on", false),
     ("goalspot", "refused, goal named", false),
+    ("longpair", "old one gone, new ones 1, poles 28", false),
     ("ownsmelt", "smelts beside it", false),
     ("drillchest", "neither goes in", false),
     ("ownspot", "placed", false),
@@ -218,8 +220,10 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
                     None => Err("the line wasn't played".to_string()),
                 }
             }
+            "longpair" => mine::long_pair(server).await,
             "groundrows" => lua(server, include_str!("building/ground.lua")).await,
             "givenback" => lua(server, include_str!("building/back.lua")).await,
+            "stagerows" => lua(server, include_str!("building/stage.lua")).await,
             "lostrows" => lua(server, include_str!("building/lost.lua")).await,
             "betterstands" => lua(server, include_str!("building/betterstands.lua")).await,
             "heldlong" => lua(server, include_str!("building/heldlong.lua")).await,

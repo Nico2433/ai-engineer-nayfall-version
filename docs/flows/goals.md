@@ -79,7 +79,7 @@ flowchart TD
 | `power`, `steam` | `production/cells_upkeep.lua` `decide_goal`; `auto/autopilot_steam.lua` `steam` | `goals/built` |
 | `tech`, `lab` | `production/cells_labs.lua` `research` | `base-labs/goal` |
 | `built`, `site`, `blocked` | `production/cells_build.lua` `build`; `production/cells_search.lua` `find_column` | `goals/site`, `audit/half` |
-| `parts` | `production/cells_build.lua` `build`, `move_site`; `auto/autopilot_place.lua` `place_all` | `goals/built`, `audit/moved` |
+| `parts` | `production/cells_build.lua` `build`, `move_site`; `auto/autopilot_place.lua` `stage` | `goals/built`, `audit/moved` |
 | `stray` | `production/cells_upkeep.lua` `stray_takes`, `off_lane` | `planet-goals/lignumis-line`, `audit/pack_lanes` |
 | `feed`, `carry` | `production/cells_feed.lua` `feed` | `goals/military`, `goals/stone` |
 | `wait` | `production/goals_lifecycle.lua` `note_waiting` | `audit/long_wait` |
