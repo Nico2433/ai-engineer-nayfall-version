@@ -118,7 +118,7 @@ To add a job kind:
 | `job/working_stock.lua` | How many of a raw material it keeps on it, by its prototype: what it fills up to at a source it went to anyway, and past what `production/stash.lua` puts away |
 | `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
 | `job/jobs_ghost_rules.lua` | Which ghosts it may build, what construction robots can build or repair and how long to wait for them |
-| `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has |
+| `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has, lays a single ghost and builds on one |
 | `job/kind_walk.lua` | Walk, follow, come |
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |
 | `job/kind_craft.lua` | Hand-crafting |

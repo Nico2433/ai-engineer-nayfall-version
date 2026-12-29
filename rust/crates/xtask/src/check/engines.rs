@@ -67,7 +67,7 @@ pub(super) const ROWS: &[Row] = &[
     ("create", r"\bcreate_entity\b", "s.create_entity{}", "job/build_site", "a building is put down by job/build_site, with every hook a player's build has"),
     ("can-place", r"\bcan_place_entity\b", "s.can_place_entity{}", "core/util", "ask util.can_build"),
     ("set-recipe", r"[.:]set_recipe\b", "m.set_recipe(r)", "core/proto core/smelter", "set a recipe through core/proto's set_recipe"),
-    ("revive", r"[.:]revive\b", "g.revive{}", "job/kind_ghosts", "ghosts are built by job/kind_ghosts"),
+    ("revive", r"[.:]revive\b", "g.revive{}", "job/build_site", "a ghost is built on by the hand: ask build_site.revive"),
     ("destroy", r"[.:]destroy\b", "e.destroy()", "ui/*", "destroying takes from the world what nobody gets back: say what it is"),
     ("orders", r"\b(?:order_deconstruction|order_upgrade|cancel_deconstruction|cancel_upgrade|deconstruct_area|upgrade_area|cancel_deconstruct_area)\b", "t.order_deconstruction(f)", "tool/tools_deconstruct", "marking for the robots is tool/tools_deconstruct's"),
     ("machine-off", r"\.(?:disabled_by_script|custom_status)=[^=]", "e.disabled_by_script=true", "production/machine_off", "whether a machine is off is production/machine_off's to decide: ask its hold, and free when your reason is over"),
@@ -98,8 +98,9 @@ pub(super) const ROWS: &[Row] = &[
     ("mods", r"\bscript\.active_mods\b", "if script.active_mods[n]then", "compat/*", "what another mod changes is its pack's (compat/)"),
 ];
 
-/// Cut before a line is read: a command's answer to the console, and the engine's own name for a recipe's setting.
-const NOT_ASKED: &str = r"\brcon\.print\(|\b(?:core_proto|proto)\.set_recipe\b";
+/// Cut before a line is read: a command's answer to the console, and the engines' own names for a recipe's setting and a ghost's building.
+const NOT_ASKED: &str =
+    r"\brcon\.print\(|\b(?:core_proto|proto)\.set_recipe\b|\bbuild_site\.revive\b";
 
 pub(super) fn owns(owners: &str, file: &str) -> bool {
     owners

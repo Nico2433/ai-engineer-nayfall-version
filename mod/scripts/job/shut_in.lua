@@ -266,8 +266,8 @@ function M.lost(rec)
       local up = e and e.valid and e.surface.index == esc.surface and put_back(rec, s)
       local surface = not up and esc.surface and game.surfaces[esc.surface]
       if surface then
-        surface.create_entity{name = "entity-ghost", inner_name = s.name, position = s.position, direction = s.direction, force = s.force,
-          quality = s.quality}
+        build_site.ghost(surface, {name = s.name, position = s.position, direction = s.direction, force = s.force,
+          quality = s.quality})
       end
       said[#said + 1] = s.name .. " at " .. geometry.short_text(s.position) .. (up and " (put back)" or " (a ghost marks its spot)")
     end

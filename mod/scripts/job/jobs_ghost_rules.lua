@@ -3,6 +3,7 @@ local geometry = require("scripts.core.geometry")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
+local build_site = require("scripts.job.build_site")
 local access = require("scripts.core.access")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
@@ -448,8 +449,8 @@ function M.robots_leave(rec, holder, lost)
   local surface, force = game.surfaces[holder.surface], rec.entity.force
   for _, x in ipairs(spots) do
     local key, part, g = x[1], x[2], x[3]
-    local ghost = surface.create_entity{name = "entity-ghost", inner_name = part.name, quality = g.quality, force = force,
-      position = g.position, direction = part.dir or 0, type = part.belt_type, raise_built = true}
+    local ghost = build_site.ghost(surface, {name = part.name, quality = g.quality, force = force, position = g.position,
+      direction = part.dir or 0, type = part.belt_type, raise_built = true})
     if ghost and part.recipe then core_proto.set_recipe(ghost, part.recipe) end
     state.left[key] = ghost and true or nil
   end

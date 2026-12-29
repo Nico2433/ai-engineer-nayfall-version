@@ -705,7 +705,7 @@ local kind_ghosts = {
     local refusal = ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost)
     if refusal then return skip(g, refusal) end
     local name = g.name
-    local collided, entity, proxy = ghost.revive{raise_revive = true, overflow = e.get_main_inventory()}
+    local collided, entity, proxy = build_site.revive(e, ghost, true)
     if collided == nil then
       if g.again then
         -- (The game has said no: GROUND names what stands there, a car that only passes by too.)

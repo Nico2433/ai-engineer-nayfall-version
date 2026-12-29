@@ -28,7 +28,7 @@ const LAST: &[(&str, &str)] = &[
     ("ground", "job/ground.at"),
     ("create", "job/build_site.create"),
     ("can-place", "core/util.can_build"),
-    ("revive", "job/kind_ghosts.go"),
+    ("revive", "job/build_site.revive"),
     ("destroy", "folder"),
     ("orders", "tool/tools_deconstruct.deconstruct"),
     ("machine-off", "production/machine_off.hold"),
