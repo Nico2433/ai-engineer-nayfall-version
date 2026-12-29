@@ -272,10 +272,36 @@ async fn a_job_that_failed_only_because_it_is_not_ready_yet_may_be_sent_again() 
     );
     *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
     t.run("[Your owner says] make me 10 stone bricks").await;
-    t.run("[Game events]\njob_failed: taking from stone-furnace -> Nothing to take (stone-brick) from the stone-furnace yet: it's still making the first one")
-        .await;
+    let failed = "[Game events]\njob_failed: taking from stone-furnace -> Nothing to take (stone-brick) from the stone-furnace yet: it's still making the first one";
+    let again = TurnRecord {
+        again: true,
+        ..Default::default()
+    };
+    t.agent
+        .run(failed, &t.hooks, &Signal::new(), again)
+        .await
+        .unwrap();
     assert_eq!(t.hooks.tool_names(), vec!["take", "take"]);
     assert!(t.hooks.said_texts().iter().all(|s| !s.contains("stuck")));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_job_that_failed_for_a_recipe_not_researched_yet_is_not_sent_again() {
+    let place = json!({"item": "assembling-machine-1", "x": 2, "y": 0});
+    let t = local(
+        vec![
+            reply("tool_use", vec![call("a", "place", place.clone())]),
+            reply("tool_use", vec![call("b", "place", place.clone())]),
+            assistant_reply(),
+        ],
+        "qwen",
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] place an assembler making rockets")
+        .await;
+    t.run("[Game events]\njob_failed: placing assembling-machine-1 -> rocket-part isn't researched yet")
+        .await;
+    assert_eq!(t.hooks.tool_names(), vec!["place"]);
 }
 
 #[tokio::test(flavor = "current_thread")]

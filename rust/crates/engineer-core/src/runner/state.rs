@@ -37,6 +37,8 @@ pub(super) struct QueuedEvent {
     pub(super) routine: bool,
     /// A finished job or goal, by name.
     pub(super) done: Option<String>,
+    /// A failed job that is still under way in the game (the mod's `again`).
+    pub(super) again: bool,
 }
 
 impl QueuedEvent {
@@ -48,6 +50,9 @@ impl QueuedEvent {
         if let Some(d) = &self.done {
             m.insert("done".into(), json!(d));
         }
+        if self.again {
+            m.insert("again".into(), json!(true));
+        }
         Value::Object(m)
     }
     pub(super) fn from_value(v: &Value) -> Option<QueuedEvent> {
@@ -56,6 +61,7 @@ impl QueuedEvent {
             wake: v["wake"] == true,
             routine: v["routine"] == true,
             done: v["done"].as_str().map(String::from),
+            again: v["again"] == true,
         })
     }
 }
@@ -70,6 +76,7 @@ pub(super) fn cut_off_event(text: &str) -> QueuedEvent {
         wake: true,
         routine: false,
         done: None,
+        again: false,
     }
 }
 
@@ -102,6 +109,7 @@ pub(super) fn queue_event(events: &mut Vec<QueuedEvent>, event: QueuedEvent) {
         wake,
         routine: false,
         done: None,
+        again: false,
     };
     events.splice(..head + over, [line]);
 }

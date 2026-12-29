@@ -161,6 +161,8 @@ pub fn format_of(provider: Option<&str>) -> Format {
 pub struct TurnRecord {
     pub spoken: Vec<String>,
     pub done: Vec<String>,
+    /// The failed job of this input is still under way in the game: the same call may be sent again.
+    pub again: bool,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -271,6 +273,8 @@ struct JobMemory {
     /// (call, why it failed), oldest first.
     failed: Vec<(String, String)>,
     refused: usize,
+    /// This turn's failed job may succeed later (the game's own word, TurnRecord::again).
+    again: bool,
 }
 
 impl JobMemory {
@@ -278,10 +282,7 @@ impl JobMemory {
         self.failed.retain(|(k, _)| *k != key);
         // Something still in progress (a furnace making its first plate, a plant growing): the same call later can
         // succeed, so it isn't a loop. (Live Qwen: "I'm stuck" on a brick the furnace was still smelting.)
-        if reason.contains(" yet")
-            || reason.contains("still making")
-            || reason.contains("still growing")
-        {
+        if self.again {
             return;
         }
         if self.failed.len() >= FAILED_JOBS {

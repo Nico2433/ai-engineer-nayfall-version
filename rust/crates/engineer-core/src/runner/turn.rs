@@ -620,6 +620,11 @@ impl Runner {
                 TurnRecord {
                     spoken: messages.clone(),
                     done: events.iter().filter_map(|e| e.done.clone()).collect(),
+                    // (The agent remembers the first failed job of an input: that one's word.)
+                    again: events
+                        .iter()
+                        .find(|e| e.text.starts_with("job_failed"))
+                        .is_some_and(|e| e.again),
                 },
             )
         };

@@ -288,8 +288,9 @@ function M.by_script(result, what)
   return result
 end
 
--- `walk`: MOVEMENT's no (job/jobs_walking), {code, words, where, by}, when the failure is one. Who builds new words round a
--- caught failure passes it on (M.walk_no), and who wants to know why reads it, never the words.
+-- `walk`: the reason as data beside the words, when there is one: MOVEMENT's no (job/jobs_walking: {code, words, at,
+-- by}) or a job's "not yet" ({code = "making"|"growing"}). Who builds new words round a caught failure passes it on
+-- (M.walk_no), and who wants to know why reads it (jobs.lua keeps it as `job.no`), never the words.
 function M.fail(message, walk)
   error({expected = true, message = message, walk = walk}, 0)
 end

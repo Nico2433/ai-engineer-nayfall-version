@@ -489,7 +489,8 @@ local function end_job(rec, job, ok, result)
   if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end
   if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
   util.emit(rec.id, ok and "job_done" or "job_failed",
-    {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
+    {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil,
+      again = not ok and job.no and (job.no.code == "making" or job.no.code == "growing") or nil})
 end
 
 local function finish(rec, job, ok, result)

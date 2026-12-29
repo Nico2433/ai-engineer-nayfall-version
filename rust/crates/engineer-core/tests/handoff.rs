@@ -75,6 +75,7 @@ async fn run(agent: &Agent, input: &str) {
             TurnRecord {
                 spoken: vec![input.to_string()],
                 done: vec![],
+                ..Default::default()
             },
         )
         .await
@@ -639,6 +640,7 @@ async fn requests_come_only_from_the_apps_own_message_boundaries_never_quoted_te
             TurnRecord {
                 spoken: vec!["[Your owner says] true one".into()],
                 done: vec![],
+                ..Default::default()
             },
         )
         .await
