@@ -1,6 +1,6 @@
 //! "Not read yet" is never "none": the thing lies in a chest of the force's 20 tiles off, the views are emptied and the asker is called in
 //! that same tick. Judged by jobs, steps and events, never by a sentence.
-//! Red until the look has a door (`CASE=unread`; not in the whole suite till then). Before it: the kit's pass rested, the turret got rounds
+//! `CASE=unread`: these alone. Before it: the kit's pass rested, the turret got rounds
 //! crafted from the plates in the pack, `clear` judged the fight by the pack and set off; `arm` waited already.
 use super::super::util::wait_ticks;
 use super::scenes::{CLEAN, PRE, Scene, ready, run};
