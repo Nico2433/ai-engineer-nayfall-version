@@ -325,7 +325,7 @@ local function beside(e, box)
   local p, spots = e.position, {}
   for _, spot in ipairs({{x = box.right_bottom.x + BESIDE, y = p.y}, {x = box.left_top.x - BESIDE, y = p.y},
       {x = p.x, y = box.right_bottom.y + BESIDE}, {x = p.x, y = box.left_top.y - BESIDE}}) do
-    spots[#spots + 1] = {spot = spot, far = (spot.x - p.x) ^ 2 + (spot.y - p.y) ^ 2, order = #spots}
+    spots[#spots + 1] = {spot = spot, far = util.distance(p, spot), order = #spots}
   end
   table.sort(spots, function(a, b) if a.far ~= b.far then return a.far < b.far end return a.order < b.order end)
   for _, s in ipairs(spots) do
