@@ -1,5 +1,4 @@
 -- Job part, ghost rules: which ghosts the build job may take, their items, footprint, refusals.
-local places = require("scripts.knowledge.guard_places")
 local geometry = require("scripts.core.geometry")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
@@ -9,7 +8,6 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
-local goals = require("scripts.production.goals")
 local ground = require("scripts.job.ground")
 local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
@@ -393,19 +391,23 @@ local function said(rec, before, state)
   end
 end
 
--- What `holder` (keep-busy's works or a goal, knowledge/parts.lua) has lost (`lost`, parts.lost) that the robots put back:
--- {[key] = true}. Where the game left no ghost (or it ran out), one is put, as a player would, once a network will take it.
-function M.robots_rebuild(rec, holder, lost)
-  if #lost == 0 then holder.robots = nil return {} end
+-- What becomes of `holder.robots` (keep-busy's works or a goal, knowledge/parts.lua) for `lost` (parts.lost), worked out without
+-- changing anything: the new record and the spots that need a ghost ({key, part, spot}), which its `left` hasn't yet. nil: there is
+-- none to keep. While the record there is young it is that one, with no spots.
+local function work_out(rec, holder, lost)
+  if #lost == 0 then return nil end
   local old = holder.robots
-  if old and game.tick < old.at + KEPT and old.n == #lost then return old.left end
+  if old and game.tick < old.at + KEPT and old.n == #lost then return old end
   local surface, force = game.surfaces[holder.surface], rec.entity.force
-  if not (surface and surface == rec.entity.surface and any_robots(rec, surface)) then holder.robots = nil return {} end
+  if not (surface and surface == rec.entity.surface and any_robots(rec, surface)) then return nil end
   local state = {at = game.tick, n = #lost, left = {}, since = {}, gave_up = {}}
-  local things, asked, seen = {}, {}, {}
+  local things, asked, seen, spots = {}, {}, {}, {}
   for _, x in ipairs(lost) do
     local key, part = x[1], x[2]
-    if old then state.since[key], state.gave_up[key] = old.since[key], old.gave_up[key] end
+    if old then
+      local t = old.since[key]
+      state.since[key], state.gave_up[key] = t and {first = t.first, last = t.last}, old.gave_up[key]
+    end
     local position = {x = part.x, y = part.y}
     local items = prototypes.entity[part.name].items_to_place_this
     if items and not state.gave_up[key] and in_range(rec, surface, position)
@@ -422,33 +424,47 @@ function M.robots_rebuild(rec, holder, lost)
     local spot = g.type == "spot"
     -- (Whether it can be built there is asked last, of those a network would take.)
     if share[i] and (not spot or util.can_build(surface, force, part.name, g.position, (part.dir or 0) / 4)) and patient(state, key, share[i], not spot and not g.is_registered_for_construction()) then
-      if spot then
-        local ghost = surface.create_entity{name = "entity-ghost", inner_name = part.name, quality = g.quality, force = force,
-          position = g.position, direction = part.dir or 0, type = part.belt_type, raise_built = true}
-        if ghost and part.recipe then core_proto.set_recipe(ghost, part.recipe) end
-        state.left[key] = ghost and true or nil
-      else
-        state.left[key] = true
-      end
+      if spot then spots[#spots + 1] = {key, part, g} else state.left[key] = true end
     end
+  end
+  return state, spots
+end
+
+-- Which of `lost` the robots put back if they are left to them: {[key] = true}. Asks: changes nothing, tells nobody.
+function M.robots_would(rec, holder, lost)
+  local state, spots = work_out(rec, holder, lost)
+  if not state then return {} end
+  for _, x in ipairs(spots or {}) do state.left[x[1]] = true end
+  return state.left
+end
+
+-- The same, and leaves them: a ghost where the game left none (or it ran out), as a player would, since when is noted in
+-- `holder.robots`, said once.
+function M.robots_leave(rec, holder, lost)
+  local old = holder.robots
+  local state, spots = work_out(rec, holder, lost)
+  if not state then holder.robots = nil return {} end
+  if not spots then return state.left end
+  local surface, force = game.surfaces[holder.surface], rec.entity.force
+  for _, x in ipairs(spots) do
+    local key, part, g = x[1], x[2], x[3]
+    local ghost = surface.create_entity{name = "entity-ghost", inner_name = part.name, quality = g.quality, force = force,
+      position = g.position, direction = part.dir or 0, type = part.belt_type, raise_built = true}
+    if ghost and part.recipe then core_proto.set_recipe(ghost, part.recipe) end
+    state.left[key] = ghost and true or nil
   end
   holder.robots = state
   said(rec, old and table_size(old.left) or 0, state)
   return state.left
 end
 
--- How many of `lost` are the engineer's still.
-function M.robots_owed(rec, holder, lost)
-  local left, n = M.robots_rebuild(rec, holder, lost), 0
-  for _, x in ipairs(lost) do
-    if not left[x[1]] then n = n + 1 end
-  end
-  return n
-end
-
 -- Of the damaged buildings `entities`, those the robots mend: {[unit_number] = true}.
 function M.robots_mend(rec, entities)
   local d = rec.defense
+  if #entities == 0 then
+    if d then d.robots = nil end
+    return {}
+  end
   if not any_robots(rec, rec.entity.surface) then d.robots = nil return {} end
   local old = d.robots
   local state = {left = {}, since = {}, gave_up = {}, health = {}}
@@ -471,25 +487,6 @@ function M.robots_mend(rec, entities)
   d.robots = state
   said(rec, old and table_size(old.left) or 0, state)
   return state.left
-end
-
--- How many things the robots have in hand for this engineer (its works, its goals, what is damaged), as last asked.
-function M.robots_count(rec)
-  local n = 0
-  local holders = {rec.auto and rec.auto.works}
-  for _, goal in ipairs(goals.here(rec)) do holders[#holders + 1] = goal end
-  for _, down in ipairs(places.downs(rec)) do holders[#holders + 1] = down end
-  for _, holder in ipairs(holders) do
-    for key in pairs(holder.robots and holder.robots.left or {}) do
-      local part = holder.parts and holder.parts[key]
-      if part and not part.unit and not part.removed then n = n + 1 end
-    end
-  end
-  local d = rec.defense
-  for unit in pairs(d and d.robots and d.robots.left or {}) do
-    if places.damaged_unit(rec, unit) then n = n + 1 end
-  end
-  return n
 end
 
 -- Whether construction robots can do all of `things` without the engineer.

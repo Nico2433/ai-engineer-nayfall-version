@@ -69,8 +69,6 @@ end
 -- of durability for every that much health (a player's own rate couldn't be measured). Packs are crafted when none is held and the recipe allows. A vehicle that someone took
 -- or that moves is left alone, and the round lasts REPAIR_LONGEST at most.
 jobs.kinds.repair = {
-  -- (Stopped by a player: these aren't taken up again until they are hit again.)
-  stopped = function(rec, job) places.forget_damage(rec, job.queue) end,
   -- Repairs are quiet; what was done is in the status.
   finished = function(rec, job, ok, result)
     local d = rec.defense or {}
@@ -164,13 +162,12 @@ jobs.kinds.repair = {
 -- Idle with damaged buildings of ours remembered: repairs them (ammo first: the upkeep goes before).
 local function repairs(rec)
   local damaged = places.broken(rec)
-  local d = rec.defense
   if not damaged[1] then
-    if d then d.robots = nil end
+    jobs.robots_mend(rec, damaged) -- (nothing left to them: their record is theirs to forget)
     return
   end
   if not jobs.may_break(rec, "repairs") then return end
-  d = d or {}
+  local d = rec.defense or {}
   rec.defense = d
   if M.plates_for_rounds(rec) or game.tick < (d.next_repair or 0) then return end
   local own = by_hand(rec, damaged)
@@ -196,10 +193,10 @@ local function repairs(rec)
 end
 
 -- Its own entry on the turrets' clock (events_ticks has the order).
-local function tick()
+local function look()
   util.each_engineer("the mending", function(rec)
     local e = rec.entity
     if e and e.valid and not (locate.aboard(rec) or ship.traveling(rec)) then repairs(rec) end
   end)
 end
-return {tick = tick}
+return {look = look}

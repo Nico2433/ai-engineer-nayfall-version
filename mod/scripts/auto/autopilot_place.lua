@@ -96,7 +96,7 @@ local function place_all(rec, w, places, extra, label, works, opts)
   local open = parts.filter(rec, holder, places)
   if works and #open < #places then steps.out = label .. ": part of it was taken out by hand and stays out; put it back, or turn autopilot off and on" end
   -- (What was destroyed and the base's robots are putting back isn't built by hand too.)
-  local robots = holder and holder.lost and jobs.robots_rebuild(rec, holder, parts.lost(holder)) or {}
+  local robots = holder and holder.lost and jobs.robots_leave(rec, holder, parts.lost(holder)) or {}
   local theirs = 0
   for _, pl in ipairs(open) do
     local item, at = pl[1], pl[2]

@@ -6,6 +6,7 @@ mod coal;
 mod gate;
 mod gone;
 mod ingredients;
+mod look;
 mod named;
 mod orders;
 mod ore;
@@ -155,6 +156,13 @@ async fn body(server: &Server) -> R<()> {
     if crate::case::selector("CASE").is_some_and(|c| c == "gone") {
         gone::cases(server).await?;
         println!("FAR STOCK TEST PASSED: a chest gone only");
+        return Ok(());
+    }
+    if crate::case::selector("CASE").is_some_and(|c| c == "look") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        look::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: the look only");
         return Ok(());
     }
 
@@ -375,6 +383,7 @@ async fn body(server: &Server) -> R<()> {
     } else {
         crate::case::skip("far-stock: quality", "needs TEST_SPACE_AGE=1");
     }
+    look::cases(server).await?;
     gone::cases(server).await?;
     resumed::cases(server).await?;
     println!("FAR STOCK TEST PASSED");

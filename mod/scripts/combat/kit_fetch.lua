@@ -129,11 +129,11 @@ function M.fetch_plan(rec, more, named, from, away)
   -- (The guns' ammo first: it gets the room in the pack before the grid's equipment and the supplies do.)
   -- A gun of each role and its ammo.
   local function have(n) return e.get_item_count(n) + stock(n) end
-  local r = gear.roles(e, have)
+  local r = gear.roles(e, have, seen)
   local fed, feeds = {}, {}   -- what the guns take of each ammo, what is held of it included
   local function feed_gun(info, least)
     local grew = {}
-    for _, k in ipairs(gear.feed_gun(e, info, have, least)) do
+    for _, k in ipairs(gear.feed_gun(e, info, have, least, seen)) do
       local before = want[k.ammo] or 0
       fed[k.ammo], feeds[k.ammo] = math.max(fed[k.ammo] or 0, k.count), true
       need(k.ammo, k.count - e.get_item_count(k.ammo))

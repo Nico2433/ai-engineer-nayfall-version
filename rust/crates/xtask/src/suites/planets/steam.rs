@@ -5,7 +5,7 @@ use crate::planets::World;
 use crate::suites::util::tpl;
 use serde_json::{Value, json};
 
-use super::tool;
+use super::{begin, tool};
 
 // A desiccation furnace at work piped to two steam assemblers, on ground of its own.
 const BUILD: &str = r##"local s = game.surfaces["lignumis"] local x, y = 300, 300
@@ -112,7 +112,7 @@ rcon.print(helpers.table_to_json(out))"##;
 /// Leaves its world changed: only check_supply follows it.
 pub(super) async fn check_pipe_join(w: &World<'_>) -> R<String> {
     let case = "planets/steam-join";
-    tool(w, "stop", json!({})).await?;
+    begin(w, case).await?;
     let at: Value = serde_json::from_str(&w.lua(NET).await?).map_err(|e| e.to_string())?;
     let lua_at = format!("{{x = {}, y = {}}}", at["x"], at["y"]);
     let tick = async || -> R<u64> {
@@ -256,15 +256,9 @@ rcon.print(helpers.table_to_json(out))"##;
 /// The last Lignumis case: with no line to join, the column has a steam supply of its own.
 pub(super) async fn check_supply(w: &World<'_>) -> R<String> {
     let case = "planets/steam-supply";
-    tool(w, "stop", json!({})).await?;
-    let old = w
-        .lua(r#"__ai-engineer-nayfall__ for _, x in pairs(storage.goals[0].list) do if x.item == "steam-science-pack" and x.status ~= "CANCELLED" then rcon.print(x.id) return end end rcon.print("")"#)
-        .await?;
-    if !old.is_empty() {
-        tool(w, "goal", json!({"action": "cancel", "id": old})).await?;
-    }
+    begin(w, case).await?;
     w.lua(BARE).await?;
-    // (The `stop` above holds automatic crafting until the owner asks again, as their next message does.)
+    // (An earlier `stop` may hold automatic crafting until the owner asks again, as their next message does.)
     w.lua(r#"__ai-engineer-nayfall__ mod('crafts').resume(storage.engineers[0])"#)
         .await?;
     let goal = tool(

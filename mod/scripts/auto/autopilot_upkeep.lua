@@ -2,21 +2,18 @@
 
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
-local enemies = require("scripts.core.enemies")
 local core_proto = require("scripts.core.proto")
 local crafts = require("scripts.crew.crafts")
 local put_away = require("scripts.core.put_away")
 local goals = require("scripts.production.goals")
-local how_near = require("scripts.knowledge.calm")
 local sources = require("scripts.knowledge.sources")
 local ap_core = require("scripts.auto.autopilot_core")
 local stocked = require("scripts.job.jobs_own_stock").stocked
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local by_type = require("scripts.core.built")
-local parts = require("scripts.knowledge.parts")
-local jobs = require("scripts.job.jobs")
 local pollution = require("scripts.auto.pollution")
+local rebuild = require("scripts.auto.autopilot_rebuild")
 local places = require("scripts.knowledge.guard_places")
 local guards = require("scripts.combat.guards")
 local REFUEL = ap_core.REFUEL
@@ -32,7 +29,8 @@ local ore_under = ap_survey.ore_under
 local mine = ap_actions.mine
 local insert = ap_actions.insert
 local take = ap_actions.take
-local route = ap_actions.route
+local round = ap_actions.round
+local visits_to = ap_actions.visits_to
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
@@ -125,50 +123,10 @@ function P.report_stuck_drills(rec)
   end
 end
 
--- Whether a visit to `entity` may be made: not where the walk is sure death (knowledge/calm). Asked once for the buildings of one
--- 32-tile square, of the walk to their middle, and only where a visit is wanted. What is left is asked again the next pass; said once
--- while it lasts (again only after LEFT_SAID with nothing left). Nor to one that kept refusing, or that a gun keeps it from.
-local LEFT_SAID = 5 * 60 * 60
-local function visits_to(rec, w)
-  local function square(p) return math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
-  local middles, asked = nil, {}
-  return function(entity)
-    local at = entity.position
-    if ap_core.stop_rests(rec, at.x, at.y) or enemies.left_out(rec, at.x, at.y) then return false end
-    if not middles then
-      middles = {}
-      for _, list in ipairs({w.burners, w.furnaces, w.plate_chests}) do
-        for _, x in ipairs(list) do
-          local p = x.position
-          local m = middles[square(p)] or {x = 0, y = 0, n = 0}
-          m.x, m.y, m.n = m.x + p.x, m.y + p.y, m.n + 1
-          middles[square(p)] = m
-        end
-      end
-    end
-    local key = square(entity.position)
-    if asked[key] == nil then
-      local m = middles[key]
-      local spot = m and {x = m.x / m.n, y = m.y / m.n} or entity.position
-      local level, v = how_near.walk(rec.entity, spot)
-      asked[key] = level ~= "death"
-      if not asked[key] then
-        local s = state(rec)
-        if game.tick - (s.left_for_death or -LEFT_SAID) >= LEFT_SAID then
-          tell(rec, "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: walking there is sure death (" ..
-            (v.units + v.guns + v.unknown) .. " enemies). I go back once it's safe.")
-        end
-        s.left_for_death = game.tick
-      end
-    end
-    return asked[key]
-  end
-end
-
--- A stop of the fuel round. `rank`: how urgent, for route's cut (boilers first, then what is about to go out).
+-- A stop of the fuel round. `rank`: how urgent, for the round's cut (boilers first, then what is about to go out).
 local function fuelling(entity, item, count, rank)
   local visit = insert(entity, item, count)
-  visit.rank, visit.step.tag = rank, ap_core.FUEL_STOP
+  visit.rank = rank
   return visit
 end
 
@@ -181,7 +139,7 @@ local function maintenance(rec, w, refuel_only, own_only)
   local world = goals.fuel_item(e.surface, e.force)
   local fuel_item = own_only and world or goals.work_fuel(e, 1, function() return stocked(rec)("coal") end)
   local coal = e.get_item_count(fuel_item)
-  local todo, may_visit = {}, visits_to(rec, w)
+  local todo, may_visit = {}, visits_to(rec, {w.burners, w.furnaces, w.plate_chests})
   local urgent = false
   for _, b in ipairs(w.burners) do
     if fuel(b) < low_at(b) then urgent = true; break end
@@ -365,10 +323,7 @@ local function maintenance(rec, w, refuel_only, own_only)
     end
   end
   if #todo == 0 then return nil end
-  local action = route(rec, todo, fuels and "refueling machines" or "collecting plates")
-  -- (A stop that refuses is passed over and the rest are fuelled: autopilot_core.tally_stops counts each by itself.)
-  action.args.tolerant = fuels or nil
-  return action
+  return round(rec, todo, fuels and "refueling machines" or "collecting plates", {may = may_visit})
 end
 
 -- Whether power or fuel is down: a boiler or burner drill of its own with nothing to burn, or a machine of its own short of power.
@@ -392,15 +347,7 @@ function P.ammo_waits(rec)
   local goals_run, hurt = goals.runnable(rec, keep_busy), goals.hurt(rec, keep_busy)
   if (keep_busy or goals_run[1] or hurt[1]) and power_down(rec) then return "power or fuel is down" end
   local e = rec.entity
-  if keep_busy and ap_core.on_nauvis(rec) and s and s.works and s.works.surface == e.surface.name
-      and jobs.robots_owed(rec, s.works, parts.lost(s.works)) > 0 then
-    return "something destroyed is to be put back"
-  end
-  for _, list in ipairs({goals_run, hurt}) do
-    for _, goal in ipairs(list) do
-      if goal.lost and jobs.robots_owed(rec, goal, parts.lost(goal)) > 0 then return "something destroyed is to be put back" end
-    end
-  end
+  if rebuild.owed(rec) then return "something destroyed is to be put back" end
   if keep_busy and s and s.opened and s.home and ap_core.on_nauvis(rec) then
     pollution.status(rec, s.home)
     for _, guard in ipairs(places.spots(e.surface_index, e.force.index)) do

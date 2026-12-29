@@ -114,45 +114,23 @@ local function slots(e)
       local a = ammo[i]
       local loaded = a.valid_for_read and a.name or nil
       list[#list + 1] = {slot = i, gun = guns[i].name, range = arms.range_with(gunproto.attack(guns[i].prototype), loaded),
-        area = loaded and (threat.blast(loaded) > 0 or threat.ammo(loaded).chain ~= nil), ammo = loaded, count = loaded and a.count or 0}
+        area = loaded and threat.hits_area(loaded), ammo = loaded, count = loaded and a.count or 0}
     end
   end
   return list
 end
--- The same with the role of each.
-local function slot_roles(e)
+-- The same with the role of each, as the plan over what it holds names it (`foes`: as combat/gear is handed them).
+local function slot_roles(e, foes)
   local list = slots(e)
-  handcraft.look(e, function()
-    for _, s in ipairs(list) do
-      if not s.ammo then s.area = gear.hits_area(e, s.gun) end
-    end
-  end)
-  local plain = {}
-  local widest = 0
+  local plan = gear.held(e, foes)
+  local function is(key, s) return plan[key] ~= nil and plan[key].name == s.gun end
   for _, s in ipairs(list) do
-    if not s.area then
-      plain[#plain + 1] = s
-      widest = math.max(widest, s.range)
-      if s.ammo then
-        local st = threat.shot_stats(e.force, gunproto.attack(prototypes.item[s.gun]), s.ammo)
-        s.alpha = threat.per_shot(threat.ammo(s.ammo), {}, st.mult)
-        s.dps = s.alpha * st.rate
-      end
-    end
-  end
-  -- (From what is loaded, never from a name: the gun for the bulk is the one with the most sustained damage weighed by reach; the priority one
-  -- out-reaches it with a heavier shot; what is left is a backup for up close.)
-  local general
-  for _, s in ipairs(plain) do
-    local v = (s.dps or 0) * (0.5 + 0.5 * s.range / math.max(widest, 1)) * ((s.ammo and threat.ammo(s.ammo).line) and 0.5 or 1)
-    s.value = v
-    if not general or v > general.value then general = s end
-  end
-  for _, s in ipairs(list) do
-    if s.area then s.role = "area"
-    elseif s == general then s.role = "general"
-    elseif general and s.range >= general.range * 1.3 and (s.alpha or 0) >= (general.alpha or 0) * 1.5 then s.role = "priority"
-    elseif general and s.range > general.range then s.role = "long-reach backup"
+    -- (An empty slot of the area gun: its ammo stays in the pack beside our buildings.)
+    if not s.ammo then s.area = is("area", s) end
+    if is("area", s) then s.role = "area"
+    elseif is("general", s) then s.role = "general"
+    elseif is("priority", s) then s.role = "priority"
+    elseif plan.general and s.range > plan.general.range then s.role = "long-reach backup"
     else s.role = "close-range backup" end
   end
   return list
@@ -162,6 +140,7 @@ M.slot_roles = slot_roles
 -- close (cornered), the area one only for a clump of them with nothing of ours in the blast. Never the area one near own buildings.
 function M.select(rec)
   local e = rec.entity
+  M.unload_bombs(rec)
   local list = slots(e)
   if #list < 2 then return end
   local loaded = {}
@@ -177,7 +156,7 @@ function M.select(rec)
   end
   local short, long, area
   for _, s in ipairs(loaded) do
-    if s.area then if not area or s.range > area.range then area = s end
+    if s.area then if not (s.ammo and threat.bomb(s.ammo)) and (not area or s.range > area.range) then area = s end
     else
       if not short or s.range < short.range then short = s end
       if not long or s.range > long.range then long = s end
@@ -259,6 +238,7 @@ function M.engage(rec)
     -- (Rounds left: a gun nearly out is the priority target's, and loses the rest.)
     local rounds = s.count * (prototypes.item[s.ammo].magazine_size or 1)
     if rounds < 10 and target ~= best then value = value * rounds / 10 end
+    if d < (s.stats.dead or 0) then value = 0 end -- (its rounds fly past it)
     return value
   end
   for _, s in ipairs(guns) do
@@ -327,15 +307,29 @@ function M.hold(rec, job, i, ammo, count, quality)
   load(rec.entity, i, ammo, count or 20, quality)
   return is(rec.entity.get_inventory(defines.inventory.character_ammo)[i], ammo, quality)
 end
+-- A bomb in a gun slot comes out into the pack, unless a running fight holds it there (M.hold): a clear's atomic plan loads its own
+-- and fires it. (The game loads one by itself when it is put into a character, and a plan called off left it in.)
+local function unload_bombs(rec)
+  local e = rec.entity
+  local ammo = e.get_inventory(defines.inventory.character_ammo)
+  for i = 1, #ammo do
+    if ammo[i].valid_for_read and threat.bomb(ammo[i].name) then
+      local held = held_ammo(rec, i)
+      if not (held and held.ammo == ammo[i].name) then arms.unload(ammo[i], e.get_main_inventory()) end
+    end
+  end
+end
+M.unload_bombs = unload_bombs
 -- Ammo into every gun slot from the pack, the best by what it does to the enemies of the place armed for (arms.pick, the very choice arm
 -- makes, so the two never trade a gun's ammo back and forth; the enemies are read only when two ammos are weighed), up to `t.ammo` a slot
 -- and never past what is held. Area ammo comes out with something of ours in its blast. Nothing is crafted or swapped: this is what a
 -- fight tops up between shots (defense_upkeep), and the last step of fill_guns.
 local function fill_ammo(rec, e, t)
-  local seen
+  local foes = defense.foes(rec)
   t = t or defense.kit.targets(rec)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  unload_bombs(rec)
   for i = 1, #guns do
     if guns[i].valid_for_read then
       -- (What a fight holds counts while there is some of it, in the slot or the pack.)
@@ -348,11 +342,8 @@ local function fill_ammo(rec, e, t)
         local slot = ammo[i]
         -- (Area ammo comes out with something of ours in its blast. A fight's own stays: its blast guard holds the fire.)
         arms.unload_unsafe(e, slot, main, e.position)
-        local name = arms.pick{holder = main, cats = cats, e = e, at = e.position, loaded = slot.valid_for_read and slot.name or nil,
-          enemies = function()
-            seen = seen or threat.enemies(e.surface, e.force, defense.arm_target(rec), threat.ARMING)
-            return seen
-          end}
+        local name = gear.load(e, guns[i].name, {holder = main, cats = cats, hand = true, e = e, at = e.position, enemies = foes,
+          loaded = slot.valid_for_read and slot.name or nil, slot_count = slot.valid_for_read and slot.count or 0})
         if name then load(e, i, name, t.ammo) end
       end
     end
@@ -387,7 +378,7 @@ local function fill_guns(rec, e, t)
   t = t or defense.kit.targets(rec)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local r = gear.roles(e)
+  local r = gear.roles(e, nil, defense.foes(rec))
   local want = {}
   local function add(info) if info then for _, w in ipairs(want) do if w.name == info.name then return end end want[#want + 1] = info end end
   -- (A gun is kept and equipped in a role only with its ammo in hand (fetched by arm, held, or makeable now). A gun whose ammo stayed in a chest is left.)

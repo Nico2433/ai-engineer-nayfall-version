@@ -71,6 +71,7 @@
     "turret_room": "function",
     "turret_set": "function",
     "turret_unsafe_ammo": "function",
+    "unload": "function",
     "unload_unsafe": "function",
     "value": "function",
     "vehicle_items": "function",
@@ -252,8 +253,9 @@
     "init": "function",
     "insert": "function",
     "mine": "function",
-    "route": "function",
+    "round": "function",
     "take": "function",
+    "visits_to": "function",
     "xy": "function"
   },
   "autopilot_again": {
@@ -319,7 +321,6 @@
     "DRILL": "string",
     "EAST": "number",
     "FILL": "number",
-    "FUEL_STOP": "string",
     "FURNACE": "string",
     "GEAR": "string",
     "GEAR_BATCH": "number",
@@ -489,6 +490,7 @@
   "autopilot_rebuild": {
     "finished": "function",
     "news": "function",
+    "owed": "function",
     "rebuild": "function"
   },
   "autopilot_routes": {
@@ -594,6 +596,7 @@
     "report_stuck_drills": "function"
   },
   "base_supply": {
+    "ASKED_TICKS": "number",
     "CELL": "number",
     "CELLS_PER_TICK": "number",
     "DRILL_REACH": "number",
@@ -677,6 +680,7 @@
   "base_supply_view": {
     "<module>": "function"
   },
+  "base_types": {},
   "belt_line": {
     "TRIES": "number",
     "fuel_chest": "function",
@@ -933,6 +937,7 @@
     "forget_surface": "function",
     "here": "function",
     "of": "function",
+    "own": "function",
     "prune": "function",
     "remove": "function",
     "replaced": "function",
@@ -1446,6 +1451,7 @@
     "engineer_hit": "function",
     "equipment": "function",
     "fill_vehicle": "function",
+    "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
@@ -1612,6 +1618,7 @@
     "engineer_hit": "function",
     "equipment": "function",
     "fill_vehicle": "function",
+    "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
@@ -1678,6 +1685,10 @@
     "terrain": "function",
     "wall_loop": "function"
   },
+  "defense_look": {
+    "first": "function",
+    "over": "function"
+  },
   "defense_reaction": {
     "HIT_TOLD": "number",
     "any_hostile": "function",
@@ -1719,6 +1730,7 @@
     "engineer_hit": "function",
     "equipment": "function",
     "fill_vehicle": "function",
+    "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
@@ -1797,6 +1809,7 @@
     "engineer_hit": "function",
     "equipment": "function",
     "fill_vehicle": "function",
+    "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
     "fortify_tool": "function",
@@ -2095,6 +2108,7 @@
     "into": "function",
     "loaders": "function",
     "on": "function",
+    "span": "function",
     "stuck": "function",
     "taking": "function",
     "tiles": "function"
@@ -2198,7 +2212,8 @@
     "ROLE_KEYS": "table",
     "feed_gun": "function",
     "feed_turrets": "function",
-    "hits_area": "function",
+    "held": "function",
+    "load": "function",
     "note_priority": "function",
     "priority_line": "function",
     "roles": "function",
@@ -2208,8 +2223,10 @@
     "ENOUGH": "number",
     "area_radius": "function",
     "feed": "function",
+    "group_score": "function",
     "gun": "function",
-    "roles": "function"
+    "roles": "function",
+    "tier": "function"
   },
   "gear_swap": {
     "ask": "function",
@@ -2623,7 +2640,6 @@
     "dry": "function",
     "due": "function",
     "fill": "function",
-    "forget_damage": "function",
     "gathered": "function",
     "ghost_taken": "function",
     "held": "function",
@@ -3001,18 +3017,18 @@
     "resolve": "function",
     "restore_aim": "function",
     "resume": "function",
-    "robots_count": "function",
     "robots_cover": "function",
+    "robots_leave": "function",
     "robots_mend": "function",
-    "robots_owed": "function",
-    "robots_rebuild": "function",
     "robots_share": "function",
+    "robots_would": "function",
     "row_of": "function",
     "saving_plates": "function",
     "start": "function",
     "start_after": "function",
     "starter_fuel": "function",
     "starter_set": "function",
+    "still": "function",
     "stop": "function",
     "stop_moving": "function",
     "take_back": "function",
@@ -3249,6 +3265,7 @@
     "targets": "function",
     "tick": "function",
     "total": "function",
+    "unload_bombs": "function",
     "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function",
     "warm": "function"
@@ -3304,6 +3321,7 @@
     "targets": "function",
     "tick": "function",
     "total": "function",
+    "unload_bombs": "function",
     "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function",
     "warm": "function"
@@ -3340,6 +3358,7 @@
     "targets": "function",
     "tick": "function",
     "total": "function",
+    "unload_bombs": "function",
     "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function",
     "warm": "function"
@@ -3523,7 +3542,7 @@
     "vehicle_by_id": "function"
   },
   "mend": {
-    "tick": "function"
+    "look": "function"
   },
   "milestones": {
     "CHECK_TICKS": "number",
@@ -4198,6 +4217,7 @@
     "AROUND": "number",
     "AT_TURRET": "number",
     "AT_VEHICLE": "number",
+    "BOMB_BLAST": "number",
     "KEEP": "number",
     "KEEP_TICKS": "number",
     "KILL_MARGIN": "number",
@@ -4210,6 +4230,7 @@
     "attack": "function",
     "bite": "function",
     "blast": "function",
+    "bomb": "function",
     "capsule": "function",
     "category": "function",
     "cloud": "function",
@@ -4224,6 +4245,7 @@
     "heal": "function",
     "heal_items": "function",
     "healing": "function",
+    "hits_area": "function",
     "incoming": "function",
     "outclasses": "function",
     "over_time": "function",
@@ -4233,9 +4255,11 @@
     "resistances": "function",
     "robot_context": "function",
     "robot_worth": "function",
+    "rounds_for": "function",
     "rounds_to_kill": "function",
     "shield_of": "function",
     "shot_stats": "function",
+    "skips": "function",
     "splash": "function",
     "thrown": "function",
     "too_big": "function",
