@@ -78,10 +78,43 @@ async fn restock(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// The look, walking: back and forth 9 tiles while it is made, it still ends. (Fewer cells a tick: it takes longer than a step.)
+async fn walking(server: &Server) -> R<()> {
+    server
+        .lua(&format!(
+            "{PRE}{CLEAN} settings.global['ai-engineer-use-force-production']={{value=true}} fed(20.5,0.5,'iron-plate',100) B.ready(rec) rcon.print(1)"
+        ))
+        .await?;
+    // (What both ends see is read first.)
+    ready(server).await?;
+    server
+        .lua(&format!(
+            "{PRE} e.teleport({{9,0}}) B.ready(rec) rcon.print(1)"
+        ))
+        .await?;
+    ready(server).await?;
+    // (All in one call, the builder turned by hand, 20 turns a step: the game's own ticks between two calls are anybody's guess.)
+    let got = server
+        .lua(&format!(
+            "{PRE} local d=storage.base_supply d.views={{}} local was,ended=B.VIEW_CELLS,false B.VIEW_CELLS=8 \
+             for i=0,29 do e.teleport({{(i%2)*9,0}}) B.ready(rec) if d.views[e.unit_number].cur then ended=true break end for _=1,20 do B.build_views(d) end end \
+             B.VIEW_CELLS=was rcon.print(tostring(ended))"
+        ))
+        .await?;
+    let ended = got.trim() == "true";
+    check!(
+        "far-stock/unread",
+        ended,
+        "a look made while it walks to and fro is finished"
+    );
+    Ok(())
+}
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     wait_ticks(server, 1).await?;
     // (Both are played whatever the first says.)
+    let walked = walking(server).await;
     let kit = restock(server).await;
     let scenes = run(server, "far-stock/unread", &scenes()).await;
-    kit.and(scenes)
+    walked.and(kit).and(scenes)
 }

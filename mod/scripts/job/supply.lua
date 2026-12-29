@@ -174,6 +174,8 @@ local function deadly(rec, p)
   return view.ways[at], new
 end
 
+P.look_over = base_supply.look_over
+
 -- P.where's long way: `ask.exclude` (a unit number or a set) is left out of the round and of the force's; a unit number, of the makers too.
 local function long(rec, ask)
   local item, need = ask.item, ask.need or 1

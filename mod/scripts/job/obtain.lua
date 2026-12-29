@@ -68,8 +68,7 @@ end
 local function plan(rec, st, short)
   st.steps, st.current, st.asking, st.collect, st.again, st.errand, st.walk, st.far = nil, nil, nil, nil, nil, nil, nil, nil
   if not st.after and short > 0 then
-    st.since = st.since or game.tick
-    local anyway = jobs_own_stock.base_ready(rec, st.since)
+    local anyway = supply.look_over(rec)
     local a = supply.where(rec, {item = st.item, need = short, row = st.row, exclude = st.exclude, long = true, broke = st.broke, anyway = anyway, by = st.by})
     if a.state == "wait" and (not anyway or a.lines[1]) then return false end
     if a.round then
@@ -82,7 +81,7 @@ local function plan(rec, st, short)
       st.after = true
     end
   end
-  st.planned, st.since = game.tick, nil
+  st.planned = game.tick
   return true
 end
 
@@ -260,7 +259,7 @@ function O.tick(rec, job)
     if st.words == job.describe or game.tick % 60 == 0 then job.describe = crafts.wait_text(rec, st.item) end
     return nil
   end
-  if st.words then job.describe, st.words, st.since = st.words, nil, game.tick end
+  if st.words then job.describe, st.words = st.words, nil end
   if not st.planned and not plan(rec, st, short) then return nil end
   if st.steps and not round(rec, job, st) then return nil end
   if st.collect then
@@ -272,8 +271,7 @@ function O.tick(rec, job)
     st.after, st.over = nil, true
   end
   -- (Then, once the base has been looked through, the order plans only what's still short.)
-  st.since = st.since or game.tick
-  if not jobs_own_stock.base_ready(rec, st.since) then return nil end
+  if not supply.look_over(rec) then return nil end
   job.collected = st.collected and (job.collected or 0) + st.collected or job.collected
   job.from_base = {taken = st.taken + st.base_taken + (st.collected or 0) + (job.from_base and job.from_base.taken or 0),
     receipts = st.receipts[1] and st.receipts or nil, changed = st.changed}

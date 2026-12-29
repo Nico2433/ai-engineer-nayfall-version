@@ -1,7 +1,7 @@
 -- Job part, ghost rules: which ghosts the build job may take, their items, footprint, refusals.
 local places = require("scripts.knowledge.guard_places")
 local geometry = require("scripts.core.geometry")
-local base_ready = require("scripts.job.jobs_own_stock").base_ready
+local supply = require("scripts.job.supply")
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
 local shared = require("scripts.job.jobs_shared")
@@ -176,8 +176,7 @@ local function ghost_unobtainable(rec, item, n, ctx)
   local note = M.import_note and M.import_note(rec, item, n)
   if note then return note end
   -- (Nothing is judged before the force's production has been looked at: it reads as empty until then.)
-  ctx.since = ctx.since or game.tick
-  if not base_ready(rec, ctx.since) then return nil end
+  if not supply.look_over(rec) then return nil end
   local short = lacking(rec, item, n, ctx)
   if not short then return nil end
   if not by_build_order(rec) and crafts.give_way(rec, function(back) return not lacking(rec, item, n, ctx, back) end) then return nil end

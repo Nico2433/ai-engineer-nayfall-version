@@ -606,6 +606,7 @@
     "FAR_TRIES": "number",
     "FLOOR": "table",
     "KIT": "string",
+    "LOOK_TICKS": "number",
     "MAX_AGE": "number",
     "NEAR": "number",
     "OFF": "number",
@@ -636,6 +637,7 @@
     "kit": "function",
     "lasting": "function",
     "left_alone": "function",
+    "look_over": "function",
     "may_take": "function",
     "may_tap": "function",
     "now": "function",
@@ -3111,7 +3113,6 @@
   },
   "jobs_own_stock": {
     "arm_lag": "function",
-    "base_ready": "function",
     "collected": "function",
     "kept_view": "function",
     "kind_collect": "table",
@@ -4155,6 +4156,7 @@
   "supply": {
     "find": "function",
     "left": "function",
+    "look_over": "function",
     "machines_with": "function",
     "plan": "function",
     "step": "function",

@@ -4,7 +4,7 @@
 --
 -- The taps go in last, in one tick or in groups that each leave every line whole (block_taps.lua). So no death, save or failure
 -- leaves a line cut. What each step undoes to is written to the block first, and run back when the laying breaks off.
-local base_ready = require("scripts.job.jobs_own_stock").base_ready
+local supply = require("scripts.job.supply")
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
 local sorted = require("scripts.core.sorted")
@@ -402,8 +402,7 @@ function phases.plan(b, rec)
   local e = rec.entity
   local pole = prototypes.entity[b.names.pole]
   -- (The force's production reads as empty until it has been looked at.)
-  b.looked = b.looked or game.tick
-  if not base_ready(rec, b.looked) then return end
+  if not supply.look_over(rec) then return end
   local ctx, has = had(rec, e.force)
   local tier = goals.part_tier(e.force, ctx, has, has)
   local found

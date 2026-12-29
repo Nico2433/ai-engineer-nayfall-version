@@ -175,6 +175,7 @@ local function around(rec, loose)
   d.views = d.views or {}
   local unit = ent.unit_number
   local v = d.views[unit]
+  local asked = v and v.asked
   local key = key_of(ent.surface, ent.force)
   local all = M.reservations(ent.surface)
   local cur
@@ -189,10 +190,11 @@ local function around(rec, loose)
       if not v.build and (v.stale or now - cur.built >= M.VIEW_TTL) then
         v.stale, v.began, v.build = nil, now, {cx = v.x0, cy = v.y0, n = 0, e = {}, d = {}, keys = {}}
       end
+      v.answered = true
       return cur
     end
-    -- (One being made is finished, not begun again a few steps on.)
-    if v.build and off(v, pos) <= (cur and loose and M.OFF or M.NEAR) then
+    -- (One being made is finished, not begun again a few tiles on: then it serves for what there is, not for what there isn't.)
+    if v.build and off(v, pos) <= M.OFF then
       if cur and loose then return cur, true end
       return nil
     end
@@ -209,9 +211,11 @@ local function around(rec, loose)
     if sp[1] >= wl and sp[1] <= wr and sp[2] >= wt and sp[2] <= wb then res.spots[#res.spots + 1] = sp end
   end
   res.none = #res.areas == 0 and #res.spots == 0
+  -- (A look that hasn't answered and is begun again, somebody still asking, keeps its clock: what was read since stays read.)
+  local began = v and v.key == key and v.stamp == all.stamp and not v.answered and now - asked <= M.ASKED_TICKS and v.began or now
   local x0, y0 = floor((px - R) / C), floor((py - R) / C)
   d.views[unit] = {x = px, y = py, key = key, stamp = all.stamp, surface = ent.surface.index, force = ent.force.index, res = res,
-    asked = now, began = now, x0 = x0, x1 = floor((px + R) / C), y0 = y0, y1 = floor((py + R) / C), cur = cur,
+    asked = now, began = began, x0 = x0, x1 = floor((px + R) / C), y0 = y0, y1 = floor((py + R) / C), cur = cur,
     build = {cx = x0, cy = y0, n = 0, e = {}, d = {}, keys = {}}}
   if cur and loose then return cur, true end
   return nil
@@ -221,6 +225,14 @@ M.around = around
 -- Whether the engineer's view is ready (asking for it when it isn't); with the setting off there is none to wait for.
 function M.ready(rec)
   return not M.on() or around(rec) ~= nil
+end
+
+M.LOOK_TICKS = 600
+-- Whether a wait for the look is over, THE one clock: all that may be taken is known, or LOOK_TICKS gone since the look began.
+function M.look_over(rec)
+  if M.ready(rec) then return true end
+  local v = data().views[rec.entity.unit_number]
+  return v ~= nil and game.tick - v.began > M.LOOK_TICKS
 end
 
 

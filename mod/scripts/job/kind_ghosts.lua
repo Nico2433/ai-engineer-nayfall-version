@@ -16,7 +16,8 @@ local jobs_policy = require("scripts.job.jobs_policy")
 local HAND_MAX, by_itself, from_patch, too_much_by_hand = jobs_policy.HAND_MAX, jobs_policy.by_itself, jobs_policy.from_patch, jobs_policy.too_much_by_hand
 local build_site = require("scripts.job.build_site")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
-local base_ready, stocked = jobs_own_stock.base_ready, jobs_own_stock.stocked
+local supply = require("scripts.job.supply")
+local stocked = jobs_own_stock.stocked
 local jobs_making = require("scripts.job.jobs_making")
 local drill_fed, raw_for, raw_source, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.raw_source, jobs_making.supplied, jobs_making.wait_for_drills
 local in_store = jobs_making.in_store
@@ -360,7 +361,7 @@ local kind_ghosts = {
     local e = rec.entity
     if job.preflight then
       local p = job.preflight
-      if not base_ready(rec, job.started) then return nil end
+      if not supply.look_over(rec) then return nil end
       job.preflight = nil
       lack_words(job, M.ghost_preflight(rec, job.todo, {x = p.x, y = p.y}, p.radius, p.name, p.keep, p.none))
     end
@@ -567,9 +568,7 @@ local kind_ghosts = {
       -- is taken from there even when it can't be made here: an imported one in an output chest.)
       -- (The engineer moved since the job began: the view of the force's production is made again, and until it's done "none
       -- in the base" would be a guess, said to the model as "can't be made". The tick waits for it, as the preflight does.)
-      job.scan_since = job.scan_since or game.tick
-      if not base_ready(rec, job.scan_since) then return nil end
-      job.scan_since = nil
+      if not supply.look_over(rec) then return nil end
       local refusal = ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost)
       if refusal then return skip(g, refusal) end
       local stock = stocked(rec)
