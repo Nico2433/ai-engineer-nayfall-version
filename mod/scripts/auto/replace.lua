@@ -2,6 +2,7 @@
 -- while the engineer is free it gets one (held, crafted or gathered), places it, and fills it with fuel, ammo and
 -- equipment from what it carries. What it can't get is said once and the order stays pending.
 local containers = require("scripts.core.containers")
+local supply = require("scripts.job.supply")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -27,7 +28,7 @@ local function item_for(rec, order)
   local function consider(name)
     local result = prototypes.item[name].place_result
     if result and result.type == order.pending.type and result.get_max_health() > health
-      and (rec.entity.get_item_count(name) > 0 or stock(name) > 0 or handcraft.recipe_for(rec.entity, name)) then
+      and (rec.entity.get_item_count(name) > 0 or stock(name) + supply.by_index(rec, name) > 0 or handcraft.recipe_for(rec.entity, name)) then
       best, health = name, result.get_max_health()
     end
   end

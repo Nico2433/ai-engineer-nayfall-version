@@ -48,6 +48,12 @@ fn scenes() -> Vec<Scene> {
             &["T.crafts==0"],
         ),
         scene(
+            "planning: what a chest holds is there before the base is read",
+            "fed(20.5,0.5,'iron-plate',300) fed(-20.5,0.5,'transport-belt',50)",
+            "storage.base_supply=nil rec.own_view=nil T.n=mod('goals').outside.have(rec,'iron-plate')",
+            &["T.n==300"],
+        ),
+        scene(
             "a shell its chests may hold isn't called missing before they are read",
             "fed(20.5,0.5,'explosive-cannon-shell',50) put('tank',4,4).get_inventory(defines.inventory.car_trunk).insert{name='cannon-shell',count=600}",
             "storage.base_supply=nil rec.own_view=nil T.r=mod('defense').arm_up(rec,{held_only=true})",

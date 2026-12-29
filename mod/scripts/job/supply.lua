@@ -360,6 +360,30 @@ function P.so_far(rec, opts)
   end, names, looking or not base_supply.ready(rec)
 end
 
+-- For planning, which answers in one call and may not wait: how many of `item` the force's chests and machines within supply's
+-- reach hold, by the index's reading (a minute old at most), each read again now. 0 once the view is read (`available` tells then)
+-- and with the setting off; what the index hasn't seen yet is missed. `skip`: unit numbers counted already.
+function P.by_index(rec, item, quality, skip)
+  if not base_supply.on() or base_supply.ready(rec) then return 0 end
+  local e, n, id = rec.entity, 0, {name = item, quality = quality or "normal"}
+  local held = index.get(e.surface, e.force)
+  local function add(m)
+    if m.valid and not (skip and skip[m.unit_number]) and util.distance(m.position, e.position) <= base_supply.RADIUS
+        and not base_supply.barred(rec, m) and base_supply.may_take(rec, m) then
+      local inv = inventory_of(m)
+      n = n + (inv and inv.get_item_count(id) or 0)
+    end
+  end
+  if held then
+    for _, r in ipairs(held.stores[item] or {}) do add(r.entity) end
+  else
+    for _, type in ipairs(containers.CHEST_TYPES) do
+      for _, m in ipairs(base_supply.standing(e.surface, e.force, type)) do add(m) end
+    end
+  end
+  return n
+end
+
 -- The building it has or was given to go to first for `need` of `item` of `quality` (P.plan), one that keeps none of it for what it feeds, or
 -- nil. On base_supply's table: build_ghosts asks it, and the job layer may not require this file.
 local SOURCES = 12 -- most buildings looked at

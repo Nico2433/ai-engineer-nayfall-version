@@ -4159,6 +4159,7 @@
     "tick": "function"
   },
   "supply": {
+    "by_index": "function",
     "count": "function",
     "find": "function",
     "left": "function",
