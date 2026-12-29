@@ -11,6 +11,7 @@ local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.knowledge.arms")
 local defense = require("scripts.combat.defense")
 local clear_estimate = require("scripts.combat.clear_estimate")
+local match = require("scripts.combat.match")
 local clear_walk = require("scripts.combat.clear_walk")
 
 local CELL = 32                  -- bites this close are one place
@@ -91,7 +92,7 @@ local function pick(s)
       units = units or clear_estimate.fired_at(rec.entity, clear_estimate.roamers(rec.entity, s.position, RADIUS))
       if #units == 0 then return true end
       local rank = util.distance(rec.entity.position, s.position) + (own and 0 or 10000)
-      if (not best or rank < best_rank) and not clear_estimate.outmatched_crowd(rec, units) then best, best_rank = rec, rank end
+      if (not best or rank < best_rank) and match.meets(rec, units, "apart") then best, best_rank = rec, rank end
     end
   end)
   return best, units and #units or 0
@@ -133,8 +134,8 @@ end
 local function go(rec, s, n)
   local e = rec.entity
   local job = clear_walk.hunt_job(s.position, n)
-  -- (`defense = "evade"`: when it ends, what was set aside goes on. `urgent`: its robots being out doesn't hold it.)
-  job.defense, job.sally, job.sally_what, job.urgent, job.stage = "evade", s.key, s.what, true, "sally_arm"
+  -- (`defense = "sally"`: an errand of its own, nobody's order. `urgent`: its robots being out doesn't hold it.)
+  job.defense, job.sally, job.sally_what, job.urgent, job.stage = "sally", s.key, s.what, true, "sally_arm"
   job.describe = "hunting " .. n .. " biters at the " .. s.what .. " " .. serpent.line(util.pos(s.position))
   -- (What bites there, not what lives at a nest farther off: that one ended the hunt as "a survivor that ran to its nest".)
   job.kind, job.hunt_radius = "clear", RADIUS

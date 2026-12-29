@@ -24,7 +24,7 @@
 1 move_items crew/crafts
 1 remove_item job/kind_ghosts
 1 move_from job/kind_give
-1 move_from job/kind_insert
+1 move_from job/feed
 1 move_items job/kind_insert
 1 move_from job/kind_place
 1 move_items job/kind_travel
@@ -51,7 +51,8 @@
 1 mining_state job/kind_mine
 1 mine_entity job/kind_recover
 2 move_stack job/kind_recover # out of its own corpse into its own worn slots and pack
-2 mine_entity combat/clear_stages
+1 mine_entity combat/clear_stages
+1 mine_entity combat/clear_walk
 1 mine_entity combat/defense_reaction
 1 mining_state job/kind_pickup
 1 mining_state job/kind_deconstruct

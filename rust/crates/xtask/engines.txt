@@ -20,6 +20,7 @@
 1 can-place production/fluid_line_search: a pump spot, then warmth checked
 1 can-place production/fluid_line_sites: a pump spot, then warmth checked
 1 can-place production/pipe_net: a pipe spot, then its neighbours
+1 coal job/feed_decide: the drill's rule, moved from goals_capabilities (which owns the row): a drill takes coal or the world's fuel
 1 coal job/jobs_making: a coal loop only where the starter fuel is coal
 1 create combat/defense_artillery: the artillery remote's flare (a character needs the remote in the pack to throw it)
 4 create compat/lignumis: Lignumis's rocket ride: the copy silo and its fire
@@ -79,7 +80,7 @@
 6 guard combat/sally: the hunt's own list of what bites, until it joins the places' record
 5 guard knowledge/guard_places: an older save's per-engineer lists, taken in once
 1 item-recipe tool/tools_recipes: the last fallback, for a recipe's own name typed as an item
-2 job-chain combat/defense_upkeep: the escape alone cuts a reload: that one slot is read
+2 job-chain combat/defense_reaction: the escape alone cuts a reload: that one slot is read
 1 job-chain job/tasks: mends a save from before 0.2.80, whose chain had that shape
 1 mods net/bridge_ops: its own version, told in the hello
 1 orders job/blueprint_place: takes back the marks this blueprint made, on undo

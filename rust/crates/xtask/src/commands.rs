@@ -39,6 +39,7 @@ pub const SUITES: &[Suite] = &[
     s("far-stock", ""),
     s("where-is-it", ""),
     s("obtain", ""),
+    s("feed", ""),
     s(
         "building",
         "ONLY=a,b; TEST_SPACE_AGE=1 adds quality, coldpaste and coldmany",

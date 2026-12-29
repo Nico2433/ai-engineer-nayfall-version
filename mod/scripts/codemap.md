@@ -81,6 +81,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/news.lua` | What keep-busy keeps of an engineer (`rec.auto`) and says: its log, and a line in the owner's chat |
 | `crew/gear_swap.lua` | What it wears and a craft takes (armor, a gun, a grid piece): off for the crafting, the new one or the old one back; whether it may |
 | `crew/crafts.lua` | The one hand-crafting queue: priorities, interruption, an automatic craft giving way to an order short of what it holds, `crafting_done` |
+| `crew/stopped.lua` | What a Stop holds, and until when: the one mark and the table of what each kind of Stop holds |
 | `crew/crafts_spoken.lua` | Craft reservations, build holds and what is on the way. `trip` keeps what an order took or a step gathers from routine kit and armor crafts, not from machines |
 | `crew/triggers.lua` | Counts its crafting for research triggers, which the game does only for players |
 
@@ -114,6 +115,8 @@ To add a job kind:
 | `job/jobs_machines.lua` | What a machine makes, holds and is blocked by |
 | `job/jobs_own_stock.lua` | Where every order looks for an item: its own machines and chests, the chests given to it, the force's production (`collected`, `stocked`, `kind_collect`) |
 | `job/jobs_supply.lua` | Trips to take from the base's production |
+| `job/feed.lua` | FEED: what a machine of ours takes by hand (`may`, `wants`, `put`); reads the game, asks `job/feed_decide` |
+| `job/feed_decide.lua` | FEED's working out from facts; reads nothing of the game |
 | `job/obtain.lua` | An order's fetch (give, insert, place): walks what supply says, an action a line |
 | `job/working_stock.lua` | How many of a raw material it keeps on it, by its prototype: what it fills up to at a source it went to anyway, and past what `production/stash.lua` puts away |
 | `job/jobs_place_spot.lua` | Where a building fits: a spot beside it for the engineer, drills, outlets |
@@ -393,10 +396,10 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_result.lua` | What a finished fortify or arm job reports |
 | `combat/defense_artillery.lua` | Places and loads artillery, checks the guard and orders fire |
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
-| `combat/defense_attack.lua` | Records base attacks, marks repairs and checks trips away from the fight |
-| `combat/defense_reaction.lua` | What it does when attacked |
+| `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight |
+| `combat/defense_reaction.lua` | What it does when attacked: the hits on it and its vehicle, and getting away |
 | `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
-| `combat/defense_vehicle.lua` | Vehicle weapons and hits; buildings a vehicle of ours ran into are noted |
+| `combat/defense_vehicle.lua` | Vehicle weapons and loading; buildings a vehicle of ours ran into are noted |
 | `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |
 | `combat/vehicle_remote.lua` | Driving one with nobody in it |
@@ -404,6 +407,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/clear_shared.lua` | Its table |
 | `combat/clear_scan.lua` | The groups to take on |
 | `combat/clear_estimate.lua` | Whether and how a group can be beaten |
+| `combat/match.lua` | Whether it comes through units on foot, all at once or crowd by crowd |
 | `combat/clear_siege_spot.lua` | Where a siege is laid from: the side of the nest whose ground takes turrets and has the fewest trees and rocks in the long gun's way, and the rounds to break them |
 | `combat/clear_vehicle.lua` | Which vehicle and which of its guns can take a group |
 | `combat/clear_stages.lua` | The fight's stages |
@@ -450,9 +454,9 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 |---|---|
 | `engineers[id]` | The engineer (`rec`): owner, number, entity, color, job, buildings, memory, trip, `turn_stamp` and current `auto` and `defense` state |
 | `engineers[id].speaker`, `speaker_next` | Guest asking now and the next batch's speaker, if a poll took messages mid-turn |
-| `engineers[id].crafts`, `keep_held` | Waiting and running craft orders, automatic craft hold and reservations; a separate hold on keep-fed orders |
-| `engineers[id].still` | A Stop holds it (`jobs.still`): mending doesn't have the engineer until a new message or Autopilot turned on. Set as `corpse_held` is by `jobs.stop` |
-| `engineers[id].corpse_held`, `corpse_forgotten` | No trip back to a corpse by itself: after a stop (`jobs.stop`: always for the player's, for the model's `stop` tool only with Autopilot off; let go by a message, Autopilot or `recover_corpse`), or after `recover_corpse forget` (until a new death) |
+| `engineers[id].crafts` | Waiting and running craft orders, automatic craft hold and reservations |
+| `engineers[id].still` | What a Stop holds, one mark written and read by `crew/stopped.lua` alone: by whose word (`player`, `passed`, `chat`) and what was since asked for by name. Let go by a message or Autopilot |
+| `engineers[id].corpse_forgotten` | No trip back to a corpse by itself after `recover_corpse forget`, until a new death |
 | `engineers[id].auto_by_surface`, `defense_by_surface`, `left_by_surface` | By surface name, for the planets it left: its build order, what it remembers of fights there, and the rest of what `crew/by_planet.lua` lists as staying |
 | `ship_claims` | Who has a temporary stop on each ship |
 | `goals`, `tasks`, `chat_log`, `status`, `keep_busy`, `ai_turn` | By engineer id |

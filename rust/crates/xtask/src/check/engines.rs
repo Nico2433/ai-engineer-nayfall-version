@@ -36,7 +36,7 @@ pub(super) const ROWS: &[Row] = &[
     ("set-stuck", r#"\["ai-engineer-teleport-when-stuck"\]"#, r#"s["ai-engineer-teleport-when-stuck"]"#, "job/jobs_walking", "ask job/jobs_walking"),
     // An engineer's switches.
     ("kit-on", r"\.kit_on=[^=t]", "d.kit_on=false", "combat/defense_status", "the kit is turned off or set by what was asked in combat/defense_status alone"),
-    ("paused", r"\brec\.keep_held=[^=]", "rec.keep_held=true", "net/bridge_chat", "a Stop is set and let go by net/bridge_chat alone"),
+    ("stop-mark", r"\brec\.still\b", "rec.still=nil", "crew/stopped", "what a Stop holds is crew/stopped's: ask holds, or say hold, asked or let_go"),
     ("stay-in", r"\.stay_in=[^=n]", "rec.stay_in=v", "combat/vehicle", "that it stays in the vehicle is set by combat/vehicle alone"),
     ("hold-fire", r"\.hold_gun=[^=]", "job.hold_gun=true", "crew/engineer_reflex", "ask engineer.lock"),
     // The queue: what it is at and what waits.
@@ -56,11 +56,13 @@ pub(super) const ROWS: &[Row] = &[
     ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "the trigger has one writer: ask engineer.aim"),
     ("gun-in-hand", r"\.selected_gun_index=[^=]", "e.selected_gun_index=i", "crew/engineer_reflex", "the gun in hand has one writer: ask engineer.aim"),
     ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/kit*", "what is loaded in a gun is the kit's: a fight tells it what it holds (kit.hold)"),
-    ("gear-choice", r"\barms\.(?:pick|supply|craftable|makeable|in_chests|gun_value)[({]", "arms.pick{cats=c}", "combat/gear* knowledge/arms", "which gun and which ammo is GEAR's to say: ask combat/gear"),
+    ("gear-choice", r"\barms\.(?:pick|supply|craftable|makeable|in_chests|gun_value|crowd_value)[({]", "arms.pick{cats=c}", "combat/gear* knowledge/arms", "which gun and which ammo is GEAR's to say: ask combat/gear"),
+    ("feed-table", r"\bfeed_decide\b", "require(x.feed_decide)", "job/feed*", "the working-out is asked through job/feed alone"),
     ("gear-table", r"\bgear_decide\b", "require(x.gear_decide)", "combat/gear*", "the working-out is asked through combat/gear alone"),
     ("turret-ammo", r"\bfeed_turret\([^)]", "util.feed_turret(e,inv,a,n)", "combat/defense_upkeep", "a turret is loaded by the upkeep: tell it the turret, the rounds and the number (defense.load_turret)"),
     ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),
     ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle* crew/vehicle_route", "driving and boarding are the vehicle engine's (combat/vehicle*, crew/vehicle_route)"),
+    ("evade", r#"\bkind="evade""#, r#"{kind="evade"}"#, "combat/defense_reaction", "getting out of a fight is the reaction's to start: ask it (defense.look, defense.fall_back)"),
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
     // Building and taking down.
     ("ground", r"\bgeometry\.in_the_way\(|\bgoals\.reservation\(", "goals.reservation(rec,s,box)", "job/ground", "what keeps a building from a spot is GROUND's to say: ask ground.at"),

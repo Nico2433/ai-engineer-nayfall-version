@@ -1,4 +1,3 @@
 # Cases of clear_read.rs that are wrong today, `case<TAB>word`. A mended one has its line taken out in the same change.
 noround	works on
-heldfire	works on
 wayout	beside it

@@ -105,9 +105,12 @@ const FAR: &str = "f.technologies['logistic-science-pack'].researched = false lo
 
 /// With the three machines a fourth cell of the goal's that makes their plates: an empty furnace (no ore anywhere: no insert can make any).
 const NONE_SET: &str = "local b = storage.goals[0].list[1].block storage.m[4] = own('stone-furnace', -5, -5) \
-    b.cells[4], b.machines[4], b.recipes[4] = {x = -5.5, y = -5.5}, 'stone-furnace', 'iron-plate' e.clear_items_inside() rcon.print(1)";
+    b.cells[4], b.machines[4], b.recipes[4] = {x = -5.5, y = -5.5}, 'stone-furnace', 'iron-plate' \
+    b.poles[4] = {x = -5.5, y = -3.5} own('small-electric-pole', -5.5, -3.5) e.clear_items_inside() rcon.print(1)";
+const NONE_WHOLE: &str = "local ok, err = pcall(mod('goals').parts_left, rec, mod('goals').get(0, 'g1')) rcon.print(ok and 'whole' or tostring(err))";
 /// The trip is planned to take the furnace's plates, and they are gone when the engineer gets there: no insert gets any.
 const NONE_TRIP: &str = "local goals = mod('goals') local goal = goals.get(0, 'g1') mod('jobs').cancel(rec) e.teleport({-8, 0}) e.clear_items_inside() \
+    for i = 1, 3 do storage.m[i].get_inventory(defines.inventory.crafter_input).clear() end \
     local out = storage.m[4].get_output_inventory() out.clear() out.insert{name = 'iron-plate', count = 100} \
     local a, why = mod('cells').decide(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H) \
     local plan = {} for _, st in ipairs(a and a.args.steps or {}) do plan[#plan + 1] = st.action end \
@@ -261,6 +264,13 @@ async fn feedfar(server: &Server) -> R<()> {
 async fn feednone(server: &Server) -> R<()> {
     scene(server, SKIP_SET).await?;
     modl(server, &format!("{PRELUDE}{NONE_SET}")).await?;
+    // (A cell added by hand without its pole raised an unexpected error at the goal's next retry, if one came before the next case.)
+    let v = modl(server, &format!("{PRELUDE}{NONE_WHOLE}")).await?;
+    check!(
+        T,
+        v.trim() == "whole",
+        "feednone: the scene's block has a plan: {v}"
+    );
     for trip in 1..=3 {
         let plan = modj(server, &format!("{PRELUDE}{NONE_TRIP}")).await?;
         idle(server).await?;
@@ -343,9 +353,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             && safe["told"] == 1,
         "feedsafe: the lab the walk to is sure death is left, and that is said once: {safe}"
     );
-    let red = feedfar(server).await;
+    feedfar(server).await?;
     feednone(server).await?;
-    red?;
     keeploop(server).await?;
     keeplabfuel(server).await?;
     keeplabs(server).await?;

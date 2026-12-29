@@ -28,7 +28,6 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local gone = require("scripts.core.gone")
 local chain = require("scripts.core.job_chain")
-local deaths = require("scripts.crew.deaths")
 local shut_in = require("scripts.job.shut_in")
 local engineer = require("scripts.crew.engineer")
 local churn = require("scripts.knowledge.churn")
@@ -161,7 +160,7 @@ function M.log(rec, tag, job)
 end
 
 -- What it does on its own account, over or beside what it was asked.
-local OWN = {evade = true, upkeep = true, kit = true, repair = true}
+local OWN = {evade = true, shelter = true, sally = true, upkeep = true, kit = true, repair = true}
 
 -- The order the engineer is at, wherever it waits: not what it does for itself over it, nor the arming before it. Nil: nothing asked.
 function M.asked(rec)
@@ -242,6 +241,7 @@ function M.lost(rec)
   return asked
 end
 local engineer_body = require("scripts.crew.engineer_body")
+local stopped = require("scripts.crew.stopped")
 engineer_body.lost_job = M.lost
 
 -- `whose`: a build order's own info, or {block = id}: a hung block's job, told to nobody but that block. `waiting`: a job
@@ -320,17 +320,11 @@ function M.cancel(rec)
   return had and had.describe
 end
 
--- Whether a Stop holds it: until a new message, or Autopilot turned on.
-function M.still(rec) return rec.still == true end
-
 -- Stop, new chat, removal: that, and an order still waiting for its drills.
--- `hold`: whether it goes back for no corpse by itself from now on, later deaths' too, until a message, the autopilot or recover_corpse lets
--- it (true: the player's own Stop; false: the model ending what is being done under the autopilot). Nil: only for one lying now, or left by
--- the body it is without.
-function M.stop(rec, hold)
-  if hold then rec.still = true end -- (a Stop: a new chat and a removal hand no `hold`)
-  if hold == nil then hold = deaths.any(rec) or not (rec.entity and rec.entity.valid) end
-  if hold then rec.corpse_held = true end
+-- `by`: whose word holds what it does by itself from now on (crew/stopped's). Nil: none (the model ending what is being done under the
+-- autopilot, a removal, a new chat with nothing lying).
+function M.stop(rec, by)
+  if by then stopped.hold(rec, by) end
   local st, had = rec.starter, M.cancel(rec)
   if st then
     M.drop_starter(rec, true)
@@ -556,7 +550,10 @@ end
 local function tick_one(rec, eid)
   local e = rec.entity
   if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
-    engineer.defend(rec)
+    -- (The reaction looks first, at what the trigger is about to fire at.)
+    local seen = engineer.sight(rec)
+    if M.look then M.look(rec, seen.target) end
+    engineer.defend(rec, seen)
     engineer.care(rec, not M.may_break(rec, "armour")) -- (after `defend`, which may have taken it)
   end
   local job = rec.job

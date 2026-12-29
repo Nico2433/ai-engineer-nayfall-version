@@ -104,29 +104,11 @@ function M.aim(rec, want)
   end
 end
 
-function M.defend(rec)
+-- What its gun would fire at on foot, as `defend` pulls the trigger: the capsules are thrown and the gun picked first.
+-- {target = the entity, or nil}. Nothing for a gun a job holds, nor from a vehicle's seat (`defend`'s own).
+function M.sight(rec)
   local e = rec.entity
-  -- A job that holds the gun in hand and the trigger (the atomic rocket waiting to leave the launcher) is not switched away from.
-  if M.locked(rec.job) then return end
-  -- Driving a vehicle with ammo in its guns: the driver's shooting state fires them (tested for a tank; a spidertron also
-  -- targets by itself). Nothing for it to do with the character's own guns.
-  local v = e.vehicle
-  if v and v.valid then
-    local range, ammo_name = M.vehicle_range(v)
-    local target
-    if range > 0 then
-      local held = rec.aimed
-      target = threat.priority(enemies.near(e.surface, e.force, v.position, range, enemies.ROAMING_TYPES), v.position, threat.worn(e), held, range)
-      if target and not (held and held.target == target) then rec.aimed = {target = target, tick = game.tick} end
-      if target and F.shoot_guard and not F.shoot_guard(rec, ammo_name, target.position) then target = nil end
-    end
-    if target then
-      M.aim(rec, {at = target.position, defence = true})
-    elseif rec.shooting then
-      M.aim(rec, {hold = true, defence = true})
-    end
-    return
-  end
+  if M.locked(rec.job) or (e.vehicle and e.vehicle.valid) then return {} end
   -- (capsule.lua: grenades, poison, slowdown and combat robots thrown at what is near.)
   if F.use_capsules then F.use_capsules(rec) end
   -- (kit.lua picks which of the three guns is in hand for the nearest enemy.)
@@ -156,11 +138,37 @@ function M.defend(rec)
     -- (Rounds a siege counts on are its own: kit_roles.)
     if target and M.reserved(rec) == ammo.name then target = nil end
   end
+  return {target = target}
+end
+
+-- `seen`: what `sight` answered this tick, when somebody looked in between.
+function M.defend(rec, seen)
+  local e = rec.entity
+  -- A job that holds the gun in hand and the trigger (the atomic rocket waiting to leave the launcher) is not switched away from.
+  if M.locked(rec.job) then return end
+  -- Driving a vehicle with ammo in its guns: the driver's shooting state fires them (tested for a tank; a spidertron also
+  -- targets by itself). Nothing for it to do with the character's own guns.
+  local v = e.vehicle
+  if v and v.valid then
+    local range, ammo_name = M.vehicle_range(v)
+    local target
+    if range > 0 then
+      local held = rec.aimed
+      target = threat.priority(enemies.near(e.surface, e.force, v.position, range, enemies.ROAMING_TYPES), v.position, threat.worn(e), held, range)
+      if target and not (held and held.target == target) then rec.aimed = {target = target, tick = game.tick} end
+      if target and F.shoot_guard and not F.shoot_guard(rec, ammo_name, target.position) then target = nil end
+    end
+    if target then
+      M.aim(rec, {at = target.position, defence = true})
+    elseif rec.shooting then
+      M.aim(rec, {hold = true, defence = true})
+    end
+    return
+  end
+  local target = (seen or M.sight(rec)).target
   if target then
     M.aim(rec, {at = target.position, defence = true})
     rec.aim = {x = target.position.x, y = target.position.y}
-    -- (defense_reaction.lua: it keeps its distance from the first shot on, not only after the first hit.)
-    if F.engaged then F.engaged(rec, target) end
   elseif rec.shooting then
     M.aim(rec, {hold = true, defence = true})
     rec.aim = nil

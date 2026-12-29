@@ -53,7 +53,8 @@ local function keep_busy() -- (in the order jobs_break gives them the engineer: 
   run("on_tick sally", defense.sally.tick)
 end
 local function upkeep()
-  -- (The order in which those that share this clock get the engineer: turrets, mending, then its own guns and the kit.)
+  -- (The order in which those that share this clock get the engineer: a reload given up, turrets, mending, then its own guns and the kit.)
+  run("on_tick reload watch", defense.watch_reloads)
   run("on_tick defense", defense.tick)
   run("on_tick mend", mend.look)
   run("on_tick guns_and_kit", defense.guns_and_kit)

@@ -26,6 +26,7 @@ pub mod corpse;
 pub mod defense;
 pub mod engineer_ids;
 pub mod far_stock;
+pub mod feed;
 pub mod fluid_lines;
 pub mod game;
 pub mod game_agent;
@@ -150,6 +151,7 @@ registry! {
     "far-stock" => far_stock,
     "where-is-it" => where_is_it,
     "obtain" => obtain,
+    "feed" => feed,
     "gear" => gear,
     "imports" => imports,
     "migration" => migration,

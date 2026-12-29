@@ -272,10 +272,25 @@ end
 M.detour_via = detour_via
 local DETOURS = 6
 local walk_raw, safe_spot
+-- The job's turrets back into the pack; `near`: only those in its hands' reach.
+local function pick_up(rec, job, near)
+  local e = rec.entity
+  job.seen = nil -- (what comes back to the pack with a turret wasn't fired; one that can't be picked up is watched again)
+  for _, t in ipairs(job.turrets) do
+    if t.valid and (not near or e.can_reach_entity(t)) and e.mine_entity(t) then job.recovered = job.recovered + 1 end
+  end
+end
 -- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
 -- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused
 -- when there is no way round.
 local function walk(rec, job, to, check, dashing, radius, loose)
+  -- (A siege's straight step (clear_siege) can end shut in between its own turrets: before it walks anywhere else it takes back
+  -- those in its hands' reach.)
+  if job.shut then
+    job.shut = nil
+    tally(job)
+    pick_up(rec, job, true)
+  end
   -- (A walk to a spot the job never set - the safe one of a hunt - goes to one found now, kept for the job.)
   if not to then to = safe_spot(rec); job.safe = job.safe or to end
   local d = job.detour
@@ -452,4 +467,4 @@ local function fighting(rec, job)
 end
 local stages = {}
 
-return {announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

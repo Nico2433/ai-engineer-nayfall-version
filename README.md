@@ -28,7 +28,7 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 | Command | What it does |
 |---|---|
-| `/ai stop` | Cancels the job and hand crafts, pauses the task queue, goals, keep-fed orders, vehicle replacement, mending of damaged buildings and automatic corpse recovery, and turns off autopilot |
+| `/ai stop` | Cancels the job and hand crafts, pauses the task queue, goals, keep-fed orders, vehicle replacement, mending of damaged buildings, its walks to chests for its kit and automatic corpse recovery, and turns off autopilot |
 | `/ai clear` | Cancels the job and starts a new conversation; its memory and goals stay |
 | `/ai autopilot` | Autopilot on or off |
 | `/ai model [name]` | Lists your models, or switches |
@@ -50,7 +50,7 @@ It is a beta, and a fork of [AI Engineer](https://github.com/jhacc/ai-engineer) 
 
 **Keep machines fed.** "Keep the labs supplied and the furnaces fueled within 30 tiles of my ping." This is a standing order, even with autopilot off. You can ask for just science packs for the current research, just fuel, or both. By default it checks within 60 tiles of home. It checks your force's labs and fuel-burning furnaces, boilers, drills, assemblers and inserters, whoever built them.
 
-**Craft by hand.** It can fetch missing materials from its own stock, chests you give it and, if allowed, the base's production. If a ping is its only permission to use a chest, it takes just what the order needs. After `/ai stop`, standing orders and automatic crafting for the kit, turret upkeep and autopilot wait for a new message or for you to turn autopilot on. It can still craft armor and lightning protection for itself.
+**Craft by hand.** It can fetch missing materials from its own stock, chests you give it and, if allowed, the base's production. If a ping is its only permission to use a chest, it takes just what the order needs. After `/ai stop`, standing orders, walks to chests for its kit and automatic crafting for the kit, turret upkeep and autopilot wait for a new message or for you to turn autopilot on. It can still craft armor and lightning protection for itself.
 
 **Mine a patch** at the rate you ask, with a drill field fitted to its shape. When mining by hand it reports what it gained and skips plants in agricultural towers' fields.
 

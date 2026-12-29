@@ -111,7 +111,7 @@ async fn tidy(server: &Server) -> R<()> {
         ))
         .await?;
     server
-        .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.last=nil rcon.print(1)")
+        .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.last=nil mod('stopped').let_go(r) rcon.print(1)")
         .await?;
     Ok(())
 }

@@ -50,11 +50,11 @@ const TURNED_BELT: &str = r#"for _, x in pairs(s.find_entities_filtered{area = {
 
 /// What a Stop holds back is said where the engineer's state and memory are read.
 const STOP_HELD: &str = r#"local T, M = mod('tools'), mod('memory')
-    local was, keeping, held = M.keeping, nil, rec.keep_held
-    M.keeping = function() return {{}} end rec.keep_held = true
+    local was, keeping, S = M.keeping, nil, mod('stopped')
+    M.keeping = function() return {{}} end S.hold(rec, 'player')
     local ok, listed = pcall(T.run, 0, 'memory', {action = 'list'})
     local ok2, seen = pcall(T.run, 0, 'observe', {})
-    M.keeping, rec.keep_held = was, held
+    M.keeping = was S.let_go(rec)
     assert(ok and ok2, tostring(listed) .. tostring(seen))
     assert(listed.held and listed.held:find('standing orders', 1, true), 'memory: ' .. tostring(listed.held))
     assert(seen.engineer.held and seen.engineer.held:find('standing orders', 1, true), 'observe: ' .. tostring(seen.engineer.held))"#;
