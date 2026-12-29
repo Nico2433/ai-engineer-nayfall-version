@@ -72,6 +72,10 @@ async fn finish(server: &Server) -> R<(Vec<String>, String)> {
     ))
 }
 
+// (How often the way is judged.)
+const COUNTED: &str = "local S,C=mod('supply'),mod('calm') local walk,n=C.walk,0 C.walk=function(...) n=n+1 return walk(...) end";
+const TOLD: &str = "C.walk=walk rcon.print(n)";
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     server.lua(&far_belts(20)).await?;
     wait_ticks(server, 300).await?;
@@ -215,5 +219,19 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             "{n} {item} with plates in the pack: walks {walks}: {got} {said:?}"
         );
     }
+    // (A way is judged once: two things lie in one far chest.)
+    let walks = server
+        .lua(&format!(
+            "{FIELD}s.request_to_generate_chunks({{-300,0}},2) s.force_generate_chunk_requests() \
+             local c=put('steel-chest',-300.5,0.5) c.insert{{name='transport-belt',count=20}} c.insert{{name='iron-plate',count=200}} mod('built').add(rec,c) {COUNTED} \
+             S.where(rec,{{item='transport-belt',need=5,row='order'}}) S.where(rec,{{item='iron-plate',need=100,row='order'}}) {TOLD}"
+        ))
+        .await?;
+    println!("cost two items in one chest: {}", walks.trim());
+    check!(
+        "far-stock/farther",
+        walks.trim() == "1",
+        "two things in one far chest are one way, judged once: {walks}"
+    );
     Ok(())
 }

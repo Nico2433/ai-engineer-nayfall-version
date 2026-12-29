@@ -240,7 +240,13 @@ function P.where(rec, ask)
     stack = prototypes.item[item].stack_size, raw = working_stock.raw(item), made = ask.made,
     emptied = function(p, sure) return jobs_own_stock.arm_lag(rec, p.entity, sure) > 0 end,
     now = function(p) return p.entry and base_supply.now(p.entry, item, quality) end,
-    deadly = function(p) return how_near.walk(rec.entity, {x = p.x, y = p.y}) == "death" end,
+    -- (A way is judged once in the own view's 30 ticks: counted first and then taken, it is one question.)
+    deadly = function(p)
+      local view = jobs_own_stock.kept_view(rec)
+      view.ways = view.ways or {}
+      if view.ways[p.unit] == nil then view.ways[p.unit] = how_near.walk(rec.entity, {x = p.x, y = p.y}) == "death" end
+      return view.ways[p.unit]
+    end,
     far = function(gone) -- (`gone`: places left out since it was last asked, or nil)
       local out, res = {}, base_supply.reservations(rec.entity.surface)
       local away = skip
