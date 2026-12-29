@@ -162,6 +162,18 @@ local function by_hand(rec, item, need, exclude)
   return next(x.raw) == nil
 end
 
+-- What stands at one place shares its way there (tiles a side).
+local PLACE = 16
+local function way_to(p) return math.floor(p.x / PLACE) .. "," .. math.floor(p.y / PLACE) end
+-- Whether the way to `p` is sure death, and whether it was judged just now: once in the own view's 30 ticks for all that stands at one place.
+local function deadly(rec, p)
+  local view, at = jobs_own_stock.kept_view(rec), way_to(p)
+  view.ways = view.ways or {}
+  local new = view.ways[at] == nil
+  if new then view.ways[at] = how_near.walk(rec.entity, {x = p.x, y = p.y}) == "death" end
+  return view.ways[at], new
+end
+
 -- P.where's long way: `ask.exclude` (a unit number or a set) is left out of the round and of the force's; a unit number, of the makers too.
 local function long(rec, ask)
   local item, need = ask.item, ask.need or 1
@@ -240,13 +252,7 @@ function P.where(rec, ask)
     stack = prototypes.item[item].stack_size, raw = working_stock.raw(item), made = ask.made,
     emptied = function(p, sure) return jobs_own_stock.arm_lag(rec, p.entity, sure) > 0 end,
     now = function(p) return p.entry and base_supply.now(p.entry, item, quality) end,
-    -- (A way is judged once in the own view's 30 ticks: counted first and then taken, it is one question.)
-    deadly = function(p)
-      local view = jobs_own_stock.kept_view(rec)
-      view.ways = view.ways or {}
-      if view.ways[p.unit] == nil then view.ways[p.unit] = how_near.walk(rec.entity, {x = p.x, y = p.y}) == "death" end
-      return view.ways[p.unit]
-    end,
+    deadly = function(p) return deadly(rec, p) end,
     far = function(gone) -- (`gone`: places left out since it was last asked, or nil)
       local out, res = {}, base_supply.reservations(rec.entity.surface)
       local away = skip
@@ -463,6 +469,7 @@ function P.left(rec, item, need, exclude)
   best.name = containers.is_chest(m.type) and "chest" or m.type == "cargo-landing-pad" and "landing pad" or m.name
   best.why = best.kit and base_supply.KIT or best.stays or base_supply.left_alone(rec, m, look, item)
   best.off = not best.why and d > (base_supply.its_own(rec, m) and base_supply.WALK or base_supply.RADIUS) and math.floor(d) or nil
+  best.death = best.off and need and deadly(rec, p) or nil
   return best
 end
 
