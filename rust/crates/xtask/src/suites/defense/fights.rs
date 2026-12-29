@@ -321,7 +321,7 @@ struct Ran {
     headed: bool,
     /// It got to where it was making for by that turret.
     there: bool,
-    /// Standing there, the turret was between it and the biters' middle.
+    /// There, the turret was between it and where the biters chased from.
     behind: bool,
     /// The farthest from the turret that point was.
     off: f64,
@@ -341,30 +341,39 @@ async fn run_from(server: &Server, biters: &str) -> R<Ran> {
         behind: false,
         off: 0.0,
     };
+    let mut chased = None;
     for _ in 0..60 {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        // (The flight keeps the turret it chose, and `at` is where by it: kiting's lean keeps a point only.)
+        // (The flight keeps the turret it chose, and `at` is where by it: kiting's lean keeps a point only. Answered from the
+        // turret: the body, the spot and the biters' middle.)
         let said = modl(server, &format!("local r=storage.engineers[0] local e=r.entity local j=mod('core.job_chain').find(r,function(j) return j.kind=='evade' end) \
-            local to,there,past,off=0,0,0,0 local k,d=j and j.refuge,r.defense and r.defense.refuge \
-            local function by(p) return (p.x+150)^2+(p.y+168)^2<9 end \
-            if d and d.tick>{from} and by(d.at) then to=1 end \
-            if k and k.tick>{from} and k.turret and k.turret.valid and by(k.turret.position) then to=1 local t=k.turret.position \
-              off=math.sqrt((k.at.x-t.x)^2+(k.at.y-t.y)^2) \
-              local x,y,n=0,0,0 for _,u in ipairs(e.surface.find_entities_filtered{{name='medium-biter'}}) do x,y,n=x+u.position.x,y+u.position.y,n+1 end \
-              local p=e.position if n>0 and (p.x-k.at.x)^2+(p.y-k.at.y)^2<=2.25 then there=1 if (t.x-x/n)*(p.x-t.x)+(t.y-y/n)*(p.y-t.y)>0 then past=1 end end end \
-            rcon.print((j and 1 or 0)..' '..to..' '..there..' '..past..' '..off)")).await?;
-        let said: Vec<&str> = said.split_whitespace().collect();
-        let [j, to, there, past, off] = said[..] else {
-            return Err(format!("unexpected answer: {said:?}"));
-        };
-        r.ran |= j == "1";
-        r.headed |= to == "1";
-        // (The side is the one it arrived on: swarming it, their middle is soon all round.)
-        if there == "1" && !r.there {
-            r.there = true;
-            r.behind = past == "1";
+            local k,d=j and j.refuge,r.defense and r.defense.refuge local function by(p) return (p.x+150)^2+(p.y+168)^2<9 end \
+            local lean=d and d.tick>{from} and by(d.at) and 1 or 0 \
+            local t=k and k.tick>{from} and k.turret and k.turret.valid and by(k.turret.position) and k.turret.position \
+            local x,y,n=0,0,0 for _,u in ipairs(e.surface.find_entities_filtered{{name='medium-biter'}}) do x,y,n=x+u.position.x,y+u.position.y,n+1 end \
+            local p=e.position local o={{j and 1 or 0,lean,t and 1 or 0,n}} \
+            if t then for _,v in ipairs({{p.x-t.x,p.y-t.y,k.at.x-t.x,k.at.y-t.y,n>0 and x/n-t.x or 0,n>0 and y/n-t.y or 0}}) do o[#o+1]=v end end \
+            rcon.print(table.concat(o,' '))")).await?;
+        let v = said
+            .split_whitespace()
+            .map(str::parse::<f64>)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("{e}: {said}"))?;
+        r.ran |= v[0] == 1.0;
+        r.headed |= v[1] == 1.0 || v[2] == 1.0;
+        if let [_, _, _, n, px, py, ax, ay, mx, my] = v[..] {
+            r.off = r.off.max(ax.hypot(ay));
+            // (The side they chase from is where they were when the spot was first seen: faster than it, by the time it is
+            // there they are all round.)
+            if chased.is_none() && n > 0.0 {
+                chased = Some((mx, my));
+            }
+            if (px - ax).hypot(py - ay) <= 1.5 {
+                r.there = true;
+                r.behind =
+                    chased.is_some_and(|(x, y)| x * ax + y * ay < 0.0 && x * px + y * py < 0.0);
+            }
         }
-        r.off = r.off.max(off.parse::<f64>().map_err(|e| e.to_string())?);
         let d = num(server, &format!("local e={E} local t=storage.refuge rcon.print(t.valid and math.sqrt((e.position.x-t.position.x)^2+(e.position.y-t.position.y)^2) or -1)")).await?;
         if d >= 0.0 {
             r.closest = r.closest.min(d);
@@ -427,7 +436,14 @@ pub(super) async fn chased(server: &Server) -> R<()> {
     server
         .mod_lua("local r=storage.engineers[0] r.built=r.built or {} local t=game.surfaces[1].find_entities_filtered{type='ammo-turret',position={-150,-168},radius=2}[1] r.built[t.unit_number]=t rcon.print(1)")
         .await?;
+    // (A turret at its own strength has them dead before the body is round it: six tenths of it, for this run alone.)
+    server
+        .lua("game.forces.player.set_turret_attack_modifier('gun-turret',-0.4) rcon.print(1)")
+        .await?;
     let f = run_from(server, &biters).await?;
+    server
+        .lua("game.forces.player.set_turret_attack_modifier('gun-turret',0) rcon.print(1)")
+        .await?;
     println!(
         "to the standing turret: closest {:.1} tiles (started 18), health {:.0}, made for it: {}, got there: {}, behind it: {}, the spot {:.1} from it",
         f.closest, f.health, f.headed, f.there, f.behind, f.off
