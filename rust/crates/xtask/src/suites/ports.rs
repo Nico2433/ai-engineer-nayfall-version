@@ -63,6 +63,7 @@ pub const DEFENSE_C79: u16 = 34474;
 pub const DEFENSE_GUARD: u16 = 34476;
 pub const DEFENSE_MENDS: u16 = 34565;
 pub const DEFENSE_BYSTANDERS: u16 = 34567;
+pub const DEFENSE_FLEE: u16 = 34568;
 pub const DEFENSE_PERF: u16 = 34475;
 pub const DEFENSE_PERFCHART: u16 = 34476;
 pub const DEFENSE_SLOTS: u16 = 34477;

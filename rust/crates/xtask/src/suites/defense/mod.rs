@@ -33,6 +33,7 @@ mod clear_read;
 mod combatfix;
 mod corpse_read;
 mod fights;
+mod flee;
 mod fortify;
 mod ground;
 mod guard;
@@ -533,6 +534,7 @@ pub async fn run() -> R<()> {
         siege_supplies::cases(session).await?;
         keepout::cases(session).await?;
         holds::cases(session).await?;
+        flee::cases(session).await?;
         armlevels::cases(session).await?;
         calm::cases(session).await?;
         trip_ways::cases(session).await?;
@@ -618,6 +620,8 @@ pub(super) const CASES: &[&str] = &[
     "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "siegeclose", "siegewalk", "siegespot", "siegepocket", "siegesecond", "seatreload", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "siegedepth", "noround", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmghost", "calmcloser", "calmarm", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armwaits", "armurgent", "armmade", "armtwo", "armalone", "armbomb",
     "posts",
     "bystanders",
+    "flee",
+    "fleeways",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();
