@@ -176,14 +176,14 @@
 7 feed-trip production/farm_run: a farm's own trip, goes to the round with obtain's step 8
 1 feed-trip production/outpost_run: an outpost's fuel, in its own trip, goes to the round with obtain's step 8
 1 feed-trip production/stash: puts away into storage chests, feeds nothing, stays
-3 raw-count auto/autopilot_acquire: defines to_hand, its own count; every asker of it is a line here
+3 raw-count auto/autopilot_acquire: defines to_hand, its own count, with the index added while unread; every asker of it is a line here
 1 raw-count auto/autopilot_upkeep: coal for a round, with what the index holds added while unread
-1 raw-count auto/replace: the best vehicle, with the index added while unread
-5 raw-count job/jobs_ghost_rules: a ghost's parts: the ghost job waits for the look (kind_ghosts)
+1 raw-count auto/replace: the best vehicle, to_hand's count
+5 raw-count job/jobs_ghost_rules: what a bill lacks: to_hand's count, the index's while unread
 3 raw-count job/jobs_making: what a make can be had from: obtain waits for the look before it
 4 raw-count job/kind_ghosts: the ghost job waits for the look before its first part
 2 raw-count production/block_parts: whether a part is carried or to hand, for a next pass
-3 raw-count production/cells_feed: a trip's size, with the index added while unread
+3 raw-count production/cells_feed: a trip's size, to_hand's count
 1 raw-count production/goals_capabilities: the coal count its caller gives (upkeep's, index added)
 1 raw-count production/outside: what planning counts: the index is added while unread
 1 raw-count tool/tools_action: hands to_hand to the job engine

@@ -77,7 +77,7 @@ local function had(rec, force)
   local e = rec and rec.entity
   if not (e and e.valid) then return nil end
   return can_have.context(force, e.surface, e.position),
-    function(name) return not jobs.bill_lacks(rec, {[name] = 1}) or supply.by_index(rec, name) > 0 end
+    function(name) return not jobs.bill_lacks(rec, {[name] = 1}) end
 end
 
 -- The pole and chest of a block nobody named them for: the goals' (goals.cell_kit).

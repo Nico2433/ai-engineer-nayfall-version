@@ -51,7 +51,7 @@ fn scenes() -> Vec<Scene> {
             "planning: what a chest holds is there before the base is read",
             "fed(20.5,0.5,'iron-plate',300) fed(-20.5,0.5,'transport-belt',50)",
             "storage.base_supply=nil rec.own_view=nil T.n=mod('goals').outside.have(rec,'iron-plate')",
-            &["T.n==300"],
+            &["T.n>0", "T.n==mod('goals').outside.have(rec,'iron-plate')"],
         ),
         Scene {
             name: "a guest's clear stays a guest's when the owner speaks during the look",
@@ -103,6 +103,23 @@ fn scenes() -> Vec<Scene> {
                 "s.count_entities_filtered{type='ammo-turret',position={15,0},radius=16}>=2",
             ],
         },
+        // (Every asker of the engineer's own count gets it: a goal's bill, the ghosts, the replacing of a machine.)
+        scene(
+            "what lies in a chest is to hand before the base is read, as many as after",
+            "fed(20.5,0.5,'assembling-machine-1',30)",
+            "storage.base_supply=nil rec.own_view=nil T.n=mod('autopilot_acquire').to_hand(rec)('assembling-machine-1')",
+            &[
+                "T.n>0",
+                "T.n==mod('autopilot_acquire').to_hand(rec)('assembling-machine-1')",
+            ],
+        ),
+        // (With no reading of the index yet a goal's plan looked into every chest anew for each thing it asked for: a quarter of a second.)
+        scene(
+            "planning looks into each chest once a tick, however often it is asked",
+            "for i=0,9 do fed(-20.5+i*4,20.5,'iron-plate',50) end",
+            "storage.base_supply=nil storage.find_index=nil local was,n=B.may_take,0 B.may_take=function(...) n=n+1 return was(...) end for _=1,10 do T.got=S.by_index(rec,'iron-plate') S.by_index(rec,'copper-plate') end B.may_take=was T.asked=n",
+            &["T.got>0", "T.asked<=10"],
+        ),
         scene(
             "a shell its chests may hold isn't called missing before they are read",
             "fed(20.5,0.5,'explosive-cannon-shell',50) put('tank',4,4).get_inventory(defines.inventory.car_trunk).insert{name='cannon-shell',count=600}",

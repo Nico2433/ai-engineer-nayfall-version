@@ -472,7 +472,7 @@ local function item_sources(rec, opts, wanted)
 end
 
 -- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and,
--- with its setting on, the force's production (0 there until it has been looked through: P.looking). And, as a second
+-- with its setting on, the force's production (by the index until it has been looked through: supply.by_index). And, as a second
 -- answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec)
   local sources, _, _, given = item_sources(rec)
@@ -484,7 +484,7 @@ function P.to_hand(rec)
       local have = spare(chest, item, given[chest.unit_number], true)
       if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
     end
-    return n + M.base.available(rec, item, "normal", skip)
+    return n + M.base.available(rec, item, "normal", skip) + supply.by_index(rec, item, "normal", skip)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand

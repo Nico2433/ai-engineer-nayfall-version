@@ -359,27 +359,57 @@ function P.so_far(rec, opts)
   end, names, looking or not base_supply.ready(rec)
 end
 
--- For planning, which answers in one call and may not wait: how many of `item` the force's chests and machines within supply's
--- reach hold, by the index's reading (a minute old at most), each read again now. 0 once the view is read (`available` tells then)
--- and with the setting off; what the index hasn't seen yet is missed. `skip`: unit numbers counted already.
+-- What P.by_index found this tick, for the next who asks in it (a plan asks of the same few items again and again): {tick, unit, by, of}.
+local asked = {}
+
+-- While the index has no reading: the chests holding `item`, each looked into once a tick.
+local function stored_in(surface, force, item)
+  if not asked.by then
+    local by = {} -- (kept only when whole: a fill that raised leaves nothing for one who joins later not to have)
+    for _, type in ipairs(containers.CHEST_TYPES) do
+      for _, m in ipairs(base_supply.standing(surface, force, type)) do
+        local inv = m.valid and inventory_of(m)
+        for _, stack in ipairs(inv and inv.get_contents() or {}) do
+          local list = by[stack.name] or {}
+          by[stack.name] = list
+          if list[#list] ~= m then list[#list + 1] = m end -- (its other qualities)
+        end
+      end
+    end
+    asked.by = by
+  end
+  return asked.by[item] or {}
+end
+
+-- For planning, which answers in one call and may not wait: what base_supply.available will say of `item` once the base is read, by the
+-- index's reading (a minute old at most), each place read again now: the force's production within supply's reach past what each keeps
+-- for what draws on it. Its own and given places are the asker's to count. 0 once the view is read and with the setting off; what the
+-- index hasn't seen yet is missed. `skip`: unit numbers counted already.
 function P.by_index(rec, item, quality, skip)
   if not base_supply.on() or base_supply.ready(rec) then return 0 end
-  local e, n, id = rec.entity, 0, {name = item, quality = quality or "normal"}
-  local held = index.get(e.surface, e.force)
-  local function add(m)
-    if m.valid and not (skip and skip[m.unit_number]) and util.distance(m.position, e.position) <= base_supply.RADIUS
-        and not base_supply.barred(rec, m) and base_supply.may_take(rec, m) then
-      local inv = inventory_of(m)
-      n = n + (inv and inv.get_item_count(id) or 0)
+  local e, id = rec.entity, item .. "|" .. (quality or "normal")
+  if asked.tick ~= game.tick or asked.unit ~= e.unit_number then asked = {tick = game.tick, unit = e.unit_number, of = {}} end
+  local found = asked.of[id]
+  if not found then
+    found = {n = 0, at = {}}
+    local held, look = index.get(e.surface, e.force), {}
+    local function add(m)
+      if m.valid and not found.at[m.unit_number] and util.distance(m.position, e.position) <= base_supply.RADIUS
+          and not base_supply.barred(rec, m) then
+        local _, _, entry = base_supply.may_take(rec, m, nil, look)
+        local n = entry and base_supply.now(entry, item, quality) or 0
+        found.n, found.at[m.unit_number] = found.n + n, n
+      end
     end
-  end
-  if held then
-    for _, r in ipairs(held.stores[item] or {}) do add(r.entity) end
-  else
-    for _, type in ipairs(containers.CHEST_TYPES) do
-      for _, m in ipairs(base_supply.standing(e.surface, e.force, type)) do add(m) end
+    if held then
+      for _, r in ipairs(held.stores[item] or {}) do add(r.entity) end
+    else
+      for _, m in ipairs(stored_in(e.surface, e.force, item)) do add(m) end
     end
+    asked.of[id] = found
   end
+  local n = found.n
+  for unit in pairs(skip or {}) do n = n - (found.at[unit] or 0) end -- (a sum: no order in it)
   return n
 end
 
