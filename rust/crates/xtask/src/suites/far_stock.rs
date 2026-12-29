@@ -17,6 +17,7 @@ mod said;
 mod scenes;
 mod theirs;
 mod trips;
+mod unread;
 mod walks;
 mod working;
 mod works;
@@ -169,6 +170,13 @@ async fn body(server: &Server) -> R<()> {
     if crate::case::selector("CASE").is_some_and(|c| c == "gone") {
         gone::cases(server).await?;
         println!("FAR STOCK TEST PASSED: a chest gone only");
+        return Ok(());
+    }
+    if crate::case::selector("CASE").is_some_and(|c| c == "unread") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        unread::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: unread only");
         return Ok(());
     }
     if crate::case::selector("CASE").is_some_and(|c| c == "look") {
