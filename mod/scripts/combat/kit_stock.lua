@@ -28,7 +28,7 @@ local gunproto = require("scripts.core.gun_proto")
 local how_near = require("scripts.knowledge.calm")
 local gear = require("scripts.combat.gear")
 local stopped = require("scripts.crew.stopped")
-local fill_guns = kit_roles.fill_guns
+local make_gun = kit_roles.make_gun
 local heal_names = kit_roles.heal_names
 local is_kit = kit_roles.is_kit
 local pick = kit_roles.pick
@@ -687,7 +687,7 @@ local STAGES = {
     defense.arm(rec, {surplus = true, quiet = true, unread = true})
   end,
   function(rec, e)
-    fill_guns(rec, e, M.targets(rec))
+    make_gun(rec, e)
   end,
   function(rec, e, d, run)
     local k = inventory(rec, e)

@@ -46,7 +46,7 @@ const TWO_PLATES: &str = concat!(
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     let game = server.game("test-app");
-    game.tool("stop", json!({})).await?;
+    super::halt(server).await?;
     let got: Value = server.lua_json(&format!("{SETUP}{LISTS}")).await?;
     println!("ore lists: {got}");
     let list = "15 copper, 10 iron";
@@ -56,7 +56,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         json!({"craft": list, "give": list, "gather": list, "ghosts": "no drills wanted"}),
         "one list for craft, give, the build order's gathering and ghosts"
     );
-    game.tool("stop", json!({})).await?;
+    super::halt(server).await?;
     server.lua(&format!("{SETUP}rcon.print(1)")).await?;
     let asked = game
         .tool("craft", json!({"recipe":"electronic-circuit","count":10}))
@@ -83,7 +83,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         said.starts_with("10 true"),
         "ten circuits: {said}"
     );
-    game.tool("stop", json!({})).await?;
+    super::halt(server).await?;
     let two = server.lua_json(&format!("{SETUP}{TWO_PLATES}")).await?;
     check_eq!(
         "far-stock/ore",
