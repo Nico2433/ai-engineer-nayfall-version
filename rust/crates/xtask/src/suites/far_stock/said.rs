@@ -219,6 +219,43 @@ fn scenes() -> Vec<Scene> {
             ],
         ),
         scene(
+            "a guest's list stays a guest's when the owner speaks on the way",
+            false,
+            beside!(
+                "M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') rec.speaker={index=99,tick=game.tick} "
+            ),
+            "local ok,r=pcall(J.start,rec,'steps',{steps={{action='walk_to',x=-30,y=0},{action='insert',item='iron-plate',count=8,x=4.5,y=4.5}}}) SAID=ok and '' or tostring(r) ",
+            "if not T.done and e.position.x<-10 then T.done=true rec.speaker=nil end",
+            &[
+                "T.done",
+                "at(4.5,4.5)==0",
+                "at(8.5,4.5)==8",
+                "said:find('the kit chest is kept for arming',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "the owner's list stays the owner's when a guest speaks on the way",
+            false,
+            beside!("M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') "),
+            "local ok,r=pcall(J.start,rec,'steps',{steps={{action='walk_to',x=-30,y=0},{action='insert',item='iron-plate',count=8,x=4.5,y=4.5}}}) SAID=ok and '' or tostring(r) ",
+            "if not T.done and e.position.x<-10 then T.done=true rec.speaker={index=99,tick=game.tick} end",
+            &["T.done", "at(4.5,4.5)==8", "at(8.5,4.5)==0"],
+        ),
+        scene(
+            "a guest's order waiting for drills stays a guest's",
+            false,
+            beside!(
+                "M.designate(rec,chest(8.5,4.5,'iron-plate',8),'kit') rec.speaker={index=99,tick=game.tick} "
+            ),
+            "pcall(J.wait_for_drills,rec,'it lacks iron plates',{{ore='iron-ore',kind='pair',target=3,count=1,item='iron-plate',need=8}},{kind='insert',args={item='iron-plate',count=8,x=4.5,y=4.5}}) local st=rec.starter rec.speaker=nil rec.starter=nil mod('autopilot').start_order(rec,st) ",
+            "",
+            &[
+                "at(4.5,4.5)==0",
+                "at(8.5,4.5)==8",
+                "said:find('the kit chest is kept for arming',1,true)~=nil",
+            ],
+        ),
+        scene(
             "the same with it off: a production chest farther off stays",
             false,
             beside!("fed(110.5,0.5,'iron-plate',800)"),

@@ -406,7 +406,7 @@ M.make_steps = make_steps -- for test-game (give needs a player, which a headles
 local function wait_for_drills(rec, why, ores, order)
   -- (Only a player's order: what the engineer does by itself never becomes one, and builds no drills.)
   if by_itself(rec) then util.fail("It can't do this by itself yet: " .. why) end
-  rec.starter = {ores = ores, order = order, since = game.tick}
+  rec.starter = {ores = ores, order = order, since = game.tick, asker = util.asker(rec)}
   local parts, big = {}, false
   for _, s in ipairs(ores) do
     local n = s.target or 1
@@ -437,7 +437,7 @@ M.wait_for_drills = wait_for_drills
 -- Starts making the rest of a give's items as a steps job inside it; false (and job.why, and job.ores when
 -- it needs drills first) when it can't.
 local function start_making(rec, job)
-  local steps, why, ores, ask = make_steps(rec, job.item, job.count, job.player, job.drills_ready, nil, not jobs_policy.owners_order(rec, job))
+  local steps, why, ores, ask = make_steps(rec, job.item, job.count, job.player, job.drills_ready, nil, not jobs_policy.owners_order(rec))
   if ask then util.fail("Not started: " .. why) end
   if not steps then
     job.why, job.ores = why, ores

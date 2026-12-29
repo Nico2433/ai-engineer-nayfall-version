@@ -31,9 +31,9 @@ local function row(rec, ask)
   return jobs.big_order(rec, ask.item, ask.need, ask.drills_ready) and "order_big" or "order"
 end
 
--- The player whose order it is, when that is its owner: nil for a guest's. Kept on the job from its first fetch.
-local function by(rec, job)
-  return jobs_policy.owners_order(rec, job) and rec.owner or nil
+-- The player whose order it is, when that is its owner: nil for a guest's.
+local function by(rec)
+  return jobs_policy.owners_order(rec) and rec.owner or nil
 end
 
 -- Whether there is anything to fetch or coming, for `ask` {item, need, exclude (a unit number never taken from), drills_ready, piece (one piece to
@@ -47,7 +47,7 @@ end
 
 -- `job` fetches `ask.need` more of `ask.item` than it holds now: tick it (O.tick) until it says it is over.
 function O.start(rec, job, ask)
-  job.obtain = {by = by(rec, job), item = ask.item, target = rec.entity.get_item_count(ask.item) + ask.need, exclude = ask.exclude, row = row(rec, ask),
+  job.obtain = {by = by(rec), item = ask.item, target = rec.entity.get_item_count(ask.item) + ask.need, exclude = ask.exclude, row = row(rec, ask),
     since = game.tick, out = set(ask.exclude), visited = set(ask.exclude), been = set(ask.exclude), asks = 0, trips = 0, taken = 0, base_taken = 0, receipts = {},
     chests = {}, emptied = {}, kits = {}}
 end

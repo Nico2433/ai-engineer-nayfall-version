@@ -148,12 +148,9 @@ local function person_arg(rec, args, asked)
   unknown(rec, player, several)
 end
 
--- Whether the order is its owner's, who alone gets what the kit chest holds: kept on the job from the first time it is asked.
-local function owners_order(rec, job)
-  if job and job.by_owner ~= nil then return job.by_owner end
-  local owner = select(2, util.asking(rec)) == "owner"
-  if job then job.by_owner = owner end
-  return owner
+-- Whether the order is its owner's, who alone gets what the kit chest holds.
+local function owners_order(rec)
+  return select(2, util.asking(rec)) == "owner"
 end
 
 -- Hand-craft one of a building, as a player's build would.
