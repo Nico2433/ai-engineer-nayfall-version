@@ -141,7 +141,7 @@ async fn refused(server: &Server) -> R<()> {
     // (A tool: whoever asked is told the sentence.)
     let tool = server
         .lua(&format!(
-            "{PRE} storage.base_supply=nil local t=mod('tools_common').tools t.early=function(r) S.count(r,{{row='gear',exclude={{}}}}) end local ok,why=pcall(mod('tools').run,0,'early',{{}}) t.early=nil rcon.print(tostring(ok)..' '..tostring(type(why)=='table' and why.message or why))"
+            "{PRE} storage.base_supply=nil local t=mod('tools_common').tools local was=t.stop t.stop=function(r) S.count(r,{{row='gear',exclude={{}}}}) end local ok,why=pcall(mod('tools').run,0,'stop',{{}}) t.stop=was rcon.print(tostring(ok)..' '..tostring(type(why)=='table' and why.message or why))"
         ))
         .await?;
     check!(
