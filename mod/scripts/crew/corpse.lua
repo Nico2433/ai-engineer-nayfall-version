@@ -4,7 +4,6 @@
 -- (the recover_corpse tool: all of them one by one, or the one at x, y; asked, it goes by a risky way, never into sure death).
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
-local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local danger = require("scripts.knowledge.danger")
@@ -19,11 +18,6 @@ local M = {}
 local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
 local DAWN_RECHECK = 10 * 60 -- ticks between looks while a trip waits for the lightning to stop
 local LAST_CALL = 3 * 60 -- seconds
-
-local function tell(rec, text)
-  local player = locate.owner_player(rec)
-  if player and player.connected then gui.log(rec.id, rec.name or "Engineer", text, true) end
-end
 
 -- The trip to a corpse it is on, ordered or its own, under way or set aside; nil: none.
 function M.trip(rec)
@@ -59,7 +53,7 @@ function M.post_died(event)
         rec.dying_told = nil
         util.emit(rec.id, "engineer_died", {position = told.position, surface = told.surface, cause = told.cause,
           note = deaths.note(fate, stopped.holds(rec, "corpse")), corpse_seconds_left = entry and deaths.seconds_left(entry)})
-        if stopped.holds(rec, "corpse") and fate.kind == "ground" then tell(rec, {"ai-engineer-chat.corpse-held"}) end
+        if stopped.holds(rec, "corpse") and fate.kind == "ground" then gui.tell(rec, {"ai-engineer-chat.corpse-held"}) end
       else
         deaths.fold_fate(rec, fate)
       end
@@ -87,8 +81,8 @@ function M.tick()
       local left = not c.last_call and deaths.seconds_left(c)
       if left and left <= LAST_CALL then
         c.last_call = true
-        tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " is gone in " .. math.ceil(left / 60) .. " minutes, with my things.")
-        util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = "it disappears soon", seconds_left = left})
+        gui.tell(rec, {"ai-engineer-chat.corpse-ending", geometry.short_text(c.position), math.ceil(left / 60)})
+        util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = "it disappears soon", seconds_left = left, told_owner = true})
       end
     end
     if e and e.valid and jobs.may_break(rec, "corpse") and deaths.due(rec) then
@@ -102,7 +96,7 @@ function M.tick()
             c.next_check = game.tick + DAWN_RECHECK
             if not c.waits then
               c.waits = true
-              tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " has my things. Lightning is striking and I have no rod: I'll go after dawn.")
+              gui.tell(rec, {"ai-engineer-chat.corpse-night", geometry.short_text(c.position)})
             end
             break
           end
@@ -116,7 +110,7 @@ function M.tick()
             local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity, odds = odds})
             if not ok then util.unexpected("job recover", err) end
             if ok then
-              tell(rec, "Going back for my corpse at " .. geometry.short_text(c.position) .. " (" .. c.items .. " items) to get my things back.")
+              gui.tell(rec, {"ai-engineer-chat.corpse-going", geometry.short_text(c.position), c.items})
             else
               c.next_check = game.tick + RECHECK
               log("corpse recovery didn't start: " .. tostring(err))
@@ -125,10 +119,9 @@ function M.tick()
             c.next_check = game.tick + RECHECK
             if not c.warned then
               c.warned = true
-              tell(rec, "My corpse at " .. geometry.short_text(c.position) .. " has my things, but " ..
-                (stop == "died" and "" or "getting there is ") .. why .. ". I'll leave it for now; tell me if I should arm myself and try.")
+              gui.tell(rec, {"ai-engineer-chat." .. (stop == "died" and "corpse-unsafe" or "corpse-unsafe-way"), geometry.short_text(c.position), why})
               -- (Told to the app for the best one only, and not at all in the middle of a fight: deaths.tick tells that once.)
-              if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = why, seconds_left = deaths.seconds_left(c)}) end
+              if i == 1 and not deaths.folding(rec) then util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = why, seconds_left = deaths.seconds_left(c), told_owner = true}) end
             end
           end
           break
@@ -138,23 +131,23 @@ function M.tick()
   end)
 end
 
--- A trip started by the mod (quiet) ending: told to the owner and, without waking the AI, to the app.
+-- A trip started by the mod (quiet) ending: told in the window and, without waking the AI, to the app.
 jobs.on_quiet_finished = function(rec, job, ok, result)
   if ok and result.needs_room then
-    tell(rec, result.needs_room)
-    if result.recovered > 0 then util.emit(rec.id, "corpse_recovered", {recovered = result.recovered, note = result.needs_room})
-    else util.emit(rec.id, "corpse_failed", {reason = result.needs_room}) end
+    gui.tell(rec, result.needs_room)
+    if result.recovered > 0 then util.emit(rec.id, "corpse_recovered", {recovered = result.recovered, note = result.needs_room, told_owner = true})
+    else util.emit(rec.id, "corpse_failed", {reason = result.needs_room, told_owner = true}) end
   elseif ok then
-    tell(rec, "Got my things back from my corpse (" .. tostring(result.recovered) .. " items).")
-    util.emit(rec.id, "corpse_recovered", {recovered = result.recovered})
+    gui.tell(rec, {"ai-engineer-chat.corpse-got", result.recovered})
+    util.emit(rec.id, "corpse_recovered", {recovered = result.recovered, told_owner = true})
   else
     local c = job.corpse and deaths.find(rec, job.corpse)
     if c then
       local gun = job.turned and job.turned.gun or enemies.refused_by_gun(rec, result)
       c.next_check, c.warned, c.gun = game.tick + RECHECK, true, gun and {x = gun.x, y = gun.y} or nil
     end
-    tell(rec, "Didn't get to my corpse: " .. tostring(result) .. ". Tell me if I should arm myself and try.")
-    util.emit(rec.id, "corpse_failed", {reason = result})
+    gui.tell(rec, {"ai-engineer-chat.corpse-missed", tostring(result)})
+    util.emit(rec.id, "corpse_failed", {reason = result, told_owner = true})
   end
 end
 

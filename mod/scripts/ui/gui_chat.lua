@@ -51,6 +51,11 @@ function M.log(id, who, text, progress)
   push(id, {who = who, text = text, progress = progress or nil, color = rec and rec.name == who and util.chat_color(rec) or "0.6,0.85,1"})
 end
 
+-- A grey line in the engineer's own name, kept whether or not its owner is there to read it now.
+function M.tell(rec, text)
+  M.log(rec.id, rec.name or "Engineer", text, true)
+end
+
 -- `speaker` (its owner or a guest) said `text` to engineer `id`: a line of its shared conversation, by name.
 function M.said(id, speaker, text)
   push(id, {who = speaker.name, by = speaker.index, text = text})

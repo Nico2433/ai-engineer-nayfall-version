@@ -37,14 +37,7 @@ pub(super) fn to_fixed(n: f64, digits: usize) -> String {
 }
 
 /// Events that never start a turn: they're news for the next one.
-pub(super) const RIDE_ALONG: [&str; 6] = [
-    "research_finished",
-    "corpse_recovered",
-    "corpse_unsafe",
-    "corpse_failed",
-    "task_started",
-    "task_done",
-];
+pub(super) const RIDE_ALONG: [&str; 3] = ["research_finished", "task_started", "task_done"];
 
 /// Whether the text has a line of the owner's own.
 fn owners_words(text: &str) -> bool {

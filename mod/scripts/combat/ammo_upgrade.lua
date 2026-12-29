@@ -260,7 +260,7 @@ local function make(rec, e, d, choice)
   end
   d.next_better = game.tick + MADE
   if foe and locate.owner_player(rec) then
-    gui.log(rec.id, rec.name or "Engineer", "The " .. choice.foe_in .. " in the turrets can't hurt a " .. foe .. ": " .. plan.name .. " comes first.", true)
+    gui.tell(rec, "The " .. choice.foe_in .. " in the turrets can't hurt a " .. foe .. ": " .. plan.name .. " comes first.")
   end
   if #plan.walk > 0 then
     d.next_better = game.tick + LOOK

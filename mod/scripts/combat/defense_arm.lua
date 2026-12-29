@@ -3,7 +3,6 @@
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
-local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
@@ -128,8 +127,7 @@ function M.wear_best(rec)
   carried.pieces = strip_grid(worn, main)
   gear_swap.exchange(main, worn, best)
   if equipped and worn.grid then grid_fill(worn.grid, main, nil, carried) end
-  local player = locate.owner_player(rec)
-  if player and player.connected then gui.note(rec.id, "Put on " .. name .. ".") end
+  gui.note(rec.id, "Put on " .. name .. ".")
   return name
 end
 engineer.wear_best = M.wear_best

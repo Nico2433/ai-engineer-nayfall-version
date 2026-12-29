@@ -180,8 +180,8 @@ local function repairs(rec)
       d.no_packs_till = game.tick + 600
       if not d.no_packs_told then
         d.no_packs_told = true
-        gui.log(rec.id, rec.name or "Engineer", (#own == 1 and "1 building is" or (#own .. " buildings are")) ..
-          " damaged and I have no repair packs: " .. no_pack(rec), true)
+        gui.tell(rec, (#own == 1 and "1 building is" or (#own .. " buildings are")) ..
+          " damaged and I have no repair packs: " .. no_pack(rec))
       end
       return
     end

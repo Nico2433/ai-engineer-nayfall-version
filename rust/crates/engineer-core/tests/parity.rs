@@ -415,6 +415,21 @@ fn revise_handoffs(value: &mut Value) -> usize {
     }
 }
 
+/// Event sentences reworded since: what the window has said is now a note on the event, not a second text of it.
+fn revise_events(v: &mut Value) {
+    match v {
+        Value::String(s) => {
+            *s = s.replace(
+                "Tell your owner in a sentence what it waits for; autopilot carries on by itself once that's done.",
+                "It carries on by itself once that's done.",
+            );
+        }
+        Value::Array(a) => a.iter_mut().for_each(revise_events),
+        Value::Object(o) => o.values_mut().for_each(revise_events),
+        _ => {}
+    }
+}
+
 async fn check(name: &str) {
     let text = std::fs::read_to_string(format!(
         "{}/tests/fixtures/traces/{name}.json",
@@ -423,6 +438,7 @@ async fn check(name: &str) {
     .unwrap();
     let mut fixture = wire::parse(&text).unwrap();
     revise_expected(&mut fixture["expected"]);
+    revise_events(&mut fixture["expected"]);
     revisions::revise_said(&mut fixture["expected"]["said"]);
     revise_done(name, &mut fixture["expected"]["conversation"]);
     if name == "local_flow" {

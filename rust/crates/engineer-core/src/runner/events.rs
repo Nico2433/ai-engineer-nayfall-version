@@ -35,6 +35,11 @@ pub(super) fn describe_event(item: &PollItem) -> String {
             after(": ", "result"),
         )
     };
+    let read = if truthy("told_owner") {
+        " (Your owner has read this in the chat window: don't repeat it.)"
+    } else {
+        ""
+    };
     let text = match item.kind.as_str() {
         "job_done" => format!(
             "job_done{} -> {}",
@@ -138,31 +143,23 @@ pub(super) fn describe_event(item: &PollItem) -> String {
             word("turrets_low").map_or(String::new(), |n| format!("{n} ")),
             after(": ", "reason")
         ),
-        "keep_busy_needs_owner" => {
-            if truthy("told_owner") {
-                format!(
-                    "keep_busy_needs_owner: autopilot already told your owner in the chat window what it waits for{}. Don't repeat it; autopilot carries on by itself once that's done. Answer only if they ask, and don't start other work.",
-                    after(": ", "reason")
-                )
-            } else {
-                format!(
-                    "keep_busy_needs_owner: autopilot can't go further on this planet without your owner{}. Tell your owner in a sentence what it waits for; autopilot carries on by itself once that's done. Don't start other work.",
-                    after(": ", "reason")
-                )
-            }
-        }
+        "keep_busy_needs_owner" => format!(
+            "keep_busy_needs_owner: autopilot can't go further on this planet without your owner{}. It carries on by itself once that's done. Don't start other work.",
+            after(": ", "reason")
+        ),
         "keep_busy_done" => format!(
             "keep_busy_done: autopilot has nothing left it can do on this planet by itself{}. Tell your owner in a sentence. Don't start other work unless they ask.",
             after(": ", "reason")
         ),
         // The whole data, the note with it.
-        kind => return format!("{kind}: {}", wire::stringify(&data)),
+        kind => return format!("{kind}: {}{read}", wire::stringify(&data)),
     };
-    match word("note") {
+    let text = match word("note") {
         Some(note) if text.ends_with('.') => format!("{text} {note}"),
         Some(note) => format!("{text}. {note}"),
         None => text,
-    }
+    };
+    format!("{text}{read}")
 }
 
 /// ` (text)`, or nothing without one.
@@ -219,6 +216,15 @@ mod tests {
             said("attack_over", json!({})),
             "attack_over: the attack is over. Tell your owner in a sentence how it went."
         );
+    }
+
+    #[test]
+    fn what_the_window_has_said_is_not_to_be_repeated() {
+        let text = said(
+            "corpse_unsafe",
+            json!({"danger": "too near a worm", "told_owner": true}),
+        );
+        assert!(text.contains("don't repeat it"), "{text}");
     }
 
     /// What a sender (an older mod too) left out is left out of the sentence: never "undefined", never "unarmed".

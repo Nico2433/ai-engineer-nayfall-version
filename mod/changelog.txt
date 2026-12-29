@@ -105,6 +105,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - What it has written in the chat window (its corpse, gear it can't put away) isn't said again by the AI, and its corpse lines follow your language (English, Spanish).
     - It speaks once when a fight starts and once more if it goes badly, not at every bite, and says how a bad one ended.
     - Turrets it can't load are reported once, not every five minutes.
     - A mining outpost short of power or fuel is no longer paused in your name for a drill you took out.

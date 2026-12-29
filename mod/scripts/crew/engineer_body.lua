@@ -315,7 +315,6 @@ function M.respawn_dead(lookup)
         end
         if not deaths.folding(rec) then
           util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position), note = rec.respawn_note})
-          if rec.respawn_note then gui.note(rec.id, rec.respawn_note) end
         end
         n = n + 1
       end

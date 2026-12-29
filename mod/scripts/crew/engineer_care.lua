@@ -1,5 +1,4 @@
 -- Looking after itself: light armor, fish, healing (jobs.tick calls care every 15 ticks).
-local locate = require("scripts.core.where")
 local threat = require("scripts.knowledge.threat")
 local crafts = require("scripts.crew.crafts")
 local gui = require("scripts.ui.gui")
@@ -63,8 +62,7 @@ function M.care(rec, engaged)
     if pick and held then
       local stack = e.get_main_inventory().find_item_stack(pick)
       if stack and armor[1].transfer_stack(stack) then
-        local player = locate.owner_player(rec)
-        if player and player.connected then gui.note(rec.id, "Put on " .. pick .. ".") end
+        gui.note(rec.id, "Put on " .. pick .. ".")
       end
     elseif pick and not engaged and not crafts.pending(rec, pick) and not defense.plates_for_rounds(rec) then
       -- (Not while the upkeep is about to load a gun: it needs the same plates for magazines, ammo first.)

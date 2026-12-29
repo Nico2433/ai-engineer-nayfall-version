@@ -128,7 +128,7 @@ guard.on(defines.events.on_entity_damaged, function(event)
         local rec = storage.engineers[id]
         if rec.entity == entity then
           jobs.grab_under_fire(rec)
-          if defense.stays_bare(rec) then gui.log(rec.id, rec.name or "Engineer", {"ai-engineer-chat.kit-held"}, true) end
+          if defense.stays_bare(rec) then gui.tell(rec, {"ai-engineer-chat.kit-held"}) end
         end
       end
       defense.engineer_hit(entity, event)

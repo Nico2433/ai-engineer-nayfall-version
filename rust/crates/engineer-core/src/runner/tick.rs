@@ -273,8 +273,11 @@ impl Runner {
                 kind => {
                     // Crafting finishing while a job still runs can wait for that job's event; finished research and the
                     // mod's own corpse trips ride along with the next turn.
-                    let wake =
-                        !(kind == "crafting_done" && poll.busy) && !RIDE_ALONG.contains(&kind);
+                    // What the owner has read in the window doesn't wake the model either.
+                    let read = item.data.get("told_owner") == Some(&Value::Bool(true));
+                    let wake = !read
+                        && !(kind == "crafting_done" && poll.busy)
+                        && !RIDE_ALONG.contains(&kind);
                     let mut i = self.inner.borrow_mut();
                     let event = QueuedEvent {
                         text: describe_event(item),
