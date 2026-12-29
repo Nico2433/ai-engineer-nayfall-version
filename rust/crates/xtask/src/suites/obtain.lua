@@ -146,7 +146,7 @@ is("a big order doesn't", said("order_big", 20, {at(1, "o", 10, 5)}, {far = {far
 is("asked near, an order goes no farther", said("order", 20, {at(1, "o", 10, 5)}, {near_only = true, far = {far(at(2, "f", 200, 50))}}), "no 1:5 short 15")
 -- Sure death on the way: judged only of a far place it would go to.
 local judged
-local function dead(...) local set = {} for _, u in ipairs({...}) do set[u] = true end judged = 0 return function(p) judged = judged + 1 return set[p.unit] == true end end
+local function dead(...) local set = {} for _, u in ipairs({...}) do set[u] = true end judged = 0 return function(p) judged = judged + 1 return set[p.unit] == true, true end end -- (each a place of its own, judged just now)
 local two = {far(at(1, "o", 300, 20)), far(at(2, "f", 320, 20))}
 is("sure death on the way: not gone to", said("order", 5, {}, {far = {far(at(1, "o", 300, 20))}, stack = 100, deadly = dead(1)}), "no short 5")
 is("sure death on the way: the next one instead", said("order", 5, {}, {far = two, stack = 100, deadly = dead(1)}), "done 2:20")
@@ -161,6 +161,10 @@ is("made by hand: two hundred are", said("order", 200, {}, {far = {far(at(1, "o"
 is("made by hand: the force's too, weighed as they come", said("order", 1, {}, {far = {far(at(1, "f", 300, 100))}, stack = 100, made = true}), "no short 1")
 is("not made by hand: one is worth a stack", said("order", 1, {}, {far = {far(at(1, "o", 300, 100))}, stack = 100}), "done 1:100")
 is("sure death: after four dead ways it looks no farther", said("order", 5, {}, {far = {far(at(1, "o", 300, 20)), far(at(2, "o", 310, 20)), far(at(3, "o", 320, 20)), far(at(4, "o", 330, 20)), far(at(5, "o", 340, 20))}, stack = 100, deadly = dead(1, 2, 3, 4)}) .. " judged " .. judged, "no short 5 judged 4")
+-- (Four of one place are one dead way: the safe one past them is still looked at.)
+local camp = dead(1, 2, 3, 4)
+local seen
+is("sure death: four dead ones of one place hide no other", said("order", 5, {}, {far = {far(at(1, "o", 300, 20)), far(at(2, "o", 301, 20)), far(at(3, "o", 302, 20)), far(at(4, "o", 303, 20)), far(at(5, "o", 340, 20))}, stack = 100, deadly = function(p) local is_dead = camp(p) local new = not is_dead or not seen seen = seen or is_dead return is_dead, new end}) .. " judged " .. judged, "done 5:20 judged 5")
 -- How much a trip brings, for counting: a part is brought too.
 local function trip(near, ...) return said("gear_part", 50, near, {far = {...}, stack = 50}) end
 is("counting: twenty in its own far chest", trip({}, far(at(1, "o", 200, 20))), "no 1:20 short 30")
