@@ -10,6 +10,7 @@
 //! 3. The result is saved and loaded under yet another version: nothing changes.
 mod fetch;
 mod mend;
+mod robots;
 
 use super::util::{PRELUDE, errors_in, listy, num};
 use crate::game::Game;
@@ -476,13 +477,17 @@ async fn check_loaded(
 
 pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
     let only = crate::case::selector("CASE");
-    if only.as_deref() != Some("mend") {
+    let wanted = |name| only.as_deref().is_none_or(|o| o == name);
+    if wanted("fetch") {
         fetch::run(session, old_mod.clone()).await?;
     }
-    if only.as_deref() != Some("fetch") {
+    if wanted("mend") {
         mend::run(session, old_mod.clone()).await?;
     }
-    if let Some(name @ ("fetch" | "mend")) = only.as_deref() {
+    if wanted("robotsleft") {
+        robots::run(session, old_mod.clone()).await?;
+    }
+    if let Some(name @ ("fetch" | "mend" | "robotsleft")) = only.as_deref() {
         println!("Migration test passed: {name} only ({old_ref}).");
         return Ok(());
     }
