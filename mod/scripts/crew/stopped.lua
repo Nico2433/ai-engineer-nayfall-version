@@ -25,6 +25,13 @@ function M.holds(rec, what)
   return mark ~= nil and HOLDS[mark.by][what] == true and not (mark.asked and mark.asked[what])
 end
 
+-- Whether this Stop, which holds `what`, has yet to say so: once a Stop.
+function M.first_time(rec, what)
+  if not M.holds(rec, what) or rec.still.told then return false end
+  rec.still.told = true
+  return true
+end
+
 -- `what` was asked for by name: that alone is let go.
 function M.asked(rec, what)
   local mark = rec.still

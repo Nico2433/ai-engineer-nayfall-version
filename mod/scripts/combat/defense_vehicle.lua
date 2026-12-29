@@ -7,6 +7,7 @@ local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local deaths = require("scripts.crew.deaths")
+local stopped = require("scripts.crew.stopped")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
@@ -76,6 +77,15 @@ function M.real_attack(entity, event)
   return enemies.nearest(entity.surface, entity.force, entity.position, ATTACK_NEAR) ~= nil
 end
 local GUNS_PLACE = 30 -- tiles within which another gun is the same place, told of already
+-- Whether its owner is to be told: bitten with no rounds, and a Stop keeps it from its chests for more (once a Stop).
+function M.stays_bare(rec)
+  local e = rec.entity
+  if armed(e) or (rec.defense or {}).kit_on == false then return false end
+  for _, s in ipairs(e.get_main_inventory().get_contents()) do
+    if prototypes.item[s.name].type == "ammo" then return false end
+  end
+  return stopped.first_time(rec, "kit")
+end
 -- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the hostility rule, core/enemies).
 function M.engineer_hit(character, event)
   for _, id in ipairs(util.engineer_order()) do

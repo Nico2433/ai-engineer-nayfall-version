@@ -226,14 +226,17 @@ local function people_near(rec, radius)
   return #out > 0 and out or nil
 end
 
--- What a Stop still holds back, in words, or nil: mending, the standing orders, and the walk back to a corpse.
+-- What a Stop still holds back, in words, or nil: mending, the standing orders, the walk back to a corpse, and the kit's walks.
 local function stop_holds(rec)
   local held = {}
   if stopped.holds(rec, "mending") and places.broken(rec, true)[1] then held[#held + 1] = "mending what is damaged" end
   if stopped.holds(rec, "orders") and (memory.keeping(rec)[1] or memory.replacing(rec)) then held[#held + 1] = "standing orders" end
   if stopped.holds(rec, "corpse") and deaths.any(rec) then held[#held + 1] = "the walk back to your corpse" end
+  if stopped.holds(rec, "kit") and kit.summary(rec).missing then held[#held + 1] = "going to your chests for ammo and the rest of your kit" end
   if held[1] then return table.concat(held, " and ") .. ": " .. deaths.HELD end
 end
+
+common.stop_holds = stop_holds -- (the `stop` tool's answer says the same: tool/tools_action.lua)
 
 -- Where the base is and how far, while the engineer is away from it (no ground, no base: a ship's hub).
 local AWAY = 50

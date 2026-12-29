@@ -2,6 +2,7 @@
 use super::*;
 use std::time::Duration;
 
+mod bitten;
 mod read;
 
 /// The cases about mending that have a server of their own.
@@ -73,6 +74,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("stopkit") {
         session.server(options(), read::stop_kit).await?;
+    }
+    if wanted("stopbitten") {
+        session.server(options(), bitten::stop_bitten).await?;
     }
     if wanted("stopnext") {
         session.server(options(), read::stop_next).await?;
