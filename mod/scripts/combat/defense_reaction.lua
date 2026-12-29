@@ -124,10 +124,14 @@ local function flee_to(rec, job, list, now)
       if best then kept.turret = best break end
     end
   end
+  local function toward(at, where)
+    kept.at = at -- (where it is making for, read beside the job)
+    return at, where
+  end
   local turret = kept.turret
   if turret then
     if util.distance(e.position, turret.position) <= BESIDE or not between(e, turret.position, list) then
-      return turret.position, "its loaded turrets"
+      return toward(turret.position, "its loaded turrets")
     end
     job.spent[turret.unit_number], kept.turret = true, nil
   end
@@ -137,10 +141,10 @@ local function flee_to(rec, job, list, now)
     if util.distance(e.position, home) <= 6 then
       for _, en in ipairs(list) do caught = caught or util.distance(e.position, en.position) <= BESIDE end
     end
-    if not (caught or between(e, home, list)) then return home, "home" end
+    if not (caught or between(e, home, list)) then return toward(home, "home") end
     job.spent.home = true
   end
-  return open_way(e, job, list), "away from them"
+  return toward(open_way(e, job, list), "away from them")
 end
 M.flee_to = flee_to
 local RANGED = 4
