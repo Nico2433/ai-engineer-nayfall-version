@@ -110,6 +110,7 @@ const NONE_SET: &str = "local b = storage.goals[0].list[1].block storage.m[4] = 
 const NONE_WHOLE: &str = "local ok, err = pcall(mod('goals').parts_left, rec, mod('goals').get(0, 'g1')) rcon.print(ok and 'whole' or tostring(err))";
 /// The trip is planned to take the furnace's plates, and they are gone when the engineer gets there: no insert gets any.
 const NONE_TRIP: &str = "local goals = mod('goals') local goal = goals.get(0, 'g1') mod('jobs').cancel(rec) e.teleport({-8, 0}) e.clear_items_inside() \
+    for i = 1, 3 do storage.m[i].get_inventory(defines.inventory.crafter_input).clear() end \
     local out = storage.m[4].get_output_inventory() out.clear() out.insert{name = 'iron-plate', count = 100} \
     local a, why = mod('cells').decide(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H) \
     local plan = {} for _, st in ipairs(a and a.args.steps or {}) do plan[#plan + 1] = st.action end \
