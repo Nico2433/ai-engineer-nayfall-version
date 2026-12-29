@@ -317,7 +317,7 @@ function P.where(rec, ask)
           end
         end
       end
-      local far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm")
+      local far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm", not row.force)
       refused = no
       for _, p in ipairs(forces(far, true)) do out[#out + 1] = p end
       return out, why

@@ -424,7 +424,8 @@ end
 -- the nearest chest holding it was refused, when none may be taken from. `skip`: unit numbers left out. `among(surface, force, item)`: the
 -- force's chests that hold it when that is known, or nil: then every chest is read. `apart`: a look without
 -- places the way to which is no way, kept apart from the answer for all.
-function M.far(rec, item, need, skip, among, apart)
+-- `past`: only those farther off than the view reads, for who has counted the near ones.
+function M.far(rec, item, need, skip, among, apart, past)
   if not M.on() then return {} end
   skip = skip or {}
   local e, now = rec.entity, game.tick
@@ -432,7 +433,7 @@ function M.far(rec, item, need, skip, among, apart)
   d_.far_look = d_.far_look or {}
   local looks = d_.far_look[rec.id] or {}
   d_.far_look[rec.id] = looks
-  local key = e.surface.index .. "|" .. item .. (apart or "")
+  local key = e.surface.index .. "|" .. item .. (apart or "") .. (past and "|past" or "")
   local here = e.position
   -- (`entry`: what it is, once that is read: what it keeps goes by that.)
   local function source(m, entry)
@@ -442,8 +443,14 @@ function M.far(rec, item, need, skip, among, apart)
     if have <= 0 then return nil end
     local p = m.position
     local d = util.distance(p, here)
-    local n = M.worth(item, need, have, d)
+    local n = not (past and d <= M.RADIUS) and M.worth(item, need, have, d)
     return n and {entity = m, unit = m.unit_number, kind = kind, avail = n, x = p.x, y = p.y, d = d, lag = choice.LAG[4]} or nil
+  end
+  local function refusal(out, m, why)
+    local said, _, _, code, setting = M.left_alone(rec, m, {}, item)
+    local have = m.get_item_count(item)
+    return out, "The chest at " .. geometry.short_text(m.position) .. " has " .. have .. " " .. item .. ": " .. (said or why) .. ".",
+      {code = code or M.code(why), have = have, setting = setting, at = {name = m.name, x = m.position.x, y = m.position.y}}
   end
   local last = looks[key]
   if last and now - last.tick < M.FAR_TICKS then
@@ -459,7 +466,15 @@ function M.far(rec, item, need, skip, among, apart)
         all = false
       end
     end
-    if all or one then return out end
+    if all or one then
+      -- (A look that found nothing but a refusal: the same one while it still is one, else a new look.)
+      local r = last.refused
+      if not r then return out end
+      if r.valid and not skip[r.unit_number] and r.get_item_count(item) > 0 then
+        local entry, why = H.source(rec, r, nil, nil, item)
+        if not entry then return refusal(out, r, why) end
+      end
+    end
   end
   local found, held = {}, false
   local function consider(list)
@@ -486,11 +501,8 @@ function M.far(rec, item, need, skip, among, apart)
       refused, why = src.entity, no
     end
   end
-  looks[key] = {tick = now, need = need, chests = chests, none = not held or nil}
+  looks[key] = {tick = now, need = need, chests = chests, none = not held or nil, refused = #out == 0 and refused or nil}
   if #out > 0 or not refused then return out end
-  local said, _, _, code, setting = M.left_alone(rec, refused, look, item)
-  local have = refused.get_item_count(item)
-  return out, "The chest at " .. geometry.short_text(refused.position) .. " has " .. have .. " " .. item .. ": " .. (said or why) .. ".",
-    {code = code or M.code(why), have = have, setting = setting, at = {name = refused.name, x = refused.position.x, y = refused.position.y}}
+  return refusal(out, refused, why)
 end
 end

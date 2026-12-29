@@ -438,6 +438,7 @@ async fn body(server: &Server) -> R<()> {
     resumed::cases(server).await?;
     farther::cases(server).await?;
     unread::cases(server).await?;
+    prep::cases(server).await?;
     println!("FAR STOCK TEST PASSED");
     Ok(())
 }

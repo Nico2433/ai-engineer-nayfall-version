@@ -232,7 +232,7 @@ end
 -- `acquire` gives up, so the two can't differ. (Not reach.makeable, which asks what a factory could make: a furnace line
 -- takes a smelt of two things, the engineer by hand one.)
 -- `left(name)`: how many of `name` are still free for a smelt, in the pack and the chests (a bill's other parts take
--- theirs first); nil: all of them.
+-- theirs first), and left(name, n) takes them; nil: all of them.
 function P.can_gather(rec, item, n, left, depth)
   depth = depth or 0
   if M.minable_near(rec, item) or goals.farms_of(rec, item)[1] then return true end
@@ -248,7 +248,9 @@ function P.can_gather(rec, item, n, left, depth)
   local recipe = depth < 4 and M.smelt_recipe(rec, item, 0, true)
   if not recipe then return false end
   local ingredient, count = handcraft.ore_for(recipe, item, n)
-  count = count - (left and left(ingredient) or rec.entity.get_item_count(ingredient) + M.to_hand(rec)(ingredient))
+  local have = left and left(ingredient) or rec.entity.get_item_count(ingredient) + M.to_hand(rec)(ingredient, true)
+  if left then left(ingredient, math.max(0, math.min(count, have))) end
+  count = count - have
   return count <= 0 or M.can_gather(rec, ingredient, count, left, depth + 1)
 end
 
@@ -393,6 +395,10 @@ local function acquire(rec, w, raw)
         local short = wanted - (still and M.smelting(w, plate, recipe) or 0)
         if short > 0 then
           local ingredient = recipe.ingredients[1].name
+          -- (No ore of it here: the plates the base has farther off all the same, as the bill counts them.)
+          local stored, looking
+          if ORE_OF[plate] then stored, looking = from_stock(rec, plate, short) end
+          if stored or looking then return stored, looking end
           if M.obtainable(rec, ingredient, 1) then return bootstrap(rec, w, plate, short, recipe) end
           local action, why = M.obtain(rec, w, plate, wanted)
           if action or why then return action, why end
@@ -471,20 +477,44 @@ local function item_sources(rec, opts, wanted)
   return sources, farm_of, wait, given, withheld
 end
 
--- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and,
+-- How many of `item` its own building `m` has for a part (supply's row `own_parts`): none of one its work leaves alone or an
+-- order had it put in, else what is past what it keeps for what it feeds. The taking's (get_items) and the count's (to_hand).
+local function own_gives(rec, spare, m, item)
+  if base_supply.barred(rec, m) or put_away.holds(rec, m, item) then return 0 end
+  return spare(m, item, true)
+end
+
+-- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and buildings and,
 -- with its setting on, the force's production (by the index until it has been looked through: supply.by_index). And, as a second
--- answer, P.can_gather of `rec`, for who asks both (the bills).
+-- answer, P.can_gather of `rec`, for who asks both (the bills). `made_of`: it isn't on the bill itself, a part is made of it. get_items
+-- fetches only the parts out of its own buildings, of the rest what the sweep (its own furnaces) and the look round the base bring: so
+-- is it counted.
 function P.to_hand(rec)
-  local sources, _, _, given = item_sources(rec)
+  local sources, _, _, given, withheld = item_sources(rec)
   local skip, spare = {}, chest_spare.counter(rec)
   for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
-  return function(item)
-    local n = 0
+  -- (An own building is counted once, as its own: never among the force's, as in the taking.)
+  local apart = setmetatable({}, {__index = function(_, unit) return skip[unit] or by_type.own(rec, unit) end})
+  -- (Its own buildings that aren't among those, asked as get_items asks them next.)
+  local others, look = {}, {}
+  for _, set in ipairs({skip, withheld}) do
+    for unit in pairs(set) do others[unit] = true end
+  end
+  return function(item, made_of)
+    local n, counted = 0, {}
     for _, chest in ipairs(sources) do
       local have = spare(chest, item, given[chest.unit_number], true)
       if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
     end
-    return n + M.base.available(rec, item, "normal", skip) + supply.by_index(rec, item, "normal", skip)
+    for _, src in ipairs(supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines) do
+      if not made_of or src.entity.type == "furnace" then
+        local got = math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item)))
+        n = n + got
+        if got > 0 then counted[src.entity.unit_number] = true end
+      end
+    end
+    local seen = made_of and setmetatable({}, {__index = function(_, unit) return skip[unit] or counted[unit] end}) or apart
+    return n + M.base.available(rec, item, "normal", seen) + supply.by_index(rec, item, "normal", seen)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
@@ -589,10 +619,7 @@ local function get_items(rec, w, list, label, opts)
       for _, src in ipairs(stops) do
         used[src.unit] = true
         local m = src.entity
-        local have = 0
-        if not base_supply.barred(rec, m) and not put_away.holds(rec, m, item[1]) then
-          have = math.min(n, src.avail, spare(m, item[1], true) - (planned[m.unit_number .. item[1]] or 0))
-        end
+        local have = math.min(n, src.avail, own_gives(rec, spare, m, item[1]) - (planned[m.unit_number .. item[1]] or 0))
         -- (A craft on the spot beats a walk that brings less than it costs.)
         local far = util.distance(m.position, e.position)
         if have > 0 and far > base_supply.FAR_TILES * have then

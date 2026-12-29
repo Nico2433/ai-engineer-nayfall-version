@@ -496,8 +496,7 @@ local kind_ghosts = {
       local craft = crafts.now_id(rec)
       if g.quality == "normal" and crafts.busy(rec) and (craft ~= job.way_craft or game.tick - (job.way_since or -60) >= 60) then
         job.way_craft, job.way_since = craft, game.tick
-        job.ctx = job.ctx or {}
-        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack), job.ctx)
+        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack))
       end
       -- (Crafting it, or something it needs.)
       local ok, waits = pcall(crafts.awaits, rec, job)
@@ -563,7 +562,6 @@ local kind_ghosts = {
       end
       local want = math.max(per, math.min(scan.want, stack_size))
       local have = e.get_item_count(stack)
-      job.ctx = job.ctx or {}
       -- (A building stocked in the engineer's own buildings, a chest given to it or the force's production
       -- is taken from there even when it can't be made here: an imported one in an output chest.)
       -- (The engineer moved since the job began: the view of the force's production is made again, and until it's done "none
@@ -572,13 +570,13 @@ local kind_ghosts = {
       local refusal = ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost)
       if refusal then return skip(g, refusal) end
       local stock = stocked(rec)
-      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
+      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have) or nil
       if why then
         -- (Not all of them: as many as what there is makes, then the rest is told by what is short.)
         local low, high = 0, want - have - 1
         while low < high do
           local mid = math.ceil((low + high) / 2)
-          if ghost_unobtainable(rec, g.item, mid, job.ctx) then high = mid - 1 else low = mid end
+          if ghost_unobtainable(rec, g.item, mid) then high = mid - 1 else low = mid end
         end
         if low >= per - have then want, why = have + low, nil end
       end
