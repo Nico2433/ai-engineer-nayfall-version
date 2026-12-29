@@ -495,22 +495,25 @@ function P.to_hand(rec)
   for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
   -- (An own building is counted once, as its own: never among the force's, as in the taking.)
   local apart = setmetatable({}, {__index = function(_, unit) return skip[unit] or by_type.own(rec, unit) end})
-  local swept = setmetatable({}, {__index = function(_, unit) return skip[unit] or by_type.of(rec, "furnace")[unit] end})
   -- (Its own buildings that aren't among those, asked as get_items asks them next.)
   local others, look = {}, {}
   for _, set in ipairs({skip, withheld}) do
     for unit in pairs(set) do others[unit] = true end
   end
   return function(item, made_of)
-    local n = 0
+    local n, counted = 0, {}
     for _, chest in ipairs(sources) do
       local have = spare(chest, item, given[chest.unit_number], true)
       if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
     end
     for _, src in ipairs(supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines) do
-      if not made_of or src.entity.type == "furnace" then n = n + math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item))) end
+      if not made_of or src.entity.type == "furnace" then
+        local got = math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item)))
+        n = n + got
+        if got > 0 then counted[src.entity.unit_number] = true end
+      end
     end
-    local seen = made_of and swept or apart
+    local seen = made_of and setmetatable({}, {__index = function(_, unit) return skip[unit] or counted[unit] end}) or apart
     return n + M.base.available(rec, item, "normal", seen) + supply.by_index(rec, item, "normal", seen)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
