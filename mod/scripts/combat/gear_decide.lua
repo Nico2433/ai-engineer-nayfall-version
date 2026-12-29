@@ -160,9 +160,9 @@ function D.roles(facts)
     if #others > 0 then plains = others
     elseif #plains > 0 then area = best_area(area.name) or area end
   end
-  -- A support gun is chosen before the gun for the bulk too: beside a plain gun with its rounds that fires faster, one that out-reaches it
-  -- by 1.3 and whose shot at one target (of pellets, one) is 1.5 times its. It is for what is far or tough. The fastest plain gun is
-  -- never one, so there is always a gun left for the bulk.
+  -- A support gun is chosen before the gun for the bulk too: beside a plain gun with its rounds that fires no slower, one that out-reaches
+  -- it by 1.3 and whose shot at one target (of pellets, one) is 1.5 times its. It is for what is far or tough. The plain gun of the
+  -- shortest reach is never one, so there is always a gun left for the bulk.
   local support, pool = {}, {}
   local function one_target(p)
     local pellets = 1
@@ -171,7 +171,7 @@ function D.roles(facts)
   end
   for _, p in ipairs(plains) do
     for _, q in ipairs(plains) do
-      if q.enough and p.rate < q.rate and p.range >= q.range * 1.3 and one_target(p) >= one_target(q) * 1.5 then support[p] = true end
+      if q.enough and p.rate <= q.rate and p.range >= q.range * 1.3 and one_target(p) >= one_target(q) * 1.5 then support[p] = true end
     end
     if not support[p] then pool[#pool + 1] = p end
   end

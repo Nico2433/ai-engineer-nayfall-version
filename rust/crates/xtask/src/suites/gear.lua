@@ -258,8 +258,16 @@ row("one that out-reaches and fires faster is the gun for the bulk", {hold = {PI
   ammo = {[YELLOW] = 200, [LONG_MAG] = 100}}, "general=fx-long-rifle(fx-long) spare=pistol(firearm)")
 row("the shotgun stays second beside a submachine gun", {hold = {SMG, SHOTGUN}, ammo = {[YELLOW] = 200, ["shotgun-shell"] = 100}},
   "general=submachine-gun(firearm) backup=shotgun(shotgun-shell)")
-row("a faster gun beside it counts only with its rounds", {hold = {SMG, LONG, SHOTGUN}, ammo = {[YELLOW] = 2, [LONG_MAG] = 100, ["shotgun-shell"] = 100}},
-  "general=fx-long-rifle(fx-long) backup=shotgun(shotgun-shell)")
+-- (The shotgun and the long rifle fire equally fast.)
+row("a gun beside it that fires no slower counts too", {hold = {SMG, LONG, SHOTGUN}, ammo = {[YELLOW] = 2, [LONG_MAG] = 100, ["shotgun-shell"] = 100}},
+  "general=shotgun(shotgun-shell) priority=fx-long-rifle(fx-long) backup=submachine-gun(firearm)")
+row("but only with its rounds", {hold = {LONG, SHOTGUN}, ammo = {["shotgun-shell"] = 2, [LONG_MAG] = 100}},
+  "general=fx-long-rifle(fx-long)")
+for _, foe in ipairs({false, "small-biter", "big-biter", "behemoth-biter"}) do
+  row("equally fast, the first gun doesn't change with those in mind: " .. (foe or "nobody"), {hold = {SHOTGUN, LONG},
+    ammo = {["shotgun-shell"] = 100, [LONG_MAG] = 100}, top = foe or nil, enemies = foe and {foe} or nil},
+    "general=shotgun(shotgun-shell) priority=fx-long-rifle(fx-long)")
+end
 -- 18. Against those it will meet: a shot is worth no more than what it hits has left; of pellets, each one by itself.
 -- (A launcher researched to 4.4 shots a second beside a shotgun at 4.2: the faster of the two, so no support gun; and a shell's shot is
 -- under three rockets, so the shotgun is not heavy.)
