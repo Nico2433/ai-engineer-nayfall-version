@@ -490,6 +490,7 @@
   "autopilot_rebuild": {
     "finished": "function",
     "news": "function",
+    "owed": "function",
     "rebuild": "function"
   },
   "autopilot_routes": {

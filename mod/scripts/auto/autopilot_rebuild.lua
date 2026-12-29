@@ -7,6 +7,7 @@ local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
+local goals = require("scripts.production.goals")
 local danger = require("scripts.knowledge.danger")
 local parts = require("scripts.knowledge.parts")
 local by_type = require("scripts.core.built")
@@ -128,6 +129,31 @@ local function trip(rec, w, places)
   return {kind = "steps", args = {steps = steps}, describe = "putting back what was destroyed", info = {works = true}}
 end
 
+-- Whether the lost part `key` is the hand's to put back: not one the robots take (`robots`: theirs, by key).
+local function hands(key, robots) return not robots[key] end
+
+-- Whether something is down that the hand will put back, of the works and of the goals that run or are hurt. Asks: changes nothing.
+function P.owed(rec)
+  local keep_busy = (storage.keep_busy or {})[rec.id] == true
+  local function down(holder)
+    local lost = parts.lost(holder)
+    local robots = jobs.robots_would(rec, holder, lost)
+    for _, x in ipairs(lost) do
+      if hands(x[1], robots) then return true end
+    end
+    return false
+  end
+  -- (Only for what will be seen to: keep-busy off, the works are left.)
+  local works = keep_busy and ap_core.on_nauvis(rec) and rec.auto and rec.auto.works
+  if works and works.surface == rec.entity.surface.name and down(works) then return true end
+  for _, list in ipairs({goals.runnable(rec, keep_busy), goals.hurt(rec, keep_busy)}) do
+    for _, goal in ipairs(list) do
+      if goal.lost and down(goal) then return true end
+    end
+  end
+  return false
+end
+
 -- Nil, or the action putting back the next of what is down (and why it waits).
 function P.rebuild(rec, w)
   local s, e = ap_core.state(rec), rec.entity
@@ -150,7 +176,7 @@ function P.rebuild(rec, w)
       parts.bind(rec.id, works, standing)
     elseif dry_at(surface, prototypes.entity[part.name], p) then
       parts.drop(works, key)
-    elseif robots[key] then -- (The base's robots are putting it back: nothing of the engineer's waits for it.)
+    elseif not hands(key, robots) then -- (The base's robots are putting it back: nothing of the engineer's waits for it.)
     elseif not near[chunk] and (s.fails[FAILS .. key] or 0) < ap_core.MAX_FAILS then
       local answer = ap_footprint.ground(rec, {item, p, dir})
       local fits, stays = not answer.no, answer.by and answer.by.entity
