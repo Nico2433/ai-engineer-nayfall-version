@@ -161,6 +161,19 @@ const SCENES: &[Scene] = &[
             "at(16.5,0.5,'iron-gear-wheel')==9",
         ],
     },
+    // (The supplies' own takes: a mend, shells, a vehicle's fuel.)
+    Scene {
+        name: "a vehicle's fuel of another quality that falls short is asked again",
+        on: false,
+        setup: "own(rec,chest(12.5,0.5)).insert{name='coal',count=5,quality='uncommon'} own(rec,chest(16.5,0.5,'coal',9)).insert{name='coal',count=5,quality='uncommon'}",
+        act: "local D,st=mod('defense'),{} D.supply_takes(rec,D.supplies(rec,'coal',5,'uncommon'),'coal',5,st,'gear','uncommon') J.start(rec,'steps',{steps=st}) thing(12.5,0.5).clear_items_inside()",
+        meanwhile: "",
+        want: &[
+            "e.get_item_count({name='coal',quality='uncommon'})==5",
+            "at(16.5,0.5,'coal')==9",
+            "said:find('\"you_now_have\":5',1,true)~=nil",
+        ],
+    },
 ];
 
 /// The idle give-back of gear beyond the loadout: it runs by itself, so the case waits for it.

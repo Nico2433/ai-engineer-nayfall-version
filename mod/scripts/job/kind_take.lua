@@ -179,7 +179,7 @@ local kind_take = {
         crafts.took(rec, {[t.name] = t.count})
       end
     end
-    local you_have = job.item and e.get_item_count(job.item) or nil
+    local you_have = job.item and e.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item) or nil
     local blocked = job.item and output_blocked(job.target, job.item)
     local lacks = job.item and short_input(job.target, job.item)
     local cause = job.item and not lacks and smelter.cause(job.target)
