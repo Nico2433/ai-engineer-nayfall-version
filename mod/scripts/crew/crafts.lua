@@ -22,14 +22,15 @@ local sorted = require("scripts.core.sorted")
 local gui = require("scripts.ui.gui")
 local M = {}
 local AUTOMATIC = {kit = true, upkeep = true, autopilot = true}
-local PRIORITY = {care = 5, upkeep = 4, request = 3, autopilot = 2, kit = 1}
+local PRIORITY = {storm = 5, care = 5, upkeep = 4, request = 3, autopilot = 2, kit = 1}
 local URGENT = PRIORITY.upkeep -- (this and above interrupt a lower craft that runs)
 
 -- The kinds that give way to an order that would else be refused. Never upkeep or care.
 local GIVES_WAY = {kit = true, autopilot = true}
 
--- The kinds that leave alone what a player's or the model's orders still need, queued or running. Not upkeep (turret rounds, repair
--- packs, the gun's own with enemies near): that is the fight's, and held back it would leave turrets dry in a raid for some gears.
+-- The kinds that leave alone what a player's or the model's orders still need (a build order's crafts among them), queued or running. Not upkeep (turret rounds, repair
+-- packs, the gun's own with enemies near): that is the fight's, and held back it would leave turrets dry in a raid for some gears. Nor storm:
+-- the rod that keeps lightning off it.
 local AFTER_ORDERS = {kit = true, care = true, autopilot = true}
 
 -- {by, tick} while automatic crafting is stopped, else nil.

@@ -411,6 +411,16 @@ pub(super) async fn spoken_orders(server: &Server, feed: &mut Feed) -> R<()> {
         "1",
         "set up"
     );
+    // (A rod against lightning isn't the armour's kind of craft: it keeps the engineer alive now.)
+    check_eq!(
+        "tasks/spoken-storm",
+        server
+            .mod_lua("local _, rec = next(storage.engineers) local C = mod('crew/crafts') rcon.print(C.available(rec, 'iron-chest', 'care', 1) .. ' ' .. tostring(C.available(rec, 'iron-chest', 'storm', 1) > 0))")
+            .await?
+            .trim(),
+        "0 true",
+        "of plates an order counts on: none for armour, a rod all the same"
+    );
     server
         .until("the orders' crafts to end", 120.0, async || {
             let busy = server
