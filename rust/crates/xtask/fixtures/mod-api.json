@@ -618,6 +618,7 @@
     "FAR_TRIES": "number",
     "FLOOR": "table",
     "KIT": "string",
+    "LOOK_TICKS": "number",
     "MAX_AGE": "number",
     "NEAR": "number",
     "OFF": "number",
@@ -648,6 +649,7 @@
     "kit": "function",
     "lasting": "function",
     "left_alone": "function",
+    "look_over": "function",
     "may_take": "function",
     "may_tap": "function",
     "now": "function",
@@ -1475,6 +1477,7 @@
     "equipment": "function",
     "fall_back": "function",
     "fill_vehicle": "function",
+    "flee_to": "function",
     "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
@@ -1642,6 +1645,7 @@
     "equipment": "function",
     "fall_back": "function",
     "fill_vehicle": "function",
+    "flee_to": "function",
     "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
@@ -1710,11 +1714,6 @@
     "terrain": "function",
     "wall_loop": "function"
   },
-  "defense_look": {
-    "arm_first": "function",
-    "first": "function",
-    "over": "function"
-  },
   "defense_reaction": {
     "any_hostile": "function",
     "armed": "function",
@@ -1755,6 +1754,7 @@
     "equipment": "function",
     "fall_back": "function",
     "fill_vehicle": "function",
+    "flee_to": "function",
     "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
@@ -1835,6 +1835,7 @@
     "equipment": "function",
     "fall_back": "function",
     "fill_vehicle": "function",
+    "flee_to": "function",
     "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
@@ -1921,6 +1922,9 @@
     "tick": "function",
     "timelapse_command": "function"
   },
+  "door": {
+    "<module>": "boolean"
+  },
   "drills": {
     "fed": "function",
     "feeders": "function",
@@ -1962,7 +1966,6 @@
     "notice": "function",
     "off_nests": "function",
     "reach": "function",
-    "refused_by_gun": "function",
     "sends": "function",
     "spared": "function",
     "spawned": "function",
@@ -2274,7 +2277,6 @@
     "ask": "function",
     "bad_moment": "function",
     "can": "function",
-    "exchange": "function",
     "finish": "function",
     "lifted": "function",
     "said": "function",
@@ -3001,6 +3003,7 @@
     "ghost_preflight": "function",
     "ghost_reserved": "function",
     "ghosts_in": "function",
+    "give_back": "function",
     "give_plan": "function",
     "give_task": "function",
     "give_tick": "function",
@@ -3012,6 +3015,7 @@
     "grab_under_fire": "function",
     "group_job": "function",
     "group_tick": "function",
+    "hand_over": "function",
     "hold_order": "function",
     "home_of": "function",
     "import_note": "function",
@@ -3044,6 +3048,7 @@
     "on_task_lost": "function",
     "order_pickup": "function",
     "over": "function",
+    "over_again": "function",
     "owe": "function",
     "patches": "function",
     "path_finished": "function",
@@ -3145,7 +3150,6 @@
   },
   "jobs_own_stock": {
     "arm_lag": "function",
-    "base_ready": "function",
     "collected": "function",
     "kept_view": "function",
     "kind_collect": "table",
@@ -3285,7 +3289,6 @@
     "fetch_left": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
-    "fill_guns": "function",
     "forget_missing": "function",
     "give_back": "function",
     "hoard": "function",
@@ -3293,6 +3296,7 @@
     "kit_chest": "function",
     "left_better": "function",
     "line": "function",
+    "make_gun": "function",
     "remember_kit_chest": "function",
     "select": "function",
     "slot_roles": "function",
@@ -3317,9 +3321,9 @@
   "kit_roles": {
     "ROBOTS_MAX": "number",
     "fill_ammo": "function",
-    "fill_guns": "function",
     "heal_names": "function",
     "is_kit": "function",
+    "make_gun": "function",
     "pick": "function",
     "roboport_items": "function",
     "roboport_score": "function",
@@ -3342,7 +3346,6 @@
     "fetch_left": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
-    "fill_guns": "function",
     "forget_missing": "function",
     "give_back": "function",
     "hoard": "function",
@@ -3350,6 +3353,7 @@
     "kit_chest": "function",
     "left_better": "function",
     "line": "function",
+    "make_gun": "function",
     "remember_kit_chest": "function",
     "select": "function",
     "slot_roles": "function",
@@ -3380,7 +3384,6 @@
     "fetch_left": "function",
     "fetch_plan": "function",
     "fill_ammo": "function",
-    "fill_guns": "function",
     "forget_missing": "function",
     "give_back": "function",
     "hoard": "function",
@@ -3388,6 +3391,7 @@
     "kit_chest": "function",
     "left_better": "function",
     "line": "function",
+    "make_gun": "function",
     "remember_kit_chest": "function",
     "select": "function",
     "slot_roles": "function",
@@ -3472,6 +3476,11 @@
     "site_bonus": "function",
     "tick": "function",
     "tips": "function"
+  },
+  "look": {
+    "again": "function",
+    "migrate": "function",
+    "wait": "function"
   },
   "machine_off": {
     "NO_BODY_FOR": "number",
@@ -4208,12 +4217,17 @@
     "tick": "function"
   },
   "supply": {
+    "by_index": "function",
+    "count": "function",
     "find": "function",
     "left": "function",
+    "look_over": "function",
     "machines_with": "function",
     "plan": "function",
+    "ready": "function",
+    "refuse": "function",
+    "so_far": "function",
     "step": "function",
-    "stock": "function",
     "take_steps": "function",
     "upto": "function",
     "where": "function"
@@ -4465,6 +4479,7 @@
     "energy_kind": "function",
     "engineer_ids": "function",
     "engineer_order": "function",
+    "expected": "function",
     "facing": "function",
     "fail": "function",
     "feed_turret": "function",
@@ -4519,6 +4534,7 @@
     "turret_total": "function",
     "unexpected": "function",
     "unlockers": "function",
+    "walk_no": "function",
     "warm_ok": "function",
     "why_kept": "function",
     "words": "function"
@@ -4571,6 +4587,7 @@
     "STEP": "number",
     "flood": "function",
     "free": "function",
+    "ground_of": "function",
     "index": "function",
     "open": "function",
     "spot": "function",
@@ -4578,6 +4595,9 @@
     "straight": "function",
     "straight_out": "function",
     "survey": "function",
+    "tile": "function",
+    "tiles_from": "function",
+    "tiles_run": "function",
     "with": "function"
   },
   "warm": {
@@ -4591,6 +4611,17 @@
     "recipe": "function",
     "recycled": "function",
     "seeded": "function"
+  },
+  "wear": {
+    "choose": "function",
+    "fill_ammo": "function",
+    "first": "function",
+    "held": "function",
+    "hold": "function",
+    "load": "function",
+    "make_gun": "function",
+    "others": "function",
+    "unload_bombs": "function"
   },
   "where": {
     "aboard": "function",
@@ -4679,5 +4710,13 @@
     "source_summary": "function",
     "status": "function",
     "summary": "function"
+  },
+  "worn": {
+    "change": "function",
+    "exchange": "function",
+    "held": "function",
+    "load": "function",
+    "take_off": "function",
+    "unload_bombs": "function"
   }
 }

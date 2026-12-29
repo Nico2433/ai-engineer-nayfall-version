@@ -6,6 +6,7 @@ mod big;
 mod goal;
 mod hand;
 mod mine;
+mod ring;
 mod site;
 
 use super::audit::{HEAD, RUN};
@@ -18,7 +19,7 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 41] = [
+pub(super) const CASES: [(&str, &str, bool); 49] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
     ("stagerows", "ok", false),
@@ -60,6 +61,14 @@ pub(super) const CASES: [(&str, &str, bool); 41] = [
     ("bigways", "built", false),
     ("bigreach", "built", false),
     ("oddtree", "built", false),
+    ("ringplace", "out", false),
+    ("ringghost", "out", false),
+    ("ringwide", "out", false),
+    ("ringothers", "said, with where", false),
+    ("ringopened", "out", false),
+    ("ringcar", "out", false),
+    ("ringbiters", "waits, says why", false),
+    ("ringtoowide", "no path", false),
     ("nestghost", "refused", false),
     ("wallghost", "named", false),
     ("coldpaste", "built, says cold", true),
@@ -246,6 +255,14 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "bigways" => big::big_ways(server).await,
             "bigreach" => big::big_reach(server).await,
             "oddtree" => big::odd_tree(server).await,
+            "ringplace" => ring::closed_by(server, false).await,
+            "ringghost" => ring::closed_by(server, true).await,
+            "ringwide" => ring::wide(server).await,
+            "ringothers" => ring::others(server, false).await,
+            "ringopened" => ring::others(server, true).await,
+            "ringcar" => ring::with_car(server).await,
+            "ringbiters" => ring::with_biters(server).await,
+            "ringtoowide" => ring::too_wide(server).await,
             "lakenever" => hand::lake_never(server).await,
             "lakeothers" => hand::lake_others(server).await,
             _ => hand::lake(server).await,

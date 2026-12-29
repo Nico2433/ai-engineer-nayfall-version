@@ -14,7 +14,6 @@ local defense_attack = require("scripts.combat.defense_attack")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local layout = require("scripts.combat.defense_layout")
 local defense_expect = require("scripts.combat.defense_expect")
-local defense_look = require("scripts.combat.defense_look")
 local walls = require("scripts.combat.defense_walls")
 local cover = require("scripts.combat.defense_cover")
 local enemies_of = require("scripts.core.enemies")
@@ -314,7 +313,7 @@ function M.fortify(rec, args)
   local main = e.get_main_inventory()
   -- What is held, and what the gear chests hold and supply brings: the turrets and their ammo are taken from there first when the pack lacks
   -- them, so none stands empty (`take` steps ahead of the places).
-  local hand = M.kit.at_hand(rec)
+  local hand = M.kit.at_hand(rec, args.urgent) -- (in a hurry it didn't wait: job/look)
   local packed = function(n) return math.min(main.get_item_count(n), util.turret_spare(e, n)) end
   local held = function(n) return packed(n) + hand.count(n) end
   local takes, taken = {}, {}
@@ -723,7 +722,6 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     if why then util.emit(rec.id, "job_failed", {job = job.describe, reason = why}) end
     return true
   end
-  if job.looks_for then return defense_look.over(rec, job, ok, result) end
   if job.defense == "arty" then
     local n = 0
     for _, a in ipairs(M.artillery_of(rec.entity)) do n = n + ammo_count(a) end

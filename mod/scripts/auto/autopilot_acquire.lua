@@ -22,7 +22,6 @@ local by_type = require("scripts.core.built")
 local feeders = require("scripts.core.feeders")
 local containers = require("scripts.core.containers")
 local poles = require("scripts.knowledge.poles")
-local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local FURNACE = ap_core.FURNACE
 local MAX_FAILS = ap_core.MAX_FAILS
 local COAL_RESERVE = ap_core.COAL_RESERVE
@@ -473,7 +472,7 @@ local function item_sources(rec, opts, wanted)
 end
 
 -- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and,
--- with its setting on, the force's production (0 there until it has been looked through: P.looking). And, as a second
+-- with its setting on, the force's production (by the index until it has been looked through: supply.by_index). And, as a second
 -- answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec)
   local sources, _, _, given = item_sources(rec)
@@ -485,7 +484,7 @@ function P.to_hand(rec)
       local have = spare(chest, item, given[chest.unit_number], true)
       if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
     end
-    return n + M.base.available(rec, item, "normal", skip)
+    return n + M.base.available(rec, item, "normal", skip) + supply.by_index(rec, item, "normal", skip)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
@@ -494,11 +493,9 @@ poles.stock = P.to_hand
 -- there's more than one pole to choose between (what's in chests decides it), and not for ever.
 function P.looking(rec)
   if rec.job or not poles.a_choice(rec.entity.force) or M.base.ready(rec) then
-    rec.base_look = nil
     return false
   end
-  rec.base_look = rec.base_look or game.tick
-  return not base_ready(rec, rec.base_look)
+  return not supply.look_over(rec)
 end
 
 -- What stands about of what `list` is short of that it may not take, said with why it can't be had (jobs' not_taken); looked for once in
