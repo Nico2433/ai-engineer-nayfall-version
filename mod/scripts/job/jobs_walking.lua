@@ -87,11 +87,11 @@ local function walked(from, walk)
 end
 
 -- MOVEMENT's no. `code`: "gun" (another force's gun reaches the place or the way there), "danger" (too dangerous to be sent or
--- to build there) or "way" (no getting there on foot). `where`: the place refused. `by`: what is in the way, when one thing
+-- to build there) or "way" (no getting there on foot). `at`: the place refused. `by`: what is in the way, when one thing
 -- is: {x, y, name, owner (a player's name, or nil)}. `words`: what the player and the model read; a gun's are made from its
 -- facts, the other two's still come whole from who judged (calm, danger, shut_in).
 local function no(code, words, where, by)
-  return {code = code, words = words, where = {x = where.x, y = where.y}, by = by}
+  return {code = code, words = words, at = {x = where.x, y = where.y}, by = by}
 end
 
 local function gun_words(said)
