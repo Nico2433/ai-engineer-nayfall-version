@@ -173,3 +173,38 @@
 7 feed-trip production/farm_run: a farm's own trip, goes to the round with obtain's step 8
 1 feed-trip production/outpost_run: an outpost's fuel, in its own trip, goes to the round with obtain's step 8
 1 feed-trip production/stash: puts away into storage chests, feeds nothing, stays
+3 raw-count auto/autopilot_acquire: defines to_hand, its own count; every asker of it is a line here
+1 raw-count auto/autopilot_upkeep: coal for a round, with what the index holds added while unread
+1 raw-count auto/replace: the best vehicle, with the index added while unread
+5 raw-count job/jobs_ghost_rules: a ghost's parts: the ghost job waits for the look (kind_ghosts)
+3 raw-count job/jobs_making: what a make can be had from: obtain waits for the look before it
+4 raw-count job/kind_ghosts: the ghost job waits for the look before its first part
+2 raw-count production/block_parts: whether a part is carried or to hand, for a next pass
+3 raw-count production/cells_feed: a trip's size, with the index added while unread
+1 raw-count production/goals_capabilities: the coal count its caller gives (upkeep's, index added)
+1 raw-count production/outside: what planning counts: the index is added while unread
+1 raw-count tool/tools_action: hands to_hand to the job engine
+2 look-clock combat/clear_stages: a clear's own wait for its makes, longer than one look: not yet moved
+1 look-clock combat/defense_upkeep: asks whether it is read, no clock of its own
+1 look-clock combat/door: asks whether it was all read, to say so
+4 look-clock job/jobs_supply: the errand's own ticks for its wait: not yet moved
+1 look-clock job/kind_ghosts: asks whether it is read, no clock of its own
+1 look-clock job/kind_steps: the errand's ticks: not yet moved
+3 look-clock job/obtain: asks whether it is read; two waits on the errand's ticks: not yet moved
+1 count auto/autopilot_keep: part: keeping labs fed says it is still looking
+1 count combat/ammo_upgrade: pass: better rounds wait for the look
+1 count combat/defense_fortify: door fortify: in a hurry it takes what shows so far
+1 count combat/defense_upkeep: pass: nothing is made or called missing before the look
+1 count combat/defense_vehicle: door arm: the report claims nothing while unread
+6 count combat/kit_fetch: door arm: the door is in front; its report and an urgent call use so_far
+1 count combat/kit_stock: pass: the restock ends without resting while unread
+1 count job/craft_gather: part: the craft's asker goes on with what is still looked for
+1 so-far auto/autopilot_keep: a pass that must not stop on labs
+1 so-far combat/kit_fetch: who may not wait: an urgent fortify, the upkeep, a report
+1 so-far job/craft_gather: it tells its asker what is still being looked for
+1 so-far core/kept: a local named part, not the flag
+1 look-clock job/look: the door's own wait for the clock's answer
+2 look-clock job/supply: supply handing the view's answer on as supply.ready
+2 raw-count job/jobs_own_stock: defines stocked, which counts what the engineer has set up
+4 raw-count job/supply: supply's own facts for a list's next step: obtain waits for the look before them
+2 so-far job/supply: defines so_far; its own early drills go on with what shows

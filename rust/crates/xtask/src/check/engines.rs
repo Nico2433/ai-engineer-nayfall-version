@@ -47,6 +47,11 @@ pub(super) const ROWS: &[Row] = &[
     ("guard", r"\.attacks\b|\b(?:d|defense)\.repairs\b|\bstorage\.sally\b|\bp\.guards\b", "s.attacks={}", "combat/guards*", "what was attacked and who sees to it is combat/guards': ask it (its record is knowledge/guard_places)"),
     // Where an item is had: one choice, supply's. What still asks a chooser beside it goes a step at a time.
     ("where-from", r"\bsupply\.(?:plan|find|take_steps|stock|left|upto)\(|\b(?:base|base_supply)\.(?:find|available|chests_holding|holders|source_near|before_drills|far|going|worth|pads)\(|\b(?:allowed_chests|given_chests|given_machines|machines_with|take_from|starter_takes|in_stock|fetch_steps|stocked)\(|\bsupply_given\.(?:list|holdings)\(|\bchest_spare\.(?:counter|half)\(|\bchoice\.pick\(|\bown_sources\(", "supply.find(rec,item,q,n,o)", "job/supply* job/base_supply* job/jobs_own_stock job/jobs_chests job/chest_spare knowledge/supply_choice core/containers", "where an item is had is supply's to say: ask supply"),
+    // "Not read yet" is never "none": who counts the base either waits for the look or says why it needn't (job/look).
+    ("raw-count", r"\b(?:base|base_supply)\.available\(|\bstocked\(|\bto_hand\(|\bsupply\.stock\(", "local n=stocked(rec)", "job/base_supply*", "a count that says 0 while the base isn't read: ask supply.count (it refuses) or supply.so_far"),
+    ("look-clock", r"\bbase_ready\(|\bbase_supply\.ready\(|\bLOOK_TICKS\b|\bSUPPLY_SCAN_TICKS\b", "if base_supply.ready(rec) then", "job/base_supply*", "how long a look is waited for is supply.look_over's to say"),
+    ("count", r"\bsupply\.(?:count|take_steps)\(|\b(?:kit|M)\.at_hand\(", "supply.count(rec,o)", "job/base_supply*", "refused while the base isn't read: give the line its reason, `door <tool>`, `pass` or `part`"),
+    ("so-far", r"\.so_far\(|\bpart\s*=\s*true\b", "local some=supply.so_far(rec,o)", "job/base_supply*", "it goes on with what shows so far: give the line why it may not wait"),
     ("supply-table", r#""scripts\.job\.supply_decide"|\bsupply(?:_decide)?\.ROWS\b"#, "local row=supply.ROWS.order", "job/supply* job/base_supply_view", "who takes from where is supply's table: ask supply"),
     // A trip that feeds machines: the round's. What makes such a list beside it is counted, and may only shrink.
     ("feed-trip", r#"\baction\s*=\s*"insert""#, r#"{action="insert",item=i}"#, "auto/autopilot_actions", "a list of machines to feed is walked by the round (auto/autopilot_actions.round): give it the visits"),
@@ -233,6 +238,34 @@ pub(super) mod tests {
             counted("zz/x", "s[\"ai-engineer-whitelist\"]"),
             ["set-access"]
         );
+    }
+
+    #[test]
+    fn a_count_s_reason_names_what_keeps_it_from_an_unread_base() {
+        let read = |p: &str| std::fs::read_to_string(root().join(p)).expect("a file of the tree");
+        let door = read("mod/scripts/combat/door.lua");
+        for line in read(RULE.list).lines() {
+            let Some((head, why)) = line.split_once(": ") else {
+                continue;
+            };
+            let mut words = head.split(' ').skip(1);
+            if words.next() != Some("count") {
+                continue;
+            }
+            let file = read(&format!(
+                "mod/scripts/{}.lua",
+                words.next().expect("a file")
+            ));
+            let held = if let Some(tool) = why.strip_prefix("door ") {
+                let tool = tool.split([':', ' ']).next().expect("a tool");
+                door.contains(&format!("  {tool} = function("))
+            } else if why.starts_with("pass") {
+                file.contains("supply.ready(")
+            } else {
+                why.starts_with("part") && file.contains("part = true")
+            };
+            assert!(held, "{line}");
+        }
     }
 
     #[test]
