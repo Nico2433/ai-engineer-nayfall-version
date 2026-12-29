@@ -73,7 +73,7 @@ end
 
 local function ground_of(rec, part)
   return ground.at(rec, {name = part.entity, position = part.position, direction = util.direction_index(part.direction) or 0,
-    own = part.own, box = part.box}, part.row)
+    facing = part.direction, own = part.own, box = part.box}, part.row)
 end
 
 local function box_of(part)
@@ -111,8 +111,7 @@ function M.tick(rec, job, part, ask)
   if part.entity then
     if clear(e, st, rec, part) then return nil end
     if part.row == "order" then
-      if not e.surface.can_place_entity{name = part.entity, position = part.position, direction = part.direction, force = e.force,
-          build_check_type = defines.build_check_type.manual} then
+      if answer.refused then
         -- Standing on the spot blocks placement: step to a clear spot beside it once and retry.
         local spot = not st.stepped and clear_spot(e, part)
         if spot then
@@ -120,7 +119,7 @@ function M.tick(rec, job, part, ask)
           aside(job, st, spot)
           return nil
         end
-        return nil, {code = "game", answer = ground_of(rec, part)}
+        return nil, {code = "game", answer = answer}
       end
       -- A piece that would close the engineer in (the last of a ring it is building round itself): it steps outside first.
       if not st.ringed then

@@ -15,7 +15,6 @@
 1 can-place job/ground: the game's own yes, asked before what stands there is named
 2 can-place job/jobs_place_spot: where a character can stand, and the drill spot search (a manual-build check)
 2 can-place job/kind_place: the player's own build check, for the spot it then clears and builds
-1 can-place job/put_down: whether the spot is free for what is about to be built there: the player's build check, until GROUND has its gate
 1 can-place job/shut_in: putting back its own part: the player's build check
 1 can-place production/bus_read: reads whether a belt could stand there (the ground)
 1 can-place production/fluid_line_search: a pump spot, then warmth checked

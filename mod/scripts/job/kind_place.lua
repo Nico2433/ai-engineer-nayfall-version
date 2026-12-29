@@ -121,10 +121,7 @@ local function blocked(rec, job, answer)
   for _, t in ipairs(answer.things) do
     local other = t.entity
     if other ~= e or in_the_way(e, job) then
-      local what = other == e and "you (the engineer is standing there)"
-        or (other.type == "character" and other.player and ("player " .. other.player.name .. " standing there"))
-        or (other.type == "item-entity" and "items on the ground") or other.name
-      blockers[#blockers + 1] = {name = what, box = other.bounding_box}
+      blockers[#blockers + 1] = t
       -- (A small model kept putting inserters and chests on the tower of a farm goal it had just started.)
       local held = not goal_note and other.force == e.force and ground.reserved(rec, other.bounding_box)
       -- (Not told to the goal's own job: a step of it carries no `auto` of its own.)
@@ -138,7 +135,7 @@ local function blocked(rec, job, answer)
   local at = job.position
   util.fail("Can't place " .. job.item .. " at " .. geometry.short_text(at) .. ", which takes the tiles " ..
     geometry.tiles_text(geometry.footprint(prototypes.entity[job.entity], at, util.direction_index(job.direction) or 0, 0)) .. " (edge to edge); " ..
-    (#blockers > 0 and ("in the way: " .. geometry.areas(blockers)) or "terrain or water is in the way") .. (goal_note or "") ..
+    (#blockers > 0 and ("in the way: " .. ground.said{no = "taken", engineer = e, things = blockers}) or "terrain or water is in the way") .. (goal_note or "") ..
     (free and (". The nearest free spot: " .. serpent.line(free)) or ""))
 end
 

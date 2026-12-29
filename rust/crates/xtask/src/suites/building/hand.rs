@@ -155,3 +155,30 @@ async fn lake_scene(server: &Server, laid: bool) -> R<String> {
     }
     Ok(if up == "1" { "built" } else { "skipped" }.to_string())
 }
+
+/// A furnace ghost with somebody standing on its spot: it is left, and the words name who.
+pub(super) async fn stand_ghost(server: &Server) -> R<String> {
+    lua(
+        server,
+        "clean_scene() e.insert{name = 'stone-furnace', count = 1} s.create_entity{name = 'character', position = {6, 1}, force = f} \
+         s.create_entity{name = 'entity-ghost', inner_name = 'stone-furnace', position = {6, 1}, force = f} storage.events = {} rcon.print(1)",
+    )
+    .await?;
+    let sent = server
+        .game("test-app")
+        .tool("build_ghosts", js!({"x": 6, "y": 1, "radius": 3}))
+        .await?;
+    let ended = if sent.ok {
+        order_over(server).await?
+    } else {
+        sent.error.clone()
+    };
+    println!("  standghost: {ended}");
+    Ok(if ended.contains("in the way: character") {
+        "named".to_string()
+    } else if ended.contains("something is in the way") {
+        "something".to_string()
+    } else {
+        "other".to_string()
+    })
+}

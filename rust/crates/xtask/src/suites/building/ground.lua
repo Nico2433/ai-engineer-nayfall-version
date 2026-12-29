@@ -77,6 +77,28 @@ at('works.keeps', 'works', 20.5, 0.5, 'transport-belt', 'taken wooden-chest')
 storage.goals = {}
 s.set_tiles({{name = 'water', position = {25, 0}}})
 at('blueprint.water', 'blueprint', 25.5, 0.5, 'wooden-chest', 'water -')
+-- The row `order` asks the game first: a free spot has no no (with its gate off this row is red), and a refused one is named.
+local function said(name, row, x, y, item, want)
+  local got = ground.said(ground.at(rec, {name = item, position = {x = x, y = y}, direction = 0}, row)) or '-'
+  if not string.find(got, want, 1, true) then out[#out + 1] = name .. ': ' .. got .. ', not ' .. want end
+end
+at('order.free', 'order', 34.5, 0.5, 'wooden-chest', 'ok -')
+put('tree-01', 38.5, 0.5)
+at('order.tree', 'order', 38.5, 0.5, 'wooden-chest', 'taken tree-01')
+at('order.water', 'order', 25.5, 0.5, 'wooden-chest', 'refused -')
+put('stone-furnace', 42, 1)
+at('order.kind', 'order', 42, 1, 'stone-furnace', 'taken stone-furnace')
+e.teleport({46.5, 0.5})
+at('order.engineer', 'order', 46.5, 0.5, 'wooden-chest', 'taken character')
+said('order.you', 'order', 46.5, 0.5, 'wooden-chest', 'you (the engineer is standing there)')
+e.teleport({0, 0})
+s.spill_item_stack{position = {50.5, 0.5}, stack = {name = 'iron-plate', count = 1}}
+local lying = s.find_entities_filtered{type = 'item-entity', position = {50.5, 0.5}, radius = 2}[1]
+local words = ground.said({no = 'taken', engineer = e, things = {{entity = lying, name = lying.name, box = lying.bounding_box}}}) or '-'
+if not string.find(words, 'items on the ground', 1, true) then out[#out + 1] = 'said.items: ' .. words end
+-- A tile's ghost under the part.
+s.create_entity{name = 'tile-ghost', inner_name = 'landfill', position = {25.5, 0.5}, force = f}
+if not ground.at(rec, {name = 'wooden-chest', position = {x = 25.5, y = 0.5}, direction = 0}, 'blueprint').laying then out[#out + 1] = 'blueprint.laying' end
 -- (Stood in for, one at a time: whether the row asks at all.)
 local function asked(name, where, field, fake, want)
   local was = where[field]

@@ -689,10 +689,10 @@ local kind_ghosts = {
     if no and no.code ~= "game" then return skip(g, no.why) end
     if no then
       if g.again then
-        -- (The game has said no: GROUND names what stands there, a car that only passes by too.)
+        -- (The game has said no: GROUND names what stands there, a car that only passes by and whoever stands there too.)
         local entity = ghost.type == "entity-ghost"
         local there = entity and ground.at(rec, {name = ghost.ghost_name, position = ghost.position,
-          direction = util.direction_index(ghost.direction) or 0}, "blueprint")
+          direction = util.direction_index(ghost.direction) or 0, facing = ghost.direction}, "order")
         return skip(g, there and there.no == "taken" and "in the way: " .. ground.said(there) or "something is in the way")
       end
       -- (The landfill under it may come later in the list, or a player or a car stands there for a moment: tried once more after the
