@@ -1,7 +1,7 @@
 //! "Not read yet" is never "none": the thing lies in a chest of the force's 20 tiles off, the views are emptied and the asker is called in
 //! that same tick. Judged by jobs, steps and events, never by a sentence.
 //! Red until the look has a door (`CASE=unread`; not in the whole suite till then). Before it: the kit's pass rested, the turret got rounds
-//! crafted from the plates in the pack; `arm` waited already.
+//! crafted from the plates in the pack, `clear` judged the fight by the pack and set off; `arm` waited already.
 use super::super::util::wait_ticks;
 use super::scenes::{CLEAN, PRE, Scene, ready, run};
 use crate::server::Server;
@@ -32,6 +32,13 @@ fn scenes() -> Vec<Scene> {
                 "T.crafts==0",
                 "T.turret.get_item_count('firearm-magazine')>0",
             ],
+        ),
+        // (The nest stands past the chests: the fight is judged by what they hold, so not before they are read.)
+        scene(
+            "a clear looks before it judges the fight",
+            "fed(20.5,0.5,'gun-turret',20) fed(20.5,8.5,'firearm-magazine',200) s.create_entity{name='biter-spawner',position={90,0},force='enemy'}",
+            "storage.base_supply=nil rec.own_view=nil tool('clear',{x=90,y=0}) local j=rec.job T.look=j~=nil and (j.kind=='look' or j.steps~=nil and j.steps[1].action=='look')",
+            &["T.look"],
         ),
     ]
 }
@@ -73,6 +80,8 @@ async fn restock(server: &Server) -> R<()> {
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     wait_ticks(server, 1).await?;
-    restock(server).await?;
-    run(server, "far-stock/unread", &scenes()).await
+    // (Both are played whatever the first says.)
+    let kit = restock(server).await;
+    let scenes = run(server, "far-stock/unread", &scenes()).await;
+    kit.and(scenes)
 }
