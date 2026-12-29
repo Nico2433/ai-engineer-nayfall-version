@@ -30,9 +30,9 @@ end
 
 -- 1. The table, read off its answers and written here a second time: a cell turned is a cell noticed. A letter a cell, y or n:
 -- own near, given near, the force's near, any of them far off, what a chest keeps, what an order put away.
-local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", craft_made = "yyyyny", quality = "yynnyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
+local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", quality = "yynnyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
   before_drills = "nnnyyy", gear = "yyyynn", gear_part = "yyyynn", gear_near = "yyynnn",
-  supplies = "yyyynn", craft = "yyyyny", build = "yyyynn", build_order = "yyyynn", feed = "yyyyyy", craft_order = "yyyyny", feed_order = "yyyyyy"}
+  supplies = "yyyynn", craft = "yyyyny", build = "yyyynn", build_order = "yyyynn", feed = "yyyyyy", craft_order = "yyyyyy", feed_order = "yyyyyy"}
 for name in pairs(D.ROWS) do if not TABLE[name] then out[#out + 1] = "the row " .. name .. " has no line here" end end -- (into a list of faults: the order is no matter)
 for name, cells in pairs(TABLE) do
   local function gives(near, f) return said(name, 5, near, f):find("^done") and "y" or "n" end
@@ -116,7 +116,7 @@ is("enough by now, less when it was looked at", said("order", 10, {at(1, "f", 10
 -- 8. What stays.
 is("part of it is promised to somebody else", said("gear", 10, {at(1, "o", 10, 20, {keeps = 15})}), "no 1:5 short 5")
 is("the same to who takes it all", said("any", 10, {at(1, "o", 10, 20, {keeps = 15})}), "done 1:20")
-is("a machine's gears stay in its chest, there are others", said("craft_made", 5, {at(1, "o", 10, 20, {keeps = 20}), at(2, "g", 40, 9)}), "done 2:9")
+is("a machine's gears stay in its chest, there are others", said("gear", 5, {at(1, "o", 10, 20, {keeps = 20}), at(2, "g", 40, 9)}), "done 2:9")
 is("what an order put away stays, there is more", said("gear", 5, {at(1, "o", 10, 20, {put_away = true}), at(2, "f", 40, 9)}), "done 2:9")
 
 -- 9. The long way. Its own: those with some or making it, the nearest five, one an arm empties counted farther off.
@@ -156,7 +156,7 @@ is("sure death on the way: not gone to", said("order", 5, {}, {far = {far(at(1, 
 is("sure death on the way: the next one instead", said("order", 5, {}, {far = two, stack = 100, deadly = dead(1)}), "done 2:20")
 is("one judged when the first will do", said("order", 5, {}, {far = two, stack = 100, deadly = dead()}) .. " judged " .. judged, "done 1:20 judged 1")
 is("none judged when none would be gone to", said("order", 10, {}, {far = {far(at(1, "o", 300, 5))}, deadly = dead()}) .. " judged " .. judged, "no short 10 judged 0")
-for _, row in ipairs({"any", "craft_made", "far", "can_gather", "before_drills", "gear"}) do
+for _, row in ipairs({"any", "craft", "far", "can_gather", "before_drills", "gear"}) do
   is("sure death on the way, row " .. row, said(row, 5, {}, {far = {far(at(1, "o", 300, 20))}, stack = 100, deadly = dead(1)}), "no short 5")
 end
 -- What a hand can make now counts by the piece, not for a stack.

@@ -4,6 +4,8 @@ local crafts = require("scripts.crew.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
+local chest_spare = require("scripts.job.chest_spare")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
@@ -189,7 +191,7 @@ end
 
 -- (The row a short take is asked again by. A step of an older save has the flags it was asked with.)
 local function row_of(more)
-  return more.row or more.max_tier == 3 and "order" or more.spare and (more.own_work and "gear" or "craft_made") or "any"
+  return more.row or more.max_tier == 3 and "order" or more.spare and (more.own_work and "gear" or "craft") or "any"
 end
 M.row_of = row_of -- (for the `obtain` suite)
 
@@ -274,7 +276,10 @@ local kind_steps = {
           note = #empty .. " of the takes found nothing ready and were passed over: " .. table.concat(where, ", ", 1, math.min(#where, 4)) ..
             (#where > 4 and ", ..." or "")
         end
-        return {steps_done = #job.steps, results = job.results, nothing_ready = empty and #empty or nil, note = job.note or note}
+        local without = {}
+        for _, unit in ipairs(sorted.keys(job.emptied or {})) do without[#without + 1] = job.emptied[unit] end
+        return {steps_done = #job.steps, results = job.results, nothing_ready = empty and #empty or nil, note = job.note or note,
+          leaves_without = without[1] and ("taking it left " .. table.concat(without, " and ") .. " without") or nil}
       end
       -- (Those only the mod's own plans have, not the steps tool.)
       local kind = STEP_KINDS[step.action] or OWN_STEPS[step.action] and step.action
@@ -343,6 +348,11 @@ local kind_steps = {
           job.took[job.current.item] = true
         end
         job.results[#job.results + 1] = result
+        local done = job.steps[job.index]
+        if done.leaves and done.action == "take" then
+          job.emptied = job.emptied or {}
+          chest_spare.emptied(job.emptied, job.current.target, done.item)
+        end
         brought_little(job, result)
         came_short(rec, job)
       end
