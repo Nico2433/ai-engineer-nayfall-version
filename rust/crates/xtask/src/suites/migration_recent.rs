@@ -8,6 +8,7 @@
 //! 2. It is loaded by the mod under test, paused: what the owner's apps and the mod's records say is what they said. Then it runs:
 //!    queue, craft, corpse trip and goals go on to their ends, and ten game minutes of keep-busy pass with no script error.
 //! 3. The result is saved and loaded under yet another version: nothing changes.
+mod arming;
 mod fetch;
 mod mend;
 mod robots;
@@ -496,7 +497,16 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
     if wanted("stopmarks") {
         stop::run(session, old_mod.clone()).await?;
     }
-    if let Some(name @ ("fetch" | "mend" | "robotsleft" | "stopmarks")) = only.as_deref() {
+    // (Arming in stages, and with it these two saves, came with 0.2.80.)
+    if wanted("arming") {
+        if old_mod.join("scripts/combat/sally.lua").exists() {
+            arming::run(session, old_mod.clone()).await?;
+        } else {
+            println!("arming: skipped, {old_ref} doesn't arm in stages");
+        }
+    }
+    if let Some(name @ ("arming" | "fetch" | "mend" | "robotsleft" | "stopmarks")) = only.as_deref()
+    {
         println!("Migration test passed: {name} only ({old_ref}).");
         return Ok(());
     }
