@@ -71,10 +71,12 @@ end
 -- go to), emptied(place, sure) (whether an arm empties its machine), now(place) (D.choose's).
 -- Of a place it writes `avail`, `lag`, `cost` and `safe`, nothing else.
 function D.decide(ask, facts)
-  local row, need, list, seen = D.row(ask.row), ask.need, {}, {}
+  local row, need, list, seen, aside = D.row(ask.row), ask.need, {}, {}, nil
   local farther = row.far and ask.quality == "normal" and not ask.near -- (`near`: this once, no farther: the long way's way 2)
   local function add(p)
     local n = p.n - (row.keeps == "left" and p.keeps or 0)
+    -- (The first of its own or the given ones that is left for what it holds, so who asked can say where it is.)
+    if p.n > 0 and p.whose ~= "force" and (n <= 0 or row.put_away == "left" and p.put_away) then aside = aside or p end
     if seen[p.unit] or n <= 0 or not (p.far and row.far or not p.far and row[p.whose]) or row.put_away == "left" and p.put_away then return end
     -- (The force's came weighed: base_supply's holders and far.)
     -- (`made`: a hand makes it now, so it counts for what it is and not for a stack, the force's far places too.)
@@ -117,7 +119,7 @@ function D.decide(ask, facts)
     local short = need
     for _, p in ipairs(lines) do short = short - p.avail end
     return {state = waits and "wait" or short <= 0 and "done" or "no", lines = lines, round = round, short = short > 0 and short or nil, why = why,
-      dead = dead[1] and dead or nil}
+      dead = dead[1] and dead or nil, aside = aside}
   end
 
   for _, p in ipairs(facts.near) do add(p) end

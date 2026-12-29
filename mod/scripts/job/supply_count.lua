@@ -7,6 +7,7 @@ local decide = require("scripts.job.supply_decide")
 local base_supply = require("scripts.job.base_supply")
 local index = require("scripts.knowledge.index")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
+local jobs = require("scripts.job.jobs_shared").facade
 
 return function(M, H)
 local given_places, inventory_of, refuse = H.given_places, H.inventory_of, M.refuse
@@ -22,7 +23,8 @@ local function stock(rec, opts)
     local inv = m.valid and inventory_of(m)
     for _, s in ipairs(inv and inv.get_contents() or {}) do names[s.name] = true end
   end
-  local places = {jobs_own_stock.own_sources(rec), given_places(rec), base_supply.on() and base_supply.pads(e.surface, e.force) or {}}
+  local places = {jobs_own_stock.own_sources(rec), given_places(rec), base_supply.on() and base_supply.pads(e.surface, e.force) or {},
+    opts.recall and jobs.allowed_chests(rec, nil, nil, true) or {}}
   for _, list in ipairs(places) do for _, m in ipairs(list) do see(m) end end
   for _, type in ipairs(containers.CHEST_TYPES) do
     for _, c in pairs(by_type.of(rec, type)) do see(c) end -- (its own far off too; `names` is a set: no order in it)

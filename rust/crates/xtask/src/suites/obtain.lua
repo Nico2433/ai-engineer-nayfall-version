@@ -241,6 +241,8 @@ local line, a = said("supplies", 5, {at(1, "g", 30, 20)}, {stack = 100, deadly =
 is("supplies: a given chest past a nest", line, "no short 5")
 is("supplies: and which chest it is", a.dead and a.dead[1].unit .. " " .. a.dead[1].x .. " " .. a.dead[1].avail or "none told", "1 30 20")
 is("supplies: the next one instead", said("supplies", 5, {at(1, "g", 30, 20), at(2, "g", 40, 20)}, {stack = 100, deadly = past({1})}), "done 2:20")
+local _, put = said("supplies", 5, {at(1, "o", 10, 20, {put_away = true})}, {stack = 100})
+is("supplies: what an order put away is left, and told", put.aside and put.aside.unit .. " " .. put.state or "none told", "1 no")
 is("supplies: an order's row isn't judged so", said("order", 5, {at(1, "g", 30, 20)}, {stack = 100, deadly = past({1})}), "done 1:20")
 
 rcon.print(#out == 0 and "ok " .. n or table.concat(out, "\n"))
