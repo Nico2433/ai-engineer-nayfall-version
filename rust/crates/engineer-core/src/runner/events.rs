@@ -35,7 +35,10 @@ pub(super) fn describe_event(item: &PollItem) -> String {
             after(": ", "result"),
         )
     };
-    let read = if truthy("told_owner") {
+    // (A death is more than the window said of it: the line there is about the corpse.)
+    let read = if truthy("told_owner") && item.kind == "engineer_died" {
+        " (Your owner has read in the chat window that your things stay on your corpse: don't repeat that part; that you died they haven't read.)"
+    } else if truthy("told_owner") {
         " (Your owner has read this in the chat window: don't repeat it.)"
     } else {
         ""

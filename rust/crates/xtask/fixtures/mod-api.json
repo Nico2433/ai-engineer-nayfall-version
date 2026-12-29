@@ -1418,6 +1418,7 @@
     "let_go": "function",
     "live": "function",
     "on_the_way": "function",
+    "ordered_away": "function",
     "release": "function",
     "reserve": "function",
     "spare": "function",
@@ -3911,6 +3912,16 @@
   "reach_salvage": {
     "<module>": "function"
   },
+  "refuge": {
+    "FAR": "number",
+    "RANGED": "number",
+    "behind": "function",
+    "of": "function",
+    "outruns": "function",
+    "range_of": "function",
+    "ranged": "function",
+    "standable": "function"
+  },
   "reload_safety": {
     "ask": "function",
     "far_side": "function"
@@ -4489,6 +4500,7 @@
     "threat": "function",
     "tile": "function",
     "tower_ok": "function",
+    "try": "function",
     "turn": "function",
     "turret_spare": "function",
     "turret_total": "function",

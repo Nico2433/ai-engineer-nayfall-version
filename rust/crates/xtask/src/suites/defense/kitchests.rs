@@ -71,6 +71,8 @@ pub(super) async fn kit_chests(server: &Server, feed: &mut Feed) -> R<()> {
          local full=store(-116,'storeA') full.insert{{name='stone',count=800}} store(-130,'storeB') \
          e.insert{{name='battery-equipment',count=3}} e.insert{{name='solar-panel-equipment',count=4}} rcon.print(1)"
     )).await?;
+    feed.poll().await?;
+    let done = feed.count("job_done");
     let stow = tool(feed, "defense", json!({"action": "stow"})).await?;
     check!(case, stow["full"].is_null(), "something takes it: {stow}");
     let stowed = "local function n(c) return c.get_item_count('battery-equipment') + c.get_item_count('solar-panel-equipment') end rcon.print(helpers.table_to_json({a=n(storage.storeA),b=n(storage.storeB)}))";
@@ -85,6 +87,22 @@ pub(super) async fn kit_chests(server: &Server, feed: &mut Feed) -> R<()> {
         where_,
         json!({"a": 0, "b": 7}),
         "the full chest passed it to the next: {where_}"
+    );
+    feed.until(server, "the stowing's end", 60.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let said = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone());
+    let said = said.unwrap_or_default();
+    check!(
+        case,
+        said["put_away"] == json!(7)
+            && said.get("turrets_loaded").is_none()
+            && said.get("ammo_put_in").is_none(),
+        "it says what was asked, not turrets loaded: {said}"
     );
     modl(server, &format!(
         "local e={E} storage.storeB.insert{{name='battery-equipment',count=1000}} e.insert{{name='battery-equipment',count=3}} rcon.print(1)"
