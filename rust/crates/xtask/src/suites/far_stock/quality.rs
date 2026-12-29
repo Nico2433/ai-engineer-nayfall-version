@@ -37,22 +37,43 @@ const BUILT: &str = concat!(
     "if x.quality.name=='uncommon' then n=n+1 end end rcon.print(n)",
 );
 
-const ARM: Scene = Scene {
-    name: "arm with turrets of another quality in the base's chest",
-    on: true,
-    setup: "fed(20.5,0.5,'gun-turret',60).insert{name='gun-turret',count=30,quality='uncommon'} fed(20.5,4.5,'firearm-magazine',150) e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
-    act: "T.uncommon=0 for _,x in ipairs(B.surplus(rec,1000) or {}) do if x.item:find('/uncommon',1,true) then T.uncommon=x.count end end tool('defense',{action='arm'})",
-    meanwhile: "",
-    want: &[
-        "T.uncommon>0",
-        "e.get_item_count('firearm-magazine')>=100",
-        "said:find('submachine-gun with',1,true)~=nil",
-        "said:find('attempt to',1,true)==nil",
-    ],
-};
+// (The base's chest: normal turrets, and uncommon ones beside them.)
+macro_rules! mixed {
+    () => {
+        "fed(20.5,0.5,'gun-turret',5).insert{name='gun-turret',count=30,quality='uncommon'} "
+    };
+}
+
+const SCENES: &[Scene] = &[
+    Scene {
+        name: "observe names item and quality apart",
+        on: true,
+        setup: mixed!(),
+        act: "",
+        meanwhile: "local r=mod('tools').run(0,'observe',{radius=8}) T.s=helpers.table_to_json(r.base_surplus)",
+        want: &[
+            "T.s:find('gun-turret/',1,true)==nil",
+            "T.s:find('\"quality\":\"uncommon\"',1,true)~=nil",
+        ],
+    },
+    Scene {
+        name: "arm with turrets of another quality in the base's chest",
+        on: true,
+        setup: "fed(20.5,0.5,'gun-turret',60).insert{name='gun-turret',count=30,quality='uncommon'} fed(20.5,4.5,'firearm-magazine',150) e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
+        act: "T.uncommon=0 for _,x in ipairs(B.surplus(rec,1000) or {}) do if x.quality=='uncommon' then T.uncommon=x.count end end tool('defense',{action='arm'})",
+        meanwhile: "",
+        want: &[
+            "T.uncommon>0",
+            "e.get_item_count('firearm-magazine')>=100",
+            "e.get_item_count({name='gun-turret',quality='uncommon'})==0",
+            "said:find('submachine-gun with',1,true)~=nil",
+            "said:find('attempt to',1,true)==nil",
+        ],
+    },
+];
 
 pub(super) async fn arms(server: &Server) -> R<()> {
-    run(server, "far-stock/quality", &[ARM]).await
+    run(server, "far-stock/quality", SCENES).await
 }
 
 pub(super) async fn cases(server: &Server) -> R<()> {
