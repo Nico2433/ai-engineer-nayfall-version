@@ -85,7 +85,7 @@ pub(super) const ROWS: &[Row] = &[
     ("item-recipe", r"force\.recipes\[(?:(?:\w+_)?item(?:_name)?|[\w.]+\.item)\]", "force.recipes[item]", "core/handcraft", "an item's recipe need not bear its name: ask handcraft.item_recipe or enabled_for"),
     ("first-product", r"\bproducts\[1\]|\bmain_product\b", "r.products[1]", "core/handcraft core/proto", "what a recipe makes is not its first product: ask core/handcraft"),
     ("fuel-kind", r"\.fuel_category\b|\bfuel_categories\[", "b.fuel_categories[c]", "core/proto knowledge/reach*", "whether a burner takes it: ask reach.burns or core/proto"),
-    ("coal", r#""coal"|\bitem\.coal\b"#, r#"item="coal""#, "auto/autopilot* auto/pollution knowledge/power knowledge/sources core/proto production/goals_capabilities", "coal isn't every world's fuel: ask goals.burner_fuel or goals.carried_fuel"),
+    ("coal", r#""coal"|\bitem\.coal\b"#, r#"item="coal""#, "auto/autopilot* auto/pollution knowledge/fuel knowledge/power knowledge/sources core/proto production/goals_capabilities", "coal isn't every world's fuel: ask goals.burner_fuel or goals.carried_fuel"),
     // Whose it is, who may ask, who is an enemy.
     ("last-user", r"\bmay_use\([\w.]+,[\w.]*\.last_user\b", "util.may_use(rec,e.last_user)", "core/access", "may it work this building: ask access.may_work"),
     ("admin", r"\.admin\b", "if player.admin then", "core/access", "who may is core/access's"),
