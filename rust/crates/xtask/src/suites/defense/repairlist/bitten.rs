@@ -32,5 +32,21 @@ pub(super) async fn stop_bitten(server: &Server) -> R<()> {
                 .is_some_and(|h| h.contains("ammo and the rest of your kit")),
         "it says once a Stop that it stays, and the answer names the kit: {once} {twice} {told}"
     );
+    // Working out what the kit lacks takes most of a tick under Space Age: `stop` doesn't do it for its answer, and `observe`,
+    // which does for its `kit` line, doesn't do it over.
+    let looks = ask(server, "local K,T=mod('kit'),mod('tools') local n,was=0,K.summary K.summary=function(...) n=n+1 return was(...) end \
+        T.run(rec.id,'stop',{}) local stop=n n=0 local o=T.run(rec.id,'observe',{}) local observe=n n=0 local m=T.run(rec.id,'memory',{}) K.summary=was \
+        rcon.print(helpers.table_to_json({stop=stop,observe=observe,memory=n,seen=o.engineer.held or '',listed=m.held or ''}))").await?;
+    read(case, "looks over the loadout per answer", &looks);
+    check!(
+        "defense/stopbitten",
+        looks["stop"] == 0
+            && looks["observe"] == 1
+            && looks["memory"] == 0
+            && ["seen", "listed"].iter().all(|k| looks[*k]
+                .as_str()
+                .is_some_and(|h| h.contains("ammo and the rest of your kit"))),
+        "what is held is said without a second look over the loadout: {looks}"
+    );
     Ok(())
 }
