@@ -144,7 +144,22 @@ function D.roles(facts)
     if #others > 0 then plains = others
     elseif #plains > 0 then area = best_area(area.name) or area end
   end
-  -- A heavy gun - a shot several times heavier than any other's, fired slower - is no gun for the bulk: it is the priority gun's.
+  -- A support gun is chosen before the gun for the bulk too: beside a plain gun with its rounds that fires faster, one that out-reaches it
+  -- by 1.3 and whose shot at one target (of pellets, one) is 1.5 times its. It is for what is far or tough. The fastest plain gun is
+  -- never one, so there is always a gun left for the bulk.
+  local support, pool = {}, {}
+  local function one_target(p)
+    local pellets = 1
+    for _, h in ipairs(p.line and threat.ammo(p.ammo).hits or {}) do pellets = math.max(pellets, h.count) end
+    return p.alpha / pellets
+  end
+  for _, p in ipairs(plains) do
+    for _, q in ipairs(plains) do
+      if q.enough and p.rate < q.rate and p.range >= q.range * 1.3 and one_target(p) >= one_target(q) * 1.5 then support[p] = true end
+    end
+    if not support[p] then pool[#pool + 1] = p end
+  end
+  -- A heavy gun - a shot several times heavier than any other's, fired slower - is no gun for the bulk either.
   local heavy
   do
     -- (Judged among those that hit what is near, when any does: a gun that can't is no other choice for the bulk.)
@@ -163,11 +178,11 @@ function D.roles(facts)
     if top and #among >= 2 and top.alpha >= 3 * second_alpha and top.rate < second_rate then heavy = top end
   end
   local widest = 0
-  for _, p in ipairs(plains) do if p ~= heavy then widest = math.max(widest, p.range) end end
+  for _, p in ipairs(pool) do if p ~= heavy then widest = math.max(widest, p.range) end end
   -- (A gun whose shot scatters pellets lands them all only up close: half its sum counts for the bulk of what comes.)
   local function coverage(p) return p.worth * (0.5 + 0.5 * p.range / math.max(widest, 1)) * (p.line and 0.5 or 1) end
   local general
-  for _, p in ipairs(plains) do
+  for _, p in ipairs(pool) do
     -- (Enough rounds first, then one that hits what bites, then the most damage.)
     local better = not general
     if general then
@@ -209,6 +224,12 @@ function D.roles(facts)
       if p ~= general and p.enough and p.range >= general.range * 1.3 and p.alpha >= general.alpha * 1.5 and (not priority or p.range > priority.range) then priority = p end
     end
     if not priority and heavy and heavy ~= general and heavy.enough and heavy.range >= general.range then priority = heavy end
+  end
+  -- (No rule named one: the support gun that reaches farthest, so it is never a mere backup.)
+  if general and not priority then
+    for _, p in ipairs(plains) do
+      if support[p] and p.enough and (not priority or p.range > priority.range) then priority = p end
+    end
   end
   -- (A gun that out-reaches the general one is its backup at range, and comes before one that out-hits it at shorter reach, up close: the
   -- sniper rifle a siege needs is never given up for a pistol. Its ammo need not be stocked yet - arm fetches it - only available.)

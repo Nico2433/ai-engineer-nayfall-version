@@ -16,7 +16,7 @@ local SHELL, AP_ROCKET, BOOM, RAIL_AMMO = "piercing-shotgun-shell", "rocket", "e
 local force = game.forces["gear-rows"] or game.create_force("gear-rows")
 -- `bonus`: {ammo category = {damage, speed}}, everything else none.
 local function with(bonus)
-  for _, c in ipairs({"bullet", "shotgun-shell", "rocket", "flamethrower", "railgun", "tesla"}) do
+  for _, c in ipairs({"bullet", "shotgun-shell", "rocket", "flamethrower", "railgun", "tesla", "fx-long"}) do
     local b = bonus and bonus[c] or {}
     force.set_ammo_damage_modifier(c, b[1] or 0)
     force.set_gun_speed_modifier(c, b[2] or 0)
@@ -59,7 +59,12 @@ local plain = {hold = {SMG, PISTOL}, ammo = {[YELLOW] = 200}}
 is("general by damage", said(plain), "general=submachine-gun(firearm)")
 is("its note", note(plain, PISTOL), "pistol left out: submachine-gun covers its job (N against its N damage a second, reach N against N)")
 local reach = {hold = {SMG, ROCKET}, bonus = LAUNCH, ammo = {[GREEN] = 100, [AP_ROCKET] = 100}}
-is("general by reach: half the reach needs more damage", said(reach), "general=rocket-launcher(rocket) spare=submachine-gun(uranium)")
+is("a launcher with plain rockets is no gun for the bulk beside a submachine gun", said(reach),
+  "general=submachine-gun(uranium) priority=rocket-launcher(rocket)")
+-- (The long rifle, made to fire faster than the submachine gun so that it is no support gun.)
+local LONG, LONG_MAG, FAST = "fx-long-rifle", "fx-long-magazine", {0, 10}
+is("general by reach: half the reach needs more damage", said({hold = {SMG, LONG}, bonus = {bullet = {22}, ["fx-long"] = FAST},
+  ammo = {[YELLOW] = 200, [LONG_MAG] = 100}}), "general=fx-long-rifle(fx-long) spare=submachine-gun(firearm)")
 -- 2. Thirty rounds.
 is("a gun under 30 rounds is passed over", said({hold = {SMG, ROCKET}, bonus = LAUNCH, ammo = {[GREEN] = 100, [AP_ROCKET] = 10}}),
   "general=submachine-gun(uranium) backup=rocket-launcher(rocket)")
@@ -77,14 +82,18 @@ is("the area gun with 30 rounds first", said({hold = {ROCKET, FLAME}, ammo = {[B
 -- 5. The priority gun.
 local big = {hold = {SMG, RAIL}, ammo = {[GREEN] = 100, [RAIL_AMMO] = 30}, top = "behemoth-biter"}
 is("priority against a behemoth", said(big), "general=submachine-gun(uranium) priority=railgun(railgun-ammo)")
-local proof = {resist = {explosion = {decrease = 0, percent = 1}}}
-is("priority against what the general can't hurt", said({hold = {SMG, ROCKET}, bonus = LAUNCH, ammo = reach.ammo, top = proof}),
-  "general=rocket-launcher(rocket) priority=submachine-gun(uranium)")
-is("priority only with 30 rounds held", said({hold = {SMG, ROCKET}, bonus = LAUNCH, ammo = reach.ammo, sure = {[GREEN] = 2, [AP_ROCKET] = 100}, top = proof}),
-  "general=rocket-launcher(rocket) spare=submachine-gun(uranium)")
+local proof = {resist = {physical = {decrease = 0, percent = 1}}}
+is("priority against what the general can't hurt", said({hold = {SMG, ROCKET}, ammo = {[YELLOW] = 200, [AP_ROCKET] = 100}, top = proof}),
+  "general=submachine-gun(firearm) priority=rocket-launcher(rocket)")
+-- (Against the toughest, only with 30 rounds held: else the support gun that reaches farthest.)
+local two = {[YELLOW] = 200, [AP_ROCKET] = 100, [LONG_MAG] = 100}
+is("priority with 30 rounds held", said({hold = {SMG, ROCKET, LONG}, ammo = two, top = proof}),
+  "general=submachine-gun(firearm) priority=rocket-launcher(rocket) backup=fx-long-rifle(fx-long)")
+is("priority only with 30 rounds held", said({hold = {SMG, ROCKET, LONG}, ammo = two, sure = {[YELLOW] = 200, [AP_ROCKET] = 2, [LONG_MAG] = 100}, top = proof}),
+  "general=submachine-gun(firearm) priority=fx-long-rifle(fx-long) backup=rocket-launcher(rocket)")
 -- 6. A backup only where a slot is open.
-is("up close, clearly stronger", said({hold = {SMG, ROCKET}, bonus = {rocket = {0, 2}, bullet = {2.28}}, ammo = reach.ammo}),
-  "general=rocket-launcher(rocket) backup=submachine-gun(uranium)")
+is("up close, clearly stronger", said({hold = {SMG, LONG}, bonus = {bullet = {26}, ["fx-long"] = FAST}, ammo = {[YELLOW] = 200, [LONG_MAG] = 100}}),
+  "general=fx-long-rifle(fx-long) backup=submachine-gun(firearm)")
 local one = {slots = 1, hold = {SMG, ROCKET}, bonus = LAUNCH, ammo = {[GREEN] = 100, [AP_ROCKET] = 10}}
 is("no backup where no slot is open", said(one), "general=submachine-gun(uranium)")
 is("its note says the slots", note(one, ROCKET), "rocket-launcher left out: the gun slots are taken")
@@ -135,8 +144,8 @@ row("the longer of two", {hold = {SMG, ROCKET, RAIL}, bonus = strong, ammo = {[G
 row("not one that only out-reaches", {worn = {{SHOTGUN, SHELL}}, make = {PISTOL}, hold = {ROCKET}, bonus = {bullet = {2.28, 3}},
   ammo = {[RED] = 10, [AP_ROCKET] = 3, [PLAIN_SHELL] = 100}},
   "general=pistol(piercing) backup=rocket-launcher(rocket) spare=shotgun(shotgun-shell)")
-row("nor one that hits no harder", {hold = {CS, ROCKET}, bonus = {rocket = {2.28, 3}, ["shotgun-shell"] = {1, 10}},
-  ammo = {[SHELL] = 29, [AP_ROCKET] = 200}}, "general=combat-shotgun(piercing-shotgun-shell) spare=rocket-launcher(rocket)")
+row("of pellets one is the shot: a launcher is support beside a combat shotgun", {hold = {CS, ROCKET}, bonus = {rocket = {2.28, 3}, ["shotgun-shell"] = {1, 10}},
+  ammo = {[SHELL] = 29, [AP_ROCKET] = 200}}, "general=combat-shotgun(piercing-shotgun-shell) priority=rocket-launcher(rocket)")
 row("the heavy gun when nothing else out-reaches", {hold = {PISTOL}, make = {CS}, ammo = {[PLAIN_SHELL] = 10, [GREEN] = 2}},
   "general=pistol(uranium) priority=combat-shotgun(shotgun-shell)")
 is("long is the priority gun", ({said({hold = {PISTOL, RAIL}, ammo = {[GREEN] = 29, [RAIL_AMMO] = 100}})})[2].long.name, RAIL)
@@ -233,6 +242,18 @@ for _, x in ipairs({{"the hand loads the near ones", 20, nil, YELLOW}, {"the han
   b.destroy()
 end
 
+-- 17. A support gun - out-reaches a faster gun beside it and hits harder a shot - is chosen before the gun for the bulk.
+row("beside rounds that fly past and a shotgun, the long rifle is no gun for the bulk", {hold = {SMG, LONG, SHOTGUN},
+  ammo = {[PAST] = 100, [LONG_MAG] = 100, ["shotgun-shell"] = 100}}, "general=shotgun(shotgun-shell) priority=fx-long-rifle(fx-long) backup=submachine-gun(fx-past)")
+row("a launcher and a railgun beside a submachine gun are both support", {hold = {SMG, ROCKET, RAIL}, bonus = LAUNCH,
+  ammo = {[GREEN] = 100, [AP_ROCKET] = 100, [RAIL_AMMO] = 100}}, "general=submachine-gun(uranium) priority=railgun(railgun-ammo) backup=rocket-launcher(rocket)")
+row("the long rifle alone is the gun for the bulk", {hold = {LONG}, ammo = {[LONG_MAG] = 100}}, "general=fx-long-rifle(fx-long)")
+row("one that out-reaches and fires faster is the gun for the bulk", {hold = {PISTOL, LONG}, bonus = {["fx-long"] = {0, 4}},
+  ammo = {[YELLOW] = 200, [LONG_MAG] = 100}}, "general=fx-long-rifle(fx-long) spare=pistol(firearm)")
+row("the shotgun stays second beside a submachine gun", {hold = {SMG, SHOTGUN}, ammo = {[YELLOW] = 200, ["shotgun-shell"] = 100}},
+  "general=submachine-gun(firearm) backup=shotgun(shotgun-shell)")
+row("a faster gun beside it counts only with its rounds", {hold = {SMG, LONG, SHOTGUN}, ammo = {[YELLOW] = 2, [LONG_MAG] = 100, ["shotgun-shell"] = 100}},
+  "general=fx-long-rifle(fx-long) backup=shotgun(shotgun-shell)")
 -- 9. Every gun weighed, the best first.
 do
   local _, r = said(plain)

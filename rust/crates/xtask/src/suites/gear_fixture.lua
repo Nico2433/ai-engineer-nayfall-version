@@ -29,6 +29,14 @@ launcher.attack_parameters.ammo_category, launcher.attack_parameters.ammo_catego
 local carbine = copy("gun", "submachine-gun", "fx-carbine")
 carbine.attack_parameters.range = carbine.attack_parameters.range * 1.05
 carbine.attack_parameters.cooldown = carbine.attack_parameters.cooldown * 2
+-- A long rifle with rounds of its own: it out-reaches the submachine gun twice over, its shot is several times one of theirs and a third
+-- of the shells', and it fires slowly.
+local long_category = copy("ammo-category", "rocket", "fx-long")
+local long_rifle = copy("gun", "submachine-gun", "fx-long-rifle")
+long_rifle.attack_parameters.ammo_category, long_rifle.attack_parameters.ammo_categories = "fx-long", nil
+long_rifle.attack_parameters.range, long_rifle.attack_parameters.cooldown = 40, 40
+data:extend{long_category, long_rifle, ammo("firearm-magazine", "fx-long-magazine", "fx-long", {damage(60, "physical")}),
+}
 data:extend{category, launcher, carbine, past, slow,
   ammo("firearm-magazine", "fx-106-magazine", "bullet", {damage(5.3, "physical")}),
   ammo("firearm-magazine", "fx-blast-magazine", "bullet", {blast(3, 5)}),
