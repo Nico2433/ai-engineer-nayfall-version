@@ -1,4 +1,4 @@
--- Job part, place spots: a spot beside a building about to go, drill spot checks, drill outlet and furnace notes, drill reach, container at drill.
+-- Job part, place spots: drill spot checks, drill outlet and furnace notes, drill reach, container at drill.
 local geometry = require("scripts.core.geometry")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
@@ -10,33 +10,6 @@ local jobs_find = require("scripts.job.jobs_find")
 local SMELTING = jobs_find.SMELTING
 
 local P = {}
-
--- Half the width and height of a building about to be placed, and whether the engineer stands in its way.
--- (Not geometry.in_the_way: that is what stands there, this is whether the engineer's own body does, with half a tile to spare.)
-local function in_the_way(e, job)
-  local box = prototypes.entity[job.entity].collision_box
-  local hx, hy = (box.right_bottom.x - box.left_top.x) / 2, (box.right_bottom.y - box.left_top.y) / 2
-  if job.direction == defines.direction.east or job.direction == defines.direction.west then hx, hy = hy, hx end
-  local p = job.position
-  return math.abs(e.position.x - p.x) < hx + 0.5 and math.abs(e.position.y - p.y) < hy + 0.5, hx, hy
-end
-
--- Where the engineer can stand clear of a building about to be placed, or nil if it isn't in the way.
-local function clear_spot(e, job)
-  local blocking, hx, hy = in_the_way(e, job)
-  local p = job.position
-  if not blocking then return nil end
-  local reach = math.max(hx, hy) + 1.5
-  local best, best_d
-  for _, step in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}) do
-    local spot = {x = p.x + step[1] * reach, y = p.y + step[2] * reach}
-    if e.surface.can_place_entity{name = "character", position = spot} then
-      local d = util.distance(e.position, spot)
-      if not best_d or d < best_d then best, best_d = spot, d end
-    end
-  end
-  return best
-end
 
 -- Where the game puts a building asked for at `p`: even-sized ones snap to tile corners, odd-sized to centers.
 local function snapped(proto, p, direction)
@@ -286,11 +259,9 @@ end
 P.CONTAINERS = CONTAINERS
 P.check_drill_spot = check_drill_spot
 P.chest_item = chest_item
-P.clear_spot = clear_spot
 P.container_at_drill = container_at_drill
 P.drill_output_note = drill_output_note
 P.furnace_input_note = furnace_input_note
-P.in_the_way = in_the_way
 P.own_drill = own_drill
 P.snapped = snapped
 P.tile_of = tile_of

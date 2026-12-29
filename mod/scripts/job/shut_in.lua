@@ -161,7 +161,7 @@ end
 -- Why it can't get out, when it takes the characters standing round it to close it in; else nil.
 function M.crowd(rec)
   local e = rec.entity
-  if e.vehicle or flood(survey(e, nil, true)).out or not flood(survey(e)).out then return nil end
+  if e.vehicle or flood(survey(e, true)).out or not flood(survey(e)).out then return nil end
   return "I'm shut in by the engineers or players standing round me: send me again once they have moved"
 end
 
@@ -315,14 +315,43 @@ function M.tick(rec)
   return false
 end
 
--- Where to stand before putting a building over `box`, when doing it from here would close the engineer in; else nil.
-function M.would_shut(e, box)
+-- How far past the box the engineer must be asked to stand: the walk there ends within half a tile of the spot.
+local CLEAR = 1
+local BESIDE = CLEAR + 0.05
+
+-- Beside the box, straight from where it stands: the nearest of four such spots it can walk straight to and leave straight from
+-- afterwards. Nil: none of them; the flood knows more.
+local function beside(e, box)
+  local p, spots = e.position, {}
+  for _, spot in ipairs({{x = box.right_bottom.x + BESIDE, y = p.y}, {x = box.left_top.x - BESIDE, y = p.y},
+      {x = p.x, y = box.right_bottom.y + BESIDE}, {x = p.x, y = box.left_top.y - BESIDE}}) do
+    spots[#spots + 1] = {spot = spot, far = (spot.x - p.x) ^ 2 + (spot.y - p.y) ^ 2, order = #spots}
+  end
+  table.sort(spots, function(a, b) if a.far ~= b.far then return a.far < b.far end return a.order < b.order end)
+  for _, s in ipairs(spots) do
+    if walkable.straight(e, p, s.spot) and walkable.straight_out(e, s.spot, box) then return s.spot end
+  end
+end
+
+-- Whether the engineer's body is in the footprint, as the game measures it: its box against the building's. (Boxes that only
+-- touch are refused too.)
+function M.over(e, box) return geometry.overlaps(box, geometry.footprint(e.prototype, e.position, 0, 0), -0.01) end
+
+-- Where to stand to put a building over `box`, or nil to stay: the engineer's body is in its footprint, or building from here
+-- would close it in (M.over). Shut in already, or no way
+-- out from anywhere: clear of the footprint all the same, and the escape gets it out. No spot: nil, the game says what it says.
+function M.stand(e, box)
   if e.vehicle then return nil end
-  -- (First with the building there: open then, it is open now too.)
-  local grid = survey(e, box)
-  if opens(grid) then return nil end
+  local over = M.over(e, box)
+  -- (Asked of the game first: straight on, as nearly everywhere, and the ground needn't be read.)
+  if not over and walkable.straight_out(e, e.position, box) then return nil end
+  if over then
+    local spot = beside(e, box)
+    if spot then return spot end
+  end
   local now = survey(e)
-  if not opens(now) then return nil end
+  local grid = walkable.with(now, box)
+  if not over and (opens(grid) or not opens(now)) then return nil end
   -- The nearest point it could stand on now from which the way stays open afterwards.
   local reached = flood(now, nil, function() return false end).seen
   local after, queue, head = {}, {}, 1
@@ -333,13 +362,18 @@ function M.would_shut(e, box)
     end
   end
   local o, best, bd = grid.origin, nil, nil
+  local function weigh(i, j)
+    local x, y = i * STEP, j * STEP
+    if reached[index(i, j)] and (not bd or x * x + y * y < bd)
+        and (o.x + x < box.left_top.x - CLEAR or o.x + x > box.right_bottom.x + CLEAR
+          or o.y + y < box.left_top.y - CLEAR or o.y + y > box.right_bottom.y + CLEAR) then
+      best, bd = {x = o.x + x, y = o.y + y}, x * x + y * y
+    end
+  end
   while queue[head] do
     local i, j = queue[head][1], queue[head][2]
     head = head + 1
-    local x, y = i * STEP, j * STEP
-    local clear = o.x + x < box.left_top.x - 1 or o.x + x > box.right_bottom.x + 1
-      or o.y + y < box.left_top.y - 1 or o.y + y > box.right_bottom.y + 1
-    if clear and reached[index(i, j)] and (not bd or x * x + y * y < bd) then best, bd = {x = o.x + x, y = o.y + y}, x * x + y * y end
+    weigh(i, j)
     for _, d in ipairs(DIRS) do
       local a, b = i + d[1], j + d[2]
       if math.abs(a) <= N and math.abs(b) <= N then
@@ -347,6 +381,9 @@ function M.would_shut(e, box)
         if not after[k] and free(grid, k) then after[k], queue[#queue + 1] = true, {a, b} end
       end
     end
+  end
+  if over and not best then
+    for i = -N, N do for j = -N, N do weigh(i, j) end end
   end
   return best
 end

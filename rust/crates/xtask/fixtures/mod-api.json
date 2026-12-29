@@ -3135,11 +3135,9 @@
     "CONTAINERS": "table",
     "check_drill_spot": "function",
     "chest_item": "function",
-    "clear_spot": "function",
     "container_at_drill": "function",
     "drill_output_note": "function",
     "furnace_input_note": "function",
-    "in_the_way": "function",
     "own_drill": "function",
     "set_furnace": "function",
     "snapped": "function",
@@ -4031,9 +4029,10 @@
   "shut_in": {
     "crowd": "function",
     "lost": "function",
+    "over": "function",
+    "stand": "function",
     "start": "function",
-    "tick": "function",
-    "would_shut": "function"
+    "tick": "function"
   },
   "site": {
     "FARM_ADJACENT": "number",
@@ -4536,7 +4535,10 @@
     "free": "function",
     "index": "function",
     "spot": "function",
-    "survey": "function"
+    "straight": "function",
+    "straight_out": "function",
+    "survey": "function",
+    "with": "function"
   },
   "warm": {
     "load": "function",

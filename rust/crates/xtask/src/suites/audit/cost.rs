@@ -239,10 +239,47 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         r#"local made = {} e.teleport({0, 0})
         for i = 0, 3 do made[#made + 1] = put("stone-furnace", -8 + i * 4, 6) end
         local S, box = mod('shut_in'), {left_top = {x = 2, y = -1}, right_bottom = {x = 4, y = 1}}
-        go = function() assert(S.would_shut(e, box) == nil) end
+        go = function() assert(S.stand(e, box) == nil) end
         clean = function() for _, m in ipairs(made) do m.destroy() end end"#,
     )
     .await?;
+
+    // The same question in a lane between rows of assemblers with their inserters and belts: from beside the footprint, from in it,
+    // and shut in by walls across the lane both ways (the ground has to be read then). (0.01, 0.01 and 1.8 ms.)
+    for (name, limit, work, more) in [
+        (
+            "stand_lane",
+            0.3,
+            0.1,
+            "go = function() S.stand(e, box) end",
+        ),
+        (
+            "stand_lane_in",
+            2.0,
+            0.2,
+            "e.teleport({4, 0}) go = function() assert(S.stand(e, box)) end",
+        ),
+        (
+            "stand_walled",
+            6.0,
+            2.0,
+            "for y = -20, 20 do for _, x in ipairs({-5, 6}) do local p = {x + 0.5, y + 0.5} \
+             if s.can_place_entity{name = 'stone-wall', position = p, force = f} then made[#made + 1] = put('stone-wall', p[1], p[2]) end end end \
+             go = function() S.stand(e, box) end",
+        ),
+    ] {
+        let code = format!(
+            r#"local made = {{}} e.teleport({{0.5, 0.5}})
+            for row = -2, 2 do local y = row * 9 + 5 for x = -12, 12, 3 do
+              made[#made + 1] = put("assembling-machine-1", x + 0.5, y + 0.5)
+              made[#made + 1] = put("inserter", x + 0.5, y + 2.5) made[#made + 1] = put("inserter", x + 0.5, y - 1.5) end
+              for x = -14, 14 do made[#made + 1] = put("transport-belt", x + 0.5, y + 3.5) end end
+            local S, box = mod('shut_in'), mod('geometry').footprint(prototypes.entity['stone-furnace'], {{x = 4, y = 0}}, 0, 0)
+            {more}
+            clean = function() for _, m in ipairs(made) do m.destroy() end end"#
+        );
+        timed(server, name, limit, work, &code).await?;
+    }
 
     // A lab's place by the base's forty nearest poles, with room for a pole everywhere and for a lab nowhere: a share a decision, and
     // the same no in the end. (19 ms; asking every spot anew for each pole took 342.)

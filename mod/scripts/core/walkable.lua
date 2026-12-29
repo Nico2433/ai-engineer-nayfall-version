@@ -13,29 +13,33 @@ local SQUEEZE = 0.2
 local DIRS, NONE = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}, {}
 local function index(i, j) return (j + N) * SIDE + i + N + 1 end
 
--- The blocking things round `e`, and which of the flood's points each covers. `extra`: a box not there yet. `crowd`: characters
--- block too (they walk off by themselves, so they are left out of what is taken down).
-local function survey(e, extra, crowd)
+-- The flood's points round `o` that `box` covers: `each(k)`.
+local function cover(o, box, each)
+  local l, t, r, b = box.left_top.x - o.x, box.left_top.y - o.y, box.right_bottom.x - o.x, box.right_bottom.y - o.y
+  local pad = HALF + SQUEEZE
+  for j = math.max(-N, math.floor((t - pad) / STEP) + 1), math.min(N, math.ceil((b + pad) / STEP) - 1) do
+    for i = math.max(-N, math.floor((l - pad) / STEP) + 1), math.min(N, math.ceil((r + pad) / STEP) - 1) do
+      -- (Right beside the engineer only what it really stands against: it may stand flush with a wall.)
+      local x, y = i * STEP, j * STEP
+      if math.abs(i) > 2 or math.abs(j) > 2 or (x > l - HALF and x < r + HALF and y > t - HALF and y < b + HALF) then each(index(i, j)) end
+    end
+  end
+end
+
+-- The blocking things round `e`, and which of the flood's points each covers. `crowd`: characters block too (they walk off by
+-- themselves, so they are left out of what is taken down).
+local function survey(e, crowd)
   local surface, o = e.surface, {x = e.position.x, y = e.position.y}
   local area = {{o.x - N * STEP - 1, o.y - N * STEP - 1}, {o.x + N * STEP + 1, o.y + N * STEP + 1}}
   local things, at = {}, {}
   local function add(box, entity)
     local n = #things + 1
     things[n] = {entity = entity, box = box}
-    local l, t, r, b = box.left_top.x - o.x, box.left_top.y - o.y, box.right_bottom.x - o.x, box.right_bottom.y - o.y
-    local pad = HALF + SQUEEZE
-    for j = math.max(-N, math.floor((t - pad) / STEP) + 1), math.min(N, math.ceil((b + pad) / STEP) - 1) do
-      for i = math.max(-N, math.floor((l - pad) / STEP) + 1), math.min(N, math.ceil((r + pad) / STEP) - 1) do
-        -- (Right beside the engineer only what it really stands against: it may stand flush with a wall.)
-        local x, y = i * STEP, j * STEP
-        if math.abs(i) > 2 or math.abs(j) > 2 or (x > l - HALF and x < r + HALF and y > t - HALF and y < b + HALF) then
-          local k = index(i, j)
-          local of = at[k]
-          if not of then of = {} at[k] = of end
-          of[#of + 1] = n
-        end
-      end
-    end
+    cover(o, box, function(k)
+      local of = at[k]
+      if not of then of = {} at[k] = of end
+      of[#of + 1] = n
+    end)
   end
   for _, c in ipairs(surface.find_entities_filtered{area = area, collision_mask = "player"}) do
     -- (Its own force's gates open for it.)
@@ -48,11 +52,40 @@ local function survey(e, extra, crowd)
     -- (At a shore the game lets a character stand inside a water tile's box: what it already stands in doesn't close it in.)
     if not geometry.overlaps(box, body) then add(box) end
   end
-  if extra then add(extra) end
   return {origin = o, things = things, at = at}
 end
 
+-- The same grid with a box that isn't there yet in it too.
+local function with(grid, box)
+  local extra = {}
+  cover(grid.origin, box, function(k) extra[k] = true end)
+  return {origin = grid.origin, things = grid.things, at = grid.at, extra = extra}
+end
+
+-- Whether nothing that blocks a body stands on the straight way from `from` to `to` (along x or y), nor `box`, not there yet.
+-- (A yes is sure; a no is only that this way isn't: the flood knows of bends.)
+local function straight(e, from, to, box)
+  local pad = HALF + SQUEEZE
+  local area = geometry.box(math.min(from.x, to.x) - pad, math.min(from.y, to.y) - pad, math.max(from.x, to.x) + pad,
+    math.max(from.y, to.y) + pad)
+  if box and geometry.overlaps(area, box) then return false end
+  local surface = e.surface
+  for _, c in ipairs(surface.find_entities_filtered{area = area, collision_mask = "player"}) do
+    if c ~= e and c.type ~= "character" and not (c.type == "gate" and c.force == e.force) then return false end
+  end
+  return surface.count_tiles_filtered{area = area, collision_mask = "player", limit = 1} == 0
+end
+
+-- Whether a straight way leads from `from` out of the flood's reach, `box` standing.
+local function straight_out(e, from, box)
+  for _, d in ipairs(DIRS) do
+    if straight(e, from, {x = from.x + d[1] * N * STEP, y = from.y + d[2] * N * STEP}, box) then return true end
+  end
+  return false
+end
+
 local function free(grid, k, gone)
+  if grid.extra and grid.extra[k] then return false end
   for _, n in ipairs(grid.at[k] or NONE) do
     if not (gone and gone[n]) then return false end
   end
@@ -83,7 +116,7 @@ local function flood(grid, gone, goal)
             seen[k] = index(i, j)
             queue[#queue + 1] = {x, y}
           else
-            for _, n in ipairs(grid.at[k]) do touched[n] = true end
+            for _, n in ipairs(grid.at[k] or NONE) do touched[n] = true end
           end
         end
       end
@@ -233,5 +266,7 @@ end
 
 M.STEP, M.N, M.SIDE, M.DIRS = STEP, N, SIDE, DIRS
 M.index, M.free, M.survey, M.flood = index, free, survey, flood
+M.with, M.straight, M.straight_out = with, straight, straight_out
+M.with, M.straight, M.straight_out = with, straight, straight_out
 
 return M

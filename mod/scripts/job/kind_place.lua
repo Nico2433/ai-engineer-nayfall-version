@@ -16,7 +16,7 @@ local jobs_walking = require("scripts.job.jobs_walking")
 local jobs_find = require("scripts.job.jobs_find")
 local put_down = require("scripts.job.put_down")
 local jobs_place_spot = require("scripts.job.jobs_place_spot")
-local CONTAINERS, check_drill_spot, chest_item, container_at_drill, drill_output_note, furnace_input_note, in_the_way, own_drill, snapped, tile_of = jobs_place_spot.CONTAINERS, jobs_place_spot.check_drill_spot, jobs_place_spot.chest_item, jobs_place_spot.container_at_drill, jobs_place_spot.drill_output_note, jobs_place_spot.furnace_input_note, jobs_place_spot.in_the_way, jobs_place_spot.own_drill, jobs_place_spot.snapped, jobs_place_spot.tile_of
+local CONTAINERS, check_drill_spot, chest_item, container_at_drill, drill_output_note, furnace_input_note, own_drill, snapped, tile_of = jobs_place_spot.CONTAINERS, jobs_place_spot.check_drill_spot, jobs_place_spot.chest_item, jobs_place_spot.container_at_drill, jobs_place_spot.drill_output_note, jobs_place_spot.furnace_input_note, jobs_place_spot.own_drill, jobs_place_spot.snapped, jobs_place_spot.tile_of
 local jobs_policy = require("scripts.job.jobs_policy")
 local craft_one, by_build_order, by_itself = jobs_policy.craft_one, jobs_policy.by_build_order, jobs_policy.by_itself
 local jobs_gather = require("scripts.job.jobs_gather")
@@ -120,15 +120,13 @@ local function blocked(rec, job, answer)
   -- (Ore under it never blocks; naming it would only send the AI looking for another patch.)
   for _, t in ipairs(answer.things) do
     local other = t.entity
-    if other ~= e or in_the_way(e, job) then
-      blockers[#blockers + 1] = t
-      -- (A small model kept putting inserters and chests on the tower of a farm goal it had just started.)
-      local held = not goal_note and other.force == e.force and ground.reserved(rec, other.bounding_box)
-      -- (Not told to the goal's own job: a step of it carries no `auto` of its own.)
-      local auto = job.auto or (rec.job and rec.job.auto)
-      if held and held.goal and not (auto and auto.goal_id == held.goal) then
-        goal_note = reserved_words(held)
-      end
+    blockers[#blockers + 1] = t
+    -- (A small model kept putting inserters and chests on the tower of a farm goal it had just started.)
+    local held = not goal_note and other.force == e.force and ground.reserved(rec, other.bounding_box)
+    -- (Not told to the goal's own job: a step of it carries no `auto` of its own.)
+    local auto = job.auto or (rec.job and rec.job.auto)
+    if held and held.goal and not (auto and auto.goal_id == held.goal) then
+      goal_note = reserved_words(held)
     end
   end
   local free = #blockers > 0 and free_spot(rec, job)

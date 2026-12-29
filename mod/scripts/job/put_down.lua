@@ -6,8 +6,6 @@ local ledger = require("scripts.knowledge.goals_ledger")
 local ground = require("scripts.job.ground")
 local shut_in = require("scripts.job.shut_in")
 local approach = require("scripts.job.jobs_walking").approach
-local jobs_place_spot = require("scripts.job.jobs_place_spot")
-local clear_spot, in_the_way = jobs_place_spot.clear_spot, jobs_place_spot.in_the_way
 local geometry = require("scripts.core.geometry")
 
 local M = {}
@@ -110,34 +108,18 @@ function M.tick(rec, job, part, ask)
   end
   if part.entity then
     if clear(e, st, rec, part) then return nil end
-    if part.row == "order" then
-      if answer.refused then
-        -- Standing on the spot blocks placement: step to a clear spot beside it once and retry.
-        local spot = not st.stepped and clear_spot(e, part)
-        if spot then
-          st.stepped = true
-          aside(job, st, spot)
-          return nil
-        end
-        return nil, {code = "game", answer = answer}
-      end
-      -- A piece that would close the engineer in (the last of a ring it is building round itself): it steps outside first.
-      if not st.ringed then
-        st.ringed = true
-        local spot = prototypes.entity[part.entity].collision_mask.layers.player and shut_in.would_shut(e, box_of(part))
-        if spot then
-          aside(job, st, spot)
-          return nil
-        end
-      end
-    elseif not st.stepped and in_the_way(e, part) then
+    -- Where to stand for this, asked once, and only for what blocks a body: out of the footprint, or out of a ring it is closing.
+    if not st.stepped and prototypes.entity[part.entity].collision_mask.layers.player then
       st.stepped = true
-      local spot = clear_spot(e, part)
+      local box = box_of(part)
+      -- (A ghost asks only when it stands in the footprint.)
+      local spot = (part.row == "order" or shut_in.over(e, box)) and shut_in.stand(e, box)
       if spot then
         aside(job, st, spot)
         return nil
       end
     end
+    if part.row == "order" and answer.refused then return nil, {code = "game", answer = answer} end
   end
   local no = ask.look and ask.look(rec, job)
   if no then return nil, {code = "look", why = no} end

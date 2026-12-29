@@ -43,11 +43,9 @@ flowchart TD
 | `get` | `job/kind_place.lua` `start`, `tick`; `job/jobs_gather.lua` `start_gathering` | `game/drill` |
 | `walk`, `clear` | `job/put_down.lua` `tick`, `clear` | `tasks/walled-build` |
 | `free`, `blocked` | `job/kind_place.lua` `free_spot`; `core/geometry.lua` `in_the_way` | `tasks/tower-spot`, `tasks/big-blocker` |
-| `aside` | `job/jobs_place_spot.lua` `clear_spot` | no case |
-| `shut`, `out` | `job/shut_in.lua` `would_shut` | `tasks/ring-leaves` |
+| `aside` | `job/shut_in.lua` `stand` | `building/aside` |
+| `shut`, `out` | `job/shut_in.lua` `stand` | `tasks/ring-leaves` |
 | `put`, `done` | `job/build_site.lua` `create`, `finish` | `game/place`, `full/chest` |
-
-No case: `aside`.
 
 A drill placed with a chest at its output goes up together with the chest, or not at all. The same building in another tier standing there is replaced. A build for a goal is refused near an enemy nest.
 
