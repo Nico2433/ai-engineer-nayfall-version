@@ -25,7 +25,15 @@ local function repair_pack(e)
     if stack then return stack, name end
   end
 end
-local PACKS = 2 -- packs fetched or crafted at a time
+local PACKS, MOST = 2, 50 -- packs crafted at a time, and looked for (a place that gives those will do); the most a trip brings
+-- How many packs `name` the buildings of `queue` take, by what each lacks: a trip brings them all, so far as the place has them.
+local function packs_for(queue, name)
+  local item, points = prototypes.item[name], 0
+  for _, ent in ipairs(queue) do
+    if ent.valid then points = points + (ent.max_health - ent.health) / ((item.speed or 1) * (ent.prototype.repair_speed_modifier or 1)) end
+  end
+  return math.min(math.max(math.ceil(points / item.get_durability("normal")), PACKS), MOST)
+end
 -- Whether there is something to repair with: held, being made or makeable now, or had somewhere (the engine's word; also while it
 -- doesn't know yet).
 local function packs_to_be_had(rec)
@@ -67,7 +75,7 @@ local function fetching(rec, job)
     local a = M.supplies(rec, name, PACKS)
     if a.lines[1] then
       local steps = {}
-      M.supply_takes(rec, a, name, PACKS, steps, "gear")
+      M.supply_takes(rec, a, name, packs_for(job.queue, name), steps, "gear")
       job.current = jobs.kinds.steps.start(rec, {steps = steps, tolerant = true, describe = "getting " .. name})
       job.current.kind = "steps"
       -- (Where this errand set out from: a bite near there still gets it, however far out it is by then, combat/sally.)

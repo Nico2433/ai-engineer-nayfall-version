@@ -35,6 +35,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("mendpack") {
         session.server(options(), mend_pack).await?;
+        session.server(options(), mend_many).await?;
     }
     if wanted("ownpack") {
         session.server(options(), read::own_pack).await?;
@@ -322,5 +323,89 @@ async fn mend_pack(server: &Server) -> R<()> {
             .await?;
         println!("mendpack, {what}: {done}");
     }
+    Ok(())
+}
+
+/// Twelve walls near gone and forty packs in its own chest 60 tiles off: one trip brings what they all take. And a car with an empty tank, the
+/// base not looked through yet: it says so (it raised: the file's own `supply` hid the engine's).
+async fn mend_many(server: &Server) -> R<()> {
+    let case = "defense/mendpack";
+    let _feed = super::kitnext::world(server).await?;
+    server.lua(&flat(120, true)).await?;
+    super::holds::field(server, "").await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface r.memory=nil r.defense={kit_on=false} \
+        e.force.recipes['repair-pack'].enabled=false storage.t_walls={} \
+        local c=s.create_entity{name='steel-chest',position={60.5,0.5},force=e.force} c.insert{name='repair-pack',count=40} mod('core.built').add(r,c) \
+        storage.t_packs=c for i=1,12 do local w=s.create_entity{name='stone-wall',position={-12.5+i,6.5},force=e.force} mod('core.built').add(r,w) \
+        w.health=10 storage.t_walls[i]=w mod('guard_places').damaged(w) end rcon.print(1)").await?;
+    let first = server
+        .until(&format!("{case}: many: the first take"), 60.0, async || {
+            let left = modl(
+                server,
+                "rcon.print(storage.t_packs.get_item_count('repair-pack'))",
+            )
+            .await?;
+            Ok((left.trim() != "40").then(|| left.trim().to_string()))
+        })
+        .await?;
+    let whole = server
+        .until(&format!("{case}: many: all are mended"), 90.0, async || {
+            let now = modl(server, "local n=0 for _,w in ipairs(storage.t_walls) do if w.health<w.max_health then n=n+1 end end \
+                rcon.print(n..' '..storage.t_packs.get_item_count('repair-pack'))").await?;
+            Ok(now.trim().strip_prefix("0 ").map(str::to_string))
+        })
+        .await?;
+    check!(
+        case,
+        first == whole,
+        "one trip brings them all: {first} left after the first take, {whole} at the end"
+    );
+    // (A base too big to be read in the call that asks: else it counts as read at once.)
+    modl(server, "settings.global['ai-engineer-use-force-production']={value=true} local e=storage.engineers[0].entity for x=0,49 do for y=0,29 do local c=e.surface.create_entity{name='wooden-chest',position={20+x*1.5,20+y*1.5},force=e.force} \
+        c.insert{name='iron-plate',count=1} end end rcon.print(1)").await?;
+    let said = modl(server, "local r=storage.engineers[0] local e=r.entity r.job=nil e.surface.create_entity{name='car',position={e.position.x+4,e.position.y+4},force=e.force} \
+        storage.base_supply=nil local ok,x=pcall(mod('tools').run,0,'drive',{x=0,y=40}) rcon.print(tostring(ok)..' '..(type(x)=='table' and x.message or tostring(x)))").await?;
+    println!(
+        "mendpack, many: {first} left; a dry car, unread: {}",
+        said.trim()
+    );
+    check!(
+        case,
+        said.contains("still looking"),
+        "a dry car while the base is unread: {}",
+        said.trim()
+    );
+    // Told to drive a fuelled car with an empty gun, the only rounds far off in its own chest: it drives, and doesn't run for them.
+    server.lua(&flat(320, true)).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface r.job=nil \
+        for _,x in pairs(s.find_entities_filtered{name={'car','steel-chest','stone-wall','wooden-chest'}}) do x.destroy() end e.clear_items_inside() e.teleport({0,0}) \
+        local v=s.create_entity{name='car',position={4,4},force=e.force} v.get_fuel_inventory().insert{name='coal',count=20} \
+        local c=s.create_entity{name='steel-chest',position={280.5,0.5},force=e.force} c.insert{name='firearm-magazine',count=400} mod('core.built').add(r,c) rcon.print(1)").await?;
+    server
+        .until(
+            &format!("{case}: many: the base is read"),
+            60.0,
+            async || {
+                let got = modl(
+                    server,
+                    "rcon.print(tostring(mod('base_supply').look_over(storage.engineers[0])))",
+                )
+                .await?;
+                Ok((got.trim() == "true").then_some(()))
+            },
+        )
+        .await?;
+    let drive = server
+        .until(&format!("{case}: many: it answers"), 60.0, async || {
+            let got = modl(server, "local ok,x=pcall(mod('tools').run,0,'drive',{x=0,y=40}) rcon.print(tostring(ok)..' '..serpent.line(x))").await?;
+            Ok((!got.contains("still looking")).then(|| got.trim().to_string()))
+        })
+        .await?;
+    println!("mendpack, many: a fuelled car, rounds 280 off: {drive}");
+    check!(
+        case,
+        drive.starts_with("true") && !drive.contains("fetching"),
+        "it drives without going 280 tiles for rounds: {drive}"
+    );
     Ok(())
 }

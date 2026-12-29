@@ -242,7 +242,7 @@ local function fuel_up(e, v, asked)
   end
   return line, runs_for(e, v)
 end
-local function supply(rec, e, v)
+local function put_in(rec, e, v)
   local put = {}
   put[#put + 1] = fuel_up(e, v)
   -- Every gun of the vehicle gets the best ammo the engineer carries for it (defense.fill_vehicle: the same choice as arm, against the enemies near the vehicle).
@@ -548,7 +548,7 @@ jobs.kinds.drive = {
         if wait_for_robots(rec, job) then return nil end
         local busy = route.seated(rec, v)
         if busy then util.fail(busy) end
-        job.supplied = supply(rec, e, v)
+        job.supplied = put_in(rec, e, v)
         local seated
         v, seated = route.seat(rec, v)
         job.vehicle = v
