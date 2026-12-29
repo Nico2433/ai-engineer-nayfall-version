@@ -57,6 +57,24 @@ const SCENES: &[Scene] = &[
         ],
     },
     Scene {
+        name: "find counts each quality apart",
+        on: true,
+        setup: concat!(
+            mixed!(),
+            "fed(20.5,8.5,'iron-plate',7,'steel-chest') thing(20.5,8.5).clear_items_inside() thing(20.5,8.5).insert{name='iron-plate',count=9,quality='uncommon'}"
+        ),
+        act: "",
+        meanwhile: "T.t=helpers.table_to_json(mod('tools').run(0,'find',{name='gun-turret'})) T.p=helpers.table_to_json(mod('tools').run(0,'find',{name='iron-plate'}))",
+        want: &[
+            "T.t:find('35 gun-turret',1,true)==nil",
+            "T.t:find('5 gun-turret',1,true)~=nil",
+            "T.t:find('30 uncommon',1,true)~=nil",
+            "T.p:find('9 uncommon iron-plate',1,true)~=nil",
+            "T.p:find('you may take',1,true)==nil",
+            "T.p:find('I fetch the normal quality only',1,true)~=nil",
+        ],
+    },
+    Scene {
         name: "arm with turrets of another quality in the base's chest",
         on: true,
         setup: "fed(20.5,0.5,'gun-turret',60).insert{name='gun-turret',count=30,quality='uncommon'} fed(20.5,4.5,'firearm-magazine',150) e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
