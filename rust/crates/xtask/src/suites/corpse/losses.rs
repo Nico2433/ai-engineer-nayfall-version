@@ -425,7 +425,8 @@ async fn thirteenth(server: &Server) -> R<()> {
         "{got}"
     );
     modl(server, &format!("local r = storage.engineers[710] mod('engineer_body').respawn({{surface = game.surfaces[1], force = game.forces.player, color = {{1, 1, 1}}}}, r) \
-        r.entity.clear_items_inside() mod('tools').run(710, 'pick_up', {{x = {}, y = {}}}) rcon.print(1)", got["at"]["x"], got["at"]["y"])).await?;
+        r.entity.clear_items_inside() r.corpse_forgotten = true mod('tools').run(710, 'pick_up', {{x = {}, y = {}}}) rcon.print(1)", got["at"]["x"], got["at"]["y"])).await?;
+    // (No trip of its own from here: one that fetched any of the twelve would make room, and what is said below would be another.)
     let taken = server
         .until("the thirteenth corpse to be picked up", 60.0, async || {
             let v = modj(server, "local got for _, ev in ipairs(storage.events) do if ev.engineer == 710 and ev.kind == 'job_done' then got = ev.data.result end end rcon.print(helpers.table_to_json({got = got}))").await?;
@@ -438,7 +439,9 @@ async fn thirteenth(server: &Server) -> R<()> {
         20,
         "what the note says can be done"
     );
-    // (The same fight goes on: it dies again with little, and the summary of that says the same.)
+    // (The same fight goes on: it dies again with little, and the summary of that says the same. A look for corpses comes first:
+    // it stands within reach of one of the twelve.)
+    wait_ticks(server, 180).await?;
     modl(server, "local e = storage.engineers[710].entity e.clear_items_inside() e.insert{name = 'iron-plate', count = 20} e.die() rcon.print(1)").await?;
     let summary = server
         .until("the fight's summary", 30.0, async || {
