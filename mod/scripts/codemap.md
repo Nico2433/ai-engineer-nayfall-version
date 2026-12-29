@@ -104,7 +104,7 @@ To add a job kind:
 | `job/jobs.lua` | Facade, the only writer of `rec.job`: start, set aside, resume, finish, and every way a job ends; the registry of kinds |
 | `job/jobs_shared.lua` | The tables the parts share |
 | `job/jobs_policy.lua` | The hand-mining limit, notes on fuel and home |
-| `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
+| `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets; why a walk was refused, as a code with its words |
 | `job/shut_in.lua` | The engineer closed in by buildings, in a gap or in a ring whose walls are all within 64 tiles: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests are given to it (`allowed_chests`, `given_chests`, `given`), chest groups, `/ai supply` |
 | `job/jobs_break.lua` | Who has the engineer (`may_break`): what may cut its job (danger, a reload, a sally) and what takes it when free, in one order (corpse, queue and blocks, standing orders, turrets after a loss, its own rounds); each part says when it is due (`deaths.due`, `jobs.queued`, `memory.replace_due`, `memory.keep_due`, `guard_places.due`) |

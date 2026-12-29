@@ -107,9 +107,9 @@ function P.init(M, shared)
     return best, resource
   end
 
-  -- A goal whose job or block was refused for another force's gun (`guns`: rec.guns_refused) waits for that gun to be gone.
+  -- A goal whose job or block was refused for another force's gun (`guns`: MOVEMENT's no) waits for that gun to be gone.
   function M.block_on_guns(rec, goal, guns)
-    M.block(rec, goal, "ENEMY_NEAR", guns.message .. ": it goes on by itself once that gun is gone", guns)
+    M.block(rec, goal, "ENEMY_NEAR", guns.words .. ": it goes on by itself once that gun is gone", guns.by)
   end
 
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.

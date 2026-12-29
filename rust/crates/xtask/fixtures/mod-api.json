@@ -1951,7 +1951,6 @@
     "notice": "function",
     "off_nests": "function",
     "reach": "function",
-    "refused_by_gun": "function",
     "sends": "function",
     "spared": "function",
     "spawned": "function",
@@ -4507,6 +4506,7 @@
     "turret_total": "function",
     "unexpected": "function",
     "unlockers": "function",
+    "walk_no": "function",
     "warm_ok": "function",
     "why_kept": "function",
     "words": "function"

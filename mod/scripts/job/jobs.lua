@@ -459,7 +459,7 @@ end
 
 local function end_job(rec, job, ok, result)
   local churned = churn.judge(rec, job, ok)
-  if churned then ok, result = false, churned end
+  if churned then ok, result, job.no = false, churned, nil end
   M.log(rec, ok and "done" or "failed", job)
   M.release(job)
   rec.job = nil
@@ -587,6 +587,7 @@ local function tick_one(rec, eid)
       if not (type(result) == "table" and result.expected) then
         log("[ai-engineer] job " .. tostring(job.kind) .. " raised an unexpected error: " .. serpent.line(result))
       end
+      job.no = util.walk_no(result) -- (only the words go on: who asks why reads this)
       finish(rec, job, false, type(result) == "table" and result.message or tostring(result))
     elseif result then
       finish(rec, job, true, result)
