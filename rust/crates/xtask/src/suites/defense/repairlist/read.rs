@@ -508,3 +508,56 @@ pub(super) async fn ask_only(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Each way to stop, what came after, and what each who asks is told then: printed, one line each, without a tick between. Only calls
+/// the mod had before there was one mark, so the same table comes from both sides of that change.
+pub(super) async fn stop_table(server: &Server) -> R<()> {
+    let case = "stoptable";
+    let _feed = kitnext::world(server).await?;
+    fresh(server, "for _,t in ipairs({'steam-power','electronics','automation-science-pack'}) do e.force.technologies[t].researched=true end local t=e.force.technologies['logistic-science-pack'] for _,p in pairs(t.prerequisites) do p.researched=true end t.researched=false e.force.add_research(t) assert(e.force.current_research,'no research') local lab=put('lab',6,6) local w=put('stone-wall',10.5,0.5) w.health=10 P.damaged(w) \
+        e.insert{name='repair-pack',count=5} e.insert{name='automation-science-pack',count=50} \
+        mod('tools').run(rec.id,'memory',{action='order',text='keep the labs fed',keep='labs',x=6,y=6,radius=10}) \
+        local c=s.create_entity{name='character-corpse',position={30,30}} storage.t_corpse={entity=c,position={x=30,y=30},surface=s.name,tick=game.tick,items=0,gear={}}").await?;
+    let rows = ask(server, "local J,chat,K=mod('jobs'),mod('bridge_chat'),mod('autopilot_keep') local memory=rec.memory \
+        local function tool(a) mod('tools').run(rec.id,'stop',a) end \
+        local function clear() chat.clear({index=0,print=function() end},rec.id) end \
+        local ways={ \
+          {'chat',function() say('stop') end}, \
+          {'tool off',function() tool({}) end}, \
+          {'tool off crafting',function() tool({crafting=true}) end}, \
+          {'tool on',function() storage.keep_busy={[rec.id]=true} tool({}) storage.keep_busy={} end}, \
+          {'tool on crafting',function() storage.keep_busy={[rec.id]=true} tool({crafting=true}) storage.keep_busy={} end}, \
+          {'clear, a death',function() rec.corpses={storage.t_corpse} clear() end}, \
+          {'clear',function() rec.corpses=nil clear() end}} \
+        local after={{'nothing',function() end},{'message',function() say('carry on') end}, \
+          {'autopilot on',function() chat.switch_busy(rec.id,true) chat.switch_busy(rec.id,false) end}, \
+          {'recover_corpse',function() rec.corpses={storage.t_corpse} pcall(J.start,rec,'recover_corpse',{}) J.cancel(rec) end}} \
+        for _,w in ipairs(ways) do after[#after+1]={'then '..w[1],w[2]} end \
+        for _,w in ipairs(ways) do after[#after+1]={'recovered, then '..w[1],function() rec.corpses={storage.t_corpse} pcall(J.start,rec,'recover_corpse',{}) J.cancel(rec) w[2]() end} end \
+        local function yes(x) return x and '1' or '0' end \
+        local out={} for _,w in ipairs(ways) do for _,a in ipairs(after) do \
+          rec.memory,rec.corpses=memory,nil storage.keep_busy={} say('carry on') J.cancel(rec) \
+          w[2]() J.cancel(rec) a[2]() storage.ai_turn={} storage.keep_busy={} rec.defense.kit_on=true \
+          local function may(why) return yes(J.may_break(rec,why)) end \
+          rec.corpses={storage.t_corpse} local line='corpse='..may('corpse') \
+          local listed=mod('tools').run(rec.id,'memory',{action='list'}).held or '' \
+          rec.corpses=nil line=line..' replace='..may('replace')..' keep_fed='..may('keep_fed') rec.keep_at=0 line=line..' keeps='..yes(K.action(rec)) \
+          rec.memory=nil line=line..' repairs='..may('repairs')..' pack='..may('pack')..' sally='..may('sally')..' crafts_held='..yes(mod('crafts').held(rec)) \
+          line=line..' says:'..yes(listed:find('standing orders',1,true))..yes(listed:find('walk back',1,true))..yes(listed:find('mending',1,true)) \
+          out[#out+1]=w[1]..' | '..a[1]..' | '..line end end \
+        rec.memory=memory rcon.print(helpers.table_to_json(out))").await?;
+    let rows: Vec<&str> = rows
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    for row in &rows {
+        println!("{case}\t{row}");
+    }
+    check!(
+        "defense/stoptable",
+        rows.len() == 126,
+        "rows: {}",
+        rows.len()
+    );
+    Ok(())
+}

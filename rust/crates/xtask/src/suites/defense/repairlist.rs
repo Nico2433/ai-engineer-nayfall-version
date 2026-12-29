@@ -68,6 +68,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("stopmend") {
         session.server(packed()?, read::stop_mend).await?;
     }
+    if wanted("stoptable") {
+        session.server(packed()?, read::stop_table).await?;
+    }
     if wanted("robotsask") {
         session.server(options(), read::robots_ask).await?;
     }
