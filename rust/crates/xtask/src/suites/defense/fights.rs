@@ -368,7 +368,8 @@ async fn run_from(server: &Server, biters: &str) -> R<Ran> {
             if chased.is_none() && n > 0.0 {
                 chased = Some((mx, my));
             }
-            if (px - ax).hypot(py - ay) <= 1.5 {
+            // (The first arrival: swarmed afterwards, their middle is by the turret and the spot moves.)
+            if !r.there && (px - ax).hypot(py - ay) <= 1.5 {
                 r.there = true;
                 r.behind =
                     chased.is_some_and(|(x, y)| x * ax + y * ay < 0.0 && x * px + y * py < 0.0);
