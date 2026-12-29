@@ -18,6 +18,21 @@ pub(super) async fn held(server: &Server, feed: &mut Feed, bad: &mut Vec<String>
     if !slots.starts_with("pistol(firearm-magazine)") {
         bad.push(format!("armheld: {}", slots.trim()));
     }
+    // A fight holds a slot with no gun in it, and a gun waits in the pack with no other slot free.
+    reset(server, feed).await?;
+    let got = modl(
+        server,
+        "local r=storage.engineers[0] local e=r.entity local g,a=e.get_inventory(defines.inventory.character_guns),e.get_inventory(defines.inventory.character_ammo) \
+         g[2].set_stack{name='submachine-gun'} a[2].set_stack{name='firearm-magazine',count=50} g[3].set_stack{name='shotgun'} a[3].set_stack{name='shotgun-shell',count=50} \
+         local m=e.get_main_inventory() assert(m.insert{name='rocket-launcher'}==1) m.insert{name='explosive-rocket',count=100} \
+         r.job={kind='clear',holds={slot=1,ammo='firearm-magazine'}} local ok,err=pcall(mod('defense').arm,r,{quiet=true}) r.job=nil \
+         rcon.print(ok and (g[1].valid_for_read and g[1].name or 'left empty') or tostring(err))",
+    )
+    .await?;
+    println!("read\tarmheld\tno gun: {}", got.trim());
+    if got.trim() != "left empty" {
+        bad.push(format!("armheld, no gun in the held slot: {}", got.trim()));
+    }
     Ok(())
 }
 
@@ -38,6 +53,53 @@ pub(super) async fn full(server: &Server, feed: &mut Feed, bad: &mut Vec<String>
     println!("read\tarmfull\t{}", slots.trim());
     if !slots.contains("pistol(piercing-rounds-magazine)") {
         bad.push(format!("armfull: {}", slots.trim()));
+    }
+    Ok(())
+}
+
+/// Sixteen minutes of the kit's own passes with a kit chest and the makings of a launcher: a gun it makes is one it wears, so there
+/// is one and no more. With nothing to make rockets of there is none.
+pub(super) async fn made_once(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    for (scene, third, explosives, want) in [
+        ("full", true, 200, 1),
+        ("free slot", false, 200, 1),
+        ("no rounds", true, 0, 0),
+    ] {
+        reset(server, feed).await?;
+        chest(server, "kit", 3.5, 0.5, "{}").await?;
+        role(server, 3.5, 0.5, "kit").await?;
+        let start = modl(
+            server,
+            &format!(
+                "local r=storage.engineers[0] local e=r.entity local g,a=e.get_inventory(defines.inventory.character_guns),e.get_inventory(defines.inventory.character_ammo) \
+                 local worn={{{{'submachine-gun','firearm-magazine'}},{{'pistol','firearm-magazine'}},{third} and {{'shotgun','shotgun-shell'}} or nil}} \
+                 for i,w in ipairs(worn) do g[i].set_stack{{name=w[1]}} a[i].set_stack{{name=w[2],count=100}} end \
+                 for _,n in ipairs({{'iron-plate','iron-gear-wheel','electronic-circuit'}}) do e.insert{{name=n,count=200}} end \
+                 if {explosives}>0 then e.insert{{name='explosives',count={explosives}}} end \
+                 r.defense={{kit_on=true}} game.speed=100 rcon.print(game.tick)"
+            ),
+        )
+        .await?;
+        let start: f64 = start.trim().parse().map_err(|_| "kitmade: no tick")?;
+        server
+            .until("sixteen minutes of the kit's passes", 600.0, async || {
+                let now = num(server, "rcon.print(game.tick)").await?;
+                Ok((now >= start + 57600.0).then_some(()))
+            })
+            .await?;
+        let got = modl(
+            server,
+            "game.speed=1 local e=storage.engineers[0].entity local c=game.surfaces[1].find_entities_filtered{name='steel-chest'}[1] \
+             local g,a=e.get_inventory(defines.inventory.character_guns),e.get_inventory(defines.inventory.character_ammo) local worn,loaded='no',0 \
+             for i=1,#g do if g[i].valid_for_read and g[i].name=='rocket-launcher' then worn='yes' loaded=a[i].valid_for_read and a[i].count or 0 end end \
+             rcon.print((e.get_item_count('rocket-launcher')+c.get_item_count('rocket-launcher'))..' launchers, '..c.get_item_count('rocket-launcher')..' in the chest, worn '..worn \
+             ..', rockets '..(e.get_item_count('rocket')+c.get_item_count('rocket'))..' ('..loaded..' loaded)')",
+        )
+        .await?;
+        println!("read\tkitmade\t{scene}: {}", got.trim());
+        if !got.trim().starts_with(&format!("{want} launchers")) {
+            bad.push(format!("kitmade {scene}: {}", got.trim()));
+        }
     }
     Ok(())
 }
