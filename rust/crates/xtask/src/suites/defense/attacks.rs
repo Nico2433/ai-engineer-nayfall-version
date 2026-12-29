@@ -685,15 +685,22 @@ pub(super) async fn fight_told(server: &Server, feed: &mut Feed) -> R<()> {
         3,
         "quiet for long, bitten again: said again"
     );
-    // The base's fight is another: its first loss is said though the body's was just told, and after the closing word the next one too.
+    // The base's fight is another: a hit on it is said though the body's was just told, and a loss after the closing word.
     let lose = "s.create_entity{name = 'gun-turret', position = {6, 3}, force = e.force}.die(game.forces.enemy, biter())";
     let base = said(feed, "base_attacked").await?;
-    run(lose).await?;
+    run("s.create_entity{name = 'gun-turret', position = {9, 3}, force = e.force}.damage(1, game.forces.enemy, 'physical', biter())").await?;
     check_eq!(
         c,
         said(feed, "base_attacked").await? - base,
         1,
-        "a turret lost just after its body was bitten"
+        "a turret hit just after its body was bitten"
+    );
+    run(lose).await?;
+    check_eq!(
+        c,
+        said(feed, "base_attacked").await? - base,
+        2,
+        "it falls: said once more"
     );
     run("mod('deaths').QUIET = 120").await?;
     wait_ticks(server, 600).await?;
@@ -703,7 +710,7 @@ pub(super) async fn fight_told(server: &Server, feed: &mut Feed) -> R<()> {
     check_eq!(
         c,
         said(feed, "base_attacked").await? - base,
-        2,
+        3,
         "a loss after the closing word"
     );
     run(&format!(
