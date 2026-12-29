@@ -91,8 +91,9 @@ end
 local LOOKING = "the base round here is still being looked through: call arm again in a moment for what it may hold"
 local RIDE_MIN = 60 -- tiles: farther than this to the chests and a vehicle by it, it rides
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
--- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
-function M.arm_up(rec, args)
+-- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once. `into`: the arm job that waited for the
+-- look over the base, which goes on with what is found.
+function M.arm_up(rec, args, into)
   -- `held_only` (a caller that starts its own job at once: clear) and enemies within 40 tiles (a trip to the chests, a swap, a give-back or a
   -- walk to a vehicle would lead them there): no fetch, swap, give-back, ride or vehicle trip - straight to equipping with what is carried.
   local chased = M.kit.chased(rec)
@@ -101,12 +102,16 @@ function M.arm_up(rec, args)
     if chased and not args.held_only then result.not_fetched = "enemies within 40 tiles: no trip to the chests with them behind" end
     return result
   end
-  local swap = not (rec.starter or rec.held_order) and M.kit.swap_steps(rec) or {}
-  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more, args.vehicle, nil, swap) or {}
+  local free = not (rec.starter or rec.held_order) -- (an order that waits: nothing is fetched over it)
+  -- (Nothing is called missing while the base is still being looked through. A clear judges its fight again by itself: clear_stages.gather.)
+  local looking = free and not (into or args.more) and defense_look.arm_first(rec, args)
+  if looking then return looking end
+  local swap = free and M.kit.swap_steps(rec) or {}
+  local wants = free and M.kit.fetch_plan(rec, args.more, args.vehicle, nil, swap) or {}
   -- (Nothing to fetch but something to give back - what the loadout replaced, weaker magazines left from before - and a chest to give
   -- it to: still a job, the equip step puts it back.)
   local spare = false
-  if #wants == 0 and #swap == 0 and not (rec.starter or rec.held_order) and (M.kit.kit_chest(rec) or jobs.allowed_chests(rec, nil, nil, true)[1]) then
+  if #wants == 0 and #swap == 0 and free and (M.kit.kit_chest(rec) or jobs.allowed_chests(rec, nil, nil, true)[1]) then
     -- (Ammo only: guns, armor and equipment held may be what a vehicle or the next step of this very arm is about to use.)
     for _, st in ipairs(M.kit.surplus(rec, wants.feeds)) do
       if prototypes.item[st.item].type == "ammo" then spare = true break end
@@ -118,11 +123,11 @@ function M.arm_up(rec, args)
   -- the vehicle by it: gets armed there, no trips back to it); on foot when the chests are near, or nothing usable stands by (a car out of fuel).
   local ride
   if #wants > 0 and M.ride_vehicle and util.distance(rec.entity.position, wants[1]) > RIDE_MIN and not rec.entity.vehicle
-    and not (rec.starter or rec.held_order) then
+    and free then
     ride = M.ride_vehicle(rec, rec.entity, args.vehicle)
   end
   local vehicle = wants.vehicle
-  if not vehicle and not (rec.starter or rec.held_order) and M.arm_vehicle then
+  if not vehicle and free and M.arm_vehicle then
     local v = M.arm_vehicle(rec, args.vehicle)
     if v and v.grid then
       for _, st in ipairs(rec.entity.get_main_inventory().get_contents()) do
@@ -165,6 +170,10 @@ function M.arm_up(rec, args)
   end
   steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y, vehicle = args.vehicle, tell = args.tell}, wants = wants, before = before,
     vehicle = vehicle and vehicle.entity or nil}
+  if into then
+    for _, st in ipairs(steps) do into.steps[#into.steps + 1] = st end
+    return nil
+  end
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
   started.guns_considered = wants.guns_considered
@@ -223,8 +232,13 @@ end
 jobs.kinds.equip = {
   start = function(_, step) return {step = step, describe = "equipping"} end,
   tick = function(rec, sub)
-    if not beside_vehicle(rec, sub) then return nil end
     local step, job = sub.step, rec.job
+    -- (The base is looked through: what arming takes now, as steps after this one, or all done at once.)
+    if step.plan then
+      job.arm_report = M.arm_up(rec, step.args, job)
+      return {planned = true}
+    end
+    if not beside_vehicle(rec, sub) then return nil end
     -- (Equipping, then the report and what goes back in the next tick: together they took 100 ms in a big base.)
     if not sub.report then
       local quick = copies.shallow(step.args)
@@ -237,6 +251,7 @@ jobs.kinds.equip = {
     -- (On what is equipped: a clear that waited passes that on, and nothing else of this report.)
     if report.equipped and job.got then report.equipped.short = lacking(job, step.wants) end
     say_room(report, step.wants)
+    report.still_looking = step.wants.looking and LOOKING or nil
     -- (A clear that waited is told of the equipped alone.)
     if job.then_job and report.equipped and step.wants.no_room then
       report.equipped.short = report.equipped.short or {}

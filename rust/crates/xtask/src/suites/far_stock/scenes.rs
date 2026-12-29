@@ -45,7 +45,7 @@ pub(super) struct Scene {
 }
 
 /// The base looked through round the engineer.
-async fn ready(server: &Server) -> R<()> {
+pub(super) async fn ready(server: &Server) -> R<()> {
     for _ in 0..40 {
         wait_ticks(server, 30).await?;
         let ready = server
