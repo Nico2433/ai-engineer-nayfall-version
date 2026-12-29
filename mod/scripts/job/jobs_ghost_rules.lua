@@ -95,9 +95,11 @@ local function unsafe_spot(rec, job, ghost)
 end
 -- Why a ghost can't be built whatever the engineer holds, or nil: whose it is, its item, and what GROUND says of its ground. Not
 -- whether it is dangerous there: unsafe_spot, asked after this.
-local function ghost_refusal(rec, job, ghost)
+local function ghost_refusal(rec, job, ghost, grounded)
   if not access.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
   if not core_proto.ghost_item(ghost) then return "no item places it" end
+  -- (In the tick it is built, put_down has just asked GROUND.)
+  if grounded then return nil end
   local entity = ghost.type == "entity-ghost"
   return ground.said(ground.at(rec, {name = entity and ghost.ghost_name or nil, position = ghost.position,
     direction = entity and util.direction_index(ghost.direction) or 0, own = job.goal, box = not entity and ghost_foot(ghost) or nil}, "ghosts"))

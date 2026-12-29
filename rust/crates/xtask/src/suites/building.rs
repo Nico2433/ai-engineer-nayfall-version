@@ -2,6 +2,7 @@
 //! `cell<TAB>case<TAB>word`. `building.txt` keeps today's faults (case, word): a case whose word is wrong must have its line there, one
 //! that comes out right must not, so a mend shows as "right now: take its line out". A scene that can't be made says so and fails.
 //! `ONLY=a,b` runs some; `quality`, `coldpaste` and `coldmany` need TEST_SPACE_AGE=1.
+mod big;
 mod goal;
 mod hand;
 mod mine;
@@ -17,7 +18,7 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 33] = [
+pub(super) const CASES: [(&str, &str, bool); 36] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
     ("lastone", "others up", false),
@@ -47,6 +48,9 @@ pub(super) const CASES: [(&str, &str, bool); 33] = [
     ("wallbox", "outside", false),
     ("lakenever", "waits, then says", false),
     ("lakeothers", "others built", false),
+    ("bigways", "built", false),
+    ("bigreach", "built", false),
+    ("oddtree", "built", false),
     ("nestghost", "refused", false),
     ("wallghost", "named", false),
     ("coldpaste", "built, says cold", true),
@@ -147,6 +151,7 @@ pub async fn run() -> R<()> {
     let only = select("ONLY", &names)?;
     let options = StartOptions {
         space_age: space_age(),
+        fixture_mods: vec![big::boxes()],
         ..StartOptions::port(ports::BUILDING)
     };
     with_server("building", options, async |server: &Server| {
@@ -224,6 +229,9 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "heldtree" => hand::held_tree(server).await,
             "heldstep" => hand::held_step(server).await,
             "wallbox" => hand::wall_box(server).await,
+            "bigways" => big::big_ways(server).await,
+            "bigreach" => big::big_reach(server).await,
+            "oddtree" => big::odd_tree(server).await,
             "lakenever" => hand::lake_never(server).await,
             "lakeothers" => hand::lake_others(server).await,
             _ => hand::lake(server).await,

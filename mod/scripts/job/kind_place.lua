@@ -101,16 +101,25 @@ local function drill_chest(rec, fetched)
   return "wooden-chest"
 end
 
+-- How a no to an order begins: what was asked for, and the tiles it takes.
+local function cant_place(job)
+  return "Can't place " .. job.item .. " at " .. geometry.short_text(job.position) .. ", which takes the tiles " ..
+    geometry.tiles_text(geometry.footprint(prototypes.entity[job.entity], job.position, util.direction_index(job.direction) or 0, 0)) ..
+    " (edge to edge)"
+end
+
+-- The no for a goal's ground (`goal`: GROUND's).
+local function reserved_refusal(rec, job, goal)
+  local free = free_spot(rec, job)
+  return cant_place(job) .. reserved_words(goal) .. (free and (". The nearest free spot: " .. serpent.line(free)) or "")
+end
+
 -- Why one somebody asked for may not go on a goal's ground (a part of a goal is still to go there), or nil. What the engineer does by
 -- itself (keep-busy's, a block's, a fight's) is no order.
 local function ahead_refusal(rec, job)
   if by_itself(rec) then return nil end
   local answer = ground.at(rec, {name = job.entity, position = job.position, direction = util.direction_index(job.direction)}, "order")
-  if answer.no ~= "goal" then return nil end
-  local free, at = free_spot(rec, job), job.position
-  return "Can't place " .. job.item .. " at " .. geometry.short_text(at) .. ", which takes the tiles " ..
-    geometry.tiles_text(geometry.footprint(prototypes.entity[job.entity], at, util.direction_index(job.direction) or 0, 0)) .. " (edge to edge)" ..
-    reserved_words(answer.goal) .. (free and (". The nearest free spot: " .. serpent.line(free)) or "")
+  return answer.no == "goal" and reserved_refusal(rec, job, answer.goal) or nil
 end
 
 -- The game's no, in words: what stands there, and the nearest free spot.
@@ -130,9 +139,7 @@ local function blocked(rec, job, answer)
     end
   end
   local free = #blockers > 0 and free_spot(rec, job)
-  local at = job.position
-  util.fail("Can't place " .. job.item .. " at " .. geometry.short_text(at) .. ", which takes the tiles " ..
-    geometry.tiles_text(geometry.footprint(prototypes.entity[job.entity], at, util.direction_index(job.direction) or 0, 0)) .. " (edge to edge); " ..
+  util.fail(cant_place(job) .. "; " ..
     (#blockers > 0 and ("in the way: " .. ground.said{no = "taken", engineer = e, things = blockers}) or "terrain or water is in the way") .. (goal_note or "") ..
     (free and (". The nearest free spot: " .. serpent.line(free)) or ""))
 end
@@ -421,7 +428,7 @@ local kind_place = {
     local built, no = put_down.tick(rec, job, part, PLACING)
     if not no then return built end
     -- (A goal may have been planned there since the order began.)
-    if no.code == "goal" then util.fail(ahead_refusal(rec, job)) end
+    if no.code == "goal" then util.fail(reserved_refusal(rec, job, no.answer.goal)) end
     if no.code == "mod" then util.fail("Not placed: " .. no.why) end
     if no.code == "game" then blocked(rec, job, no.answer) end
     util.fail(no.why)

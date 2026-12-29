@@ -77,8 +77,8 @@ local function lying(surface, where)
   where.type = "item-entity"
   return surface.find_entities_filtered(where)
 end
--- Lays a ghost of `spec` (create_entity's table, its `name` what the ghost stands for): the one place one is laid for the
--- hand to build on, or for the robots.
+-- Lays a ghost of `spec` (create_entity's table, its `name` what the ghost stands for), for the hand to build on or for the
+-- robots. (Whole layouts are laid by their planners, each with its line in check's engines.txt.)
 function M.ghost(surface, spec)
   spec.inner_name, spec.name = spec.name, "entity-ghost"
   return surface.create_entity(spec)

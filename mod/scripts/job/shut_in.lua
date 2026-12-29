@@ -328,8 +328,8 @@ end
 local function over_it(e, box) return geometry.overlaps(box, geometry.footprint(e.prototype, e.position, 0, 0), -0.01) end
 
 -- Where to stand to put a building over `box`, or nil to stay: the engineer's body is in its footprint, or building from here
--- would close it in (over_it). Shut in already, or no way
--- out from anywhere: clear of the footprint all the same, and the escape gets it out. No spot: nil, the game says what it says.
+-- would close it in. Shut in already, or no way out from anywhere: clear of the footprint all the same, and the escape gets it
+-- out. No spot: nil, the game says what it says. Second, true: still in the footprint, ask again from there.
 function M.stand(e, box)
   if e.vehicle then return nil end
   local over = over_it(e, box)
@@ -380,7 +380,18 @@ function M.stand(e, box)
   if over and not best then
     local all = {}
     for i = -N, N do for j = -N, N do all[#all + 1] = index(i, j) end end
-    best = pick(all, reach())
+    local reached = reach()
+    best = pick(all, reached)
+    if not best then
+      -- (So big that no side of it is in the flood's reach: as far out as that goes, and asked again from there.)
+      local function deep(p) return math.min(p.x - box.left_top.x, box.right_bottom.x - p.x, p.y - box.left_top.y, box.right_bottom.y - p.y) end
+      local least = deep(o) - 1
+      for _, k in ipairs(all) do
+        local d = reached[k] and deep(at(k))
+        if d and d < least then best, least = k, d end
+      end
+      return best and at(best), best and true or nil
+    end
   end
   return best and at(best)
 end

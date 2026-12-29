@@ -67,11 +67,13 @@ flowchart TD
 |---|---|---|
 | `order`, `ghost`, `walk` | `job/put_down.lua` `tick` | `tasks/walled-build` |
 | `may`, `refused` | `job/ground.lua` `at`, `said` | `building/goalspot`, `building/groundrows` |
-| `clear` | `job/put_down.lua` `tick`, `clear` | `building/heldtree` |
-| `stand`, `aside` | `job/shut_in.lua` `stand` | `building/aside`, `building/wallsin`, `building/wallbox`, `building/beltrow`, `building/edge` |
+| `clear` | `job/put_down.lua` `tick`, `clear` | `building/heldtree`, `building/oddtree` |
+| `stand`, `aside` | `job/shut_in.lua` `stand` | `building/aside`, `building/wallsin`, `building/wallbox`, `building/beltrow`, `building/edge`, `building/bigways`, `building/bigreach` |
 | `free`, `blocked` | `job/kind_place.lua` `blocked`, `free_spot`; `core/geometry.lua` `in_the_way` | `tasks/tower-spot`, `tasks/big-blocker` |
 | `later`, `skip` | `job/kind_ghosts.lua` `tick` | `building/lake`, `building/lakenever`, `building/lakeothers`, `building/standghost` |
 | `put`, `done` | `job/build_site.lua` `create`, `finish`, `revive` | `game/place`, `full/chest` |
+
+Once it has stepped aside it builds from there, if a side of the building is within its reach: the middle of a big one (a rocket silo, a fusion reactor) is out of reach from any spot beside it, so it can build one from further than a player could, up to some 12 tiles from its middle, more at a corner. From the middle of one too big to step out of at once, it walks out in two goes.
 
 ## A blueprint, or ghosts that stand already
 

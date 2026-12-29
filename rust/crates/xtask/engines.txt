@@ -14,7 +14,7 @@
 1 can-place crew/engineer_body: where a character can stand
 1 can-place job/ground: the game's own yes, asked before what stands there is named
 1 can-place job/jobs_place_spot: the drill spot search (a manual-build check)
-2 can-place job/kind_place: the player's own build check, for the spot it then clears and builds
+2 can-place job/kind_place: the player's own build check, for the free spot a no names and for the drill's chest
 1 can-place job/shut_in: putting back its own part: the player's build check
 1 can-place production/bus_read: reads whether a belt could stand there (the ground)
 1 can-place production/fluid_line_search: a pump spot, then warmth checked
@@ -88,6 +88,11 @@
 1 powered core/smelter: by id on purpose: a network with nothing producing still counts
 1 powered knowledge/power: the power engine's own side
 3 powered production/cells_labs: its own column's labs and poles; unconnected means nothing powers it
+2 put-down combat/clear_siege: walls and turrets put up in a fight, at once and within reach: no walk, no clearing
+1 put-down combat/clear_walk: a turret put up in a fight, at once and within reach
+1 put-down combat/defense_reaction: a turret put up in a fight, at once and within reach
+1 put-down combat/storm: a rod put up in a storm, at once and within reach
+3 put-down production/block_taps: swaps a belt of a running bus, in one tick or not at all
 1 research production/cells_feed: reads the queue to stock packs
 2 research tool/tools_research: the one asked for, past research_own on purpose (research_own.theirs first); the force refuses a disabled tech
 1 robots combat/defense_equipment: the grid owner's network (note only: the robots set is jobs_ghost_rules')

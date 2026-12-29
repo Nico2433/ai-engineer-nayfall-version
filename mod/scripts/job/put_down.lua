@@ -10,15 +10,18 @@ local geometry = require("scripts.core.geometry")
 
 local M = {}
 
+local function box_of(part)
+  return geometry.footprint(prototypes.entity[part.entity], part.position, util.direction_index(part.direction) or 0, 0)
+end
+
+-- How near it has to be to build.
+local function near(e) return math.max(e.build_distance - 1, 2) end
+
 -- The next thing to take by hand off the spot of `part`, or nil when it is clear; items lying there go into the pack on the way.
 -- `skip`: things the mining couldn't take ({[unit_number] = true}).
 -- (Not geometry.in_the_way: this picks what to clear by hand, plants and items included whether or not the building collides with them.)
 local function next_in_the_way(e, part, rec, skip)
-  local box = prototypes.entity[part.entity].collision_box
-  local w, h = box.right_bottom.x, box.right_bottom.y
-  if part.direction == defines.direction.east or part.direction == defines.direction.west then w, h = h, w end
-  local p = part.position
-  for _, thing in ipairs(e.surface.find_entities_filtered{area = {{p.x - w, p.y - h}, {p.x + w, p.y + h}},
+  for _, thing in ipairs(e.surface.find_entities_filtered{area = box_of(part),
       type = {"tree", "simple-entity", "item-entity", "plant"}}) do
     -- (A grown rock plant (Obsidiax's) in the way is harvested like a tree, but never a crop of one of the engineer's own farms' towers.)
     if thing.valid and thing.type == "plant" and not part.own_tower
@@ -80,14 +83,15 @@ end
 
 local function ground_of(rec, part)
   return ground.at(rec, {name = part.entity, position = part.position, direction = util.direction_index(part.direction) or 0,
-    facing = part.direction, own = part.own, box = part.box}, part.row)
+    facing = part.direction, own = part.own, free = part.by_itself, box = part.box}, part.row)
 end
 
-local function box_of(part)
-  return geometry.footprint(prototypes.entity[part.entity], part.position, util.direction_index(part.direction) or 0, 0)
+-- (Where it steps to is where it builds from, with a side of the building in its reach: the middle of a big one is out of reach from
+-- any spot beside it.)
+local function aside(e, job, st, spot, box)
+  st.aside, job.walk = spot, nil
+  st.out = geometry.within(spot, geometry.grow(box, near(e))) and spot or nil
 end
-
-local function aside(job, st, spot) st.aside, job.walk = spot, nil end
 
 -- A tick of putting `part` down: {entity (nil: a tile), position, direction, own_tower, box (a tile's ghost's), row (of GROUND:
 -- "order" or "ghosts"), own (the goal it is for), by_itself (no goal's ground binds it)}. `ask`, the asker's own:
@@ -105,24 +109,30 @@ function M.tick(rec, job, part, ask)
     if why and part.row == "order" then return nil, {code = "way", why = why} end
     if not (there or why) then return nil end
     st.aside, job.walk = nil, nil
+    if why then st.out, st.stepped = nil, true end
   end
-  local there, why = walk(rec, job, part.position, math.max(e.build_distance - 1, 2))
-  if why then return nil, {code = "way", why = why} end
-  if not there then return nil end
+  -- (Pulled away since it stepped aside: it starts over.)
+  if not (st.out and util.distance(e.position, st.out) <= 1) then
+    if st.out then st.out, st.stepped = nil, nil end
+    local there, why = walk(rec, job, part.position, near(e))
+    if why then return nil, {code = "way", why = why} end
+    if not there then return nil end
+  end
   if ask.held and not ask.held(rec, job) then return nil end
   -- (What no clearing can help ends it before a tree is cut.)
   local answer = ground_of(rec, part)
-  if answer.no == "mod" or answer.no == "tower" or answer.no == "goal" and not part.by_itself then
+  if answer.no == "mod" or answer.no == "tower" or answer.no == "goal" then
     return nil, {code = answer.no, why = ground.said(answer), answer = answer}
   end
   if part.entity then
     if clear(e, st, rec, part) then return nil end
     -- Where to stand for this, asked once, and only for what blocks a body: out of the footprint, or out of a ring it is closing.
     if not st.stepped and prototypes.entity[part.entity].collision_mask.layers.player then
-      st.stepped = true
-      local spot = shut_in.stand(e, box_of(part))
+      local box = box_of(part)
+      local spot, on_way = shut_in.stand(e, box)
+      st.stepped = not on_way
       if spot then
-        aside(job, st, spot)
+        aside(e, job, st, spot, box)
         return nil
       end
     end

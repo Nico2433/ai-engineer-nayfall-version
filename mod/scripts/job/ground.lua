@@ -77,8 +77,8 @@ local function allowed(e, part, r)
   return false
 end
 
--- part = {name, position, direction (0-3), facing = the game's own direction (else from `direction`), own = a goal's id or nil, box =
--- a tile's ghost's, which has no name}; `row`: of
+-- part = {name, position, direction (0-3), facing = the game's own direction (else from `direction`), own = a goal's id or nil,
+-- free = no goal's ground binds it (it isn't read then), box = a tile's ghost's, which has no name}; `row`: of
 -- ground_decide.ROWS. Returns D.decide's answer.
 function M.at(rec, part, row)
   local r, surface = D.ROWS[row], rec.entity.surface
@@ -86,7 +86,7 @@ function M.at(rec, part, row)
   local f = {}
   -- (In the order of the no's, and none is asked after one that holds.)
   if r.mod and part.name then f.mod = util.kept_out(surface, rec.entity.force, part.name, part.position) end
-  if r.goal and not f.mod then
+  if r.goal and not (f.mod or part.free) then
     local foot = part.box or geometry.footprint(proto, part.position, dir)
     f.goal = M.reserved(rec, foot, part.own)
     -- (Only where a goal holds the ground is its plan read; only an own goal's can be.)

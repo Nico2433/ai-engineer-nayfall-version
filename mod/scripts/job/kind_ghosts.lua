@@ -680,7 +680,7 @@ local kind_ghosts = {
     local name = g.name
     local built, no = put_down.tick(rec, job, part, {
       -- (Whose ghost it is, what places it, and whether it is dangerous there now.)
-      look = function() return ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost) end,
+      look = function() return ghost_refusal(rec, job, ghost, true) or unsafe_spot(rec, job, ghost) end,
       build = function()
         local collided, entity, proxy = build_site.revive(e, ghost, true)
         return collided and {entity = entity, proxy = proxy} or nil
