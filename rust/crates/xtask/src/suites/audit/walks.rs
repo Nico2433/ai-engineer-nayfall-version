@@ -357,9 +357,10 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         let out = modl(
             server,
             &format!(
-                "{HEAD}{CLEAR}local c = put('steel-chest', 6.5, 0.5) rec.built[c.unit_number] = c storage.t_chest = c \
+                "{HEAD}{CLEAR}local function near() return #mod('supply').where(rec, {{item = 'iron-plate', need = 10, row = 'gear_near'}}).lines end \
+                 assert(near() == 0) local c = put('steel-chest', 6.5, 0.5) rec.built[c.unit_number] = c storage.t_chest = c \
                  for _, n in ipairs({{'iron-plate', 'copper-plate', 'stone', 'coal', 'wood'}}) do c.insert{{name = n, count = 100}} end \
-                 rec.defense = {{kit_on = true}} rcon.print('ok')"
+                 rec.defense = {{kit_on = true}} rcon.print(near() == 1 and 'ok' or 'its chest built since it last looked is not seen')"
             ),
         )
         .await?;
