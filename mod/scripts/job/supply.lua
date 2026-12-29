@@ -237,6 +237,13 @@ function P.where(rec, ask)
   end
 
   local near, own, given = {}, jobs_own_stock.own_sources(rec), given_places(rec)
+  -- (What its owner gave that the given places above don't list: the kit chests, and a chest it pinged a few minutes ago. Before its own:
+  -- a kit chest of its own is still one given to a row that takes from them.)
+  for _, m in ipairs(row.kit == "given" and jobs.allowed_chests(rec, item, nil, true) or {}) do
+    if not skip[m.unit_number] then
+      near[#near + 1], skip[m.unit_number] = stands("given", m), true
+    end
+  end
   for _, m in ipairs(row.own and own or {}) do
     if m.valid and not skip[m.unit_number] and not base_supply.kit(rec, m) then near[#near + 1] = stands("own", m) end
   end
@@ -245,12 +252,6 @@ function P.where(rec, ask)
     if not skip[m.unit_number] then near[#near + 1] = stands("given", m) end
   end
   for _, m in ipairs(given) do skip[m.unit_number] = true end
-  -- (The kit chests aren't among what was given: a row that takes from them asks for them.)
-  for _, m in ipairs(row.kit == "given" and jobs.given_chests(rec, item) or {}) do
-    if not skip[m.unit_number] and base_supply.kit(rec, m) then
-      near[#near + 1], skip[m.unit_number] = stands("given", m), true
-    end
-  end
   local own_far = skipped(skip) -- (before `apart`: with it, all of its own would be left out)
   apart(rec, skip, given)
   local looking = false
@@ -317,7 +318,8 @@ local function stock(rec, opts)
     local inv = m.valid and inventory_of(m)
     for _, s in ipairs(inv and inv.get_contents() or {}) do names[s.name] = true end
   end
-  local places = {jobs_own_stock.own_sources(rec), given_places(rec), base_supply.on() and base_supply.pads(e.surface, e.force) or {}}
+  local places = {jobs_own_stock.own_sources(rec), given_places(rec), base_supply.on() and base_supply.pads(e.surface, e.force) or {},
+    opts.recall and jobs.allowed_chests(rec, nil, nil, true) or {}}
   for _, list in ipairs(places) do for _, m in ipairs(list) do see(m) end end
   for _, type in ipairs(containers.CHEST_TYPES) do
     for _, c in pairs(by_type.of(rec, type)) do see(c) end -- (its own far off too; `names` is a set: no order in it)
