@@ -236,7 +236,7 @@ local kind_steps = {
         -- (A tolerant job - a long ride or walk to far chests - skips what is stuck, halts, and goes on with the next step.)
         -- (Stuck with none of an insert's item held: that says `none` too, as the kind's own failures do.)
         local stuck = job.steps[job.index]
-        local none = stuck.action == "insert" and e.get_item_count(stuck.item) == 0
+        local none = stuck.action == "insert" and e.get_item_count({name = stuck.item, quality = stuck.quality or "normal"}) == 0
         skip_step(rec, job, stuck, none and {message = why, no = "none"} or why)
         engineer.halt(rec)
       else

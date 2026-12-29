@@ -99,7 +99,7 @@ local function feed_labs(rec, labs)
 end
 
 -- The action the standing keep-fed orders ask for now, or nil. Looks at most every CHECK_TICKS.
-local function action_now(rec)
+function P.action(rec)
   if not rec.memory or rec.keep_held or game.tick < (rec.keep_at or 0) then return nil end
   local orders = memory.keeping(rec)
   if #orders == 0 then return nil end
@@ -124,9 +124,6 @@ local function action_now(rec)
     if action then return action end
   end
 end
-
--- (One planning pass over all the orders: autopilot_actions.planning.)
-function P.action(rec) return ap_actions.planning(action_now, rec) end
 
 -- Starts it when jobs_break gives it the engineer (`unsafe`: replace.lua's); autopilot asks `action` itself first when it decides.
 function P.tick(unsafe)

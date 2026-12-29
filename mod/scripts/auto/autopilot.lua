@@ -304,7 +304,7 @@ local function run(eid, rec, keep_busy)
   s.stands = {surface = rec.entity.surface.name, force = rec.entity.force.name, count = w.count} -- (for the other engineers: build_order's shared)
   s.progress = vanilla and progress(rec, w) or nil
   -- (Who `mine` decides for, within this call only: never kept past it.)
-  local action, why = util.during(M, "deciding", rec, P_actions.planning, decide, rec, w, keep_busy)
+  local action, why = util.during(M, "deciding", rec, decide, rec, w, keep_busy)
   if not action then
     if why and not why:find("%d") then note(rec, why) end
     s.status = why

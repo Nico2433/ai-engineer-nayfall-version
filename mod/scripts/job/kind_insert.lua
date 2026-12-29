@@ -129,12 +129,14 @@ local function next_batch(rec, job)
   return job.obtain ~= nil or job.gather ~= nil or job.making ~= nil or rec.entity.get_item_count(job.item) > 0
 end
 
--- A failure with none of the item held says so (`no`): nothing was offered, so the step that skips it doesn't count it against the
+-- A failure with none of the item held, in the quality asked, says so (`no`): nothing was offered, so the step that skips it doesn't count it against the
 -- machine (autopilot_core.tally_stops). Whatever failed it: the fetch and the making end here too.
-local function marking(rec, item, fn, ...)
+local function marking(rec, item, quality, fn, ...)
   local ok, out = pcall(fn, ...)
   if ok then return out end
-  if type(out) == "table" and out.message and item and prototypes.item[item] and rec.entity.get_item_count(item) == 0 then out.no = "none" end
+  if type(out) == "table" and out.message and item and prototypes.item[item] and rec.entity.get_item_count({name = item, quality = quality or "normal"}) == 0 then
+    out.no = "none"
+  end
   error(out, 0)
 end
 
@@ -215,8 +217,8 @@ local function tick(rec, job)
 end
 
 local kind_insert = {
-  start = function(rec, args) return marking(rec, args.item, start, rec, args) end,
-  tick = function(rec, job) return marking(rec, job.item, tick, rec, job) end,
+  start = function(rec, args) return marking(rec, args.item, args.quality, start, rec, args) end,
+  tick = function(rec, job) return marking(rec, job.item, job.quality, tick, rec, job) end,
 }
 
 -- Why `target` never takes `item`, whatever it holds now, as a sentence to append; nil when it may. A furnace's is FEED's to say,

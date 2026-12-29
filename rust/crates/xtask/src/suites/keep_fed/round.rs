@@ -50,6 +50,35 @@ const SLOTS: &str = "local o = {} for i, m in ipairs(storage.round) do local c =
       o[i] = c and c.name or m.burner.currently_burning and m.burner.currently_burning.name.name or 'empty' end \
     for _, r in ipairs(s.find_entities_filtered{name = 'iron-ore', area = {{3, 3}, {5, 5}}}) do r.destroy() end rcon.print(table.concat(o, ' '))";
 
+/// Two standing orders looked at in one pass, in one 32-tile square: an own furnace on its safe side, a lab whose walk is sure death. The
+/// lab's round takes nothing from what was said of the furnace's walk, nor the furnace's from the lab's, whichever is asked first.
+const SIDES: &str = "storage.round = {} pack(100) e.insert{name = 'automation-science-pack', count = 50} rec.auto.tries, rec.auto.aside = nil, nil \
+    local fu, lab = own('stone-furnace', 34, 16), own('lab', 60, 16) own('substation', 60, 20) own('electric-energy-interface', 63, 20) \
+    local worms = {} for i = 1, 4 do worms[i] = s.create_entity{name = 'behemoth-worm-turret', position = {100, 4 + i * 4}, force = 'enemy'} end \
+    local calm, memory, had = mod('knowledge/calm'), mod('memory'), rec.memory \
+    local o = {furnace = calm.walk(e, fu.position), lab = calm.walk(e, lab.position)} \
+    local function pass(first, second) rec.memory, rec.keep_at, rec.own_view, storage.sources_seen = nil, nil, nil, nil \
+      for i, k in ipairs({first, second}) do memory.add(rec, 'order', 'keep fed ' .. i, nil, nil, nil, k) end \
+      local a = mod('autopilot_keep').action(rec) return a and a.args.steps[1].item or 'nothing' end \
+    local fuel, labs = {what = 'fuel', x = 34, y = 16, r = 4}, {what = 'labs', x = 60, y = 16, r = 4} \
+    fu.get_fuel_inventory().insert{name = 'wood', count = 1} o.safe_first = pass(fuel, labs) \
+    fu.get_fuel_inventory().clear() o.death_first = pass(labs, fuel) \
+    rec.memory, rec.keep_at = had, nil for _, w in ipairs(worms) do w.destroy() end rcon.print(helpers.table_to_json(o))";
+
+/// Three empty furnaces, no coal, ores in the pack: how often the round asks FEED about what doesn't burn (each asking looks through every
+/// recipe of the ore: 12 ms a furnace with the owner's mods).
+const ASKS: &str = "storage.round = {} rec.auto.tries, rec.auto.aside = nil, nil pack(1) e.clear_items_inside() \
+    for _, k in ipairs({'iron-ore', 'copper-ore', 'stone'}) do e.insert{name = k, count = 20} end for i = 0, 2 do own('stone-furnace', 3 + i * 3, 3) end \
+    local feed = mod('job/feed') local may, n = feed.may, 0 feed.may = function(...) n = n + 1 return may(...) end \
+    local ok, err = pcall(plan) feed.may = may if not ok then error(err) end rcon.print(n)";
+
+/// Uncommon ore into a boiler, which takes none: refused with the ore in the pack, so it counts against the boiler.
+const REFUSED: &str = "storage.round = {} pack(1) e.insert{name = 'iron-ore', count = 5, quality = 'uncommon'} local b = own('boiler', 4, 4) \
+    mod('jobs').start(rec, 'steps', {steps = {{action = 'insert', item = 'iron-ore', quality = 'uncommon', count = 5, x = b.position.x, y = b.position.y}, \
+      {action = 'insert', item = 'coal', count = 1, x = b.position.x, y = b.position.y}}, tolerant = true}, {what = 'refueling machines', upkeep = game.tick}) \
+    storage.refused = rec.job rcon.print(1)";
+const REFUSED_NO: &str = "local x = storage.refused.skipped[1] storage.refused = nil rcon.print(x and (tostring(x.no) .. ': ' .. x.why) or 'not skipped')";
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     let run = async |code: &str| modl(server, &format!("{PRELUDE}{code}")).await;
     let read = async |code: &str| modj(server, &format!("{PRELUDE}{code}")).await;
@@ -70,6 +99,24 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     wait_ticks(server, 600).await?;
     let beside = run(SLOTS).await?;
     run(CLEAN).await?;
+    let sides = read(SIDES).await?;
+    run(CLEAN).await?;
+    let asks = run(ASKS).await?.trim().to_string();
+    run(CLEAN).await?;
+    let uncommon = run("rcon.print(prototypes.quality.uncommon and 1 or 0)")
+        .await?
+        .trim()
+        == "1";
+    let mut refused = "no quality here".to_string();
+    if uncommon {
+        run(REFUSED).await?;
+        wait_ticks(server, 300).await?;
+        refused = run(REFUSED_NO).await?;
+        run(CLEAN).await?;
+    }
+    println!(
+        "  two sides of a square in one pass: {sides}\n  ores asked of FEED: {asks}, uncommon ore refused: {refused}"
+    );
     println!(
         "  a stop that refuses: {rounds:?}, then {after}\n  26 low burners: {many}\n  wood beside the fuel, drill and furnace: {beside}"
     );
@@ -78,6 +125,31 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         T,
         beside.trim() == "coal wood",
         "a drill isn't offered the wood that insert keeps out of it: {beside}"
+    );
+    check!(
+        T,
+        sides["furnace"] == json!("safe") && sides["lab"] == json!("death"),
+        "one side of the square is safe, the other death: {sides}"
+    );
+    check!(
+        T,
+        sides["safe_first"] == json!("nothing"),
+        "a safe walk asked first doesn't send it into a sure death: {sides}"
+    );
+    check!(
+        T,
+        sides["death_first"] == json!("coal"),
+        "a deadly walk asked first doesn't leave the safe furnace cold: {sides}"
+    );
+    check!(
+        T,
+        asks == "0",
+        "FEED is asked only of what burns in the machine: {asks}"
+    );
+    check!(
+        T,
+        !refused.starts_with("none"),
+        "a refusal with the item held in the quality asked counts: {refused}"
     );
     let fuelled = |v: &Value| {
         v["busy"] == json!(false)

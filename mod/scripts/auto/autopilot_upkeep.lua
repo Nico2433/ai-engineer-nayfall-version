@@ -175,8 +175,11 @@ local function maintenance(rec, w, refuel_only, own_only)
         if name ~= fuel_item and not spare[name] then
           spare[name] = math.min(crafts.free(rec, name, "kit"), e.get_item_count({name = name, quality = "normal"}))
         end
-        -- (Only what a hand gets from the ground: rocket fuel held for the silo isn't burnt.)
-        if name ~= fuel_item and spare[name] > 0 and #sources.hand(name) > 0 and drill_takes(b, name) then names[#names + 1] = name end
+        -- (Only what a hand gets from the ground: rocket fuel held for the silo isn't burnt. FEED is asked of what burns in it alone:
+        -- for an ore it looks through every recipe, 12 ms a furnace in a big pack.)
+        if name ~= fuel_item and spare[name] > 0 and M.reach.burns(burner, name) and #sources.hand(name) > 0 and drill_takes(b, name) then
+          names[#names + 1] = name
+        end
       end
       return core_proto.best_fuel(names, burner.fuel_categories)
     end

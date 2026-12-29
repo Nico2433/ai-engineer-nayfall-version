@@ -255,7 +255,6 @@
     "init": "function",
     "insert": "function",
     "mine": "function",
-    "planning": "function",
     "round": "function",
     "take": "function",
     "visits_to": "function",
