@@ -146,6 +146,7 @@ M.KEYS = {
   sources_sets = {"knowledge/sources", mods = true}, -- (an older version's)
   standing = {"core/standing", "surface|force", mods = true},
   status = {"ui/gui_chat", "engineer", always = true},
+  status_busy = {"ui/gui_chat", "engineer", always = true}, -- "thinking" or "working": the app's word, for the status light
   stir = {"core/util"},
   tasks = {"job/tasks", "engineer"},
   threats = {"core/enemies", "surface_name|*"},
