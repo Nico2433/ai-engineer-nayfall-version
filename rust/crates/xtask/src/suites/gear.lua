@@ -35,7 +35,13 @@ local function facts(f)
     local p = prototypes.entity[f.top]
     top = {name = p.name, entry = threat.entry(p, 1, p.get_max_health())}
   elseif f.top then top = {name = "made-up", entry = {name = "made-up", resist = f.top.resist, health = 3000, weight = 1}} end
-  return {slots = f.slots or 3, worn = worn, guns = mod("arms").hand_guns(), force = with(f.bonus), top = top,
+  local enemies
+  for _, name in ipairs(f.enemies or {}) do
+    local p = prototypes.entity[name]
+    enemies = enemies or {}
+    enemies[#enemies + 1] = threat.entry(p, 1, p.get_max_health())
+  end
+  return {slots = f.slots or 3, worn = worn, enemies = enemies, guns = mod("arms").hand_guns(), force = with(f.bonus), top = top,
     can_gun = function(g) return hold[g] or make[g] or false end, can = function(a) return (ammo[a] or 0) > 0 end,
     n = function(a) return ammo[a] or 0 end, sure = function(a) return (f.sure or ammo)[a] or 0 end, at_hand = function(g) return hold[g] or false end}
 end
@@ -254,6 +260,16 @@ row("the shotgun stays second beside a submachine gun", {hold = {SMG, SHOTGUN}, 
   "general=submachine-gun(firearm) backup=shotgun(shotgun-shell)")
 row("a faster gun beside it counts only with its rounds", {hold = {SMG, LONG, SHOTGUN}, ammo = {[YELLOW] = 2, [LONG_MAG] = 100, ["shotgun-shell"] = 100}},
   "general=fx-long-rifle(fx-long) backup=shotgun(shotgun-shell)")
+-- 18. Against those it will meet: a shot is worth no more than what it hits has left; of pellets, each one by itself.
+-- (A launcher researched to 4.4 shots a second beside a shotgun at 4.2: the faster of the two, so no support gun; and a shell's shot is
+-- under three rockets, so the shotgun is not heavy.)
+local meets = {hold = {SHOTGUN, ROCKET}, bonus = {rocket = {0, 3.4}, ["shotgun-shell"] = {4, 1.8}}, ammo = {[PLAIN_SHELL] = 200, [AP_ROCKET] = 100}}
+is("nobody known: the launcher's shot counts whole", said(meets), "general=rocket-launcher(rocket) backup=shotgun(shotgun-shell)")
+meets.enemies = {"medium-biter"}
+row("against medium biters a rocket is mostly wasted", meets, "general=shotgun(shotgun-shell) backup=rocket-launcher(rocket)")
+row("pellets are capped each, not the shot", {hold = {SHOTGUN, SMG}, bonus = {["shotgun-shell"] = {0, 9}}, ammo = {[PLAIN_SHELL] = 200, [GREEN] = 200},
+  enemies = {"small-biter"}}, "general=shotgun(shotgun-shell) spare=submachine-gun(uranium)")
+
 -- 9. Every gun weighed, the best first.
 do
   local _, r = said(plain)
