@@ -36,6 +36,7 @@ local common = require("scripts.tool.tools_common")
 local tool_args = require("scripts.tool.tool_args")
 require("scripts.tool.tools_observe")
 local advice = require("scripts.tool.tools_advice")
+local stopped = require("scripts.crew.stopped")
 require("scripts.tool.tools_recipes")
 require("scripts.tool.tools_research")
 require("scripts.tool.tools_goal")
@@ -184,11 +185,30 @@ local function say_started(id, before, result)
   end
 end
 
+-- Whether a call that wasn't refused began the next thing: what each tool's calls are, catalog.TRAITS says (`starts`).
+local function began(rec, name, args, before, result)
+  local t = trait(name)
+  if t.starts == false or type(result) == "table" and result.started == false then return false end
+  if t.queued and jobs.queue_paused(rec) then return false end
+  if rec.job and rec.job ~= before or t.starts == true then return true end
+  if not t.starts then return false end
+  args = type(args) == "table" and args or {}
+  local needs = t.starts[args.action or (t.bare and args[t.bare] and "add")]
+  if type(needs) ~= "table" then return needs == true end
+  for _, key in ipairs(needs) do if args[key] then return true end end
+  return false
+end
+
 function M.run(id, name, args)
   local rec = engineer.rec(id)
   local before = rec and rec.job
   local result = dispatch(id, name, args)
   say_started(id, before, result)
+  local after = engineer.rec(id)
+  if after and began(after, name, args, before, result) then
+    stopped.moved_on(after)
+    if trait(name).asks then stopped.asked(after, trait(name).asks) end
+  end
   -- (A Stop or a new order that cut a clear says what it leaves standing, whichever handler made the reply.)
   local owned = engineer.rec(id)
   local _, turrets = jobs.cut_turrets(owned or {})

@@ -129,21 +129,21 @@ const AT: &str = "local rec=storage.engineers[0] local e=rec.entity local s=e.su
 /// A player types `t` to the engineer.
 const SAY: &str = "local function say(t) mod('bridge_chat').player_says({index=0,name='Owner',force=game.forces.player,surface=s,valid=true,connected=true,print=function() end},t) end ";
 
-async fn ask(server: &Server, code: &str) -> R<Value> {
+pub(super) async fn ask(server: &Server, code: &str) -> R<Value> {
     modj(server, &format!("{AT} {SAY} {code}")).await
 }
 
 /// Nothing of anybody's, the engineer's state new and empty-handed at the middle.
-async fn fresh(server: &Server, code: &str) -> R<()> {
+pub(super) async fn fresh(server: &Server, code: &str) -> R<()> {
     modl(server, &format!(
         "{CLEAR} {AT} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
-         rec.memory,rec.built,rec.corpses,rec.corpse=nil,nil,nil,nil mod('crafts').resume(rec) rec.keep_held,rec.corpse_held,rec.still=nil,nil,nil rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
+         rec.memory,rec.built,rec.corpses,rec.corpse=nil,nil,nil,nil mod('crafts').resume(rec) mod('stopped').let_go(rec) rec.defense={{kit_on=false}} storage.keep_busy={{}} e.clear_items_inside() e.teleport({{0,0}}) storage.chat_log={{}} {code} rcon.print(1)"
     ))
     .await?;
     Ok(())
 }
 
-fn read(case: &str, what: &str, got: &Value) {
+pub(super) fn read(case: &str, what: &str, got: &Value) {
     println!("read\t{case}\t{what}\t{got}");
 }
 
@@ -235,7 +235,7 @@ pub(super) async fn bitten_silo(server: &Server) -> R<()> {
 const WALLS: &str = "e.insert{name='repair-pack',count=10} storage.walls={} for i,p in ipairs({{10.5,0.5},{-10.5,0.5},{0.5,12.5}}) do \
     local w=put('stone-wall',p[1],p[2]) w.health=10 storage.walls[i]=w P.damaged(w) end";
 const STAND: &str = "local h,n={},0 for i,w in ipairs(storage.walls) do h[i]=math.floor(w.health) if P.damaged_unit(rec,w.unit_number) then n=n+1 end end \
-    rcon.print(helpers.table_to_json({health=h,listed=n,job=rec.job and rec.job.kind,crafts=mod('crafts').held(rec)~=nil,still=rec.still==true}))";
+    rcon.print(helpers.table_to_json({health=h,listed=n,job=rec.job and rec.job.kind,crafts=mod('crafts').held(rec)~=nil,still=mod('stopped').holds(rec,'mending')}))";
 
 /// (name, what stops it, what lets go of it, whether it holds mending). The autopilot is on only for the call that reads it.
 const SAID: &str = "say('carry on')";
@@ -260,7 +260,7 @@ const STOPS: [(&str, &str, &str, bool); 6] = [
         false,
     ),
     ("stop crafting", "mod('crafts').stop(rec)", SAID, false),
-    // (A new chat is no Stop, also with a corpse on record, which it does hold the engineer back from.)
+    // (A new chat is no Stop, also with a corpse on record.)
     (
         "a new chat, a death on record",
         "local c=s.create_entity{name='character-corpse',position={30,30}} rec.corpses={{entity=c,position={x=30,y=30},surface=s.name,tick=game.tick,items=0,gear={}}} \
@@ -533,6 +533,256 @@ pub(super) async fn ask_only(server: &Server) -> R<()> {
         "defense/askonly",
         seen.len() == 6 && got["would"] == 2 && got["turrets"] == 1 && got["ghosts"] == 1 && quiet,
         "the robots would take what is down, and asking changes nothing: {got}"
+    );
+    Ok(())
+}
+
+/// Each way to stop, what came after, and what each who asks is told then: printed, one line each, without a tick between. Only calls
+/// the mod had before there was one mark, so the same table comes from both sides of that change.
+pub(super) async fn stop_table(server: &Server) -> R<()> {
+    let case = "stoptable";
+    let _feed = kitnext::world(server).await?;
+    fresh(server, "for _,t in ipairs({'steam-power','electronics','automation-science-pack'}) do e.force.technologies[t].researched=true end local t=e.force.technologies['logistic-science-pack'] for _,p in pairs(t.prerequisites) do p.researched=true end t.researched=false e.force.add_research(t) assert(e.force.current_research,'no research') local lab=put('lab',6,6) local w=put('stone-wall',10.5,0.5) w.health=10 P.damaged(w) \
+        e.insert{name='repair-pack',count=5} e.insert{name='automation-science-pack',count=50} \
+        mod('tools').run(rec.id,'memory',{action='order',text='keep the labs fed',keep='labs',x=6,y=6,radius=10}) \
+        local c=s.create_entity{name='character-corpse',position={30,30}} storage.t_corpse={entity=c,position={x=30,y=30},surface=s.name,tick=game.tick,items=0,gear={}}").await?;
+    let rows = ask(server, "local J,chat,K=mod('jobs'),mod('bridge_chat'),mod('autopilot_keep') local memory=rec.memory \
+        local function tool(a) mod('tools').run(rec.id,'stop',a) end \
+        local function clear() chat.clear({index=0,print=function() end},rec.id) end \
+        local ways={ \
+          {'chat',function() say('stop') end}, \
+          {'tool off',function() tool({}) end}, \
+          {'tool off crafting',function() tool({crafting=true}) end}, \
+          {'tool on',function() storage.keep_busy={[rec.id]=true} tool({}) storage.keep_busy={} end}, \
+          {'tool on crafting',function() storage.keep_busy={[rec.id]=true} tool({crafting=true}) storage.keep_busy={} end}, \
+          {'clear, a death',function() rec.corpses={storage.t_corpse} clear() end}, \
+          {'clear',function() rec.corpses=nil clear() end}} \
+        local after={{'nothing',function() end},{'message',function() say('carry on') end}, \
+          {'autopilot on',function() chat.switch_busy(rec.id,true) chat.switch_busy(rec.id,false) end}, \
+          {'recover_corpse',function() rec.corpses={storage.t_corpse} pcall(J.start,rec,'recover_corpse',{}) J.cancel(rec) end}} \
+        for _,w in ipairs(ways) do after[#after+1]={'then '..w[1],w[2]} end \
+        for _,w in ipairs(ways) do after[#after+1]={'recovered, then '..w[1],function() rec.corpses={storage.t_corpse} pcall(J.start,rec,'recover_corpse',{}) J.cancel(rec) w[2]() end} end \
+        local function yes(x) return x and '1' or '0' end \
+        local out={} for _,w in ipairs(ways) do for _,a in ipairs(after) do \
+          rec.memory,rec.corpses=memory,nil storage.keep_busy={} say('carry on') J.cancel(rec) \
+          w[2]() J.cancel(rec) a[2]() storage.ai_turn={} storage.keep_busy={} rec.defense.kit_on=true \
+          local function may(why) return yes(J.may_break(rec,why)) end \
+          rec.corpses={storage.t_corpse} local line='corpse='..may('corpse') \
+          local listed=mod('tools').run(rec.id,'memory',{action='list'}).held or '' \
+          rec.corpses=nil line=line..' replace='..may('replace')..' keep_fed='..may('keep_fed') rec.keep_at=0 line=line..' keeps='..yes(K.action(rec)) \
+          rec.memory=nil line=line..' repairs='..may('repairs')..' pack='..may('pack')..' sally='..may('sally')..' crafts_held='..yes(mod('crafts').held(rec)) \
+          line=line..' says:'..yes(listed:find('standing orders',1,true))..yes(listed:find('walk back',1,true))..yes(listed:find('mending',1,true)) \
+          out[#out+1]=w[1]..' | '..a[1]..' | '..line end end \
+        rec.memory=memory rcon.print(helpers.table_to_json(out))").await?;
+    let rows: Vec<&str> = rows
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    for row in &rows {
+        println!("{case}\t{row}");
+    }
+    check!(
+        "defense/stoptable",
+        rows.len() == 126,
+        "rows: {}",
+        rows.len()
+    );
+    Ok(())
+}
+
+/// A Stop the model passed on is over once it starts the next thing; the chat's isn't. What starts nothing (a list, a status, a call
+/// refused, a craft) leaves it, and hand crafting stopped by name stays stopped.
+pub(super) async fn stop_next(server: &Server) -> R<()> {
+    let case = "stopnext";
+    let _feed = kitnext::world(server).await?;
+    let mut wrong = Vec::new();
+    for (how, stop, mends, crafts) in [
+        ("passed", "mod('tools').run(rec.id,'stop',{})", true, false),
+        (
+            "passed, crafting too",
+            "mod('tools').run(rec.id,'stop',{crafting=true})",
+            true,
+            true,
+        ),
+        ("chat", "say('stop')", false, true),
+    ] {
+        fresh(server, "").await?;
+        ask(
+            server,
+            &format!(
+                "{WALLS} {stop} mod('tools').run(rec.id,'walk_to',{{x=-10,y=0}}) rcon.print('{{}}')"
+            ),
+        )
+        .await?;
+        wait_ticks(server, 1800).await?;
+        let got = ask(server, STAND).await?;
+        read(case, how, &got);
+        let done = if mends {
+            whole(&got)
+        } else {
+            got["health"] == serde_json::json!([10, 10, 10])
+        };
+        if !done || got["still"] == mends || got["crafts"] != crafts {
+            wrong.push(format!("{how}: {got}"));
+        }
+    }
+    fresh(server, "").await?;
+    // (Ore for an order that builds its drills first: found by the mod before the order asks.)
+    ask(server, "for _,n in ipairs({'iron-ore','coal','stone'}) do local x0=({['iron-ore']=30,coal=30,stone=50})[n] local y0=({['iron-ore']=30,coal=-30,stone=30})[n] for x=x0,x0+11 do for y=y0,y0+11 do s.create_entity{name=n,position={x,y},amount=5000} end end end rcon.print('{}')").await?;
+    wait_ticks(server, 600).await?;
+    let got = ask(server, "e.insert{name='iron-plate',count=10} e.insert{name='submachine-gun',count=1} local c=put('steel-chest',-8.5,8.5) c.insert{name='piercing-rounds-magazine',count=50} c.insert{name='heavy-armor',count=1} mod('memory').designate(rec,c,'kit') \
+        local box=put('wooden-chest',6.5,6.5) local T=mod('tools') local out={} mod('tasks').act(rec.id,'clear') mod('tasks').act(rec.id,'resume') \
+        local function after(name,tool,args) T.run(rec.id,'stop',{}) local ok=pcall(T.run,rec.id,tool,args) out[#out+1]=name..': '..(ok and 'ran' or 'refused')..(mod('stopped').holds(rec,'mending') and ', held' or ', let go') end \
+        after('queue list','queue',{action='list'}) after('goal status','goal',{action='status'}) after('walk_to nowhere','walk_to',{}) \
+        after('craft','craft',{recipe='iron-gear-wheel',count=1}) after('a note','memory',{action='note',text='x'}) after('arming','defense',{action='arm'}) after('a standing order','memory',{action='order',text='keep the labs fed',keep='labs',x=8,y=8,radius=10}) after('queue add','queue',{tool='walk_to',args={x=-10,y=0}}) after('goal add','goal',{item='iron-gear-wheel'}) mod('tasks').act(rec.id,'pause') after('queue add, paused','queue',{tool='walk_to',args={x=-10,y=0}}) mod('tasks').act(rec.id,'clear') mod('tasks').act(rec.id,'resume') \
+        e.force.reset() storage.sources_seen=nil e.clear_items_inside() for _,i in ipairs({{'wood',20},{'stone',60},{'coal',50},{'burner-mining-drill',1},{'stone-furnace',1}}) do e.insert{name=i[1],count=i[2]} end \
+        after('an order that builds first','insert',{item='iron-plate',count=300,x=6.5,y=6.5}) out[#out+1]='drills begun: '..tostring(rec.starter~=nil) \
+        rcon.print(helpers.table_to_json(out))").await?;
+    read(case, "calls", &got);
+    let calls = serde_json::json!([
+        "queue list: ran, held",
+        "goal status: ran, held",
+        "walk_to nowhere: refused, held",
+        "craft: ran, held",
+        "a note: ran, held",
+        "arming: ran, held",
+        "a standing order: ran, let go",
+        "queue add: ran, let go",
+        "goal add: ran, let go",
+        "queue add, paused: ran, held",
+        "an order that builds first: refused, let go",
+        "drills begun: true"
+    ]);
+    if got != calls {
+        wrong.push(format!("calls: {got}"));
+    }
+    check!(
+        "defense/stopnext",
+        wrong.is_empty(),
+        "the next thing lets a passed stop go: {wrong:?}"
+    );
+    Ok(())
+}
+
+/// Labs kept fed, one of them empty, packs held: the model's `stop` holds the order as the chat's does, until a message.
+pub(super) async fn stop_orders(server: &Server) -> R<()> {
+    let case = "stoporders";
+    let _feed = kitnext::world(server).await?;
+    fresh(server, "local t=e.force.technologies['logistic-science-pack'] for _,p in pairs(t.prerequisites) do p.researched=true end t.researched=false e.force.add_research(t) \
+        storage.t_lab=put('lab',8,8) e.insert{name='automation-science-pack',count=20} \
+        mod('tools').run(rec.id,'memory',{action='order',text='keep the labs fed',keep='labs',x=8,y=8,radius=10}) rec.keep_at=game.tick+120 mod('tools').run(rec.id,'stop',{})").await?;
+    let now = "rcon.print(helpers.table_to_json({x=math.floor(e.position.x+0.5),y=math.floor(e.position.y+0.5),packs=storage.t_lab.get_item_count('automation-science-pack')}))";
+    wait_ticks(server, 1800).await?;
+    let held = ask(server, now).await?;
+    read(case, "30 s after the stop", &held);
+    ask(server, "say('carry on') rcon.print('{}')").await?;
+    server
+        .until_every(
+            "defense/stoporders",
+            60.0,
+            Duration::from_millis(200),
+            async || Ok((ask(server, now).await?["packs"].as_i64().unwrap_or(0) > 0).then_some(())),
+        )
+        .await?;
+    read(case, "after a message", &ask(server, now).await?);
+    // "Stop, and from now on keep this one fed": the order given after the stop is the next thing.
+    fresh(server, "local t=e.force.technologies['logistic-science-pack'] for _,p in pairs(t.prerequisites) do p.researched=true end t.researched=false e.force.add_research(t) \
+        storage.t_lab=put('lab',8,8) e.insert{name='automation-science-pack',count=20} \
+        mod('tools').run(rec.id,'stop',{}) mod('tools').run(rec.id,'memory',{action='order',text='keep the labs fed',keep='labs',x=8,y=8,radius=10})").await?;
+    let after = server
+        .until_every(
+            "defense/stoporders",
+            60.0,
+            Duration::from_millis(200),
+            async || Ok((ask(server, now).await?["packs"].as_i64().unwrap_or(0) > 0).then_some(())),
+        )
+        .await;
+    read(
+        case,
+        "an order given after the stop",
+        &ask(server, now).await?,
+    );
+    check!(
+        "defense/stoporders",
+        after.is_ok(),
+        "an order given after the stop is seen to: {after:?}"
+    );
+    check!(
+        "defense/stoporders",
+        held == serde_json::json!({"x": 0, "y": 0, "packs": 0}),
+        "stopped by the tool, it stays where it is: {held}"
+    );
+    Ok(())
+}
+
+/// The kit's walks, a chest 20 tiles off: what it lacks, the gear past its loadout, the pack it left there, the building items it put
+/// away. After a Stop it goes on none of them; after a message it goes.
+pub(super) async fn stop_kit(server: &Server) -> R<()> {
+    let case = "stopkit";
+    let _feed = kitnext::world(server).await?;
+    let mut wrong = Vec::new();
+    for (walk, stop, setup, gone) in [
+        (
+            "restock",
+            "say('stop')",
+            "c.insert{name='repair-pack',count=40} mod('memory').designate(rec,c,'storage')",
+            "c.get_item_count('repair-pack')<40",
+        ),
+        (
+            "restock, the model's stop",
+            "mod('tools').run(rec.id,'stop',{})",
+            "c.insert{name='repair-pack',count=40} mod('memory').designate(rec,c,'storage')",
+            "c.get_item_count('repair-pack')<40",
+        ),
+        (
+            "give back",
+            "say('stop')",
+            "mod('memory').designate(rec,c,'kit') e.insert{name='combat-shotgun',count=3} rec.defense.busy_at=-100000",
+            "c.get_item_count('combat-shotgun')>0",
+        ),
+        (
+            "its left pack",
+            "say('stop')",
+            "mod('memory').designate(rec,c,'kit') c.insert{name='repair-pack',count=40} mod('left_pack').add(rec,c,'repair-pack',40)",
+            "c.get_item_count('repair-pack')<40",
+        ),
+        (
+            "swap back",
+            "say('stop')",
+            "c.insert{name='stone',count=5} mod('memory').designate(rec,c,'build') rec.defense.swapped={tick=game.tick-2000,items={},from={{item='stone',count=5,x=c.position.x,y=c.position.y}}}",
+            "c.get_item_count('stone')<5",
+        ),
+    ] {
+        fresh(server, "").await?;
+        ask(server, &format!("rec.defense={{kit_on=true}} local c=put('steel-chest',-19.5,0.5) storage.t_chest=c {setup} {stop} rcon.print('{{}}')")).await?;
+        let now = format!(
+            "local c=storage.t_chest rcon.print(helpers.table_to_json({{gone={gone},x=math.floor(e.position.x+0.5),job=rec.job and rec.job.describe}}))"
+        );
+        wait_ticks(server, 2400).await?;
+        let held = ask(server, &now).await?;
+        read(case, &format!("{walk}: 40 s after the stop"), &held);
+        ask(server, "say('carry on') rcon.print('{}')").await?;
+        let went = server
+            .until_every(
+                "defense/stopkit",
+                90.0,
+                Duration::from_millis(500),
+                async || Ok((ask(server, &now).await?["gone"] == true).then_some(())),
+            )
+            .await;
+        read(
+            case,
+            &format!("{walk}: after a message"),
+            &ask(server, &now).await?,
+        );
+        if held["gone"] != false || went.is_err() {
+            wrong.push(format!("{walk}: {held}, after a message: {went:?}"));
+        }
+    }
+    check!(
+        "defense/stopkit",
+        wrong.is_empty(),
+        "the kit's walks wait for a Stop: {wrong:?}"
     );
     Ok(())
 }

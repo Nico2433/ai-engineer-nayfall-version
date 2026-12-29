@@ -129,10 +129,11 @@ local function made_lines(rec, data, name, ways)
 end
 
 -- Who of the base makes `name` already (makers only: index.makers), when that is known within this call, else nil: a note,
--- never a reason to wait.
+-- never a reason to wait. Not read yet is said, never left out: silence reads as "nobody".
 function M.made(rec, name)
   local data = index.get(rec.entity.surface, rec.entity.force)
-  return data and (maker_lines(rec, data, name)) or nil
+  if not data then return {"the base isn't read yet: `find` tells in a few seconds whether it makes this already"} end
+  return (maker_lines(rec, data, name))
 end
 
 -- What the engineer has of `name` itself, looked at before anything else: in its pack, and what it is crafting; nil: nothing.

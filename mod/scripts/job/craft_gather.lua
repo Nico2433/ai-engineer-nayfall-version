@@ -27,7 +27,7 @@ local function bring(rec, list, steps, anyway, ordered)
   local ore_used, said, wants, asked = {}, {}, {}, {}
   -- (The takes of `n` of an item, onto `to`: what is left, how many come, whether the base is still being looked through, why one was refused.)
   local function ask(item, n, to, told, spare)
-    local left, got, looking, why, stops = supply.take_steps(rec, item, n, to, {anyway = anyway, row = spare and "craft_made" or "any"})
+    local left, got, looking, why, stops = supply.take_steps(rec, item, n, to, {anyway = anyway, row = spare and "craft_made" or "any", part = true})
     if stops then told[#told + 1] = item .. " from " .. stops .. " far chests." end
     if ordered and left > 0 and not looking then
       local more = P.from_gear_chests(rec, item, left, to, told)
@@ -126,11 +126,13 @@ end
 -- owner asked for this craft, so what is still lacking is also taken from the chests they gave for gear (jobs.allowed_chests: the
 -- kit chest among them, which supply leaves for arming). Fourth, what to tell of it: with the steps, what comes from where that
 -- wouldn't be expected; with a shortage, why the chests holding it were left. `anyway`: the base has been looked through for long enough.
-function P.plan(rec, recipe, count, hold, ordered, anyway)
+function P.plan(rec, recipe, count, hold, ordered, anyway, part)
   local steps = {}
   local fetched, _, short, scanning, told = bring(rec, ingredients(recipe, count), steps, anyway, ordered)
   if not fetched then return nil end
   if short then
+    -- ("Still being looked for" is an answer only for who says so.)
+    if next(scanning) and not part then supply.refuse() end
     local less = not next(scanning) and enough(rec, recipe, count, short) or nil
     return nil, short, scanning, less and told and less .. " " .. told or less or told
   end

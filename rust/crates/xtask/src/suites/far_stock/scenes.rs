@@ -27,6 +27,8 @@ pub(super) const CLEAN: &str = concat!(
     "for _,x in pairs(s.find_entities_filtered{area={{-160,-70},{160,71}}}) do if x.type~='character' then x.destroy() end end ",
     "for _,r in ipairs({rec,Z}) do r.built={} for _,k in ipairs({'built_index','built_info','memory','job','crafts','starter','held_order','given_view','own_view','auto','shown','marked','no_drills','speaker'}) do r[k]=nil end r.entity.clear_items_inside() end ",
     "storage.base_supply=nil storage.find_index=nil storage.pads=nil storage.standing=nil storage.keep_busy={} storage.goals={} storage.drill_fed=nil storage.sources_seen=nil storage.events={} storage.pings=nil storage.request_points={} storage.find_index=nil SAID='' ",
+    // (And free of a Stop: the cases that share this world call `stop`, and what is started by `jobs.start` isn't the next thing to it.)
+    "for _,r in ipairs({rec,Z}) do mod('stopped').let_go(r) end ",
     "for _,r in ipairs({rec,Z}) do r.defense={kit_on=false} end e.teleport({0,0}) Z.entity.teleport({3,20}) ",
 );
 
@@ -38,7 +40,7 @@ pub(super) struct Scene {
     pub(super) on: bool,
     pub(super) setup: &'static str,
     pub(super) act: &'static str,
-    /// Lua run every 30 ticks while the job goes on (`T`: a table that stays between them).
+    /// Lua run every 5 ticks while the job goes on (`T`: a table that stays between them).
     pub(super) meanwhile: &'static str,
     /// Lua expressions that must be true at the end (`said`: the job's result, or the refusal).
     pub(super) want: &'static [&'static str],
@@ -67,8 +69,12 @@ async fn play(server: &Server, scene: &Scene) -> R<Vec<String>> {
         ))
         .await?;
     ready(server).await?;
+    // (On the game's own clock too: a poll that comes late, on a loaded machine, is past the moment a scene waits for.)
     server
-        .lua(&format!("{PRE} {} rcon.print(1)", scene.act))
+        .lua(&format!(
+            "{PRE} {} script.on_nth_tick(5, function() {} end) rcon.print(1)",
+            scene.act, scene.meanwhile
+        ))
         .await?;
     for i in 0..240 {
         wait_ticks(server, 30).await?;
@@ -82,6 +88,9 @@ async fn play(server: &Server, scene: &Scene) -> R<Vec<String>> {
             break;
         }
     }
+    server
+        .lua(&format!("{PRE} script.on_nth_tick(5, nil) rcon.print(1)"))
+        .await?;
     ready(server).await?;
     let mut code = format!("{PRE}{NOW}local bad={{}} ");
     for want in scene.want {

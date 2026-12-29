@@ -1,5 +1,6 @@
 -- What a block's build gets and places (block_build.lua calls it): the ghosts it has the engineer build, tried again while
 -- some are left, and the parts its taps into the bus take.
+local supply = require("scripts.job.supply")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -122,7 +123,7 @@ local function quality_for(rec, name, wanted)
   for i = #ladder, 2, -1 do
     local id = {name = item, quality = ladder[i]}
     if rec.entity.get_item_count(id) > 0 or jobs.allowed_chests(rec, id)[1]
-        or base_supply.available(rec, item, ladder[i]) > 0 then
+        or base_supply.available(rec, item, ladder[i]) + supply.by_index(rec, item, ladder[i]) > 0 then
       return ladder[i]
     end
   end

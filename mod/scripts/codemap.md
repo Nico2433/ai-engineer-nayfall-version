@@ -50,7 +50,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `core/built.lua` | The engineer's own buildings (`rec.built`, every planet's) and their groups by surface and type (`rec.built_index`): the one place that writes both. Readers get those of the surface the engineer stands on; `everywhere` gives all |
 | `core/sorted.lua` | Tables in a fixed order |
 | `core/where.lua` | Where an engineer works from (`home`), where the base is as whoever asks means it (`base`, read off the force's buildings and kept in `storage.bases`), and who owns it |
-| `core/walkable.lua` | The ground one can walk on round a spot, flooded from its middle: whether a way leads out, where a new body may stand |
+| `core/walkable.lua` | The ground one can walk on round a spot, flooded from its middle: whether a way leads out, where a new body may stand; a wide pocket in tiles, a share a tick |
 | `core/catalog.lua` | Every tool's name, description and schema |
 
 ## crew: the engineers
@@ -80,7 +80,9 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/vehicle_route.lua` | Steering a car or tank along a path; who sits in a vehicle, a mod's hidden driver put aside and back, entity swaps |
 | `crew/news.lua` | What keep-busy keeps of an engineer (`rec.auto`) and says: its log, and a line in the owner's chat |
 | `crew/gear_swap.lua` | What it wears and a craft takes (armor, a gun, a grid piece): off for the crafting, the new one or the old one back; whether it may |
+| `crew/worn.lua` | What the body wears: the one hand on its gun, ammo and armor slots; it moves what it is told and decides nothing |
 | `crew/crafts.lua` | The one hand-crafting queue: priorities, interruption, an automatic craft giving way to an order short of what it holds, `crafting_done` |
+| `crew/stopped.lua` | What a Stop holds, and until when: the one mark and the table of what each kind of Stop holds |
 | `crew/crafts_spoken.lua` | Craft reservations, build holds and what is on the way. `trip` keeps what an order took or a step gathers from routine kit and armor crafts, not from machines |
 | `crew/triggers.lua` | Counts its crafting for research triggers, which the game does only for players |
 
@@ -103,8 +105,8 @@ To add a job kind:
 | `job/jobs.lua` | Facade, the only writer of `rec.job`: start, set aside, resume, finish, and every way a job ends; the registry of kinds |
 | `job/jobs_shared.lua` | The tables the parts share |
 | `job/jobs_policy.lua` | The hand-mining limit, notes on fuel and home |
-| `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets |
-| `job/shut_in.lua` | The engineer closed in by buildings: takes one or two down, walks out, puts them back |
+| `job/jobs_walking.lua` | Paths, getting stuck, approaching, unsafe targets; why a walk was refused, as a code with its words |
+| `job/shut_in.lua` | The engineer closed in by buildings, in a gap or in a ring whose walls are all within 64 tiles: takes one or two down, walks out, puts them back |
 | `job/jobs_chests.lua` | Which chests are given to it (`allowed_chests`, `given_chests`, `given`), chest groups, `/ai supply` |
 | `job/jobs_break.lua` | Who has the engineer (`may_break`): what may cut its job (danger, a reload, a sally) and what takes it when free, in one order (corpse, queue and blocks, standing orders, turrets after a loss, its own rounds); each part says when it is due (`deaths.due`, `jobs.queued`, `memory.replace_due`, `memory.keep_due`, `guard_places.due`) |
 | `job/jobs_group.lua` | `take` round a line of machines until it has the count |
@@ -114,21 +116,26 @@ To add a job kind:
 | `job/jobs_machines.lua` | What a machine makes, holds and is blocked by |
 | `job/jobs_own_stock.lua` | Where every order looks for an item: its own machines and chests, the chests given to it, the force's production (`collected`, `stocked`, `kind_collect`) |
 | `job/jobs_supply.lua` | Trips to take from the base's production |
+| `job/look.lua` | The wait in front of an order that needs the base counted (arm, fortify, clear) |
+| `combat/door.lua` | The job it waits in: then the call runs as made, by who made it |
+| `job/feed.lua` | FEED: what a machine of ours takes by hand (`may`, `wants`, `put`); reads the game, asks `job/feed_decide` |
+| `job/feed_decide.lua` | FEED's working out from facts; reads nothing of the game |
 | `job/obtain.lua` | An order's fetch (give, insert, place): walks what supply says, an action a line |
 | `job/working_stock.lua` | How many of a raw material it keeps on it, by its prototype: what it fills up to at a source it went to anyway, and past what `production/stash.lua` puts away |
-| `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
+| `job/jobs_place_spot.lua` | Where a building fits: a spot beside it for the engineer, drills, outlets |
 | `job/jobs_ghost_rules.lua` | Which ghosts it may build, what construction robots can build or repair and how long to wait for them |
-| `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has |
+| `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has, lays a single ghost and builds on one |
 | `job/kind_walk.lua` | Walk, follow, come |
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |
 | `job/kind_craft.lua` | Hand-crafting |
 | `job/kind_fetch_craft.lua` | A craft short of materials while the base is being looked through |
 | `job/craft_gather.lua` | What a `craft` request fetches first: missing raw materials from supply, or the ore for them and their smelting, as one steps job, reserved for the request; a craft the owner asked for also takes from the chests given for gear (the kit chest) |
-| `job/supply.lua` | THE one look for an item: its own, given chests, the force's production, landing pads and far chests gathered (`plan`, `find`, `take_steps`) |
+| `job/supply.lua` | THE one look for an item: its own, given chests, the force's production, landing pads and far chests gathered (`plan`, `find`, `take_steps`). While the base isn't read, `count` and the takes refuse, `so_far` says only what there is, `by_index` answers planning from the index |
 | `job/supply_decide.lua` | The working out of supply's choice, by one table of who asks (`ROWS`): handed facts, gives the places; reads nothing of the game |
 | `job/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
 | `job/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |
 | `job/kind_place.lua` | Placing a building |
+| `job/put_down.lua` | Putting down, a procedure: within reach, the spot cleared by hand, the engineer out of the way, built |
 | `job/kind_pickup.lua` | Picking one up |
 | `job/kind_insert.lua` | Putting items into a machine or chest |
 | `job/kind_take.lua` | Taking them out |
@@ -343,6 +350,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_place.lua` | Placing a step's parts |
 | `auto/autopilot_layout.lua` | Where they fit |
 | `auto/autopilot_rebuild.lua` | What enemies destroyed of keep-busy's own lines, power and labs, put back |
+| `auto/autopilot_rebuild_decide.lua` | What becomes of one lost part, from facts alone: the table |
 | `auto/autopilot_footprint.lua` | What a part occupies and may clear |
 | `auto/autopilot_claims.lua` | Ground it has planned |
 | `auto/autopilot_build.lua` | Drills with their furnaces; putting back what was destroyed |
@@ -372,12 +380,12 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/kit_roles.lua` | Its gun slots: which gun is in hand, the fill and the grenade scans |
 | `combat/gear.lua` | GEAR: which guns it carries, in which role, with which rounds and how many; reads the game and asks `gear_decide` |
 | `combat/gear_decide.lua` | GEAR's working-out: the roles and the feeds from handed facts, with nothing of the game |
+| `combat/wear.lua` | Which gun and which ammo go into which slot now: asks `gear`, moves through `crew/worn` |
 | `combat/kit_fetch.lua` | What arm takes, and from which chests |
 | `combat/kit_stock.lua` | How much of each, stowing and swapping |
 | `combat/defense.lua` | Facade: the `defense` and `fortify` tools |
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
-| `combat/defense_look.lua` | The look over the base a fortify or an arm waits for |
 | `combat/defense_arm.lua` | Arming itself |
 | `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
 | `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
@@ -450,9 +458,9 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 |---|---|
 | `engineers[id]` | The engineer (`rec`): owner, number, entity, color, job, buildings, memory, trip, `turn_stamp` and current `auto` and `defense` state |
 | `engineers[id].speaker`, `speaker_next` | Guest asking now and the next batch's speaker, if a poll took messages mid-turn |
-| `engineers[id].crafts`, `keep_held` | Waiting and running craft orders, automatic craft hold and reservations; a separate hold on keep-fed orders |
-| `engineers[id].still` | A Stop holds it (`jobs.still`): mending doesn't have the engineer until a new message or Autopilot turned on. Set as `corpse_held` is by `jobs.stop` |
-| `engineers[id].corpse_held`, `corpse_forgotten` | No trip back to a corpse by itself: after a stop (`jobs.stop`: always for the player's, for the model's `stop` tool only with Autopilot off; let go by a message, Autopilot or `recover_corpse`), or after `recover_corpse forget` (until a new death) |
+| `engineers[id].crafts` | Waiting and running craft orders, automatic craft hold and reservations |
+| `engineers[id].still` | What a Stop holds, one mark written and read by `crew/stopped.lua` alone: by whose word (`player`, `passed`, `chat`) and what was since asked for by name. Let go by a message or Autopilot |
+| `engineers[id].corpse_forgotten` | No trip back to a corpse by itself after `recover_corpse forget`, until a new death |
 | `engineers[id].auto_by_surface`, `defense_by_surface`, `left_by_surface` | By surface name, for the planets it left: its build order, what it remembers of fights there, and the rest of what `crew/by_planet.lua` lists as staying |
 | `ship_claims` | Who has a temporary stop on each ship |
 | `goals`, `tasks`, `chat_log`, `status`, `keep_busy`, `ai_turn` | By engineer id |

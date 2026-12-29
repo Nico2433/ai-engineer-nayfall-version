@@ -7,7 +7,6 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
-local enemies = require("scripts.core.enemies")
 local gui = require("scripts.ui.gui")
 local catalog = require("scripts.core.catalog")
 local jobs_supply = require("scripts.job.jobs_supply")
@@ -19,8 +18,8 @@ local KIND_NAMES = {walk_to = "walk", pick_up = "pickup"}
 local STEP_KINDS = {}
 for _, action in ipairs(catalog.STEP_ACTIONS) do STEP_KINDS[action] = KIND_NAMES[action] or action end
 M.STEP_ACTIONS = STEP_KINDS
--- "craft" and "collect" come from give's and insert's plans (make_steps), "ride" and "equip" from arm's, "look" from fortify's.
-local OWN_STEPS = {craft = true, collect = true, equip = true, ride = true, look = true}
+-- "craft" and "collect" come from give's and insert's plans (make_steps), "ride" and "equip" from arm's.
+local OWN_STEPS = {craft = true, collect = true, equip = true, ride = true}
 
 local STEP_TICKS = crafts.PATIENCE -- a step that got nowhere for this long is stuck somewhere: end it, saying where
 
@@ -76,7 +75,7 @@ local function step_failure(job, result, describe)
   local done = job.index - 1
   util.fail("Step " .. job.index .. " of " .. #job.steps .. " failed (" .. current .. "): " .. message ..
     (done > 0 and (". The " .. (done == 1 and "first step is" or ("first " .. done .. " steps are")) .. " done" ..
-      (job.low and (", but " .. table.concat(job.low, "; ")) or "") .. ".") or ""))
+      (job.low and (", but " .. table.concat(job.low, "; ")) or "") .. ".") or ""), util.walk_no(result))
 end
 
 -- How many of its item a finished take or collect brought, else nil.
@@ -134,7 +133,8 @@ end
 -- A round (a list that only feeds and empties machines) keep-busy made goes on past a machine under another force's guns:
 -- that one is left out, the others are served.
 local function left_for_guns(rec, job, result)
-  if not (rec.job and rec.job.auto and enemies.refused_by_gun(rec, result)) then return false end
+  local no = util.walk_no(result)
+  if not (rec.job and rec.job.auto and no and no.code == "gun") then return false end
   for _, s in ipairs(job.steps) do
     if s.action ~= "insert" and s.action ~= "take" then return false end
   end
@@ -147,7 +147,7 @@ local function fail_unbrought(job)
   local first
   for _, s in ipairs(job.skipped) do
     if s.action == "insert" then
-      if not s.unbrought then return end
+      if s.no ~= "none" and not s.unbrought then return end
       first = first or s
     end
   end
@@ -155,7 +155,7 @@ local function fail_unbrought(job)
   for _, done in ipairs(job.done_steps) do
     if (done.result.inserted or 0) > 0 then return end
   end
-  util.fail("Nothing went into any machine: " .. first.why)
+  util.fail("Nothing went into any machine: " .. first.why, first.walk)
 end
 
 -- A tolerant job (defense.lua: fortify, ammo upkeep) goes on past a failing step: the step is recorded in `skipped` with
@@ -165,7 +165,7 @@ local function skip_step(rec, job, step, result)
   local message = type(result) == "table" and result.message or tostring(result)
   job.skipped[#job.skipped + 1] = {step = job.index, action = step.action, tag = step.tag, item = step.item,
     x = step.x, y = step.y, why = message,
-    unbrought = step.action == "insert" and rec.entity.get_item_count(step.item) == 0 or nil}
+    no = type(result) == "table" and result.no or nil, walk = util.walk_no(result)}
   if step.bundle then job.dead[step.bundle] = true end
   M.release(job.current) -- (a ride still calling its vehicle by remote lets it go)
   job.current = nil
@@ -203,7 +203,7 @@ local function ask_again(rec, job)
   local opts = again.opts or again -- (a job of an older save kept its max_tier alone)
   local long = game.tick - again.since > jobs_supply.SUPPLY_SCAN_TICKS
   if (job.asks or 0) < ASKS then
-    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), anyway = long})
+    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), anyway = long, part = true})
   end
   if looking and not long then return "wait" end
   job.again = nil
@@ -234,7 +234,10 @@ local kind_steps = {
         (crafts.busy(rec) and (", " .. crafts.size(rec) .. " crafts queued: " .. crafts.stands(rec)) or "") .. ")"
       if job.tolerant and job.current and not job.steps[job.index].must then
         -- (A tolerant job - a long ride or walk to far chests - skips what is stuck, halts, and goes on with the next step.)
-        skip_step(rec, job, job.steps[job.index], why)
+        -- (Stuck with none of an insert's item held: that says `none` too, as the kind's own failures do.)
+        local stuck = job.steps[job.index]
+        local none = stuck.action == "insert" and e.get_item_count({name = stuck.item, quality = stuck.quality or "normal"}) == 0
+        skip_step(rec, job, stuck, none and {message = why, no = "none"} or why)
         engineer.halt(rec)
       else
         step_failure(job, why)

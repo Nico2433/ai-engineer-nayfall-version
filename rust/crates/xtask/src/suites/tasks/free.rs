@@ -109,7 +109,7 @@ row("a corpse left on another planet holds nothing back", function(rec, e)
   return ok and right, what
 end)
 row("a corpse it was stopped from holds no round back", function(rec, e)
-  ammo_due(rec, e) corpse_due(rec, e) rec.corpse_held = true upkeep_look()
+  ammo_due(rec, e) corpse_due(rec, e) mod('stopped').hold(rec, 'passed') upkeep_look()
   return rec.job ~= nil and rec.job.defense == "upkeep"
 end)
 row("a vehicle owed comes before a round", function(rec, e)
@@ -162,7 +162,7 @@ for _, x in ipairs({
 end
 row("a lightning rod goes up beside a job, not in a flight or the shelter", function(rec)
   local got = {}
-  for _, job in ipairs({false, {kind = "walk"}, {kind = "clear"}, {kind = "evade", defense = "evade"}, {kind = "shelter", defense = "evade"}}) do
+  for _, job in ipairs({false, {kind = "walk"}, {kind = "clear"}, {kind = "evade", defense = "evade"}, {kind = "shelter", defense = "shelter"}}) do
     rec.job = job or nil
     got[#got + 1] = J.may_break(rec, "rod") or "-"
   end

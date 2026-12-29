@@ -21,7 +21,6 @@
 3 order-waits auto/autopilot: keep-busy weighs what waits before it takes over
 1 order-waits auto/autopilot_decide: keep-busy weighs what waits as it decides
 1 order-waits tool/tools: a tool refused while an order is held
-1 stop-hold auto/autopilot_keep: a Stop holds keep-fed back
 1 whose-built auto/autopilot_acquire: asks rec.built itself whether a building is its own
 1 whose-built auto/autopilot_actions: asks rec.built itself whether a building is its own
 3 whose-built auto/autopilot_hand: asks rec.built itself whether a building is its own

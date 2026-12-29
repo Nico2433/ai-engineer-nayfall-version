@@ -3,20 +3,14 @@
 
 # Inside the engineer's own pack, guns, armor and grid, or its pack into a building or a player.
 1 move_stack knowledge/arms # area ammo out of its own gun, or of the vehicle it is loading
-3 move_stack combat/defense_arm
-3 swap_stack combat/defense_arm
-2 transfer_stack combat/defense_arm
+5 move_stack crew/worn # its own gun and ammo slots: the one hand on them
+3 swap_stack crew/worn
+2 transfer_stack crew/worn
 1 move_items combat/defense_artillery
 1 move_items core/grid
 1 remove core/grid
 1 clear core/grid # what a piece of the grid it fits (its armor's, its vehicle's) burns goes to the pack with the piece
 1 take core/grid
-1 swap_stack crew/gear_swap # an armor or a gun between the pack and its slot
-1 transfer_stack crew/gear_swap
-3 move_stack combat/kit_roles
-1 swap_stack combat/kit_roles
-2 transfer_stack combat/kit_roles
-1 transfer_stack crew/engineer_care
 2 transfer_stack crew/roster
 1 clear crew/roster # of its own pack, what was just spilled
 1 remove_item job/build_site
@@ -24,7 +18,7 @@
 1 move_items crew/crafts
 1 remove_item job/kind_ghosts
 1 move_from job/kind_give
-1 move_from job/kind_insert
+1 move_from job/feed
 1 move_items job/kind_insert
 1 move_from job/kind_place
 1 move_items job/kind_travel
@@ -45,10 +39,9 @@
 # Off the ground, and what is mined whole: nature, its corpse, its own turrets, what it was told to pick up or is marked for it, what shuts
 # it in (put back as it was), and the belts of a bus it taps.
 1 mine_entity crew/engineer_care
-1 mine_entity job/jobs_place_spot
-1 mining_state job/jobs_place_spot
-1 move_stack job/jobs_place_spot
-1 mine_entity job/kind_place
+2 mine_entity job/put_down
+1 mining_state job/put_down
+1 move_stack job/put_down
 1 mining_state job/kind_mine
 1 mine_entity job/kind_recover
 2 move_stack job/kind_recover # out of its own corpse into its own worn slots and pack

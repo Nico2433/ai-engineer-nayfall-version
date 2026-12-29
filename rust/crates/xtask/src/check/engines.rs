@@ -36,7 +36,7 @@ pub(super) const ROWS: &[Row] = &[
     ("set-stuck", r#"\["ai-engineer-teleport-when-stuck"\]"#, r#"s["ai-engineer-teleport-when-stuck"]"#, "job/jobs_walking", "ask job/jobs_walking"),
     // An engineer's switches.
     ("kit-on", r"\.kit_on=[^=t]", "d.kit_on=false", "combat/defense_status", "the kit is turned off or set by what was asked in combat/defense_status alone"),
-    ("paused", r"\brec\.keep_held=[^=]", "rec.keep_held=true", "net/bridge_chat", "a Stop is set and let go by net/bridge_chat alone"),
+    ("stop-mark", r"\brec\.still\b", "rec.still=nil", "crew/stopped", "what a Stop holds is crew/stopped's: ask holds, or say hold, asked or let_go"),
     ("stay-in", r"\.stay_in=[^=n]", "rec.stay_in=v", "combat/vehicle", "that it stays in the vehicle is set by combat/vehicle alone"),
     ("hold-fire", r"\.hold_gun=[^=]", "job.hold_gun=true", "crew/engineer_reflex", "ask engineer.lock"),
     // The queue: what it is at and what waits.
@@ -47,6 +47,11 @@ pub(super) const ROWS: &[Row] = &[
     ("guard", r"\.attacks\b|\b(?:d|defense)\.repairs\b|\bstorage\.sally\b|\bp\.guards\b", "s.attacks={}", "combat/guards*", "what was attacked and who sees to it is combat/guards': ask it (its record is knowledge/guard_places)"),
     // Where an item is had: one choice, supply's. What still asks a chooser beside it goes a step at a time.
     ("where-from", r"\bsupply\.(?:plan|find|take_steps|stock|left|upto)\(|\b(?:base|base_supply)\.(?:find|available|chests_holding|holders|source_near|before_drills|far|going|worth|pads)\(|\b(?:allowed_chests|given_chests|given_machines|machines_with|take_from|starter_takes|in_stock|fetch_steps|stocked)\(|\bsupply_given\.(?:list|holdings)\(|\bchest_spare\.(?:counter|half)\(|\bchoice\.pick\(|\bown_sources\(", "supply.find(rec,item,q,n,o)", "job/supply* job/base_supply* job/jobs_own_stock job/jobs_chests job/chest_spare knowledge/supply_choice core/containers", "where an item is had is supply's to say: ask supply"),
+    // "Not read yet" is never "none": who counts the base either waits for the look or says why it needn't (job/look).
+    ("raw-count", r"\b(?:base|base_supply)\.available\(|\bstocked\(|\bto_hand\(|\bsupply\.stock\(", "local n=stocked(rec)", "job/base_supply*", "a count that says 0 while the base isn't read: ask supply.count (it refuses) or supply.so_far"),
+    ("look-clock", r"\bbase_ready\(|\bbase_supply\.ready\(|\bLOOK_TICKS\b|\bSUPPLY_SCAN_TICKS\b", "if base_supply.ready(rec) then", "job/base_supply*", "how long a look is waited for is supply.look_over's to say"),
+    ("count", r"\bsupply\.(?:count|take_steps)\(|\b(?:kit|M)\.at_hand\(|\bfetch_steps\(", "supply.count(rec,o)", "job/base_supply*", "refused while the base isn't read: give the line its reason, `door <tool>`, `pass` or `part`"),
+    ("so-far", r"\.so_far\(|\bpart\s*=\s*true\b", "local some=supply.so_far(rec,o)", "job/base_supply*", "it goes on with what shows so far: give the line why it may not wait"),
     ("stock-key", r#"\b(?:item_key|key_item)\b|\bquality(?:\.name)? ?\.\. ?"/"|"/" ?\.\. ?(?:\w+\.)*quality\b|[:.](?:match|find)\("[^"]*/\(\.[+*]\)"#, r#"k=name.."/"..quality"#, "job/base_supply*", "the stock's \"item/quality\" key stays inside base_supply: take `item` and `quality` from what it gives"),
     ("supply-table", r#""scripts\.job\.supply_decide"|\bsupply(?:_decide)?\.ROWS\b"#, "local row=supply.ROWS.order", "job/supply* job/base_supply_view", "who takes from where is supply's table: ask supply"),
     // A trip that feeds machines: the round's. What makes such a list beside it is counted, and may only shrink.
@@ -56,19 +61,22 @@ pub(super) const ROWS: &[Row] = &[
     ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "the trigger has one writer: ask engineer.aim"),
     ("gun-in-hand", r"\.selected_gun_index=[^=]", "e.selected_gun_index=i", "crew/engineer_reflex", "the gun in hand has one writer: ask engineer.aim"),
     ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/kit*", "what is loaded in a gun is the kit's: a fight tells it what it holds (kit.hold)"),
-    ("gear-choice", r"\barms\.(?:pick|supply|craftable|makeable|in_chests|gun_value)[({]", "arms.pick{cats=c}", "combat/gear* knowledge/arms", "which gun and which ammo is GEAR's to say: ask combat/gear"),
+    ("gear-choice", r"\barms\.(?:pick|supply|craftable|makeable|in_chests|gun_value|crowd_value)[({]", "arms.pick{cats=c}", "combat/gear* knowledge/arms", "which gun and which ammo is GEAR's to say: ask combat/gear"),
+    ("feed-table", r"\bfeed_decide\b", "require(x.feed_decide)", "job/feed*", "the working-out is asked through job/feed alone"),
     ("gear-table", r"\bgear_decide\b", "require(x.gear_decide)", "combat/gear*", "the working-out is asked through combat/gear alone"),
     ("turret-ammo", r"\bfeed_turret\([^)]", "util.feed_turret(e,inv,a,n)", "combat/defense_upkeep", "a turret is loaded by the upkeep: tell it the turret, the rounds and the number (defense.load_turret)"),
     ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),
     ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle* crew/vehicle_route", "driving and boarding are the vehicle engine's (combat/vehicle*, crew/vehicle_route)"),
     ("evade", r#"\bkind="evade""#, r#"{kind="evade"}"#, "combat/defense_reaction", "getting out of a fight is the reaction's to start: ask it (defense.look, defense.fall_back)"),
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
+    ("walk-no", r#"\b(?:refused_by_gun|guns_refused)\b|[:.](?:find|match)\([^\n]*["'][^\n]*(?:reaches (?:that place|the way)|too dangerous for|too close to build|No path to|couldn't walk)"#, r#"why:find("reaches the way",1,true)"#, "job/jobs_walking", "why a walk was refused is in its no (util.walk_no, job.no): read its code, never its words"),
     // Building and taking down.
     ("ground", r"\bgeometry\.in_the_way\(|\bgoals\.reservation\(", "goals.reservation(rec,s,box)", "job/ground", "what keeps a building from a spot is GROUND's to say: ask ground.at"),
+    ("put-down", r"\bshut_in\.stand\(|\bnext_in_the_way\(|\bbuild_site\.place\(", "shut_in.stand(e,box)", "job/put_down", "who walks to a spot, clears it, steps out of the way and builds is job/put_down: hand it the part. build_site.place puts up at once, within reach, for what has no time for that"),
     ("create", r"\bcreate_entity\b", "s.create_entity{}", "job/build_site", "a building is put down by job/build_site, with every hook a player's build has"),
     ("can-place", r"\bcan_place_entity\b", "s.can_place_entity{}", "core/util", "ask util.can_build"),
     ("set-recipe", r"[.:]set_recipe\b", "m.set_recipe(r)", "core/proto core/smelter", "set a recipe through core/proto's set_recipe"),
-    ("revive", r"[.:]revive\b", "g.revive{}", "job/kind_ghosts", "ghosts are built by job/kind_ghosts"),
+    ("revive", r"[.:]revive\b", "g.revive{}", "job/build_site", "a ghost is built on by the hand: ask build_site.revive"),
     ("destroy", r"[.:]destroy\b", "e.destroy()", "ui/*", "destroying takes from the world what nobody gets back: say what it is"),
     ("orders", r"\b(?:order_deconstruction|order_upgrade|cancel_deconstruction|cancel_upgrade|deconstruct_area|upgrade_area|cancel_deconstruct_area)\b", "t.order_deconstruction(f)", "tool/tools_deconstruct", "marking for the robots is tool/tools_deconstruct's"),
     ("machine-off", r"\.(?:disabled_by_script|custom_status)=[^=]", "e.disabled_by_script=true", "production/machine_off", "whether a machine is off is production/machine_off's to decide: ask its hold, and free when your reason is over"),
@@ -99,8 +107,9 @@ pub(super) const ROWS: &[Row] = &[
     ("mods", r"\bscript\.active_mods\b", "if script.active_mods[n]then", "compat/*", "what another mod changes is its pack's (compat/)"),
 ];
 
-/// Cut before a line is read: a command's answer to the console, and the engine's own name for a recipe's setting.
-const NOT_ASKED: &str = r"\brcon\.print\(|\b(?:core_proto|proto)\.set_recipe\b";
+/// Cut before a line is read: a command's answer to the console, and the engines' own names for a recipe's setting and a ghost's building.
+const NOT_ASKED: &str =
+    r"\brcon\.print\(|\b(?:core_proto|proto)\.set_recipe\b|\bbuild_site\.revive\b";
 
 pub(super) fn owns(owners: &str, file: &str) -> bool {
     owners
@@ -235,6 +244,34 @@ pub(super) mod tests {
             counted("zz/x", "s[\"ai-engineer-whitelist\"]"),
             ["set-access"]
         );
+    }
+
+    #[test]
+    fn a_count_s_reason_names_what_keeps_it_from_an_unread_base() {
+        let read = |p: &str| std::fs::read_to_string(root().join(p)).expect("a file of the tree");
+        let door = read("mod/scripts/combat/door.lua");
+        for line in read(RULE.list).lines() {
+            let Some((head, why)) = line.split_once(": ") else {
+                continue;
+            };
+            let mut words = head.split(' ').skip(1);
+            if words.next() != Some("count") {
+                continue;
+            }
+            let file = read(&format!(
+                "mod/scripts/{}.lua",
+                words.next().expect("a file")
+            ));
+            let held = if let Some(tool) = why.strip_prefix("door ") {
+                let tool = tool.split([':', ' ']).next().expect("a tool");
+                door.contains(&format!("  {tool} = function("))
+            } else if why.starts_with("pass") {
+                file.contains("supply.look_over(")
+            } else {
+                why.starts_with("part") && file.contains("part = true")
+            };
+            assert!(held, "{line}");
+        }
     }
 
     #[test]

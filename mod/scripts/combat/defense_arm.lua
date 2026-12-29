@@ -14,6 +14,8 @@ local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local crafts = require("scripts.crew.crafts")
 local gear_swap = require("scripts.crew.gear_swap")
+local worn_hand = require("scripts.crew.worn")
+local wear = require("scripts.combat.wear")
 local jobs = require("scripts.job.jobs")
 local defense_expect = require("scripts.combat.defense_expect")
 local route = require("scripts.crew.vehicle_route")
@@ -63,7 +65,7 @@ end
 -- Whether `main` takes all that comes out of `grid`, pieces and what their burners hold: by item and quality, a stack for every stack
 -- size of them past what its part-filled stacks still take. Asked before worn armor is changed or stripped: a piece lifted with no room
 -- is lost, and an armor changed with pieces in it carries them off to a chest.
--- (No stack is spare for the armor coming off: it goes into the very stack the new one leaves, gear_swap.exchange swaps them. A roboport
+-- (No stack is spare for the armor coming off: it goes into the very stack the new one leaves, worn.exchange swaps them. A roboport
 -- holds no robots to make room for: `take` brings out the piece alone.)
 local function room_for_pieces(grid, main)
   local out = {}
@@ -126,7 +128,7 @@ function M.wear_best(rec)
   local name = best.name
   local carried = {robots = equipped and fleet(worn.grid, main) or 0}
   carried.pieces = strip_grid(worn, main)
-  gear_swap.exchange(main, worn, best)
+  worn_hand.exchange(main, worn, best)
   if equipped and worn.grid then grid_fill(worn.grid, main, nil, carried) end
   local player = locate.owner_player(rec)
   if player and player.connected then gui.note(rec.id, "Put on " .. name .. ".") end
@@ -263,36 +265,10 @@ function M.arm(rec, args)
   local incoming = threat.incoming(enemies)
   gear.note_priority(e, enemies)
 
-  -- Gun: slot 1 is for the plan's general gun over what it holds (combat/gear); with no plain ammo for any gun, its area gun.
-  local current = guns[1].valid_for_read and guns[1].name or nil
-  local slot_of = {}
-  for i = #guns, 1, -1 do if guns[i].valid_for_read then slot_of[guns[i].name] = i end end
-  local function holds(info) return info and (slot_of[info.name] or main.get_item_count(info.name) > 0) and info.name or nil end
-  local plan = gear.roles(e, function(n) return e.get_item_count(n) end, enemies)
-  local held_gun = holds(plan.general or plan.area)
-  if held_gun and not plan.general then notes[#notes + 1] = "no gun for the bulk: " .. held_gun .. " has only ammo with a blast" end
-  if not held_gun then
-    -- (Nothing it holds has ammo: the gun it can make some for, else the one in hand or in the pack.)
-    local could = gear.roles(e, nil, enemies)
-    held_gun = holds(could.general or could.area) or current
-    for _, g in ipairs(arms.hand_guns()) do
-      if not held_gun and main.get_item_count(g) > 0 then held_gun = g end
-    end
-  end
-  if held_gun and held_gun ~= current then
-    local from = slot_of[held_gun]
-    local stack = not from and main.find_item_stack(held_gun)
-    if from then
-      -- (The two change places, their ammo to the pack first: the general slot is loaded again below. No other slot is touched.)
-      util.move_stack(ammo[1], main)
-      util.move_stack(ammo[from], main)
-      guns[1].swap_stack(guns[from])
-    elseif stack then
-      -- (What is loaded comes out first: the game leaves a gun slot's gun where the new one doesn't fire what is in it.)
-      arms.unload(ammo[1], main)
-      if guns[1].valid_for_read then guns[1].swap_stack(stack) else guns[1].transfer_stack(stack) end
-    end
-  end
+  -- Gun: slot 1 (combat/wear). One plan for this arming, made before a gun moves.
+  local held_gun, plan, note = wear.first(rec, e, enemies)
+  local function planned() return plan end
+  if note then notes[#notes + 1] = note end
   engineer.aim(rec, {slot = 1})
   -- A better gun that can be crafted now.
   -- (A gun already in any slot counts as had: the standing kit keeps three.)
@@ -305,11 +281,18 @@ function M.arm(rec, args)
   -- (Without what a craft took off, nothing is chosen for that slot: it is coming back or giving way.)
   local swapping = rec.swap
   if swapping and swapping.product and crafts.pending(rec, swapping.product) then crafting[#crafting + 1] = swapping.product end
+  -- (Only one it would wear is made, and none it holds already: see wear.wanted. Asked once, and only when there is one to make.)
+  local wanted
+  local function would_wear(g)
+    wanted = wanted or wear.wanted(e, enemies)
+    for _, w in ipairs(wanted) do if w.name == g then return true end end
+    return false
+  end
   handcraft.look(e, function()
     for _, g in ipairs(swapping and {} or arms.hand_guns()) do
       -- (Cheapest question first: unlocked, then what it is worth, then whether there is what it takes.)
       local v = handcraft.can(e, g) and worth(g)
-      if v and v > best_worth and gear_swap.can(rec, g) then better, best_worth = g, v end
+      if v and v > best_worth and main.get_item_count(g) == 0 and gear_swap.can(rec, g) and would_wear(g) then better, best_worth = g, v end
     end
   end)
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
@@ -337,11 +320,13 @@ function M.arm(rec, args)
     -- (Area ammo already loaded comes out when its blast would reach own buildings around it; what is loaded stays unless another does
     -- 15% more, the rule every writer of a gun's slot shares: arms.pick.)
     local slot = ammo[1]
-    if M.kit then M.kit.unload_bombs(rec) end
-    kept_off = arms.unload_unsafe(e, slot, main, e.position)
-    local name, off = gear.load(e, gun, {holder = main, cats = cats, hand = true, enemies = enemies, e = e, at = e.position,
-      loaded = slot.valid_for_read and slot.name or nil, slot_count = slot.valid_for_read and slot.count or 0})
-    chosen, chosen_v, kept_off = name, name and ammo_value(name, enemies), off or kept_off
+    wear.unload_bombs(rec)
+    local name
+    -- (What a fight holds in slot 1 is the fight's: nothing is loaded over it.)
+    if not wear.held(rec, 1) then
+      name, kept_off = wear.choose(e, 1, gun, planned, enemies)
+      chosen, chosen_v = name, name and ammo_value(name, enemies)
+    end
     -- (The runner-up, for the one-line reason.)
     for _, a in ipairs(read and ammo_names() or {}) do
       if cats[a.category] and a.name ~= name and main.get_item_count(a.name) > 0
@@ -352,14 +337,7 @@ function M.arm(rec, args)
     end
     if name then
       -- (The amount every writer of a gun's slot loads: the kit's.)
-      local per = M.kit.targets(rec).ammo
-      if slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
-      local held = slot.valid_for_read and slot.name == name and slot.count or 0
-      local stack = held < per and main.find_item_stack(name)
-      if stack then
-        if slot.valid_for_read and slot.name ~= name then slot.swap_stack(stack) -- (no room in the pack for what was in it)
-        else slot.transfer_stack(stack, math.min(stack.count, per - held)) end
-      end
+      wear.load(e, 1, name, M.kit.targets(rec).ammo)
     end
     -- (In the slot and in the pack: a slot holds only the kit's amount.)
     local have = slot.valid_for_read and slot.count + main.get_item_count(slot.name) or 0
@@ -388,6 +366,9 @@ function M.arm(rec, args)
     if kept_off and not name then missing[#missing + 1] = "ammo: only " .. kept_off.ammo .. " held, and its blast would hit your " .. kept_off.hits end
   end
 
+  -- The other slots, by the same plan; and the ammo of every slot.
+  wear.others(rec, e, M.kit.targets(rec).ammo, enemies, plan)
+
   -- Armor: the one taking the most off what the enemies deal (their damage types and amounts), a better one crafted when makeable.
   local worn = armor[1]
   local carried
@@ -404,7 +385,7 @@ function M.arm(rec, args)
       -- (The equipment of the armor coming off goes into the new one's plan, its roboport with the robots it had.)
       carried = {robots = worn.valid_for_read and worn.grid and fleet(worn.grid, main) or 0}
       carried.pieces = strip_grid(worn, main)
-      gear_swap.exchange(main, worn, stack)
+      worn_hand.exchange(main, worn, stack)
     end
   end
   local better_armor

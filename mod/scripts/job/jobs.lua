@@ -28,7 +28,6 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local gone = require("scripts.core.gone")
 local chain = require("scripts.core.job_chain")
-local deaths = require("scripts.crew.deaths")
 local shut_in = require("scripts.job.shut_in")
 local engineer = require("scripts.crew.engineer")
 local churn = require("scripts.knowledge.churn")
@@ -98,10 +97,55 @@ function M.over(rec, tag, job, place)
   return job
 end
 
+-- `gone` and all that waits on it give their place to a newer order (nil: none): released, their tasks back in the queue.
+local function drop(rec, gone)
+  if not gone then return end
+  for _, job in ipairs(chain.jobs({job = gone})) do
+    M.release(job)
+    M.give_back(rec, job)
+    if job.task and M.on_task_interrupted then M.on_task_interrupted(rec, job, false) end
+  end
+end
+
+-- The same, where one of `job`'s kind that stands there already gives way to it: one waits at a time. Returns that one, and what both stood over.
+function M.over_again(rec, tag, job)
+  local before = rec.job
+  if not (before and before.kind == job.kind) then before = nil end
+  if before then
+    rec.job, before.aside = before.aside, nil
+    drop(rec, before)
+  end
+  local under = rec.job
+  M.over(rec, tag, job)
+  return before, under
+end
+
 -- `job`, made but not started, waits behind `first` and goes on when that ends (core/job_chain.lua).
 function M.wait_behind(first, job)
   job.waits_from = game.tick
   first.then_job = job
+end
+
+-- `job` makes way for what `fn` starts. A job it started has `job`'s queued task and what waited behind `job`, and ends what `job` stood
+-- over, as any new job does; with none started, `job` stands as it did. Returns the new job (or nil) and `fn`'s two results (`fn` mustn't raise).
+function M.hand_over(rec, job, fn)
+  local behind, under = job.then_job, job.aside
+  local waits = under and under.then_job
+  rec.job, job.then_job = under, nil
+  local ok, out = fn()
+  local new = rec.job
+  if new and new == under and under.then_job ~= waits then
+    M.resume(rec, under) -- (an arming, and what it started waits behind that)
+  elseif new == under then
+    rec.job, job.then_job = job, behind
+    return nil, ok, out
+  end
+  -- (The task is the new job's, or that of the clear that waits behind it.)
+  if job.task then M.give_task(rec, job.task) end
+  local last = new
+  while last.then_job do last = last.then_job end
+  if behind then M.wait_behind(last, behind) end
+  return new, ok, out
 end
 
 -- What waited for a job that ended goes on, its queued task with it.
@@ -161,7 +205,7 @@ function M.log(rec, tag, job)
 end
 
 -- What it does on its own account, over or beside what it was asked.
-local OWN = {evade = true, sally = true, upkeep = true, kit = true, repair = true}
+local OWN = {evade = true, shelter = true, sally = true, upkeep = true, kit = true, repair = true}
 
 -- The order the engineer is at, wherever it waits: not what it does for itself over it, nor the arming before it. Nil: nothing asked.
 function M.asked(rec)
@@ -182,7 +226,7 @@ end
 
 -- A cut isn't a try: what a job took off such a list when it began (`job.owed`, by the list's name) is on it again, but for what its steps
 -- have done (`step.owes`: the entry of `from` a step is for).
-local function give_back(rec, job)
+function M.give_back(rec, job)
   for name, what in pairs(job.owed or {}) do
     if what.from then
       what.from = {}
@@ -221,7 +265,7 @@ local function end_all(rec, stopped, keep_held)
   note_turrets(rec, all)
   for _, job in ipairs(all) do
     M.release(job)
-    if not stopped then give_back(rec, job) end
+    if not stopped then M.give_back(rec, job) end
     -- (A hung block's job that didn't run to its end: the block reads it, and doesn't count the try.)
     if job.block then rec.last_end = {tick = game.tick, kind = job.kind, ok = false, block = job.block, cut = true} end
     if job.task and M.on_task_interrupted then M.on_task_interrupted(rec, job, stopped) end
@@ -242,6 +286,7 @@ function M.lost(rec)
   return asked
 end
 local engineer_body = require("scripts.crew.engineer_body")
+local stopped = require("scripts.crew.stopped")
 engineer_body.lost_job = M.lost
 
 -- `whose`: a build order's own info, or {block = id}: a hung block's job, told to nobody but that block. `waiting`: a job
@@ -289,13 +334,8 @@ function M.start_after(rec, kind, args)
   job.kind, job.waits_from, job.on_surface = kind, game.tick, rec.entity.surface.index
   job.asker = util.asker(rec)
   -- (What waited behind the arming gives its place up, as to any newer order; the arming goes on.)
-  local old, gone = arming.then_job, arming.then_job
-  while gone do
-    M.release(gone)
-    give_back(rec, gone)
-    if gone.task and M.on_task_interrupted then M.on_task_interrupted(rec, gone, false) end
-    gone = gone.then_job
-  end
+  local old = arming.then_job
+  drop(rec, old)
   arming.then_job = job
   return {started = job.describe, warning = job.warning, after = arming.describe, replaced = old and old.describe, note = "Armed first (" .. arming.describe .. " is still running): " ..
     job.describe .. " begins once it's done. Don't repeat the order."}
@@ -320,17 +360,11 @@ function M.cancel(rec)
   return had and had.describe
 end
 
--- Whether a Stop holds it: until a new message, or Autopilot turned on.
-function M.still(rec) return rec.still == true end
-
 -- Stop, new chat, removal: that, and an order still waiting for its drills.
--- `hold`: whether it goes back for no corpse by itself from now on, later deaths' too, until a message, the autopilot or recover_corpse lets
--- it (true: the player's own Stop; false: the model ending what is being done under the autopilot). Nil: only for one lying now, or left by
--- the body it is without.
-function M.stop(rec, hold)
-  if hold then rec.still = true end -- (a Stop: a new chat and a removal hand no `hold`)
-  if hold == nil then hold = deaths.any(rec) or not (rec.entity and rec.entity.valid) end
-  if hold then rec.corpse_held = true end
+-- `by`: whose word holds what it does by itself from now on (crew/stopped's). Nil: none (the model ending what is being done under the
+-- autopilot, a removal, a new chat).
+function M.stop(rec, by)
+  if by then stopped.hold(rec, by) end
   local st, had = rec.starter, M.cancel(rec)
   if st then
     M.drop_starter(rec, true)
@@ -403,12 +437,12 @@ end
 -- same for one that must be there; "on", the whole of it has a limit, and the time away is not in it; "left", it holds whatever the job did
 -- meanwhile (how old a look is, since when somebody is gone). `check` asks that every tick a job keeps is named here.
 local CLOCKS = {
-  since = "again", scan_from = "again", scan_since = "again", stalled_since = "again", waiting_since = "again", wait_from = "again",
+  since = "again", scan_from = "again", stalled_since = "again", waiting_since = "again", wait_from = "again",
   blocked_since = "again", hatch = "again", way_since = "again", planned = "again",
   progress_at = "now", gave_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
   last_shot = "now",
-  started = "on", began = "on", collect_since = "on", round_at = "on",
-  tick = "left", checked = "left", best_tick = "left", released = "left", away = "left", robots_since = "left", created = "left",
+  started = "on", began = "on", collect_since = "on", round_at = "on", under_since = "on",
+  tick = "left", begun = "left", checked = "left", best_tick = "left", begun = "left", released = "left", away = "left", robots_since = "left", created = "left",
   at = "left", first = "left", last = "left", -- (what the robots have had in hand: jobs_ghost_rules)
 }
 -- (A fight's are all of the second kind: the time a group, a siege or a look round may take.)
@@ -465,7 +499,7 @@ end
 
 local function end_job(rec, job, ok, result)
   local churned = churn.judge(rec, job, ok)
-  if churned then ok, result = false, churned end
+  if churned then ok, result, job.no = false, churned, nil end
   M.log(rec, ok and "done" or "failed", job)
   M.release(job)
   rec.job = nil
@@ -473,6 +507,7 @@ local function end_job(rec, job, ok, result)
   rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, block = job.block, churned = churned ~= nil or nil, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
   engineer.halt(rec)
   if ok and job.freed and type(result) == "table" then result.freed = job.freed end
+  if ok and job.not_all_read and type(result) == "table" then result.not_all_read = job.not_all_read end
   if not ok and job.freed then result = (type(result) == "table" and result.message or tostring(result)) .. ". " .. job.freed end
   if ok and job.teleported and type(result) == "table" then
     util.by_script(result, "teleported " .. job.teleported .. " tiles when stuck (setting ai-engineer-teleport-when-stuck), not walked all the way")
@@ -501,7 +536,13 @@ end
 local function finish(rec, job, ok, result)
   if rec.job ~= job then return end
   local fine, err = pcall(end_job, rec, job, ok, result)
-  if fine then return end
+  if fine then
+    -- (`gives_back`: what such a job stood over goes on, but for what waited behind it having taken its place.)
+    if kinds[job.kind] and kinds[job.kind].gives_back then
+      if job.then_job and rec.job == job.then_job then drop(rec, job.aside) else M.go_on(rec, job.aside) end
+    end
+    return
+  end
   -- (A fault of ours in the ending: the task it was doing would stay "running" for good, with nobody told.)
   if rec.job == job then rec.job = nil end
   if job.task and M.on_task_lost then M.on_task_lost(rec, job.task, util.words(err)) end
@@ -593,6 +634,7 @@ local function tick_one(rec, eid)
       if not (type(result) == "table" and result.expected) then
         log("[ai-engineer] job " .. tostring(job.kind) .. " raised an unexpected error: " .. serpent.line(result))
       end
+      job.no = util.walk_no(result) -- (only the words go on: who asks why reads this)
       finish(rec, job, false, type(result) == "table" and result.message or tostring(result))
     elseif result then
       finish(rec, job, true, result)

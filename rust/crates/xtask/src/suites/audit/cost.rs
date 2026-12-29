@@ -239,10 +239,96 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         r#"local made = {} e.teleport({0, 0})
         for i = 0, 3 do made[#made + 1] = put("stone-furnace", -8 + i * 4, 6) end
         local S, box = mod('shut_in'), {left_top = {x = 2, y = -1}, right_bottom = {x = 4, y = 1}}
-        go = function() assert(S.would_shut(e, box) == nil) end
+        go = function() assert(S.stand(e, box) == nil) end
         clean = function() for _, m in ipairs(made) do m.destroy() end end"#,
     )
     .await?;
+
+    // The same question in a lane between rows of assemblers with their inserters and belts: from beside the footprint, from in it,
+    // and shut in by walls across the lane both ways (the ground has to be read then). (0.01, 0.01 and 1.8 ms.) And the lane built
+    // up, a furnace in it each way, so that no way out is straight: from beside the footprint and from in it.
+    for (name, limit, work, more) in [
+        (
+            "stand_lane",
+            0.3,
+            0.1,
+            "go = function() S.stand(e, box) end",
+        ),
+        (
+            "stand_lane_in",
+            2.0,
+            0.2,
+            "e.teleport({4, 0}) go = function() assert(S.stand(e, box)) end",
+        ),
+        (
+            "stand_walled",
+            6.0,
+            2.0,
+            "for y = -20, 20 do for _, x in ipairs({-5, 6}) do local p = {x + 0.5, y + 0.5} \
+             if s.can_place_entity{name = 'stone-wall', position = p, force = f} then made[#made + 1] = put('stone-wall', p[1], p[2]) end end end \
+             go = function() S.stand(e, box) end",
+        ),
+        (
+            "stand_built",
+            4.0,
+            0.5,
+            "for _, x in ipairs({-6, 10}) do made[#made + 1] = put('stone-furnace', x, 0) end \
+             assert(not mod('walkable').straight_out(e, e.position, box)) go = function() assert(S.stand(e, box) == nil) end",
+        ),
+        (
+            "stand_built_in",
+            8.0,
+            2.0,
+            "for _, q in ipairs({{-3, 0}, {11, 0}, {1, 2}, {7, 2}}) do made[#made + 1] = put('stone-furnace', q[1], q[2]) end e.teleport({4, 0}) \
+             local W = mod('walkable') \
+             for _, q in ipairs({{box.right_bottom.x + 1.05, 0}, {box.left_top.x - 1.05, 0}, {4, box.right_bottom.y + 1.05}, {4, box.left_top.y - 1.05}}) do \
+               local to = {x = q[1], y = q[2]} \
+               assert(not (W.straight(e, e.position, to) and W.straight_out(e, to, box)), 'a spot beside the box does') end \
+             go = function() local spot = assert(S.stand(e, box)) assert(not W.straight_out(e, spot, box), 'the ground was not read') end",
+        ),
+    ] {
+        let code = format!(
+            r#"local made = {{}} e.teleport({{0.5, 0.5}})
+            for row = -2, 2 do local y = row * 9 + 5 for x = -12, 12, 3 do
+              made[#made + 1] = put("assembling-machine-1", x + 0.5, y + 0.5)
+              made[#made + 1] = put("inserter", x + 0.5, y + 2.5) made[#made + 1] = put("inserter", x + 0.5, y - 1.5) end
+              for x = -14, 14 do made[#made + 1] = put("transport-belt", x + 0.5, y + 3.5) end end
+            local S, box = mod('shut_in'), mod('geometry').footprint(prototypes.entity['stone-furnace'], {{x = 4, y = 0}}, 0, 0)
+            {more}
+            clean = function() for _, m in ipairs(made) do m.destroy() end end"#
+        );
+        timed(server, name, limit, work, &code).await?;
+    }
+
+    // A walk the pathfinder says no to asks whether the engineer is shut in: on open ground (the flood in tiles reaches its edge),
+    // in rings of lamps, which it may not take (the whole pocket is read), and in the same of its own walls (one is chosen,
+    // and the ways to it and out are found), 40 by 20 and 100 by 100. One call is one tick's share of a look.
+    // A ring of 10 (the engineer at one end, past the fine ground) is read for its own 100 tiles and the blocks round them.
+    for (name, w, h, block) in [
+        ("shut_open", 0, 0, "small-lamp"),
+        ("shut_ten", 10, 10, "stone-wall"),
+        ("shut_far", 40, 20, "small-lamp"),
+        ("shut_huge", 100, 100, "small-lamp"),
+        ("shut_wall", 40, 20, "stone-wall"),
+        ("shut_huge_wall", 100, 100, "stone-wall"),
+    ] {
+        let code = format!(
+            r#"local made = {{}} local w, h = {w}, {h} e.teleport({{"{name}" == "shut_ten" and -4.5 or 0.5, 0.5}})
+            if w > 0 then local l, t = -math.floor(w / 2), -math.floor(h / 2)
+              for x = l - 1, l + w do made[#made + 1] = put("{block}", x + 0.5, t - 0.5) made[#made + 1] = put("{block}", x + 0.5, t + h + 0.5) end
+              for y = t, t + h - 1 do made[#made + 1] = put("{block}", l - 0.5, y + 0.5) made[#made + 1] = put("{block}", l + w + 0.5, y + 0.5) end end
+            local S = mod('shut_in')
+            go = function() S.start(rec) rec.escape = nil end
+            rec.looking = nil local tiles, blocks
+            local got = S.start(rec) for _ = 1, 400 do if got == "looking" then got = S.start(rec)
+              local look = rec.looking if look and look.shut and not tiles then tiles, blocks = table_size(look.shut.seen), table_size(look.ground.read) end end end
+            assert("{name}" ~= "shut_ten" or (tiles == 100 and blocks <= 4), "{name}: " .. tostring(tiles) .. " tiles, " .. tostring(blocks) .. " blocks")
+            helpers.write_file("look.txt", "SEEN {name} " .. tostring(tiles) .. " " .. tostring(blocks) .. "\n", true)
+            assert((got == nil) == (w == 0) and got ~= "looking", tostring(got)) assert(w == 0 or (rec.escape ~= nil) == ("{block}" == "stone-wall"), tostring(got)) rec.escape = nil
+            clean = function() rec.looking = nil for _, m in ipairs(made) do m.destroy() end end"#
+        );
+        timed(server, name, 8.0, 2.5, &code).await?;
+    }
 
     // A lab's place by the base's forty nearest poles, with room for a pole everywhere and for a lab nowhere: a share a decision, and
     // the same no in the end. (19 ms; asking every spot anew for each pole took 342.)

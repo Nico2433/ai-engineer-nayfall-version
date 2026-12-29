@@ -15,7 +15,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Reveals the map along its route unless switched off | Chart the map around engineers | `crew/chart.lua` | `game/chart` | tested |
 | Puts a tag on the map and removes its own tags, not a player's | `marks` | `crew/marks.lua` | `game/marks-put` | tested |
 | Reports getting stuck across water, or teleports and says so | Teleport when stuck | `job/jobs_walking.lua` | `game/stuck`, both settings | tested |
-| Gets out when buildings close it in | Walking | `job/shut_in.lua` | `tasks/shut-out`, `tasks/shut-whole` (put back whole), `tasks/shut-walls-named` | tested |
+| Gets out when buildings close it in | Walking | `job/shut_in.lua` | `tasks/shut-out`, `tasks/shut-whole` (put back whole), `tasks/shut-walls-named`, `building/ringwide`, `building/ringplace`, `building/ringbiters` | tested |
 | Names the obstacle and suggests a free spot | `place` | `job/kind_place.lua` | `tasks/big-blocker`, `tasks/areas`, `tasks/tower-spot` | tested |
 | Starts Nauvis with drill/furnace pairs and a four-drill coal ring | Build order | `auto/autopilot_build.lua` | `autopilot/base`, `autopilot/coal-loop` | tested |
 | Replaces the pairs with electric drills and belted smelting rows | Ore lines | `auto/autopilot_ore_lines.lua` | `autopilot/ore-lines`: plates reach chests | tested |
@@ -108,6 +108,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Uses room in an existing stack; chooses another spot if a player removes the storage chest | Automatic storage | `production/stash.lua` | `audit/stash_room`, `audit/stash_taken` | tested |
 | Sets aside what an order took or a build went for, so routine kit and armor crafts don't spend it | Craft reservations | `crew/crafts_spoken.lua` | `audit/sent_for`: 45 plates stay plates; separate counts for orders and builds | tested |
 | Goes on past a machine of a goal or a lab that refuses, and leaves it a while, naming it, without blocking the goal | Feeding | `auto/autopilot_actions.lua`, `auto/autopilot_core.lua` | `keep-fed`: a goal of three machines; a take that fails still ends the trip; a list longer than one job goes on next trip | tested |
+| Puts by hand only what a machine takes: the drill's fuel rule, what a furnace makes nothing of, an inserter's fuel slot, a full chest, a small burner's ten | Feeding | `job/feed.lua`, `job/feed_decide.lua` | `feed`: a row a case; `keep-fed` | tested |
 | Leaves what a walk to is sure death, whatever it came to feed, and says so | Feeding | `auto/autopilot_actions.lua` | `keep-fed`: a lab among spitters | tested |
 | Avoids interrupting a storage trip to fetch fuel | Refuelling | `auto/autopilot_upkeep.lua` | `audit/refuel` | tested |
 | Requires confirmation to mine someone else's ordinary chest | `pick_up` with `force` | `job/kind_pickup.lua` | `defense/c79-pickup`: refused with take and `force: true` as the ways out, the chest left standing; mined with `force: true` | tested |
@@ -127,7 +128,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Uses the wood it carries when the world's fuel is gone for good, instead of waiting for it | Fuel choice | `knowledge/fuel.lua`, `production/goals_capabilities.lua` | `planets/coal-gone`: the rock that gave the only coal is mined out | tested |
 | Coal carried or in its chests goes before wood is gathered, for drills too; coal put away by order stays | Fuel choice | `production/goals_capabilities.lua`, `auto/autopilot_upkeep.lua` | `keep-fed`: patches gone, coal in the pack, in a far chest, and in a chest it was ordered to fill | tested |
 | Uses carried wood instead of fetching coal for a furnace, not a drill | Refuelling | `auto/autopilot_upkeep.lua` | `planets/wood-base`: checks the planned inserts and that rocket fuel isn't substituted | tested |
-| Never offers a drill a fuel `insert` keeps out of it, on whatever map | Refuelling | `production/goals_capabilities.lua` (`drill_refuses`) | `keep-fed` → [round.rs](../rust/crates/xtask/src/suites/keep_fed/round.rs) `BESIDE` | tested |
+| Never offers a drill a fuel `insert` keeps out of it, on whatever map | Refuelling | `job/feed.lua` (`may`) | `feed`; `keep-fed` → [round.rs](../rust/crates/xtask/src/suites/keep_fed/round.rs) `BESIDE` | tested |
 | Passes over a machine that refuses its fuel, fuels the rest, and leaves only that one a while | Refuelling | `auto/autopilot_upkeep.lua`, `auto/autopilot_core.lua` | `keep-fed` → round.rs `REFUSER`: three rounds, then one without it | tested |
 | Keeps an empty boiler in a trip too long for all | Refuelling | `auto/autopilot_actions.lua` | `keep-fed` → round.rs `MANY`: 25 furnaces nearer than the boiler | tested |
 | Warns when a machine placed on Aquilo is out of reach of heat | `place` | `knowledge/site.lua`, `job/kind_place.lua` | `cold/aquilo`, `cold/aquilo/place` | tested |
@@ -179,6 +180,11 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Moves a spidertron across water | `drive` | `combat/vehicle.lua` | `defense/spider`: within five tiles | tested |
 | Fires rockets from a spidertron's trunk during a clear | `clear` | `combat/defense_vehicle.lua` | `defense/vehammo`, opt-in `spider-trunk` | tested |
 | A Stop holds mending, and what is damaged isn't forgotten: a new message or Autopilot lets it go | Stop | `job/jobs.lua`, `job/jobs_break.lua` | `defense/stopmend` | tested |
+| The model's `stop` with autopilot off holds standing orders, as the chat's does | `stop` | `job/jobs.lua`, `crew/stopped.lua`, `auto/autopilot_keep.lua` | `defense/stoporders` | tested |
+| A Stop the model passed on is over once it starts the next thing; the player's own isn't | `stop`, then another call | `tool/tools.lua`, `crew/stopped.lua` | `defense/stopnext` | tested |
+| After a Stop it doesn't walk to chests for its kit, and does after a message | Stop | `combat/kit_stock.lua` | `defense/stopkit` | tested |
+| Each way to stop holds what its kind holds, whatever follows | Stop | `crew/stopped.lua` | `defense/stoptable` | tested |
+| A save made while stopped loads holding what its stop holds | Update | `crew/stopped.lua` | `migration/recent`, `CASE=stopmarks` | tested |
 | Uses repair packs after hitting friendly walls | Collision repairs | `combat/mend.lua` | `defense/hit` | tested |
 | A bite on a silo, a tank, a logistic chest or another building of a base is an attack on it, and it is mended | Attack reports and repairs | `events/events_combat.lua`, `combat/mend.lua` | `defense/bittensilo` | tested |
 | Equips one vehicle and remembers which one across a supply trip | `defense arm` | `combat/defense_arm.lua` | `defense/c79-vehicle`, `defense/armchests` | tested |

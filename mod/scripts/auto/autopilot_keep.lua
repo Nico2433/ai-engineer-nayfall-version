@@ -12,6 +12,7 @@ local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_upkeep = require("scripts.auto.autopilot_upkeep")
 local sorted = require("scripts.core.sorted")
+local stopped = require("scripts.crew.stopped")
 local LAB_LOW = ap_core.LAB_LOW
 local P = {}
 
@@ -80,7 +81,7 @@ local function feed_labs(rec, labs)
   local steps, avail, short = {}, {}, nil
   for _, item in ipairs(sorted.keys(total)) do
     local held = e.get_item_count(item)
-    local left, n, looking = supply.take_steps(rec, item, total[item] - held, steps, {row = "any"})
+    local left, n, looking = supply.take_steps(rec, item, total[item] - held, steps, {row = "any", part = true})
     avail[item] = held + n
     if looking then short = short or ("looking through the base for " .. item) end
     if left > 0 then short = short or ("no " .. item .. " left to take for the labs") end
@@ -100,7 +101,7 @@ end
 
 -- The action the standing keep-fed orders ask for now, or nil. Looks at most every CHECK_TICKS.
 function P.action(rec)
-  if not rec.memory or rec.keep_held or game.tick < (rec.keep_at or 0) then return nil end
+  if not rec.memory or stopped.holds(rec, "orders") or game.tick < (rec.keep_at or 0) then return nil end
   local orders = memory.keeping(rec)
   if #orders == 0 then return nil end
   rec.keep_at = game.tick + P.CHECK_TICKS

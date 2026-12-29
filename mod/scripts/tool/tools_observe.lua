@@ -50,6 +50,7 @@ local FURTHER_TYPES = common.FURTHER_TYPES
 local off_world = common.off_world
 local advice = require("scripts.tool.tools_advice")
 local fluid_line = require("scripts.production.fluid_line")
+local stopped = require("scripts.crew.stopped")
 local plant_note = advice.plant_note
 local nearest_water, shore_next_to, power_spot = power.nearest_water, power.shore_next_to, power.spot
 
@@ -225,14 +226,21 @@ local function people_near(rec, radius)
   return #out > 0 and out or nil
 end
 
--- What a Stop still holds back, in words, or nil: the standing orders, the walk back to a corpse, and mending.
-local function stop_holds(rec)
+-- What a Stop still holds back, in words, or nil: mending, the standing orders, the walk back to a corpse, and the kit's walks.
+-- (`lacking`: whether the kit lacks something, which only a look over the whole loadout tells, most of a tick under Space Age.
+-- `observe` has looked for its kit line and passes it; no answer looks for this alone, and the kit is named while its walks are on.)
+local function stop_holds(rec, lacking)
+  if lacking == nil then lacking = (rec.defense or {}).kit_on ~= false end
   local held = {}
-  if rec.keep_held and (memory.keeping(rec)[1] or memory.replacing(rec)) then held[#held + 1] = "standing orders" end
-  if rec.corpse_held and deaths.any(rec) then held[#held + 1] = "the walk back to your corpse" end
-  if jobs.still(rec) and places.broken(rec, true)[1] then held[#held + 1] = "mending what is damaged" end
+  if stopped.holds(rec, "mending") and places.broken(rec, true)[1] then held[#held + 1] = "mending what is damaged" end
+  if stopped.holds(rec, "goals") and goals.any_player_goal(rec) then held[#held + 1] = "work on your goals" end
+  if stopped.holds(rec, "orders") and (memory.keeping(rec)[1] or memory.replacing(rec)) then held[#held + 1] = "standing orders" end
+  if stopped.holds(rec, "corpse") and deaths.any(rec) then held[#held + 1] = "the walk back to your corpse" end
+  if stopped.holds(rec, "kit") and lacking then held[#held + 1] = "going to your chests for ammo and the rest of your kit" end
   if held[1] then return table.concat(held, " and ") .. ": " .. deaths.HELD end
 end
+
+common.stop_holds = stop_holds -- (the `stop` tool's answer says the same: tool/tools_action.lua)
 
 -- Where the base is and how far, while the engineer is away from it (no ground, no base: a ship's hub).
 local AWAY = 50
@@ -249,13 +257,14 @@ end
 tools.observe = function(rec, args)
   local e = rec.entity
   local radius = args.radius or 24
+  local kit_line = kit.line(rec)
   local result = {
     engineer = {position = util.pos(e.position), health = math.floor(e.health), surface = e.surface.name,
-      weapons = defense.h.weapons_text(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec), kit = kit.line(rec),
+      weapons = defense.h.weapons_text(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec), kit = kit_line,
       driving = e.vehicle and e.vehicle.valid and route.name(e.vehicle) or nil,
       start_kit = start_kit_note(rec),
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
-      job = jobs.describe(rec), held = stop_holds(rec),
+      job = jobs.describe(rec), held = stop_holds(rec, kit_line ~= nil and kit_line.missing ~= nil),
       crafting_queue = crafts.busy(rec) and crafts.size(rec) or nil,
       automatic_crafting = crafts.held(rec) and "stopped (a new request or the autopilot turned on resumes it)" or nil,
       build_order = autopilot.describe(rec.id, rec), goals = goals.summary(rec.id)},

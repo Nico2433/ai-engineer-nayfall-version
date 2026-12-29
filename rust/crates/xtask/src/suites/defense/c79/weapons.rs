@@ -17,7 +17,7 @@ pub(super) async fn c79_robots(server: &Server) -> R<()> {
         .await?;
     let plan = modj(
         server,
-        "local r=storage.engineers[0] local w=mod('kit').fetch_plan(r) local o={} for _,x in ipairs(w) do o[x.item]=(o[x.item] or 0)+x.count end rcon.print(helpers.table_to_json(o))",
+        "local r=storage.engineers[0] do local B=mod('base_supply') B.ready(r) for _=1,200 do if storage.base_supply then B.build_views(storage.base_supply) end end end local w=mod('kit').fetch_plan(r) local o={} for _,x in ipairs(w) do o[x.item]=(o[x.item] or 0)+x.count end rcon.print(helpers.table_to_json(o))",
     )
     .await?;
     println!("c79 robots, the fetch: {plan}");

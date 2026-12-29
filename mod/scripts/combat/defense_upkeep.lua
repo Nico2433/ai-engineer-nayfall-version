@@ -3,6 +3,7 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
+local base_supply = require("scripts.job.base_supply")
 local job_chain = require("scripts.core.job_chain")
 local crafts = require("scripts.crew.crafts")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
@@ -118,9 +119,16 @@ local function serve(steps, l, insert, first)
   insert.bundle = insert.bundle or #steps + 1
   steps[#steps + 1] = insert
 end
--- Of the low turrets, those a walk may be made to now; the others wait, said once with the reason.
+local SEAT_WAYS = 4 -- turrets whose way on foot is judged in one look from a vehicle's seat
+-- `waits` low turrets it doesn't walk to now (0: none): said once, with the reason.
+local function say_waits(rec, waits, why, note)
+  local d = rec.defense
+  if waits > 0 and not d.reload_waits then util.emit(rec.id, "defense_ammo_short", {turrets_low = waits, reason = why, note = note}) end
+  d.reload_waits = waits > 0 or nil
+end
+-- Of the low turrets, those a walk may be made to now; the others wait.
 local function reachable(rec, e, low, turrets)
-  local d, ready, waits, why = rec.defense, {}, 0, nil
+  local ready, waits, why = {}, 0, nil
   for _, l in ipairs(low) do
     local ok, from = true, nil
     l.ammo = reload_ammo(pack_for(rec, e, l), l.t, 1, l.fill)
@@ -130,11 +138,7 @@ local function reachable(rec, e, low, turrets)
       ready[#ready + 1] = l
     else waits, why = waits + 1, from end
   end
-  if waits > 0 and not d.reload_waits then
-    util.emit(rec.id, "defense_ammo_short", {turrets_low = waits, reason = why,
-      note = "I don't walk to those turrets while it is so: I load them by myself once I would come back."})
-  end
-  d.reload_waits = waits > 0 or nil
+  say_waits(rec, waits, why, "I don't walk to those turrets while it is so: I load them by myself once I would come back.")
   return ready
 end
 -- What a turret is loaded by: turret_ctx, or just its categories when there is nothing to weigh.
@@ -232,14 +236,31 @@ local function upkeep(rec, e)
     end
     if #empty == 0 then d.held = true return end
     low = empty
-  end
-  -- (Asked only as a trip is about to start: whether it may get out for the way to every turret it would load.)
-  local function keeps_seat()
-    if stays then return true end
-    for _, l in ipairs(low) do
-      if not engineer.may_get_out(rec, l.t.position) then return true end
+    -- (Of those, the ones a safe way leads to; with none it stays, and still makes their rounds or says what is short.)
+    -- (Each way judged costs milliseconds: the nearest few a look, the next goes on where this one ended; said once all are judged.)
+    if not stays then
+      table.sort(low, function(a, b)
+        local x, y = util.distance(e.position, a.t.position), util.distance(e.position, b.t.position)
+        return x < y or x == y and a.t.unit_number < b.t.unit_number
+      end)
+      local ids = {}
+      for i, l in ipairs(low) do ids[i] = l.t.unit_number end
+      local key, at = table.concat(ids, " "), d.seat_at
+      if not at or at.low ~= key then at = {low = key, judged = 0, unsafe = 0} end
+      local ready, last = {}, math.min(at.judged + SEAT_WAYS, #low)
+      for i = at.judged + 1, last do
+        if engineer.may_get_out(rec, low[i].t.position) then ready[#ready + 1] = low[i]
+        else at.unsafe = at.unsafe + 1 end
+      end
+      at.judged = last
+      if last == #low then
+        say_waits(rec, at.unsafe, "enemies about the way there on foot",
+          "I stay in the vehicle's seat for those: told to load them I go, and by myself once the way is clear.")
+        at = nil
+      end
+      d.seat_at = at
+      if #ready > 0 then low = ready else stays = true end
     end
-    return false
   end
   -- Held ammo, then ammo out of the gear chests and wherever supply finds it (kit.at_hand), then crafting.
   places.dry(rec, low, false) -- (till nothing below finds rounds for them)
@@ -262,7 +283,7 @@ local function upkeep(rec, e)
     else
       -- Fetched (the same choice: by what it does against the enemies near the turret, what is loaded kept): one trip for all the turrets. (To
       -- none from a seat it stays in.)
-      hand = hand or not stays and M.kit.at_hand(rec) or nil
+      hand = hand or not stays and M.kit.at_hand(rec, true) or nil
       local found, n
       if hand then
         local from = copies.shallow(ctx)
@@ -291,7 +312,7 @@ local function upkeep(rec, e)
   for _, item in ipairs(sorted.keys(bring)) do M.kit.take(rec, hand, item, bring[item], steps, "ammo") end
   for _, f in ipairs(fed) do serve(steps, f.l, f.insert) end
   if #steps > 0 then
-    if keeps_seat() then d.held = true return end -- (it holds rounds for them and stays where it is)
+    if stays then d.held = true return end -- (it holds rounds for them and stays where it is)
     -- (Past 20 steps the rest waits for the next round.)
     steps_job.cap(steps)
     jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "loading ammo into " .. #low .. " turret(s)"})
@@ -301,6 +322,8 @@ local function upkeep(rec, e)
     d.short = nil
     return
   end
+  -- (Nothing is made or called missing while the base isn't read: the next pass sees what it holds.)
+  if (next(need_craft) or lacking) and not base_supply.look_over(rec) then return end
   local makes = sorted.keys(need_craft)
   -- Crafting is for a real shortage only: not while the pack already holds as many as would be made (it is held, the turrets just aren't taking
   -- it), and not again after a craft until the held count is back to what it was before that craft (nothing loaded it, so another
@@ -327,7 +350,7 @@ local function upkeep(rec, e)
   if lacking then
     local fetch, name = ammo_upgrade.fetch_rounds(rec, lacking, math.min(lacks, 20))
     if fetch then
-      if keeps_seat() then d.held = true return end
+      if stays then d.held = true return end
       jobs.start(rec, "steps", {steps = fetch, tolerant = true, defense = "upkeep", describe = "fetching what it takes to make " .. name .. " for the turrets"})
       d.short, d.next_upkeep = nil, game.tick + 300
       return
