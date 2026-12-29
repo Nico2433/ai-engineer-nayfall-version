@@ -3016,7 +3016,6 @@
     "resolve": "function",
     "restore_aim": "function",
     "resume": "function",
-    "robots_count": "function",
     "robots_cover": "function",
     "robots_leave": "function",
     "robots_mend": "function",

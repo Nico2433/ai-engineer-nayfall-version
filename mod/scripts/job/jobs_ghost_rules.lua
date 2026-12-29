@@ -1,5 +1,4 @@
 -- Job part, ghost rules: which ghosts the build job may take, their items, footprint, refusals.
-local places = require("scripts.knowledge.guard_places")
 local geometry = require("scripts.core.geometry")
 local base_ready = require("scripts.job.jobs_own_stock").base_ready
 local handcraft = require("scripts.core.handcraft")
@@ -9,7 +8,6 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
-local goals = require("scripts.production.goals")
 local ground = require("scripts.job.ground")
 local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
@@ -489,25 +487,6 @@ function M.robots_mend(rec, entities)
   d.robots = state
   said(rec, old and table_size(old.left) or 0, state)
   return state.left
-end
-
--- How many things the robots have in hand for this engineer (its works, its goals, what is damaged), as last asked.
-function M.robots_count(rec)
-  local n = 0
-  local holders = {rec.auto and rec.auto.works}
-  for _, goal in ipairs(goals.here(rec)) do holders[#holders + 1] = goal end
-  for _, down in ipairs(places.downs(rec)) do holders[#holders + 1] = down end
-  for _, holder in ipairs(holders) do
-    for key in pairs(holder.robots and holder.robots.left or {}) do
-      local part = holder.parts and holder.parts[key]
-      if part and not part.unit and not part.removed then n = n + 1 end
-    end
-  end
-  local d = rec.defense
-  for unit in pairs(d and d.robots and d.robots.left or {}) do
-    if places.damaged_unit(rec, unit) then n = n + 1 end
-  end
-  return n
 end
 
 -- Whether construction robots can do all of `things` without the engineer.

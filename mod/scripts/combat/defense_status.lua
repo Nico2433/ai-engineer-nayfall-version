@@ -8,6 +8,7 @@ local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.defense_shared")
 local route = require("scripts.crew.vehicle_route")
 local places = require("scripts.knowledge.guard_places")
+local goals = require("scripts.production.goals")
 local arms = require("scripts.knowledge.arms")
 local turret_posts = require("scripts.knowledge.turret_posts")
 local defense_equipment = require("scripts.combat.defense_equipment")
@@ -22,6 +23,25 @@ local owned = defense_ammo.owned
 local unloaded_text = defense_arm.unloaded_text
 local weapons_text = defense_arm.weapons_text
 local artillery_of = defense_artillery.artillery_of
+
+-- How many things the robots have in hand for this engineer (its works, its goals, what is damaged), as last asked.
+local function robots_count(rec)
+  local n = 0
+  local holders = {rec.auto and rec.auto.works}
+  for _, goal in ipairs(goals.here(rec)) do holders[#holders + 1] = goal end
+  for _, down in ipairs(places.downs(rec)) do holders[#holders + 1] = down end
+  for _, holder in ipairs(holders) do
+    for key in pairs(holder.robots and holder.robots.left or {}) do
+      local part = holder.parts and holder.parts[key]
+      if part and not part.unit and not part.removed then n = n + 1 end
+    end
+  end
+  local d = rec.defense
+  for unit in pairs(d and d.robots and d.robots.left or {}) do
+    if places.damaged_unit(rec, unit) then n = n + 1 end
+  end
+  return n
+end
 
 function M.status(rec)
   local e = rec.entity
@@ -39,7 +59,7 @@ function M.status(rec)
   local arty = artillery_of(e)
   local arty_auto = 0
   for _, a in ipairs(arty) do if a.artillery_auto_targeting then arty_auto = arty_auto + 1 end end
-  local robots = jobs.robots_count(rec)
+  local robots = robots_count(rec)
   return {
     weapons = weapons_text(e), worn = M.equipment(rec),
     nests = M.nests and M.nests(rec) or nil,
