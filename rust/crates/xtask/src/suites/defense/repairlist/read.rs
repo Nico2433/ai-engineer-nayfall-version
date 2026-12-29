@@ -413,8 +413,8 @@ pub(super) async fn ammo_back(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// Keep-busy on, a belt of its works lost that it leaves alone (given up on after three tries; or lying where a worm makes it
-/// deadly), better rounds to be made from what it holds: they are made.
+/// Keep-busy on, a part of its works lost that it leaves alone, better rounds to be made from what it holds: with a belt given up on
+/// after three tries, or lying where a worm makes it deadly, they are made. With a steel chest where biters only roam, they wait.
 pub(super) async fn owed_left(server: &Server) -> R<()> {
     let case = "owedleft";
     let _feed = kitnext::world(server).await?;
@@ -432,7 +432,7 @@ pub(super) async fn owed_left(server: &Server) -> R<()> {
         ),
     ] {
         fresh(server, &format!(
-            "local works={{works=true,status='BUILT',owner=rec.id,surface=s.name,parts={{}}}} local st=mod('autopilot_core').state(rec) st.works=works rec.built={{}} \
+            "mod('crafts').stop(rec) mod('crafts').resume(rec) e.clear_items_inside() local works={{works=true,status='BUILT',owner=rec.id,surface=s.name,parts={{}}}} local st=mod('autopilot_core').state(rec) st.works=works rec.built={{}} \
              local m=made('transport-belt',0.5,{y}.5) mod('parts').bind(rec.id,works,m) local at=m.position mod('parts').died(m) m.destroy() {then} \
              local t=made('gun-turret',4,0) t.insert{{name='firearm-magazine',count=20}} \
              e.get_inventory(defines.inventory.character_armor).insert{{name='mech-armor'}} \
@@ -453,6 +453,34 @@ pub(super) async fn owed_left(server: &Server) -> R<()> {
         }
         modl(server, "storage.keep_busy={} for _,w in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do w.destroy() end rcon.print(1)").await?;
     }
+    // Biters that only roam leave again: the part still counts as owed, so its steel isn't made into rounds meanwhile.
+    fresh(server, "mod('crafts').stop(rec) mod('crafts').resume(rec) e.clear_items_inside() local works={works=true,status='BUILT',owner=rec.id,surface=s.name,parts={}} local st=mod('autopilot_core').state(rec) st.works=works rec.built={} \
+        s.request_to_generate_chunks({0,128},1) s.force_generate_chunk_requests() local m=made('steel-chest',0.5,120.5) mod('parts').bind(rec.id,works,m) mod('parts').died(m) m.destroy() \
+        for i=1,12 do local u=s.create_entity{name='medium-biter',position={i-6,130},force='enemy'} u.disabled_by_script=true end \
+        local t=made('gun-turret',4,0) t.insert{name='firearm-magazine',count=20} \
+        e.get_inventory(defines.inventory.character_armor).insert{name='mech-armor'} storage.keep_busy={[rec.id]=true}").await?;
+    wait_ticks(server, 600).await?;
+    modl(server, "local e=storage.engineers[0].entity for _,i in ipairs({{'iron-plate',200},{'copper-plate',200},{'steel-plate',50},{'firearm-magazine',100}}) do e.insert{name=i[1],count=i[2]} end rcon.print(1)").await?;
+    wait_ticks(server, 2400).await?;
+    let now = "local queue=0 for _,q in ipairs(e.crafting_queue or {}) do if q.recipe=='piercing-rounds-magazine' then queue=queue+q.count end end \
+        local inv=s.find_entities_filtered{name='gun-turret'}[1].get_inventory(defines.inventory.turret_ammo)[1] \
+        rcon.print(helpers.table_to_json({piercing=queue+e.get_item_count('piercing-rounds-magazine')+((inv.valid_for_read and inv.name=='piercing-rounds-magazine') and inv.count or 0),steel=e.get_item_count('steel-plate'),lost=#mod('parts').lost(rec.auto.works),job=rec.job and rec.job.describe}))";
+    let roams = ask(server, now).await?;
+    read(case, "roamed: after 40 s", &roams);
+    modl(server, "for _,w in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do w.destroy() end rcon.print(1)").await?;
+    let back = server
+        .until_every(
+            "defense/owedleft",
+            45.0,
+            Duration::from_millis(500),
+            async || Ok((ask(server, now).await?["lost"] == 0).then_some(())),
+        )
+        .await;
+    read(case, "roamed: once they are gone", &ask(server, now).await?);
+    if roams["piercing"] != 0 || roams["lost"] != 1 || back.is_err() {
+        held.push(format!("roamed: {roams}, back: {back:?}"));
+    }
+    modl(server, "storage.keep_busy={} rcon.print(1)").await?;
     check!(
         "defense/owedleft",
         held.is_empty(),

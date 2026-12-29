@@ -49,7 +49,7 @@ local function adopt(rec)
   -- Building on a spot clears what lay there: under a building of the engineer's own, no remains say nothing.
   local function built_over(part)
     for _, t in ipairs(ap_footprint.ground(rec, part).things) do
-      if (rec.built or {})[t.entity.unit_number or 0] then return true end
+      if by_type.own(rec, t.entity.unit_number or 0) then return true end
     end
     return false
   end
@@ -68,7 +68,7 @@ local function adopt(rec)
       local ent = util.standing_type(e.surface, e.force, proto.type, p)
       if ent then
         up = up + 1
-        if (rec.built or {})[ent.unit_number] then parts.bind(rec.id, works, ent) end
+        if by_type.own(rec, ent.unit_number) then parts.bind(rec.id, works, ent) end
       elseif not (ap_footprint.ground(rec, {pl[1], p, pl[2].direction}).by or dry_at(e.surface, proto, p)) then
         local out = not (remains(proto, p) or built_over({pl[1], p, pl[2].direction}))
         if out then gone = gone + 1 else up = up + 1 end
@@ -131,12 +131,13 @@ end
 
 -- Whether the lost part `key` of the works is the hand's to put back now: not one the robots take (`robots`: theirs, by key), not one
 -- left a while after MAX_FAILS (autopilot_again takes it up again), not where it is deadly (`near`: by chunk, asked once a call).
-local function hands(s, near, rec, key, part, robots)
+-- `owed`: whether it will be: what roams there goes again, a nest or a worm stays.
+local function hands(s, near, rec, key, part, robots, owed)
   if robots[key] or (s.fails and s.fails[FAILS .. key] or 0) >= ap_core.MAX_FAILS then return false end
   local position = {x = part.x, y = part.y}
   local chunk = geometry.chunk_key(position)
-  if near[chunk] == nil then near[chunk] = danger.assess(rec.entity.surface, position, rec.entity.force).level == "deadly" end
-  return not near[chunk]
+  near[chunk] = near[chunk] or danger.assess(rec.entity.surface, position, rec.entity.force)
+  return near[chunk].level ~= "deadly" or owed and not near[chunk].base or false
 end
 
 -- Whether something is down that the hand will put back, of the works and of the goals that run or are hurt. Asks: changes nothing.
@@ -147,7 +148,7 @@ function P.owed(rec)
     local lost = parts.lost(holder)
     local robots, near = jobs.robots_would(rec, holder, lost), {}
     for _, x in ipairs(lost) do
-      if not robots[x[1]] and (not works or hands(rec.auto, near, rec, x[1], x[2], robots)) then return true end
+      if not robots[x[1]] and (not works or hands(rec.auto, near, rec, x[1], x[2], robots, true)) then return true end
     end
     return false
   end
@@ -171,7 +172,7 @@ function P.rebuild(rec, w)
   if #lost == 0 then return nil end
   local surface, force = e.surface, e.force
   local coal, first, moving, rest, left = coal_tiles(s), {}, {}, {}, {}
-  local near = {} -- (whether it is deadly there, by chunk)
+  local near = {} -- (the danger there, by chunk)
   local robots = jobs.robots_leave(rec, works, lost)
   for _, x in ipairs(lost) do
     local key, part = x[1], x[2]
