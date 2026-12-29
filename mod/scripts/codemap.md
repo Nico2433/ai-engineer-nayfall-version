@@ -117,9 +117,9 @@ To add a job kind:
 | `job/jobs_supply.lua` | Trips to take from the base's production |
 | `job/obtain.lua` | An order's fetch (give, insert, place): walks what supply says, an action a line |
 | `job/working_stock.lua` | How many of a raw material it keeps on it, by its prototype: what it fills up to at a source it went to anyway, and past what `production/stash.lua` puts away |
-| `job/jobs_place_spot.lua` | Where a building fits: nature cleared, drills, outlets |
+| `job/jobs_place_spot.lua` | Where a building fits: a spot beside it for the engineer, drills, outlets |
 | `job/jobs_ghost_rules.lua` | Which ghosts it may build, what construction robots can build or repair and how long to wait for them |
-| `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has |
+| `job/build_site.lua` | The only place that puts a building down, with every hook a player's build has, lays a single ghost and builds on one |
 | `job/kind_walk.lua` | Walk, follow, come |
 | `job/kind_mine.lua` | Hand-mining outside tower crops; `got` lists positive inventory changes by item |
 | `job/kind_craft.lua` | Hand-crafting |
@@ -130,6 +130,7 @@ To add a job kind:
 | `job/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
 | `job/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |
 | `job/kind_place.lua` | Placing a building |
+| `job/put_down.lua` | Putting down, a procedure: within reach, the spot cleared by hand, the engineer out of the way, built |
 | `job/kind_pickup.lua` | Picking one up |
 | `job/kind_insert.lua` | Putting items into a machine or chest |
 | `job/kind_take.lua` | Taking them out |

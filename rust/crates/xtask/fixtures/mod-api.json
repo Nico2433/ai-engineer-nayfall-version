@@ -929,6 +929,7 @@
   "build_site": {
     "create": "function",
     "finish": "function",
+    "ghost": "function",
     "held_stack": "function",
     "in_place": "function",
     "place": "function",
@@ -3089,6 +3090,7 @@
     "GHOST_TRIES": "number",
     "GHOST_TYPES": "table",
     "GHOST_WAIT": "number",
+    "ghost_foot": "function",
     "ghost_refusal": "function",
     "ghost_unobtainable": "function",
     "unsafe_spot": "function"
@@ -3135,13 +3137,9 @@
     "CONTAINERS": "table",
     "check_drill_spot": "function",
     "chest_item": "function",
-    "clear_nature": "function",
-    "clear_spot": "function",
     "container_at_drill": "function",
     "drill_output_note": "function",
     "furnace_input_note": "function",
-    "in_the_way": "function",
-    "next_in_the_way": "function",
     "own_drill": "function",
     "set_furnace": "function",
     "snapped": "function",
@@ -3894,6 +3892,10 @@
     "mark": "function",
     "prune": "function"
   },
+  "put_down": {
+    "clear_at_once": "function",
+    "tick": "function"
+  },
   "raids": {
     "group": "function",
     "nests": "function",
@@ -4037,9 +4039,9 @@
   "shut_in": {
     "crowd": "function",
     "lost": "function",
+    "stand": "function",
     "start": "function",
-    "tick": "function",
-    "would_shut": "function"
+    "tick": "function"
   },
   "site": {
     "FARM_ADJACENT": "number",
@@ -4544,15 +4546,19 @@
     "who": "function"
   },
   "walkable": {
-    "DIRS": "table",
     "N": "number",
     "SIDE": "number",
     "STEP": "number",
     "flood": "function",
     "free": "function",
     "index": "function",
+    "open": "function",
     "spot": "function",
-    "survey": "function"
+    "spread": "function",
+    "straight": "function",
+    "straight_out": "function",
+    "survey": "function",
+    "with": "function"
   },
   "warm": {
     "load": "function",

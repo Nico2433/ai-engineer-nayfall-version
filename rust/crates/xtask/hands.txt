@@ -45,10 +45,9 @@
 # Off the ground, and what is mined whole: nature, its corpse, its own turrets, what it was told to pick up or is marked for it, what shuts
 # it in (put back as it was), and the belts of a bus it taps.
 1 mine_entity crew/engineer_care
-1 mine_entity job/jobs_place_spot
-1 mining_state job/jobs_place_spot
-1 move_stack job/jobs_place_spot
-1 mine_entity job/kind_place
+2 mine_entity job/put_down
+1 mining_state job/put_down
+1 move_stack job/put_down
 1 mining_state job/kind_mine
 1 mine_entity job/kind_recover
 2 move_stack job/kind_recover # out of its own corpse into its own worn slots and pack

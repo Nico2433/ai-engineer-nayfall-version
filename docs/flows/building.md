@@ -19,17 +19,7 @@ flowchart TD
   place([Place a building]):::start --> can{"One to be had, and allowed at that spot?"}:::ask
   can -->|no| no([Refused, saying why]):::bad
   can -->|yes| get["Crafts one if it holds none; digs for what that lacks"]:::act
-  get --> walk[Walks there]:::act
-  walk --> clear[Mines trees and rocks in the way]:::act
-  clear --> free{Is the spot free?}:::ask
-  free -->|"it stands there itself"| aside[Steps aside]:::act
-  aside --> free
-  free -->|no| blocked([Fails: what is in the way, and the nearest free spot]):::bad
-  free -->|yes| shut{Would it wall itself in?}:::ask
-  shut -->|yes| out[Steps outside first]:::act
-  out --> put
-  shut -->|no| put[Puts it up, with its recipe and quality]:::act
-  put --> done(["Says what stands; warns of no fuel or no heat"]):::good
+  get --> down([Puts it down, below]):::start
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
   classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
   classDef act fill:#eeeeee,stroke:#777777,color:#111
@@ -41,15 +31,49 @@ flowchart TD
 |---|---|---|
 | `place`, `can`, `no` | `job/kind_place.lua` `start`, `tick`; `knowledge/site.lua` `tower_refusal`; `job/jobs_find.lua` `can_have` | `game/place`, `game/drill` |
 | `get` | `job/kind_place.lua` `start`, `tick`; `job/jobs_gather.lua` `start_gathering` | `game/drill` |
-| `walk`, `clear` | `job/kind_place.lua` `start`, `tick`; `job/jobs_place_spot.lua` `clear_nature` | `tasks/walled-build` |
-| `free`, `blocked` | `job/kind_place.lua` `free_spot`; `core/geometry.lua` `in_the_way` | `tasks/tower-spot`, `tasks/big-blocker` |
-| `aside` | `job/jobs_place_spot.lua` `clear_spot` | no case |
-| `shut`, `out` | `job/shut_in.lua` `would_shut` | `tasks/ring-leaves` |
-| `put`, `done` | `job/build_site.lua` `create`, `finish` | `game/place`, `full/chest` |
-
-No case: `aside`.
+| `down` | `job/kind_place.lua` `tick` | `game/place` |
 
 A drill placed with a chest at its output goes up together with the chest, or not at all. The same building in another tier standing there is replaced. A build for a goal is refused near an enemy nest.
+
+## Putting a building down
+
+An order and a ghost go up the same way.
+
+```mermaid
+flowchart TD
+  order([An order]):::start --> walk[Walks within reach]:::act
+  ghost([A ghost]):::start --> walk
+  walk --> may{"May it stand there at all? A mod, a goal's ground, a tower's field"}:::ask
+  may -->|no| refused([Refused, saying why]):::bad
+  may -->|yes| clear[Mines trees and rocks and picks up what lies there]:::act
+  clear --> stand{"In the footprint, or about to wall itself in?"}:::ask
+  stand -->|yes| aside[Steps aside, or outside]:::act
+  aside --> free
+  stand -->|no| free{Does the game take it?}:::ask
+  free -->|yes| put[Puts it up, with its recipe and quality]:::act
+  free -->|"no, an order"| blocked([Fails: what is in the way, and the nearest free spot]):::bad
+  free -->|"no, a ghost on ground still to come"| later[Waits for it, two minutes at most]:::act
+  later --> walk
+  free -->|"no, a ghost, twice"| skip([Leaves it, naming what is in the way]):::bad
+  put --> done(["Says what stands; warns of no fuel or no heat"]):::good
+  classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
+  classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
+  classDef act fill:#eeeeee,stroke:#777777,color:#111
+  classDef good fill:#cdeccd,stroke:#2e8b2e,color:#111
+  classDef bad fill:#f8cfcf,stroke:#c03a3a,color:#111
+```
+
+| Box | Code | Case |
+|---|---|---|
+| `order`, `ghost`, `walk` | `job/put_down.lua` `tick` | `tasks/walled-build` |
+| `may`, `refused` | `job/ground.lua` `at`, `said` | `building/goalspot`, `building/groundrows` |
+| `clear` | `job/put_down.lua` `tick`, `clear` | `building/heldtree`, `building/oddtree` |
+| `stand`, `aside` | `job/shut_in.lua` `stand` | `building/aside`, `building/wallsin`, `building/wallbox`, `building/beltrow`, `building/edge`, `building/bigways`, `building/bigreach` |
+| `free`, `blocked` | `job/kind_place.lua` `blocked`, `free_spot`; `core/geometry.lua` `in_the_way` | `tasks/tower-spot`, `tasks/big-blocker` |
+| `later`, `skip` | `job/kind_ghosts.lua` `tick` | `building/lake`, `building/lakenever`, `building/lakeothers`, `building/standghost` |
+| `put`, `done` | `job/build_site.lua` `create`, `finish`, `revive` | `game/place`, `full/chest` |
+
+Once it has stepped aside it builds from there, if a side of the building is within its reach: the middle of a big one (a rocket silo, a fusion reactor) is out of reach from any spot beside it, so it can build one from further than a player could, up to some 12 tiles from its middle, more at a corner. From the middle of one too big to step out of at once, it walks out in two goes.
 
 ## A blueprint, or ghosts that stand already
 
@@ -113,9 +137,9 @@ flowchart TD
 | `over` | `job/kind_ghosts.lua` `hand_over`; `job/jobs_ghost_rules.lua` `robots_share` | `tasks/ghosts-robots` |
 | `may`, `skip` | `job/jobs_ghost_rules.lua` `ghost_refusal`, `ghost_reserved`; `core/access.lua` `ghost_allowed` | `game/reserved-ghosts`, `players/whose-build-ghosts` |
 | `held`, `get` | `job/jobs_ghost_rules.lua` `ghost_unobtainable`; `auto/autopilot_acquire.lua` `get_items` | `game/blueprint-materials`, `far-stock/quality` |
-| `put` | `job/kind_ghosts.lua` `start`, `tick` | `game/ghosts`, `game/ghosts-over-water`, `game/ghosts-under-a-car` |
+| `put` | `job/kind_ghosts.lua` `tick`; `job/put_down.lua` `tick` | `game/ghosts`, `game/ghosts-over-water`, `game/ghosts-under-a-car` |
 
-A ghost the game won't let it build yet is tried once more after the rest: the landfill under it may come later in the list, or somebody stands there for a moment. Landfill left to the robots is laid too late for that.
+A ghost the game won't let it build is tried once more after the rest (somebody may stand there for a moment). One on ground still to come, such as landfill the robots have yet to lay, waits for it, two minutes at most; the others don't wait with it.
 
 What it can't get is looked for only so many times, and then every ghost of that item is left with the one reason. A part that needs a higher quality is fetched, never made. Modules and fuel a blueprint asks for are named at the end, not put in.
 
