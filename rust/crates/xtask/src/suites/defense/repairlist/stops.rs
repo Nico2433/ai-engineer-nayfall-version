@@ -107,3 +107,84 @@ pub(super) async fn stop_clear(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// The player's goal is under way: "stop" said to the model keeps it from going on, its own status untouched, until the next message or the
+/// next thing. A goal resumed in the window after the chat's Stop runs.
+pub(super) async fn stop_goal(server: &Server) -> R<()> {
+    let case = "stopgoal";
+    let _feed = kitnext::world(server).await?;
+    ask(server, "for _,n in ipairs({'iron-ore','coal','stone'}) do local x0=({['iron-ore']=30,coal=30,stone=50})[n] local y0=({['iron-ore']=30,coal=-30,stone=30})[n] for x=x0,x0+11 do for y=y0,y0+11 do s.create_entity{name=n,position={x,y},amount=5000} end end end rcon.print('{}')").await?;
+    wait_ticks(server, 600).await?;
+    // (At work: a job of the goal's own, or one more ghost or machine than a moment ago.)
+    let now = "local l=mod('production.goals').list(rec.id) local g=l[#l] rcon.print(helpers.table_to_json({status=g and g.status,job=rec.job and rec.job.describe,x=math.floor(e.position.x+0.5),y=math.floor(e.position.y+0.5)}))";
+    let works = async |what: &str| {
+        let got = server
+            .until_every(
+                "defense/stopgoal",
+                30.0,
+                Duration::from_millis(200),
+                async || Ok(ask(server, now).await?["job"].is_string().then_some(())),
+            )
+            .await;
+        let at = ask(server, now).await?;
+        read(case, what, &at);
+        R::Ok(got.is_ok())
+    };
+    let mut wrong = Vec::new();
+    for (name, stop, then) in [
+        (
+            "a message",
+            "mod('tools').run(rec.id,'stop',{})",
+            "say('carry on')",
+        ),
+        (
+            "the next thing",
+            "mod('tools').run(rec.id,'stop',{})",
+            "mod('tools').run(rec.id,'goal',{item='iron-gear-wheel'})",
+        ),
+        (
+            "resumed in the window",
+            "say('stop')",
+            "mod('crafts').resume(rec) mod('tools').run(rec.id,'goal',{action='resume',id=mod('production.goals').list(rec.id)[#mod('production.goals').list(rec.id)].id})",
+        ),
+    ] {
+        fresh(server, "storage.sources_seen=nil for _,g in ipairs(mod('production.goals').list(rec.id)) do pcall(mod('tools').run,rec.id,'goal',{action='cancel',id=g.id}) end \
+            for _,i in ipairs({{'wood',40},{'stone',100},{'coal',100},{'iron-plate',100},{'burner-mining-drill',4},{'stone-furnace',4}}) do e.insert{name=i[1],count=i[2]} end \
+            mod('tools').run(rec.id,'goal',{item='iron-plate'})").await?;
+        if !works(&format!("{name}: before the stop")).await? {
+            wrong.push(format!("{name}: the goal never set out"));
+        }
+        ask(server, &format!("{stop} rcon.print('{{}}')")).await?;
+        // (And the model is told so, to tell its player.)
+        if stop.starts_with("mod") {
+            let told = ask(server, "local r=mod('tools').run(rec.id,'stop',{}) rcon.print(helpers.table_to_json({held=r.held or ''}))").await?;
+            if !told["held"]
+                .as_str()
+                .is_some_and(|h| h.contains("work on your goals"))
+            {
+                wrong.push(format!("{name}: the stop doesn't name the goals: {told}"));
+            }
+        }
+        let from = ask(server, now).await?;
+        let mut went = false;
+        for _ in 0..30 {
+            wait_ticks(server, 60).await?;
+            went |= ask(server, now).await?["job"].is_string();
+        }
+        let held = ask(server, now).await?;
+        read(case, &format!("{name}: 30 s after the stop"), &held);
+        if went || (stop.starts_with("mod") && held["status"] != from["status"]) {
+            wrong.push(format!("{name}: it goes on while stopped: {from} {held}"));
+        }
+        ask(server, &format!("{then} rcon.print('{{}}')")).await?;
+        if !works(&format!("{name}: after it")).await? {
+            wrong.push(format!("{name}: it doesn't go on"));
+        }
+    }
+    check!(
+        "defense/stopgoal",
+        wrong.is_empty(),
+        "a stop holds the goals: {wrong:?}"
+    );
+    Ok(())
+}

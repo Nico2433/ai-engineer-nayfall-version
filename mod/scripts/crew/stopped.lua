@@ -7,8 +7,8 @@ local M = {}
 -- "player" (the chat's Stop, the button), "passed" (the model's `stop` with autopilot off: the player's word passed on).
 -- In this order: a weaker one leaves a stronger one.
 local HOLDS = {
-  player = {corpse = true, orders = true, mending = true, kit = true, sally = true, pack = true},
-  passed = {corpse = true, orders = true, mending = true, kit = true, sally = true, pack = true},
+  player = {corpse = true, orders = true, mending = true, kit = true, sally = true, pack = true, goals = true},
+  passed = {corpse = true, orders = true, mending = true, kit = true, sally = true, pack = true, goals = true},
 }
 local RANK = {player = 2, passed = 1}
 
@@ -19,7 +19,8 @@ function M.hold(rec, by)
 end
 
 -- Whether a Stop holds `what` ("corpse", "orders", "mending", "kit": the kit's walks, "sally": going by itself for what is bitten,
--- "pack": the walk for its left pack).
+-- "pack": the walk for its left pack,
+-- "goals": work on them; their own status and pause stay).
 function M.holds(rec, what)
   local mark = rec.still
   return mark ~= nil and HOLDS[mark.by] ~= nil and HOLDS[mark.by][what] == true and not (mark.asked and mark.asked[what])

@@ -12,6 +12,7 @@ local core_proto = require("scripts.core.proto")
 local enemies = require("scripts.core.enemies")
 local sources = require("scripts.knowledge.sources")
 local geometry = require("scripts.core.geometry")
+local stopped = require("scripts.crew.stopped")
 local sorted = require("scripts.core.sorted")
 local mined_out = require("scripts.production.mined_out")
 local index = require("scripts.knowledge.index")
@@ -153,6 +154,7 @@ function P.init(M, shared)
   -- are kept running (their machines fed), but one that has made what a pile gave (`spent`).
   function M.runnable(rec, keep_busy)
     local out = {}
+    if stopped.holds(rec, "goals") then return out end
     for _, origin in ipairs({"PLAYER", "AUTONOMOUS"}) do
       -- (Goals added to feed others, and those making what a farm's finite seeds need, go first: the rest use what they make.)
       for _, first in ipairs({true, false}) do
@@ -205,6 +207,7 @@ function P.init(M, shared)
   -- and a block on the bus see to theirs. One stopped for a plan that can't stand, or a part that never stays, waits for its resume.)
   function M.hurt(rec, keep_busy)
     local out = {}
+    if stopped.holds(rec, "goals") then return out end
     for _, goal in ipairs(M.here(rec)) do
       if goal.status == "BLOCKED" and M.stood(goal) and not (goal.fluid or goal.hung or goal_kinds.of(goal).decide or M.blocked_by(goal, "LAYOUT_CONFLICT"))
           and (goal.origin == "PLAYER" or keep_busy) then out[#out + 1] = goal end
