@@ -245,7 +245,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     .await?;
 
     // The same question in a lane between rows of assemblers with their inserters and belts: from beside the footprint, from in it,
-    // and shut in by walls across the lane both ways (the ground has to be read then). (0.01, 0.01 and 1.8 ms.)
+    // and shut in by walls across the lane both ways (the ground has to be read then). (0.01, 0.01 and 1.8 ms.) And the lane built
+    // up, a furnace in it each way, so that no way out is straight: from beside the footprint and from in it.
     for (name, limit, work, more) in [
         (
             "stand_lane",
@@ -266,6 +267,24 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             "for y = -20, 20 do for _, x in ipairs({-5, 6}) do local p = {x + 0.5, y + 0.5} \
              if s.can_place_entity{name = 'stone-wall', position = p, force = f} then made[#made + 1] = put('stone-wall', p[1], p[2]) end end end \
              go = function() S.stand(e, box) end",
+        ),
+        (
+            "stand_built",
+            4.0,
+            0.5,
+            "for _, x in ipairs({-6, 10}) do made[#made + 1] = put('stone-furnace', x, 0) end \
+             assert(not mod('walkable').straight_out(e, e.position, box)) go = function() assert(S.stand(e, box) == nil) end",
+        ),
+        (
+            "stand_built_in",
+            8.0,
+            2.0,
+            "for _, q in ipairs({{-3, 0}, {11, 0}, {1, 2}, {7, 2}}) do made[#made + 1] = put('stone-furnace', q[1], q[2]) end e.teleport({4, 0}) \
+             local W = mod('walkable') \
+             for _, q in ipairs({{box.right_bottom.x + 1.05, 0}, {box.left_top.x - 1.05, 0}, {4, box.right_bottom.y + 1.05}, {4, box.left_top.y - 1.05}}) do \
+               local to = {x = q[1], y = q[2]} \
+               assert(not (W.straight(e, e.position, to) and W.straight_out(e, to, box)), 'a spot beside the box does') end \
+             go = function() local spot = assert(S.stand(e, box)) assert(not W.straight_out(e, spot, box), 'the ground was not read') end",
         ),
     ] {
         let code = format!(

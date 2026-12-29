@@ -4526,14 +4526,15 @@
     "who": "function"
   },
   "walkable": {
-    "DIRS": "table",
     "N": "number",
     "SIDE": "number",
     "STEP": "number",
     "flood": "function",
     "free": "function",
     "index": "function",
+    "open": "function",
     "spot": "function",
+    "spread": "function",
     "straight": "function",
     "straight_out": "function",
     "survey": "function",

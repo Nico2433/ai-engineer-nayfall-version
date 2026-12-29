@@ -10,40 +10,65 @@ local SIDE = 2 * N + 1
 local HALF = 0.2 -- the character's collision box
 -- A gap narrower than this wider than the character is closed: the pathfinder found no way through the 0.6 between machines.
 local SQUEEZE = 0.2
-local DIRS, NONE = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}, {}
+local DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 local function index(i, j) return (j + N) * SIDE + i + N + 1 end
-
--- The flood's points round `o` that `box` covers: `each(k)`.
-local function cover(o, box, each)
-  local l, t, r, b = box.left_top.x - o.x, box.left_top.y - o.y, box.right_bottom.x - o.x, box.right_bottom.y - o.y
-  local pad = HALF + SQUEEZE
-  for j = math.max(-N, math.floor((t - pad) / STEP) + 1), math.min(N, math.ceil((b + pad) / STEP) - 1) do
-    for i = math.max(-N, math.floor((l - pad) / STEP) + 1), math.min(N, math.ceil((r + pad) / STEP) - 1) do
-      -- (Right beside the engineer only what it really stands against: it may stand flush with a wall.)
-      local x, y = i * STEP, j * STEP
-      if math.abs(i) > 2 or math.abs(j) > 2 or (x > l - HALF and x < r + HALF and y > t - HALF and y < b + HALF) then each(index(i, j)) end
+local MIDDLE = index(0, 0)
+-- A point is one number, `index`. Its four neighbours (in DIRS' order, 0 past the edge) and how far out it is (N: at the edge).
+local NEAR, RING = {}, {}
+for j = -N, N do
+  for i = -N, N do
+    local k = index(i, j)
+    RING[k] = math.max(math.abs(i), math.abs(j))
+    for n, d in ipairs(DIRS) do
+      local x, y = i + d[1], j + d[2]
+      NEAR[4 * (k - 1) + n] = (math.abs(x) <= N and math.abs(y) <= N) and index(x, y) or 0
     end
   end
 end
 
--- The blocking things round `e`, and which of the flood's points each covers. `crowd`: characters block too (they walk off by
--- themselves, so they are left out of what is taken down).
-local function survey(e, crowd)
+-- Marks in `into` the flood's points round `o` that `box` covers; each is added to `list` too, when one is given.
+local function cover(o, box, into, list)
+  local l, t, r, b = box.left_top.x - o.x, box.left_top.y - o.y, box.right_bottom.x - o.x, box.right_bottom.y - o.y
+  local pad = HALF + SQUEEZE
+  local first, last = math.max(-N, math.floor((l - pad) / STEP) + 1), math.min(N, math.ceil((r + pad) / STEP) - 1)
+  for j = math.max(-N, math.floor((t - pad) / STEP) + 1), math.min(N, math.ceil((b + pad) / STEP) - 1) do
+    local row, y = (j + N) * SIDE + N + 1, j * STEP
+    -- (Right beside the engineer only what it really stands against: it may stand flush with a wall.)
+    local beside, level = j >= -2 and j <= 2, y > t - HALF and y < b + HALF
+    for i = first, last do
+      local x = i * STEP
+      if not beside or i < -2 or i > 2 or (level and x > l - HALF and x < r + HALF) then
+        into[row + i] = true
+        if list then list[#list + 1] = row + i end
+      end
+    end
+  end
+  return into
+end
+
+-- The blocking things round `e`: `blocked[k]`, something covers the flood's point k. `crowd`: characters block too (they walk off
+-- by themselves, so they are left out of what is taken down). `named`: which they are too, for whoever takes some away:
+-- `things`, and `head[k]` starts the chain of those over point k (`thing[c]` its number, `tail[c]` the next).
+local function survey(e, crowd, named)
   local surface, o = e.surface, {x = e.position.x, y = e.position.y}
   local area = {{o.x - N * STEP - 1, o.y - N * STEP - 1}, {o.x + N * STEP + 1, o.y + N * STEP + 1}}
-  local things, at = {}, {}
+  local blocked, things, head, thing, tail = {}, {}, {}, {}, {}
+  local points, links = named and {}, 0
   local function add(box, entity)
+    if not named then cover(o, box, blocked) return end
     local n = #things + 1
     things[n] = {entity = entity, box = box}
-    cover(o, box, function(k)
-      local of = at[k]
-      if not of then of = {} at[k] = of end
-      of[#of + 1] = n
-    end)
+    for i = #points, 1, -1 do points[i] = nil end
+    cover(o, box, blocked, points)
+    for _, k in ipairs(points) do
+      links = links + 1
+      thing[links], tail[links], head[k] = n, head[k], links
+    end
   end
   for _, c in ipairs(surface.find_entities_filtered{area = area, collision_mask = "player"}) do
     -- (Its own force's gates open for it.)
-    if c ~= e and (crowd or c.type ~= "character") and not (c.type == "gate" and c.force == e.force) then add(c.bounding_box, c) end
+    local kind = c ~= e and c.type
+    if kind and (crowd or kind ~= "character") and not (kind == "gate" and c.force == e.force) then add(c.bounding_box, c) end
   end
   local body = geometry.box_around(o, HALF)
   for _, tile in ipairs(surface.find_tiles_filtered{area = area, collision_mask = "player"}) do
@@ -52,14 +77,13 @@ local function survey(e, crowd)
     -- (At a shore the game lets a character stand inside a water tile's box: what it already stands in doesn't close it in.)
     if not geometry.overlaps(box, body) then add(box) end
   end
-  return {origin = o, things = things, at = at}
+  return {origin = o, blocked = blocked, things = named and things, head = head, thing = thing, tail = tail}
 end
 
 -- The same grid with a box that isn't there yet in it too.
 local function with(grid, box)
-  local extra = {}
-  cover(grid.origin, box, function(k) extra[k] = true end)
-  return {origin = grid.origin, things = grid.things, at = grid.at, extra = extra}
+  return {origin = grid.origin, blocked = grid.blocked, things = grid.things, head = grid.head, thing = grid.thing,
+    tail = grid.tail, extra = cover(grid.origin, box, {})}
 end
 
 -- Whether nothing that blocks a body stands on the straight way from `from` to `to` (along x or y), nor `box`, not there yet.
@@ -86,43 +110,97 @@ end
 
 local function free(grid, k, gone)
   if grid.extra and grid.extra[k] then return false end
-  for _, n in ipairs(grid.at[k] or NONE) do
-    if not (gone and gone[n]) then return false end
+  if not grid.blocked[k] then return true end
+  if not gone then return false end
+  local c = grid.head[k]
+  while c do
+    if not (gone and gone[grid.thing[c]]) then return false end
+    c = grid.tail[c]
   end
   return true
 end
 
--- From the engineer, with the things in `gone` taken away. `open` at the flood's edge means out. Stops at the first point
--- `goal` takes (else at the edge). Returns {out, seen = {[k] = parent}, touched = {[n] = true}, found}.
+-- Whether there is a way from the engineer out of the flood's reach, with the things in `gone` taken away. The points furthest
+-- out are gone on from first, so where a way leads straight out little else is looked at.
+local function open(grid, gone)
+  local seen, waiting, top = {[MIDDLE] = true}, {[0] = {MIDDLE}}, 0
+  while top >= 0 do
+    local ring = waiting[top]
+    local k = ring and ring[#ring]
+    if not k then
+      top = top - 1
+    else
+      ring[#ring] = nil
+      for d = 4 * k - 3, 4 * k do
+        local n = NEAR[d]
+        if n ~= 0 and not seen[n] and free(grid, n, gone) then
+          local out = RING[n]
+          if out == N then return true end
+          seen[n] = true
+          if not waiting[out] then waiting[out] = {} end
+          waiting[out][#waiting[out] + 1] = n
+          if out > top then top = out end
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- From the engineer, nearest first, with the things in `gone` taken away. `open` at the flood's edge means out. Stops at the
+-- first point `goal` takes (else at the edge). Returns {out, seen = {[k] = parent}, touched = {[n] = true}, found}.
+-- (A grid with its things named.)
 local function flood(grid, gone, goal)
-  local seen, touched = {[index(0, 0)] = 0}, {}
-  local queue, head = {{0, 0}}, 1
+  local seen, touched = {[MIDDLE] = 0}, {}
+  local queue, at, last = {MIDDLE}, 1, 1
   local out = {seen = seen, touched = touched}
-  while queue[head] do
-    local i, j = queue[head][1], queue[head][2]
-    head = head + 1
+  while at <= last do
+    local k = queue[at]
+    at = at + 1
     if goal then
-      if goal(i, j) then out.found = index(i, j) return out end
-    elseif math.abs(i) == N or math.abs(j) == N then
+      if goal((k - 1) % SIDE - N, math.floor((k - 1) / SIDE) - N) then out.found = k return out end
+    elseif RING[k] == N then
       out.out = true
       return out
     end
-    for _, d in ipairs(DIRS) do
-      local x, y = i + d[1], j + d[2]
-      if math.abs(x) <= N and math.abs(y) <= N then
-        local k = index(x, y)
-        if not seen[k] then
-          if free(grid, k, gone) then
-            seen[k] = index(i, j)
-            queue[#queue + 1] = {x, y}
-          else
-            for _, n in ipairs(grid.at[k] or NONE) do touched[n] = true end
+    for d = 4 * k - 3, 4 * k do
+      local n = NEAR[d]
+      if n ~= 0 and not seen[n] then
+        if free(grid, n, gone) then
+          seen[n] = k
+          last = last + 1
+          queue[last] = n
+        else
+          local c = grid.head[n]
+          while c do
+            touched[grid.thing[c]] = true
+            c = grid.tail[c]
           end
         end
       end
     end
   end
   return out
+end
+
+-- The points `queue` leads to over free ground, added to it in the order reached; `seen` has those in it already. Ends once
+-- `wanted` is among them.
+local function spread(grid, queue, seen, wanted)
+  local blocked, extra = grid.blocked, grid.extra or {}
+  local at, last = 1, #queue
+  while at <= last and not seen[wanted] do
+    local k = queue[at]
+    at = at + 1
+    for d = 4 * k - 3, 4 * k do
+      local n = NEAR[d]
+      if n ~= 0 and not seen[n] and not blocked[n] and not extra[n] then
+        seen[n] = true
+        last = last + 1
+        queue[last] = n
+      end
+    end
+  end
+  return queue
 end
 
 -- Where a body may stand. The game's own search is tried first, but it takes a corner tile of water for free ground, and it
@@ -264,9 +342,8 @@ function M.spot(surface, force, near, wished, reach, apart)
   return p
 end
 
-M.STEP, M.N, M.SIDE, M.DIRS = STEP, N, SIDE, DIRS
-M.index, M.free, M.survey, M.flood = index, free, survey, flood
-M.with, M.straight, M.straight_out = with, straight, straight_out
+M.STEP, M.N, M.SIDE = STEP, N, SIDE
+M.index, M.free, M.survey, M.flood, M.open, M.spread = index, free, survey, flood, open, spread
 M.with, M.straight, M.straight_out = with, straight, straight_out
 
 return M

@@ -15,24 +15,14 @@ local compat = require("scripts.compat.loader")
 
 local M = {}
 
-local STEP, N, SIDE, DIRS = walkable.STEP, walkable.N, walkable.SIDE, walkable.DIRS
-local index, free, survey, flood = walkable.index, walkable.free, walkable.survey, walkable.flood
+local STEP, N, SIDE = walkable.STEP, walkable.N, walkable.SIDE
+local index, free, survey, flood, open = walkable.index, walkable.free, walkable.survey, walkable.flood, walkable.open
 local CANDIDATES = 10
 
 -- What can be put back as it was.
 -- (A pipe only when empty, as anything with a fluid: what it held can't be put back exactly.)
 local RESTORABLE = {furnace = true, ["mining-drill"] = true, ["assembling-machine"] = true, inserter = true, container = true, wall = true,
   pipe = true, ["pipe-to-ground"] = true}
-
--- Whether there is a way out at all: straight on, as nearly everywhere, else wherever the flood gets.
-local function opens(grid)
-  for _, d in ipairs(DIRS) do
-    local step = 1
-    while step <= N and free(grid, index(d[1] * step, d[2] * step)) do step = step + 1 end
-    if step > N then return true end
-  end
-  return flood(grid).out == true
-end
 
 -- On a goal's reserved ground: its parts are known to it by unit number (lines, columns, outposts, farms), and what is put
 -- back is a new one, so nothing there comes down.
@@ -79,7 +69,7 @@ end
 -- The cheapest one, else two, of `list` whose going opens the way.
 local function choose(grid, list)
   for _, a in ipairs(list) do
-    if flood(grid, {[a.n] = true}).out then return {a} end
+    if open(grid, {[a.n] = true}) then return {a} end
   end
   local pairs_of = {}
   for i = 1, #list do
@@ -87,7 +77,7 @@ local function choose(grid, list)
   end
   table.sort(pairs_of, function(a, b) if a.cost ~= b.cost then return a.cost < b.cost end return a.order < b.order end)
   for _, p in ipairs(pairs_of) do
-    if flood(grid, {[p[1].n] = true, [p[2].n] = true}).out then return {p[1], p[2]} end
+    if open(grid, {[p[1].n] = true, [p[2].n] = true}) then return {p[1], p[2]} end
   end
 end
 
@@ -126,7 +116,7 @@ end
 function M.start(rec)
   local e = rec.entity
   if rec.escape or e.vehicle then return nil end
-  local grid = survey(e)
+  local grid = survey(e, false, true)
   local shut = flood(grid)
   if shut.out then return nil end
   local walls, list = {}, {}
@@ -161,7 +151,7 @@ end
 -- Why it can't get out, when it takes the characters standing round it to close it in; else nil.
 function M.crowd(rec)
   local e = rec.entity
-  if e.vehicle or flood(survey(e, true)).out or not flood(survey(e)).out then return nil end
+  if e.vehicle or open(survey(e, true)) or not open(survey(e)) then return nil end
   return "I'm shut in by the engineers or players standing round me: send me again once they have moved"
 end
 
@@ -351,41 +341,48 @@ function M.stand(e, box)
   end
   local now = survey(e)
   local grid = walkable.with(now, box)
-  if not over and (opens(grid) or not opens(now)) then return nil end
+  if not over and (open(grid) or not open(now)) then return nil end
   -- The nearest point it could stand on now from which the way stays open afterwards.
-  local reached = flood(now, nil, function() return false end).seen
-  local after, queue, head = {}, {}, 1
+  local seen, rim = {}, {}
   for i = -N, N do
-    for _, p in ipairs({{i, -N}, {i, N}, {-N, i}, {N, i}}) do
-      local k = index(p[1], p[2])
-      if not after[k] and free(grid, k) then after[k], queue[#queue + 1] = true, p end
+    for _, k in ipairs({index(i, -N), index(i, N), index(-N, i), index(N, i)}) do
+      if not seen[k] and free(grid, k) then seen[k], rim[#rim + 1] = true, k end
     end
   end
-  local o, best, bd = grid.origin, nil, nil
-  local function weigh(i, j)
-    local x, y = i * STEP, j * STEP
-    if reached[index(i, j)] and (not bd or x * x + y * y < bd)
-        and (o.x + x < box.left_top.x - CLEAR or o.x + x > box.right_bottom.x + CLEAR
-          or o.y + y < box.left_top.y - CLEAR or o.y + y > box.right_bottom.y + CLEAR) then
-      best, bd = {x = o.x + x, y = o.y + y}, x * x + y * y
-    end
-  end
-  while queue[head] do
-    local i, j = queue[head][1], queue[head][2]
-    head = head + 1
-    weigh(i, j)
-    for _, d in ipairs(DIRS) do
-      local a, b = i + d[1], j + d[2]
-      if math.abs(a) <= N and math.abs(b) <= N then
-        local k = index(a, b)
-        if not after[k] and free(grid, k) then after[k], queue[#queue + 1] = true, {a, b} end
+  local after = walkable.spread(grid, rim, seen)
+  local o = grid.origin
+  local function at(k) return {x = o.x + ((k - 1) % SIDE - N) * STEP, y = o.y + (math.floor((k - 1) / SIDE) - N) * STEP} end
+  -- The nearest of `list` clear of the box, of those in `among` if given: the first of them in the list.
+  local function pick(list, among)
+    local best, bd = nil, nil
+    for _, k in ipairs(list) do
+      local x, y = ((k - 1) % SIDE - N) * STEP, (math.floor((k - 1) / SIDE) - N) * STEP
+      if (not bd or x * x + y * y < bd) and (not among or among[k])
+          and (o.x + x < box.left_top.x - CLEAR or o.x + x > box.right_bottom.x + CLEAR
+            or o.y + y < box.left_top.y - CLEAR or o.y + y > box.right_bottom.y + CLEAR) then
+        best, bd = k, x * x + y * y
       end
     end
+    return best
+  end
+  -- Where it can walk to from here, as far as it takes to know about `wanted` (nil: all of it).
+  local function reach(wanted)
+    local got = {[index(0, 0)] = true}
+    walkable.spread(now, {index(0, 0)}, got, wanted)
+    return got
+  end
+  local best = pick(after)
+  if best then
+    -- (The nearest is nearly always a few steps off, and the flood ends there. Not found, the flood is whole.)
+    local reached = reach(best)
+    if not reached[best] then best = pick(after, reached) end
   end
   if over and not best then
-    for i = -N, N do for j = -N, N do weigh(i, j) end end
+    local all = {}
+    for i = -N, N do for j = -N, N do all[#all + 1] = index(i, j) end end
+    best = pick(all, reach())
   end
-  return best
+  return best and at(best)
 end
 
 return M
