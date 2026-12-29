@@ -12,7 +12,7 @@
 --   at_hand(g)         held, never makeable
 --   top                {name, entry}: the toughest enemy remembered, or nil
 --   force              handed to knowledge, never read here
---   enemies            whom it is armed against (threat entries, or a function that reads them), or nil: handed to knowledge too
+--   enemies            whom it is armed against (a list of threat entries), or nil: handed to knowledge too
 local arms = require("scripts.knowledge.arms")
 local threat = require("scripts.knowledge.threat")
 local gunproto = require("scripts.core.gun_proto")
@@ -47,7 +47,8 @@ function D.tier(force, ap, name, rounds)
   return (rounds >= D.ENOUGH and 2 or 0) + (threat.shot_stats(force, ap, name).dead == nil and 1 or 0)
 end
 
--- A gun's standing with an ammo: its range, whether it hits an area, and damage a second with it. A gun with less than enough of it ranks
+-- A gun's standing with an ammo: its range, whether it hits an area, damage a second with it (`dps`, on paper) and what the choice of
+-- the gun for the bulk goes by (`worth`: the same number). A gun with less than enough of it ranks
 -- after the guns that have it (`enough`). Returns two: as a plain gun (its best ammo without a blast, against those it is armed for)
 -- and as an area gun (its best by what the blast does to a group); nil where it has no such ammo.
 function D.gun(facts, g)
@@ -76,8 +77,9 @@ function D.gun(facts, g)
     local best = arms.pick{list = kinds[area], cats = cats, hand = true, count = avail, tier = tier, loaded = loaded, keep_held = true, score = score,
       enemies = facts.enemies, filter = function(name) return threat.hits_area(name) == area end}
     if not best then return nil end
+    local dps = arms.gun_value(facts.force, g, nil, best)
     return {name = g, range = arms.range_with(ap, best), area = area, ammo = best, line = threat.ammo(best).line or false,
-      enough = rounds_of(best) >= D.ENOUGH, dps = arms.gun_value(facts.force, g, nil, best)}
+      enough = rounds_of(best) >= D.ENOUGH, dps = dps, worth = dps}
   end
   return standing(false), standing(true, D.group_score)
 end
@@ -163,7 +165,7 @@ function D.roles(facts)
   local widest = 0
   for _, p in ipairs(plains) do if p ~= heavy then widest = math.max(widest, p.range) end end
   -- (A gun whose shot scatters pellets lands them all only up close: half its sum counts for the bulk of what comes.)
-  local function coverage(p) return p.dps * (0.5 + 0.5 * p.range / math.max(widest, 1)) * (p.line and 0.5 or 1) end
+  local function coverage(p) return p.worth * (0.5 + 0.5 * p.range / math.max(widest, 1)) * (p.line and 0.5 or 1) end
   local general
   for _, p in ipairs(plains) do
     -- (Enough rounds first, then one that hits what bites, then the most damage.)
