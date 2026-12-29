@@ -1,4 +1,4 @@
--- How an engineer's body and its vehicles move: the one place that writes a step, a pedal or a spidertron's way (docs/decisions.md).
+-- How an engineer's body and its vehicles move: the one place that writes a step, a pedal or a spidertron's way, or asks for a path (docs/decisions.md).
 -- Where to is chosen by who asks (the walk, the drive, the way out of a box, a fight); this carries it out.
 local util = require("scripts.core.util")
 
@@ -63,6 +63,22 @@ end
 function M.send(v, to) v.autopilot_destination = to end
 function M.keep(v, to)
   if not v.autopilot_destination then v.autopilot_destination = to end
+end
+
+-- A path for `walk`: what it had is dropped, `about` is what the pathfinder is told (the box, the mask, the start, the goal and
+-- the margins are the asker's). The answer finds its engineer through `answered`.
+function M.ask(rec, walk, about)
+  walk.path, walk.index, walk.no_path = nil, 1, nil
+  about.force, about.can_open_gates, about.pathfind_flags = rec.entity.force, true, {cache = false}
+  walk.request = rec.entity.surface.request_path(about)
+  storage.path_requests[walk.request] = rec
+end
+
+-- Who waits for path `id`, asked once: it is forgotten.
+function M.answered(id)
+  local rec = storage.path_requests[id]
+  storage.path_requests[id] = nil
+  return rec
 end
 
 return M
