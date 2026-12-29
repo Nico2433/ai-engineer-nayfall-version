@@ -75,7 +75,10 @@ end
 -- tests, whose `has` and `count` don't agree: nothing in the mod calls it.
 function M.roles_by(e, has, count, foes)
   return handcraft.look(e, function()
-    local facts = facts_of(e, has, count, foes)
+    -- (The enemies as a list, read once: the working-out takes no function.)
+    local list = foes
+    if type(list) == "function" then list = list() end
+    local facts = facts_of(e, has, count, list)
     local proto = priority_of(e)
     facts.top = proto and {name = proto.name, entry = entry_of(e, proto)} or nil
     return D.roles(facts)

@@ -41,6 +41,7 @@
     "categories": "function",
     "count_in": "function",
     "craftable": "function",
+    "crowd_value": "function",
     "defenders": "function",
     "electric_turret_items": "function",
     "engage_distance": "function",
