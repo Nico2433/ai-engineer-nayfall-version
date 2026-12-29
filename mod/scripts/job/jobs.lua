@@ -104,6 +104,25 @@ function M.wait_behind(first, job)
   first.then_job = job
 end
 
+-- `job` makes way for what `fn` starts. A job it started has `job`'s queued task and what waited behind `job`; with none
+-- started, `job` stands as it did. Returns the new job (or nil) and `fn`'s two results (`fn` mustn't raise).
+function M.hand_over(rec, job, fn)
+  local behind = job.then_job
+  rec.job, job.then_job = nil, nil
+  local ok, out = fn()
+  local new = rec.job
+  if not new then
+    rec.job, job.then_job = job, behind
+    return nil, ok, out
+  end
+  -- (The task is the new job's, or that of the clear that waits behind it.)
+  if job.task then M.give_task(rec, job.task) end
+  local last = new
+  while last.then_job do last = last.then_job end
+  if behind then M.wait_behind(last, behind) end
+  return new, ok, out
+end
+
 -- What waited for a job that ended goes on, its queued task with it.
 function M.go_on(rec, job)
   if job and rec.job == nil then M.resume(rec, job) end
@@ -473,6 +492,7 @@ local function end_job(rec, job, ok, result)
   rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, block = job.block, churned = churned ~= nil or nil, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
   engineer.halt(rec)
   if ok and job.freed and type(result) == "table" then result.freed = job.freed end
+  if ok and job.not_all_read and type(result) == "table" then result.not_all_read = job.not_all_read end
   if not ok and job.freed then result = (type(result) == "table" and result.message or tostring(result)) .. ". " .. job.freed end
   if ok and job.teleported and type(result) == "table" then
     util.by_script(result, "teleported " .. job.teleported .. " tiles when stuck (setting ai-engineer-teleport-when-stuck), not walked all the way")

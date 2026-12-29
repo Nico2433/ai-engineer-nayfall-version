@@ -14,7 +14,6 @@ local defense_attack = require("scripts.combat.defense_attack")
 local defense_reaction = require("scripts.combat.defense_reaction")
 local layout = require("scripts.combat.defense_layout")
 local defense_expect = require("scripts.combat.defense_expect")
-local defense_look = require("scripts.combat.defense_look")
 local walls = require("scripts.combat.defense_walls")
 local cover = require("scripts.combat.defense_cover")
 local enemies_of = require("scripts.core.enemies")
@@ -723,7 +722,6 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     if why then util.emit(rec.id, "job_failed", {job = job.describe, reason = why}) end
     return true
   end
-  if job.looks_for then return defense_look.over(rec, job, ok, result) end
   if job.defense == "arty" then
     local n = 0
     for _, a in ipairs(M.artillery_of(rec.entity)) do n = n + ammo_count(a) end

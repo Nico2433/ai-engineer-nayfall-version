@@ -25,7 +25,7 @@ job/jobs.kinds.clear combat/clear_job
 job/jobs.kinds.drive combat/vehicle
 job/jobs.kinds.equip combat/defense_status
 job/jobs.kinds.evade combat/defense_reaction
-job/jobs.kinds.look combat/defense_look
+job/jobs.kinds.door combat/door
 job/jobs.kinds.repair combat/mend
 job/jobs.kinds.ride combat/vehicle
 job/jobs.kinds.shelter combat/storm

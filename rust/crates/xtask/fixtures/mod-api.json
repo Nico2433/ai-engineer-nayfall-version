@@ -1692,11 +1692,6 @@
     "terrain": "function",
     "wall_loop": "function"
   },
-  "defense_look": {
-    "arm_first": "function",
-    "first": "function",
-    "over": "function"
-  },
   "defense_reaction": {
     "HIT_TOLD": "number",
     "any_hostile": "function",
@@ -1903,6 +1898,9 @@
     "player_left": "function",
     "tick": "function",
     "timelapse_command": "function"
+  },
+  "door": {
+    "<module>": "boolean"
   },
   "drills": {
     "fed": "function",
@@ -2981,6 +2979,7 @@
     "grab_under_fire": "function",
     "group_job": "function",
     "group_tick": "function",
+    "hand_over": "function",
     "hold_order": "function",
     "home_of": "function",
     "import_note": "function",
@@ -3441,6 +3440,11 @@
     "site_bonus": "function",
     "tick": "function",
     "tips": "function"
+  },
+  "look": {
+    "again": "function",
+    "migrate": "function",
+    "wait": "function"
   },
   "machine_off": {
     "NO_BODY_FOR": "number",
