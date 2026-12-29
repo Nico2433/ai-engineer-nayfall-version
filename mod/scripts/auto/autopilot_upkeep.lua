@@ -136,10 +136,15 @@ local function maintenance(rec, w, refuel_only, own_only)
   -- A loop that went out (all its drills empty) restarts with one coal.
   local dead, seen = {}, {}
   for _, drill in ipairs(w.loop_drills) do
-    local partner = util.drill_target(drill)
-    if not seen[drill.unit_number] and partner and fuel(drill) == 0 and fuel(partner) == 0 then
+    local ring = not seen[drill.unit_number] and feed.loop(drill)
+    local out = ring
+    for _, d in ipairs(ring or {}) do
+      seen[d.unit_number] = true
+      -- (A coal that burns has left the slot: the loop isn't out yet.)
+      if fuel(d) > 0 or d.burner.remaining_burning_fuel > 0 then out = false end
+    end
+    if out then
       dead[#dead + 1] = drill
-      seen[partner.unit_number] = true
       urgent = true
     end
   end

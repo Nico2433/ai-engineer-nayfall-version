@@ -314,6 +314,12 @@ async fn keeploop(server: &Server) -> R<()> {
         fullest = [fullest[0].max(int(&v["a"])), fullest[1].max(int(&v["b"]))];
     }
     println!("read\tkeeploop\tten minutes\ttrips {trips}\tcoal put in {put}\tfullest {fullest:?}");
+    let v = modj(server, &format!("{PRELUDE}{LOOP_LOOK}")).await?;
+    check!(
+        T,
+        put == 1 && int(&v["a"]) > 0 && int(&v["b"]) > 0,
+        "keeploop: one coal starts a dead loop, which then feeds itself: {put} put in, {v}"
+    );
     forget(server, id).await
 }
 
@@ -323,6 +329,11 @@ async fn keeplabfuel(server: &Server) -> R<()> {
     wait_ticks(server, WINDOW).await?;
     let v = modj(server, &format!("{PRELUDE}{LABFUEL_LOOK}")).await?;
     println!("read\tkeeplabfuel\tafter {WINDOW} ticks\t{v}");
+    check!(
+        T,
+        int(&v["packs"]) > 0 && int(&v["fuel"]) > 0,
+        "keeplabfuel: a burner lab kept fed gets fuel as well as packs: {v}"
+    );
     forget(server, id).await
 }
 

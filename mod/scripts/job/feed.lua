@@ -78,10 +78,34 @@ function M.room(rec, machine, item, quality)
   return D.wants({type = machine.type, slot = slot.can_insert({name = item, quality = quality, count = 1}), held = held}), held
 end
 
--- What `machine` burns by: how much is in it and when it is low and full (job/feed_decide.levels). Nil: it burns nothing.
+-- The drills that fuel each other round from `machine` back to it, or nil: each drops into the next what it mines, a fuel.
+function M.loop(machine)
+  if machine.type ~= "mining-drill" then return nil end
+  local ring, seen, d = {}, {}, machine
+  repeat
+    -- (An electric drill takes no fuel: no ring with one in it feeds itself.)
+    if seen[d.unit_number] or not d.get_fuel_inventory() then return nil end
+    seen[d.unit_number], ring[#ring + 1] = true, d
+    local ore = d.mining_target
+    local products = ore and ore.prototype.mineable_properties.products
+    if products then
+      local burns = false
+      for _, p in ipairs(products) do
+        local item = p.type == "item" and prototypes.item[p.name]
+        burns = burns or (item and item.fuel_value > 0) or false
+      end
+      if not burns then return nil end
+    end
+    d = core_proto.drill_target(d)
+  until not (d and d.type == "mining-drill") or d == machine
+  return d == machine and ring or nil
+end
+
+-- What `machine` burns by: how much is in it and when it is low and full (job/feed_decide.levels). Nil: it burns nothing, or its
+-- loop feeds it (the round gives a loop that is all out one coal).
 function M.level(machine)
   local slot = machine.get_fuel_inventory()
-  if not slot then return nil end
+  if not slot or M.loop(machine) then return nil end
   local l = D.levels(machine.type)
   l.fuel = slot.get_item_count()
   return l
