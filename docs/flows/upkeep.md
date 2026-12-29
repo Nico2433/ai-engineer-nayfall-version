@@ -104,13 +104,30 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `gone` | `auto/autopilot_rebuild.lua` `rebuild`, `adopt`; `knowledge/parts.lua` `lost` | `audit/part_died`, `lines-race/pairs-back` |
-| `spot`, `drop` | `auto/autopilot_rebuild.lua` `rebuild`, `dry_at` | no case |
+| `spot`, `drop` | `auto/autopilot_rebuild_decide.lua` `decide`; `auto/autopilot_rebuild.lua` `rebuild`, `dry_at` | `building/lostrows` |
 | `later` | `auto/autopilot_rebuild.lua` `rebuild`; `knowledge/danger.lua` `assess` | no case |
 | `robots`, `ghost`, `did` | `job/jobs_ghost_rules.lua` `robots_would`, `robots_leave`, `patient`, `under_attack` | `audit/robots_rebuild`, `audit/robots_overtaken`, `audit/robots_turret` |
 | `hand`, `done` | `auto/autopilot_rebuild.lua` `trip`, `held` | `audit/robots_rebuild` |
 | `ok`, `leave` | `auto/autopilot_rebuild.lua` `finished` | no case |
 
-No case: `spot`, `drop`, `later`, `ok`, `leave`.
+No case in play: `later`, `ok`, `leave`.
+
+What becomes of one lost part is one table, `auto/autopilot_rebuild_decide.lua`, the facts asked in this order. The last column is what the turrets' better rounds wait for (`building/lostrows`, every row and cell).
+
+| Fact | Answer | Goes up now | The rounds wait |
+|---|---|---|---|
+| something of its name stands there | `bind` | no | no |
+| a drill's spot with nothing left under it | `drop` | no | no |
+| the base's robots have it | `robots` | no | no |
+| given up on for a while: three failed tries, or a bus block that said so | `left` | no | no |
+| deadly there by a nest or a worm | `deadly` | no | no |
+| deadly there by what roams | `soon` | no | yes |
+| something that stays on its spot | `taken`: left out, and said | no | no |
+| the same, a pole with another spot | `aside` | yes | yes |
+| only what is its own to move is there | `clear`: in a trip of its own | yes | yes |
+| nothing | `hand` | yes | yes |
+
+A lost part of a column or a belt line has no mark for "given up": it goes on holding the rounds up.
 
 While this waits for plates that the ore lines no longer make, drill and furnace pairs go up to make them, and stay until the lines do again (`put_back` in `auto/autopilot_decide.lua`, `lines-race/coal-cut`). A line's furnace with ore but no fuel makes none. Plates go to those pairs first, then to what was destroyed, then to other builds.
 
