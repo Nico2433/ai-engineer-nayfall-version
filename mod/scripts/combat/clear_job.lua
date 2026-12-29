@@ -416,6 +416,20 @@ local function stalled(rec, job)
   cease(rec)
   return true, finish(rec, job, why)
 end
+local function run(rec, job)
+  local done, result
+  if not job.over then done, result = stalled(rec, job) end -- (ending: stages.over has its own patience)
+  if done then return result end
+  -- (With spidertrons sent ahead the engineer is not on its way there.)
+  if game.tick % 20 == 0 and not job.fleet and not job.over then
+    local why = roamer_alarm(rec, job)
+    if why then return clear_walk.fall_back(rec, job, why) end
+  end
+  if job.turrets then clear_walk.tally(job) end
+  -- (Over and fetching its turrets: the reflex's trigger, held as in an escape - a character doesn't keep it by itself.)
+  if job.over and rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
+  return stages[job.stage](rec, job)
+end
 jobs.kinds.clear = {
   start = function(_, args) return args end,
   release = function(job)
@@ -437,19 +451,11 @@ jobs.kinds.clear = {
   end,
   waiting = function(rec, job) if job.fleet then fleet.waiting(rec, job) end end,
   fighting = clear_walk.fighting,
+  -- (What it keeps back is said as it stands at the end of each of its ticks.)
   tick = function(rec, job)
-    local done, result
-    if not job.over then done, result = stalled(rec, job) end -- (ending: stages.over has its own patience)
-    if done then return result end
-    -- (With spidertrons sent ahead the engineer is not on its way there.)
-    if game.tick % 20 == 0 and not job.fleet and not job.over then
-      local why = roamer_alarm(rec, job)
-      if why then return clear_walk.fall_back(rec, job, why) end
-    end
-    if job.turrets then clear_walk.tally(job) end
-    -- (Over and fetching its turrets: the reflex's trigger, held as in an escape - a character doesn't keep it by itself.)
-    if job.over and rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
-    return stages[job.stage](rec, job)
+    local done, result = run(rec, job)
+    M.keeps(job)
+    return done, result
   end,
 }
 

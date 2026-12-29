@@ -498,6 +498,7 @@ function M.ride_hit(vehicle, event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
+    if e and e.valid and e.vehicle == vehicle then engineer.struck(rec, event.cause) end
     if e and e.valid and driver == e and jobs.may_break(rec, "vehicle_hit") then
       jobs.over(rec, "evade-vehicle", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick,
         describe = "the " .. route.name(vehicle) .. " is under attack: driving off"})
@@ -525,6 +526,7 @@ function M.engineer_hit(character, event)
     local rec = storage.engineers[id]
     local e = rec.entity
     if e and e.valid and e == character then
+      engineer.struck(rec, event.cause)
       local d = rec.defense or {}
       rec.defense = d
       if d.kit_on == nil then d.kit_on = true end

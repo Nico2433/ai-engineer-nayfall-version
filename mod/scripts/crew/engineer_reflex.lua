@@ -41,12 +41,11 @@ local BADLY_HURT = 0.5 -- of its health: below this the rounds a siege counts on
 -- use, unless its life hangs on it. Nil when none is held back.
 function M.reserved(rec)
   local e, job = rec.entity, rec.job
-  job = job and (job.plan and job or job.aside) -- (the clear, or the clear the escape has set aside)
-  -- (A job that is over counts on no more rounds.)
-  local plan = job and job.stage ~= "hunt" and not job.over and job.plan
-  if not (plan and plan.method == "siege" and e.health >= e.max_health * BADLY_HURT) then return nil end
+  job = job and (job.keeps ~= nil and job or job.aside) -- (the clear, or the clear the escape has set aside)
+  local keeps = job and job.keeps
+  if not (keeps and e.health >= e.max_health * BADLY_HURT) then return nil end
   -- (The count takes in what is in the gun.)
-  if e.get_item_count(plan.ammo) <= plan.mags then return plan.ammo end
+  if e.get_item_count(keeps.ammo) <= keeps.mags then return keeps.ammo end
 end
 local KILL_SECONDS = 3 -- another gun that kills an enemy close by within this takes it
 function M.lock(job) job.hold_gun = true end
@@ -73,7 +72,9 @@ local function close_by(rec, radius)
   local e, c = rec.entity, rec.close_by
   if not c or game.tick - c.tick >= 5 then
     local near = {}
-    for _, u in ipairs(enemies.near(e.surface, e.force, e.position, radius)) do if enemies.moves(u.type) then near[#near + 1] = u end end
+    for _, u in ipairs(enemies.near(e.surface, e.force, e.position, radius)) do
+      if enemies.moves(u.type) and F.may_shoot(rec, u) then near[#near + 1] = u end
+    end
     c = {tick = game.tick, unit = geometry.nearest(near, e.position)}
     rec.close_by = c
   end
@@ -111,8 +112,8 @@ function M.sight(rec)
   if M.locked(rec.job) or (e.vehicle and e.vehicle.valid) then return {} end
   -- (capsule.lua: grenades, poison, slowdown and combat robots thrown at what is near.)
   if F.use_capsules then F.use_capsules(rec) end
-  -- (kit.lua picks which of the three guns is in hand for the nearest enemy.)
-  if F.select_gun then F.select_gun(rec) end
+  -- (crew/shot picks which of the three guns is in hand for the nearest enemy.)
+  F.select_gun(rec)
   local index = e.selected_gun_index
   local gun = index and e.get_inventory(defines.inventory.character_guns)[index]
   local ammo = index and e.get_inventory(defines.inventory.character_ammo)[index]
@@ -126,8 +127,12 @@ function M.sight(rec)
       types[#types + 1] = "turret"
       for _, t in ipairs(enemies.ARMED_TYPES) do types[#types + 1] = t end
     end
-    target = geometry.nearest(enemies.near(e.surface, e.force, e.position, range, types), e.position)
-    -- The priority target (kit.engage) when the gun in hand is the one picked for it and reaches it.
+    local near = {}
+    for _, u in ipairs(enemies.near(e.surface, e.force, e.position, range, types)) do
+      if F.may_shoot(rec, u) then near[#near + 1] = u end
+    end
+    target = geometry.nearest(near, e.position)
+    -- The priority target (crew/shot) when the gun in hand is the one picked for it and reaches it.
     local eng = rec.engage
     if eng and eng.slot == index and eng.target and eng.target.valid and game.tick - (eng.seen or eng.tick) < 60
         and util.distance(e.position, eng.target.position) <= range then
@@ -135,7 +140,7 @@ function M.sight(rec)
     end
     -- (Area weapons stay quiet with its own buildings in their blast: set by defense.lua.)
     if target and F.shoot_guard and not F.shoot_guard(rec, ammo.name, target.position) then target = nil end
-    -- (Rounds a siege counts on are its own: kit_roles.)
+    -- (Rounds a siege counts on are its own: `reserved`.)
     if target and M.reserved(rec) == ammo.name then target = nil end
   end
   return {target = target}
@@ -144,6 +149,7 @@ end
 -- `seen`: what `sight` answered this tick, when somebody looked in between.
 function M.defend(rec, seen)
   local e = rec.entity
+  F.forget_gone(rec)
   -- A job that holds the gun in hand and the trigger (the atomic rocket waiting to leave the launcher) is not switched away from.
   if M.locked(rec.job) then return end
   -- Driving a vehicle with ammo in its guns: the driver's shooting state fires them (tested for a tank; a spidertron also
