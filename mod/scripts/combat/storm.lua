@@ -54,7 +54,7 @@ end
 
 local function craftable_rod(rec)
   for _, name in ipairs(M.rod_items()) do
-    if crafts.available(rec, name, "care") > 0 then return name end
+    if crafts.available(rec, name, "storm") > 0 then return name end
   end
 end
 
@@ -98,7 +98,7 @@ local function start_crafting_rod(rec)
   end
   local name = craftable_rod(rec)
   if not name then return false end
-  crafts.order(rec, {recipe = name, count = 1, by = "care", quiet = true}) -- (survival: allowed while automatic crafting is stopped)
+  crafts.order(rec, {recipe = name, count = 1, by = "storm", quiet = true}) -- (survival: allowed while automatic crafting is stopped)
   return crafts.running(rec, name)
 end
 
