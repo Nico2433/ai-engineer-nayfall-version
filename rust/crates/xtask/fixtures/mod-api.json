@@ -1418,6 +1418,7 @@
     "let_go": "function",
     "live": "function",
     "on_the_way": "function",
+    "ordered_away": "function",
     "release": "function",
     "reserve": "function",
     "spare": "function",
