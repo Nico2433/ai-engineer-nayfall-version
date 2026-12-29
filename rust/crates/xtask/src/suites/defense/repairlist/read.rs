@@ -353,7 +353,8 @@ pub(super) async fn stop_mend(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// The works have lost a chest the robots have in their network; nothing but `ammo_waits` is asked.
+/// The works have lost a chest the robots have in their network: asking whether ammo waits changes nothing, putting back leaves it
+/// to them.
 pub(super) async fn robots_ask(server: &Server) -> R<()> {
     let case = "robotsask";
     let _feed = kitnext::world(server).await?;
@@ -363,8 +364,8 @@ pub(super) async fn robots_ask(server: &Server) -> R<()> {
         local m=made('wooden-chest',0.5,0.5) mod('parts').bind(rec.id,works,m) storage.t_at=m.position mod('parts').died(m) m.destroy()").await?;
     wait_ticks(server, 180).await?;
     let got = ask(server, "local U=mod('autopilot_upkeep') local function now() local w=rec.auto.works return {ghosts=#s.find_entities_filtered{type='entity-ghost',position=storage.t_at}, \
-        said=said('robot'),robots=w.robots~=nil,lost=#mod('parts').lost(w),job=rec.job and rec.job.kind} end \
-        local out={before=now()} storage.keep_busy={[rec.id]=true} out.answer=U.ammo_waits(rec) out.after=now() storage.keep_busy={} rcon.print(helpers.table_to_json(out))").await?;
+        said=#said('robot'),robots=w.robots~=nil,lost=#mod('parts').lost(w),job=rec.job and rec.job.kind} end \
+        local out={before=now()} storage.keep_busy={[rec.id]=true} out.answer=U.ammo_waits(rec) out.after=now() mod('autopilot_rebuild').rebuild(rec,{}) out.left=now() storage.keep_busy={} rcon.print(helpers.table_to_json(out))").await?;
     check!(
         "defense/robotsask",
         got["before"]["lost"] == 1 && got["before"]["ghosts"] == 0,
@@ -373,6 +374,17 @@ pub(super) async fn robots_ask(server: &Server) -> R<()> {
     read(case, "before", &got["before"]);
     read(case, "ammo_waits answered", &got["answer"]);
     read(case, "after", &got["after"]);
+    read(case, "after putting back", &got["left"]);
+    check!(
+        "defense/robotsask",
+        got["after"]["ghosts"] == 0 && got["after"]["said"] == 0 && got["after"]["robots"] == false,
+        "a question changes nothing and tells nobody: {got}"
+    );
+    check!(
+        "defense/robotsask",
+        got["left"]["ghosts"] == 1 && got["left"]["said"] == 1 && got["left"]["robots"] == true,
+        "putting back leaves it to them: one ghost, said once: {got}"
+    );
     Ok(())
 }
 

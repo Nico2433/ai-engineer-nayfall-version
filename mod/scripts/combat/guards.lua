@@ -218,7 +218,7 @@ function M.robots_turrets(rec, p)
     end
   end
   table.sort(lost, function(x, y) return x[1] < y[1] end)
-  for key in pairs(jobs.robots_rebuild(rec, down, lost)) do add(down.parts[key]) end
+  for key in pairs(jobs.robots_leave(rec, down, lost)) do add(down.parts[key]) end
   return n, here
 end
 

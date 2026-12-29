@@ -138,7 +138,7 @@ function P.rebuild(rec, w)
   local surface, force = e.surface, e.force
   local coal, first, moving, rest, left = coal_tiles(s), {}, {}, {}, {}
   local near = {} -- (whether it is too dangerous there, by chunk)
-  local robots = jobs.robots_rebuild(rec, works, lost)
+  local robots = jobs.robots_leave(rec, works, lost)
   for _, x in ipairs(lost) do
     local key, part = x[1], x[2]
     local p, item = {x = part.x, y = part.y}, prototypes.entity[part.name].items_to_place_this[1].name

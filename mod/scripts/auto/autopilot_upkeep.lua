@@ -340,6 +340,15 @@ local function power_down(rec)
   return false
 end
 
+-- Whether something `holder` has lost is the hand's to put back (the robots are only asked).
+local function owed(rec, holder)
+  local lost = parts.lost(holder)
+  local robots = jobs.robots_would(rec, holder, lost)
+  for _, x in ipairs(lost) do
+    if not robots[x[1]] then return true end
+  end
+end
+
 -- Why making better turret ammo waits (nil: nothing does): read by combat/ammo_upgrade from rec.auto.ammo_waits.
 function P.ammo_waits(rec)
   local s = rec.auto
@@ -349,12 +358,12 @@ function P.ammo_waits(rec)
   if (keep_busy or goals_run[1] or hurt[1]) and power_down(rec) then return "power or fuel is down" end
   local e = rec.entity
   if keep_busy and ap_core.on_nauvis(rec) and s and s.works and s.works.surface == e.surface.name
-      and jobs.robots_owed(rec, s.works, parts.lost(s.works)) > 0 then
+      and owed(rec, s.works) then
     return "something destroyed is to be put back"
   end
   for _, list in ipairs({goals_run, hurt}) do
     for _, goal in ipairs(list) do
-      if goal.lost and jobs.robots_owed(rec, goal, parts.lost(goal)) > 0 then return "something destroyed is to be put back" end
+      if goal.lost and owed(rec, goal) then return "something destroyed is to be put back" end
     end
   end
   if keep_busy and s and s.opened and s.home and ap_core.on_nauvis(rec) then
