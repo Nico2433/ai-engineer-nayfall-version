@@ -677,5 +677,23 @@ async fn siege_depth(server: &Server) -> R<()> {
         }
     }
     check!(case, wrong.is_empty(), "the stand: {wrong:?}");
+    // The gun's reach says how far out of that it stands: a long one out of the biters' sight (30, and the margin), one that only
+    // reaches out of every reach there, one between as far as it reaches.
+    let rows = say(server, "local e=storage.engineers[0].entity local s=e.surface for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
+         local group={} for _,n in ipairs({{'biter-spawner',{80,0}},{'medium-worm-turret',{110,0}}}) do local t=s.create_entity{name=n[1],position=n[2],force='enemy'} t.disabled_by_script=true group[#group+1]=t end \
+         local S=mod('clear_siege_spot') e.teleport({20,0}) local out={} local must=S.positions(e,group).depth \
+         for _,range in ipairs({1000,must+1,29}) do local p=S.positions(e,group,{range=range}) out[#out+1]=string.format('%.1f %.1f %d',range,p.depth,p.reached and 1 or 0) end \
+         rcon.print(must..' '..table.concat(out,' '))").await?;
+    let n: Vec<f64> = rows.split(' ').filter_map(|w| w.parse().ok()).collect();
+    println!("siegedepth\tby the gun's reach: must, then range depth reached: {rows}");
+    check!(
+        case,
+        n.len() == 10
+            && n[0] == 21.0
+            && (n[2], n[3]) == (35.0, 1.0)
+            && (n[5], n[6]) == (21.0, 1.0)
+            && (n[8], n[9]) == (28.0, 1.0),
+        "the wish where the gun reaches it: {rows}"
+    );
     Ok(())
 }

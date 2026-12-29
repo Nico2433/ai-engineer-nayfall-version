@@ -385,6 +385,14 @@ function M.near_route(surface, force, from, to, margin)
   return n, first
 end
 
+local SIGHT = 30 -- how far a unit comes from when its prototype doesn't say
+-- How far off a unit takes notice of a body and comes: its sight, and no less than a step past its own range.
+function M.notice(proto)
+  local ok, v = pcall(function() return proto.vision_distance end)
+  local oka, ap = pcall(gunproto.attack, proto)
+  return math.max(ok and v or SIGHT, (oka and ap and ap.range or 0) + 1)
+end
+
 -- How far an enemy's units or weapons reach a body: a unit's vision (it chases from there), a worm's range, else NEST_CLEARANCE;
 -- plus a margin. From the prototype, so modded enemies count.
 function M.reach(entity, margin)

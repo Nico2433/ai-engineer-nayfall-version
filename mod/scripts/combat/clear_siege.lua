@@ -223,20 +223,26 @@ function stages.siege_fire(rec, job)
     if near then
       job.siege.closing = (job.siege.closing or 0) + 1
       engineer.aim(rec, {hold = true})
-      local way = H.step_toward(e, near.position.x - e.position.x, near.position.y - e.position.y) -- (nil: walled in)
-      e.walking_state = way and {walking = true, direction = way} or {walking = false}
+      -- (By the path finder: a straight step goes in between its own turrets ahead of it, and no path leads out of there.)
+      -- (No path is no reason to end the siege: the position moves up.)
+      local ok, there, why = pcall(walk, rec, job, geometry.toward(near.position, e.position, plan.range - 3), true)
+      if not ok then util.unexpected("siege close walk", there) end
+      if not ok or there or why then
+        job.siege.closing, job.current = CLOSE_TICKS, nil
+        engineer.halt(rec)
+      end
       return
     end
     -- None in reach from here: the position moves up, outside the reaches of what is left.
     -- (Only whether some way round is within reach, and the nest or worm it is taken on: the ground and the line of fire that
     -- choose among them are asked in siege_prepare.)
     local pos = siege_positions(e, left, {range = plan.range})
-    if not pos.reached then siege_end(rec, job) return finish(rec, job, "what is left of the nest can't be reached from outside its reach with " .. plan.gun_name) end
+    if not pos.reached then siege_end(rec, job) return finish(rec, job, "what is left of the nest can't be reached from outside its reach with " .. plan.gun_name .. ": " .. clear_estimate.siege_left(left)) end
     -- A position taken on the same nest or worm as one before is the same position: never set up twice.
     if (job.siege.anchors or {})[pos.first.unit_number] then -- (none yet: a siege saved by a version before)
       siege_end(rec, job)
       job.siege.why = "no shot from the siege's position: " .. plan.gun_name .. " reaches " .. math.floor(plan.range) ..
-        " tiles and I couldn't get that near what is left of the nest"
+        " tiles and I couldn't get that near what is left of the nest: " .. clear_estimate.siege_left(left)
       next_stage(job, "recover")
       job.after_recover = "siege_over"
       return
@@ -248,7 +254,7 @@ function stages.siege_fire(rec, job)
     job.after_recover = "siege_prepare"
     return
   end
-  job.siege.closing = nil
+  if job.siege.closing then job.siege.closing, job.current = nil, nil end -- (the walk there is over)
   if job.siege.target ~= target.unit_number then
     job.siege.target = target.unit_number
     siege_unfilter(job)

@@ -7,7 +7,6 @@ local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
 
-local SIGHT = 30 -- how far a unit comes from when its prototype doesn't say
 local AT_NEST = 12 -- an end this near a nest wakes it, with units nobody can count yet
 
 -- Of the way from `a` to `b`: the tiles within `r` of `c`, how far along they begin, and the way's length; nil: none.
@@ -79,8 +78,7 @@ return function(e, to, back, list)
       end
     elseif fixed and not enemies.can_fire(f) then
     else
-      local okv, vision = pcall(function() return proto.vision_distance end)
-      local notice = fixed and range + 1 or math.max(okv and vision or SIGHT, range + 1)
+      local notice = fixed and range + 1 or enemies.notice(proto)
       local tiles, begins, len = within(from, to, f.position, notice)
       local here = geometry.distance(from, f.position)
       -- (Walked away from, met and never refused. A unit on it already, within its own reach or a second's run, hurts it whether it

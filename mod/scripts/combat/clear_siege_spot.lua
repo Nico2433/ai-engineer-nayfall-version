@@ -22,18 +22,26 @@ local function takes(e, proto, at)
   return not e.surface.is_chunk_generated({math.floor(at.x / 32), math.floor(at.y / 32)}) or turret_spot(e, proto, at) ~= nil
 end
 
+-- How near a nest its biters (the kind it mostly sends now) take notice; 0 for what is no nest.
+local function notice_of(t)
+  if t.type ~= "unit-spawner" then return 0 end
+  local sent = enemies.spawned(t.prototype, t.force.get_evolution_factor(t.surface))
+  return sent and enemies.notice(sent) or 0
+end
+
 -- How far out along (ux, uy) from `f` the stand must be: from there on out nothing of `group` reaches, with SIEGE_MARGIN to spare.
+-- `wish`: and nothing of its nests takes notice.
 -- (Each asks only of the sides it covers: one behind the nest asks for little here, one the line passes wide of for nothing.)
 -- `keep` (compat.keep_out, `types` what it counts): a mod takes away what is built within that of any of them, and the turrets
 -- stand a little ahead of the stand and about their spot.
-local function depth_along(group, f, ux, uy, keep, types)
+local function depth_along(group, f, ux, uy, keep, types, wish)
   local counted = {}
   for _, type in ipairs(types or {}) do counted[type] = true end
   local depth = 0
   for _, t in ipairs(group) do
     local vx, vy = t.position.x - f.x, t.position.y - f.y
     local along, off = vx * ux + vy * uy, vx * uy - vy * ux
-    local r = reach_of(t) + SIEGE_MARGIN
+    local r = math.max(reach_of(t), wish and notice_of(t) or 0) + SIEGE_MARGIN
     if keep > 0 and counted[t.type] then r = math.max(r, keep + SIEGE_FRONT + CLEAR_OF_KEEP) end
     if math.abs(off) < r then depth = math.max(depth, along + math.sqrt(r * r - off * off)) end
   end
@@ -43,7 +51,8 @@ end
 local M = {}
 -- `opts`: proto (the turrets': the ground is asked), bad (spots that took none), ammo and gun (the long gun's: what is in its
 -- way is counted, `blocked` the rounds to break it), range (the long gun's: a way round it reaches from goes before one it
--- doesn't; with none it reaches from, the least deep). Nil: no way round takes turrets.
+-- doesn't; with none it reaches from, the least deep; and on a way it reaches from, it stands out of the biters' notice, or as
+-- far that way as it reaches). Nil: no way round takes turrets.
 -- Of the ways round, in order from the engineer's own side: the first the gun reaches from with the fewest rounds in its way. A
 -- shallower one farther round is no better for the gun, and is a longer walk past the nest.
 function M.positions(e, group, opts)
@@ -60,9 +69,11 @@ function M.positions(e, group, opts)
     local c, n = math.cos(math.rad(turn)), math.sin(math.rad(turn))
     local side = {x = f.x + ux * c - uy * n, y = f.y + ux * n + uy * c}
     local out = geometry.toward(f, side, 1)
-    local dist = depth_along(group, f, out.x - f.x, out.y - f.y, keep, types)
+    local must = depth_along(group, f, out.x - f.x, out.y - f.y, keep, types)
+    local dist = must
+    if opts.range then dist = math.max(must, math.min(depth_along(group, f, out.x - f.x, out.y - f.y, keep, types, true), opts.range - 1)) end
     far = math.max(far, dist)
-    ways[#ways + 1] = {turn = turn, side = side, dist = dist}
+    ways[#ways + 1] = {turn = turn, side = side, dist = dist, reached = not opts.range or must + 1 <= opts.range}
   end
   local info = opts.ammo and threat.ammo(opts.ammo)
   local scenery, mult
@@ -75,7 +86,7 @@ function M.positions(e, group, opts)
   for _, way in ipairs(ways) do
     local turn, side, dist = way.turn, way.side, way.dist
     local pos = {first = first, stand = geometry.toward(f, side, dist), at = geometry.toward(f, side, dist - SIEGE_FRONT),
-      safe = geometry.toward(f, side, dist + 14), depth = dist, blocked = 0, reached = not opts.range or dist + 1 <= opts.range}
+      safe = geometry.toward(f, side, dist + 14), depth = dist, blocked = 0, reached = way.reached}
     local ok = not opts.proto or takes(e, opts.proto, pos.at)
     for _, p in ipairs(opts.bad or {}) do ok = ok and util.distance(p, pos.at) > BAD_NEAR end
     -- (Round to another side, another group's worm may reach there.)

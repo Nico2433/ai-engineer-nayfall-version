@@ -542,17 +542,21 @@ local function may_end_short(plan, mags)
     " shots, and biters in the way may take half: I may end short of the last nest") or nil
 end
 -- What a siege that ran out of rounds with `left` standing says: how many more, and what is left where.
-local function siege_short(e, plan, left)
-  local shots = plan.rate and siege_shots(left, plan.ammo, plan.rate, plan.mult)
-  if not shots then return nil end
-  local size = math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
-  local more = math.ceil(threat.rounds_for(plan.ammo, shots * SIEGE_SPARE) / size) - e.get_item_count(plan.ammo)
+-- "1 nest and 2 worms left at {x = .., y = ..}": what of `left` a siege couldn't finish.
+local function siege_left(left)
   local nests, worms, nest = 0, 0, nil
   for _, t in ipairs(left) do
     if t.type == "unit-spawner" then nests, nest = nests + 1, nest or t else worms = worms + 1 end
   end
   local function some(n, what) return n .. " " .. what .. (n == 1 and "" or "s") end
-  return "I ran out of " .. plan.ammo .. ": " .. some(nests, "nest") .. " and " .. some(worms, "worm") .. " left at " .. serpent.line(util.pos((nest or left[1]).position)) ..
+  return some(nests, "nest") .. " and " .. some(worms, "worm") .. " left at " .. serpent.line(util.pos((nest or left[1]).position))
+end
+local function siege_short(e, plan, left)
+  local shots = plan.rate and siege_shots(left, plan.ammo, plan.rate, plan.mult)
+  if not shots then return nil end
+  local size = math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
+  local more = math.ceil(threat.rounds_for(plan.ammo, shots * SIEGE_SPARE) / size) - e.get_item_count(plan.ammo)
+  return "I ran out of " .. plan.ammo .. ": " .. siege_left(left) ..
     ", about " .. shots .. " shots, so I need " .. math.max(more, 1) .. " more " .. plan.ammo
 end
 local function siege_plan(rec, group)
@@ -784,4 +788,4 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
-return {siege_shots = siege_shots, may_end_short = may_end_short, siege_short = siege_short, in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
+return {siege_shots = siege_shots, may_end_short = may_end_short, siege_short = siege_short, siege_left = siege_left, in_blast = in_blast, fleet_guns = fleet_guns, wreck_limit = wreck_limit, tune = TUNE, ROAMER_SEEN = ROAMER_SEEN, fired_at = fired_at, choose = choose, retarget = retarget, board_load = board_load, describe_units = describe_units, outmatched = outmatched, outmatched_crowd = outmatched_crowd, roamers = roamers, run_speed = run_speed, siege_positions = siege_positions, standoff = standoff}
