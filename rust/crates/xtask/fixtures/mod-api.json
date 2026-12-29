@@ -4580,6 +4580,7 @@
     "make_gun": "function",
     "others": "function",
     "unload_bombs": "function",
+    "unworn": "function",
     "wanted": "function"
   },
   "where": {
