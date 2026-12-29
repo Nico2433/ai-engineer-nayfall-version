@@ -94,6 +94,42 @@ fn short(got: Reached, floor: Reached) -> Vec<String> {
     .collect()
 }
 
+/// Things of its own a run may lose before its last line says so. A floor of science doesn't see a wing of the base eaten:
+/// MAP_SEED=1177 passed with 381 things lost to small biters and 409 green packs (612 in the same run's plays that lost none).
+/// One engineer, pollution respected, 2026-12-27..29: 0 or 11 in the plays that went well, 381 and 534 in those that didn't.
+const LOST_MOST: usize = 30;
+
+/// What the record says was destroyed (`lost` lines: "<name> <x>,<y> by <enemy>"), said when it is more than LOST_MOST.
+fn losses(record: &str) -> Option<String> {
+    let mut names = std::collections::BTreeMap::<&str, usize>::new();
+    let (mut n, mut first) = (0, None);
+    for line in record.lines() {
+        let f: Vec<&str> = line.splitn(4, '\t').collect();
+        if let [tick, "lost", _, text] = f[..] {
+            n += 1;
+            first = first.or(Some(tick));
+            *names
+                .entry(text.split(' ').next().unwrap_or(text))
+                .or_default() += 1;
+        }
+    }
+    if n <= LOST_MOST {
+        return None;
+    }
+    let mut names: Vec<_> = names.into_iter().collect();
+    names.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    let most: Vec<String> = names
+        .iter()
+        .take(3)
+        .map(|(name, n)| format!("{n} {name}"))
+        .collect();
+    Some(format!(
+        "LOST {n} things of its own (more than {LOST_MOST}), the first at tick {}: {}",
+        first.unwrap_or("?"),
+        most.join(", ")
+    ))
+}
+
 /// Prints what the run whose record lies in `folder` reached, and fails it when that is under its floor or it shows what no run
 /// may (`health.rs`).
 pub(super) fn judge(folder: &Path) -> R<()> {
@@ -124,6 +160,10 @@ pub(super) fn judge(folder: &Path) -> R<()> {
                 "(no floor for this seed, length and way of playing: the science isn't asked, and this run isn't the release's)"
             );
         }
+    }
+    // (Last, so that it is what is read: a run can reach its floor and still have lost a wing of the base.)
+    if let Some(lost) = losses(&record) {
+        println!("{lost}");
     }
     if wrong.is_empty() {
         return Ok(());
@@ -185,6 +225,21 @@ mod tests {
             assert!(floor_of(value).is_some(), "{variant}: no floor");
         }
         assert_eq!(asked, FLOORS.len(), "a floor no release run asks for");
+    }
+
+    #[test]
+    fn a_run_that_lost_more_than_a_few_things_says_so() {
+        let lost =
+            |tick: usize, name: &str| format!("{tick}\tlost\t0\t{name} 1,2 by small-biter\n");
+        let few: String = (0..LOST_MOST)
+            .map(|i| lost(100 + i, "transport-belt"))
+            .collect();
+        assert_eq!(losses(&few), None);
+        let more = few + &lost(900, "inserter") + "950\tsnap\t0\t{}\n";
+        assert_eq!(
+            losses(&more).unwrap(),
+            "LOST 31 things of its own (more than 30), the first at tick 100: 30 transport-belt, 1 inserter"
+        );
     }
 
     #[test]
