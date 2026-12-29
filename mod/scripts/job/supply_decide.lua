@@ -108,22 +108,28 @@ function D.decide(ask, facts)
   local near, more, why = #list, facts.far()
   for _, p in ipairs(more) do add(p) end
   local gone, dead_ways = {}, 0
-  while #list > near and dead_ways < DEAD do
+  while #list > near do
     local round, all = chosen()
     -- (No round brings it all: a row that goes for a part goes for the one that brings most.)
     if not all and row.far ~= "part" then break end
-    -- (A far stop whose way is sure death is no stop: judged only of those it would go to, each once.)
+    -- (A far stop whose way is sure death is no stop: judged only of those it would go to, each place once.)
     local dead = false
     for _, p in ipairs(row.calm and round or {}) do
       if p.far and not p.safe and dead_ways < DEAD then
-        if facts.deadly(p) then gone[p.unit], dead, dead_ways = true, true, dead_ways + 1 else p.safe = true end
+        local deadly, new = facts.deadly(p)
+        if deadly then gone[p.unit], dead, dead_ways = true, true, dead_ways + (new and 1 or 0) else p.safe = true end
       end
     end
-    if not dead then return answer(false, round, true, not all and why or nil) end
+    -- (After DEAD of them none is judged any more, and what isn't judged isn't gone to; what was found safe still is.)
+    local over = dead_ways >= DEAD
     for i = #list, 1, -1 do
-      if gone[list[i].unit] then table.remove(list, i) end
+      local p = list[i]
+      if gone[p.unit] or over and p.far and not p.safe then dead = true table.remove(list, i) end
     end
-    for _, p in ipairs(facts.far(gone)) do add(p) end
+    if not dead then return answer(false, round, true, not all and why or nil) end
+    if not over then
+      for _, p in ipairs(facts.far(gone)) do add(p) end
+    end
   end
   return answer(false, lines, covers, why)
 end

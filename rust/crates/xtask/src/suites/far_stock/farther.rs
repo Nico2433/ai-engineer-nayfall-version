@@ -251,5 +251,50 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             .is_ok_and(|n| (1..=4).contains(&n)),
         "after four dead ways it looks no farther: {walks} judged"
     );
+    outpost(server).await
+}
+
+/// Four chests in one overrun outpost hide no other chest of the item; and a walk an older save kept, its `asker` a player's number, goes on.
+async fn outpost(server: &Server) -> R<()> {
+    let mut wrong = vec![];
+    // (What the safe chest, 190 tiles the other way, holds; what each of the four holds; how it ends.)
+    for (safe, each, want) in [(20, 20, "5 15"), (2, 1, "2 0")] {
+        server
+            .lua(&format!(
+                "{FIELD}storage.engineers[771].entity.clear_items_inside() for _,x in ipairs({{-150,190}}) do s.request_to_generate_chunks({{x,0}},2) end s.force_generate_chunk_requests() s.peaceful_mode=false \
+                 local c=put('steel-chest',190.5,0.5) c.insert{{name='transport-belt',count={safe}}} mod('built').add(rec,c) storage.farther=c \
+                 for i=0,3 do local d=put('steel-chest',-150.5,0.5+i) d.insert{{name='transport-belt',count={each}}} mod('built').add(rec,d) end \
+                 for i=0,29 do s.create_entity{{name='behemoth-biter',position={{-140+(i%6)*2,-8+math.floor(i/6)*4}},force='enemy'}} end rcon.print(1)"
+            ))
+            .await?;
+        wait_ticks(server, 300).await?;
+        let (said, left) = give(server, 5).await?;
+        server
+            .lua("for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do u.destroy() end game.surfaces[1].peaceful_mode=true rcon.print(1)")
+            .await?;
+        println!("farther outpost, {safe} safe: {left} {said:?}");
+        if left != want {
+            wrong.push(format!(
+                "{safe} in the safe chest beside four dead ones: {left}, not {want} {said:?}"
+            ));
+        }
+    }
+    server
+        .lua(&format!(
+            "{FIELD}local m=put('assembling-machine-1',30,0) mod('built').add(rec,m) mod('jobs').start(rec,'walk',{{base=true}}) rec.job.asker=1 rcon.print(1)"
+        ))
+        .await?;
+    wait_ticks(server, 600).await?;
+    let ended = server
+        .lua("__ai-engineer-nayfall__ local r='none' for _,v in ipairs(storage.events) do if v.kind=='job_done' or v.kind=='job_failed' then r=v.kind..' '..helpers.table_to_json(v.data) end end rcon.print(r)")
+        .await?;
+    println!("farther old asker: {}", ended.trim());
+    if !ended.starts_with("job_done") {
+        wrong.push(format!(
+            "an old walk to the base with asker = 1: {}",
+            ended.trim()
+        ));
+    }
+    check!("far-stock/farther", wrong.is_empty(), "{wrong:#?}");
     Ok(())
 }

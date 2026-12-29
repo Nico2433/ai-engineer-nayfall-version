@@ -553,17 +553,12 @@ local function left_behind(job, surface)
     " now: nothing of it goes on from here"
 end
 
-local FALL_STALE = 5 * 60
 local function tick_one(rec, eid)
   local e = rec.entity
   if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
     engineer.defend(rec)
     engineer.care(rec, not M.may_break(rec, "armour")) -- (after `defend`, which may have taken it)
   end
-  -- (Fallen back from in the tick after it is marked, over whatever goes on by then. A mark left longer, a death between, is of
-  -- something long gone.)
-  if rec.fall_back and game.tick - rec.fall_back.tick > FALL_STALE then rec.fall_back = nil end
-  if rec.fall_back and e and e.valid and M.on_fall_back then M.on_fall_back(rec) end
   local job = rec.job
   -- (What an escape took down stays behind with the surface it was on: shut_in.lost leaves a ghost there.)
   if rec.escape and e and e.valid and rec.escape.surface and rec.escape.surface ~= e.surface.index then
