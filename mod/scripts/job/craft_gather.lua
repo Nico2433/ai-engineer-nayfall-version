@@ -19,7 +19,7 @@ local P = {}
 -- smelting of the plates the base hasn't got. `ordered`: the chests given for gear count too. Returns what is fetched, the crafts it leaves
 -- (handcraft.expand's), what is short (nil: nothing), which of those is still being looked for, and what there is to say. Nil: the pack has it all.
 local TOLD = 3 -- places named in one refusal
-local function bring(rec, list, steps, anyway, ordered)
+local function bring(rec, list, steps, anyway, ordered, row)
   local e = rec.entity
   local plain = handcraft.expand(e, list)
   if not next(plain.raw) then return nil end
@@ -27,7 +27,7 @@ local function bring(rec, list, steps, anyway, ordered)
   local ore_used, said, wants, asked = {}, {}, {}, {}
   -- (The takes of `n` of an item, onto `to`: what is left, how many come, whether the base is still being looked through, why one was refused.)
   local function ask(item, n, to, told, spare)
-    local left, got, looking, why, stops = supply.take_steps(rec, item, n, to, {anyway = anyway, row = spare and "craft_made" or "any", part = true})
+    local left, got, looking, why, stops = supply.take_steps(rec, item, n, to, {anyway = anyway, row = row or spare and "craft_made" or "any", part = true})
     if stops then told[#told + 1] = item .. " from " .. stops .. " far chests." end
     if ordered and left > 0 and not looking then
       local more = P.from_gear_chests(rec, item, left, to, told)
@@ -166,10 +166,10 @@ end
 
 -- The same for things wanted (`list`: {{item, total}}, what the pack holds of each counting): the takes, then every craft it
 -- takes, the intermediates first (the game queues by itself only those whose own recipe it would pick); or nil and {item = short}.
--- `ordered`: as P.plan's. Third: whether that is only not known yet; fourth, why what holds it was left.
-function P.plan_list(rec, list, ordered)
+-- `ordered`: as P.plan's. `row`: the one row all of it is asked by, where it isn't the craft's. Third: whether that is only not known yet; fourth, why what holds it was left.
+function P.plan_list(rec, list, ordered, row)
   local steps = {}
-  local fetched, made, short, scanning, told = bring(rec, list, steps, nil, ordered)
+  local fetched, made, short, scanning, told = bring(rec, list, steps, nil, ordered, row)
   if short then return nil, short, next(scanning) ~= nil, told end
   for _, c in ipairs(made or handcraft.expand(rec.entity, list).crafts) do steps[#steps + 1] = {action = "craft", recipe = c[1], count = c[2]} end
   crafts.reserve(rec, "request", fetched or {})
