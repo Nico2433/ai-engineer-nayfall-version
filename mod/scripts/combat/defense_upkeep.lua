@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
+local base_supply = require("scripts.job.base_supply")
 local job_chain = require("scripts.core.job_chain")
 local crafts = require("scripts.crew.crafts")
 local ammo_upgrade = require("scripts.combat.ammo_upgrade")
@@ -278,7 +279,7 @@ local function upkeep(rec, e)
     else
       -- Fetched (the same choice: by what it does against the enemies near the turret, what is loaded kept): one trip for all the turrets. (To
       -- none from a seat it stays in.)
-      hand = hand or not stays and M.kit.at_hand(rec) or nil
+      hand = hand or not stays and M.kit.at_hand(rec, true) or nil
       local found, n
       if hand then
         local from = copies.shallow(ctx)
@@ -317,6 +318,8 @@ local function upkeep(rec, e)
     d.short = nil
     return
   end
+  -- (Nothing is made or called missing while the base isn't read: the next pass sees what it holds.)
+  if (next(need_craft) or lacking) and not base_supply.ready(rec) then return end
   local makes = sorted.keys(need_craft)
   -- Crafting is for a real shortage only: not while the pack already holds as many as would be made (it is held, the turrets just aren't taking
   -- it), and not again after a craft until the held count is back to what it was before that craft (nothing loaded it, so another

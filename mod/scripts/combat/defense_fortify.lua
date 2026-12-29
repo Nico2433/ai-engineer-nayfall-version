@@ -313,7 +313,7 @@ function M.fortify(rec, args)
   local main = e.get_main_inventory()
   -- What is held, and what the gear chests hold and supply brings: the turrets and their ammo are taken from there first when the pack lacks
   -- them, so none stands empty (`take` steps ahead of the places).
-  local hand = M.kit.at_hand(rec)
+  local hand = M.kit.at_hand(rec, args.urgent) -- (in a hurry it didn't wait: job/look)
   local packed = function(n) return math.min(main.get_item_count(n), util.turret_spare(e, n)) end
   local held = function(n) return packed(n) + hand.count(n) end
   local takes, taken = {}, {}

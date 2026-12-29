@@ -27,7 +27,7 @@ fn scenes() -> Vec<Scene> {
         scene(
             "an empty turret: nothing is made or told of before the base is read",
             "fed(20.5,0.5,'firearm-magazine',150) e.insert{name='iron-plate',count=100}",
-            "storage.base_supply=nil rec.own_view=nil T.turret=own(rec,put('gun-turret',6,-6)) mod('defense').upkeep_turn(rec) T.crafts=e.crafting_queue_size",
+            "while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000} end rec.crafts=nil storage.base_supply=nil rec.own_view=nil T.turret=own(rec,put('gun-turret',6,-6)) mod('defense').upkeep_turn(rec) T.crafts=e.crafting_queue_size",
             &[
                 "T.crafts==0",
                 "T.turret.get_item_count('firearm-magazine')>0",
@@ -40,7 +40,42 @@ fn scenes() -> Vec<Scene> {
             "storage.base_supply=nil rec.own_view=nil tool('clear',{x=90,y=0}) local j=rec.job T.look=j~=nil and j.kind=='door'",
             &["T.look"],
         ),
+        scene(
+            "a shell its chests may hold isn't called missing before they are read",
+            "fed(20.5,0.5,'explosive-cannon-shell',50) put('tank',4,4).get_inventory(defines.inventory.car_trunk).insert{name='cannon-shell',count=600}",
+            "storage.base_supply=nil rec.own_view=nil T.r=mod('defense').arm_up(rec,{held_only=true})",
+            &["T.r.area_ammo==nil"],
+        ),
     ]
+}
+
+/// A count asked too early is a line in the log, whichever way the call came in: the game goes on, and the chat hears nothing.
+async fn refused(server: &Server) -> R<()> {
+    let got = server
+        .lua(&format!(
+            "{PRE}{CLEAN} settings.global['ai-engineer-use-force-production']={{value=true}} storage.base_supply=nil storage.told_broke=nil \
+             local S,J=mod('supply'),mod('jobs') local function ask() S.count(rec,{{row='gear',exclude={{}}}}) end \
+             mod('guard').call('a pass of the test', ask) mod('util').guarded('a turn of the test', rec.id, ask) \
+             J.kinds.early={{start=function() return {{describe='counting early'}} end,tick=ask}} J.start(rec,'early',{{}}) rcon.print('on')"
+        ))
+        .await?;
+    wait_ticks(server, 30).await?;
+    let after = server
+        .lua(&format!(
+            "{PRE} mod('jobs').kinds.early=nil rcon.print(tostring(rec.job==nil)..' '..tostring(storage.told_broke==nil or next(storage.told_broke)==nil))"
+        ))
+        .await?;
+    let log = server.log();
+    check!(
+        "far-stock/unread",
+        got.trim() == "on"
+            && after.trim() == "true true"
+            && log.contains("a pass of the test: not_read")
+            && log.contains("a turn of the test of engineer #0: not_read")
+            && !log.contains("of the test raised an unexpected error"),
+        "a count before the base is read stops nothing and is in the log: {got} {after}"
+    );
+    Ok(())
 }
 
 /// The kit's restock: a pass over an unread base rests nothing, and takes what is there once it is read.
@@ -113,7 +148,7 @@ async fn walking(server: &Server) -> R<()> {
 pub(super) async fn cases(server: &Server) -> R<()> {
     wait_ticks(server, 1).await?;
     // (Both are played whatever the first says.)
-    let walked = walking(server).await;
+    let walked = walking(server).await.and(refused(server).await);
     let kit = restock(server).await;
     let scenes = run(server, "far-stock/unread", &scenes()).await;
     walked.and(kit).and(scenes)

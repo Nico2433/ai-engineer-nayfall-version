@@ -492,7 +492,8 @@ function M.area_gap(rec, v, foes)
   local gun = ok and guns and guns[1]
   if not gun then return nil end
   local cats = categories_of(gunproto.attack(gun))
-  local hand = M.kit.at_hand(rec)
+  local hand = M.kit.at_hand(rec, true)
+  if hand.looking then return nil end -- ("no X in your chests" is only said of chests that were read)
   local function held(n) return M.held_for(rec, v, n) + hand.count(n) end
   local best
   for _, a in ipairs(arms.ammo_list()) do

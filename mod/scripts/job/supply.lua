@@ -299,7 +299,7 @@ end
 -- lookup `stock(item)` -> how many, each kind asked of P.plan when it is first looked up; what stands in any place at all (a set of names: only these
 -- may be there); and whether the base is still being looked through. `opts`: exclude (a set of unit numbers); the rows are the gear's.
 local ALL = 1000000
-function P.stock(rec, opts)
+local function stock(rec, opts)
   opts = opts or {}
   local e, names, looking, known = rec.entity, {}, nil, {}
   local function see(m)
@@ -337,6 +337,23 @@ function P.stock(rec, opts)
     end
     return n
   end, names, looking
+end
+
+local NOT_READ = "I'm still looking through the base, ask me again in a moment"
+-- How many of an item supply could bring: `of(item)`, the items' names, and whether not all could be read in time. Refused while
+-- the look isn't over: "not read yet" is never "none". Who may wait asks `look_over` (or waits at job/look) first.
+function P.count(rec, opts)
+  if not base_supply.look_over(rec) then error({expected = true, not_read = true, message = NOT_READ}, 0) end
+  return stock(rec, opts)
+end
+
+-- For who may not wait: `some(item)`, a number above 0, or nil, which says nothing until `looking` is false.
+function P.so_far(rec, opts)
+  local of, names, looking = stock(rec, opts)
+  return function(item)
+    local n = of(item)
+    return n > 0 and n or nil
+  end, names, looking or not base_supply.ready(rec)
 end
 
 -- The building it has or was given to go to first for `need` of `item` of `quality` (P.plan), one that keeps none of it for what it feeds, or

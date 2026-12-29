@@ -120,7 +120,7 @@
 3 where-from combat/defense_artillery: artillery shells: go in step 5
 2 where-from combat/defense_status: arming looks whether there is any chest: goes in step 5
 2 where-from combat/mend: what a chest has for the pack: goes in step 5
-7 where-from combat/kit_fetch: arming's own choice among kit, given and base: goes in step 5
+6 where-from combat/kit_fetch: arming's own choice among kit, given and base: goes in step 5
 4 where-from combat/kit_stock: the kit's restock and the chests gear goes back to: go in step 5
 1 where-from combat/vehicle: a vehicle's fuel and ammo: go in step 5
 1 where-from job/blueprint_place: a blueprint's bill: goes in step 7

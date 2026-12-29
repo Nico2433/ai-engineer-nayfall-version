@@ -315,6 +315,15 @@ end
 -- machine and not another.
 local logged = {}
 function M.log_fault(said, err)
+  -- (A count asked before the base was read: an expected refusal, but its asker forgot to wait. The log says which.)
+  if type(err) == "table" and err.not_read then
+    local line = said .. ": not_read, asked for a count before the base was read"
+    if not logged[line] then
+      logged[line] = true
+      log("[ai-engineer] " .. line)
+    end
+    return false
+  end
   if type(err) == "table" and (err.expected or err.pending) then return false end
   local text = said .. " raised an unexpected error: " .. (type(err) == "table" and serpent.line(err) or tostring(err))
   if not logged[text] then
@@ -334,7 +343,7 @@ end
 -- player's game. (Whatever reaches this far is said, an error of util.fail's too.) False after a fault, else true and fn's first answer.
 function M.guarded(what, id, fn, ...)
   local ok, out = pcall(fn, ...)
-  if not ok then M.unexpected(what .. " of engineer #" .. id, M.words(out), id, what) return false end
+  if not ok then M.unexpected(what .. " of engineer #" .. id, type(out) == "table" and out.not_read and out or M.words(out), id, what) return false end
   return true, out
 end
 

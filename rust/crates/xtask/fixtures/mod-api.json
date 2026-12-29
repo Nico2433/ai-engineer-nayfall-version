@@ -4159,13 +4159,14 @@
     "tick": "function"
   },
   "supply": {
+    "count": "function",
     "find": "function",
     "left": "function",
     "look_over": "function",
     "machines_with": "function",
     "plan": "function",
+    "so_far": "function",
     "step": "function",
-    "stock": "function",
     "take_steps": "function",
     "upto": "function",
     "where": "function"

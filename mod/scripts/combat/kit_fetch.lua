@@ -43,10 +43,18 @@ M.chests_near = chests_near
 -- Where its gear is to be had, for one decision: the gear chests, then what supply would bring of it (nothing a chest keeps for what it feeds, nor
 -- what an order had it put away). `count(name)`: how many in all; `stock` and `names`: supply's (P.stock); `looking`: the base is still being
 -- looked through.
-function M.at_hand(rec)
+-- `part`: for who may not wait for the look: what shows so far (`looking`: not all is read).
+function M.at_hand(rec, part)
   local chests, opts = chests_near(rec), {row = "gear", exclude = {}}
   for _, c in ipairs(chests) do opts.exclude[c.unit_number] = true end
-  local stock, names, looking = supply.stock(rec, opts)
+  local stock, names, looking
+  if part then
+    local some
+    some, names, looking = supply.so_far(rec, opts)
+    stock = function(name) return some(name) or 0 end
+  else
+    stock, names, looking = supply.count(rec, opts)
+  end
   return {chests = chests, opts = opts, stock = stock, names = names, looking = looking,
     count = function(name) return arms.count_in(chests, name) + stock(name) end}
 end
@@ -374,7 +382,7 @@ end
 -- use them: place it beside me, then arm fits its grid and guns, and drive/clear use it. Empty when there is none.
 function M.vehicle_items_at_hand(rec)
   local e = rec.entity
-  local hand = M.at_hand(rec)
+  local hand = M.at_hand(rec, true) -- (it lists what it sees: it never says there is none)
   local out = {}
   for _, v in ipairs(arms.vehicle_items()) do
     local held = e.get_item_count(v.item)
