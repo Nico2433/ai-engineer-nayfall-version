@@ -8,6 +8,7 @@ local D = {}
 -- all and the walk is worth it (`far = "part"`: also when it brings only a part of it). `keeps`, `put_away` = "left": what a chest keeps for what it feeds, and what an order had it put there, stay.
 -- `again`: the row a take that fell short is asked again by, where it isn't its own. (One for each way it was asked before; they go with their askers.)
 -- `calm`: a far place whose way is sure death isn't gone to.
+-- `given = "anywhere"`: a given place is gone to however far, and not where the way there is sure death. `kit = "given"` (rounds): the kit chests count among them.
 -- For the long way alone (D.long): `kit = "last"`: a kit chest comes after all else, from `kit()`, not among what was given. (No round has one: the gatherer lists none.) `waits`: it stands at a maker for its share. `beside`: it goes at all only when a given chest or the force has some.
 D.ROWS = {
   any = {own = true, given = true, force = true, far = true, calm = true}, -- keep-fed, better rounds, a clear's ammo, a craft's raw parts
@@ -22,6 +23,8 @@ D.ROWS = {
   gear = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true}, -- arming, the kit
   gear_part = {own = true, given = true, force = true, far = "part", keeps = "left", put_away = "left", calm = true}, -- the same: how much a trip brings
   gear_near = {own = true, given = true, force = true, keeps = "left", put_away = "left"}, -- the same: how much is about
+  -- a mend's repair pack, the artillery's shells, a vehicle's fuel and rounds
+  supplies = {own = true, given = "anywhere", force = true, far = "part", keeps = "left", put_away = "left", calm = true, kit = "given"},
 }
 
 function D.row(name)
@@ -70,7 +73,8 @@ function D.decide(ask, facts)
     if seen[p.unit] or n <= 0 or not (p.far and row.far or not p.far and row[p.whose]) or row.put_away == "left" and p.put_away then return end
     -- (The force's came weighed: base_supply's holders and far.)
     -- (`made`: a hand makes it now, so it counts for what it is and not for a stack, the force's far places too.)
-    if p.whose ~= "force" or p.far and facts.made then
+    local anywhere = row.given == "anywhere" and p.whose == "given"
+    if not anywhere and (p.whose ~= "force" or p.far and facts.made) then
       local d = choice.between(p, facts.here)
       if d > choice.WALK and not choice.worth(need, n, d, facts.made and 1 or facts.stack, facts.raw) then return end
     end
@@ -78,7 +82,7 @@ function D.decide(ask, facts)
   end
   -- (Its own machine that an arm empties counts as farther off. Asked only of those it would go to, LOOKS at most: with all of so many emptied by arms,
   -- so is the rest of the works.)
-  local asked, armed = {}, 0
+  local asked, armed, dead = {}, 0, {}
   local function chosen()
     while true do
       local stops, covers, cost = D.choose(list, need, facts.at, facts.now)
@@ -89,15 +93,26 @@ function D.decide(ask, facts)
         if facts.emptied(p, armed >= LOOKS) then armed, p.lag = armed + 1, choice.ARM_LAG end
       end
       for _, p in ipairs(stops) do arm(p) end
-      if armed == before then return stops, covers, cost end
-      if armed >= LOOKS then for _, p in ipairs(list) do arm(p) end end
+      if armed >= LOOKS and armed > before then for _, p in ipairs(list) do arm(p) end end
+      -- (A given place this row goes to however far is left out where the way is sure death: judged only of those it would go to.)
+      local gone = {}
+      for _, p in ipairs(row.given == "anywhere" and stops or {}) do
+        if p.whose == "given" and not p.safe then
+          if facts.deadly(p) then gone[p], dead[#dead + 1] = true, p else p.safe = true end
+        end
+      end
+      for i = #list, 1, -1 do
+        if gone[list[i]] then table.remove(list, i) end
+      end
+      if armed == before and not next(gone) then return stops, covers, cost end
     end
   end
   -- (By what the places have now: one emptied while it was being chosen brings nothing, one that got more meanwhile brings it.)
   local function answer(waits, lines, round, why)
     local short = need
     for _, p in ipairs(lines) do short = short - p.avail end
-    return {state = waits and "wait" or short <= 0 and "done" or "no", lines = lines, round = round, short = short > 0 and short or nil, why = why}
+    return {state = waits and "wait" or short <= 0 and "done" or "no", lines = lines, round = round, short = short > 0 and short or nil, why = why,
+      dead = dead[1] and dead or nil}
   end
 
   for _, p in ipairs(facts.near) do add(p) end
