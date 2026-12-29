@@ -433,15 +433,17 @@ function M.ride_hit(vehicle, event)
   end
 end
 local GUNS_PLACE = 30 -- tiles within which another gun is the same place, told of already
--- Whether its owner is to be told: bitten with no rounds, and a Stop keeps it from its chests for more (once a Stop).
-function M.stays_bare(rec)
+-- Whether it has no rounds at all, with the kit on.
+function M.bare(rec)
   local e = rec.entity
   if armed(e) or (rec.defense or {}).kit_on == false then return false end
   for _, s in ipairs(e.get_main_inventory().get_contents()) do
     if prototypes.item[s.name].type == "ammo" then return false end
   end
-  return stopped.first_time(rec, "kit")
+  return true
 end
+-- Whether its owner is to be told: bitten with no rounds, and a Stop keeps it from its chests for more (once a Stop).
+function M.stays_bare(rec) return M.bare(rec) and stopped.first_time(rec, "kit") end
 -- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the hostility rule, core/enemies).
 function M.engineer_hit(character, event)
   for _, id in ipairs(util.engineer_order()) do

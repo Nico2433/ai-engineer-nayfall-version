@@ -92,6 +92,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("stopbitten") {
         session.server(options(), bitten::stop_bitten).await?;
     }
+    if wanted("stoprounds") {
+        session.server(options(), bitten::stop_rounds).await?;
+    }
     if wanted("stopnext") {
         session.server(options(), read::stop_next).await?;
     }
