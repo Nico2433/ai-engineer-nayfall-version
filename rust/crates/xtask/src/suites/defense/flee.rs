@@ -149,6 +149,11 @@ async fn ways(server: &Server) -> R<()> {
             "a turret the far side of spitters",
             "turret(60,0) local w=ask(20,0,{{35,0,'small-spitter'},{35,2,'small-spitter'}}) row('turret past spitters',w=='home',w) fresh()",
         ),
+        // (By them it stands beyond them: what chases it has to pass the turrets. It stood three tiles short, on the biters' side.)
+        (
+            "behind the turret",
+            "turret(60,0) local w,at=ask(20,0,{{10,0},{10,2}}) row('behind the turret',w=='its loaded turrets' and at.x>62,w..' '..at.x) fresh()",
+        ),
         // (They bite wherever it runs: only turrets end that chase. Turned away, bare and with no turret at home, it died.)
         (
             "a turret the far side of biters that catch it",
