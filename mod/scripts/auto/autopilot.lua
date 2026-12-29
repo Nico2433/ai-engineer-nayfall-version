@@ -326,7 +326,7 @@ local function run(eid, rec, keep_busy)
   info.what, info.essential, info.for_goal = action.describe, action.essential, action.for_goal
   local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)
   if not ok then util.unexpected("job " .. action.kind, err) end
-  if not ok then M.finished(rec, {auto = info, describe = action.describe}, false, type(err) == "table" and err.message or tostring(err)) end
+  if not ok then M.finished(rec, {auto = info, describe = action.describe, no = util.walk_no(err)}, false, type(err) == "table" and err.message or tostring(err)) end
 end
 
 -- jobs calls this when a build order job ends (it doesn't wake the AI).
@@ -357,9 +357,10 @@ function M.finished(rec, job, ok, result)
     if info.fix == "ore_lines" then return P_ore_lines.rest(rec, result) end
     if info.fix or info.goal then s.fails[info.fix or info.goal] = MAX_FAILS - 1 end
   end
+  local code = not ok and job.no and job.no.code
   -- (A goal's jobs too, each by what it does: the goal's own count starts over with any of its jobs that goes through.)
   local known = info.works and M.rebuild.finished(rec, job, ok, result)
-  if not info.goal and not known and (ok or not tostring(result):find("still growing", 1, true)) then
+  if not info.goal and not known and code ~= "growing" then
     P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential)
   end
   P_core.tally_stops(rec, job)
@@ -370,23 +371,22 @@ function M.finished(rec, job, ok, result)
     return
   end
   -- A step that hung (jobs.lua's STEP_TICKS) is worth saying every time: it's the only sign of where.
-  if not ok and tostring(result):find("it took over", 1, true) then tell(rec, "Stopped a job that seemed stuck: " .. tostring(result)) end
+  if code == "hung" then tell(rec, "Stopped a job that seemed stuck: " .. tostring(result)) end
   -- Only plants still growing were near (jobs' mine): not a failure, so nothing counts toward giving up.
   -- Mining that name waits till they're grown (`mine` says so instead of starting a job); everything else
   -- (refueling, the build order, other goals) goes on meanwhile. Said once per wait.
-  local grow = not ok and tostring(result):match("still growing, ready in (%d+) s")
-  if grow then
+  if code == "growing" then
     local key = job.arg or job.item or job.describe
     s.grow_wait = s.grow_wait or {}
     local was = s.grow_wait[key]
     if not (was and game.tick < was.till) then note(rec, "Waiting: " .. tostring(result) .. ".") end
-    s.grow_wait[key] = {till = game.tick + (tonumber(grow) + 1) * 60, what = tostring(result):match("^(.-) near home") or "plants"}
+    s.grow_wait[key] = {till = game.tick + (job.no.secs + 1) * 60, what = job.no.plant}
     s.status = job.describe .. ": waiting, " .. tostring(result)
     return
   end
   -- Another force's gun over the spot or the way: a goal being built waits for it to be gone, a finished one leaves that
   -- machine out and stays finished, anything else is left a while at once.
-  local guns = not ok and job.no and job.no.code == "gun" and job.no
+  local guns = code == "gun" and job.no
   if guns then
     local goal = info.goal_id and goals.get(rec.id, info.goal_id)
     if goal and goals.stood(goal) then

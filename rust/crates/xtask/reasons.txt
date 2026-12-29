@@ -6,7 +6,7 @@
 1 either job/kind_ghosts: words of a caught error, to words/ with job (2d)
 1 either net/bridge_app: a caught error's own shape (expected), not a reason; goes when errors carry reasons (2e)
 1 either production/goals_lifecycle: takes a reason or a sentence: its reader is why-codes 1b's
-8 read auto/autopilot: a sentence read to decide: why-codes 1a
+4 read auto/autopilot: a sentence read to decide: why-codes 1a
 1 read auto/autopilot_acquire: obtain's: unmade.text, mended with its `getting`
 1 read auto/autopilot_build_order: a sentence read to decide: why-codes 1a
 1 read auto/autopilot_decide: obtain's: unmade.text, mended with its `getting`
