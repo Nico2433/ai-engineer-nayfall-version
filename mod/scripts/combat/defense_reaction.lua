@@ -21,6 +21,7 @@ local route = require("scripts.crew.vehicle_route")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local gunproto = require("scripts.core.gun_proto")
 local how_near = require("scripts.knowledge.calm")
+local match = require("scripts.combat.match")
 local ammo_for = defense_ammo.ammo_for
 local ammo_inventory = defense_ammo.ammo_inventory
 local ammo_count = defense_ammo.ammo_count
@@ -123,7 +124,7 @@ local function stance(rec, hostile)
     end
   end
   -- (More than eight at once is a crowd to run from, unless the on-foot estimate says it comes through them.)
-  local crowd = #list > 8 and not (M.comes_through and M.comes_through(rec, list))
+  local crowd = #list > 8 and not (not e.vehicle and match.meets(rec, list, "together"))
   -- (Circling a gun that reaches as far as its own only loses health, and `clear` never takes those: out of their range, the
   -- second value that gun.)
   local gun = under_guns(e, list)

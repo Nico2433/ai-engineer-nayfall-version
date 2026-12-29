@@ -100,7 +100,7 @@ flowchart TD
 |---|---|---|
 | `bite`, `told` | `combat/defense_attack.lua` `note_attack`; `combat/sally.lua` `on_bite` | `defense/sally`, `defense/attack-note` |
 | `turrets`, `wait` | `combat/sally.lua` `covered`, `wanted` | `defense/sally` |
-| `who` | `combat/sally.lua` `pick`, `free`; `combat/clear_estimate.lua` `outmatched_crowd` | `defense/sally-two` |
+| `who` | `combat/sally.lua` `pick`, `free`; `combat/match.lua` `meets` | `defense/sally-two` |
 | `stay` | `combat/sally.lua` `holds`; `combat/guards.lua` `decide` | `defense/sally-two` |
 | `go` | `combat/sally.lua` `go`; `combat/clear_job.lua` `sally_arm`, `sally_fill` | `defense/sally` |
 | `hunt`, `done` | `combat/clear_job.lua` `sally_go`, `hunt` | `defense/sally`, `defense/hunt` |
