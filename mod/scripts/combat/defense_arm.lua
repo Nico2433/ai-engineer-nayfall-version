@@ -288,6 +288,7 @@ function M.arm(rec, args)
   if swapping and swapping.product and crafts.pending(rec, swapping.product) then crafting[#crafting + 1] = swapping.product end
   -- (Only one it would wear is made, and none it holds already: see wear.wanted.)
   local function would_wear(g)
+    if not wear.fed(e, g) then return false end
     for _, w in ipairs(wants()) do if w.name == g then return true end end
     return false
   end

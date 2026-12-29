@@ -121,11 +121,20 @@ function M.wanted(e, foes)
   return wanted_of(e, r), r
 end
 
--- Whether the pack holds a gun that no slot has: only then does wearing ask M.wanted (which is dear).
+-- Whether there are rounds for gun `g`, held or makeable. Without them M.wanted never names it, so it need not be asked.
+function M.fed(e, g)
+  local cats = arms.categories(gunproto.attack(prototypes.item[g]))
+  for _, a in ipairs(arms.ammo_list()) do
+    if cats[a.category] and (e.get_item_count(a.name) > 0 or handcraft.count(e, a.name) > 0) then return true end
+  end
+  return false
+end
+
+-- Whether the pack holds a gun that no slot has and that there are rounds for: only then does wearing ask M.wanted (which is dear).
 function M.unworn(e)
   local main, guns = e.get_main_inventory(), e.get_inventory(defines.inventory.character_guns)
   for _, g in ipairs(arms.hand_guns()) do
-    if main.get_item_count(g) > 0 and guns.get_item_count(g) == 0 then return true end
+    if main.get_item_count(g) > 0 and guns.get_item_count(g) == 0 and M.fed(e, g) then return true end
   end
   return false
 end
