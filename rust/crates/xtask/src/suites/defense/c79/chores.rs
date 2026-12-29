@@ -228,10 +228,12 @@ pub(super) async fn c79_audit(server: &Server, _feed: &mut Feed) -> R<()> {
         ))
         .await?;
     // (The watch is aged only once the first walk is the step under way: with none under way the whole job fails instead.)
+    // (And its walk is marked as having come no nearer: it does come nearer, and when the next tick was one of the watch's looks, every
+    // thirtieth, the watch began anew and nothing was skipped.)
     wait_ticks(server, 30).await?;
     let aged = modl(
         server,
-        "local j=storage.engineers[0].job if j and j.current and j.index==1 then j.watched_since=game.tick-20000 rcon.print('aged') else rcon.print(serpent.line(j)) end",
+        "local j=storage.engineers[0].job if j and j.current and j.index==1 then j.watched_since=game.tick-20000 if j.mark then j.mark.far=-1 end rcon.print('aged') else rcon.print(serpent.line(j)) end",
     )
     .await?;
     check_eq!(

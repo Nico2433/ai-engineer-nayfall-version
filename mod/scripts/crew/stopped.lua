@@ -4,25 +4,26 @@
 -- (Hand crafting that was stopped is another question, "may I craft by myself", and crew/crafts keeps it.)
 local M = {}
 
--- "player" (the chat's Stop, the button), "passed" (the model's `stop` with autopilot off: the player's word passed on), "chat"
--- (/ai clear with things lying on the ground). In this order: a weaker one leaves a stronger one.
+-- "player" (the chat's Stop, the button), "passed" (the model's `stop` with autopilot off: the player's word passed on).
+-- In this order: a weaker one leaves a stronger one.
 local HOLDS = {
-  player = {corpse = true, orders = true, mending = true, kit = true},
-  passed = {corpse = true, orders = true, mending = true, kit = true},
-  chat = {corpse = true},
+  player = {corpse = true, orders = true, mending = true, kit = true, sally = true, pack = true, goals = true},
+  passed = {corpse = true, orders = true, mending = true, kit = true, sally = true, pack = true, goals = true},
 }
-local RANK = {player = 3, passed = 2, chat = 1}
+local RANK = {player = 2, passed = 1}
 
 -- A Stop `by` that word. What was asked for by name is held again.
 function M.hold(rec, by)
-  local was = rec.still and rec.still.by
+  local was = rec.still and HOLDS[rec.still.by] and rec.still.by -- (a build before marked a new chat too: that holds nothing)
   rec.still = {by = was and RANK[was] > RANK[by] and was or by}
 end
 
--- Whether a Stop holds `what` ("corpse", "orders", "mending", "kit": the kit's walks).
+-- Whether a Stop holds `what` ("corpse", "orders", "mending", "kit": the kit's walks, "sally": going by itself for what is bitten,
+-- "pack": the walk for its left pack,
+-- "goals": work on them; their own status and pause stay).
 function M.holds(rec, what)
   local mark = rec.still
-  return mark ~= nil and HOLDS[mark.by][what] == true and not (mark.asked and mark.asked[what])
+  return mark ~= nil and HOLDS[mark.by] ~= nil and HOLDS[mark.by][what] == true and not (mark.asked and mark.asked[what])
 end
 
 -- Whether this Stop, which holds `what`, has yet to say so: once a Stop.
@@ -50,8 +51,8 @@ function M.let_go(rec) rec.still = nil end
 
 -- A save from before there was one mark (up to 0.2.80: `keep_held`, `corpse_held`; a build in between: `still` true).
 function M.migrate(rec)
-  -- (With the Autopilot on only /ai clear left one: the model's `stop` leaves none there, and switching it on lets go.)
-  local by = rec.keep_held and "player" or (rec.corpse_held or rec.still == true) and ((storage.keep_busy or {})[rec.id] and "chat" or "passed") or nil
+  -- (With the Autopilot on only /ai clear left one, which holds nothing now: the model's `stop` leaves none there.)
+  local by = rec.keep_held and "player" or (rec.corpse_held or rec.still == true) and not (storage.keep_busy or {})[rec.id] and "passed" or nil
   -- (By name: they are fields of no record any more, so on no list of crew/by_planet.)
   for _, old in ipairs({"keep_held", "corpse_held"}) do rec[old] = nil end
   if by then rec.still = {by = by} end
