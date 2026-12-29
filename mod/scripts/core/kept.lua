@@ -22,6 +22,7 @@ M.KEYS = {
   app_pairing = {"net/bridge_app", always = true}, -- by app: its pairing's generation, new on every pairing
   apps = {"net/bridge_app", always = true}, -- by app: its owner's player index
   arm_priority = {"combat/gear", "body"},
+  worn_roles = {"combat/wear", "body"},
   arm_far = {"combat/defense_arm", "surface force"},
   attack_counts = {"combat/defense_attack"},
   ["attack_counts.at"] = {"combat/defense_attack", "surface:force:*"},

@@ -100,19 +100,16 @@ local function thrown_score(n, e)
   for _, d in ipairs(t.info.dot) do sum = sum + d.amount * 5 end
   return sum
 end
--- The same with the role of each, as the plan over what it holds names it (`foes`: as combat/gear is handed them).
-local function slot_roles(e, foes)
+-- The same with the role of each, as the last arming loaded it (combat/wear): a gun it didn't put there, or one not armed yet, has
+-- none to tell.
+local function slot_roles(e)
   local list = shot.slots(e)
-  local plan = gear.held(e, foes)
-  local function is(key, s) return plan[key] ~= nil and plan[key].name == s.gun end
+  local kept = storage.worn_roles and storage.worn_roles[e.unit_number] or {}
   for _, s in ipairs(list) do
+    local w = kept[s.slot]
+    s.role = w and w.gun == s.gun and w.role or "not weighed yet"
     -- (An empty slot of the area gun: its ammo stays in the pack beside our buildings.)
-    if not s.ammo then s.area = is("area", s) end
-    if is("area", s) then s.role = "area"
-    elseif is("general", s) then s.role = "general"
-    elseif is("priority", s) then s.role = "priority"
-    elseif plan.general and s.range > plan.general.range then s.role = "long-reach backup"
-    else s.role = "close-range backup" end
+    if not s.ammo then s.area = s.role == "area" end
   end
   return list
 end

@@ -119,3 +119,28 @@ pub(super) async fn made_once(server: &Server, feed: &mut Feed, bad: &mut Vec<St
     }
     Ok(())
 }
+
+/// A status says what each gun was loaded as: the priority gun's rounds gone since, it is still that. One nobody armed with says so.
+pub(super) async fn said_roles(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    let got = modl(
+        server,
+        "local r=storage.engineers[0] local e=r.entity local g,a=e.get_inventory(defines.inventory.character_guns),e.get_inventory(defines.inventory.character_ammo) \
+         local function said() local t={} for _,s in ipairs(mod('defense').kit.slot_roles(e)) do t[#t+1]=s.gun..' '..s.role end return table.concat(t,', ') end \
+         assert(e.insert{name='submachine-gun'}==1) assert(e.insert{name='rocket-launcher'}==1) e.insert{name='firearm-magazine',count=100} e.insert{name='rocket',count=40} \
+         mod('defense').arm(r,{quiet=true}) local armed=said() e.get_main_inventory().remove{name='rocket',count=1000} \
+         for i=1,#g do if g[i].valid_for_read and g[i].name=='rocket-launcher' and a[i].valid_for_read then a[i].count=5 end end local after=said() \
+         g[3].set_stack{name='shotgun'} rcon.print(armed..' / '..after..' / '..said())",
+    )
+    .await?;
+    println!("read\tarmrole\t{}", got.trim());
+    let parts: Vec<&str> = got.trim().split(" / ").collect();
+    if parts.len() != 3
+        || !parts[0].contains("rocket-launcher priority")
+        || parts[1] != parts[0]
+        || !parts[2].contains("shotgun not weighed yet")
+    {
+        bad.push(format!("armrole: {}", got.trim()));
+    }
+    Ok(())
+}

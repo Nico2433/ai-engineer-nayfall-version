@@ -5,6 +5,7 @@ local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.knowledge.arms")
 local crafts = require("scripts.crew.crafts")
 local worn = require("scripts.crew.worn")
+local shot = require("scripts.crew.shot")
 local gear = require("scripts.combat.gear")
 
 local M = {}
@@ -139,6 +140,18 @@ function M.unworn(e)
   return false
 end
 
+-- As what each gun was loaded: the word a status says, kept by the arming that had the plan (combat/kit_roles reads it).
+local function note_roles(e, plan)
+  local out = {}
+  for _, s in ipairs(shot.slots(e)) do
+    local function is(key) return plan[key] ~= nil and plan[key].name == s.gun end
+    out[s.slot] = {gun = s.gun, role = is("area") and "area" or is("general") and "general" or is("priority") and "priority"
+      or plan.general and s.range > plan.general.range and "long-reach backup" or "close-range backup"}
+  end
+  storage.worn_roles = storage.worn_roles or {}
+  storage.worn_roles[e.unit_number] = out
+end
+
 -- Guns from the pack into the slots, then ammo into every slot, by `plan` (over what it holds). A slot a fight holds is left alone.
 -- `wanted`: gives M.wanted's list as the arming found it before it ordered anything; nil when the pack had no gun to put on then
 -- (not asked again here: what was ordered since may leave nothing to make its rounds of).
@@ -185,6 +198,7 @@ function M.others(rec, e, count, foes, plan, wanted)
     end
   end
   M.fill_ammo(rec, e, count, foes, function() return plan end)
+  note_roles(e, plan)
 end
 
 -- A gun the plan over what it holds or could make wants and that it lacks: `make(gun)` orders one and says whether it did. Returns

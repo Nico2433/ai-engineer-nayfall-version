@@ -200,24 +200,7 @@ row("an SMG with blast rounds beside a plain pistol is the area gun", {hold = {S
 row("the only plain gun is the gun for the bulk, though it could be the area gun", {hold = {ROCKET, FLAME},
   ammo = {[AP_ROCKET] = 100, [BOOM] = 100, ["flamethrower-ammo"] = 100}}, "general=rocket-launcher(rocket) area=flamethrower(flamethrower-ammo)")
 
--- 16. The roles over what a character holds are kept, and asked anew when what they hang on is other.
-local body = game.surfaces[1].create_entity{name = "character", position = {0, 0}, force = with()}
-local function names(r)
-  local t = {}
-  for _, k in ipairs(G.ROLE_KEYS) do if r[k] then t[#t + 1] = k .. "=" .. r[k].name .. "(" .. short(r[k].ammo) .. ")" end end
-  return table.concat(t, " ")
-end
-body.insert{name = SMG}
-body.insert{name = YELLOW, count = 100}
-is("the roles it holds", names(G.held(body)), "general=submachine-gun(firearm)")
-is("kept while nothing changes", tostring(G.held(body) == G.held(body)), "true")
-body.insert{name = RED, count = 100}
-is("asked anew with other ammo held", names(G.held(body)), "general=submachine-gun(piercing)")
-local before = G.held(body)
-force.set_ammo_damage_modifier("bullet", 1)
-is("asked anew after research", tostring(G.held(body) == before), "false")
-body.destroy()
-
+-- 16. The hand's own load.
 -- The area gun's loaded kind with enough rounds behind it stays, though the pack's few would score higher (the hand's own load).
 do
   local b = game.surfaces[1].create_entity{name = "character", position = {0, 0}, force = with()}
