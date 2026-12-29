@@ -1040,6 +1040,7 @@
     "stand": "number",
     "stuck": "number",
     "take": "number",
+    "trip": "function",
     "turn_back": "number",
     "turns": "function",
     "turret": "number",
@@ -1330,7 +1331,7 @@
     "died": "function",
     "post_died": "function",
     "tick": "function",
-    "unsafe": "function"
+    "trip": "function"
   },
   "craft_gather": {
     "coming": "function",
@@ -1938,7 +1939,6 @@
     "max_health": "function",
     "moves": "function",
     "near": "function",
-    "near_route": "function",
     "nearest": "function",
     "note_aggressor": "function",
     "off_nests": "function",

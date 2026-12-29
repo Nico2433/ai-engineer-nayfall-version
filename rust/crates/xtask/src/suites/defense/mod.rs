@@ -59,6 +59,7 @@ mod siege;
 mod siege_guns;
 mod siege_supplies;
 mod targets;
+mod trip_ways;
 mod turrets;
 mod upgrades;
 pub(super) mod vehammo;
@@ -573,6 +574,7 @@ pub async fn run() -> R<()> {
         holds::cases(session).await?;
         armlevels::cases(session).await?;
         calm::cases(session).await?;
+        trip_ways::cases(session).await?;
         if wanted("bystanders") {
             session
                 .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)
@@ -652,7 +654,7 @@ pub(super) const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "noround", "heldfire", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmghost", "calmcloser", "calmarm", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armwaits", "armurgent", "armmade", "armtwo", "armalone", "armbomb",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "noround", "heldfire", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmghost", "calmcloser", "calmarm", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armwaits", "armurgent", "armmade", "armtwo", "armalone", "armbomb",
     "posts",
     "bystanders",
 ];

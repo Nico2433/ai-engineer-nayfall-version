@@ -513,9 +513,106 @@ async fn sent_again(server: &Server) -> R<()> {
             "scene: refused for something else: {}",
             again.error
         );
+        check!(
+            case,
+            again.error.contains("nothing it goes by has changed"),
+            "nothing did: {}",
+            again.error
+        );
         "refused"
     };
-    verdict("again", word, "refused")
+    verdict("again", word, "refused")?;
+
+    // The trip it starts by itself too: what it was judged by stays with that corpse.
+    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil for _,u in ipairs(storage.asleep) do u.destroy() end \
+        storage.body.destroy() r.corpses={} r.entity.teleport({0,0}) rcon.print(1)").await?;
+    corpse_at(server, 60).await?;
+    modl(
+        server,
+        "storage.engineers[0].corpses[1].next_check=0 rcon.print(1)",
+    )
+    .await?;
+    until(server, "it goes by itself", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
+    modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    let kept = say(server, "local c=mod('deaths').find(storage.engineers[0],storage.body) rcon.print(tostring(c~=nil and c.tried~=nil))").await?;
+    check!(
+        case,
+        kept == "true",
+        "a trip by itself it died on isn't remembered: {kept}"
+    );
+
+    // That way was safe when it died on it; three biters are beside it now. The same body isn't gone again, one in armor is.
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    modl(server, BARE).await?;
+    sleepers(server, 28, 20).await?;
+    let why = refused_as_died(&feed, "bare as it was").await?;
+    check!(
+        case,
+        why.contains("it looked safe then and looks worse now (3 enemy units"),
+        "it says what changed: {why}"
+    );
+    modl(
+        server,
+        "storage.engineers[0].entity.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} rcon.print(1)",
+    )
+    .await?;
+    let armored = feed
+        .game
+        .tool("recover_corpse", json!({"x": 60, "y": 0}))
+        .await?;
+    check!(
+        case,
+        armored.ok,
+        "in heavy armor it goes: {}",
+        armored.error
+    );
+
+    // The same with a gun: what it had then is no more now.
+    const ARMED: &str = "local e=storage.engineers[0].entity e.clear_items_inside() e.insert{name='submachine-gun'} e.insert{name='firearm-magazine',count=30} rcon.print(1)";
+    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil for _,u in ipairs(storage.asleep) do u.destroy() end r.entity.teleport({0,0}) rcon.print(1)").await?;
+    modl(server, ARMED).await?;
+    modl(server, "local r=storage.engineers[0] r.corpses={} mod('deaths').add_corpse(r,storage.body).next_check=0 rcon.print(1)").await?;
+    until(server, "it goes by itself, armed", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
+    modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    modl(server, ARMED).await?;
+    sleepers(server, 28, 20).await?;
+    refused_as_died(&feed, "with the same gun").await?;
+
+    // And with fish: what heals isn't a stronger body because the way got longer under fire.
+    const FISH: &str = "local e=storage.engineers[0].entity e.clear_items_inside() e.insert{name='raw-fish',count=5} rcon.print(1)";
+    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil for _,u in ipairs(storage.asleep) do u.destroy() end r.entity.teleport({0,0}) rcon.print(1)").await?;
+    modl(server, FISH).await?;
+    modl(server, "local r=storage.engineers[0] r.corpses={} mod('deaths').add_corpse(r,storage.body).next_check=0 rcon.print(1)").await?;
+    until(server, "it goes by itself, with fish", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
+    modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    modl(server, FISH).await?;
+    sleepers(server, 28, 20).await?;
+    refused_as_died(&feed, "with the same fish").await?;
+    Ok(())
+}
+
+/// The order for the corpse at (60, 0) is refused for the trip it died on; the reason.
+async fn refused_as_died(feed: &Feed, body: &str) -> R<String> {
+    let order = feed
+        .game
+        .tool("recover_corpse", json!({"x": 60, "y": 0}))
+        .await?;
+    check!(
+        "defense/again",
+        !order.ok && order.error.contains("died on that very trip"),
+        "{body}: it isn't gone again: {:?} {}",
+        order.result,
+        order.error
+    );
+    Ok(order.error)
 }
 
 /// Nothing but the engineer at `x`, whole, in its armor or none, with no job.
@@ -583,8 +680,21 @@ async fn three_ways(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// A corpse of its own at the way's end, and what each door answers now: `itself`, whether the look that starts a trip started one.
+const DOORS: &str = "local c=s.create_entity{name='character-corpse',position=to,inventory_size=20} \
+    c.get_inventory(defines.inventory.character_corpse).insert{name='iron-plate',count=400} \
+    r.corpses,r.corpse_forgotten,r.corpse_held={},nil,nil mod('deaths').add_corpse(r,c) mod('corpse').tick() \
+    local itself=(r.job and r.job.kind=='recover') and 'goes' or 'stays' mod('jobs').cancel(r) r.job=nil \
+    local ok,said=pcall(mod('jobs').start,r,'recover',{x=60,y=0}) local order=not ok and 'refused' or said.warning and 'goes, said' or 'goes' \
+    mod('jobs').cancel(r) r.job=nil \
+    local C,words=mod('knowledge.calm'),{} \
+    local function grave(line,w) if line then words[#words+1]=((line:find('may well kill me: ',1,true) and line:find('What would help: ',1,true)) and 1 or 0)..((w.damage>=0.75*w.pool) and 1 or 0) end end \
+    if ok then local _,w=C.walk(e,to,true) grave(said.warning,w) end \
+    local spot,line=C.ordered(e,to) if spot then local _,w=C.walk(e,to) grave(line,w) end";
+
 /// What `danger.assess_route` and `calm.walk` say of the same way, (0, 0) to (60, 0), with something beside it, for a bare body and
-/// an armored one.
+/// an armored one, and what each door to a corpse at its end answers. One table for whoever starts the trip: by itself it goes a
+/// safe way with no unit within 50 of it; an order goes any way but a sure death, and says when it is a risky one.
 async fn judges(server: &Server) -> R<()> {
     kitnext::world(server).await?;
     let nest = "local n=s.create_entity{name='biter-spawner',position={30,20},force='enemy'} n.disabled_by_script=true ";
@@ -611,7 +721,8 @@ async fn judges(server: &Server) -> R<()> {
         ("12 biters at 30", biters(12, 30)),
         ("12 biters at 45", biters(12, 45)),
     ];
-    println!("table\tjudges\trow\tbody\tdanger\tcalm");
+    let (mut wrong, mut grave) = (Vec::new(), 0);
+    println!("table\tjudges\trow\tbody\tdanger\tcalm\titself\torder");
     for (name, setup) in &rows {
         for (body, armor) in [("bare", false), ("armored", true)] {
             clean(server, 0, armor).await?;
@@ -619,12 +730,39 @@ async fn judges(server: &Server) -> R<()> {
                 "local r=storage.engineers[0] local e=r.entity local s=e.surface {setup}\
                  local to={{x=60,y=0}} local a=mod('danger').assess_route(s,e.position,to,e.force) \
                  local level,v=mod('knowledge.calm').walk(e,to) \
-                 rcon.print(a.level..'\\t'..level..(v and (' '..math.ceil(v.damage)..'/'..math.floor(v.pool)) or ''))"
+                 local back=mod('knowledge.calm').walk(e,to,true) \
+                 local units=s.count_entities_filtered{{force='enemy',type='unit',area={{{{-50,-50}},{{110,50}}}}}} {DOORS} \
+                 rcon.print(a.level..'\\t'..level..(v and (' '..math.ceil(v.damage)..'/'..math.floor(v.pool)) or '')..'\\t'..itself..'\\t'..order..'\\t'..((back=='safe' and units==0) and 'goes' or 'stays')..'\\t'..(back=='death' and 'refused' or back=='risky' and 'goes, said' or 'goes')..'\\t'..table.concat(words,' '))"
             ))
             .await?;
-            println!("table\tjudges\t{name}\t{body}\t{said}");
+            let cells: Vec<&str> = said.split('\t').collect();
+            check!("defense/judges", cells.len() >= 6, "scene: {said}");
+            // Each warning: whether it says it may well die there, and whether the way costs that much.
+            for pair in cells.get(6).unwrap_or(&"").split_whitespace() {
+                grave += usize::from(pair.ends_with('1'));
+                if pair != "00" && pair != "11" {
+                    wrong.push(format!(
+                        "{name}, {body}: the warning is {pair} (said grave, is grave)"
+                    ));
+                }
+            }
+            println!("table\tjudges\t{name}\t{body}\t{}", cells[..4].join("\t"));
+            for (door, got, want) in [
+                ("by itself", cells[2], cells[4]),
+                ("an order", cells[3], cells[5]),
+            ] {
+                if got != want {
+                    wrong.push(format!("{name}, {body}: {door} {got}, not {want}"));
+                }
+            }
         }
     }
+    check!(
+        "defense/judges",
+        grave > 0,
+        "scene: no way costs three quarters"
+    );
+    check!("defense/judges", wrong.is_empty(), "{}", wrong.join("; "));
     Ok(())
 }
 

@@ -25,30 +25,53 @@ local function within(a, b, c, r)
   return hi - lo, lo, len
 end
 
--- The damage a second of its best gun against `proto`'s resistances, and all the damage what it carries for its guns holds. (A gun
--- with nothing in it counts with what the pack holds for it: that goes in when it is needed.)
-local function arms_of(e, proto)
-  local resist = threat.resistances(proto)
-  local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local best, all, counted = 0, 0, {}
-  local function count(ap, name)
-    local stats = threat.shot_stats(e.force, ap, name)
-    -- (Rounds that fly past what bites save nobody.)
-    if stats.dead then return end
-    local shot = threat.per_shot(threat.ammo(name), resist, stats.mult)
-    best = math.max(best, shot * stats.rate)
-    if not counted[name] then
-      counted[name] = true
-      all = all + shot * e.get_item_count(name) * (prototypes.item[name].magazine_size or 1)
+-- The tiles of the path through `points` within `r` of `c`; nil: none.
+local function along_path(points, c, r)
+  local sum, x, y, a = nil, c.x, c.y, points[1]
+  for i = 2, #points do
+    local b = points[i]
+    -- (Most legs are nowhere near it, which is seen without the sum: both ends past `r` on the same side.)
+    if (a.x - x <= r or b.x - x <= r) and (x - a.x <= r or x - b.x <= r) and (a.y - y <= r or b.y - y <= r) and (y - a.y <= r or y - b.y <= r) then
+      local tiles = within(a, b, c, r)
+      if tiles then sum = (sum or 0) + tiles end
     end
+    a = b
   end
+  return sum
+end
+
+-- What `e` has on for a fight: its armor, and each round its guns can fire with how many of them it holds. (A gun with nothing in
+-- it counts with what the pack holds for it: that goes in when it is needed.) Plain data: a trip it died on keeps it.
+local function carries(e)
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  -- (`takes`: health, shield and what a minute of eating heals, the same however long a way would hurt it.)
+  local had = {armor = armor.valid_for_read and armor.name or nil, rounds = {}, takes = e.health + threat.shield_of(e) + threat.healing(e, 60)}
+  local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #guns do
     if guns[i].valid_for_read then
-      local ap = gunproto.attack(guns[i].prototype)
-      if slots[i].valid_for_read then
-        count(ap, slots[i].name)
-      else
-        for _, name in ipairs(arms.held_for(e, ap)) do count(ap, name) end
+      local names = slots[i].valid_for_read and {slots[i].name} or arms.held_for(e, gunproto.attack(guns[i].prototype))
+      for _, name in ipairs(names) do
+        had.rounds[#had.rounds + 1] = {gun = guns[i].name, ammo = name, count = e.get_item_count(name)}
+      end
+    end
+  end
+  return had
+end
+
+-- The damage a second of the best of the guns in `had` against `proto`'s resistances, and all the damage its rounds hold.
+local function arms_of(e, had, proto)
+  local resist = threat.resistances(proto)
+  local best, all, counted = 0, 0, {}
+  for _, r in ipairs(had.rounds) do
+    local gun, ammo = prototypes.item[r.gun], prototypes.item[r.ammo] -- (kept from a trip, its mod may be gone since)
+    local stats = gun and ammo and threat.shot_stats(e.force, gunproto.attack(gun), r.ammo)
+    -- (Rounds that fly past what bites save nobody.)
+    if stats and not stats.dead then
+      local shot = threat.per_shot(threat.ammo(r.ammo), resist, stats.mult)
+      best = math.max(best, shot * stats.rate)
+      if not counted[r.ammo] then
+        counted[r.ammo] = true
+        all = all + shot * r.count * (ammo.magazine_size or 1)
       end
     end
   end
@@ -56,14 +79,17 @@ local function arms_of(e, proto)
 end
 
 -- The walk of `e` from where it stands to `to`; `back`: and out again the way it came. `list`: the enemies about (calm reads them).
+-- Units are met on the straight way; worms and turrets on `path`, when the points of the path walked are given. `had`: what
+-- another body had on (carries), to say what this way would cost with that in place of its own.
 -- Returns {damage, pool, units, guns, nests, unknown, deadly, nearest = {name, away}, nest = {name, sends}}. Kind where the harm is known; one whose harm
 -- can't be read is deadly alone where the way comes within its sight. What is on it already and is walked away from is met
 -- (`units`, `guns`) and never refused.
-return function(e, to, back, list)
+local function estimate(e, to, back, list, path, had)
   local from = e.position
   local speed = math.max(e.character_running_speed * 60, 1)
-  local armor = e.get_inventory(defines.inventory.character_armor)[1]
-  local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
+  had = had or carries(e)
+  local worn = had.armor and prototypes.item[had.armor]
+  local resist = worn and threat.resistances(worn) or {}
   local out = {units = 0, guns = 0, unknown = 0, nests = 0, deadly = false}
   local guns_damage, coming, health, longest, sample = 0, {}, 0, 0, nil
   for _, f in ipairs(list) do
@@ -82,6 +108,9 @@ return function(e, to, back, list)
       local okv, vision = pcall(function() return proto.vision_distance end)
       local notice = fixed and range + 1 or math.max(okv and vision or SIGHT, range + 1)
       local tiles, begins, len = within(from, to, f.position, notice)
+      if fixed and path then tiles = along_path(path, f.position, notice) end
+      -- (The place of one worm or turret that reaches the way, for who remembers what turned a trip back.)
+      if fixed and tiles then out.gun = out.gun or {x = f.position.x, y = f.position.y} end
       local here = geometry.distance(from, f.position)
       -- (Walked away from, met and never refused. A unit on it already, within its own reach or a second's run, hurts it whether it
       -- goes or stays: any way that ends farther from it. Anything else in sight: only a way no tile of which is nearer than here,
@@ -135,7 +164,7 @@ return function(e, to, back, list)
   end
   -- (What it can kill of them hurts it only while it takes to kill.)
   local mine, carried = 0, 0
-  if sample then mine, carried = arms_of(e, sample) end
+  if sample then mine, carried = arms_of(e, had, sample) end
   local share = (health > 0 and mine > 0) and math.min(1, carried / health) or 0
   local killing = share > 0 and health * share / mine or 0
   local units_damage = 0
@@ -146,3 +175,5 @@ return function(e, to, back, list)
   out.pool = e.health + threat.shield_of(e) + threat.healing(e, longest)
   return out
 end
+
+return {estimate = estimate, carries = carries}
