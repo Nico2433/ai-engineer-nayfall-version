@@ -148,10 +148,7 @@ keep-fed	own chest feeding a machine that uses it	took
 keep-fed	kit chest	silent
 goal parts	ground	not
 goal parts	own belt	not
-goal parts	own chest near	not
-goal parts	own chest 80 off	not
 goal parts	own car	not
-goal parts	own chest marked to be removed	not
 blueprint bill	ground	not
 blueprint bill	own belt	not
 blueprint bill	own chest near	not

@@ -63,6 +63,18 @@ fn scenes() -> Vec<Scene> {
             ],
         ),
         scene(
+            "a bill counts its own chest as far as the taking goes: 30 assemblers in one, none of what one keeps for a machine or an order put away",
+            true,
+            "own(rec,chest(10,0,'assembling-machine-1',30)) own(rec,chest(10,10,'iron-plate',40)) put('inserter',11,10,defines.direction.west) put('assembling-machine-1',13,10).set_recipe('iron-gear-wheel') mod('put_away').mark(rec,own(rec,chest(10,20,'transport-belt',40)),'transport-belt')",
+            "local n=mod('jobs').to_hand(rec) T.had,T.kept,T.put=n('assembling-machine-1'),n('iron-plate'),n('transport-belt') T.lack=mod('jobs').bill_lacks(rec,{['assembling-machine-1']=30})",
+            &[
+                "T.had==30 or T.had",
+                "T.kept==0 or T.kept",
+                "T.put==0 or T.put",
+                "T.lack==nil or T.lack",
+            ],
+        ),
+        scene(
             "a list takes from the kit chest first, or last for its owner",
             true,
             "own(rec,chest(10,0,'iron-plate',10)) rec.memory={entries={},places={},vehicles={},next=9,chests={{entity=chest(-10,0,'iron-plate',10),role='kit'}}}",

@@ -471,18 +471,33 @@ local function item_sources(rec, opts, wanted)
   return sources, farm_of, wait, given, withheld
 end
 
--- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and,
+-- How many of `item` its own building `m` has for a part (supply's row `own_parts`): none of one its work leaves alone or an
+-- order had it put in, else what is past what it keeps for what it feeds. The taking's (get_items) and the count's (to_hand).
+local function own_gives(rec, spare, m, item)
+  if base_supply.barred(rec, m) or put_away.holds(rec, m, item) then return 0 end
+  return spare(m, item, true)
+end
+
+-- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and buildings and,
 -- with its setting on, the force's production (by the index until it has been looked through: supply.by_index). And, as a second
 -- answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec)
-  local sources, _, _, given = item_sources(rec)
+  local sources, _, _, given, withheld = item_sources(rec)
   local skip, spare = {}, chest_spare.counter(rec)
   for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
+  -- (Its own buildings that aren't among those, asked as get_items asks them next.)
+  local others, look = {}, {}
+  for _, set in ipairs({skip, withheld}) do
+    for unit in pairs(set) do others[unit] = true end
+  end
   return function(item)
     local n = 0
     for _, chest in ipairs(sources) do
       local have = spare(chest, item, given[chest.unit_number], true)
       if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
+    end
+    for _, src in ipairs(supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines) do
+      n = n + math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item)))
     end
     return n + M.base.available(rec, item, "normal", skip) + supply.by_index(rec, item, "normal", skip)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
@@ -589,10 +604,7 @@ local function get_items(rec, w, list, label, opts)
       for _, src in ipairs(stops) do
         used[src.unit] = true
         local m = src.entity
-        local have = 0
-        if not base_supply.barred(rec, m) and not put_away.holds(rec, m, item[1]) then
-          have = math.min(n, src.avail, spare(m, item[1], true) - (planned[m.unit_number .. item[1]] or 0))
-        end
+        local have = math.min(n, src.avail, own_gives(rec, spare, m, item[1]) - (planned[m.unit_number .. item[1]] or 0))
         -- (A craft on the spot beats a walk that brings less than it costs.)
         local far = util.distance(m.position, e.position)
         if have > 0 and far > base_supply.FAR_TILES * have then
