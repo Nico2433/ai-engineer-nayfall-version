@@ -63,6 +63,7 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 | `crew/engineer_kit.lua` | The starting kit, by planet |
 | `crew/engineer_migrate.lua` | Old saves: engineers get ids, and a home that is another planet's becomes one of its own planet |
 | `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
+| `crew/shot.lua` | What it fires: doesn't shoot when it would hit its own |
 | `crew/roster.lua` | Selection, creation, removal, naming, assignment and `/ai color` for the selected engineer's owner |
 | `crew/memory.lua` | Chests by role, vehicles, places with a radius, ship, orders, notes; `followed` checks a guest's access |
 | `crew/memory_stores.lua` | Which chest takes or gives an item (arm, stow, returns) |
@@ -394,7 +395,6 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
 | `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight |
 | `combat/defense_reaction.lua` | What it does when attacked: the hits on it and its vehicle, and getting away |
-| `combat/defense_fire_guard.lua` | Doesn't shoot when it would hit its own |
 | `combat/defense_vehicle.lua` | Vehicle weapons and loading; buildings a vehicle of ours ran into are noted |
 | `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |

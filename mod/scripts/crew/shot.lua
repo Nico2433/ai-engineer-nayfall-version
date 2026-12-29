@@ -1,13 +1,11 @@
--- Defense fire guard: the engineer's gun holds fire when its shot would reach own things.
--- (A part of scripts.combat.defense: same module table, see defense.lua.)
+-- What it fires: the engineer's own gun holds fire when its shot would reach own things (`engineer.shoot_guard`).
 local util = require("scripts.core.util")
-local engineer = require("scripts.crew.engineer")
-local threat = require("scripts.knowledge.threat")
 local enemies = require("scripts.core.enemies")
-local M = require("scripts.combat.defense_shared")
+local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
 local BLAST_MARGIN = arms.BLAST_MARGIN
 local own_near = arms.own_near
+local M = {}
 local NEST_SIZE = 8 -- a gun's range is measured to what it hits, not to its middle
 
 -- The engineer's own gun holds fire when its ammo's blast would reach something of ours around the target.
@@ -17,7 +15,7 @@ local function reaches_from(from, info, position)
   return (info.own or 0) > 0 and util.distance(from, position) <= info.own + BLAST_MARGIN
 end
 M.reaches_from = reaches_from
-engineer.shoot_guard = function(rec, ammo_name, position)
+function M.clear_to_fire(rec, ammo_name, position)
   local e = rec.entity
   local info = threat.ammo(ammo_name)
   -- (With the force's friendly fire off, a shot never hurts what is ours: tested with a shotgun and a wall.)

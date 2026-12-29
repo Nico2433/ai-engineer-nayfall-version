@@ -7,7 +7,6 @@ core/util.tower_ok knowledge/site
 core/util.warm_ok knowledge/site
 crew/engineer.armor_help combat/defense_arm
 crew/engineer.select_gun combat/kit_roles
-crew/engineer.shoot_guard combat/defense_fire_guard
 crew/engineer.use_capsules combat/capsule
 crew/engineer.wear_best combat/defense_arm
 core/kept.owners events/events_boot # (core can't require who has more to do when something goes; events may, in one list)
