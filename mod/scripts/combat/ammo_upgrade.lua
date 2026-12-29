@@ -183,19 +183,37 @@ function M.fetch_rounds(rec, t, count)
   end
 end
 -- Finished rounds better than `ctx`'s that the base already has: the takes for up to `count` of them, their name and how many; else
--- nil and what to tell of better ones that lie where it doesn't take from. Taking them is never held back.
+-- nil and, of each better kind it found none to take of, {item, n, no = the engine's refusal}. Taking them is never held back.
 local function from_base(rec, ctx, than, count)
   if not supply.look_over(rec) then return nil end -- (not read: nothing to say of the chests yet)
-  local found, refused = {}, nil
+  local found, refused = {}, {}
   local name = best(ctx, than, function(n)
     local steps = {}
     local _, got, _, _, _, no = supply.take_steps(rec, n, count, steps, {row = "rounds"})
     if got > 0 then found[n] = {steps, got}
-    else refused = refused or shared.supply_said(rec, {no = no}, n, count) end
+    else refused[#refused + 1] = {item = n, n = count, no = no} end
     return got
   end)
   if name then return found[name][1], name, found[name][2] end
   return nil, refused
+end
+-- Says where the first of `refused` (from_base's) lies and why it isn't taken: the sentence is made here. Told once: again when it is
+-- another reason, kind or place, not for a count that moved. ("none" is no reason: the engine says it of the same chest between looks
+-- that name one.)
+local function tell_refused(rec, d, refused)
+  for _, r in ipairs(refused) do
+    local said = shared.supply_said(rec, r, r.item, r.n)
+    if said then
+      local at, was = r.no and r.no.at or {}, d.told_rounds or {}
+      local now = {code = r.no and r.no.code, item = r.item, x = at.x, y = at.y}
+      local again = was.item ~= now.item or now.code ~= "none" and was.code ~= "none" and (was.code ~= now.code or was.x ~= now.x or was.y ~= now.y)
+      if now.code ~= "none" or was.item ~= now.item then d.told_rounds = now end
+      if again then
+        gui.tell(rec, "Better rounds for the turrets: " .. said)
+      end
+      return
+    end
+  end
 end
 -- What else needs the engineer, and whether it is only its other work: keep-busy's reading of the base (rec.auto.ammo_waits).
 local function waiting(rec)
@@ -244,15 +262,7 @@ local function make(rec, e, d, choice)
       name, recipe, times, fetch = M.better_ammo(rec, ctx, choice.loaded, count, held)
       if name then break end
     end
-    if not recipe then
-      -- (Told once: again when it is another kind, place or reason, not for a count that moved.)
-      local what = choice.refused and choice.refused:gsub("^%d+ ", "")
-      if what and d.told_what ~= what then
-        d.told_what, d.told_rounds = what, choice.refused
-        gui.log(rec.id, rec.name or "Engineer", "Better rounds for the turrets: " .. choice.refused, true)
-      end
-      return
-    end
+    if not recipe then return tell_refused(rec, d, choice.refused or {}) end
     -- The engineer never stands at this: smelting is set going and collected on a later look, what is fetched is crafted on the next,
     -- and the craft is one of those that keep-busy's work goes on beside.
     plan = {name = name, recipe = recipe.name, times = times, walk = {}, smelting = 0}

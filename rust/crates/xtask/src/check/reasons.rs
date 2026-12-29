@@ -24,7 +24,7 @@ const BESIDE: &[&str] = &[
 ];
 
 /// What a variable that holds a reason's words is called.
-const NAMES: &str = "why|reason|waiting|said|refusal|siege_no|turret_no";
+const NAMES: &str = "why|reason|waiting|said|refusal|refused|siege_no|turret_no";
 
 fn hits(file: &str, line: &str) -> Vec<&'static str> {
     if file.starts_with("words/") {
