@@ -49,6 +49,7 @@ Date: 26. 12. 2026
   Changes:
     - It judges fights on foot better: fewer it takes are lost, but it now turns down some shotgun and spitter fights it used to win.
     - A hunt it turns down says what it expects to lose. If you insist, it goes, unless that would kill it.
+    - A goal's belt line or machine column with something of yours on a spot builds the rest, then says what stands where, at once, instead of failing three times; it gathers nothing for that spot and moves nothing for a goal.
     - Before a build it gets everything it takes in one go, what it moves aside included, instead of waiting for its crafts and then gathering again.
     - A bug in the mod no longer stops the game: the chat and the log say what broke, and play goes on.
     - Asked about turrets, it says which guard your base and which were left out after a fight, and says so when taking one leaves a place with none.

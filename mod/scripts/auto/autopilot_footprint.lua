@@ -30,8 +30,8 @@ local function footprint(name, p, dir)
 end
 
 -- GROUND's answer for one of keep-busy's parts ({item, position, direction}).
-local function ground_at(rec, part)
-  return ground.at(rec, {name = prototypes.item[part[1]].place_result.name, position = part[2], direction = part[3]}, "works")
+local function ground_at(rec, part, row)
+  return ground.at(rec, {name = prototypes.item[part[1]].place_result.name, position = part[2], direction = part[3]}, row or "works")
 end
 
 -- What of the force takes power from the pole `old`'s own area (`reach`), whatever else powers it.

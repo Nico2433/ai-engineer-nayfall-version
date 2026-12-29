@@ -25,6 +25,12 @@ local kits = require("scripts.production.goal_kit")
 local P = {}
 
 function P.init(M, shared)
+  -- A goal's part has something on its spot that stays there: the answer `build` gives up with. (Marked, so that goals.block blames no nest.)
+  local function ground_taken(goal, why)
+    goal.ground_taken = game.tick
+    return nil, why .. ": clear it, then resume goal " .. goal.id, true
+  end
+
   local CHEST = shared.CHEST
   local in_the_way = shared.in_the_way
   local take_down = shared.take_down
@@ -64,8 +70,9 @@ function P.init(M, shared)
       end
       if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
     end
-    local how, steps, partial = h.stage(rec, w, {label = goal.item .. " line", places = places, extra = extra, row = "try", as_stands = true})
+    local how, steps, partial = h.stage(rec, w, {label = goal.item .. " line", places = places, extra = extra, row = "goal"})
     if how == "wait" then return steps, partial end
+    if how == "taken" then return ground_taken(goal, steps) end
     if how == "done" then
       goal.block.placed = true
       return nil
@@ -528,6 +535,7 @@ function P.init(M, shared)
         -- (One blocked already keeps its own reason.)
         if goal.status == "BLOCKED" then return nil, why end
         goal.was_complete = true
+        goal.ground_taken = game.tick
         goals.block(rec, goal, "NO_PLACEMENT", why .. "; the finished machines stay: clear it, or goal resume with x, y to move them")
         return nil, why
       end
@@ -636,7 +644,8 @@ function P.init(M, shared)
       local move, why = move_site(rec, goal, h, b, list)
       if move ~= false then return move, why end
     end
-    local how, first, second = h.stage(rec, w, {label = "machines for " .. goal.item, places = block_places(b, list), row = "try", as_stands = true})
+    local how, first, second = h.stage(rec, w, {label = "machines for " .. goal.item, places = block_places(b, list), row = "goal"})
+    if how == "taken" then return ground_taken(goal, first) end
     local action, waiting, steps, partial
     if how == "wait" then action, waiting = first, second else steps, partial = first, second end
     if b.bus then
