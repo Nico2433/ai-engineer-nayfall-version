@@ -16,7 +16,6 @@
 1 read production/cells_labs: a sentence read to decide: why-codes 1b
 1 read production/cells_upkeep: a sentence read to decide: why-codes 1b
 1 read production/fluid_line_place: a sentence read to decide: why-codes 1b
-1 read production/goals_fluid: a sentence read to decide: why-codes 1b
 4 read production/goals_lifecycle: a sentence read to decide: why-codes 1b
 3 read production/supply_goals: a sentence read to decide: why-codes 1b
 2 said auto/autopilot: sentences returned, to words/ with its folder (why-codes 2b)
@@ -66,7 +65,6 @@
 5 said production/farm_run: sentences returned, to words/ with its folder (why-codes 2a)
 2 said production/fluid_line_layout: sentences returned, to words/ with its folder (why-codes 2a)
 2 said production/fluid_line_routes: sentences returned, to words/ with its folder (why-codes 2a)
-17 said production/goals_fluid: sentences returned, to words/ with its folder (why-codes 2a)
 5 said production/lines: sentences returned, to words/ with its folder (why-codes 2a)
 1 said production/outpost_run: sentences returned, to words/ with its folder (why-codes 2a)
 8 said production/salvage: sentences returned, to words/ with its folder (why-codes 2a)

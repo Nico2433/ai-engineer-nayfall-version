@@ -1,4 +1,5 @@
 -- The sentences of production/'s reasons (words/init.lua).
+local rates = require("scripts.words.rate_text")
 
 -- (`drill`: the item to put down, where one is known.)
 local function by_hand(drill)
@@ -10,7 +11,150 @@ local function a_bus(r)
   return "a bus is two belts or more side by side, going the same way, at most " .. r.gap .. " free tiles apart, each " .. r.run .. " tiles or longer"
 end
 
+local function ask(rate)
+  return rate and ("; ask for at most " .. rates.rate_text_down(rate)) or ""
+end
+
+local function no_graph_for(r)
+  return "can't build a graph for " .. rates.rate_text(r.rate) .. " of " .. r.item .. ": "
+end
+
 return {
+  -- A recipe graph (goals_fluid.fluid_graph) in words: "stage 1 forge; links: stage 1 -fluid molten-> stage 2; ends in ...".
+  graph = function(r)
+    local g = r.graph
+    local parts = {}
+    for _, s in ipairs(g.stages) do parts[#parts + 1] = "stage " .. s.index .. " " .. s.recipe end
+    local links = {}
+    for _, e in ipairs(g.edges) do links[#links + 1] = "stage " .. e.from .. " -" .. e.kind .. " " .. e.name .. "-> stage " .. e.to end
+    local ends = {}
+    for _, t in ipairs(g.terminals) do ends[#ends + 1] = t.name .. " (" .. t.kind .. ", " .. (t.kind == "fluid" and "a tank" or "a chest") .. ")" end
+    return table.concat(parts, ", ") .. (#links > 0 and ("; links: " .. table.concat(links, ", ")) or "") ..
+      (#ends > 0 and ("; ends in " .. table.concat(ends, ", ")) or "")
+  end,
+
+  -- Why pumps and pipes aren't built for a recipe or a plan (goals_fluid). cant_pipe: `recipe`, `because`.
+  cant_pipe = function(r, to, say)
+    return "can't build the pumps and pipes " .. r.recipe .. " needs yet: " .. say(r.because, to) .. "; building that isn't supported yet"
+  end,
+  own_output = function(r)
+    return "the " .. r.recipe .. " takes its own output " .. r.output .. " and nothing else makes it (a loop of one recipe)"
+  end,
+  stages_over = function(r)
+    return r.count .. " recipe stages (at most " .. r.max .. " are linked)"
+  end,
+  plan_no_lists = function(r)
+    return "the plan has no typed lists for " .. r.recipe
+  end,
+  stage_item_link = function(r)
+    return "stage " .. r.from .. " gives stage " .. r.to .. " the item " .. r.item .. " (only fluid links are piped)"
+  end,
+  stage_forks = function()
+    return "a stage feeds or is fed by more than one other (only a single chain is built)"
+  end,
+  stages_two_roots = function()
+    return "more than one stage nothing feeds"
+  end,
+  stages_circle = function()
+    return "the stages feed each other in a circle"
+  end,
+  stages_no_chain = function()
+    return "the stages aren't one chain"
+  end,
+  -- `graph` when the plan has one, else `no_graph`: why it has none; `because`: why it isn't a chain.
+  not_a_chain = function(r, to, say)
+    return "its fluids come from other recipes or it's one of several (" .. r.count .. " recipes: " ..
+      (r.graph and say({code = "graph", graph = r.graph}, to) or say(r.no_graph, to)) .. "; " .. say(r.because, to) .. ")"
+  end,
+  only_assembler = function(r)
+    return "only an assembling machine is" .. (r.recipe and (" (the " .. tostring(r.machine) .. " for " .. r.recipe .. ")") or "")
+  end,
+  fluid_two_takers = function(r)
+    return "the " .. r.fluid .. " is taken by two stages (each net feeds one machine)"
+  end,
+  fluid_left_over = function(r)
+    return "the " .. r.recipe .. " makes " .. r.fluid .. " and nothing in the plan takes it (a fluid left over isn't built in a graph)"
+  end,
+  no_tank = function(r)
+    return "there is no storage tank to keep the " .. r.fluid .. " in"
+  end,
+  no_fluid_input = function(r)
+    return "the " .. r.recipe .. " has no fluid input to place it by"
+  end,
+  tank_per_machine = function(r)
+    return "the " .. r.recipe .. " needs " .. r.slots .. " machines and keeps its " .. r.fluid .. " in a tank: a tank per machine isn't built"
+  end,
+  no_proven_supply = function(r)
+    return "no proven supply of " .. r.item .. " (an output chest of another goal, or what the base supplies) to feed it"
+  end,
+  row_second_input = function(r)
+    return "the " .. r.recipe .. " needs " .. r.slots .. " machines and takes the " .. r.fluid .. " from a machine too: a second produced input of a row isn't built"
+  end,
+  no_fluid_source = function(r)
+    return "no source for the " .. r.fluid .. " the " .. r.recipe .. " takes"
+  end,
+  well_first_only = function(r)
+    return r.fluid .. " from a well is only the first machine's primary input"
+  end,
+  fluid_not_pumped = function(r)
+    return r.fluid .. " from anything but a pump on its tiles or a pumpjack on a well isn't"
+  end,
+  head_no_source = function(r)
+    return "the first machine has no source for its " .. r.fluid
+  end,
+  one_fluid_in = function()
+    return "only one fluid going in is (a second fluid needs a net of its own to its port)"
+  end,
+  one_fluid_out = function()
+    return "more than one fluid coming out is (each needs a tank of its own at its port)"
+  end,
+  makes_more_than_piped = function(r)
+    return "it makes more than the " .. r.fluid .. " piped on"
+  end,
+  takes_more_than_piped = function(r)
+    return "it takes more than the " .. r.fluid .. " piped in"
+  end,
+  -- (Rates are a minute's, as the plan has them; `ask`: what can be asked at most.)
+  graph_row_over = function(r)
+    return no_graph_for(r) .. "the " .. tostring(r.machine) .. " stage of " .. r.recipe .. " needs " .. r.slots ..
+      " machines, over what one row can be" .. ask(r.ask)
+  end,
+  graph_too_many = function(r)
+    return no_graph_for(r) .. "it needs " .. r.total .. " machines (at most " .. r.max .. " are built in a graph)" .. ask(r.ask)
+  end,
+  -- `pumps`, `takes`: a second.
+  graph_pump_short = function(r)
+    return no_graph_for(r) .. "the " .. r.pump .. " for the " .. r.fluid .. " of " .. r.recipe ..
+      " pumps " .. r.pumps .. " a second and it takes " .. r.takes .. ask(r.ask)
+  end,
+  row_from_wells = function(r)
+    return "can't build a row of " .. r.slots .. " " .. r.machine .. "s fed from " .. r.resource .. " wells for " .. rates.rate_text(r.rate) .. " of " .. r.item ..
+      ": a pumpjack feeds one machine, and a row on a header of several pumpjacks isn't built yet; ask for the rate one " .. r.machine .. " makes"
+  end,
+  -- `pump`..`enough`: when the pump limits; `row`: when a row can't be that long; `unloads`, `each`: when the inserter limits it.
+  row_over = function(r)
+    local why = {}
+    if r.pump then
+      why[#why + 1] = "its " .. r.pump .. " pumps " .. r.pumps .. " " .. r.fluid .. " a second, enough for " .. rates.rate_text_down(r.enough)
+    end
+    if r.row then
+      why[#why + 1] = "a row is at most " .. r.row .. " machines (" .. r.slots .. " are needed" ..
+        (r.unloads and (", one inserter unloading " .. r.unloads .. " items a second of the " .. r.each .. " each craft makes") or "") .. ")"
+    end
+    return "can't build " .. (r.slots > 1 and "a row" or "a line") .. " for " .. rates.rate_text(r.rate) .. " of " .. r.item .. ": " ..
+      table.concat(why, ", and ") .. ask(r.ask)
+  end,
+  chain_of_rows = function(r)
+    return "can't build a chain for " .. rates.rate_text(r.rate) .. " of " .. r.item .. ": the " .. r.machine .. " stage needs " .. r.slots ..
+      " machines and a stage of several machines isn't built in a chain yet"
+  end,
+  furnace_one_ingredient = function(r)
+    return "can't feed a " .. r.machine .. " the " .. r.count .. " ingredients of " .. r.recipe
+  end,
+  machine_not_built = function(r)
+    return "can't build " .. r.machine .. "s for " .. r.item .. " yet"
+  end,
+
   -- `name`: the resource (all of these until the next blank line).
   no_resource = function(r)
     return "no resource gives " .. r.item

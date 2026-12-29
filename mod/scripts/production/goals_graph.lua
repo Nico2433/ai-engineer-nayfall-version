@@ -343,7 +343,8 @@ function P.init(M, shared)
       balance_coproducts(ctx, item, rate, research, seen, blockers)
     end
     -- (Preferred to picking it up only when it can be run here to its end: more stages than are linked can't, either.)
-    local stuck = top.instead and (blockers[1] and blockers[1].text or M.too_many_stages(ctx.made_order, ctx.made))
+    local many = top.instead and M.too_many_stages(ctx.made_order, ctx.made)
+    local stuck = top.instead and (blockers[1] and blockers[1].text or (many and words.say(many)))
     if stuck then
       local tried = {recipe = top.recipe, text = stuck}
       top = copies.shallow(top.instead)
