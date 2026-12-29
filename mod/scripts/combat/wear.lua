@@ -140,11 +140,12 @@ function M.unworn(e)
 end
 
 -- Guns from the pack into the slots, then ammo into every slot, by `plan` (over what it holds). A slot a fight holds is left alone.
--- `wanted`: gives M.wanted's list as the arming found it before it ordered anything.
+-- `wanted`: gives M.wanted's list as the arming found it before it ordered anything; nil when the pack had no gun to put on then
+-- (not asked again here: what was ordered since may leave nothing to make its rounds of).
 function M.others(rec, e, count, foes, plan, wanted)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local want = M.unworn(e) and wanted() or {}
+  local want = wanted and wanted() or {}
   -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held
   -- (the arm job puts them in the kit chest).
   -- (A gun of the same kind in a second slot is not a second role: only the first slot of a wanted gun is kept when another wanted gun waits
