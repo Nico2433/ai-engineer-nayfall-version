@@ -71,6 +71,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("stoporders") {
         session.server(options(), read::stop_orders).await?;
     }
+    if wanted("stopkit") {
+        session.server(options(), read::stop_kit).await?;
+    }
     if wanted("stopnext") {
         session.server(options(), read::stop_next).await?;
     }

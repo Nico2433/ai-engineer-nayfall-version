@@ -1,17 +1,23 @@
-//! A save with engineers stopped before there was one mark (`keep_held`, `corpse_held`, 0.2.80): each holds what it held, plus
-//! mending. `CASE=stopmarks` runs only this.
+//! A save with engineers stopped before there was one mark (`keep_held`, `corpse_held`, 0.2.80): each holds what its kind of stop holds
+//! now, and the pack one had left in a chest before the save waits for its message. `CASE=stopmarks` runs only this.
 use super::{CASE, lua, no_errors};
 use crate::harness::Session;
 use crate::server::{Server, StartOptions};
 use crate::suites::ports;
-use crate::suites::util::OwnSave;
+use crate::suites::util::{OwnSave, wait_ticks};
 use crate::{R, check};
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// Three engineers of the owner's: one stopped in the chat, one by the model's `stop` with autopilot off, one by it and then dead.
 const STOP: &str = "game.tick_paused=true local s=game.surfaces[1] \
     mod('bridge_chat').player_says({index=0,name='Owner',force=game.forces.player,surface=s,valid=true,connected=true,print=function() end},'stop',0) \
     mod('tools').run(3,'stop',{}) mod('tools').run(5,'stop',{}) storage.engineers[5].entity.die() rcon.print('ok')";
+
+/// The first one's note of a pack it left in a chest, written by the old mod.
+const LEFT: &str = "local s=game.surfaces[1] local c=s.create_entity{name='steel-chest',position={-19.5,0.5},force=game.forces.player} \
+    mod('memory').designate(storage.engineers[0],c,'kit') c.insert{name='repair-pack',count=40} mod('left_pack').add(storage.engineers[0],c,'repair-pack',40) storage.t_left=c rcon.print('ok')";
+const STILL_THERE: &str = "rcon.print(storage.t_left.get_item_count('repair-pack'))";
 
 /// The two fields of before, or what the one mark holds.
 const OLD: &str = "local out={} for _,id in ipairs({0,3,5}) do local r=storage.engineers[id] \
@@ -19,6 +25,9 @@ const OLD: &str = "local out={} for _,id in ipairs({0,3,5}) do local r=storage.e
 const NEW: &str = "local S=mod('stopped') local out={} for _,id in ipairs({0,3,5}) do local r=storage.engineers[id] \
     out[#out+1]=id..':'..(S.holds(r,'orders') and ' orders' or '')..(S.holds(r,'corpse') and ' corpse' or '')..(S.holds(r,'mending') and ' mending' or '')..(r.entity and r.entity.valid and '' or ' dead')..((r.keep_held or r.corpse_held) and ' OLD FIELDS' or '') end \
     rcon.print(table.concat(out,', '))";
+
+/// A message in the chat.
+const SAY: &str = "mod('bridge_chat').player_says({index=0,name='Owner',force=game.forces.player,surface=game.surfaces[1],valid=true,connected=true,print=function() end},'carry on',0) rcon.print('ok')";
 
 pub(super) async fn run(session: &Session, old_mod: PathBuf) -> R<()> {
     let save = OwnSave::new("migration-save-stopped")?;
@@ -34,6 +43,7 @@ pub(super) async fn run(session: &Session, old_mod: PathBuf) -> R<()> {
             app.test_engineer(0, 5, Some("Gamma"), Some((40.0, 40.0)))
                 .await?;
             lua(server, STOP).await?;
+            lua(server, LEFT).await?;
             let held = lua(server, OLD).await?;
             check!(
                 CASE,
@@ -53,9 +63,21 @@ pub(super) async fn run(session: &Session, old_mod: PathBuf) -> R<()> {
             println!("stopped before the one mark, loaded: {loaded}");
             check!(
                 CASE,
-                loaded == "0: orders corpse mending, 3: corpse mending, 5: corpse mending dead",
-                "each holds what it held, plus mending: {loaded}"
+                loaded == "0: orders corpse mending, 3: orders corpse mending, 5: orders corpse mending dead",
+                "each holds what its kind of stop holds now: {loaded}"
             );
+            lua(server, "game.tick_paused=false rcon.print('ok')").await?;
+            wait_ticks(server, 2400).await?;
+            let held = lua(server, STILL_THERE).await?;
+            println!("stopped before the one mark, 40 s on: {held} packs still in the chest");
+            check!(CASE, held == "40", "it left its pack while stopped: {held}");
+            lua(server, SAY).await?;
+            server
+                .until_every(CASE, 90.0, Duration::from_millis(500), async || {
+                    Ok((lua(server, STILL_THERE).await? != "40").then_some(()))
+                })
+                .await?;
+            println!("stopped before the one mark, after a message: it took its pack back");
             no_errors(server)
         })
         .await

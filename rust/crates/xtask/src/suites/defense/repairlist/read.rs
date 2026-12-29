@@ -680,3 +680,75 @@ pub(super) async fn stop_orders(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// The kit's walks, a chest 20 tiles off: what it lacks, the gear past its loadout, the pack it left there, the building items it put
+/// away. After a Stop it goes on none of them; after a message it goes.
+pub(super) async fn stop_kit(server: &Server) -> R<()> {
+    let case = "stopkit";
+    let _feed = kitnext::world(server).await?;
+    let mut wrong = Vec::new();
+    for (walk, stop, setup, gone) in [
+        (
+            "restock",
+            "say('stop')",
+            "c.insert{name='repair-pack',count=40} mod('memory').designate(rec,c,'storage')",
+            "c.get_item_count('repair-pack')<40",
+        ),
+        (
+            "restock, the model's stop",
+            "mod('tools').run(rec.id,'stop',{})",
+            "c.insert{name='repair-pack',count=40} mod('memory').designate(rec,c,'storage')",
+            "c.get_item_count('repair-pack')<40",
+        ),
+        (
+            "give back",
+            "say('stop')",
+            "mod('memory').designate(rec,c,'kit') e.insert{name='combat-shotgun',count=3} rec.defense.busy_at=-100000",
+            "c.get_item_count('combat-shotgun')>0",
+        ),
+        (
+            "its left pack",
+            "say('stop')",
+            "mod('memory').designate(rec,c,'kit') c.insert{name='repair-pack',count=40} mod('left_pack').add(rec,c,'repair-pack',40)",
+            "c.get_item_count('repair-pack')<40",
+        ),
+        (
+            "swap back",
+            "say('stop')",
+            "c.insert{name='stone',count=5} mod('memory').designate(rec,c,'build') rec.defense.swapped={tick=game.tick-2000,items={},from={{item='stone',count=5,x=c.position.x,y=c.position.y}}}",
+            "c.get_item_count('stone')<5",
+        ),
+    ] {
+        fresh(server, "").await?;
+        ask(server, &format!("rec.defense={{kit_on=true}} local c=put('steel-chest',-19.5,0.5) storage.t_chest=c {setup} {stop} rcon.print('{{}}')")).await?;
+        let now = format!(
+            "local c=storage.t_chest rcon.print(helpers.table_to_json({{gone={gone},x=math.floor(e.position.x+0.5),job=rec.job and rec.job.describe}}))"
+        );
+        wait_ticks(server, 2400).await?;
+        let held = ask(server, &now).await?;
+        read(case, &format!("{walk}: 40 s after the stop"), &held);
+        ask(server, "say('carry on') rcon.print('{}')").await?;
+        let went = server
+            .until_every(
+                "defense/stopkit",
+                90.0,
+                Duration::from_millis(500),
+                async || Ok((ask(server, &now).await?["gone"] == true).then_some(())),
+            )
+            .await;
+        read(
+            case,
+            &format!("{walk}: after a message"),
+            &ask(server, &now).await?,
+        );
+        if held["gone"] != false || went.is_err() {
+            wrong.push(format!("{walk}: {held}, after a message: {went:?}"));
+        }
+    }
+    check!(
+        "defense/stopkit",
+        wrong.is_empty(),
+        "the kit's walks wait for a Stop: {wrong:?}"
+    );
+    Ok(())
+}
