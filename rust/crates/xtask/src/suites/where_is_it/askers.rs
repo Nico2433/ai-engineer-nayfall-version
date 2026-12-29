@@ -120,9 +120,9 @@ pub(super) const ASKERS: &[(&str, &str, &str, &str, &str, &str)] = &[
     (
         "rounds",
         "piercing-rounds-magazine",
-        "TGT=own(rec,put('gun-turret',4,-4)) TGT.insert{name='firearm-magazine',count=10} rec.defense.next_better=game.tick+10000000",
+        "TGT=own(rec,put('gun-turret',4,-4)) TGT.insert{name='firearm-magazine',count=10} rec.defense.next_better=game.tick+10000000 rec.defense.told_rounds,rec.defense.told_what=nil,nil",
         "rec.defense.next_better=0 mod('ammo_upgrade').upgrade(rec,e,{TGT})",
-        "if not T.over then if DONE() then T.over=true elseif rec.job==nil and e.crafting_queue_size==0 then T.from=T.from or game.tick if game.tick-T.from>3600 then T.over=true else rec.defense.next_better=0 local ok,err=pcall(mod('ammo_upgrade').upgrade,rec,e,{TGT}) if not ok then T.over,SAID=true,'asker error: '..tostring(err) end end end end",
+        "if not T.over then if DONE() then T.over=true elseif rec.job==nil and e.crafting_queue_size==0 then T.from=T.from or game.tick if game.tick-T.from>3600 then T.over=true else rec.defense.next_better=0 local ok,err=pcall(mod('ammo_upgrade').upgrade,rec,e,{TGT}) if not ok then T.over,SAID=true,'asker error: '..tostring(err) end end end end if T.over and SAID=='' then SAID=rec.defense.told_rounds or '' end",
         "e.get_item_count(IT)>=5 or TGT.valid and TGT.get_item_count(IT)>0",
     ),
     (
