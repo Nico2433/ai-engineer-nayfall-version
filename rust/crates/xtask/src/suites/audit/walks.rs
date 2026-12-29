@@ -385,6 +385,58 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         .await?;
     }
 
+    // What an order fetches from the kit chest to put somewhere isn't gear it keeps; what it is told to take is.
+    if wanted("fetched_kept") {
+        let out = modl(
+            server,
+            &format!(
+                "{HEAD}{CLEAR}local c = put('steel-chest', 6.5, 0.5) mod('memory').designate(rec, c, 'kit') c.insert{{name = 'firearm-magazine', count = 40}} \
+                 put('gun-turret', 3, 4) rec.defense = {{kit_on = false}} mod('tools').run(0, 'insert', {{x = 3, y = 4, item = 'firearm-magazine', count = 20}}) rcon.print('ok')"
+            ),
+        )
+        .await?;
+        check!("audit", out.trim() == "ok", "fetched_kept: {out}");
+        for (name, order) in [
+            (
+                "fetched_kept",
+                "mod('tools').run(0, 'take', {x = 6.5, y = 0.5, item = 'firearm-magazine', count = 5})",
+            ),
+            ("taken_kept", ""),
+        ] {
+            server
+                .until_every(name, 60.0, Duration::from_millis(250), async || {
+                    let out = modl(
+                        server,
+                        &format!("{HEAD}rcon.print(tostring(rec.job == nil))"),
+                    )
+                    .await?;
+                    Ok((out.trim() == "true").then_some(()))
+                })
+                .await?;
+            let out = modl(
+                server,
+                &format!("{HEAD}rcon.print(tostring((rec.defense.taken or {{}})['firearm-magazine'] ~= nil) .. ' ' .. s.find_entity('gun-turret', {{3, 4}}).get_item_count('firearm-magazine') .. ' ' .. e.get_item_count('firearm-magazine')) {order}"),
+            )
+            .await?;
+            let want = if order.is_empty() {
+                "true 20 5"
+            } else {
+                "false 20 0"
+            };
+            check!(
+                "audit",
+                out.trim() == want,
+                "{name}: marked, in the turret, in the pack: {out}, not {want}"
+            );
+            println!("ok {name}");
+        }
+        modl(
+            server,
+            &format!("{HEAD}rec.defense = nil e.clear_items_inside() rcon.print('ok')"),
+        )
+        .await?;
+    }
+
     // Mending with the last pack used up and none to be made: it stops, saying why, and isn't started again for half a minute.
     if wanted("packs_out") {
         let out = modl(

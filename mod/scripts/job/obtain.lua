@@ -57,7 +57,9 @@ local function takes(rec, st, lines, n)
   local out = {}
   for _, line in ipairs(lines) do
     local count = math.min(line.avail, n)
-    out[#out + 1], n = supply.step(rec, line, st.item, count), n - count
+    local step = supply.step(rec, line, st.item, count)
+    step.passing = true -- (fetched to be put somewhere: not gear it was told to take)
+    out[#out + 1], n = step, n - count
     if st.chests then st.chests[line.unit] = line.entity end
     if line.kit then st.kits[line.unit] = true end
   end
