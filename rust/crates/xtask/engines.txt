@@ -120,12 +120,9 @@
 1 where-from auto/autopilot_upkeep: whether there is coal for a round: goes in step 6
 1 where-from combat/ammo_upgrade: better rounds: goes in step 5
 5 where-from combat/clear_estimate: what a clear's estimate and its siege count: go in steps 5 and 9
-3 where-from combat/defense_artillery: artillery shells: go in step 5
 2 where-from combat/defense_status: arming looks whether there is any chest: goes in step 5
-2 where-from combat/mend: what a chest has for the pack: goes in step 5
 6 where-from combat/kit_fetch: arming's own choice among kit, given and base: goes in step 5
 4 where-from combat/kit_stock: the kit's restock and the chests gear goes back to: go in step 5
-1 where-from combat/vehicle: a vehicle's fuel and ammo: go in step 5
 1 where-from job/blueprint_place: a blueprint's bill: goes in step 7
 1 where-from job/blueprint_source: what the chests hold for a blueprint: goes in step 7
 3 where-from job/craft_gather: a craft's ingredients and the gear chest: go in step 3
@@ -205,6 +202,7 @@
 1 so-far auto/autopilot_keep: a pass that must not stop on labs
 1 so-far combat/kit_fetch: who may not wait: an urgent fortify, the upkeep, a report
 1 so-far job/craft_gather: it tells its asker what is still being looked for
+1 so-far combat/vehicle: only the item names it then asks the engine about; with no fuel found it waits for the look before saying none
 1 so-far core/kept: a local named part, not the flag
 1 look-clock job/look: the door's own wait for the clock's answer
 2 look-clock job/supply: supply handing the view's answer on as supply.ready

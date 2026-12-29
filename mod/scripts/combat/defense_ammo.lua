@@ -12,6 +12,9 @@ local gunproto = require("scripts.core.gun_proto")
 local by_type = require("scripts.core.built")
 local containers = require("scripts.core.containers")
 local jobs_supply = require("scripts.job.jobs_supply")
+local supply = require("scripts.job.supply")
+local choice = require("scripts.knowledge.supply_choice")
+local geometry = require("scripts.core.geometry")
 
 -- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.
 local AMMO_LOW, AMMO_FILL, AMMO_START = 10, 25, 10
@@ -109,5 +112,55 @@ end
 
 ---------------------------------------------------------------------------
 -- Equipment grids (armor and vehicles)
+
+---------------------------------------------------------------------------
+-- A mend's repair pack, a gun's shells and a vehicle's fuel and rounds are had where the engine says (job/supply, row `supplies`).
+
+-- supply.where's answer for `need` of `item`: "wait" with no lines while the base is still being looked through.
+function defense.supplies(rec, item, need, quality)
+  return supply.where(rec, {item = item, need = need, quality = quality, row = "supplies", anyway = supply.look_over(rec)})
+end
+-- How many the lines of answer `a` bring.
+function defense.supply_brings(a)
+  local n = 0
+  for _, line in ipairs(a.lines) do n = n + line.avail end
+  return n
+end
+-- Appends to `steps` the takes that bring `need` of `item` as answer `a` says, tagged `tag`.
+function defense.supply_takes(rec, a, item, need, steps, tag, quality)
+  local last = steps[#steps]
+  if not a.round then choice.route(a.lines, last and (last.from or last.x and last) or rec.entity.position) end
+  -- (A take that falls short is asked again; of another quality than normal there is nothing to ask again by.)
+  local more = not quality and {exclude = {}, row = "supplies"} or nil
+  for _, line in ipairs(a.lines) do
+    local n = math.min(line.avail, need)
+    if n > 0 then
+      local step = supply.step(rec, line, item, n, more)
+      step.quality, step.tag, step.bundle = quality, tag, #steps + 1
+      steps[#steps + 1], need = step, need - n
+    end
+  end
+end
+-- Why none of `item` is fetched though some lies somewhere (answer `a`): {code, facts}, or nil when nothing does.
+function defense.supply_no(a, item, need)
+  local dead = a.dead and a.dead[1]
+  if dead then
+    return {code = "death", facts = {item = item, n = dead.avail, at = {name = dead.entity.name, x = dead.x, y = dead.y}}}
+  end
+  local p = a.aside
+  if p then
+    return {code = p.put_away and "put_away" or "feeds", facts = {item = item, n = p.n, at = {name = p.entity.name, x = p.x, y = p.y}}}
+  end
+  return {code = "left", facts = {item = item, n = need}}
+end
+-- The sentence of supply_no's answer, made where it is told; nil when there is nothing to say.
+function defense.supply_said(rec, no)
+  local f = no.facts
+  local why = no.code == "death" and "the way there is sure death"
+    or no.code == "put_away" and "an order had it put there, so I leave it: take it from there first"
+    or no.code == "feeds" and "that chest keeps it for a machine that uses it: take it from there first"
+  if why then return f.n .. " " .. f.item .. " in the " .. f.at.name .. " at " .. geometry.short_text(f.at) .. ": " .. why end
+  return jobs.far_note and jobs.far_note(rec, f.item, f.n, true, true)
+end
 
 return {AMMO_FILL = AMMO_FILL, AMMO_LOW = AMMO_LOW, AMMO_START = AMMO_START, ARTILLERY_TYPES = ARTILLERY_TYPES, ATTACK_TOLD = ATTACK_TOLD, RADIUS_MAX = RADIUS_MAX, RING_SLACK = RING_SLACK, SHELL_FILL = SHELL_FILL, SHELL_LOW = SHELL_LOW, SHORT_TOLD = SHORT_TOLD, SPACE_FOR_SPLASH = SPACE_FOR_SPLASH, TURRET_TYPES = TURRET_TYPES, UPKEEP_TICKS = UPKEEP_TICKS, WALL_GAP = WALL_GAP, WALL_MAX = WALL_MAX, ammo_count = ammo_count, ammo_for = ammo_for, ammo_inventory = ammo_inventory, ammo_names = ammo_names, ammo_rank = ammo_rank, can_craft = can_craft, categories_of = categories_of, craft = craft, gun_rank = gun_rank, items_of_type = items_of_type, owned = owned, proto_categories = proto_categories, surplus_ok = surplus_ok, turret_categories = turret_categories, why_not = why_not}
