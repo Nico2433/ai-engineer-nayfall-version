@@ -137,11 +137,26 @@ local function report(job, stopped)
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
       "; fortify (urgent) if more reach the base.") or "Shelling draws the biters that are left to the guns: none reached me.") or nil}
 end
-local function finish(job, stopped, rec)
-  if rec then settle(rec, job) end
-  -- (Its turrets first: every way of ending with some standing picks them up, once, and reports after (stages.over). One
-  -- falling back doesn't wait for them: they are said as left.)
-  if not job.over and not (rec and rec.fall_back) then
+-- A siege's turrets take any target again.
+local function unfilter(job)
+  if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
+end
+-- It can't meet what comes: the clear is over, and the engineer gets away on top of it (`defense.fall_back`); back, it goes for the
+-- turrets (stages.over). Said at once: the report comes only then.
+local function fall_back(rec, job, why)
+  settle(rec, job)
+  unfilter(job)
+  job.over, job.over_why, job.stage, job.current = true, "falling back: " .. why, "over", nil
+  local n = 0
+  for _, t in ipairs(job.turrets or {}) do if t.valid then n = n + 1 end end
+  util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear", result = "I'm falling back: " .. why .. ". The clear is over" ..
+    (n > 0 and ("; once I'm away and it's safe I go back for my " .. n .. " turrets, or say where they stay") or "")})
+  defense.fall_back(rec, why)
+end
+local function finish(rec, job, stopped)
+  settle(rec, job)
+  -- (Its turrets first: every way of ending with some standing picks them up, once, and reports after (stages.over).)
+  if not job.over then
     for _, t in ipairs(job.turrets or {}) do
       if t.valid then
         job.over, job.over_why, job.stage, job.current = true, stopped, "over", nil
@@ -150,11 +165,13 @@ local function finish(job, stopped, rec)
     end
   end
   stopped = job.over_why or stopped
+  -- (A reaction that puts turrets down right after it takes them back: defense_reaction.)
+  rec.clear_ended = game.tick
   count_dead(job)
   -- (A sally says what it did itself, once: its end is otherwise quiet, as a fight that resumes what was set aside is.)
   local place = job.sally and storage.sally and storage.sally[job.sally]
   if place then place.done = game.tick end
-  if job.sally and rec then
+  if job.sally then
     util.emit(rec.id, "job_done", {job = job.describe,
       result = {units_killed = job.killed or 0, units_left = job.units_left, stopped = stopped, then_back_to = job.aside and job.aside.describe}})
   end
@@ -164,7 +181,9 @@ local function finish(job, stopped, rec)
     for _, t in ipairs(job.turrets or {}) do if t.valid then n = n + 1 end end
     stopped = job.siege.short .. ". " .. (n == 0 and "My turrets are taken back" or (n .. " of my turrets stay there: I couldn't get to them"))
   end
-  if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
+  unfilter(job)
+  -- (Its turrets went on while it got away: with nothing left standing it wasn't stopped.)
+  if job.over and job.total > 0 and #alive(job.all) == 0 then stopped = nil end
   -- (A hunt has no nests to count: what it killed is what it got done.)
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
   return report(job, stopped)
@@ -409,6 +428,28 @@ local function move(rec, job)
     return true
   end
 end
+-- The stages of a clear that are its fight: a hit there is part of the plan, and the stage sees to its health itself. In any other a
+-- bite has it react like any engineer, and the clear goes on after. (An enemy only in reach doesn't: near a nest its units are in reach
+-- on the way in by plan, and a reaction would put down the turrets the plan counts on. The reflex shoots them. `muster` and
+-- `siege_muster`, the walk to the safe spot, count too: after a retreat from there an assault went in on a roused nest and lost its turrets.)
+local CLEAR_FIGHT = {guard = true, muster = true, approach = true, wait = true, reload = true, advance = true, fight = true, flee = true, hunt = true,
+  siege_muster = true, siege_approach = true, siege_fire = true, atomic_go = true, atomic_fire = true, atomic_flee = true}
+
+-- Where the clear `job` stands in its fight, asked by whoever wants the engineer (job/jobs_break): "watching" (spidertrons sent
+-- ahead), "over" (only its turrets are left to fetch), "fighting" (one of those stages, or in a vehicle's seat; going back for turrets
+-- under a worm of the group is as much the plan as the way in was) or "between".
+local function fighting(rec, job)
+  if job.fleet then return "watching" end
+  if job.over then return "over" end
+  if rec.entity.vehicle or CLEAR_FIGHT[job.stage] then return "fighting" end
+  if job.stage == "recover" then
+    local at = job.stand or rec.entity.position
+    for _, t in ipairs(job.group or {}) do
+      if t.valid and enemies.is_gun(t.type) and util.distance(t.position, at) <= enemies.reach(t, 2) then return "fighting" end
+    end
+  end
+  return "between"
+end
 local stages = {}
 
-return {announce = announce, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

@@ -3,11 +3,10 @@ order core compat ui knowledge crew job production combat auto tool net events
 # The requires that go the other way: <file> <file it requires>. It may only shrink.
 crew/corpse job/jobs
 crew/roster job/jobs
-job/jobs_ghost_rules production/goals
+job/ground production/goals # whose ground a spot is (goals.reservation) is GROUND's to ask
 job/jobs_making production/goals
 job/jobs_policy production/goals
 job/kind_insert production/goals
 job/kind_place production/goals
-job/shut_in production/goals
 knowledge/warm combat/kit
 ui/director crew/engineer

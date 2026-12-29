@@ -261,6 +261,8 @@ function M.start(rec, kind, args, whose, waiting)
   job.then_job = waiting
   if waiting then waiting.waits_from = game.tick end
   job.kind, job.block, job.begun = kind, block, game.tick
+  -- (An order's, read now: its ticks run as whoever gave it.)
+  if not itself then job.asker = util.asker(rec) end
   job.on_surface = rec.entity.surface.index
   if auto then
     job.auto = auto
@@ -285,6 +287,7 @@ function M.start_after(rec, kind, args)
   local ok, job = pcall(kinds[kind].start, rec, args)
   if not ok then error(job, 0) end
   job.kind, job.waits_from, job.on_surface = kind, game.tick, rec.entity.surface.index
+  job.asker = util.asker(rec)
   -- (What waited behind the arming gives its place up, as to any newer order; the arming goes on.)
   local old, gone = arming.then_job, arming.then_job
   while gone do
@@ -317,17 +320,17 @@ function M.cancel(rec)
   return had and had.describe
 end
 
--- Stop, new chat, removal: that, and an order still waiting for its drills. Whoever stops is not overruled: a kind's `stopped`
--- takes what its job had still to do off the list that would start it again (a cut by anything else leaves the list alone).
+-- Whether a Stop holds it: until a new message, or Autopilot turned on.
+function M.still(rec) return rec.still == true end
+
+-- Stop, new chat, removal: that, and an order still waiting for its drills.
 -- `hold`: whether it goes back for no corpse by itself from now on, later deaths' too, until a message, the autopilot or recover_corpse lets
 -- it (true: the player's own Stop; false: the model ending what is being done under the autopilot). Nil: only for one lying now, or left by
 -- the body it is without.
 function M.stop(rec, hold)
+  if hold then rec.still = true end -- (a Stop: a new chat and a removal hand no `hold`)
   if hold == nil then hold = deaths.any(rec) or not (rec.entity and rec.entity.valid) end
   if hold then rec.corpse_held = true end
-  for _, job in ipairs(chain.jobs(rec)) do
-    if kinds[job.kind].stopped then kinds[job.kind].stopped(rec, job) end
-  end
   local st, had = rec.starter, M.cancel(rec)
   if st then
     M.drop_starter(rec, true)
@@ -550,17 +553,12 @@ local function left_behind(job, surface)
     " now: nothing of it goes on from here"
 end
 
-local FALL_STALE = 5 * 60
 local function tick_one(rec, eid)
   local e = rec.entity
   if e and e.valid and (game.tick + eid) % 15 == 0 then -- (by id: each engineer's searches on a tick of its own)
     engineer.defend(rec)
     engineer.care(rec, not M.may_break(rec, "armour")) -- (after `defend`, which may have taken it)
   end
-  -- (Fallen back from in the tick after it is marked, over whatever goes on by then. A mark left longer, a death between, is of
-  -- something long gone.)
-  if rec.fall_back and game.tick - rec.fall_back.tick > FALL_STALE then rec.fall_back = nil end
-  if rec.fall_back and e and e.valid and M.on_fall_back then M.on_fall_back(rec) end
   local job = rec.job
   -- (What an escape took down stays behind with the surface it was on: shut_in.lost leaves a ghost there.)
   if rec.escape and e and e.valid and rec.escape.surface and rec.escape.surface ~= e.surface.index then
@@ -574,7 +572,7 @@ local function tick_one(rec, eid)
     job.moved = true -- (autopilot's M.finished: no failure of the build order's)
     finish(rec, job, false, moved)
   elseif job and e and e.valid then
-    local ok, result = pcall(kinds[job.kind].tick, rec, job)
+    local ok, result = util.as(rec, job.asker, kinds[job.kind].tick, rec, job)
     if not ok and type(result) == "table" and result.pending then
       -- An order handing over to its drills (wait_for_drills): pending, not failed; the drills' build order
       -- starts it again. A queued task's order stays running: its task id goes with the order (rec.starter)

@@ -4,29 +4,22 @@ local lines = require("scripts.production.lines")
 local belt_line = require("scripts.production.belt_line")
 local fluid_line = require("scripts.production.fluid_line")
 local geometry = require("scripts.core.geometry")
-local util = require("scripts.core.util")
 local parts = require("scripts.knowledge.parts")
+local ground = require("scripts.job.ground")
 
 local P = {}
 
 function P.init(_, shared)
-  local PASSABLE = shared.PASSABLE
   local block_places = shared.block_places
   local cell_tasks = shared.cell_tasks
 
-  local function in_the_way(e, places)
+  -- The first thing on a place of a goal's plan that GROUND says takes its ground, or nil.
+  local function in_the_way(rec, places)
     for _, pl in ipairs(places) do
-      local proto, at = prototypes.item[pl[1]].place_result, pl[2]
-      if not util.standing(e.surface, e.force, proto.name, at.position) and not e.surface.can_place_entity{name = proto.name,
-          position = at.position, direction = at.direction, force = e.force, build_check_type = defines.build_check_type.manual} then
-        local p = at.position
-        for _, x in ipairs(geometry.in_the_way(e.surface, proto, p, geometry.direction_index(at.direction))) do
-          if not PASSABLE[x.type] and x.type ~= "resource" and x.type ~= "item-entity"
-              and not (x.type == proto.type and math.abs(x.position.x - p.x) < 0.1 and math.abs(x.position.y - p.y) < 0.1) then
-            return x
-          end
-        end
-      end
+      local at = pl[2]
+      local by = ground.at(rec, {name = prototypes.item[pl[1]].place_result.name, position = at.position,
+        direction = geometry.direction_index(at.direction)}, "goal").by
+      if by then return by.entity end
     end
   end
   shared.in_the_way = in_the_way
@@ -45,7 +38,23 @@ function P.init(_, shared)
   -- Whether `goal` has a plan of places whose ground is still free.
   function goals.plan_fits(rec, goal)
     local places = plan_places(rec, goal)
-    return places ~= nil and not in_the_way(rec.entity, places)
+    return places ~= nil and not in_the_way(rec, places)
+  end
+
+  -- Whether a part of `goal`'s plan still has to go up where a `name` at `position` would take `foot`: not the very one it has
+  -- planned there, nor one a player took out.
+  function goals.part_ahead(rec, goal, name, position, foot)
+    local places, e = goal and plan_places(rec, goal), rec.entity
+    for _, pl in ipairs(places or {}) do
+      local planned, at = prototypes.item[pl[1]].place_result, pl[2]
+      local own = planned.name == name and math.abs(at.position.x - position.x) < 0.1 and math.abs(at.position.y - position.y) < 0.1
+      if not (own or parts.removed_at(goal, at.position)) and not parts.served(e.surface, e.force, planned.name, at.position,
+            geometry.direction_index(at.direction))
+          and geometry.overlaps(geometry.footprint(planned, at.position, geometry.direction_index(at.direction) or 0), foot) then
+        return true
+      end
+    end
+    return false
   end
 
   -- What still has to go up of `goal`'s plan, by item, but what a player took out; nil with no plan or nothing left of it.

@@ -42,23 +42,31 @@ pub(super) async fn acid_fight(
         "{'submachine-gun',1},{'firearm-magazine',200}",
     )
     .await?;
-    let spawn = |n: &str| {
+    // (Lua that tops the spitters round `e` up to `n`.)
+    let fill = |n: u32| {
         format!(
-            "local s=game.surfaces[1] local e={E} if not (e and e.valid) then rcon.print(0) return end local have=#s.find_entities_filtered{{name='{enemy}'}} for i=have+1,{n} do local u=s.create_entity{{name='{enemy}',position={{e.position.x+14+(i%3),e.position.y+i*2-7}},force='enemy'}} if u.commandable then u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end end rcon.print(1)"
+            "local s=game.surfaces[1] local have=#s.find_entities_filtered{{name='{enemy}'}} for i=have+1,{n} do local u=s.create_entity{{name='{enemy}',position={{e.position.x+14+(i%3),e.position.y+i*2-7}},force='enemy'}} if u.commandable then u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end end"
         )
     };
-    server.lua(&spawn(&start.to_string())).await?;
+    server
+        .lua(&format!("local e={E} {} rcon.print(1)", fill(start)))
+        .await?;
     server
         .lua(&format!("local e={E} e.damage(2,game.forces.enemy,'physical',game.surfaces[1].find_entities_filtered{{name='{enemy}'}}[1]) rcon.print(1)"))
         .await?;
+    // Refilled every half second for the first three quarters of the fight, by the game's own ticks: from the test's side it came
+    // whenever a poll got through, so round wherever the engineer had got to by then.
     // Every tick: how long it stays put with a spitter in range or acid under its feet. (Samples half a second apart can't tell:
     // kiting doubles back on itself when it changes side, and walks slowly while firing with acid on it.)
     server
         .lua(&format!(
-            "storage.still={{now=0,longest=0}} script.on_nth_tick(1,function() local a=storage.still local e={E} if not (e and e.valid) then return end \
+            "storage.still={{now=0,longest=0,t=0}} script.on_nth_tick(1,function() local a=storage.still local e={E} if not (e and e.valid) then return end \
+             a.t=a.t+1 if a.t%30==0 and a.t<={until} then {fill} end \
              local p,l=e.position,a.last a.last={{x=p.x,y=p.y}} \
              if l and math.abs(p.x-l.x)+math.abs(p.y-l.y)<0.01 and (e.surface.count_entities_filtered{{name='{enemy}',position=p,radius=28}}>0 \
-             or e.surface.count_entities_filtered{{type='fire',position=p,radius=1.2}}>0) then a.now=a.now+1 a.longest=math.max(a.longest,a.now) else a.now=0 end end) rcon.print(1)"
+             or e.surface.count_entities_filtered{{type='fire',position=p,radius=1.2}}>0) then a.now=a.now+1 a.longest=math.max(a.longest,a.now) else a.now=0 end end) rcon.print(1)",
+            until = seconds * 45,
+            fill = fill(refill),
         ))
         .await?;
     let mut a = Acid {
@@ -75,9 +83,6 @@ pub(super) async fn acid_fight(
     let began = tick(server).await?;
     for n in 0..seconds * 2 {
         wait_ticks(server, 30).await?;
-        if refill > 0 && n < seconds * 3 / 2 {
-            server.lua(&spawn(&refill.to_string())).await?;
-        }
         let r = server
             .lua_json(&format!(
                 "local e={E} if not (e and e.valid) then rcon.print('{{}}') return end local s=e.surface \

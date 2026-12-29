@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
+local job_chain = require("scripts.core.job_chain")
 local crafts = require("scripts.crew.crafts")
 local jobs_policy = require("scripts.job.jobs_policy")
 local gunproto = require("scripts.core.gun_proto")
@@ -59,8 +60,8 @@ end
 local function free(rec, s, other)
   local e = rec.entity
   if not (e and e.valid and e.surface.index == s.surface and e.force.index == s.force) then return false, "it isn't where I am" end
-  -- (Hurt, or about to fall back: it doesn't ask.)
-  if e.health < e.max_health * 0.5 or rec.fall_back then return false, "I'm hurt" end
+  -- (Hurt: it doesn't ask.)
+  if e.health < e.max_health * 0.5 then return false, "I'm hurt" end
   local job = rec.job
   if not jobs.may_break(rec, "sally", other) then
     if crafts.held(rec) then return false, "I was stopped, and until a new message or Autopilot turned on I only do what I'm asked" end
@@ -101,7 +102,8 @@ local function wanted(s) return s.last - s.first >= COVERED_AFTER or not covered
 
 local function running(s)
   local rec = s.by and storage.engineers[s.by]
-  return rec ~= nil and s.job ~= nil and rec.job == s.job
+  -- (A hunt set aside, by a retreat or a reaction, is still on it.)
+  return rec ~= nil and s.job ~= nil and job_chain.find(rec, function(job) return job == s.job end) ~= nil
 end
 -- Gone to a moment ago without a kill: not again yet.
 local function spent(s)

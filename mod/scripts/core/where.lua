@@ -217,6 +217,31 @@ function M.base(rec, asker, since)
   return {x = found.x, y = found.y, left = found.left, top = found.top, right = found.right, bottom = found.bottom, which = which}
 end
 
+-- A named place (the base, the start, a remembered place) is where one goes, not a point to stand on: its middle is often a
+-- building. With no way to the point itself, whoever goes there tries free ground round it, one spot at a time: the nearest to the
+-- point, then these many tiles from it toward itself. (Each is one more path asked for, only after the pathfinder has said no. The
+-- goal is free ground: with a goal inside a building the pathfinder's radius finds a way at some sizes and none at larger ones.)
+-- Last of all, where it already stands, if that is within the last of them.
+local NEAR = {0, 8, 16, 32}
+
+-- The next spot after the `tried` already asked, for a body `name` coming from `from`: the spot and the new count, or nil.
+function M.beside(surface, name, point, from, tried)
+  local far = geometry.distance(from, point)
+  for i = tried + 1, #NEAR do
+    if NEAR[i] < far then
+      local spot = surface.find_non_colliding_position(name, geometry.toward(point, from, NEAR[i]), 8, 0.5)
+      if spot then return spot, i end
+    end
+  end
+  if tried <= #NEAR and far <= NEAR[#NEAR] then return {x = from.x, y = from.y}, #NEAR + 1 end
+end
+
+-- What is said of having got to `at` instead of the named place's `point`.
+function M.short_of(point, at)
+  return geometry.short_text(point) .. " itself can't be reached: I stopped " .. math.floor(geometry.distance(at, point) + 0.5) ..
+    " tiles from it, on ground I found a way to"
+end
+
 -- What someone who asks to go to the base is told when there is none.
 function M.no_base(e)
   return "There is no base on " .. e.surface.name .. " yet: nothing of your force's is built here. The start is at " ..

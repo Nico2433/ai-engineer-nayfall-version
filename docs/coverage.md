@@ -123,7 +123,8 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Uses the base's grid for goal research | Lab placement | `production/cells_labs.lua` | `base-labs/own`: its own lab on the base's power | tested |
 | Runs crafting machines powered by piped steam, on a line of the owner's or its own furnace's | Machine choice | `production/piped_column.lua` | `planets/steam-join`, `planets/steam-supply` (Lignumis); boiler and upkeep: [plan](plans/steam-science.md) | tested |
 | Powers a lab on Nauvis with trees but no coal patches or coal-bearing rocks | Keep-busy | `production/goals_capabilities.lua`, `auto/autopilot_steam.lua` | `planets/no-coal-ore`: the lab is connected and has energy | tested |
-| Switches from wood to coal when a patch is charted and back when it runs out | Fuel choice | `knowledge/sources.lua`, `production/goals_capabilities.lua` | `planets/wood-base`: an uncharted patch doesn't count | tested |
+| Switches from wood to coal when a patch is charted and back when it runs out | Fuel choice | `knowledge/sources.lua`, `knowledge/fuel.lua` | `planets/wood-base`: an uncharted patch doesn't count | tested |
+| Uses the wood it carries when the world's fuel is gone for good, instead of waiting for it | Fuel choice | `knowledge/fuel.lua`, `production/goals_capabilities.lua` | `planets/coal-gone`: the rock that gave the only coal is mined out | tested |
 | Coal carried or in its chests goes before wood is gathered, for drills too; coal put away by order stays | Fuel choice | `production/goals_capabilities.lua`, `auto/autopilot_upkeep.lua` | `keep-fed`: patches gone, coal in the pack, in a far chest, and in a chest it was ordered to fill | tested |
 | Uses carried wood instead of fetching coal for a furnace, not a drill | Refuelling | `auto/autopilot_upkeep.lua` | `planets/wood-base`: checks the planned inserts and that rocket fuel isn't substituted | tested |
 | Never offers a drill a fuel `insert` keeps out of it, on whatever map | Refuelling | `production/goals_capabilities.lua` (`drill_refuses`) | `keep-fed` → [round.rs](../rust/crates/xtask/src/suites/keep_fed/round.rs) `BESIDE` | tested |
@@ -177,7 +178,9 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Fires an empty tank's guns remotely | `drive` | `combat/vehicle_remote.lua` | `defense/remote-engine`: no shot, no damage | not there |
 | Moves a spidertron across water | `drive` | `combat/vehicle.lua` | `defense/spider`: within five tiles | tested |
 | Fires rockets from a spidertron's trunk during a clear | `clear` | `combat/defense_vehicle.lua` | `defense/vehammo`, opt-in `spider-trunk` | tested |
+| A Stop holds mending, and what is damaged isn't forgotten: a new message or Autopilot lets it go | Stop | `job/jobs.lua`, `job/jobs_break.lua` | `defense/stopmend` | tested |
 | Uses repair packs after hitting friendly walls | Collision repairs | `combat/mend.lua` | `defense/hit` | tested |
+| A bite on a silo, a tank, a logistic chest or another building of a base is an attack on it, and it is mended | Attack reports and repairs | `events/events_combat.lua`, `combat/mend.lua` | `defense/bittensilo` | tested |
 | Equips one vehicle and remembers which one across a supply trip | `defense arm` | `combat/defense_arm.lua` | `defense/c79-vehicle`, `defense/armchests` | tested |
 | Restores a hidden driver after using the seat | `drive` | `crew/vehicle_route.lua` | `vehicle-seat`: the pilot drives it again | tested |
 | Tracks a named vehicle through an AAI swap | `memory vehicle` | `crew/memory_vehicles.lua` | `vehicle-seat`: still remembered, driven by its name | tested |

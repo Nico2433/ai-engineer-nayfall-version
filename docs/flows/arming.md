@@ -17,7 +17,10 @@
 flowchart TD
   arm([Told to arm itself, or a fight needs it]):::start --> near{Enemies near?}:::ask
   near -->|yes| wear[Puts on the best of its pack at once; no trip]:::act
-  near -->|no| wants{"Something better in its chests, a vehicle to fit, or spare ammo to put back? (None of it while an order waits for its drills.)"}:::ask
+  near -->|no| seen{Is the base looked through?}:::ask
+  seen -->|no| waits[Waits for the look, ten seconds at most]:::act
+  waits --> wants
+  seen -->|yes, or a clear asks| wants{"Something better in its chests, a vehicle to fit, or spare ammo to put back? (None of it while an order waits for its drills.)"}:::ask
   wants -->|no| wear
   wants -->|yes| far{Chests far off, and a vehicle at hand?}:::ask
   far -->|yes| ride[Rides there]:::act
@@ -40,6 +43,7 @@ flowchart TD
 |---|---|---|
 | `arm`, `near` | `combat/defense_status.lua` `run`, `arm_up`; `combat/kit_stock.lua` `chased` | `defense/arm`, `defense/chased` |
 | `wear` | `combat/defense_status.lua` `equip_all`; `combat/defense_arm.lua` `arm`, `wear_best`; `combat/kit_roles.lua` `fill_guns` | `defense/arm`, `defense/kit` |
+| `seen`, `waits` | `combat/defense_look.lua` `arm_first`; a clear judges its fight again by itself (`combat/clear_stages.lua` `gather`) | `far-stock/look` |
 | `wants` | `combat/kit_fetch.lua` `fetch_plan` | `defense/armchests`, `defense/kitchests` |
 | `far`, `ride` | `combat/defense_status.lua` `arm_up` | `defense/c79-ride` |
 | `walk`, `take` | `combat/defense_status.lua` `arm_up` | `defense/armchests` |
@@ -59,7 +63,7 @@ flowchart TD
   over -->|no| left{Its pack left here before a trip?}:::ask
   left -->|yes| fetch([Fetches what it needs of it]):::good
   left -->|no| wear[Puts on the best it holds]:::act
-  wear --> raw{"Do its own chests, given ones or the base hold what the kit lacks, or its materials?"}:::ask
+  wear --> raw{"Do its own chests, given ones or the base, near, hold what the kit lacks, or its materials?"}:::ask
   raw -->|yes| restock([Fetches them]):::good
   raw -->|no| make{Can it craft a missing piece from what is spare?}:::ask
   make -->|yes| craft([Crafts a few]):::good
@@ -77,7 +81,7 @@ flowchart TD
 | `over`, `chest` | `combat/kit_stock.lua` `give_back_idle`, `hoard`, `stow` | `defense/c79-hoard` |
 | `left`, `fetch` | `combat/kit_stock.lua` `fetch_left`; `crew/left_pack.lua` `here` | `travel-flight` |
 | `wear` | `combat/defense_arm.lua` `arm`; `combat/kit_roles.lua` `fill_guns` | `defense/kit` |
-| `raw`, `restock` | `combat/kit_stock.lua` `restock`; `job/supply.lua` `take_steps` | `audit/kit_restock` |
+| `raw`, `restock` | `combat/kit_stock.lua` `restock`; `job/supply.lua` `take_steps` | `audit/kit_restock`, `far-stock/look` |
 | `make`, `craft` | `combat/kit_stock.lua` `deficits` | `defense/crafted`, `defense/kit-surplus` |
 | `rest` | `combat/kit_stock.lua` `signature`, `in_own_chests` | `defense/kit-idle` |
 
@@ -164,7 +168,7 @@ A shot is called off when something of its own comes into the blast after the or
 ```mermaid
 flowchart TD
   hurt([Something of the base is damaged by an attack, or by its own vehicle]):::start --> note[Remembered at its place, for whoever is free first]:::act
-  note --> idle{Idle, and the turrets loaded?}:::ask
+  note --> idle{Idle, not stopped, and the turrets loaded?}:::ask
   idle -->|no| wait([Stays remembered]):::good
   idle -->|yes| robots{Can robots mend it?}:::ask
   robots -->|yes| theirs([Left to them]):::good
@@ -183,8 +187,8 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `hurt`, `note` | `knowledge/guard_places.lua` `damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/hit`, `defense/damagescope` |
-| `idle`, `wait` | `combat/mend.lua` `repairs` | `defense/hit` |
+| `hurt`, `note` | `knowledge/base_types.lua` (the types watched) and `events/events_combat.lua`; `knowledge/guard_places.lua` `damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/bittensilo`, `defense/hit`, `defense/damagescope` |
+| `idle`, `wait` | `combat/mend.lua` `repairs`; `job/jobs.lua` `still` (a Stop holds mending) | `defense/hit`, `defense/stopmend` |
 | `robots`, `theirs` | `combat/mend.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
 | `held`, `said` | `combat/mend.lua` `packs_to_be_had`, `repairs` | `defense/nopacks`, `defense/repair-list` |
 | `mend`, `done` | `combat/mend.lua` `repair_pack` | `defense/hit` |

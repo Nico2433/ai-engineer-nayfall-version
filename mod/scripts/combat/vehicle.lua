@@ -9,6 +9,7 @@ local places = require("scripts.knowledge.guard_places")
 local util = require("scripts.core.util")
 local base_supply = require("scripts.job.base_supply")
 local geometry = require("scripts.core.geometry")
+local locate = require("scripts.core.where")
 local copies = require("scripts.core.copy")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
@@ -398,7 +399,8 @@ defense.combat_drive = M.orbit
 
 
 -- The vehicle a drive takes is the one it last drove from then on (memory).
-local function driven(rec, job)
+local function driven(rec, job, args)
+  job.named = args.named
   memory.drove(rec, job.vehicle)
   return job
 end
@@ -429,7 +431,7 @@ jobs.kinds.drive = {
     -- Called by remote: a vehicle that nobody sits in and whose prototype allows remote driving goes to the point by itself - what a
     -- player does from the map, with no remote item needed here (the spidertron's shortcut gives it free once its technology is
     -- researched). One that doesn't allow it (the base car) is driven from the seat.
-    if M.by_remote(rec, v, args) then return driven(rec, remote.start(rec, v, target)) end
+    if M.by_remote(rec, v, args) then return driven(rec, remote.start(rec, v, target), args) end
     -- A vehicle of ours farther off that could be called is brought to the engineer first (the arm's ride): `call`, then the ride.
     local called = args.ride and util.distance(e.position, v.position) > RIDE_NEAR and e.vehicle ~= v and remote.refusal(rec, v) == nil
     local fuel = v.get_fuel_inventory()
@@ -447,19 +449,19 @@ jobs.kinds.drive = {
     local fetch = wanted_from_chests(rec, v)
     if #fetch > 0 and not (args.enter or called) then
       return driven(rec, {target = target, vehicle = v, leave = args.leave ~= false, stage = "fetch", fetch = fetch,
-        describe = "driving the " .. route.name(v) .. " to " .. geometry.short_text(target) .. " (fetching fuel and ammo first)"})
+        describe = "driving the " .. route.name(v) .. " to " .. geometry.short_text(target) .. " (fetching fuel and ammo first)"}, args)
     end
     if args.enter then
       return driven(rec, {target = {x = v.position.x, y = v.position.y}, vehicle = v, leave = false, stage = e.vehicle == v and "drive" or "approach",
-        describe = "getting into the " .. route.name(v)})
+        describe = "getting into the " .. route.name(v)}, args)
     end
     if called then
       remote.start(rec, v, util.pos(e.position))
       return driven(rec, {target = target, vehicle = v, leave = args.leave ~= false, stage = "call", call_to = util.pos(e.position),
-        describe = "calling the " .. route.name(v) .. " to me by remote, then driving it to " .. geometry.short_text(target)})
+        describe = "calling the " .. route.name(v) .. " to me by remote, then driving it to " .. geometry.short_text(target)}, args)
     end
     return driven(rec, {target = target, vehicle = v, leave = args.leave ~= false, stage = e.vehicle == v and "drive" or "approach",
-      describe = "driving the " .. route.name(v) .. " to " .. geometry.short_text(target)})
+      describe = "driving the " .. route.name(v) .. " to " .. geometry.short_text(target)}, args)
   end,
   -- (What a remote trip left moving - a car keeps its last riding_state - stops when the job ends, however it ends.)
   release = remote.release,
@@ -538,6 +540,7 @@ jobs.kinds.drive = {
           supplied = job.supplied and #job.supplied > 0 and job.supplied or nil,
           damaged = places.broken(rec, true)[1] and "it hit buildings of yours on the way: they are remembered and I repair them when idle, from repair packs" or nil,
           goal_moved = job.goal_moved,
+          short = job.point and locate.short_of(job.point, v.position) or nil,
           clearance = job.margin_dropped and "no route kept a margin from buildings: drove the tightest one" or nil,
           note = (not job.leave) and "Still in the vehicle: call drive with leave true to get out." or nil}
       end

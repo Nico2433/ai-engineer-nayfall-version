@@ -1,5 +1,6 @@
 -- Tools that look: observe (with its machine and ghost summaries), find, marks, memory, inventory.
 local access = require("scripts.core.access")
+local core_proto = require("scripts.core.proto")
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local route = require("scripts.crew.vehicle_route")
@@ -12,6 +13,7 @@ local turret_posts = require("scripts.knowledge.turret_posts")
 local hostility = require("scripts.core.enemies")
 require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
+local places = require("scripts.knowledge.guard_places")
 local autopilot = require("scripts.auto.autopilot")
 local crafts = require("scripts.crew.crafts")
 local power = require("scripts.knowledge.power")
@@ -116,7 +118,7 @@ local function ghost_summary(rec, found)
       k.count = k.count + 1
       local d = util.distance(e.position, g.position)
       if not k.d or d < k.d then k.d, k.nearest = d, util.pos(g.position) end
-      local item, n = jobs.ghost_item(g)
+      local item, n = core_proto.ghost_item(g)
       local reserved = jobs.ghost_reserved(rec, g)
       if reserved then
         local b = blocked[reserved.key]
@@ -223,11 +225,12 @@ local function people_near(rec, radius)
   return #out > 0 and out or nil
 end
 
--- What a Stop still holds back, in words, or nil: the standing orders, and the walk back to a corpse.
+-- What a Stop still holds back, in words, or nil: the standing orders, the walk back to a corpse, and mending.
 local function stop_holds(rec)
   local held = {}
   if rec.keep_held and (memory.keeping(rec)[1] or memory.replacing(rec)) then held[#held + 1] = "standing orders" end
   if rec.corpse_held and deaths.any(rec) then held[#held + 1] = "the walk back to your corpse" end
+  if jobs.still(rec) and places.broken(rec, true)[1] then held[#held + 1] = "mending what is damaged" end
   if held[1] then return table.concat(held, " and ") .. ": " .. deaths.HELD end
 end
 

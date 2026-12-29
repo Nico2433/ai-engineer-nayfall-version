@@ -148,6 +148,11 @@ local function person_arg(rec, args, asked)
   unknown(rec, player, several)
 end
 
+-- Whether the order is its owner's, who alone gets what the kit chest holds.
+local function owners_order(rec)
+  return select(2, util.asking(rec)) == "owner"
+end
+
 -- Hand-craft one of a building, as a player's build would.
 local function craft_one(rec, name)
   -- (A job's own build: never refused, even by the build order, whose own crafting ends quietly: no crafting_done to wake the AI.)
@@ -205,6 +210,7 @@ end
 P.HAND_MAX = HAND_MAX
 P.INSERT_BATCH = INSERT_BATCH
 P.by_build_order = by_build_order
+P.owners_order = owners_order
 P.by_itself = by_itself
 P.craft_one = craft_one
 P.from_patch = from_patch

@@ -335,7 +335,7 @@ function stages.fleet(rec, job)
       end
     end
     if out and game.tick - job.since < WAY_HOME then return end
-    return finish(job, job.ending, rec)
+    return finish(rec, job, job.ending)
   end
   -- (Home early: it stops being watched once it is there.)
   if #fighting == 0 then return head_home(job, "none of them can go on") end

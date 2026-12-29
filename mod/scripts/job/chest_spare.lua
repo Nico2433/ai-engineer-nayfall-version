@@ -5,6 +5,7 @@ local util = require("scripts.core.util")
 local group = require("scripts.core.group")
 local core_proto = require("scripts.core.proto")
 local feeders = require("scripts.core.feeders")
+local geometry = require("scripts.core.geometry")
 
 local M = {}
 
@@ -42,6 +43,17 @@ local function fed_by(chest)
     for _, to in ipairs(feeders.into(x)) do out[#out + 1] = to end
   end
   return out
+end
+
+-- A take that left `chest` none of `item` leaves a machine it is kept for without: named in `into`, by the chest's unit.
+function M.emptied(into, chest, item)
+  if not (into and chest and chest.valid and containers.is_chest(chest.type)) or chest.get_item_count(item) > 0 then return end
+  for _, m in ipairs(fed_by(chest)) do
+    if m.valid and needs(m, item) then
+      into[chest.unit_number] = "the " .. m.name .. " at " .. geometry.short_text(m.position)
+      return
+    end
+  end
 end
 
 -- How many of `item` other engineers' running steps are still to take from `chest`.
