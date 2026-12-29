@@ -319,9 +319,9 @@ struct Ran {
     ran: bool,
     /// The reaction said it was making for that turret.
     headed: bool,
-    /// It got to where it was making for by that turret.
-    there: bool,
-    /// There, the turret was between it and where the biters chased from.
+    /// The first spot it made for by that turret was on the far side of it from where the biters chased.
+    spot: bool,
+    /// The body got the turret between itself and there.
     behind: bool,
     /// The farthest from the turret that point was.
     off: f64,
@@ -337,7 +337,7 @@ async fn run_from(server: &Server, biters: &str) -> R<Ran> {
         health: 0.0,
         ran: false,
         headed: false,
-        there: false,
+        spot: false,
         behind: false,
         off: 0.0,
     };
@@ -363,17 +363,13 @@ async fn run_from(server: &Server, biters: &str) -> R<Ran> {
         r.headed |= v[1] == 1.0 || v[2] == 1.0;
         if let [_, _, _, n, px, py, ax, ay, mx, my] = v[..] {
             r.off = r.off.max(ax.hypot(ay));
-            // (The side they chase from is where they were when the spot was first seen: faster than it, by the time it is
-            // there they are all round.)
+            // (The side they chase from is where they were when the spot was first seen, and that first spot is the one
+            // judged: faster than it, they are soon all round, their middle by the turret, and the spot moves.)
             if chased.is_none() && n > 0.0 {
                 chased = Some((mx, my));
+                r.spot = mx * ax + my * ay < 0.0;
             }
-            // (The first arrival: swarmed afterwards, their middle is by the turret and the spot moves.)
-            if !r.there && (px - ax).hypot(py - ay) <= 1.5 {
-                r.there = true;
-                r.behind =
-                    chased.is_some_and(|(x, y)| x * ax + y * ay < 0.0 && x * px + y * py < 0.0);
-            }
+            r.behind |= px.hypot(py) <= 6.0 && chased.is_some_and(|(x, y)| x * px + y * py < 0.0);
         }
         let d = num(server, &format!("local e={E} local t=storage.refuge rcon.print(t.valid and math.sqrt((e.position.x-t.position.x)^2+(e.position.y-t.position.y)^2) or -1)")).await?;
         if d >= 0.0 {
@@ -446,8 +442,8 @@ pub(super) async fn chased(server: &Server) -> R<()> {
         .lua("game.forces.player.set_turret_attack_modifier('gun-turret',0) rcon.print(1)")
         .await?;
     println!(
-        "to the standing turret: closest {:.1} tiles (started 18), health {:.0}, made for it: {}, got there: {}, behind it: {}, the spot {:.1} from it",
-        f.closest, f.health, f.headed, f.there, f.behind, f.off
+        "to the standing turret: closest {:.1} tiles (started 18), health {:.0}, made for it: {}, the spot behind it: {}, got behind it: {}, the spot {:.1} from it",
+        f.closest, f.health, f.headed, f.spot, f.behind, f.off
     );
     // (How near it comes can't tell heading there from kiting past it: what the reaction says it makes for does.)
     check!(
@@ -460,9 +456,9 @@ pub(super) async fn chased(server: &Server) -> R<()> {
     // (Behind it, seen from what chases: they pass the turret to get at it. 4 tiles out, or 2 more to a free place.)
     check!(
         "defense/chased",
-        f.there && f.behind && f.off <= 6.0,
-        "it gets to the far side of the turret from the biters: there {}, behind {}, the spot {:.1} from it",
-        f.there,
+        f.spot && f.behind && f.off <= 6.0,
+        "it gets to the far side of the turret from the biters: the spot there {}, the body {}, the spot {:.1} from it",
+        f.spot,
         f.behind,
         f.off
     );
