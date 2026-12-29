@@ -423,6 +423,11 @@ pub async fn run() -> R<()> {
                 .server(StartOptions::port(ports::DEFENSE_ATOMIC), atomic)
                 .await?;
         }
+        if wanted("rocketwalled") {
+            session
+                .server(StartOptions::port(ports::DEFENSE_ATOMIC), rocket_walled)
+                .await?;
+        }
         if wanted("siege") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
@@ -614,7 +619,7 @@ pub(super) const VA: [&str; 5] = ["scene", "volley", "gun", "cost", "probe"];
 pub(super) const CASES: &[&str] = &[
     "remote-engine", "remote", "remote-mods", "audit", "loadout", "threat", "bites", "combat", "capsules", "artyhold",
     "mendpack", "vehammo", "clear", "perf", "damagescope", "guard", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
-    "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
+    "reload", "gridkeep", "choice", "atomic", "rocketwalled", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
     "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "meets", "meetshunt", "fewrounds", "farnests", "gunloop", "deadgun", "gungoal", "gpast", "gorder", "gauto", "gdone", "gcodes", "gunseen", "gring", "gleft", "arms", "armchests", "armshort", "armslots", "armkeep", "armcut", "armoff",
