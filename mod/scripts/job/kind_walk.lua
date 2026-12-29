@@ -45,7 +45,7 @@ local kind_walk = {
     if approach(rec, job, job.target, job.radius or 1.5, not job.loose) then
       local at = rec.entity.position
       return {position = util.pos(at),
-        note = util.distance(at, job.target) > job.radius + 4 and job.walk.goal and locate.short_of(job.target, at) or nil}
+        note = util.distance(at, job.target) > (job.radius or 1.5) + 4 and job.walk.goal and locate.short_of(job.target, at) or nil}
     end
   end,
 }
