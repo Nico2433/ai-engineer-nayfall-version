@@ -105,6 +105,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - Bitten, it runs to its turrets without slowing down to shoot, and stands behind them.
     - With "Take from the force's production" on, it no longer says your chests lack something before it has looked through them.
     - Better turret ammo is no longer held back for ever by a destroyed thing or a guard turret that can't be put up: after 5 minutes with nothing lost or restored, it is made.
     - A destroyed building with a better one of its kind already in its place no longer starts an empty job over and over.
