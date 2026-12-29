@@ -351,7 +351,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local count, asked = H.count, 0
         H.count = function(...) asked = asked + 1 return count(...) end
         e.selected_gun_index = 2
-        local ok, err = pcall(function() for _ = 1, 40 do K.select(rec) end end)
+        local ok, err = pcall(function() for _ = 1, 40 do mod('engineer').select_gun(rec) end end)
         local shooting, list = asked, K.slot_roles(e)
         H.count = count
         local index, engaged = e.selected_gun_index, rec.engage and rec.engage.slot

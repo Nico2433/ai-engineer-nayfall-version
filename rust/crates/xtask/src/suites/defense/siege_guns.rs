@@ -109,7 +109,7 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
     biter(server, "behemoth-biter", 28.0).await?;
     let asked = modl(server, "local r=storage.engineers[0] local e=r.entity local K=mod('defense').kit \
         r.job={kind='clear',stage='siege_muster',plan={method='siege',gun=2,ammo='rocket',mags=10}} mod('clear').keeps(r.job) \
-        local function gun() r.engage=nil local x=K.engage(r) return x and x.gun or 'none' end \
+        local function gun() r.engage=nil local x=mod('engineer').engage(r) return x and x.gun or 'none' end \
         local out=gun() e.get_inventory(defines.inventory.character_ammo)[2].count=15 out=out..' '..gun() \
         e.get_inventory(defines.inventory.character_ammo)[2].count=8 e.health=e.max_health*0.3 out=out..' '..gun() \
         r.job=nil r.engage=nil e.health=e.max_health rcon.print(out)").await?;

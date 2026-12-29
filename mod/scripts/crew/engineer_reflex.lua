@@ -112,8 +112,8 @@ function M.sight(rec)
   if M.locked(rec.job) or (e.vehicle and e.vehicle.valid) then return {} end
   -- (capsule.lua: grenades, poison, slowdown and combat robots thrown at what is near.)
   if F.use_capsules then F.use_capsules(rec) end
-  -- (kit.lua picks which of the three guns is in hand for the nearest enemy.)
-  if F.select_gun then F.select_gun(rec) end
+  -- (crew/shot picks which of the three guns is in hand for the nearest enemy.)
+  F.select_gun(rec)
   local index = e.selected_gun_index
   local gun = index and e.get_inventory(defines.inventory.character_guns)[index]
   local ammo = index and e.get_inventory(defines.inventory.character_ammo)[index]
@@ -132,7 +132,7 @@ function M.sight(rec)
       if F.may_shoot(rec, u) then near[#near + 1] = u end
     end
     target = geometry.nearest(near, e.position)
-    -- The priority target (kit.engage) when the gun in hand is the one picked for it and reaches it.
+    -- The priority target (crew/shot) when the gun in hand is the one picked for it and reaches it.
     local eng = rec.engage
     if eng and eng.slot == index and eng.target and eng.target.valid and game.tick - (eng.seen or eng.tick) < 60
         and util.distance(e.position, eng.target.position) <= range then
@@ -140,7 +140,7 @@ function M.sight(rec)
     end
     -- (Area weapons stay quiet with its own buildings in their blast: set by defense.lua.)
     if target and F.shoot_guard and not F.shoot_guard(rec, ammo.name, target.position) then target = nil end
-    -- (Rounds a siege counts on are its own: kit_roles.)
+    -- (Rounds a siege counts on are its own: `reserved`.)
     if target and M.reserved(rec) == ammo.name then target = nil end
   end
   return {target = target}
