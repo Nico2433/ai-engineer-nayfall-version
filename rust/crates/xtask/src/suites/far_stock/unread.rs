@@ -49,7 +49,8 @@ fn scenes() -> Vec<Scene> {
         ),
         scene(
             "planning: what a chest holds is there before the base is read",
-            "fed(20.5,0.5,'iron-plate',300) fed(-20.5,0.5,'transport-belt',50)",
+            // (Its own errands held: plates it fetched while this counts would be in the pack and, for a moment, in the old look too.)
+            "fed(20.5,0.5,'iron-plate',300) fed(-20.5,0.5,'transport-belt',50) rec.defense.next_better=game.tick+36000 mod('stopped').hold(rec,'player')",
             "storage.base_supply=nil rec.own_view=nil T.n=mod('goals').outside.have(rec,'iron-plate')",
             &[
                 "T.n>0",

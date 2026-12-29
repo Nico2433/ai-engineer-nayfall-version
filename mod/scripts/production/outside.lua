@@ -180,8 +180,10 @@ local function held_now(rec, surface)
   return {set = set, surface = surface.index, tick = game.tick}
 end
 
--- How many of `name` lie in the engineer's own furnaces and crafting machines here; no end of them while one is making it.
+-- How many of `name` lie in the furnaces and crafting machines of the engineer's goals here (what its others hold jobs.to_hand counts);
+-- no end of them while one of its own, a goal's or not, is making it.
 function M.in_machines(rec, name)
+  local goals_ground = base_supply.reservations(rec.entity.surface)
   local n = 0
   for _, type in ipairs({"furnace", "assembling-machine"}) do
     for _, m in pairs(by_type.of(rec, type)) do
@@ -190,7 +192,7 @@ function M.in_machines(rec, name)
         for _, p in ipairs(recipe and recipe.products or {}) do
           if p.name == name then return math.huge end
         end
-        n = n + m.get_item_count(name)
+        if base_supply.reserved(m, goals_ground) then n = n + m.get_item_count(name) end
       end
     end
   end

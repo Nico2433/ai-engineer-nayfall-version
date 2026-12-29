@@ -14,6 +14,21 @@ fn scenes() -> Vec<Scene> {
         want,
     };
     vec![
+        Scene {
+            name: "no ore anywhere: iron plates in the base's chest 66 tiles off are fetched",
+            on: true,
+            setup: "fed(66.5,0.5,'iron-plate',80)",
+            act: "T.ask=true",
+            meanwhile: "if T.ask and rec.job==nil and e.get_item_count('iron-plate')<12 then local a,why=J.get_items(rec,{{'iron-plate',12}},'plates') T.why=why if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
+            want: &["e.get_item_count('iron-plate')>=12 or tostring(T.why)"],
+        },
+        scene(
+            "half the plates for ten assemblers: the bill names exactly what lacks",
+            true,
+            "e.insert{name='iron-plate',count=110} e.insert{name='copper-plate',count=22} f.recipes['assembling-machine-1'].enabled=true",
+            "T.lack=J.bill_lacks(rec,{['assembling-machine-1']=10}) local need={} local function add(name,n) local r=f.recipes[name] if not r or name=='iron-plate' or name=='copper-plate' then need[name]=(need[name] or 0)+n return end local crafts=math.ceil(n/r.products[1].amount) for _,i in ipairs(r.ingredients) do add(i.name,i.amount*crafts) end end add('assembling-machine-1',10) T.want=(need['copper-plate']-e.get_item_count('copper-plate'))..' copper-plate, '..(need['iron-plate']-e.get_item_count('iron-plate'))..' iron-plate'",
+            &["T.lack==T.want or tostring(T.lack)..', not '..T.want"],
+        ),
         scene(
             "the count says what a take brings, every row and every place",
             true,
@@ -85,6 +100,21 @@ fn scenes() -> Vec<Scene> {
                 "(T.codes.storage==true and next(T.codes,next(T.codes))==nil) or serpent.line(T.codes)",
             ],
         },
+        scene(
+            "a bill counts each place once: its own machine's belts, the base's chest near it (no more than that gives), and of its own chest no plates for gears, which nobody fetches there",
+            true,
+            "local a=own(rec,put('assembling-machine-1',-10,10)) a.set_recipe('transport-belt') a.get_output_inventory().insert{name='transport-belt',count=5} fed(20.5,8.5,'assembling-machine-1',30) own(rec,chest(10,0,'iron-plate',100)) for _,r in ipairs({'transport-belt','assembling-machine-1'}) do f.recipes[r].enabled=false end",
+            "local J,H=mod('jobs'),mod('autopilot').H local n=J.to_hand(rec) T.belts,T.base=n('transport-belt'),n('assembling-machine-1') T.all=J.bill_lacks(rec,{['assembling-machine-1']=T.base}) T.more=J.bill_lacks(rec,{['assembling-machine-1']=T.base+1}) T.goal=H.gathers(rec,{['transport-belt']=6}) T.gears=J.bill_lacks(rec,{['iron-gear-wheel']=5}) T.plates=J.bill_lacks(rec,{['iron-plate']=100}) for _,r in ipairs({'transport-belt','assembling-machine-1'}) do f.recipes[r].enabled=true end",
+            &[
+                "T.belts==5 or T.belts",
+                "T.base>0 or T.base",
+                "T.all==nil or T.all",
+                "T.more~=nil",
+                "T.goal==false",
+                "T.gears~=nil",
+                "T.plates==nil or T.plates",
+            ],
+        ),
         scene(
             "a list takes from the kit chest first, or last for its owner",
             true,

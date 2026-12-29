@@ -424,7 +424,8 @@ end
 -- the nearest chest holding it was refused, when none may be taken from. `skip`: unit numbers left out. `among(surface, force, item)`: the
 -- force's chests that hold it when that is known, or nil: then every chest is read. `apart`: a look without
 -- places the way to which is no way, kept apart from the answer for all.
-function M.far(rec, item, need, skip, among, apart)
+-- `past`: only those farther off than the view reads, for who has counted the near ones.
+function M.far(rec, item, need, skip, among, apart, past)
   if not M.on() then return {} end
   skip = skip or {}
   local e, now = rec.entity, game.tick
@@ -432,7 +433,7 @@ function M.far(rec, item, need, skip, among, apart)
   d_.far_look = d_.far_look or {}
   local looks = d_.far_look[rec.id] or {}
   d_.far_look[rec.id] = looks
-  local key = e.surface.index .. "|" .. item .. (apart or "")
+  local key = e.surface.index .. "|" .. item .. (apart or "") .. (past and "|past" or "")
   local here = e.position
   -- (`entry`: what it is, once that is read: what it keeps goes by that.)
   local function source(m, entry)
@@ -442,7 +443,7 @@ function M.far(rec, item, need, skip, among, apart)
     if have <= 0 then return nil end
     local p = m.position
     local d = util.distance(p, here)
-    local n = M.worth(item, need, have, d)
+    local n = not (past and d <= M.RADIUS) and M.worth(item, need, have, d)
     return n and {entity = m, unit = m.unit_number, kind = kind, avail = n, x = p.x, y = p.y, d = d, lag = choice.LAG[4]} or nil
   end
   local function refusal(out, m, why)

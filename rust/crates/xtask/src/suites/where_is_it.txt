@@ -151,14 +151,7 @@ goal parts	own belt	not
 goal parts	own car	not
 blueprint bill	ground	not
 blueprint bill	own belt	not
-blueprint bill	own chest near	not
-blueprint bill	own chest 80 off	not
-blueprint bill	own machine, output ready	not
-blueprint bill	chest in a remembered place	not
-blueprint bill	player's machine, production on	not
-blueprint bill	landing pad, production on	not
 blueprint bill	own car	not
-blueprint bill	own chest marked to be removed	not
 blueprint bill	own chest an order filled	not
 blueprint bill	kit chest	got
 ghosts counted	ground	not

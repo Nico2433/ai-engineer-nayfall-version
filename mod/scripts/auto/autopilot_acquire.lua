@@ -232,7 +232,7 @@ end
 -- `acquire` gives up, so the two can't differ. (Not reach.makeable, which asks what a factory could make: a furnace line
 -- takes a smelt of two things, the engineer by hand one.)
 -- `left(name)`: how many of `name` are still free for a smelt, in the pack and the chests (a bill's other parts take
--- theirs first); nil: all of them.
+-- theirs first), and left(name, n) takes them; nil: all of them.
 function P.can_gather(rec, item, n, left, depth)
   depth = depth or 0
   if M.minable_near(rec, item) or goals.farms_of(rec, item)[1] then return true end
@@ -248,7 +248,9 @@ function P.can_gather(rec, item, n, left, depth)
   local recipe = depth < 4 and M.smelt_recipe(rec, item, 0, true)
   if not recipe then return false end
   local ingredient, count = handcraft.ore_for(recipe, item, n)
-  count = count - (left and left(ingredient) or rec.entity.get_item_count(ingredient) + M.to_hand(rec)(ingredient))
+  local have = left and left(ingredient) or rec.entity.get_item_count(ingredient) + M.to_hand(rec)(ingredient, true)
+  if left then left(ingredient, math.max(0, math.min(count, have))) end
+  count = count - have
   return count <= 0 or M.can_gather(rec, ingredient, count, left, depth + 1)
 end
 
@@ -393,6 +395,10 @@ local function acquire(rec, w, raw)
         local short = wanted - (still and M.smelting(w, plate, recipe) or 0)
         if short > 0 then
           local ingredient = recipe.ingredients[1].name
+          -- (No ore of it here: the plates the base has farther off all the same, as the bill counts them.)
+          local stored, looking
+          if ORE_OF[plate] then stored, looking = from_stock(rec, plate, short) end
+          if stored or looking then return stored, looking end
           if M.obtainable(rec, ingredient, 1) then return bootstrap(rec, w, plate, short, recipe) end
           local action, why = M.obtain(rec, w, plate, wanted)
           if action or why then return action, why end
@@ -480,26 +486,30 @@ end
 
 -- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and buildings and,
 -- with its setting on, the force's production (by the index until it has been looked through: supply.by_index). And, as a second
--- answer, P.can_gather of `rec`, for who asks both (the bills).
+-- answer, P.can_gather of `rec`, for who asks both (the bills). `made_of`: it isn't on the bill itself, a part is made of it. get_items
+-- fetches only the parts out of its own buildings, of the rest what the sweep and the look round the base bring: so is it counted.
 function P.to_hand(rec)
   local sources, _, _, given, withheld = item_sources(rec)
   local skip, spare = {}, chest_spare.counter(rec)
   for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
+  -- (An own building is counted once, as its own: never among the force's, as in the taking.)
+  local apart = setmetatable({}, {__index = function(_, unit) return skip[unit] or by_type.own(rec, unit) end})
   -- (Its own buildings that aren't among those, asked as get_items asks them next.)
   local others, look = {}, {}
   for _, set in ipairs({skip, withheld}) do
     for unit in pairs(set) do others[unit] = true end
   end
-  return function(item)
+  return function(item, made_of)
     local n = 0
     for _, chest in ipairs(sources) do
       local have = spare(chest, item, given[chest.unit_number], true)
       if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
     end
-    for _, src in ipairs(supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines) do
+    for _, src in ipairs(not made_of and supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines or {}) do
       n = n + math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item)))
     end
-    return n + M.base.available(rec, item, "normal", skip) + supply.by_index(rec, item, "normal", skip)
+    local seen = made_of and skip or apart
+    return n + M.base.available(rec, item, "normal", seen) + supply.by_index(rec, item, "normal", seen)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
