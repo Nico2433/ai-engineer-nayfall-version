@@ -485,7 +485,7 @@ impl Runner {
             }
             me.flush_notes();
             // Still the running turn until its last status write is done: nothing else starts (or shuts down) before.
-            let _ = me.set_status("").await;
+            let _ = me.set_status(Busy::No).await;
             guard.ended = true;
         });
     }
@@ -502,7 +502,7 @@ impl Runner {
         abort: Signal,
     ) -> Result<(), AgentError> {
         let other = |e: String| AgentError::Other(e);
-        self.set_status("Thinking...").await.map_err(other)?;
+        self.set_status(Busy::Thinking).await.map_err(other)?;
         let world = world_new.clone().filter(|w| !w.is_empty());
         let mut parts: Vec<String> = vec![];
         if let Some(n) = &name {
@@ -620,6 +620,11 @@ impl Runner {
                 TurnRecord {
                     spoken: messages.clone(),
                     done: events.iter().filter_map(|e| e.done.clone()).collect(),
+                    // (The agent remembers the first failed job of an input: that one's word.)
+                    again: events
+                        .iter()
+                        .find(|e| e.text.starts_with("job_failed"))
+                        .is_some_and(|e| e.again),
                 },
             )
         };
@@ -678,30 +683,6 @@ impl Runner {
                 dollars(spent)
             ));
         }
-    }
-
-    /// The chat window's status, with the estimated spend for this save (only Claude has a price here: no spend shown for others).
-    pub(super) async fn set_status(&self, base: &str) -> Result<(), String> {
-        let spent = self.inner.borrow().spent;
-        let text = if self.agent.plain_model().is_some() || self.agent.uses_cli() {
-            base.to_string()
-        } else if !base.is_empty() {
-            format!("{base} · {}", dollars(spent))
-        } else {
-            format!("{} spent", dollars(spent))
-        };
-        if self.inner.borrow().last_status.as_deref() == Some(text.as_str()) {
-            return Ok(());
-        }
-        self.inner.borrow_mut().last_status = Some(text.clone());
-        if let Some(f) = &self.on_status {
-            f(base);
-        }
-        let sent = self.game.status(&text).await;
-        if sent.is_err() {
-            self.inner.borrow_mut().last_status = None;
-        }
-        sent
     }
 }
 

@@ -159,15 +159,17 @@ local kind_take = {
             " of it: take from there"
         end
       end
+      local first = not (blocked or job.no_recipe or lacks or cause) and job.item and making(job.target, job.item)
       util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name .. holds .. elsewhere ..
         (blocked and (": its output is blocked by " .. blocked .. ", so no " .. job.item .. " can come out. Take that out first " ..
           "(take with that item's name), then it goes on")
         or (job.no_recipe and ": " .. job.no_recipe)
         or (lacks and ": " .. lacks .. ", nothing is being made")
         or (cause and ": it " .. cause .. ", so nothing comes of it until that is seen to")
-        or (job.item and making(job.target, job.item) and (" yet: it's still making the first one; take with a count (item " ..
+        or (first and (" yet: it's still making the first one; take with a count (item " ..
           job.item .. ", count N) waits for N"))
-        or ". take moves items out of a building; to put items in, use insert"))
+        or ". take moves items out of a building; to put items in, use insert"),
+        first and {code = "making"} or nil)
     end
     if job.on_purpose then
       rec.defense = rec.defense or {}

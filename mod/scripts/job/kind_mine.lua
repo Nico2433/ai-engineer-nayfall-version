@@ -195,8 +195,7 @@ local kind_mine = {
         local soon, plant = sources.grown_in(e.surface, job.names, job.home)
         if soon then
           local s = math.ceil(soon / 60)
-          util.fail(plant .. " near home still growing, ready in " .. s .. " s; call remind_me(seconds=" .. math.min(s + 5, 600) ..
-            ") and mine it then")
+          util.fail({code = "growing", secs = s, plant = plant})
         end
         -- An item this planet never gives (Lignumis's iron ore): who can bring it.
         local away = job.item and imports.away_text(e.force, e.surface, job.home, job.item, nil, job.wanted)

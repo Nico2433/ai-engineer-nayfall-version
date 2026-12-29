@@ -715,7 +715,7 @@ jobs.kinds.evade = {
           elseif turret or job.stance == "retreating" then
             local at, where = flee_to(rec, job, list, now)
             job.to = where
-            if util.distance(e.position, at) > (where == "its loaded turrets" and 3.5 or 6) then
+            if util.distance(e.position, at) > (job.refuge.turret and 3.5 or 6) then
               job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
               if util.distance(e.position, at) > 12 and wedged(e, job, now) then job.way = {x = at.x, y = at.y} end
             end

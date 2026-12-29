@@ -11,6 +11,7 @@ local names = require("scripts.core.names")
 local budget = require("scripts.core.budget")
 local labs = require("scripts.core.labs")
 local enemies = require("scripts.core.enemies")
+local words = require("scripts.words.init")
 
 local M = {}
 function M.owners_hear() end -- (core/guard.lua's to set)
@@ -296,9 +297,14 @@ function M.expected(message, fields)
   return err
 end
 
--- `walk`: MOVEMENT's no (job/jobs_walking), {code, words, at, by}, when the failure is one. Who builds new words round a
--- caught failure passes it on (M.walk_no), and who wants to know why reads it, never the words.
-function M.fail(message, walk) error(M.expected(message, {walk = walk}), 0) end
+-- `message`: a sentence, `walk` then the reason as data beside it when there is one: MOVEMENT's no (job/jobs_walking:
+-- {code, words, at, by}) or another ({code = "making"}). Or `message` is the reason itself ({code, facts...}) and its
+-- sentence is made from it (words/). Who builds new words round a caught failure passes the reason on (M.walk_no), and
+-- who wants to know why reads it (jobs.lua keeps it as `job.no`), never the words.
+function M.fail(message, walk)
+  if type(message) == "table" and message.code then message, walk = words.say(message), message end
+  error(M.expected(message, {walk = walk}), 0)
+end
 
 function M.walk_no(err)
   return type(err) == "table" and err.walk or nil
@@ -318,7 +324,7 @@ end
 -- The words of a caught error, or why a goal stands still; never a table's address, which is another number on every player's machine.
 function M.words(x)
   if type(x) ~= "table" then return tostring(x) end
-  return tostring(x.message or x.reason or "no reason given")
+  return tostring(x.message or x.reason or words.say(x))
 end
 
 -- A caught error that isn't one of ours (util.fail's are expected ends, `pending` an order handing over) is a bug: whoever catches

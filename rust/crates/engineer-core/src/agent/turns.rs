@@ -47,6 +47,7 @@ impl Agent {
             let mut s = self.st.borrow_mut();
             // (Saved with the input: an app that stops now still knows it.)
             s.guest_open |= guests_words(input);
+            s.jobs.again = record.again;
             for text in &record.spoken {
                 s.spoken.push(Spoken {
                     at: turn_start,

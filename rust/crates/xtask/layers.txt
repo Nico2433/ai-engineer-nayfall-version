@@ -1,5 +1,5 @@
 # Who may require whom (layers.rs): a file requires its own folder and those before it in this order.
-order core compat ui knowledge crew job production combat auto tool net events
+order words core compat ui knowledge crew job production combat auto tool net events
 # The requires that go the other way: <file> <file it requires>. It may only shrink.
 crew/corpse job/jobs
 crew/roster job/jobs

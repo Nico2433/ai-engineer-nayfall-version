@@ -46,6 +46,7 @@ fn main() -> ExitCode {
         ["goal-status", "--write"] => xtask::goal_status::RULE.write(),
         ["engines", "--write"] => xtask::check::engines::RULE.write(),
         ["changes", "--write"] => xtask::check::changes::RULE.write(),
+        ["reasons", "--write"] => xtask::check::reasons::RULE.write(),
         ["one-matter", "--write"] => xtask::check::one_matter::RULE.write(),
         ["beside", "--write"] => xtask::check::beside::RULE.write(),
         ["game-writes", api] => xtask::check::game_writes::write(api),

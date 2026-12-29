@@ -146,7 +146,7 @@ end
 
 ops.status = function(req)
   local id, _, player = scoped(req)
-  if player and id then gui.status(id, tostring(req.text or "")) end
+  if player and id then gui.status(id, tostring(req.text or ""), req.busy) end
   return {}
 end
 

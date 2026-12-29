@@ -93,14 +93,14 @@ end
 -- blue: idle.
 local function light_of(id)
   local rec = storage.engineers[id]
-  local status = storage.status[id] or ""
+  local busy = (storage.status_busy or {})[id]
   if rec then
     if rec.shooting or not (rec.entity and rec.entity.valid) then return "alert" end
     local lost = rec.auto and rec.auto.lost_at
     if lost and game.tick - lost < ALERT_TICKS then return "alert" end
   end
-  if status:find("^Thinking") then return "thinking" end
-  if status:find("^Working") or (rec and (rec.job or rec.crafting)) then return "working" end
+  if busy == "thinking" then return "thinking" end
+  if busy == "working" or (rec and (rec.job or rec.crafting)) then return "working" end
   return "idle"
 end
 
@@ -193,9 +193,12 @@ function M.set_keep_busy(player, on)
   if frame and frame.titlebar.autopilot then frame.titlebar.autopilot.aie_keep_busy.state = on end
 end
 
--- The app's status line for engineer `id`: its owner's window shows the cost part.
-function M.status(id, text)
+-- The app's status line for engineer `id`: its owner's window shows the cost part. `busy`: "thinking" or "working",
+-- for the status light, which never reads the line.
+function M.status(id, text, busy)
   storage.status[id] = text
+  storage.status_busy = storage.status_busy or {}
+  storage.status_busy[id] = busy
   local rec = storage.engineers[id]
   local player = locate.owner_player(rec)
   local frame = player and panel(player)

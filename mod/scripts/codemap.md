@@ -6,6 +6,15 @@ One line per file; each file's header comment has the detail. `cargo xtask check
 
 **Facades and parts.** A large module is a facade (`goals.lua`) and parts beside it (`goals_graph.lua`) that fill in the same table. Parts never require their facade. Hooks written from outside (`jobs.on_*`, `util.tower_ok`) are read through the facade when called.
 
+## words: the sentences, made from reasons
+
+Data decides, words only tell (docs/architecture.md).
+
+| File | What it does |
+|---|---|
+| `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
+| `words/job_words.lua` | The templates of job/'s codes |
+
 ## core: shared helpers, reached through `util`
 
 | File | What it does |

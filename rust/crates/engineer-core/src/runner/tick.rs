@@ -280,6 +280,7 @@ impl Runner {
                         text: describe_event(item),
                         wake,
                         routine: kind == "job_done" || kind == "crafting_done",
+                        again: item.data["again"] == true,
                         done: completion(
                             kind,
                             &if item.data.is_null() {
@@ -396,6 +397,7 @@ impl Runner {
                         wake: true,
                         routine: false,
                         done: None,
+                        again: false,
                     });
                     i.idle_nudges += 1;
                     i.idle_since = None;
@@ -456,7 +458,7 @@ impl Runner {
                         return Err(RoundError::Own(e));
                     }
                 }
-                self.set_status(if poll.busy { "Working..." } else { "" })
+                self.set_status(if poll.busy { Busy::Working } else { Busy::No })
                     .await
                     .map_err(RoundError::Own)?;
             }
