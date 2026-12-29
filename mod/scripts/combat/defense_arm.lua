@@ -281,11 +281,18 @@ function M.arm(rec, args)
   -- (Without what a craft took off, nothing is chosen for that slot: it is coming back or giving way.)
   local swapping = rec.swap
   if swapping and swapping.product and crafts.pending(rec, swapping.product) then crafting[#crafting + 1] = swapping.product end
+  -- (Only one it would wear is made, and none it holds already: see wear.wanted. Asked once, and only when there is one to make.)
+  local wanted
+  local function would_wear(g)
+    wanted = wanted or wear.wanted(e, enemies)
+    for _, w in ipairs(wanted) do if w.name == g then return true end end
+    return false
+  end
   handcraft.look(e, function()
     for _, g in ipairs(swapping and {} or arms.hand_guns()) do
       -- (Cheapest question first: unlocked, then what it is worth, then whether there is what it takes.)
       local v = handcraft.can(e, g) and worth(g)
-      if v and v > best_worth and gear_swap.can(rec, g) then better, best_worth = g, v end
+      if v and v > best_worth and main.get_item_count(g) == 0 and gear_swap.can(rec, g) and would_wear(g) then better, best_worth = g, v end
     end
   end)
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
