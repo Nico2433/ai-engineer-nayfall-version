@@ -261,7 +261,7 @@ function P.init(M, shared)
     if goal.paused_from == "BLOCKED" then return M.come_back(id, goal) end
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
     -- (Paused over a part a player took out, and told to go on: it is wanted back.)
-    if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
+    if goal.status == "PAUSED_BY_OWNER" then parts.restore(goal) end
     goal.status, goal.paused_from, goal.reason, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil
     goal.paused_by, goal.wake = nil, nil
     if goal.status == "ACTIVE" then runs_anew(goal) end
@@ -271,7 +271,7 @@ function P.init(M, shared)
   -- A paused goal that comes back by itself (the block that stood in for it is gone, keep-busy is on again): as it was, a
   -- blocked one with its reason and blockers.
   function M.come_back(id, goal)
-    if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
+    if goal.status == "PAUSED_BY_OWNER" then parts.restore(goal) end
     goal.status, goal.paused_from, goal.paused_by = goal.paused_from or "ACTIVE", nil, nil
     if goal.status == "ACTIVE" then runs_anew(goal) end
     M.touch(goal, id)
@@ -281,7 +281,7 @@ function P.init(M, shared)
   -- wanted again.
   function M.asked_again(id, goal)
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
-    if M.parts_removed and M.parts_removed(goal) > 0 then M.parts_restore(goal) end
+    if parts.removed(goal) > 0 then parts.restore(goal) end
     if not paused then return end
     local blocked = goal.paused_from == "BLOCKED"
     M.take_up(id, goal)
@@ -315,7 +315,7 @@ function P.init(M, shared)
     if replaced then goal.replaced = true end
     M.touch(goal, id)
     goal_kinds.release(goal)
-    if M.parts_forget then M.parts_forget(goal) end
+    parts.forget(goal)
     end_work(id, goal)
   end
 
@@ -665,7 +665,7 @@ function P.init(M, shared)
   -- Nothing of the goal's layout is kept: what stands of it, if anything, stays on the map.
   local function let_go(goal)
     goal_kinds.release(goal)
-    if M.parts_forget then M.parts_forget(goal) end
+    parts.forget(goal)
     for _, key in ipairs({"block", "farm", "outpost", "line", "fluid", "kit", "recycle", "recipe", "add_recipe", "alternatives", "harvests", "awaits", "short_of", "outside",
         "column_search", "fluid_search", "fluid_cache", "row_retries", "full", "parts", "parts_news", "waiting", "failed"}) do goal[key] = nil end
     goal.tasks = {}

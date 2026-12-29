@@ -35,7 +35,11 @@ const GOAL: &str = r#"e.teleport({-18, -18}) storage.goals = {} storage.parts = 
     local news = goals.news
     goals.news = function(_, _, text) said[#said + 1] = text end
     local function take(k) parts.taken(made[k].unit_number) made[k].destroy() end
-    local function quiet() goal.parts_news.tick = game.tick - 600 parts.tick() end
+    -- (The parts' second on the clock.)
+    local function second()
+      if parts.tick then parts.tick() else parts.free_arms() goals.parts_watch() end
+    end
+    local function quiet() goal.parts_news.tick = game.tick - 600 second() end
     local works = rec.auto and rec.auto.works
     local function done() goals.news = news storage.goals = {} storage.parts = nil if rec.auto then rec.auto.works = works end end
     "#;
@@ -67,8 +71,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     run(
         "parts_waited",
         r#"take("pole") quiet()
-        local function waited() goal.parts_out.tick = game.tick - 8000 parts.tick() end
-        goal.status = "BLOCKED" waited() goal.status = "ACTIVE" parts.tick()
+        local function waited() goal.parts_out.tick = game.tick - 8000 second() end
+        goal.status = "BLOCKED" waited() goal.status = "ACTIVE" second()
         assert(goal.status == "ACTIVE", "judged on the time it stood blocked: " .. goal.status)
         goal.block.placed = nil waited()
         assert(goal.status == "ACTIVE", "judged while it goes up: " .. goal.status)
@@ -83,7 +87,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         r#"take("asm") take("pole")
         assert(left() == "", "put back: " .. left())
         assert(goal.status == "ACTIVE", goal.status)
-        quiet() parts.tick()
+        quiet() second()
         assert(#said == 1, serpent.line(said))
         assert(said[1]:find("1 assembling-machine-1, 1 small-electric-pole", 1, true) and said[1]:find("resume goal g201", 1, true), said[1])
         goals.asked_again(rec.id, goal)
@@ -102,12 +106,15 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     run(
         "part_vital",
         r#"take("asm") take("asm2")
+        second()
         assert(goal.status == "PAUSED_BY_OWNER", goal.status)
         quiet()
         assert(said[1]:find("2 assembling-machine-1", 1, true) and said[1]:find("paused", 1, true), serpent.line(said))
         parts.built(put("assembling-machine-1", 0.5, 0.5))
+        second()
         assert(goal.status == "PAUSED_BY_OWNER", "one is still out")
         parts.built(put("assembling-machine-1", 4.5, 0.5))
+        second()
         assert(goal.status == "ACTIVE" and left() == "", goal.status .. " " .. left())"#,
     )
     .await?;
@@ -116,9 +123,21 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "part_stops_all",
         r#"take("pole") quiet()
         assert(goal.status == "ACTIVE", goal.status)
-        goal.parts_out.tick = game.tick - 8000 parts.tick()
+        goal.parts_out.tick = game.tick - 8000 second()
         assert(goal.status == "PAUSED_BY_OWNER", goal.status)
         assert(#said == 2 and said[2]:find("small-electric-pole", 1, true), serpent.line(said))"#,
+    )
+    .await?;
+    // Paused for giving nothing, after the news was said: the part given back, it goes on.
+    run(
+        "part_given_back",
+        r#"take("pole") quiet()
+        goal.parts_out.tick = game.tick - 8000 second()
+        assert(goal.status == "PAUSED_BY_OWNER", goal.status)
+        second() second()
+        parts.built(put("small-electric-pole", 2.5, 0.5))
+        second()
+        assert(goal.status == "ACTIVE" and left() == "", goal.status .. " " .. left())"#,
     )
     .await?;
     // Upgraded (the old one mined, another of its kind built at the spot): the new one is the part, never put back.

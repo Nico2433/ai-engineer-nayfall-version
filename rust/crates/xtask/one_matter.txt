@@ -22,4 +22,3 @@
 1 job combat/defense_status: the arm job is arming's procedure: arming's design
 1 tell job/jobs_walking: a gun in the way is the walk's answer to say: the obtain design (its action `go`)
 1 tell production/research_own: it takes back only what it queued, and only it knows why
-6 goal knowledge/parts: it alone decides what a missing part does, and asks the goals to do it

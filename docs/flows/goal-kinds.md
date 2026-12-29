@@ -90,7 +90,7 @@ flowchart TD
 | `room` | `production/outpost_site.lua` `step`, `stage_rank`, `check` | `outposts/half`, `outposts/diagonal`, `outposts/claims` |
 | `build` | `production/outpost_run.lua` `decide` | `outposts/electric` |
 | `leak` | `production/outpost_site.lua` `leaks` | `outposts/leak`, `outposts/conflict` |
-| `gave` | `production/outpost_run.lua` `evaluate`; `knowledge/parts.lua` `give_up` | no case |
+| `gave` | `production/outpost_run.lua` `evaluate`; `production/goals_parts.lua` `give_up_over_parts` | no case |
 | `rate`, `done` | `production/outpost_run.lua` `evaluate`, `keep_fuel` | `outposts/output`, `outposts/mined`, `outposts/foreignchest` |
 
 No case: `gave`.

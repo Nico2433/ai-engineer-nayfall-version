@@ -1,5 +1,6 @@
 -- Goal tools: goal, mine_patch.
 local labs = require("scripts.core.labs")
+local parts = require("scripts.knowledge.parts")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
@@ -136,7 +137,7 @@ tools.goal = function(rec, args)
   elseif action == "resume" and (goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER") then
     -- (PAUSED_BY_OWNER, a goal a part was taken out of: only an explicit resume, or asking again, puts it back.)
     goals.asked_again(rec.id, goal)
-  elseif action == "resume" and goals.running(goal) and goals.parts_removed(goal) > 0 then
+  elseif action == "resume" and goals.running(goal) and parts.removed(goal) > 0 then
     goals.asked_again(rec.id, goal)
   elseif action == "resume" and goal.status == "BLOCKED" and goal.hung then
     -- (Before the next: a block's own error is EXECUTOR_ERROR too, and marking its goal alone left the block where it was.)
