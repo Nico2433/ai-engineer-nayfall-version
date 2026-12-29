@@ -251,7 +251,8 @@ return {
     return "no powered electric pole within " .. r.tiles .. " tiles of the block's ground"
   end,
   no_poles_way = function(r)
-    return "no way for poles from " .. pos_text.short(r.from) .. " to the block: water, cliffs or buildings in between take no pole"
+    return "no way for poles from " .. pos_text.short(r.from) .. " to the block" ..
+      (r.held and " that keeps off the ground another plan or goal holds" or ": water, cliffs or buildings in between take no pole")
   end,
   wrong_side = function(r)
     return "the bus heads " .. r.heading .. ", so a block stands " .. r.left .. " or " ..

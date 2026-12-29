@@ -56,7 +56,8 @@ return function(b, rec)
   local line, item = poles.way(e, poles.usable(e, rec), b.names.pole, from.from, from.to, avoid, nil, true)
   if last then
     b.run = nil
-    return nil, {code = "no_poles_way", from = {x = from.from.x, y = from.from.y}}, false, "NO_POWER"
+    -- (`held`: a line was found once what others hold was left out of the way.)
+    return nil, {code = "no_poles_way", from = {x = from.from.x, y = from.from.y}, held = line and true or nil}, false, "NO_POWER"
   end
   if not line then return nil, nil, true end
   b.run = nil
