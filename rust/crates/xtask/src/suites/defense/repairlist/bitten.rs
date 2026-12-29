@@ -50,3 +50,102 @@ pub(super) async fn stop_bitten(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Its own gun empty under a Stop, rounds in a given chest near by: bitten, it goes for them once, and stays stopped. A new Stop, or
+/// an order, given on the way wins.
+pub(super) async fn stop_rounds(server: &Server) -> R<()> {
+    let case = "stoprounds";
+    let _feed = kitnext::world(server).await?;
+    fresh(server, "").await?;
+    // The gun in hand, no rounds, at the middle; 200 in the chest.
+    let bare = "rec.job=nil mod('engineer').halt(rec) e.clear_items_inside() e.teleport({0,0}) rec.defense={kit_on=true} e.insert{name='submachine-gun'} storage.t_chest.clear_items_inside() storage.t_chest.insert{name='firearm-magazine',count=200} ";
+    ask(server, "local c=put('steel-chest',-19.5,0.5) storage.t_chest=c mod('memory').designate(rec,c,'storage') rcon.print('{}')").await?;
+    let now = "local function lines(k) local n=0 for _,x in ipairs(storage.chat_log[rec.id] or {}) do if type(x.text)=='table' and x.text[1]=='ai-engineer-chat.'..k then n=n+1 end end return n end \
+        local ammo=e.get_inventory(defines.inventory.character_ammo) \
+        rcon.print(helpers.table_to_json({left=storage.t_chest.get_item_count('firearm-magazine'),loaded=not ammo.is_empty(),once=lines('kit-once'),held=lines('kit-held'), \
+        kit=mod('stopped').holds(rec,'kit'),goals=mod('stopped').holds(rec,'goals'),idle=rec.job==nil,x=math.floor(e.position.x+0.5)}))";
+
+    ask(
+        server,
+        &format!("{bare} say('stop') {BITE}rcon.print('{{}}')"),
+    )
+    .await?;
+    wait_ticks(server, 1800).await?;
+    let first = ask(server, now).await?;
+    read(case, "30 s after the bite", &first);
+    check!(
+        "defense/stoprounds",
+        first["loaded"] == true
+            && first["once"] == 1
+            && first["held"] == 0
+            && first["kit"] == true
+            && first["goals"] == true
+            && first["idle"] == true,
+        "it fetches its rounds, says so once and stays stopped: {first}"
+    );
+
+    // Empty again, the same Stop: no second trip.
+    ask(server, &format!("{bare} {BITE}rcon.print('{{}}')")).await?;
+    wait_ticks(server, 1800).await?;
+    let second = ask(server, now).await?;
+    read(case, "bitten again under the same stop", &second);
+    check!(
+        "defense/stoprounds",
+        second["left"] == 200 && second["once"] == 1 && second["held"] == 1 && second["x"] == 0,
+        "once a Stop: {second}"
+    );
+
+    // A new Stop has its own trip; a Stop again on the way calls it back, and the next bite doesn't send it off.
+    // (Slowly: at the suite's speed the trip is over before the next word arrives.)
+    let on = "local on=rec.job~=nil and rec.job.rounds_trip==true ";
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    ask(
+        server,
+        &format!("{bare} say('stop') {BITE}rcon.print('{{}}')"),
+    )
+    .await?;
+    wait_ticks(server, 20).await?;
+    let way = ask(
+        server,
+        &format!("{on}say('stop') {BITE}rcon.print(helpers.table_to_json({{on=on}}))"),
+    )
+    .await?;
+    check!(
+        "defense/stoprounds",
+        way["on"] == true,
+        "the scene: on the way: {way}"
+    );
+    wait_ticks(server, 600).await?;
+    let called = ask(server, now).await?;
+    read(case, "stopped again on the way", &called);
+    check!(
+        "defense/stoprounds",
+        called["left"] == 200 && called["once"] == 2 && called["idle"] == true,
+        "a Stop on the way wins: {called}"
+    );
+
+    // An order on the way wins too.
+    ask(server, "say('carry on') rcon.print('{}')").await?;
+    ask(
+        server,
+        &format!("{bare} say('stop') {BITE}rcon.print('{{}}')"),
+    )
+    .await?;
+    wait_ticks(server, 20).await?;
+    let way = ask(server, &format!("{on}mod('tools').run(rec.id,'walk_to',{{x=20,y=0}}) rcon.print(helpers.table_to_json({{on=on}}))")).await?;
+    check!(
+        "defense/stoprounds",
+        way["on"] == true,
+        "the scene: on the way: {way}"
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    wait_ticks(server, 1800).await?;
+    let ordered = ask(server, now).await?;
+    read(case, "ordered elsewhere on the way", &ordered);
+    check!(
+        "defense/stoprounds",
+        ordered["left"] == 200 && ordered["x"].as_i64().is_some_and(|x| x >= 17),
+        "an order on the way wins: {ordered}"
+    );
+    Ok(())
+}
