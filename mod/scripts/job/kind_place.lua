@@ -119,7 +119,8 @@ local kind_place = {
     local item = prototypes.item[args.item]
     if not item then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
     if not item.place_result then util.fail("'" .. tostring(args.item) .. "' can't be placed") end
-    local barred = ground.at(rec, {name = item.place_result.name, position = {x = args.x, y = args.y}}, "order").mod
+    -- (The mods' rule alone: the whole row would read the goals' ground for every job that places, the engineer's own too.)
+    local barred = util.kept_out(rec.entity.surface, rec.entity.force, item.place_result.name, {x = args.x, y = args.y})
     if barred then util.fail("Not placed: " .. barred) end
     -- The same building already there: say so first (before walking all the way), so it's used, not rebuilt.
     -- (At the tile the item snaps to: with whole-number coordinates the neighbouring tile's building is not "there".)
