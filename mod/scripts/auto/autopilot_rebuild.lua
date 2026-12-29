@@ -122,13 +122,9 @@ local function trip(rec, w, places)
     return a.key < b.key
   end)
   for i = #places, TRIP + 1, -1 do places[i] = nil end
-  local action, waiting, steps = ap_place.place_all(rec, w, places, nil, "rebuilding", nil, FIRST)
-  if not steps then return action, waiting end
-  steps = ap_footprint.clear_way(rec, steps, places)
-  steps_job.cap(steps)
-  local gather, why, busy = ap_place.gather(rec, w, steps, "rebuilding", FIRST)
-  if busy then return gather, why end
-  return {kind = "steps", args = {steps = steps}, describe = "putting back what was destroyed", info = {works = true}}
+  local state, a, b = ap_place.stage(rec, w, {label = "rebuilding", places = places, opts = FIRST, row = "try", cut_first = true})
+  if state == "wait" then return a, b end
+  return {kind = "steps", args = {steps = a}, describe = "putting back what was destroyed", info = {works = true}}
 end
 
 -- The facts of the lost part `key` that cost little, for autopilot_rebuild_decide: the base's robots have it (`robots`: theirs, by key).

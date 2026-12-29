@@ -1,6 +1,5 @@
 -- What a placement occupies and what in the way can be cleared: pole_swap and clear_way (the planned parts' own entities are swapped or removed, the owner's never). What keeps a part from its spot is job/ground's to say.
 
-local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local ground = require("scripts.job.ground")
@@ -179,28 +178,6 @@ function P.spent_poles(rec, drill, gone, kept)
     i = i + 1
   end
   return out
-end
-
--- `steps` with what is in their way moved first (clear_way), at most a steps job's 20, and whether that is all of them; or nil and what
--- stays where a part should go: the plan of step `key` is out of date and is to be made anew. Third, whether that has been done
--- REPLANS times in a row for nothing: given up for now.
-local REPLANS = 3
-function P.cleared(rec, steps, places, key)
-  local s = ap_core.state(rec)
-  s.replans = s.replans or {}
-  local rest = steps_job.cap(steps)
-  for _, step in ipairs(steps) do
-    local other = step.action == "place" and ground_at(rec, {step.item, {x = step.x, y = step.y}, step.direction}).by
-    if other then
-      local times = (s.replans[key] or 0) + 1
-      s.replans[key] = times <= REPLANS and times or nil
-      return nil, "a " .. other.name .. " stands where its " .. step.item .. " goes", times > REPLANS
-    end
-  end
-  s.replans[key] = nil
-  steps = P.clear_way(rec, steps, places)
-  rest = steps_job.cap(steps) or rest
-  return steps, not rest
 end
 
 -- Place steps with what of the engineer's is in each part's way moved first, right before that part (so

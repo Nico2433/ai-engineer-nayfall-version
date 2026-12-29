@@ -31,8 +31,6 @@ local PASSABLE = ap_layout.PASSABLE
 local can_place = ap_layout.can_place
 local owner_clear = ap_layout.owner_clear
 local unlocked = ap_place.unlocked
-local place_all = ap_place.place_all
-local cleared = require("scripts.auto.autopilot_footprint").cleared
 local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
 local rotate = ap_claims.rotate
@@ -600,24 +598,19 @@ local function coal_belt(rec, w)
     plan_changed(rec)
   end
   local places = P.coal_places(plan)
-  local action, waiting, steps = place_all(rec, w, places, nil, COAL_BELT.label, s.works)
-  if not steps then return action, waiting end
-  if #steps == 0 then
-    if steps.out then return nil, steps.out, true end
+  local state, a, b = ap_place.stage(rec, w, {label = COAL_BELT.label, places = places, works = s.works, row = "plan", key = COAL_BELT.count})
+  if state == "wait" then return a, b end
+  if state == "done" then
+    if a.out then return nil, a.out, true end
     s.coal_line = nil
     return nil, "the coal belt is built but no coal reaches the boiler", true
   end
-  -- A steps job holds at most 20; the rest follow in the next one.
-  local all, stuck
-  steps, all, stuck = cleared(rec, steps, places, COAL_BELT.count)
-  if not steps then
+  if state == "taken" then
     s.coal_line = nil
     plan_changed(rec)
-    return nil, "coal belt: planned again (" .. all .. ")", stuck
+    return nil, "coal belt: planned again (" .. a .. ")", b
   end
-  local got, got_why, busy = ap_place.gather(rec, w, steps, COAL_BELT.label)
-  if busy then return got, got_why end
-  return {kind = "steps", describe = "building a " .. COAL_BELT.label, goal = COAL_BELT, args = {steps = steps}, partial = not all}
+  return {kind = "steps", describe = "building a " .. COAL_BELT.label, goal = COAL_BELT, args = {steps = a}, partial = b}
 end
 
 function P.init(facade) M = facade end

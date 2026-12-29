@@ -7,7 +7,6 @@
 -- four more belts), or a side belt with drills run into it where the ore goes on beside it; drills on ore that ran out come out. Plans from before don't grow (no `layout`).
 -- Part of autopilot_ore_lines (which puts smelting_sample and grow_smelting on its own table).
 local locate = require("scripts.core.where")
-local steps_job = require("scripts.core.steps")
 local geometry = require("scripts.core.geometry")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
@@ -42,7 +41,6 @@ local ore_under = ap_survey.ore_under
 local key_of = ap_survey.key_of
 local xy = ap_actions.xy
 local can_place = ap_layout.can_place
-local place_all = ap_place.place_all
 local rotate = ap_claims.rotate
 local SIDES = ap_claims.SIDES
 local power_load = ap_electric.power_load
@@ -426,19 +424,11 @@ function P.grow_smelting(rec, w, limited)
   if not job then return nil end
   local load = power_load(e, locate.home(rec))
   if not load or load > MAX_LOAD then return nil, "growing the smelting area: waiting for spare power" end
-  local action, waiting, steps = place_all(rec, w, job.places, nil, "smelting area", s.works)
-  if not steps then return action, waiting end
-  if #steps > 0 then
-    -- (A pole of ours on the belt's tiles is moved first, and the pole that takes its place gathered.)
-    local moved = ap_footprint.clear_way(rec, steps, job.places)
-    if #moved > #steps then
-      local got, got_why, busy = ap_place.gather(rec, w, moved, "smelting area")
-      if busy then return got, got_why end
-      steps = moved
-    end
-    local partial = steps_job.cap(steps)
-    return {kind = "steps", args = {steps = steps}, describe = job.describe, fix = "grow", partial = partial}
-  end
+  -- (A pole of ours on the belt's tiles is moved first, and the pole that takes its place gathered.)
+  local state, a, b = ap_place.stage(rec, w, {label = "smelting area", places = job.places, works = s.works, row = "try"})
+  if state == "wait" then return a, b end
+  if state == "trip" then return {kind = "steps", args = {steps = a}, describe = job.describe, fix = "grow", partial = b} end
+  local steps = a
   s.growing = nil
   -- Nothing left to place, and none of its drills or furnaces stands: taken out by hand, not built.
   local added = 0

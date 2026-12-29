@@ -43,7 +43,6 @@ local offsets = ap_layout.offsets
 local get_items = ap_acquire.get_items
 local unlocked = ap_place.unlocked
 local place_all = ap_place.place_all
-local cleared = require("scripts.auto.autopilot_footprint").cleared
 local overlaps = ap_claims.overlaps
 local box_at = ap_claims.box_at
 local rotate = ap_claims.rotate
@@ -256,22 +255,18 @@ local function lab_on_power(rec, w, name)
     s.lab_spot = spot
   end
   local places = P.lab_places(spot)
-  local action, waiting, steps = place_all(rec, w, places, nil, POWERED_LAB.label, s.works)
-  if not steps then return action, waiting end
-  if #steps == 0 then
-    if steps.out then return nil, steps.out end
+  local state, a, b = ap_place.stage(rec, w, {label = POWERED_LAB.label, places = places, works = s.works, row = "plan", key = POWERED_LAB.count})
+  if state == "wait" then return a, b end
+  if state == "done" then
+    if a.out then return nil, a.out end
     s.lab_spot = nil
     return nil, "the lab and its poles are placed but the lab has no power", true
   end
-  local stuck
-  steps, waiting, stuck = cleared(rec, steps, places, POWERED_LAB.count)
-  if not steps then
+  if state == "taken" then
     s.lab_spot = nil
-    return nil, "lab: planned again (" .. waiting .. ")", stuck
+    return nil, "lab: planned again (" .. a .. ")", b
   end
-  local got, got_why, busy = ap_place.gather(rec, w, steps, POWERED_LAB.label)
-  if busy then return got, got_why end
-  return {kind = "steps", describe = "building a " .. POWERED_LAB.label, goal = POWERED_LAB, args = {steps = steps}}
+  return {kind = "steps", describe = "building a " .. POWERED_LAB.label, goal = POWERED_LAB, args = {steps = a}}
 end
 
 -- The direction an inserter faces to drop toward `u` (a unit vector).
@@ -429,24 +424,20 @@ local function science(rec, w, goal)
   for _, pl in ipairs(spot.places) do
     if not pl.extra then places[#places + 1] = pl end
   end
-  local action, waiting, steps = place_all(rec, w, places, nil, goal.label, s.works)
-  if not steps then return action, waiting end
-  if #steps == 0 then
-    if steps.out then return nil, steps.out, true end
+  local state, a, b = ap_place.stage(rec, w, {label = goal.label, places = places, works = s.works, row = "plan", key = goal.count})
+  if state == "wait" then return a, b end
+  if state == "done" then
+    if a.out then return nil, a.out, true end
     s.science_spot = nil
     plan_changed(rec)
     return nil, "the science assemblers are placed but don't feed the lab", true
   end
-  local stuck
-  steps, waiting, stuck = cleared(rec, steps, places, goal.count)
-  if not steps then
+  if state == "taken" then
     s.science_spot = nil
     plan_changed(rec)
-    return nil, "red science: planned again (" .. waiting .. ")", stuck
+    return nil, "red science: planned again (" .. a .. ")", b
   end
-  local got, got_why, busy = ap_place.gather(rec, w, steps, goal.label)
-  if busy then return got, got_why end
-  return {kind = "steps", describe = "building a " .. goal.label, goal = goal, args = {steps = steps}}
+  return {kind = "steps", describe = "building a " .. goal.label, goal = goal, args = {steps = a}}
 end
 
 -- Once the starting base is up: the rest of the science units (three times the red science, with a lab
