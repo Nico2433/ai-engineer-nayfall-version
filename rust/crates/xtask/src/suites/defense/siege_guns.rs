@@ -169,19 +169,19 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
         .replace("e.position.x-8", "e.position.x-14");
     let mut spat: Option<String> = None;
     server.lua("game.speed=1 rcon.print(1)").await?;
-    let mut seen = String::new();
-    let mut down: Option<String> = None;
+    // (The rockets held on the tick the last of the nest dies, noted by the game: a poll can come after the job has ended.)
+    modl(server, &format!(
+        "local e={E} storage.down=nil script.on_nth_tick(1, function() for _,t in ipairs(storage.nest) do if t.valid then return end end \
+        storage.down=e.get_item_count('rocket') script.on_nth_tick(1, nil) end) rcon.print(1)"
+    ))
+    .await?;
     let begin = std::time::Instant::now();
     let mut shot: Option<String> = None;
     while feed.count("job_done") == done && feed.count("job_failed") == failed {
         if begin.elapsed().as_secs() > 150 {
             break;
         }
-        seen = modl(server, look).await?.trim().to_string();
-        let now: Vec<&str> = seen.split_whitespace().collect();
-        if now.len() == 4 && now[1] == "0" && down.is_none() {
-            down = Some(now[3].to_string());
-        }
+        modl(server, look).await?;
         if shot.is_none() && modl(server, close).await?.trim() == "laid" {
             wait_ticks(server, 120).await?;
             shot = Some(modl(server, hurt).await?.trim().to_string());
@@ -192,6 +192,13 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
         }
         feed.poll().await?;
     }
+    let seen = modl(server, look).await?.trim().to_string();
+    let down = modl(
+        server,
+        "script.on_nth_tick(1, nil) rcon.print(tostring(storage.down))",
+    )
+    .await?;
+    let down = down.trim();
     check_eq!(
         case,
         shot.as_deref(),
@@ -208,8 +215,8 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
     // (The biters behind are past the other gun's reach until it walks back to them: nothing of the heavy gun goes to them.)
     check!(
         case,
-        v.len() == 4 && v[1] == "0" && down.as_deref() == Some(v[3]),
-        "the nest down and no rocket spent on the biters after it: rockets when it fell {down:?}, last (nests, whole biters, rockets) {seen} ({:?})",
+        v.len() == 4 && v[1] == "0" && down == v[3],
+        "the nest down and no rocket spent on the biters after it: rockets when it fell {down}, last (nests, whole biters, rockets) {seen} ({:?})",
         feed.of("job_failed").last().map(|e| e["data"].to_string())
     );
     Ok(())
