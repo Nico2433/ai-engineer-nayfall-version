@@ -70,6 +70,8 @@ local function fetching(rec, job)
       M.supply_takes(rec, a, name, PACKS, steps, "gear")
       job.current = jobs.kinds.steps.start(rec, {steps = steps, tolerant = true, describe = "getting " .. name})
       job.current.kind = "steps"
+      -- (Where this errand set out from: a bite near there still gets it, however far out it is by then, combat/sally.)
+      job.errand_from = job.errand_from or util.pos(rec.entity.position)
       return true
     end
     if a.state == "wait" then return true end
@@ -165,6 +167,7 @@ jobs.kinds.repair = {
       if not there then return nil end
       job.current = nil
     end
+    job.errand_from = nil -- (it is where the work is again)
     -- (`speed` is health per point of durability, and as much a tick.)
     local rate = (prototypes.item[name].speed or 1) * (target.prototype.repair_speed_modifier or 1)
     local amount = math.min(target.max_health - target.health, rate, pack.durability * rate)
