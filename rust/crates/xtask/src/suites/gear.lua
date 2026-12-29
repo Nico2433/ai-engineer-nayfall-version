@@ -298,5 +298,24 @@ local turret = prototypes.item["gun-turret"].place_result
 is("turrets: the next best makes up the rest", list(G.feed_turrets({force = game.forces.player, position = {x = 0, y = 0}}, turret, GREEN, 120,
   count({[GREEN] = 1, [RED] = 400}))), "uranium 1, piercing 119")
 
+-- 20. The trigger: of two guns that kill it alike, the one that reaches farther, whichever slot it is in.
+do
+  local s = game.surfaces[1]
+  local e = s.create_entity{name = "character", position = {0, 0}, force = with()}
+  local function takes(first, second)
+    for i, g in ipairs({first, second}) do
+      e.get_inventory(defines.inventory.character_guns)[i].set_stack({name = g})
+      e.get_inventory(defines.inventory.character_ammo)[i].set_stack({name = GREEN, count = 100})
+    end
+    local pick = mod("defense").kit.engage({entity = e})
+    return pick and pick.gun or "none"
+  end
+  local biter = s.create_entity{name = "small-biter", position = {6, 0}, force = "enemy"}
+  is("the trigger takes the one that reaches farther", takes(SMG, "fx-smg-far"), "fx-smg-far")
+  is("from either slot", takes("fx-smg-far", SMG), "fx-smg-far")
+  biter.destroy()
+  e.destroy()
+end
+
 with()
 rcon.print(#out == 0 and ("ok " .. n .. " rows") or table.concat(out, "\n"))

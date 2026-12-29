@@ -42,6 +42,10 @@ local tenth, fifth = copy("gun", "submachine-gun", "fx-smg-110"), copy("gun", "s
 tenth.attack_parameters.cooldown = tenth.attack_parameters.cooldown / 1.1
 fifth.attack_parameters.cooldown = fifth.attack_parameters.cooldown / 1.2
 data:extend{tenth, fifth}
+-- A submachine gun that reaches farther: the same in all else.
+local far = copy("gun", "submachine-gun", "fx-smg-far")
+far.attack_parameters.range = far.attack_parameters.range * 1.4
+data:extend{far}
 data:extend{category, launcher, carbine, past, slow,
   ammo("firearm-magazine", "fx-106-magazine", "bullet", {damage(5.3, "physical")}),
   ammo("firearm-magazine", "fx-blast-magazine", "bullet", {blast(3, 5)}),
