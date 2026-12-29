@@ -105,7 +105,7 @@ local kind_take = {
     end
     -- Asked for more than is ready: wait while the machine is still making them.
     -- (Not an optional step, kind_steps: what's there now, or nothing.)
-    if job.item and job.count and not job.optional then
+    if job.item and job.count and not job.optional and not job.quality then -- (of another quality: what is there, no making is waited for)
       if keep_waiting(rec, job, job.target, job.item, job.count, true) then
         job.describe = "waiting for " .. job.item .. " from the " .. job.target.name
         return nil

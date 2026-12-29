@@ -46,8 +46,9 @@ local function fed_by(chest)
 end
 
 -- A take that left `chest` none of `item` leaves a machine it is kept for without: named in `into`, by the chest's unit.
-function M.emptied(into, chest, item)
-  if not (into and chest and chest.valid and containers.is_chest(chest.type)) or chest.get_item_count(item) > 0 then return end
+function M.emptied(into, chest, item, quality)
+  if not (into and chest and chest.valid and containers.is_chest(chest.type))
+      or chest.get_item_count(quality and {name = item, quality = quality} or item) > 0 then return end
   for _, m in ipairs(fed_by(chest)) do
     if m.valid and needs(m, item) then
       into[chest.unit_number] = "the " .. m.name .. " at " .. geometry.short_text(m.position)
