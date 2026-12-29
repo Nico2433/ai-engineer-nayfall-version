@@ -454,7 +454,8 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   if not M.minable_near(rec, ore) and #goals.farms_of(rec, ore) > 0 then
     local avail = crafts_queue.free(rec, ore) + goals.farm_stock(rec, ore)
     if avail < per then
-      return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)"
+      return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)",
+        {code = "smelting", item = plate}
     end
     count = math.min(count, math.floor(avail / per) * per)
   end
