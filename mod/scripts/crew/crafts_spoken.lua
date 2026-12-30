@@ -4,6 +4,8 @@
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local how_near = require("scripts.knowledge.calm")
+local ledger = require("scripts.knowledge.goals_ledger")
+local sorted = require("scripts.core.sorted")
 
 local M = {}
 local HOLD = 3 * 60 * 60
@@ -79,9 +81,9 @@ local function set_aside(rec)
 end
 
 -- What the crafts for `list` will take from the pack: {[item] = n}, what they make for each other left out.
-local function takes(e, list)
+local function takes(e, list, plan)
   local need, made = {}, {}
-  for _, c in ipairs(handcraft.expand(e, list).crafts) do
+  for _, c in ipairs((plan or handcraft.expand(e, list)).crafts) do
     local recipe = prototypes.recipe[c[1]]
     for _, i in ipairs(recipe.ingredients) do
       if i.type == "item" then
@@ -96,6 +98,34 @@ local function takes(e, list)
     end
   end
   return need
+end
+
+-- What a goal waiting on its bill has of it: the bill's parts it carries and what the missing ones are made of, {[item] = n}. Only
+-- while the pack covers all of it (a part delivery holds nothing: the goal names what is short), from the bringing until the goal's own
+-- list holds it (`g.bill`: of one taken up again and not yet at its building). Looked at once a tick.
+local billed_at = {}
+local function billed(rec)
+  local c = billed_at[rec.id]
+  if c and c.tick == game.tick then return c.items end
+  local e, items = rec.entity, nil
+  local book = ledger.peek(rec.id)
+  for _, g in ipairs(book and book.list or {}) do
+    local bill = g.status == "ACTIVE" and g.bill
+    for _, b in ipairs(g.status == "BLOCKED" and g.blockers or {}) do bill = bill or b.bill end
+    if bill and g.surface == e.surface.name then
+      local list = {}
+      for _, name in ipairs(sorted.keys(bill)) do list[#list + 1] = {name, bill[name]} end
+      local plan = handcraft.expand(e, list)
+      if not next(plan.raw) then
+        items = items or {}
+        local need = takes(e, list, plan)
+        for _, x in ipairs(list) do need[x[1]] = (need[x[1]] or 0) + math.min(x[2], e.get_item_count(x[1])) end
+        for item, n in pairs(need) do items[item] = (items[item] or 0) + n end
+      end
+    end
+  end
+  billed_at[rec.id] = {tick = game.tick, items = items}
+  return items
 end
 
 -- Once all a build's list is at hand and none of its crafts still waits (a waiting order has not taken its ingredients), it lets go.
@@ -306,6 +336,10 @@ function M.free(rec, item, task)
   local h = set_aside(rec)
   -- (A build's trip is in both: one need.)
   local kept = math.max(h and h.items[item] or 0, task == "kit" and trip_keeps(rec, item) or 0)
+  if task == "kit" then
+    local bill = billed(rec)
+    kept = math.max(kept, bill and bill[item] or 0)
+  end
   return math.max(0, held - kept - (on_the_way(rec)[item] or 0))
 end
 
@@ -352,7 +386,7 @@ end
 -- kept with enemies near, nor what the gun's own part takes: it is alive first.
 local function spoken_for(rec, name, count, task)
   local kit = task == "kit"
-  if not (live(rec) or set_aside(rec) or next(on_the_way(rec)) or kit and trip(rec)) then return false end
+  if not (live(rec) or set_aside(rec) or next(on_the_way(rec)) or kit and (trip(rec) or billed(rec))) then return false end
   if kit and (count <= M.gun_short(rec, name) or how_near.at(rec.entity, "gear")) then
     return false
   end

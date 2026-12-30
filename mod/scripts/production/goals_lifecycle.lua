@@ -264,6 +264,7 @@ function P.init(M, shared)
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
     -- (Paused over a part a player took out, and told to go on: it is wanted back.)
     if goal.status == "PAUSED_BY_OWNER" then parts.restore(goal) end
+    goal.bill = not goal.blockers and goal.bill or nil for _, b in ipairs(goal.blockers or {}) do goal.bill = goal.bill or b.bill end -- (crafts_spoken)
     goal.status, goal.paused_from, goal.reason, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil
     goal.paused_by, goal.wake = nil, nil
     if goal.status == "ACTIVE" then runs_anew(goal) end
