@@ -315,7 +315,9 @@ jobs.kinds.equip = {
   tick = function(rec, sub)
     local step, job = sub.step, rec.job
     if step.first then
-      M.arm(rec, {surplus = true, quiet = true, unread = true, x = step.args.x, y = step.args.y})
+      -- (What it orders here is kept: still being made at the last equip, it isn't ordered again.)
+      job.dressed = {}
+      M.arm(rec, {surplus = true, quiet = true, unread = true, x = step.args.x, y = step.args.y, orders = job.dressed})
       return {equipped = true}
     end
     if for_the_waiting(rec, sub) then return {equipped = true} end
@@ -323,7 +325,7 @@ jobs.kinds.equip = {
     -- (Equipping, then the report and what goes back in the next tick: together they took 100 ms in a big base.)
     if not sub.report then
       local quick = copies.shallow(step.args)
-      quick.tell = nil
+      quick.tell, quick.dressed = nil, job.dressed
       sub.report, sub.to_make = equip_all(rec, quick)
       return nil
     end
