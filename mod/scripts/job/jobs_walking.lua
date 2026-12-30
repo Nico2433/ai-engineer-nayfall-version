@@ -305,6 +305,7 @@ local function step_walk(rec, walk, job)
   end
   -- (Looked at again as it goes: what it couldn't see from further off has been charted meanwhile.)
   if not walk.looked or walk.looked_at and util.distance(e.position, walk.looked_at) > LOOK_AGAIN then
+    local anew = not walk.looked
     walk.looked, walk.looked_at = true, {x = e.position.x, y = e.position.y}
     local own = rec.job and OWN_WAY[rec.job.kind]
     if (walk.detours or 0) < DETOURS and not own then
@@ -313,8 +314,9 @@ local function step_walk(rec, walk, job)
         rest = {}
         for i = walk.index, #walk.path do rest[#rest + 1] = walk.path[i] end
       end
-      local guns = how_near.guns_along(e, walk, function(from) return walked(e.position, walk, from) end).list
-      local by = calm_round.way_round(e.surface, e.force, rest, e.position, walk.by or walk.goal or walk.target, calm_round.of(guns))
+      -- (The first look shares its reading with the walker's judgement; later ones read what stands now.)
+      local about = anew and calm_round.of(how_near.guns_along(e, walk, function(from) return walked(e.position, walk, from) end).list) or nil
+      local by = calm_round.way_round(e.surface, e.force, rest, e.position, walk.by or walk.goal or walk.target, about)
       if by then
         walk.by, walk.path, walk.detours = e.surface.find_non_colliding_position("character", by, 8, 0.5) or by, nil, (walk.detours or 0) + 1
         return nil

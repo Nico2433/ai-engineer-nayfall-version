@@ -146,7 +146,7 @@ async fn back_unguarded(server: &Server) -> R<()> {
     // (A script's worm is seen late where the ground was last found empty: told, as an expansion's is. And the body hurt: that is sure death.)
     modl(
         server,
-        &format!("{ME}mod('core.enemies').settled(s,{{x=80,y=0}}) e.health=100 rcon.print(1)"),
+        &format!("{ME}mod('core.enemies').settled(s,{{x=80,y=0}},s.find_entities_filtered{{type='turret',position={{80,0}},radius=5}}[1]) e.health=100 rcon.print(1)"),
     )
     .await?;
     let mut got = String::new();
