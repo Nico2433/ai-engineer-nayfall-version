@@ -1114,6 +1114,7 @@
     "ghosts": "number",
     "give_back": "number",
     "gun_at": "function",
+    "help": "function",
     "may": "function",
     "mine": "number",
     "outrun": "function",
@@ -3154,9 +3155,6 @@
     "source_changed_hands": "function",
     "source_gone": "function",
     "stands_there": "function",
-    "turned_death": "function",
-    "turned_hostiles": "function",
-    "turned_reaches": "function",
     "vehicle_broke": "function"
   },
   "jobs": {
@@ -3617,6 +3615,15 @@
     "vehicle_ammo": "function",
     "vehicle_items_at_hand": "function",
     "warm": "function"
+  },
+  "knowledge_words": {
+    "order_death": "function",
+    "trip_died": "function",
+    "trip_units": "function",
+    "turned_death": "function",
+    "turned_hostiles": "function",
+    "turned_reaches": "function",
+    "way_help": "function"
   },
   "labs": {
     "at": "function",

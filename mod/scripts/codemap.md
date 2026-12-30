@@ -19,6 +19,7 @@ Data decides, words only tell (docs/architecture.md).
 | `words/core_words.lua` | The templates of core/'s codes |
 | `words/crew_words.lua` | The templates of crew/'s codes |
 | `words/job_words.lua` | The templates of job/'s codes |
+| `words/knowledge_words.lua` | The templates of knowledge/'s codes |
 | `words/pos_text.lua` | A position in words |
 | `words/rate_text.lua` | A rate in words, per second |
 | `words/bounded.lua` | What a bounded site search adds to its refusal (`core/layout` gives it on) |
