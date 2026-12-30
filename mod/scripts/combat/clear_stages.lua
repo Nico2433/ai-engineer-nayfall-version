@@ -269,6 +269,8 @@ local function hurt(rec, job)
   if e.health >= e.max_health * 0.35 then return false end
   job.flee_why = retreat_why(rec, job)
   -- (A hunt of loose units has no safe spot of a nest group's: where to run is asked, as for a flight.)
+  -- (`ran`: a spot asked so may be far off, home say: that flight ends as any other does.)
+  job.ran = not job.safe and {started = game.tick} or nil
   job.safe = job.safe or flee_spot(rec)
   job.to_turrets = arms.defenders(e.surface, e.force, job.safe, 12, 1)[1] ~= nil or nil
   next_stage(job, "flee")
@@ -276,7 +278,11 @@ local function hurt(rec, job)
 end
 function stages.flee(rec, job)
   engineer.running(rec, job, job.to_turrets and job.safe or nil)
-  if walk(rec, job, job.safe) then return finish(rec, job, job.flee_why) end
+  local over = job.ran and game.tick % 10 == 0 and defense.flight_over(job.ran, defense.after_it(rec.entity), game.tick)
+  if over or walk(rec, job, job.safe) then
+    engineer.halt(rec)
+    return finish(rec, job, job.flee_why)
+  end
 end
 function stages.approach(rec, job)
   if hurt(rec, job) then return end

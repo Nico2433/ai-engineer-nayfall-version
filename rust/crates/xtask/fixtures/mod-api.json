@@ -1576,6 +1576,7 @@
   "defense": {
     "UPKEEP_TICKS": "number",
     "aboard": "function",
+    "after_it": "function",
     "any_hostile": "function",
     "area_gap": "function",
     "arm": "function",
@@ -1598,6 +1599,7 @@
     "fall_back": "function",
     "fill_vehicle": "function",
     "flee_to": "function",
+    "flight_over": "function",
     "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
@@ -1775,6 +1777,7 @@
   "defense_shared": {
     "UPKEEP_TICKS": "number",
     "aboard": "function",
+    "after_it": "function",
     "any_hostile": "function",
     "area_gap": "function",
     "arm": "function",
@@ -1797,6 +1800,7 @@
     "fall_back": "function",
     "fill_vehicle": "function",
     "flee_to": "function",
+    "flight_over": "function",
     "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",
@@ -1861,6 +1865,7 @@
   "defense_status": {
     "UPKEEP_TICKS": "number",
     "aboard": "function",
+    "after_it": "function",
     "any_hostile": "function",
     "area_gap": "function",
     "arm": "function",
@@ -1883,6 +1888,7 @@
     "fall_back": "function",
     "fill_vehicle": "function",
     "flee_to": "function",
+    "flight_over": "function",
     "foes": "function",
     "fortified_gun": "function",
     "fortify": "function",

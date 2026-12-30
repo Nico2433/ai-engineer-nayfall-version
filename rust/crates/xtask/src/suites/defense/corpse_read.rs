@@ -23,9 +23,42 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("threeways") {
         session.server(options(), three_ways).await?;
     }
+    if wanted("huntfar") {
+        session.server(options(), hunt_far).await?;
+    }
     if wanted("judges") {
         session.server(options(), judges).await?;
     }
+    Ok(())
+}
+
+/// A hunt 500 tiles from home, hurt, with no turret and nobody on the way home: it gets away as far as a flight would, not home.
+async fn hunt_far(server: &Server) -> R<()> {
+    let case = "defense/huntfar";
+    kitnext::world(server).await?;
+    clean(server, 500, true).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface \
+        e.get_inventory(defines.inventory.character_guns)[1].set_stack{name='submachine-gun'} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{name='firearm-magazine',count=50} \
+        s.request_to_generate_chunks({256,0},10) s.force_generate_chunk_requests() local tiles={} for x=-40,579 do for y=-24,23 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
+        for _,o in pairs(s.find_entities_filtered{area={{-40,-24},{580,24}}}) do if o~=e and o.valid then o.destroy() end end e.force.chart(s,{{-40,-24},{580,24}}) \
+        for i=-1,1 do local u=s.create_entity{name='medium-biter',position={525,i*3},force='enemy'} u.disabled_by_script=true end \
+        e.health=80 local j=mod('combat.clear_walk').hunt_job({x=525,y=0},3) j.kind='clear' r.job=j storage.set_out=game.tick rcon.print(1)").await?;
+    let mut got = String::new();
+    for _ in 0..150 {
+        wait_ticks(server, 30).await?;
+        got = say(server, "local r=storage.engineers[0] local j=r.job while j and j.kind~='clear' do j=j.aside end local e=r.entity \
+            local ev=storage.events[#storage.events] rcon.print((j and 'going' or 'over')..' '..math.floor(500-e.position.x)..' '..math.floor((game.tick-storage.set_out)/60)..' '..(j and tostring(j.stage) or serpent.line(ev and ev.data,{comment=false}):sub(1,200)))").await?;
+        if got.starts_with("over") {
+            break;
+        }
+    }
+    println!("table\thuntfar\t{got} (tiles toward home, seconds)");
+    let tiles = got.split(' ').nth(1).and_then(|n| n.parse::<i64>().ok());
+    check!(
+        case,
+        got.starts_with("over") && tiles.is_some_and(|t| t < 200),
+        "the flight from a hunt ends when nobody is after it: {got} (tiles toward home, seconds)"
+    );
     Ok(())
 }
 
