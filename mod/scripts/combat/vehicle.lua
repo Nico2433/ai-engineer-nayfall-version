@@ -141,6 +141,8 @@ function M.which(rec, what, name, ask)
     end
     return nil
   end
+  -- (One a fight has chosen counts while it is there and free.)
+  if what == "arm" and ask and not (ask.valid and ask.surface == e.surface and route.free_for(rec, ask)) then ask = nil end
   local all = candidates(rec, nil, what == "drive")
   local v = meant(rec, all, name, what == "drive" and ask or nil)
   if what == "drive" then

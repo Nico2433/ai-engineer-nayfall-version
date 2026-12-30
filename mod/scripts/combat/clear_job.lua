@@ -453,6 +453,17 @@ jobs.kinds.clear = {
     return all
   end,
   waiting = function(rec, job) if job.fleet then fleet.waiting(rec, job) end end,
+  -- (For the arming it waits behind: the vehicle it would fight from with what is held now, nil when it would not fight from one.)
+  vehicle = function(rec, job)
+    for _, group in ipairs(job.groups) do
+      local left = alive(group)
+      if #left > 0 then
+        local ok, plan = pcall(choose, rec, job, left)
+        if not ok then util.unexpected("clear plan", plan) end
+        return ok and plan and plan.vehicle or nil
+      end
+    end
+  end,
   fighting = clear_walk.fighting,
   -- (What it keeps back is said as it stands at the end of each of its ticks.)
   tick = function(rec, job)
