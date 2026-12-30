@@ -269,6 +269,7 @@ local function detour_via(rec, job, to, dashing)
   end
 end
 M.detour_via = detour_via
+M.path_threat = path_threat
 local DETOURS = 6
 local walk_raw, flee_spot
 -- The job's turrets back into the pack; `near`: only those in its hands' reach.

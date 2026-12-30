@@ -287,3 +287,26 @@ pub(super) async fn beside(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// A way 1 and 3 tiles past a worm's range: a walk, a clear and a reload answer alike.
+pub(super) async fn one(server: &Server) -> R<()> {
+    let _feed = set(server).await?;
+    let said = modl(server, &format!(
+        "{ME}local t=s.create_entity{{name='gun-turret',position={{50,0}},force=e.force}} t.insert{{name='firearm-magazine',count=5}} local out={{}} \
+         for _,past in ipairs({{1,3}}) do \
+         local w=s.create_entity{{name='medium-worm-turret',position={{50,prototypes.entity['medium-worm-turret'].attack_parameters.range+past}},force='enemy'}} \
+         local walk=mod('knowledge.calm').way(e,{{x=100,y=0}})~='safe' \
+         local clear=mod('combat.clear_walk').path_threat(r,{{}},{{{{position={{x=100,y=0}}}}}},false)~=nil \
+         local ok,from=mod('combat.reload_safety').ask(r,e,t,'firearm-magazine',{{t}}) \
+         out[#out+1]=tostring(walk)..' '..tostring(clear)..' '..tostring(not ok or type(from)=='table' and from.x~=nil) w.destroy() end \
+         rcon.print(table.concat(out,' | '))"
+    ))
+    .await?;
+    check_eq!(
+        "defense/wayone",
+        said.trim(),
+        "true true true | false false false",
+        "walk, clear, reload: at 1 past, at 3 past"
+    );
+    Ok(())
+}
