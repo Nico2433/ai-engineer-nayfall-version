@@ -21,6 +21,7 @@ Data decides, words only tell (docs/architecture.md).
 | `words/pos_text.lua` | A position in words |
 | `words/rate_text.lua` | A rate in words, per second |
 | `words/bounded.lua` | What a bounded site search adds to its refusal (`core/layout` gives it on) |
+| `words/auto_words.lua` | The templates of auto/'s codes |
 | `words/production_words.lua` | The templates of production/'s codes |
 
 ## core: shared helpers, reached through `util`

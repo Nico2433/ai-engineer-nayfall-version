@@ -375,7 +375,7 @@ local function radar(rec, w)
       return can_place(e.surface, e.force, RADAR, p, NORTH) and p
     end)
     s.radar_poles = looking and at or nil
-    if looking then return nil, "looking for a clear spot for a radar" end
+    if looking then return nil, {code = "radar_spot_search"} end
     if not spot then
       s.skipped.radar = true
       ap_core.tell_once(rec, "radar", "There's no room for a radar by a power pole in the middle of the base.")

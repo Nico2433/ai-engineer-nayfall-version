@@ -551,7 +551,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         "armfull",
         "armrole",
         "armpays",
+        "armparts",
         "armstray",
+        "armorder",
+        "armsecond",
+        "armfluid",
         "kitmade",
         "armmade",
         "armtwo",
@@ -581,6 +585,19 @@ pub(super) async fn cases(session: &Session) -> R<()> {
             .await?;
         o.save = Some(save.to_path_buf());
         session.server(o, read::hand::loaded).await?;
+    }
+    // (A mod's rifle that can't hit what is next to it: its own world.)
+    if wanted("armfed") {
+        let mut o = StartOptions::port(ports::DEFENSE_ARMCHESTS);
+        o.space_age = true;
+        o.fixture_mods = vec![read::hand::long_rifle()];
+        session
+            .server(o, async |server: &Server| {
+                let mut feed = Feed::new(server.game("defense-levels"));
+                start(server, &mut feed).await?;
+                read::hand::fed(server, &mut feed).await
+            })
+            .await?;
     }
     read::tables(session).await
 }

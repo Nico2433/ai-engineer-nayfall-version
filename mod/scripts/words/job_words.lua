@@ -9,6 +9,8 @@ local function lies(r) return r.have .. " " .. r.item .. " in the " .. r.at.name
 local NAMED = 8
 
 return {
+  -- `refuelling`: the order held for a refuelling trip, else one waiting for its drills.
+  order_waits = function(r) return "an order of yours waits " .. (r.refuelling and "while I refuel for it" or "for its drills") end,
   -- `things` {name, x, y}: what the vehicle it drove destroyed of its force's.
   vehicle_broke = function(r)
     local said = {}

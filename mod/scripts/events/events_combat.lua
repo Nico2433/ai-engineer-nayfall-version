@@ -6,6 +6,8 @@ local kept = require("scripts.core.kept")
 local parts = require("scripts.knowledge.parts")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
+local turret_filter = require("scripts.core.turret_filter")
+local spider_aim = require("scripts.core.spider_aim")
 local autopilot = require("scripts.auto.autopilot")
 local guards = require("scripts.combat.guards")
 local corpse = require("scripts.crew.corpse")
@@ -47,12 +49,14 @@ guard.on(defines.events.on_entity_died, function(event)
   if entity.force.name ~= "enemy" and entity.force.name ~= "neutral" then util.stir(entity) end
   if containers.is_vehicle(entity.type) then
     compat.removed(entity.unit_number)
+    spider_aim.leaves(entity)
     memory.vehicle_died(entity) -- (only a destroyed one is replaced: auto/replace.lua)
     return
   end
   if defense.real_attack(entity, event) then autopilot.attacked(entity); guards.lost(entity, event.cause); defense.note_attack(entity, event.cause, true) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   base_supply.pads_changed(entity)
+  turret_filter.died(entity)
   -- A chest the owner gave a role (kit, building items, ...) destroyed: told at once, in one line, with where it stood.
   if containers.is_chest(entity.type) then
     for _, id in ipairs(util.engineer_order()) do

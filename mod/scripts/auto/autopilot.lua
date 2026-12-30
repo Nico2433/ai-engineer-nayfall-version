@@ -717,7 +717,7 @@ function M.starter(rec, w)
     rec.starter = nil
     if other then
       M.start_order(rec, st)
-      return nil, "started the " .. st.order.kind .. " with what the base has"
+      return nil, {code = "order_started", order = st.order.kind}
     end
     if #lacks > 0 then why = table.concat(lacks, "; ") .. ". Say what is missing and ask your owner where to take it from (no drills for it: " .. why .. ")" end
     tell(rec, "Couldn't build the drills for your " .. st.order.kind .. ": " .. why .. ".")
@@ -743,7 +743,7 @@ function M.starter(rec, w)
   tell(rec, "The drills for your order are up. Starting the " .. st.order.kind .. " of " .. tostring(st.order.args.count) ..
     " " .. tostring(st.order.args.item) .. ".")
   M.start_order(rec, st)
-  return nil, "started the " .. st.order.kind .. " it was building for"
+  return nil, {code = "order_started_built", order = st.order.kind}
 end
 
 -- The order the drills were built for, started again (drills_ready: it collects from them or ends). A queued

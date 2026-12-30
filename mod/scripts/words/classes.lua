@@ -7,7 +7,8 @@ local CLASSES = {
   -- A search it asked for still goes on: the wait isn't stretched.
   searching = {codes = {recycler_planning = true, sorter_planning = true, unlock_shore = true, chest_spot_search = true, farm_site_planning = true,
     line_planning = true, fluid_line_planning = true, outpost_planning = true, column_beside_search = true, column_supply_search = true,
-    column_search = true}, phrases = {"planning the ", "looking for a clear spot", "looking for a shore", "looking through the base for "}},
+    column_search = true, coal_belt_planning = true, ore_lines_planning = true, steam_shore_search = true,
+    lab_spot_search = true, electric_spot_search = true, radar_spot_search = true}, phrases = {"looking for a clear spot", "looking through the base for "}},
   -- Nothing here will give it however long it is waited for.
   permanent = {codes = {}, phrases = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}},
   -- What it needs is made of itself.

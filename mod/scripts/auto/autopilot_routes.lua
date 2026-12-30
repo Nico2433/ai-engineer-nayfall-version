@@ -266,9 +266,9 @@ function P.carry_out(rec, w, intent)
       if hold then return nil, pollution.HOLDING .. hold end
       local rate = M.autonomous_rate(rec, w, tech, intent.pack)
       local hung = block_goal.by_itself.auto(rec, intent.pack, rate, M.STALL_TICKS)
-      if not hung and not goals.planned(rec, intent.pack, rate) then return nil, "planning " .. intent.pack end
+      if not hung and not goals.planned(rec, intent.pack, rate) then return nil, {code = "planning_pack", item = intent.pack} end
       s.replanned[intent.pack] = rev
-      if hung == "wait" then return nil, "waiting to hang " .. intent.pack .. " from the bus, after the block being built" end
+      if hung == "wait" then return nil, {code = "waiting_to_hang", item = intent.pack} end
       local ok, added = true, hung
       if not hung then ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS") end
       if not ok then util.unexpected("goal " .. intent.pack, added) end
@@ -277,7 +277,7 @@ function P.carry_out(rec, w, intent)
       if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(rate) .. ") for " .. intent.tech .. ".") end
     end
     if goals.running(goal) then
-      return nil, "automating " .. intent.pack .. " (" .. goal.id .. " " .. goal.status:lower() .. ")"
+      return nil, {code = "automating_pack", item = intent.pack, goal = goal.id, status = goal.status:lower()}
     end
     if goal.origin == "PLAYER" then
       return nil, nil, "your goal for " .. intent.pack .. " is " .. goal.status:lower() .. "; left as it is", "CANT", nil,
@@ -604,7 +604,7 @@ function P.settle(rec, r, st, reason, action)
       {surface = rec.entity.surface.name, reason = reason, told_owner = st == "needs_owner" or nil})
   end
   if action then return action end
-  return nil, "Autopilot here: " .. (st == "needs_owner" and ("waiting for you to " .. reason) or reason)
+  return nil, {code = "autopilot_here", reason = reason, needs_owner = st == "needs_owner" or nil}
 end
 
 function P.init(facade) M = facade end

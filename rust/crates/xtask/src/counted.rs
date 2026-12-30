@@ -14,6 +14,8 @@ const CRATES: [&str; 3] = ["engineer-core", "ai-engineer", "ai-engineer-desktop"
 pub enum Of {
     /// `mod/scripts`: `<file>` without `.lua`, the lines as `lua_lines` writes them.
     Mod,
+    /// The same, a statement that goes over lines counted as one line, numbered as its first.
+    Statements,
     /// The app's crates: `<crate>/<file under src>` without `.rs`, no comments and no test code.
     App,
 }
@@ -21,7 +23,7 @@ pub enum Of {
 impl Of {
     /// (name, text) of every file.
     pub fn files(self, repo: &Path) -> R<Vec<(String, String)>> {
-        if let Of::Mod = self {
+        if let Of::Mod | Of::Statements = self {
             return crate::size::scripts(repo);
         }
         let mut out = vec![];
@@ -44,6 +46,7 @@ impl Of {
     fn lines(self, file: &str, text: &str) -> Vec<(usize, String)> {
         match self {
             Of::Mod => (1..).zip(crate::text_views::lua_lines(text)).collect(),
+            Of::Statements => statements(crate::text_views::lua_lines(text)),
             Of::App => crate::text_views::shipped_lines(&format!("{file}.rs"), text)
                 .into_iter()
                 .map(|(n, l)| (n, crate::text_views::rust_code(l).to_string()))
@@ -57,6 +60,26 @@ impl Of {
             _ => format!("mod/scripts/{file}.lua"),
         }
     }
+}
+
+/// `lines` with each one that goes on (by how it ends, or how the next begins) joined to what it goes on with.
+fn statements(lines: Vec<String>) -> Vec<(usize, String)> {
+    let on = crate::js_regex!(r"(?:\.\.|[,(=+]|\b(?:and|or|return))$");
+    let from = crate::js_regex!(r"^(?:\.\.|(?:and|or)\b)");
+    let mut out: Vec<(usize, String)> = vec![];
+    for (n, line) in (1..).zip(lines) {
+        match out.last_mut() {
+            Some((_, last)) if on.is_match(last) || from.is_match(&line) => {
+                if last.ends_with(|c: char| c.is_alphanumeric()) {
+                    last.push(' ');
+                }
+                last.push_str(&line);
+            }
+            _ if line.is_empty() => {}
+            _ => out.push((n, line)),
+        }
+    }
+    out
 }
 
 pub struct Rule {

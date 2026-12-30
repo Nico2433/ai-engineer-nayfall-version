@@ -73,16 +73,6 @@ function M.who(x)
   return player and player.name or ("a " .. x.name)
 end
 
-local function uses(job, v)
-  -- (A clear job's chosen vehicle is in its plan until it gives it up.)
-  if job and (job.members or job.fleet) then
-    for _, m in ipairs(job.members or job.fleet) do
-      if m.vehicle == v and not m.ended then return true end
-    end
-  end
-  return job ~= nil and (job.vehicle == v or (type(job.plan) == "table" and job.plan.vehicle == v and not job.abandoned)
-    or uses(job.current, v))
-end
 local function taken_by(v, name)
   return "the " .. M.name(v) .. " at " .. serpent.line(util.pos(v.position)) .. " is taken: " .. name
 end
@@ -97,7 +87,7 @@ function M.taken(rec, v)
   if why then return why end
   for _, id in ipairs(util.engineer_order()) do
     local other = storage.engineers[id]
-    if other ~= rec and chain.find(other, function(job) return uses(job, v) end) then return taken_by(v, (other.name or "another engineer") .. " is on it") end
+    if other ~= rec and chain.find(other, function(job) return chain.uses(job, v) end) then return taken_by(v, (other.name or "another engineer") .. " is on it") end
   end
 end
 function M.free_for(rec, v) return M.taken(rec, v) == nil end
