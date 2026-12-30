@@ -13,6 +13,7 @@ Data decides, words only tell (docs/architecture.md).
 | File | What it does |
 |---|---|
 | `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
+| `words/combat_words.lua` | The templates of combat/'s codes, and of what of a unit's harm can't be read |
 | `words/core_words.lua` | The templates of core/'s codes |
 | `words/crew_words.lua` | The templates of crew/'s codes |
 | `words/job_words.lua` | The templates of job/'s codes |

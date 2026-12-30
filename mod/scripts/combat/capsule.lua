@@ -2,6 +2,7 @@
 -- (threat.capsule): what it does where it lands, to whom (each area's `force` and `entity_flags` say whether it can reach buildings
 -- or the engineer: a poison cloud hits what breathes, a slowdown sticker only enemies, a grenade everything), how long it lasts.
 -- A character without a player has no cursor to throw from: the game's own throw is called on the held stack (M.throw).
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local faster = require("scripts.knowledge.faster")
@@ -55,9 +56,9 @@ local function guard(rec, cap, point, from)
   local hits, me, mr = reaches(cap, "buildings"), reaches(cap, "character")
   if hits or me then
     local own = arms.own_near(e, point, widest + arms.BLAST_MARGIN, nil, nil, not hits)
-    if own then return false, "it would reach " .. (own.force == e.force and "my " or "") .. arms.named(e, own) end
+    if own then return false, {code = "would_hit", name = own.name, mine = own.force == e.force, force = own.force ~= e.force and own.force.name or nil} end
   end
-  if me and defense.reaches_from(from or e.position, {own = math.max(mr, widest) + 1}, point) then return false, "it would reach me" end
+  if me and defense.reaches_from(from or e.position, {own = math.max(mr, widest) + 1}, point) then return false, {code = "would_hit_me"} end
   return true
 end
 
@@ -220,9 +221,9 @@ end
 -- resistances (tests).
 function M.choose(rec, units, resist)
   local e = rec.entity
-  if #units == 0 then return nil, "no enemies near" end
+  if #units == 0 then return nil, "no_enemies" end
   local caps = carrying(e)
-  if #caps == 0 then return nil, "no capsule" end
+  if #caps == 0 then return nil, "no_capsule" end
   local nearest, nd
   for _, u in ipairs(units) do
     local d = util.distance(e.position, u.position)
@@ -320,7 +321,7 @@ function M.choose(rec, units, resist)
       end
     end
     if rank and (not best_rank or rank > best_rank) then best, best_rank = {cap = cap, point = point}, rank end
-    if no then why = cap.name .. ": " .. no end
+    if no then why = cap.name .. ": " .. words.say(no) end
   end
   if best then return best end
   return nil, why

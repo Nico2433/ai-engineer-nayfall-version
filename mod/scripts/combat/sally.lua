@@ -1,5 +1,6 @@
 -- Something of ours bitten and the engineer can win: it sets its job aside, goes, kills, and goes back to it. The one owner of that
 -- rule: the bites are noted here, the note to the model and the autopilot's turrets ask here.
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local locate = require("scripts.core.where")
@@ -57,28 +58,28 @@ local function covered(s)
   return false
 end
 
--- Whether `rec` may leave what it does for the place (`other`: what is bitten there is another player's). False with why, in the
--- words the model is told.
+-- Whether `rec` may leave what it does for the place (`other`: what is bitten there is another player's). False with the reason
+-- (words/combat_words.lua).
 local function free(rec, s, other)
   local e = rec.entity
-  if not (e and e.valid and e.surface.index == s.surface and e.force.index == s.force) then return false, "it isn't where I am" end
+  if not (e and e.valid and e.surface.index == s.surface and e.force.index == s.force) then return false, {code = "sally_elsewhere"} end
   -- (Hurt: it doesn't ask.)
-  if e.health < e.max_health * 0.5 then return false, "I'm hurt" end
+  if e.health < e.max_health * 0.5 then return false, {code = "sally_hurt"} end
   local job = rec.job
   if not jobs.may_break(rec, "sally", other) then
-    if stopped.holds(rec, "sally") then return false, "I was stopped, and until a new message or Autopilot turned on I only do what I'm asked" end
-    if rec.defense and rec.defense.kit_on == false then return false, "my own errands are switched off (defense kit)" end
-    if locate.aboard(rec) or e.vehicle then return false, "I'm aboard a vehicle" end
-    return false, (other and "it's another player's and " or "") .. "I'm busy" .. (job and job.describe and (": " .. tostring(job.describe)) or "")
+    if stopped.holds(rec, "sally") then return false, {code = "sally_stopped"} end
+    if rec.defense and rec.defense.kit_on == false then return false, {code = "errands_off"} end
+    if locate.aboard(rec) or e.vehicle then return false, {code = "sally_aboard"} end
+    return false, {code = "sally_busy", other = other or nil, doing = job and job.describe and tostring(job.describe) or nil}
   end
   local far = util.distance(e.position, s.position)
   -- (Out on an errand of its own that says where it set out from: that near the place it comes back too, where the way isn't death.)
   local from = job and job.errand_from
-  if far > NEAR and not (from and util.distance(from, s.position) <= NEAR and calm.walk(e, s.position) ~= "death") then return false, "it's " .. math.floor(far) .. " tiles off and I go " .. NEAR .. " at most" end
+  if far > NEAR and not (from and util.distance(from, s.position) <= NEAR and calm.walk(e, s.position) ~= "death") then return false, {code = "sally_far", tiles = math.floor(far), most = NEAR} end
   if job and job.kind == "follow" then
     local them = jobs_policy.person(rec, job.player)
     if not (them and them.surface.index == s.surface and util.distance(them.position, s.position) <= NEAR) then
-      return false, "I'm following someone who isn't near it"
+      return false, {code = "sally_following"}
     end
   end
   return true
@@ -174,7 +175,7 @@ function M.why_not(rec, entity)
   local s = hunt_at(entity)
   if not s then return nil end
   local ok, why = free(rec, s, not (s.user == nil or rec.owner == s.user))
-  if not ok then return why end
+  if not ok then return words.say(why) end
   if spent(s) then return "I went there a moment ago and killed nothing" end
   return nil
 end
