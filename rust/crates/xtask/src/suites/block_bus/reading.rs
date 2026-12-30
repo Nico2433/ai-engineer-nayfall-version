@@ -364,7 +364,7 @@ const BEING_BUILT: &str = r#"local s, f = game.surfaces[1], game.forces.player l
     assert(s.create_entity{name = 'construction-robot', position = {10.5, 0.5}, force = f})
     local under = R.world(s, f, bus)(R.tile_of(bus, {x = 10.5, y = 0.5}))
     rcon.print(helpers.table_to_json({lines = #bus.lines, said = R.further_text(bus, {item = 'iron-gear-wheel', lacks = {{name = 'coal'}}}), ghosts = mod('words.init').say(ghosts),
-      water = net and net.fluid, under = under and under.kind, before = Site.lines_for(fake, block, 1, 0)[1], past = Site.lines_for(fake, block, 1, 40)[1], beyond = select(2, Site.lines_for(fake, block, 1, 80)),
+      water = net and net.fluid, under = under and under.kind, before = Site.lines_for(fake, block, 1, 0)[1], past = Site.lines_for(fake, block, 1, 40)[1], beyond = mod('words.init').say(select(2, Site.lines_for(fake, block, 1, 80))),
       many = B.cure(many, 'iron-plate'), one = B.cure(one, 'iron-plate')}))"#;
 
 /// Coal comes off drills, which craft nothing: one that stands with its belt full is what the line can give.
