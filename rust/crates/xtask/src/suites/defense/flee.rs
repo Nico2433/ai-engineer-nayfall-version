@@ -1,4 +1,4 @@
-//! Where it flees (combat/defense_reaction.lua, `flee_to`): one answer, kept while it is good. `CASE=flee,fleeways,runheld`.
+//! Where it flees (combat/defense_reaction.lua, `flee_to`): one answer, kept while it is good. `CASE=flee,fleeways,runheld,fleeworm`.
 
 use super::*;
 
@@ -14,6 +14,52 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("runheld") {
         session.server(options(), firing).await?;
     }
+    if wanted("fleeworm") {
+        session.server(options(), past_worms).await?;
+    }
+    Ok(())
+}
+
+/// Two worms on the straight way to its turrets, two biters faster than it behind: it goes round them and arrives. A worm on
+/// the way barred the turrets, it turned away, the worm dropped out of sight and it turned back.
+async fn past_worms(server: &Server) -> R<()> {
+    let case = "defense/fleeworm";
+    let _feed = kitnext::world(server).await?;
+    modl(server, &format!(
+        "local r=storage.engineers[0] local e={E} local s=e.surface r.defense={{kit_on=false}} e.clear_items_inside() e.teleport({{0,0}}) \
+         e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} e.health=e.max_health e.force.chart(s,{{{{-100,-100}},{{160,100}}}}) \
+         for i=0,1 do local t=s.create_entity{{name='gun-turret',position={{90,4*i}},force=e.force}} t.insert{{name='firearm-magazine',count=100}} end \
+         storage.worms={{}} for _,y in ipairs({{2,16}}) do storage.worms[#storage.worms+1]=s.create_entity{{name='medium-worm-turret',position={{45,y}},force='enemy'}} end \
+         for i=1,2 do local u=s.create_entity{{name='small-biter',position={{-14,i*2-3}},force='enemy'}} \
+           u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.by_damage}} end rcon.print(1)"
+    ))
+    .await?;
+    // (Every 5 ticks: how near the turrets and the worms it has been, and how often where it makes for has changed.)
+    server
+        .lua(&format!(
+            "storage.ran={{near=999,worm=999,changes=0}} script.on_nth_tick(5,function() local e={E} local p=storage.ran if not (e and e.valid) then return end \
+             p.near=math.min(p.near,((e.position.x-90)^2+(e.position.y-2)^2)^0.5) for _,w in pairs(storage.worms) do if w.valid then \
+             p.worm=math.min(p.worm,((e.position.x-w.position.x)^2+(e.position.y-w.position.y)^2)^0.5) end end \
+             local j=storage.engineers[0].job local to=j and j.to if to and p.to and to~=p.to then p.changes=p.changes+1 end p.to=to or p.to end) rcon.print(1)"
+        ))
+        .await?;
+    let look = "local e=storage.engineers[0].entity local p=storage.ran rcon.print(math.floor(p.near)..' '..math.floor(p.worm)..' '..p.changes..' '..tostring(p.near<=12 or not (e and e.valid)))";
+    let mut got = String::new();
+    server
+        .until("it gets to its turrets or dies", 60.0, async || {
+            got = server.lua(look).await?.trim().to_string();
+            Ok(got.ends_with("true").then_some(()))
+        })
+        .await?;
+    let n: Vec<f64> = got
+        .split_whitespace()
+        .filter_map(|w| w.parse().ok())
+        .collect();
+    check!(
+        case,
+        n.len() == 3 && n[0] <= 12.0 && n[1] >= 28.0 && n[2] <= 2.0,
+        "nearest to its turrets, nearest to a worm, changes of goal: {got}"
+    );
     Ok(())
 }
 

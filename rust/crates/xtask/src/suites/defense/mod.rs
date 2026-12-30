@@ -632,7 +632,7 @@ pub(super) const CASES: &[&str] = &[
     "posts",
     "bystanders",
     "flee",
-    "fleeways", "runheld",
+    "fleeways", "runheld", "fleeworm",
 ];
 
 static ASKED: OnceLock<Selection> = OnceLock::new();

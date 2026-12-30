@@ -149,9 +149,9 @@ local function about(e, to, path)
   return list[1] and list or nil
 end
 
-local function judged(e, to, back, list, path)
+local function judged(e, to, back, list, path, had)
   if not list then return "safe", {damage = 0, pool = e.health + threat.shield_of(e)} end
-  local v = estimate(e, to, back, list, path)
+  local v = estimate(e, to, back, list, path, had)
   if v.deadly or v.damage > v.pool then return "death", v end
   if v.units + v.guns + v.nests + v.unknown > 0 then return "risky", v end
   return "safe", v
@@ -159,8 +159,8 @@ end
 
 -- "safe", "risky" (something reaches it on the way) or "death" (it passes all it has, on the kindest assumptions) for a walk of the
 -- body `e` to `to` as it is now; `back`: and out again; `path`: its worms and turrets along these points, not the straight way.
--- With the figures (calm_walk) when it isn't safe.
-local function walk(e, to, back, path)
+-- With the figures (calm_walk) when it isn't safe. `had`: judged with this carried (calm_walk).
+local function walk(e, to, back, path, had)
   if path then
     local points = {path[1]}
     for i = 2, #path do
@@ -168,15 +168,20 @@ local function walk(e, to, back, path)
     end
     path = points
   end
-  return judged(e, to, back, about(e, to, path), path)
+  return judged(e, to, back, about(e, to, path), path, had)
 end
 
 -- What a way costs, for no asker in particular: walk's answer. `about`: `back`, `path` (as walk's), `foes` (who is about it,
--- already read).
+-- already read), `bare`: as with its guns empty (one that runs isn't shooting at full speed).
 function M.way(e, to, about_way)
   local o = about_way or {}
-  if o.foes then return judged(e, to, o.back, o.foes, o.path) end
-  return walk(e, to, o.back, o.path)
+  local had
+  if o.bare then
+    had = way.carries(e)
+    had.rounds = {}
+  end
+  if o.foes then return judged(e, to, o.back, o.foes, o.path, had) end
+  return walk(e, to, o.back, o.path, had)
 end
 
 -- How many of the units in `list` are within `margin` of the straight way from `from` to `to`.
