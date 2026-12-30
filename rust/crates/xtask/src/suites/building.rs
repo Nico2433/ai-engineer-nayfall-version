@@ -90,7 +90,7 @@ pub(super) const CASES: [(&str, &str, bool); 58] = [
 const PRE: &str = r#" local J = mod('jobs')
   local function clean_scene() if s.index ~= 1 then e.teleport({0, 0}, game.surfaces[1]) s = e.surface end fresh(100)
     local t = {} for x = -100, 99 do for y = -100, 99 do t[#t + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t)
-    rec.defense = {kit_on = false} storage.events = {} f.create_ghost_on_entity_death = false e.teleport({0, 0}) end
+    rec.defense = {kit_on = false} storage.events = {} storage.layout_index = nil f.create_ghost_on_entity_death = false e.teleport({0, 0}) end
   local function ends() local out = {} for _, x in ipairs(storage.events) do if x.kind == 'job_done' or x.kind == 'job_failed' then
     out[#out + 1] = x.kind .. ' ' .. helpers.table_to_json(x.data) end end return table.concat(out, ' || ') end "#;
 
