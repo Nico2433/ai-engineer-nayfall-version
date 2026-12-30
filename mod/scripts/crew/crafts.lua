@@ -44,6 +44,7 @@ local within, tidy, live, let_go, on_the_way, spoken_for = spoken.within, spoken
 M.reserve, M.release, M.free, M.asked, M.for_builds = spoken.reserve, spoken.release, spoken.free, spoken.asked, spoken.for_builds
 M.waiting_uses, M.ordered_away = spoken.waiting_uses, spoken.ordered_away
 M.took, M.trip, M.spare, M.spoken_for, M.gun_short, M.feeds = spoken.took, spoken.trip, spoken.spare, spoken.spoken_for, spoken.gun_short, spoken.feeds
+M.on_the_way = on_the_way
 local TTL = 3 * 60 * 60 -- (a shortfall nobody read is let go after this)
 
 -- Whether an automatic kind may not craft this: crafting was stopped, or the batch's ingredients are set aside (for a request, or
@@ -174,7 +175,7 @@ end
 -- Whether the order a craft gave way to is still at its work: an item of a give or insert on the way, or a job that builds with it.
 local function still_wanted(rec)
   local job = rec.job
-  return next(on_the_way(rec)) ~= nil or job ~= nil and (job.kind == "place" or job.kind == "ghosts") and not job.auto
+  return next(on_the_way(rec, true)) ~= nil or job ~= nil and (job.kind == "place" or job.kind == "ghosts") and not job.auto
 end
 
 -- What gave way goes back in the queue once that order is through with its hands.
@@ -212,6 +213,9 @@ local function advance(rec)
     local started = start(rec, order)
     -- (One that waited: whoever ordered it was told it was queued.)
     if order.waited then fell_short(rec, order, order.recipe, order.count - started) end
+    -- (A build's craft that didn't come, whole or in part: its makings stay held until the build has asked again. Let go as for one
+    -- that came, the kit had them first, and the build found itself short of what had been in the pack.)
+    if order.build and started < order.count and rec.crafts and rec.crafts.build then rec.crafts.build.done = nil end
     -- (Releasing a reservation may have dropped the empty table.)
     if started > 0 then
       rec.crafts = rec.crafts or {}
