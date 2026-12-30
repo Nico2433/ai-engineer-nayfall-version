@@ -2359,6 +2359,7 @@
     "go_on": "function",
     "graph_summary": "function",
     "graph_text": "function",
+    "ground_taken": "function",
     "had_here": "function",
     "hands_off": "function",
     "has_loops": "function",
