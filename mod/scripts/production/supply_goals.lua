@@ -35,14 +35,6 @@ end
 
 local function spaced(name) return (name:gsub("-", " ")) end
 
--- A reason as a player reads it: no goal numbers, no codes, no advice meant for the model.
-local function plain(why)
-  why = tostring(why):gsub("^g%d+ is blocked: ", ""):gsub("^[A-Z_]+: ", ""):gsub(" %(a lower rate won't help%)", "")
-  why = why:gsub("; by hand instead.*$", ""):gsub(", then ask again", ""):gsub("g%d+, which", "a goal that"):gsub("you cancelled g%d+", "you cancelled the goal")
-  -- (The first sentence says what is missing; the rest tells the model which tools to call.)
-  return (why:gsub("%. .*$", ""):gsub("%.$", ""))
-end
-
 local function a_minute(n) return math.floor(n + 0.5) end
 
 -- The engineer's own smelting columns grow as they're kept busy (autopilot_ore_lines.lua): no second line beside them.
@@ -129,7 +121,7 @@ function M.step(rec, goal, tell)
     if (state == "building" or state == "cannot") and goal.supply_told[short.item] ~= state and built(goal) and game.tick - (goal.created or 0) >= TELL_AFTER then
       goal.supply_told[short.item] = state
       tell(rec, "The " .. spaced(goal.item) .. " goal is short of " .. spaced(short.item) .. ": " .. a_minute(short.have) .. " of "
-        .. a_minute(short.need) .. " a minute. " .. (state == "cannot" and ("I can't make more: " .. plain(words.say(what)) .. ".")
+        .. a_minute(short.need) .. " a minute. " .. (state == "cannot" and ("I can't make more: " .. words.say({code = "for_player", because = what}, "player") .. ".")
         or "I'm building a line for it first."))
     end
   end

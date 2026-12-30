@@ -138,6 +138,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   if e.get_item_count(fuel_item) < 5 then
     if fuel_item == "coal" then return get_coal(rec, w, 15) end
     local action, why = M.obtain(rec, w, fuel_item, 15)
+    if not why then rec.needed = fuel_item end
     return action, why or ("needs " .. fuel_item .. " to smelt " .. plate)
   end
   -- A hand-fed furnace of an earlier batch, done and emptied, gets the next one (no drill feeds it).
@@ -406,7 +407,7 @@ local function acquire(rec, w, raw)
           local action, why = M.obtain(rec, w, plate, wanted)
           if action or why then return action, why end
           -- (A plant's product the wild plants no longer give: the goal adds a farm for it, goals' wrapper in cells.decide.)
-          rec.starved = {item = ingredient, tick = game.tick, rate = wanted}
+          rec.starved, rec.needed = {item = ingredient, tick = game.tick, rate = wanted}, ingredient
           return nil, "needs " .. ingredient .. " to smelt " .. plate .. ", and there's none within " .. M.sources.REACH .. " tiles"
         end
       elseif not s.base_done then
@@ -432,7 +433,7 @@ local function acquire(rec, w, raw)
   if other then
     local text = "needs " .. other .. ", which can't be made yet"
     -- (What a goal that waits on this is asked about, with the parts get_items was after: autopilot_decide's goal_work.)
-    rec.unmade = {text = text, tick = game.tick}
+    rec.unmade, rec.needed = {text = text, tick = game.tick}, other
     return nil, text
   end
 end

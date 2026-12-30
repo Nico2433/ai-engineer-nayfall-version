@@ -8,10 +8,7 @@
 2 read auto/autopilot: a sentence read to decide: why-codes 1a
 1 read auto/autopilot_acquire: obtain's: unmade.text, mended with its `getting`
 1 read auto/autopilot_decide: obtain's: unmade.text, mended with its `getting`
-1 read production/block_goal: a sentence read to decide: why-codes 1b
-1 read production/block_parts: a sentence read to decide: why-codes 1b
 1 read production/goals_lifecycle: a sentence read to decide: why-codes 1b
-3 read production/supply_goals: a sentence read to decide: why-codes 1b
 9 said auto/autopilot_acquire: held by getting: codes with obtain's last
 1 said auto/autopilot_from_base: moved out of autopilot_acquire with its line: a code in words/ with obtain's sentences
 3 said auto/autopilot_actions: sentences returned, to words/ with its folder (why-codes 2b)
