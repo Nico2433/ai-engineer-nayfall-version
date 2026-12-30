@@ -271,6 +271,7 @@ const BOUNDED: &str = r#"fresh(58) e.teleport({-55, 55})
     done, code, why = mod('outpost').step(rec, out, all, mod('cells'))
     if done or code then break end
   end
+  why = why and mod('words.init').say(why)
   assert(code == 'NO_ROOM' and why:find('600 iron-ore tiles nearest', 1, true), 'outpost: ' .. tostring(code) .. ' ' .. tostring(why))
   fresh(58)"#;
 
