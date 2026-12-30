@@ -47,6 +47,9 @@ end
 for _, name in ipairs({"build", "craft", "feed"}) do
   is("whose word it is chooses the row: " .. name, tostring(D.row(name) == D.ROWS[name] and D.row(name, 1) == D.ROWS[name .. "_order"]), "true")
 end
+for name, row in pairs(D.ROWS) do
+  is("its own machines keep what they feed: " .. name, tostring(row.machines == "left"), tostring(name == "build" or name == "build_order"))
+end
 is("a row there isn't", tostring(pcall(D.decide, {row = "anny", need = 1, quality = "normal"}, {})), "false")
 
 -- 2. Near and far.

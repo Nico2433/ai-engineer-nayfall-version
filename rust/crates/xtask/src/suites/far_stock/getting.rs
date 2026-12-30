@@ -72,6 +72,34 @@ fn scenes() -> Vec<Scene> {
             &[HAS],
         ),
         scene(
+            "what an arm takes from its own machine into one that needs it stays there, by row `build` and for the getting",
+            concat!(
+                "f.recipes['automation-science-pack'].enabled=true f.recipes['iron-gear-wheel'].enabled=false ",
+                "local a=own(rec,put('assembling-machine-1',10.5,0.5)) a.set_recipe('iron-gear-wheel') a.get_output_inventory().insert{name='iron-gear-wheel',count=20} ",
+                "put('inserter',12.5,0.5,defines.direction.west) own(rec,put('assembling-machine-1',14.5,0.5)).set_recipe('automation-science-pack')"
+            ),
+            (
+                "local bill={['iron-gear-wheel']=5} T.lack=J.bill_lacks(rec,bill) T.row=J.have(rec,'build')('iron-gear-wheel') T.order=J.have(rec,'build',{by=rec.owner})('iron-gear-wheel') T.get=J.get_items(rec,{{'iron-gear-wheel',5}},'x') or false",
+                "",
+            ),
+            &[
+                "T.row==0 or T.row",
+                "T.order==0 or T.order",
+                "T.get==false or T.get.describe",
+                "T.lack~=nil or 'the bill says it is there'",
+            ],
+        ),
+        scene(
+            "12 #20: the far chest left for a craft, the nearer circuits it counted on are taken",
+            concat!(
+                "for _,n in ipairs({'transport-belt','assembling-machine-1','inserter'}) do f.recipes[n].enabled=false end own(rec,chest(-55,-51,'electronic-circuit',5)) ",
+                "local a=own(rec,put('assembling-machine-1',-49,-42)) a.set_recipe('electronic-circuit') a.get_output_inventory().insert{name='electronic-circuit',count=2} ",
+                "own(rec,chest(-36,-33,'electronic-circuit',2)) own(rec,chest(-32,-24,'iron-plate',6)) own(rec,chest(-49,-15,'copper-plate',1)) own(rec,chest(-31,-6,'copper-plate',1))"
+            ),
+            asks!("{{'electronic-circuit',5}}"),
+            &[HAS, NOT_SHORT],
+        ),
+        scene(
             "11 #8: gears in two own chests, the plates given make only some of the rest",
             concat!(
                 "for _,n in ipairs({'transport-belt','assembling-machine-1','inserter'}) do f.recipes[n].enabled=true end ",

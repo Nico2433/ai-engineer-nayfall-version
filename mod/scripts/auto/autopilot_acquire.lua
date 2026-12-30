@@ -497,6 +497,7 @@ end
 
 -- Past this many of one ingredient, more chests aren't counted: each one looked at is checked for what it feeds.
 local PLENTY = 1000
+local ASKS = 4 -- times its places are asked for one item in one decision (supply_choice.lua says which)
 
 -- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
 -- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
@@ -522,9 +523,9 @@ local function get_items(rec, w, list, label, opts)
   local parts = {}
   for _, item in ipairs(list) do parts[item[1]] = true end
   -- (The force's places, near and far, are from_base's, below: it goes round several in one errand.)
-  local function places(name, need, most)
+  local function places(name, need, most, exclude)
     local out = {}
-    for _, line in ipairs(supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = swept, most = most,
+    for _, line in ipairs(supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = exclude or swept, most = most,
         look = look, made_of = not parts[name], own_part = true}).lines) do
       if line.whose ~= "force" then out[#out + 1] = line end
     end
@@ -542,27 +543,35 @@ local function get_items(rec, w, list, label, opts)
   end
   for _, item in ipairs(list) do
     local n = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
-    for _, line in ipairs(n > 0 and places(item[1], n + (taking[item[1]] or 0)) or {}) do
-      local have = math.min(n, free(line, item[1]))
-      -- (A craft on the spot beats a walk to its own building that brings less than it costs.)
-      local far = util.distance(line.entity.position, e.position)
-      if have > 0 and line.whose == "own" and far > base_supply.FAR_TILES * have then
-        -- (From what is held, and what lies ready nearer. All that is still short of the whole list must come out of those, the
-        -- rest of this item too: the same plates don't make two things.)
-        local want = {}
-        for _, x in ipairs(list) do want[#want + 1] = {x[1], x[2] - (taking[x[1]] or 0)} end
-        local made = handcraft.expand(e, want, {avail = {}, stock = function(name)
-          local sum = swept_ready(rec, w, spare, name, far)
-          for _, other in ipairs(places(name, PLENTY, true)) do
-            if util.distance(other.entity.position, e.position) < far then sum = sum + free(other, name) end
-          end
-          return sum
-        end})
-        if not next(made.raw) and not made.unknown then have = 0 end
-      end
-      if have > 0 then
-        fetch(line, item[1], have)
-        n = n - have
+    local used = {}
+    for unit in pairs(swept) do used[unit] = true end
+    -- (Once more when what a choice brought is left for a craft, or keeps too much: then from the places not yet looked at.)
+    for _ = 1, ASKS do
+      local lines = n > 0 and places(item[1], n, false, used) or {}
+      if not lines[1] then break end
+      for _, line in ipairs(lines) do
+        used[line.unit] = true
+        local have = math.min(n, free(line, item[1]))
+        -- (A craft on the spot beats a walk to its own building that brings less than it costs.)
+        local far = util.distance(line.entity.position, e.position)
+        if have > 0 and line.whose == "own" and far > base_supply.FAR_TILES * have then
+          -- (From what is held, and what lies ready nearer. All that is still short of the whole list must come out of those, the
+          -- rest of this item too: the same plates don't make two things.)
+          local want = {}
+          for _, x in ipairs(list) do want[#want + 1] = {x[1], x[2] - (taking[x[1]] or 0)} end
+          local made = handcraft.expand(e, want, {avail = {}, stock = function(name)
+            local sum = swept_ready(rec, w, spare, name, far)
+            for _, other in ipairs(places(name, PLENTY, true)) do
+              if util.distance(other.entity.position, e.position) < far then sum = sum + free(other, name) end
+            end
+            return sum
+          end})
+          if not next(made.raw) and not made.unknown then have = 0 end
+        end
+        if have > 0 then
+          fetch(line, item[1], have)
+          n = n - have
+        end
       end
     end
   end
@@ -584,7 +593,7 @@ local function get_items(rec, w, list, label, opts)
     local function may(line, name) return not (parts[name] and line.whose == "own") end
     local function stock(name, n)
       local sum, got = 0, taking[name] or 0
-      for _, line in ipairs(places(name, n and n + got or PLENTY, not n)) do
+      for _, line in ipairs(places(name, n and n + got or PLENTY, not n or parts[name])) do
         local k = may(line, name) and free(line, name) or 0
         if n then
           k = math.min(k, n - sum)

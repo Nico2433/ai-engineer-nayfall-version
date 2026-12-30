@@ -313,7 +313,8 @@ function P.where(rec, ask)
     -- (`belts`: also what an arm or a loader takes to where it can't be told, a belt: out of its own chests, and what parts are made of out of any.)
     local told = not (row.belts == "left" and (ask.made_of or whose == "own" and not memory.role_of(rec, m)))
     return {entity = m, unit = m.unit_number, x = p.x, y = p.y, n = n, whose = whose, far = far, lag = choice.LAG[whose == "own" and 1 or 2],
-      keeps = goal ~= "open" and spare and containers.is_chest(m.type) and n - spare(m, item, true, told, quality) or 0,
+      keeps = goal ~= "open" and spare and (containers.is_chest(m.type) or row.machines == "left" and whose == "own")
+        and n - spare(m, item, true, told, quality) or 0,
       put_away = row.put_away == "left" and put_away.holds(rec, m, item)}
   end
   -- (The force's, weighed and past their floors already. One of them whose own machine needs the item gives none of it. Of a snapshot: one gone since gives nothing.)
