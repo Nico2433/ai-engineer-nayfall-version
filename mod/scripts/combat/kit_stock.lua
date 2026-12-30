@@ -103,18 +103,18 @@ end
 function M.stow(rec, args)
   local e = rec.entity
   local first = args.first and args.first[1] and args.first -- (what was borrowed: the chest it came from before any)
-  local tiers, why = {first or nil}, {first and "the chest I borrowed it from" or nil}
+  local tiers, whose = {first or nil}, {first and "the chest I borrowed it from" or nil}
   -- (`args.kit`: the idle give-back of what is beyond the loadout goes to the kit chests first.)
-  if args.kit and #memory.chests(rec, "kit") > 0 then tiers[#tiers + 1], why[#why + 1] = memory.chests(rec, "kit"), "the kit chest" end
-  if #memory.chests(rec, "storage") > 0 then tiers[#tiers + 1], why[#why + 1] = memory.chests(rec, "storage"), "your storage chest" end
+  if args.kit and #memory.chests(rec, "kit") > 0 then tiers[#tiers + 1], whose[#whose + 1] = memory.chests(rec, "kit"), "the kit chest" end
+  if #memory.chests(rec, "storage") > 0 then tiers[#tiers + 1], whose[#whose + 1] = memory.chests(rec, "storage"), "your storage chest" end
   local allowed = jobs.allowed_chests(rec, nil, nil, true)
-  if #allowed > 0 then tiers[#tiers + 1], why[#why + 1] = allowed, "the chest you pointed at" end
+  if #allowed > 0 then tiers[#tiers + 1], whose[#whose + 1] = allowed, "the chest you pointed at" end
   if #tiers == (first and 1 or 0) then
     local near = e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = containers.CHEST_TYPES}
     table.sort(near, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
     local res = base_supply.reservations(e.surface)
     for i = #near, 1, -1 do if not jobs_chests.may_name(rec, near[i], res) then table.remove(near, i) end end
-    if near[1] then tiers[#tiers + 1], why[#why + 1] = near, "the nearest chest of yours" end
+    if near[1] then tiers[#tiers + 1], whose[#whose + 1] = near, "the nearest chest of yours" end
   end
   if #tiers == 0 then if args.first then return {} end util.fail("No chest to store things in: none designated as storage, none pinged and none of yours within 40 tiles") end
   local items = {}
@@ -133,12 +133,13 @@ function M.stow(rec, args)
     return {stowed = {}, full = full, note = full}
   end
   if args.kit and #left == 0 then memory.full_said(rec, false) end
-  local said = {}; for i, st in ipairs(steps) do if i <= 6 then said[#said + 1] = st.item .. " x" .. st.count end end
-  local into = why[1]
+  local kinds = {}
+  for i, st in ipairs(steps) do if i <= 6 then kinds[#kinds + 1] = st.item .. " x" .. st.count end end
+  local into = whose[1]
   local started = jobs.start(rec, args.kit and "kit" or "steps", {steps = steps, tolerant = true, defense = args.kit and "kit" or nil,
     describe = (first and "putting back what I borrowed, into " or args.kit and "putting the gear beyond my loadout back in " or "storing what I don't need in ") .. into .. " at " ..
       serpent.line(util.pos({x = steps[1].x, y = steps[1].y})) ..
-      (args.kit and (": " .. table.concat(said, ", ") .. (#steps > 6 and (" and " .. (#steps - 6) .. " more kinds") or "")) or "")})
+      (args.kit and (": " .. table.concat(kinds, ", ") .. (#steps > 6 and (" and " .. (#steps - 6) .. " more kinds") or "")) or "")})
   started.into = into
   started.items = #steps
   started.full = full
@@ -536,15 +537,16 @@ local STAGES = {
   function(rec, e, d, run)
     local k = inventory(rec, e)
     if restock(rec, k) then return true end
+    local way = crafts.on_the_way(rec)
     for _, def in ipairs(deficits(k)) do
       local name = def.item
       local recipe = handcraft.enabled_for(e.force, name)
       -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
       -- (Rods keep it alive here: made as soon as they can be, the last set of materials too, but never of what is somebody else's.)
-      local may = def.key == "rods" or H.surplus_ok(rec, name)
+      local may = def.key == "rods" or H.surplus_ok(rec, name, way)
       if recipe and recipe.enabled and H.can_craft(e, name) and may then
         -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
-        local n = crafts.spare(rec, name, math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5)))
+        local n = crafts.spare(rec, name, math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5)), way)
         if n > 0 and H.craft(rec, name, n, true, "kit") > 0 then return true end
       end
     end

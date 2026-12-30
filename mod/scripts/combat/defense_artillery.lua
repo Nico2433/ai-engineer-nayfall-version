@@ -2,6 +2,7 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local claims = require("scripts.production.claims")
 local inventory = require("scripts.core.inventory")
 local handcraft = require("scripts.core.handcraft")
@@ -151,7 +152,7 @@ local function load_artillery(rec, guns, needed, fire)
   if #guns == 0 or held >= needed then return nil end
   local item = shell_choice(rec, arms.turret_categories(guns[1]), total)
   if not item then
-    return nil, "no artillery shells in the pack or anywhere I may take them from" .. no_shells(rec, arms.turret_categories(guns[1]), SHELLS_EACH)
+    return nil, {code = "artillery_no_shells", more = no_shells(rec, arms.turret_categories(guns[1]), SHELLS_EACH)}
   end
   local to = math.max(SHELLS_EACH, math.ceil(needed / #guns))
   local want, fill, need = {}, {}, 0
@@ -670,7 +671,7 @@ function M.artillery(rec, args)
       return planned
     end
     if reaching == 0 then
-      if why then util.fail("No loaded artillery reaches " .. serpent.line(util.pos(target)) .. ": " .. why) end
+      if why then util.fail("No loaded artillery reaches " .. serpent.line(util.pos(target)) .. ": " .. words.say(why)) end
       util.fail("No loaded artillery reaches " .. serpent.line(util.pos(target)) .. " (manual range " .. math.floor(manual_range) .. " tiles" ..
         (loaded_far and (", the nearest loaded one is " .. math.floor(loaded_far) .. " away") or ", none has shells: insert artillery-shell into them") .. ")")
     end

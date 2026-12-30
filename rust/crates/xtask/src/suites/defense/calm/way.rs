@@ -223,7 +223,7 @@ pub(super) async fn order_past(server: &Server) -> R<()> {
     let asked = modl(
         server,
         &format!("{ME}s.request_to_generate_chunks({{0,0}},7) s.force_generate_chunk_requests() e.force.chart(s,{{{{-200,-200}},{{200,200}}}}) \
-            e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).clear() e.health=250 s.create_entity{{name='medium-worm-turret',position={{75,1}},force='enemy'}} \
+            e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).clear() e.health=250 s.create_entity{{name='medium-worm-turret',position={{120,1}},force='enemy'}} \
             local from=s.create_entity{{name='iron-chest',position={{150,0}},force=e.force}} r.built=r.built or {{}} mod('core.built').add(r,from) from.insert{{name='steel-plate',count=200}} s.create_entity{{name='iron-chest',position={{4,4}},force=e.force}} \
             local c=mod('knowledge.calm') local w,o=c.may(e,from.position,'work'),c.may(e,from.position,'order') rcon.print(tostring(w.go)..' '..tostring(o.go)..' '..math.floor(w.v.damage)..' of '..math.floor(w.v.pool))"),
     )

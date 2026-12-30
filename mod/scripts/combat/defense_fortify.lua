@@ -1,6 +1,7 @@
 -- Defense fortify: the turret and wall ring (spots, turret choice) and the result hooks of the tolerant jobs.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
@@ -234,9 +235,9 @@ local function wall_steps(c, size)
     if n > 0 then
       for _, p in ipairs(wp.tiles) do
         if wall_count >= n then
-          if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = "no wall left to put there (" .. why_not(e, wall_item) .. ")"} end
+          if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = {code = "fortify_no_wall", because = why_not(e, wall_item)}} end
         elseif overlaps(p, wall_proto, planned) then
-          if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = "a turret of this plan stands there"} end
+          if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = {code = "fortify_turret_there"}} end
         elseif util.kept_out(e.surface, e.force, wall_entity, p) then
           if p.layer == 1 then open[#open + 1] = {x = p.x, y = p.y, why = util.kept_out(e.surface, e.force, wall_entity, p)} end
         else
@@ -268,10 +269,10 @@ local function wall_steps(c, size)
     for _, l in ipairs(leaks) do
       local known
       for _, g in ipairs(gaps) do if math.abs(g.at.x - l.x) <= 3 and math.abs(g.at.y - l.y) <= 3 then known = true break end end
-      if not known then gaps[#gaps + 1] = {at = util.pos(l), why = "open: the flood fill got through here"} end
+      if not known then gaps[#gaps + 1] = {at = util.pos(l), why = {code = "fortify_open_flood"}} end
     end
     local shown = {}
-    for i = 1, math.min(#gaps, 5) do shown[i] = gaps[i] end
+    for i = 1, math.min(#gaps, 5) do shown[i] = {at = gaps[i].at, why = words.say(gaps[i].why)} end
     wall_report = {item = wall_item, count = wall_count, of = wall_needed, layers = layers, gates = gates > 0 and gates or nil, bridged = wp.detours > 0 and wp.detours or nil,
       closes = (#gaps == 0 and n > 0) and (shape_name ~= "line" and "all the way round" or "its front") or nil,
       open = #gaps > 0 and shown or nil, open_total = #gaps > 5 and #gaps or nil}
@@ -352,7 +353,7 @@ function M.fortify(rec, args)
   if joins then radius = before.radius end
   local shape_name, shape_why, square_half = layout.choose(e.surface, e.force, center, radius, theta, args.layout or (joins and before.shape) or nil, RADIUS_MAX)
   if shape_name == "square" and square_half and args.radius == nil and not joins then radius = square_half end
-  if joins then shape_why = "joins the " .. before.shape .. " of size " .. before.radius .. " that stands here" end
+  if joins then shape_why = {code = "layout_joins", shape = before.shape, radius = before.radius} end
   local shape = layout.shape(shape_name, center, theta, radius)
   local expect = {enemies = enemies, bearing = theta}
   local turret, turret_why = item_for(e.force, "ammo-turret", held, e, center, expect)
@@ -389,11 +390,10 @@ function M.fortify(rec, args)
     if not fixed and SPACE_FOR_SPLASH then radius = math.min(math.max(radius, wanted), widest) end
     local apart = 2 * math.pi * radius / want_est
     spacing = {splash_radius = math.floor(splash * 10) / 10, wanted_apart = math.floor(need * 10) / 10, apart = math.floor(apart * 10) / 10, radius = radius,
-      why = apart >= need and ("the turrets stand " .. math.floor(apart) .. " tiles apart, a splash (radius " .. math.floor(splash) .. ") covers one") or
-        ("the turrets stand " .. math.floor(apart) .. " tiles apart; a splash of radius " .. math.floor(splash) .. " would want " .. math.floor(need) ..
-          ", but a wider ring was measured to lose turrets to spitters (the turrets stop covering each other), so the ring stays at the radius asked")}
+      why = apart >= need and {code = "spacing_apart", apart = math.floor(apart), splash = math.floor(splash)} or
+        {code = "spacing_close", apart = math.floor(apart), splash = math.floor(splash), wanted = math.floor(need)}}
   else
-    spacing = {splash_radius = 0, why = "tight: the enemies expected have no splash (melee or single-target)"}
+    spacing = {splash_radius = 0, why = {code = "spacing_no_splash"}}
   end
   shape.radius = radius
   -- Every kind of ammo turret it holds (the primary one first) and the ones of the set: the tougher stand in front, facing the threat,
@@ -565,8 +565,8 @@ function M.fortify(rec, args)
         left[#left + 1] = sl
         unpowered = unpowered or needs_power(sl.kind)
         skipped_plan[#skipped_plan + 1] = {tag = "turret", near = util.pos(sl.ideal),
-          why = "no free spot within " .. RING_SLACK .. " tiles of the " .. shape_name .. (avoid and ", off planned ground" or "") ..
-            (needs_power(sl.kind) and (" where a pole with power reaches (" .. sl.kind.item .. " needs power)") or "")}
+          why = {code = "fortify_no_spot", tiles = RING_SLACK, shape = shape_name, off_planned = avoid and true or nil,
+            power = needs_power(sl.kind) and sl.kind.item or nil}}
       end
     end
     return left
@@ -676,7 +676,7 @@ function M.fortify(rec, args)
   rec.defense.fortify = {x = center.x, y = center.y, radius = radius, tick = game.tick, turrets = want, shape = shape_name, reach = shape_reach(shape_name, radius), recorded = true}
   places.ring(rec, center, shape_reach(shape_name, radius), want)
   started.center, started.radius = util.pos(center), radius
-  started.layout = {shape = shape_name, why = shape_why, facing_threat = theta and true or false}
+  started.layout = {shape = shape_name, why = words.say(shape_why), facing_threat = theta and true or false}
   started.turrets = {item = turret, spots = (function() local o = {} for i, p in ipairs(spots) do o[i] = util.pos(p) end return o end)(),
     already = #existing > 0 and #existing or nil, ammo = not unheld and ammo or nil, ammo_each = not unheld and ammo and each or nil,
     best_ammo = premium and {ammo = premium, turrets = premium_used, each = premium_each} or nil,
@@ -686,6 +686,7 @@ function M.fortify(rec, args)
   started.expected = {enemies = expected.n, from = expected.text}
   started.facing = theta and threat_text or nil
   started.turret_choice = turret_why
+  spacing.why = words.say(spacing.why)
   started.spacing = spacing
   do
     local roles = {}
@@ -705,6 +706,7 @@ function M.fortify(rec, args)
     started.layers = {order = (function() local o = {} for _, k in ipairs(kinds) do o[#o + 1] = k.item .. " (toughness " .. math.floor(k.tough) .. ", reach " .. math.floor(k.min) .. "-" .. math.floor(k.range) .. ")" end return o end)(), placed = by,
       note = "the tougher kinds in front, facing the threat; the ones with a minimum range behind them; walls outside all"}
   end
+  for _, s in ipairs(skipped_plan) do s.why = words.say(s.why) end
   started.skipped = #skipped_plan > 0 and skipped_plan or nil
   started.note = #notes > 0 and table.concat(notes, "; ") or nil
   started.automation = "Placed and loaded by hand by me; I top the turrets up from my inventory, chests or crafted magazines while idle. Nothing feeds them by belt."

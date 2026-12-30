@@ -558,6 +558,29 @@ pub(super) async fn made_here(server: &Server) -> R<()> {
     .await
 }
 
+/// A goal whose fluid machines nobody can lay is refused, whichever of its recipes is first (one that began with an
+/// item's went ACTIVE and built nothing more), and a reason is said once, in a goal and in what keep-busy asks.
+pub(super) async fn no_pipes(server: &Server) -> R<()> {
+    case(
+        server,
+        "no_pipes",
+        r#"storage.goals, storage.milestones = {}, nil
+        for _, t in pairs(f.technologies) do t.enabled = true end f.research_all_technologies()
+        local g = G.add(rec, 'production-science-pack', 5, 'PLAYER')
+        local first for _, t in ipairs(g.tasks) do if t.kind == 'BUILD' then first = t break end end
+        assert(first.executor ~= 'fluid_stage' and first.executor ~= 'fluid_line', 'the first recipe is an item one: ' .. first.target)
+        local _, times = tostring(g.reason):gsub('at most 4 are linked', '')
+        assert(g.status == 'BLOCKED' and times == 1, g.status .. ': ' .. tostring(g.reason))
+        G.cancel(rec.id, g)
+        storage.milestones = {[0] = {skip = {['import:a'] = {cant = true, why = 'no packs: x'}, ['import:b'] = {cant = true, why = 'no packs: x'},
+          ['import:c'] = {cant = true, why = 'no packs: y'}}}}
+        local _, cant = mod('milestones').set_aside(0, {}, game.tick)
+        assert(#cant == 2, table.concat(cant, '; '))
+        storage.goals, storage.milestones = {}, nil"#,
+    )
+    .await
+}
+
 /// What it was sent for isn't what it makes its armor of: forty-five plates an order took from a chest, then as many keep-busy went for,
 /// stay plates; with an enemy near it is alive first.
 pub(super) async fn sent_for(server: &Server) -> R<()> {

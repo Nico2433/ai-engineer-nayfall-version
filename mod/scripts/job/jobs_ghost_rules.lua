@@ -143,8 +143,8 @@ end
 
 -- What making `n` more of `item` lacks that neither the pack, the chests it takes from (jobs.to_hand) nor this surface has,
 -- in words. Nil when nothing.
-local function lacking(rec, item, n, back, unreached)
-  local to_hand, can_gather = M.to_hand(rec)
+local function lacking(rec, item, n, back, unreached, by)
+  local to_hand, can_gather = M.to_hand(rec, by)
   local avail, short = {[item] = 0}, {}
   for name, k in pairs(back or {}) do avail[name] = avail[name] or rec.entity.get_item_count(name) + k end
   for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name) return unreached and name == item and 0 or to_hand(name) end,
@@ -167,14 +167,14 @@ function M.bill_lacks(rec, bill, more)
 end
 
 -- `n` of `item` (normal quality) can't be had here: why (an import names who can bring it), else nil.
-local function ghost_unobtainable(rec, item, n, unreached)
+local function ghost_unobtainable(rec, item, n, unreached, by)
   local note = M.import_note and M.import_note(rec, item, n)
   if note then return note end
   -- (Nothing is judged before the force's production has been looked at: it reads as empty until then.)
   if not supply.look_over(rec) then return nil end
-  local short = lacking(rec, item, n, nil, unreached)
+  local short = lacking(rec, item, n, nil, unreached, by)
   if not short then return nil end
-  if not by_build_order(rec) and crafts.give_way(rec, function(back) return not lacking(rec, item, n, back, unreached) end) then return nil end
+  if not by_build_order(rec) and crafts.give_way(rec, function(back) return not lacking(rec, item, n, back, unreached, by) end) then return nil end
   return "no " .. item .. " to be had here (not makeable or found near home" .. (short ~= "" and ("; " .. short .. " needed") or "") .. ")"
 end
 

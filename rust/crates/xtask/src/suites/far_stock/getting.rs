@@ -120,6 +120,18 @@ fn scenes() -> Vec<Scene> {
                 "T.lack=='20 iron-plate' or tostring(T.lack)",
             ],
         ),
+        scene(
+            "a take by hand is in the pack and no longer in the kept look",
+            "fed(10.5,0.5,'iron-plate',100)",
+            (
+                "local S=mod('base_supply') local m=s.find_entities_filtered{position={10.5,0.5},type='container'}[1] T.before=S.available(rec,'iron-plate','normal') T.moved=S.take_out(rec,m,'iron-plate',40,nil,'asked') T.after=S.available(rec,'iron-plate','normal')",
+                "",
+            ),
+            &[
+                "T.moved==40 or T.moved",
+                "T.after==T.before-T.moved or T.before..' then '..T.after",
+            ],
+        ),
     ]
 }
 

@@ -29,6 +29,7 @@ local geometry = require("scripts.core.geometry")
 local site = require("scripts.knowledge.site")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable, ghost_foot = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable, jobs_ghost_rules.ghost_foot
 local SOURCES = 6 -- sources one errand for a part goes round
+local STOOD_WAIT = 10 * 60 -- somebody else standing on a ghost is waited for this long
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
 local GHOST_HANDOVER_TICKS = 120 -- how often a by-hand job asks whether robots can take the rest now
@@ -78,6 +79,11 @@ local function stands(e, g)
 end
 
 local function spot(name, p) return name .. "@" .. math.floor(p.x) .. "," .. math.floor(p.y) end
+
+-- The player whose order the ghosts are built by; nil: the engineer's own work.
+local function orderer(rec, job)
+  return not (job.goal or jobs_policy.by_build_order(rec)) and rec.owner or nil
+end
 
 -- Construction robots built `name` at `position` (events_build): a ghost job under way on that surface remembers it was theirs.
 function M.note_robot_build(surface_index, name, position)
@@ -513,7 +519,7 @@ local kind_ghosts = {
       local craft = crafts.now_id(rec)
       if g.quality == "normal" and crafts.busy(rec) and (craft ~= job.way_craft or game.tick - (job.way_since or -60) >= 60) then
         job.way_craft, job.way_since = craft, game.tick
-        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack))
+        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack), nil, orderer(rec, job))
       end
       -- (Crafting it, or something it needs.)
       local ok, waits = pcall(crafts.awaits, rec, job)
@@ -550,7 +556,7 @@ local kind_ghosts = {
       -- What lies about is taken where the supply engine says (row `build`, by whose order it is: what an order put away is for a
       -- player's ghosts, not for its own): from a building it has or was given, else by an errand to the force's production.
       local takes = {}
-      local by = not (job.goal or jobs_policy.by_build_order(rec)) and rec.owner or nil
+      local by = orderer(rec, job)
       local _, _, looking, _, _, no = M.fetch_steps(rec, g.item, want - have, takes,
         {row = "build", by = by, quality = g.quality, part = true})
       local first = takes[1]
@@ -585,13 +591,13 @@ local kind_ghosts = {
       -- (Its own works go far only for all that is short: where the row has just turned the far stock of it down, none of that
       -- counts, and the figure is what is made of what lies near.)
       local unreached = not by and no and no.code == "far" or nil
-      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, unreached) or nil
+      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, unreached, by) or nil
       if why then
         -- (Not all of them: as many as what there is makes, then the rest is told by what is short.)
         local low, high = 0, want - have - 1
         while low < high do
           local mid = math.ceil((low + high) / 2)
-          if ghost_unobtainable(rec, g.item, mid, unreached) then high = mid - 1 else low = mid end
+          if ghost_unobtainable(rec, g.item, mid, unreached, by) then high = mid - 1 else low = mid end
         end
         if low >= per - have then want, why = have + low, nil end
       end
@@ -633,7 +639,7 @@ local kind_ghosts = {
         job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries" .. (short[1] and (": it still takes " .. table.concat(short, ", ")) or "")
         return nil
       end
-      local ok, action, waiting = pcall(M.get_items, rec, {{g.item, want}}, "ghosts")
+      local ok, action, waiting = pcall(M.get_items, rec, {{g.item, want}}, "ghosts", by)
       if not ok then util.unexpected("ghosts: getting items", action) end
       if not ok then
         job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(action) == "table" and action.message or tostring(action))
@@ -711,6 +717,16 @@ local kind_ghosts = {
         table.insert(job.todo, at, g)
         go_on()
       end
+      -- Looked at again after the rest; only when nothing but what waits is left does it rest between two looks.
+      local function wait_turn()
+        last()
+        for i = job.index, #job.todo do
+          local t = job.todo[i]
+          if not (t.under_since or t.stood_since or t.robots) then return nil end
+        end
+        job.retry_at = game.tick + GHOST_RETRY
+        return nil
+      end
       -- What stands on ground still to come (a tile's ghost under it) waits for it, two minutes at most; not for a tile this job has
       -- given up on.
       local under = there and there.no == "refused" and there.laying
@@ -720,16 +736,20 @@ local kind_ghosts = {
         if given_up or game.tick - g.under_since > GHOST_WAIT then
           return skip(g, "waits for the ground under it (" .. under.ghost_name .. "), which nobody has laid")
         end
-        last()
-        -- (Only when nothing else is left but what waits does it rest between two looks.)
-        for i = job.index, #job.todo do
-          if not (job.todo[i].under_since or job.todo[i].robots) then return nil end
-        end
-        job.retry_at = game.tick + GHOST_RETRY
-        return nil
+        return wait_turn()
       end
-      if g.again then return skip(g, there and there.no == "taken" and "in the way: " .. ground.said(there) or "something is in the way") end
-      -- (The landfill under it may come later in the list, or a player or a car stands there for a moment: tried once more.)
+      local taken = there and there.no == "taken"
+      local blocked = taken and "in the way: " .. ground.said(there)
+      -- Somebody else standing there (its own body steps out of the way by itself) is given a moment to walk off.
+      for _, t in ipairs(taken and there.things or {}) do
+        if t.entity.type == "character" and t.entity ~= e then
+          g.stood_since = g.stood_since or game.tick
+          if game.tick - g.stood_since > STOOD_WAIT then return skip(g, blocked) end
+          return wait_turn()
+        end
+      end
+      if g.again then return skip(g, blocked or "something is in the way") end
+      -- (The landfill under it may come later in the list, or a car passes: tried once more.)
       g.again = true
       return last()
     end

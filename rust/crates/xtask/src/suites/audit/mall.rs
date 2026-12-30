@@ -47,6 +47,38 @@ const KIT_PASS: &str = "goal(blocked({inserter = 6})) held(MAKINGS) held(MAKINGS
     assert(not next(short), 'the goal cannot build its bill: short ' .. serpent.line(short) .. ', the kit crafting ' .. serpent.line(e.crafting_queue)) \
     done()";
 
+/// A trip that picks up what it then puts in: a queued craft is refused only what has to come out of the pack.
+const TRIP_BRINGS: &str = "held({['iron-gear-wheel'] = 1, ['electronic-circuit'] = 1, ['iron-plate'] = 1}) \
+    local function gears(x) local m = put('assembling-machine-2', e.position.x + x, e.position.y) m.set_recipe('iron-gear-wheel') return m end \
+    local from, to = gears(4), gears(8) local made = from.get_output_inventory() \
+    local take = {action = 'take', x = from.position.x, y = from.position.y} \
+    local some = {action = 'take', x = from.position.x, y = from.position.y, item = 'iron-gear-wheel', count = 5} \
+    local function give(item, n) return {action = 'insert', item = item, count = n, x = to.position.x, y = to.position.y} end \
+    local gear, plate = give('iron-gear-wheel', 5), give('iron-plate', 1) \
+    local function order(steps, current) rec.job = {kind = 'steps', describe = 'trip', index = current and 1 or 0, current = current, steps = steps} \
+        return crafts.order(rec, {recipe = 'inserter', count = 1, by = 'autopilot'}) end \
+    local function undo() while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = e.crafting_queue[1].count} end rec.crafts = nil e.clear_items_inside() end \
+    assert(not order({take, gear}), 'the gear to go in was spent, though the take finds nothing') \
+    made.insert{name = 'iron-gear-wheel', count = 2} \
+    assert(not order({some, gear}), 'a take was counted for more than the machine has') \
+    made.insert{name = 'iron-gear-wheel', count = 3} \
+    assert(not order({gear, take}), 'the gear to go in before the take was spent') \
+    assert(not order({take, gear, plate}), 'the plate to go in, which nothing brings, was spent') \
+    local ten = give('iron-gear-wheel', 10) \
+    assert(not order({some, some, ten}) and not order({take, take, ten}) and not order({some, take, ten}), 'two takes from one machine counted what it holds twice') \
+    assert(order({take, gear}, {kind = 'take', target = from}), 'refused, though the trip is picking its gears up') \
+    undo() held({['iron-gear-wheel'] = 1, ['electronic-circuit'] = 1, ['iron-plate'] = 1}) \
+    assert(order({some, gear}), 'refused, though the trip picks its gears up itself') \
+    rec.job = nil undo() from.destroy() to.destroy() done()";
+
+/// A build's queued craft that can't start when its turn comes: its hold on the makings stands until the build asks again.
+const DROP_HOLDS: &str = "held({['iron-plate'] = 4}) \
+    rec.crafts = {build = {key = 'inserter', till = game.tick + 3600, done = true, list = {{'inserter', 1}}, items = {['iron-plate'] = 4}}, \
+        list = {{id = 1, recipe = 'inserter', item = 'inserter', count = 1, by = 'autopilot', build = true}}} \
+    crafts.tick(rec) assert(not crafts.busy(rec), 'the inserter started') \
+    assert(spare('firearm-magazine') == 0, 'the kit took the plates of a craft that never came') \
+    rec.crafts = nil done()";
+
 const BILLS: [&str; 6] = [
     "goal(blocked({inserter = 3})) held(MAKINGS) assert(spare('repair-pack') == 0, 'the kit took the makings of a bill that is covered') done()",
     "goal(blocked({inserter = 3})) held({['iron-gear-wheel'] = 3, ['electronic-circuit'] = 3}) assert(spare('repair-pack') == 1, 'a bill not covered held something') done()",
@@ -231,8 +263,22 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         }
     }
 
+    for (name, scene) in [("trip_brings", TRIP_BRINGS), ("drop_holds", DROP_HOLDS)] {
+        if wanted(name) {
+            wait_ticks(server, 2).await?;
+            case(server, name, &format!("{BILL} {scene}")).await?;
+        }
+    }
+
     if wanted("mall_bill") {
         case(server, "mall_bill", &format!("{BILL} {KIT_PASS}")).await?;
+    }
+
+    // Part of what a stopped goal asks for is brought, not all: what it still says to bring is what is still short.
+    if wanted("bill_stale") {
+        case(server, "bill_stale", &format!("{BILL} f.recipes.inserter.enabled = false goal({{status = 'ACTIVE'}}) local g = storage.goals[rec.id].list[1] mod('goals').block_bill(rec, g, 'needs inserter', {{inserter = 6}}) assert(g.reason:find('6 inserter', 1, true), g.reason) e.insert{{name = 'inserter', count = 4}} storage.goals[rec.id].replan_at = 0")).await?;
+        wait_ticks(server, 90).await?;
+        case(server, "bill_stale", "local g = storage.goals[rec.id].list[1] assert(g.status == 'BLOCKED' and g.reason:find('(2 inserter)', 1, true) and g.reason:find('NO_INGREDIENT: needs inserter; bring', 1, true) == 1, g.status .. ' ' .. tostring(g.reason)) storage.goals = {} e.clear_items_inside() f.recipes.inserter.enabled = true").await?;
     }
 
     // It dies with machines of the mall standing and its things are lost: brought the parts, it finishes that mall where it

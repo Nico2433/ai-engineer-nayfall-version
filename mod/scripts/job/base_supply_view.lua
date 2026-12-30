@@ -285,6 +285,15 @@ function M.holders(rec, item, quality, need, skip, at)
   return out, loose == true
 end
 
+-- Something was taken out of `m` by hand: what the kept look says of it is read again (an entry is shared by every view that has it, and
+-- for under a second the things taken counted twice, in the pack and there).
+function M.taken(rec, m, item, quality)
+  local v = data().views and data().views[rec.entity.unit_number]
+  for _, entry in ipairs(v and v.cur and m.unit_number and v.cur.e or {}) do
+    if entry.unit == m.unit_number and entry.stock then M.now(entry, item, quality) end
+  end
+end
+
 -- What the force's place `entry` gives of the item by now, past what is held back: a view is of when it was made.
 function M.now(entry, item, quality)
   local have = entry.entity.valid and stock(entry, item, quality) or 0

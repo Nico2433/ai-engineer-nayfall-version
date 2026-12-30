@@ -37,7 +37,7 @@ function M.bill(rec, cost)
       if quality ~= "normal" then
         why = "needs " .. quality .. " " .. c.name .. ", and none is held"
       else
-        why = jobs_ghost_rules.ghost_unobtainable(rec, c.name, c.count - e.get_item_count(c.name))
+        why = jobs_ghost_rules.ghost_unobtainable(rec, c.name, c.count - e.get_item_count(c.name), nil, not by_build_order(rec) and rec.owner or nil)
       end
       if why then cannot[#cannot + 1] = {item = c.name, quality = row.quality, short = row.short, why = why} end
     end

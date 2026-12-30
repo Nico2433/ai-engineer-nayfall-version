@@ -47,6 +47,14 @@ macro_rules! mixed {
 
 const SCENES: &[Scene] = &[
     Scene {
+        name: "a lost rare part is put back rare when the one rare is in its own chest",
+        on: true,
+        setup: "own(rec,chest(6.5,0.5)).insert{name='inserter',count=1,quality='rare'}",
+        act: "T.q=mod('block_parts').quality_for(rec,'inserter','rare') T.none=mod('block_parts').quality_for(rec,'inserter','epic')",
+        meanwhile: "",
+        want: &["T.q=='rare' or T.q", "T.none=='rare' or T.none"],
+    },
+    Scene {
         name: "observe names item and quality apart",
         on: true,
         setup: mixed!(),

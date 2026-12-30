@@ -1,6 +1,7 @@
 -- Defense `arm`: choosing the gun, ammo and armor held against the enemies at hand, and reporting it.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
@@ -474,9 +475,9 @@ function M.arm(rec, args)
         if eq and not defense_equipment.has_room(worn.grid, eq) then no_room[#no_room + 1] = name
         else
           local reason = eq and defense_equipment.KINDS[eq.type] == "roboport" and robots_in(main) == 0 and fleet(worn.grid, main) == 0
-            and "a roboport with no construction robots to charge stays out"
-            or (M.why_unfitted and eq and M.why_unfitted(worn.grid, name, generator)) or "the grid's plan left it out"
-          left_out[#left_out + 1] = name .. ": " .. reason
+            and {code = "grid_roboport_idle"}
+            or (M.why_unfitted and eq and M.why_unfitted(worn.grid, name, generator)) or {code = "grid_left_out"}
+          left_out[#left_out + 1] = name .. ": " .. words.say(reason)
         end
       end
       grids[#grids + 1] = {of = worn.name, why = #why > 0 and why or nil, fitted = #fitted > 0 and fitted or nil, did_not_fit = #no_room > 0 and no_room or nil,

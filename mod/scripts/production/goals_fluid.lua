@@ -362,6 +362,13 @@ function P.init(M, shared)
     return "fluid_line", head, nil, order[1]
   end
 
+  -- The recipe of a line that says why it can't be laid: its first with fluids. (An item recipe before it is never asked
+  -- here, and the goal then went on ACTIVE with nothing to lay its fluid machines.)
+  local function speaker(entries)
+    for _, e in ipairs(entries) do if e.fluid then return e end end
+    return entries[1]
+  end
+
   local function graph_shape(entry, p, goal)
     local c = GRAPH_CACHE[p]
     if not c or c.goal ~= goal then
@@ -372,8 +379,8 @@ function P.init(M, shared)
     local mine
     for i, e in ipairs(p.recipes) do if e == entry then mine = i end end
     if not c.how then
-      -- (Said once: by the plan's first recipe; the others are stages of the same refused line.)
-      if mine == 1 then return nil, c.shape, c.code end
+      -- (Said once; the others are stages of the same refused line.)
+      if entry == speaker(p.recipes) then return nil, c.shape, c.code end
       return "fluid_stage"
     end
     if mine ~= c.first then return "fluid_stage" end
@@ -404,7 +411,9 @@ function P.init(M, shared)
         return no({code = "not_a_chain", count = #p.recipes, graph = g, no_graph = gwhy, because = why})
       end
       -- (The chain is built from its first machine: the others are stages of the same line, kept on the first's shape.)
-      if order[1].entry ~= entry then return "fluid_stage" end
+      local stages = {}
+      for i, st in ipairs(order) do stages[i] = st.entry end
+      if speaker(stages) ~= entry then return "fluid_stage" end
       local shapes = {}
       for i, st in ipairs(order) do
         local how, shape, code = fluid_stage(st.entry, p, goal, {first = i == 1, last = i == #order, link_to = st.link and st.link.name or nil,

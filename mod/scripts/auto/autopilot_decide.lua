@@ -79,7 +79,10 @@ local function goal_work(rec, w, origin, keep_busy)
   local list = goals.hurt(rec, keep_busy)
   for _, goal in ipairs(goals.runnable(rec, keep_busy)) do list[#list + 1] = goal end
   for i, goal in ipairs(list) do
-    if goal.origin == origin then
+    local held = goal.waiting and game.tick < (goal.waiting.till or 0) and goal.waiting.text
+    if goal.origin == origin and held then
+      why = why or held
+    elseif goal.origin == origin then
       -- (An error in one goal is that goal's: it is blocked, looked at again later, and those behind get their turn.)
       local ok, action, waiting = pcall(cells.decide, rec, w, goal, H)
       if not ok then

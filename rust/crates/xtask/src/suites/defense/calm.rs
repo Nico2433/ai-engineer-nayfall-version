@@ -1,6 +1,7 @@
 //! Whether enemies are near enough to matter (knowledge/calm): each enemy counts by its own reach, a mod's too.
 use super::*;
 
+mod walker;
 mod way;
 
 mod sum;
@@ -74,6 +75,33 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("wayorder") {
         session.server(options(), way::order_past).await?;
     }
+    if wanted("waytake") {
+        session.server(options(), walker::take).await?;
+    }
+    if wanted("wayinsert") {
+        session.server(options(), walker::insert).await?;
+    }
+    if wanted("waylake") {
+        session.server(options(), walker::lake).await?;
+    }
+    if wanted("wayagain") {
+        session.server(options(), walker::again).await?;
+    }
+    if wanted("wayarmor") {
+        session.server(options(), walker::armor).await?;
+    }
+    if wanted("waygoal") {
+        session.server(options(), walker::goal).await?;
+    }
+    if wanted("waybuilt") {
+        session.server(options(), walker::built).await?;
+    }
+    if wanted("waystep") {
+        session.server(options(), walker::step).await?;
+    }
+    if wanted("waybeside") {
+        session.server(options(), walker::beside).await?;
+    }
     if wanted("wayblock") {
         session.server(options(), way::block_waits).await?;
     }
@@ -124,7 +152,7 @@ async fn back_unguarded(server: &Server) -> R<()> {
     // (A script's worm is seen late where the ground was last found empty: told, as an expansion's is. And the body hurt: that is sure death.)
     modl(
         server,
-        &format!("{ME}mod('core.enemies').settled(s,{{x=80,y=0}}) e.health=100 rcon.print(1)"),
+        &format!("{ME}mod('core.enemies').settled(s,{{x=80,y=0}},s.find_entities_filtered{{type='turret',position={{80,0}},radius=5}}[1]) e.health=100 rcon.print(1)"),
     )
     .await?;
     let mut got = String::new();

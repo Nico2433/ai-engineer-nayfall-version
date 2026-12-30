@@ -57,6 +57,7 @@ pub(super) async fn block_bonus(server: &Server) -> R<()> {
 
 /// A goal's machine isn't set to another recipe than the one it has for an `insert` that names one: neither by the job's own
 /// change (the feeding's own change is `goal_furnace`, with a mod). The same recipe is taken, and a machine with none yet and none noted is set.
+/// The one the engineer smelts in by hand is no goal's in this, though a goal's job put it up.
 pub(super) async fn goal_recipe(server: &Server) -> R<()> {
     case(
         server,
@@ -72,9 +73,12 @@ pub(super) async fn goal_recipe(server: &Server) -> R<()> {
         local started = m.get_recipe().name mod('jobs').stop(rec)
         local _, told = pcall(mod('jobs').start, rec, 'insert', {x = 30.5, y = 30.5, item = 'copper-plate', count = 4, recipe = 'copper-cable', external = true}, {})
         told = serpent.line(told) mod('jobs').stop(rec)
+        local auto = rec.auto rec.auto = {hand_spots = {['iron-gear-wheel'] = {x = m.position.x, y = m.position.y}}}
+        local hand = mod('parts').may_set(rec, m, 'copper-cable') rec.auto = auto
         storage.goals, storage.parts = {}, nil m.destroy()
         assert(started == 'iron-gear-wheel', "the insert set a goal's machine to " .. started)
         assert(told:find('makes iron%-gear%-wheel for the goal of iron%-gear%-wheel'), "an order's insert was told " .. told)
+        assert(hand == true, "the hand's own machine, placed on a goal's job, keeps that goal's recipe")
         assert(none == true and same == true, "no recipe yet: " .. tostring(none) .. ", the same: " .. tostring(same))"#,
     )
     .await

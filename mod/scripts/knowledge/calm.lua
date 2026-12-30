@@ -112,12 +112,51 @@ function M.foe(surface, force, at, purpose, types, attacking)
   end
 end
 
+-- A reading of the worms and turrets about the path through `points`, not yet done: the circles that cover all within the
+-- farthest reach of it, and what they hold, each once.
+local function reading(e, points)
+  local reach, since, spots = math.max(far(e.force, "guns", 0), AROUND), 0, {}
+  for i = 2, #points do
+    local a, b = points[i - 1], points[i]
+    local leg = geometry.distance(a, b)
+    for along = reach - since, leg, reach do spots[#spots + 1] = geometry.toward(a, b, along) end
+    since = (since + leg) % reach
+  end
+  spots[#spots + 1] = points[#points]
+  return {tick = game.tick, points = points, spots = spots, radius = reach * 1.12, next_spot = 1, list = {}, seen = {}}
+end
+
+-- Reads `n` more of its circles; true once all are read.
+local function read(e, r, n)
+  local upto = math.min(#r.spots, r.next_spot + n - 1)
+  for i = r.next_spot, upto do
+    for _, f in ipairs(enemies.near(e.surface, e.force, r.spots[i], r.radius, GUNS)) do
+      if not r.seen[f.unit_number] then r.seen[f.unit_number], r.list[#r.list + 1] = true, f end
+    end
+  end
+  r.next_spot = upto + 1
+  return upto == #r.spots
+end
+
+-- The worms and turrets about the path through `points`, each once.
+local function guns_by(e, points)
+  local r = reading(e, points)
+  read(e, r, #r.spots)
+  return r.list
+end
+
+-- The forces that would attack `e`, as a set; nil: none would.
+local function hostile(e)
+  local among = {}
+  for _, name in ipairs(enemies.attackers(e.surface, e.force)) do among[name] = true end
+  return next(among) and among or nil
+end
+
 -- The enemies about the way from where `e` stands to `to`, each once, of the forces that would attack it: read once for every
 -- question about that way. `path`: the points of the path walked there, when it is judged; those about it too. Nil: nobody.
-local function about(e, to, path)
-  local attackers = {}
-  for _, name in ipairs(enemies.attackers(e.surface, e.force)) do attackers[name] = true end
-  if not next(attackers) then return nil end
+local function about(e, to, path, guns)
+  local attackers = hostile(e)
+  if not attackers then return nil end
   local from = e.position
   local radius = far(e.force, "guns", far(e.force, "units", far(e.force, "sight", M.corpse)))
   local d = geometry.distance(from, to)
@@ -127,7 +166,7 @@ local function about(e, to, path)
   local list, seen = {}, {}
   local function take(found)
     for _, f in ipairs(found) do
-      if not seen[f.unit_number] and attackers[f.force.name] then
+      if f.valid and not seen[f.unit_number] and attackers[f.force.name] then
         seen[f.unit_number], list[#list + 1] = true, f
       end
     end
@@ -138,23 +177,22 @@ local function about(e, to, path)
     if somebody(at, band) and enemies.any_near(e.surface, e.force, at, band) then take(enemies.near(e.surface, e.force, at, band)) end
   end
   -- (And the guns that reach the path walked, where it leaves that way: guns alone are judged along it.)
-  if path then
-    local reach, since = math.max(far(e.force, "guns", 0), AROUND), 0
-    local function read(at) take(enemies.near(e.surface, e.force, at, reach * 1.12, GUNS)) end
-    for i = 2, #path do
-      local a, b = path[i - 1], path[i]
-      local leg = geometry.distance(a, b)
-      for along = reach - since, leg, reach do read(geometry.toward(a, b, along)) end
-      since = (since + leg) % reach
-    end
-    read(path[#path])
-  end
+  if path then take(guns or guns_by(e, path)) end
   return list[1] and list or nil
 end
 
-local function judged(e, to, back, list, path, had, stay)
+-- The points of `path` at least THIN apart, its end with them.
+local function thinned(path)
+  local points = {path[1]}
+  for i = 2, #path do
+    if i == #path or geometry.distance(points[#points], path[i]) >= THIN then points[#points + 1] = path[i] end
+  end
+  return points
+end
+
+local function judged(e, to, back, list, path, had, stay, after)
   if not list then return "safe", {damage = 0, pool = e.health + threat.shield_of(e)} end
-  local v = estimate(e, to, back, list, path, had, stay)
+  local v = estimate(e, to, back, list, path, had, stay, after)
   if v.deadly or v.damage > v.pool then return "death", v end
   if v.units + v.guns + v.nests + v.unknown > 0 then return "risky", v end
   return "safe", v
@@ -163,15 +201,9 @@ end
 -- "safe", "risky" (something reaches it on the way) or "death" (it passes all it has, on the kindest assumptions) for a walk of the
 -- body `e` to `to` as it is now; `back`: and out again; `path`: its worms and turrets along these points, not the straight way.
 -- With the figures (calm_walk) when it isn't safe. `had`: judged with this carried; `stay`: seconds worked there (calm_walk).
-local function walk(e, to, back, path, had, stay)
-  if path then
-    local points = {path[1]}
-    for i = 2, #path do
-      if i == #path or geometry.distance(points[#points], path[i]) >= THIN then points[#points + 1] = path[i] end
-    end
-    path = points
-  end
-  return judged(e, to, back, about(e, to, path), path, had, stay)
+local function walk(e, to, back, path, had, stay, after)
+  if path then path = thinned(path) end
+  return judged(e, to, back, about(e, to, path), path, had, stay, after)
 end
 
 -- What a way costs, for no asker in particular: walk's answer. `about`: `back`, `path` (as walk's), `foes` (who is about it,
@@ -359,6 +391,12 @@ function M.may(e, to, who, about_way)
   local level, v = walk(e, to, o.back, nil, nil, o.stay)
   local nest = (v.nests or 0) > 0
   local crowd = not o.wins and (v.crowd or 0) >= CROWD
+  -- (Only worms and turrets on the straight way, none that reaches the place: the walk goes round those, and is judged along its path before
+  -- it sets out, turns.)
+  if level ~= "safe" and not nest and not v.deadly and (v.crowd or 0) == 0 and not v.there and not e.vehicle then
+    local against = "risky" -- (M.may's own word, no reason with a sentence)
+    return {go = true, code = against, v = v}
+  end
   return {go = level == "safe" or not (nest or crowd) and level ~= "death" and v.damage < MUCH * v.pool,
     code = level == "death" and "death" or nest and "nest" or level ~= "safe" and level or nil, v = v}
 end
@@ -389,38 +427,162 @@ end
 M.FAR = 250
 -- Unarmed, a faster unit seen that would catch it before it reached its nearest loaded turret, and that turret farther at the
 -- end of the way than now: the turret, to go back to now rather than at the first bite.
-local function outrun_back(e, to)
+local function outrun_back(e, to, deadly)
   if e.vehicle or not unarmed(e) then return nil end
   local turret = geometry.nearest(arms.defenders(e.surface, e.force, e.position, M.FAR), e.position)
   if not turret then return nil end
-  local back = geometry.distance(e.position, turret.position)
-  if geometry.distance(to, turret.position) <= back then return nil end
-  local run = e.character_running_speed * 60
+  local back, home = geometry.distance(e.position, turret.position), geometry.distance(to, turret.position)
+  if home <= back then return nil end
+  local run = math.max(e.character_running_speed * 60, 1)
+  -- (`deadly`: only when the bites of those that catch it, on the run home from where it goes, are more than it can take. Small ones seldom are.)
+  local bites, resist, by = 0, nil, nil
   for _, f in ipairs(enemies.near(e.surface, e.force, e.position, M.corpse, enemies.ROAMING_TYPES)) do
     local theirs = faster_than(e, f)
     if theirs and geometry.distance(e.position, f.position) <= theirs * back / run then
-      return turret.position, "Turned back: I'm unarmed, " .. f.name .. " are faster than me and my loaded turrets only get farther this way"
+      by = by or f.name
+      if not deadly then break end
+      if not resist then
+        local worn = e.get_inventory(defines.inventory.character_armor)[1]
+        resist = worn.valid_for_read and threat.resistances(worn.prototype) or {}
+      end
+      local bite = threat.bite(f.prototype)
+      if bite and not bite.unread then bites = bites + threat.unit_dps(f.prototype, resist) * (1 - run / theirs) * home / run end
     end
+  end
+  if by and (not deadly or bites > e.health + threat.shield_of(e)) then
+    return turret.position, {code = "turned_bare", name = by}
   end
 end
 
--- On the way of a walk that set out from `set_out`, asked at every look: what is about comes closer, and its health goes.
--- `back`: it comes back the same way. `own`: a trip the mod started by itself, which doesn't go near anybody that would attack.
--- `path`: gives the points of the path it walks, for a walk whose worms and turrets are judged along it.
+-- On the way of a walk, asked at every look: what is about comes closer, and its health goes. `who`: "order", "work", "trip" (as `may`'s):
+-- they turn at sure death. `back`: it comes back the same way. `own`: a trip the mod started by itself, which doesn't go near anybody
+-- that would attack. `path`: gives the points of the path it walks: worms and turrets are judged along it. `first`: the first look with the
+-- path known, before it sets out: the mod's own work doesn't begin what `may` wouldn't let it (three quarters, a crowd, a nest).
 -- Nil: go on; else where to get back to (nil: the asker finds it, knowledge/refuge.back, which asks this file), why, and for
 -- its own trip the place of a worm or turret that reaches the path, if one does.
 local LOOK = 30
 local PATH_LOOK = 4 * LOOK -- a long path is judged whole this often: at every look it costs twice what the straight way does
 local PATH_NEAR = 150 -- points of a path, one a tile or so, judged for worms and turrets at every other look
-function M.turns(e, set_out, to, back, own, path)
-  if game.tick % LOOK ~= 0 then return nil end
+local NEAR_BODY = 40 -- tiles from the body a unit counts from on the way
+local AFTER = 2 -- seconds of bites counted after the end of the way
+local ALONE = 20 -- the same for a bare body with no loaded turret of its own to run to
+local GUNS_MOST = 0.5 -- of what it can take: what the worms and turrets along the path may do to it
+local BARE = 1.5 -- of what it can take: a bare body with turrets turns at this much, the bites of the run back to them counted
+local TURRET = 8 -- tiles: this near one of its loaded turrets they kill what follows it
+-- What the bites after the end of the way come to (estimate's `after`), and the share of what it can take it turns at. A bare body is bitten
+-- till somebody rids it of what has caught it: on the whole run back to its turrets, or for good. `on`, the walk's record, keeps the turret.
+local function after(e, on)
+  if not unarmed(e) then return AFTER, 1 end
+  local home = on.home
+  if not (home and game.tick - home.tick < 600) then
+    home = {tick = game.tick, at = geometry.nearest(arms.defenders(e.surface, e.force, e.position, M.FAR), e.position)}
+    home.at = home.at and {x = home.at.position.x, y = home.at.position.y}
+    on.home = home
+  end
+  if not home.at then return ALONE, 1 end
+  return {run = math.max(0, geometry.distance(e.position, home.at) - TURRET) / math.max(e.character_running_speed * 60, 1)}, BARE
+end
+-- Worms and turrets stand: those along a path are read once, one an expansion puts down is added (enemies.settled keeps it), and
+-- all are read again after GUNS_KEPT, GUNS_PART circles a look, for what else was put down meanwhile.
+local GUNS_KEPT, GUNS_PART = 60 * 60, 2
+-- The reading for the walk's path, kept with it (`walk.guns`), with the tiles of the path each reaches (`reached`, calm_walk).
+-- `path(1)` gives the points of the path.
+function M.guns_along(e, walk, path)
+  local kept = walk.guns
+  if not (kept and kept.of == walk.path) then
+    kept = reading(e, path(1))
+    read(e, kept, #kept.spots)
+    kept.of, kept.reached, walk.guns = walk.path, way.reached(kept.points, kept.list), kept
+    return kept
+  end
+  local again = kept.again
+  if again then
+    if read(e, again, GUNS_PART) then
+      again.of, again.reached, walk.guns, kept = kept.of, way.reached(again.points, again.list), again, again
+    end
+  elseif game.tick - kept.tick >= GUNS_KEPT then
+    kept.again = reading(e, kept.points)
+  end
+  for _, new in ipairs(storage.new_guns or {}) do
+    local gun = new.entity
+    if new.tick >= kept.tick and gun.valid and gun.surface == e.surface and not kept.seen[gun.unit_number] then
+      kept.seen[gun.unit_number], kept.list[#kept.list + 1] = true, gun
+      kept.reached[gun.unit_number] = way.reached(kept.points, {gun})[gun.unit_number]
+    end
+  end
+  return kept
+end
+-- Who counts at a look on the way: the units near the body (those far along the way have moved on by the time it gets there), and the worms and
+-- turrets that reach the path, but none while it is on a leg round them (`walk.by`). Nil: nobody. Second: the tiles of the path still ahead that one of them reaches, for estimate.
+local function ahead(e, walk, path)
+  local list, attackers = {}, nil
+  local function attacks(f)
+    attackers = attackers or hostile(e) or {}
+    return attackers[f.force.name]
+  end
+  -- (Asked for at once: near looks first whether anybody is there, which costs a tenth of what the squares of enemies.somebody do.)
+  for _, f in ipairs(enemies.near(e.surface, e.force, e.position, NEAR_BODY, enemies.ROAMING_TYPES)) do
+    if attacks(f) then list[#list + 1] = f end
+  end
+  if walk.by then return list[1] and list or nil end
+  local kept = M.guns_along(e, walk, path)
+  local now = (walk.index or 1) + 1 -- (of the points, whose first is where it stood)
+  for _, f in ipairs(kept.list) do
+    local r = f.valid and kept.reached[f.unit_number]
+    if r and r.last >= now and attacks(f) then list[#list + 1] = f end
+  end
+  return list[1] and list or nil, function(f)
+    local r = kept.reached[f.unit_number]
+    return r and r.last >= now and r.tiles * math.min(1, (r.last - now + 1) / (r.last - r.first + 1)) or nil
+  end
+end
+-- Of a no with the figures `v`: where all that forbid it stand, when that stays put (worms and turrets whose harm is more than the
+-- mod's own work takes, or alone on the way; nests); nil: it is what roams.
+local function stays(v)
+  local guns = v.by_guns or 0
+  if guns > 0 and (v.units == 0 or guns > GUNS_MOST * v.pool) then return v.harm end
+  return v.nests_at
+end
+M.stays = stays
+function M.turns(e, to, who, back, own, path, first, on)
+  if not first and game.tick % LOOK ~= 0 then return nil end
   if own then
     if M.foe(e.surface, e.force, e.position, "turn_back", enemies.ROAMING_TYPES, true) then
       return nil, {code = "turned_hostiles"}
     end
   else
-    local turret, why = outrun_back(e, to)
+    local turret, why = outrun_back(e, to, who ~= "trip")
     if turret then return turret, why end
+  end
+  if who ~= "trip" then
+    local level, v
+    if first then
+      -- (The whole way, whoever is on it. On a leg round a worm or turret none of those counts: it is going round.)
+      local points = thinned(path())
+      -- (The reading the way round was looked for in, and the looks to come use.)
+      local list = about(e, to, points, on.by and {} or M.guns_along(e, on, path).list)
+      for i = on.by and list and #list or 0, 1, -1 do if enemies.is_gun(list[i].type) then table.remove(list, i) end end
+      list = list and list[1] and list
+      local more = list and after(e, on)
+      level, v = judged(e, to, false, list, points, nil, nil, more == ALONE and more or nil)
+    else
+      local list, tiles = ahead(e, on, path)
+      if not list then return nil end
+      local more, share = after(e, on)
+      level, v = judged(e, to, false, list, tiles, nil, nil, more)
+      if level == "death" and not v.deadly and v.damage <= share * v.pool then level = "risky" end
+    end
+    -- (The mod's own work: what worms and turrets do to it counts from half of what it can take, no rounds of its own stop them, and a body
+    -- hit flees and comes by again. The way round them has been tried by now. An order goes unless it is sure death.)
+    if who == "work" and level ~= "safe" and (v.by_guns or 0) > GUNS_MOST * v.pool then level = "death" end
+    if level == "death" then
+      if first then return nil, {code = "not_gone_death", because = M.sight(v), stays = stays(v)} end
+      return nil, {code = "turned_death", because = M.sight(v), stays = stays(v)}
+    end
+    if first and who == "work" and level ~= "safe" and ((v.nests or 0) > 0 or (v.crowd or 0) >= CROWD or v.damage >= MUCH * v.pool) then
+      return nil, {code = "not_gone", because = M.sight(v), stays = stays(v)}
+    end
+    return nil
   end
   local points = path and path()
   if points and game.tick % PATH_LOOK ~= 0 then
@@ -436,10 +598,54 @@ function M.turns(e, set_out, to, back, own, path)
   return nil, {code = "turned_reaches", because = M.sight(v)}, gun
 end
 
+-- Where work was refused or turned on its way (turns), by 32-tile square. What roams: it rests, twice as long each time in a
+-- row, and goes again when that is over or nobody is there any more. What stays (`stays`, where each of it stands): left until one
+-- of them is gone, or it can take more than it could then (another armor, a tenth more), or it stands elsewhere than where that
+-- no left it (`from`): the way from there is another way. What it may do elsewhere it does meanwhile.
+local REST, REST_MOST = 30 * 60, 5 * 60 * 60 -- ticks
+local ELSEWHERE = 32 -- tiles
+local function square(rec, p) return rec.entity.surface.name .. ":" .. math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
+function M.rest(rec, to, stands, from)
+  rec.rests = rec.rests or {}
+  for k, x in pairs(rec.rests) do if not x.stays and game.tick - x.till > REST_MOST then rec.rests[k] = nil end end
+  local k = square(rec, to)
+  local n = (rec.rests[k] and rec.rests[k].n or 0) + 1
+  local had = stands and way.carries(rec.entity)
+  from = from or rec.entity.position
+  rec.rests[k] = {n = n, till = game.tick + math.min(REST * 2 ^ (n - 1), REST_MOST), stays = stands, armor = had and had.armor, takes = had and had.takes,
+    to = stands and {x = to.x, y = to.y},
+    from = stands and {x = from.x, y = from.y}}
+end
+-- Whether work may go to `to` as far as that goes; second: where the first of what stays stands, when that is why not. `may`: what `may` says of it now, or true:
+-- it got there (the rest is forgotten).
+function M.rested(rec, to, may)
+  local k = square(rec, to)
+  local x = rec.rests and rec.rests[k]
+  if not x then return true end
+  if may ~= true and x.stays then
+    local e = rec.entity
+    local had = way.carries(e)
+    local same = geometry.distance(e.position, x.from) <= ELSEWHERE and had.armor == x.armor and had.takes <= x.takes * 1.1
+    for _, spot in ipairs(x.stays) do same = same and enemies.stands_at(e.surface, e.force, spot) end
+    if same then return false, x.stays[1] end
+    may = true
+  end
+  if may == true then rec.rests[k] = nil return true end
+  return game.tick >= x.till or may.go and not may.code
+end
+
+-- Adds to `bases` (ground nothing is sited on, enemies.base_near) that round each place work is kept from by what stands: no
+-- source is chosen there, so the next one is taken. `reach`: how far round it (else ELSEWHERE).
+function M.kept_ground(rec, bases, reach)
+  for _, x in pairs(rec.rests or {}) do
+    if x.stays and not M.rested(rec, x.to, {go = true}) then bases[#bases + 1] = {position = x.to, reach = reach or ELSEWHERE} end
+  end
+  return bases
+end
+
 -- Whether a worm or turret that would attack `e` and can fire stands at `place`.
 function M.gun_at(e, place)
-  local among = {}
-  for _, name in ipairs(enemies.attackers(e.surface, e.force)) do among[name] = true end
+  local among = hostile(e) or {}
   for _, f in ipairs(enemies.near(e.surface, e.force, place, 1, GUNS)) do
     if among[f.force.name] and enemies.can_fire(f) then return true end
   end

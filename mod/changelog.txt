@@ -55,6 +55,7 @@ Date: 26. 12. 2026
     - A finished goal with something on a lost part's spot says so once, shows it until it is gone and no longer asks for a resume it refuses.
     - Nothing is put where a farm goal's tower and parts are to go, and a farm with something on its tower's spot says so at once and goes on once it is gone.
     - A block's part you pick up again while the engineer is still rebuilding the rest stays picked up.
+    - Where smelting needs an assembling machine (Obsidiax), the one the engineer smelts in by hand is switched to the next recipe again, though a goal's work put it up.
     - A farm with no harvest for ten minutes no longer holds back the plates everything else waits for.
     - The combat kit no longer crafts with the plates and parts a waiting goal's whole bill is made of.
     - A bus column short of something that isn't coming (fuel, room for a furnace) no longer keeps plates from the other machines while it waits.
@@ -121,6 +122,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A fight with a worm that outranges the gun is no longer judged worse just after a shot: the walk up to it is counted at a walking pace.
     - With two tanks side by side, a clear now fits equipment into the tank it fights from, also when it has to fetch from chests first.
     - Buildings its vehicle destroyed weren't mentioned; arriving or failing, it names them and where they stood.
     - Setting a machine's recipe to hand-feed it destroyed modules the new recipe didn't allow; they go to its pack now.
