@@ -14,4 +14,5 @@
 1 production/cells_labs: the bus's first lab, the plain one its layout plans
 1 production/fluid_line_place: fine, falls back to the unit bound for the spot
 2 production/outpost_run: the place's item follows an upgrade, so the name asked is the one that stands there
+1 production/salvage: no planned spot: whether a furnace of the kind hand smelting uses stands within 64 tiles
 1 production/stash: its storage chests, of the one kind it builds

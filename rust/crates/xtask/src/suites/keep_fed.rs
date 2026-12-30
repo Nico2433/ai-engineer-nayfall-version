@@ -320,6 +320,15 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
 
+    // What a chest keeps is said with its count, which changes as the machine draws on it: told once while the reason stands.
+    let told = modl(server, "local rec, m = storage.engineers[0], mod('memory') local o = m.keeping(rec)[1] local function n() local k = 0 for _, l in ipairs(storage.chat_log[rec.id] or {}) do if l.text:find('keep the machines fed yet', 1, true) then k = k + 1 end end return k end local was = n() m.keep_note(rec, o, '9 packs kept', 'pack:kept') m.keep_note(rec, o, '8 packs kept', 'pack:kept') local once = n() - was m.keep_note(rec, o, 'none left') m.keep_note(rec, o, nil) rcon.print(once .. ' ' .. n() - was)").await?;
+    check_eq!(
+        T,
+        told.trim(),
+        "1 2",
+        "one reason, one telling; another is told"
+    );
+
     // Revoked: it feeds nothing.
     let r = game
         .tool(

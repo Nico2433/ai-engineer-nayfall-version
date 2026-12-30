@@ -13,8 +13,8 @@ local by_type = require("scripts.core.built")
 local containers = require("scripts.core.containers")
 local jobs_supply = require("scripts.job.jobs_supply")
 local supply = require("scripts.job.supply")
+local words = require("scripts.words.init")
 local choice = require("scripts.knowledge.supply_choice")
-local geometry = require("scripts.core.geometry")
 
 -- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.
 local AMMO_LOW, AMMO_FILL, AMMO_START = 10, 25, 10
@@ -84,8 +84,9 @@ local function why_not(e, name)
   end
   local short = {}
   for _, i in ipairs(recipe.ingredients) do
-    local have = e.get_item_count(i.name)
-    if have < i.amount then short[#short + 1] = i.amount .. " " .. i.name .. " (have " .. have .. ")" end
+    local have = i.type == "item" and e.get_item_count(i.name)
+    if not have then short[#short + 1] = i.amount .. " " .. i.name .. " (a fluid: a machine makes it, not hands)"
+    elseif have < i.amount then short[#short + 1] = i.amount .. " " .. i.name .. " (have " .. have .. ")" end
   end
   return name .. " needs " .. (#short > 0 and table.concat(short, ", ") or "ingredients made first"), "short " .. name
 end
@@ -139,12 +140,7 @@ end
 -- What is told of `item` that lies somewhere and isn't fetched: the sentence of answer `a`'s `no` (the engine's), made where it is told;
 -- nil when there is nothing to say.
 function defense.supply_said(rec, a, item, need)
-  local no = a.no
-  local why = no and (no.code == "death" and "the way there is sure death"
-    or no.code == "put_away" and "an order had it put there, so I leave it: take it from there first"
-    or no.code == "kept" and "that chest keeps it for a machine that uses it: take it from there first")
-  if why then return no.have .. " " .. item .. " in the " .. no.at.name .. " at " .. geometry.short_text(no.at) .. ": " .. why end
-  return jobs.far_note and jobs.far_note(rec, item, need, true, true)
+  return words.made(a.no) or jobs.far_note and jobs.far_note(rec, item, need, true, true)
 end
 
 return {AMMO_FILL = AMMO_FILL, AMMO_LOW = AMMO_LOW, AMMO_START = AMMO_START, ARTILLERY_TYPES = ARTILLERY_TYPES, RADIUS_MAX = RADIUS_MAX, RING_SLACK = RING_SLACK, SHELL_FILL = SHELL_FILL, SHELL_LOW = SHELL_LOW, SPACE_FOR_SPLASH = SPACE_FOR_SPLASH, TURRET_TYPES = TURRET_TYPES, UPKEEP_TICKS = UPKEEP_TICKS, WALL_GAP = WALL_GAP, WALL_MAX = WALL_MAX, ammo_count = ammo_count, ammo_for = ammo_for, ammo_inventory = ammo_inventory, ammo_names = ammo_names, ammo_rank = ammo_rank, can_craft = can_craft, categories_of = categories_of, craft = craft, gun_rank = gun_rank, items_of_type = items_of_type, owned = owned, proto_categories = proto_categories, surplus_ok = surplus_ok, turret_categories = turret_categories, why_not = why_not}

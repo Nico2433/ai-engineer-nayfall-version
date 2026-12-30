@@ -6,7 +6,7 @@ use super::*;
 const PLAN: &str = "local function plan() mod('jobs').cancel(rec) storage.sources_seen = nil goal.block.fluid.supply = nil \
     local a, why = mod('cells').decide(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H) \
     local steps = {} for _, st in ipairs(a and a.args.steps or {}) do steps[#steps + 1] = st.action .. ' ' .. tostring(st.item) .. ' x' .. tostring(st.count) .. ' at ' .. st.x .. ',' .. st.y end \
-    return a, {steps = steps, what = a and a.describe or tostring(why)} end ";
+    return a, {steps = steps, what = a and a.describe or tostring(why and mod('words.init').say(why))} end ";
 
 /// The burner input inserter with an empty slot; rocket fuel carried, coal neither carried nor in any chest.
 const ARM: &str = "local i1 = F.inputs[1] local bi = s.find_entities_filtered{name = 'burner-inserter', position = i1.inserter.position, radius = 0.4}[1] \

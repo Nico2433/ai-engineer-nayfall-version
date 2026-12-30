@@ -1,5 +1,5 @@
 //! `check-mod`'s rule for a field no module defines: a read of `name.field`, where `name` is a module got by `require` (in the mod)
-//! or by `mod("…")` (in the Lua the suites send), and no file of the mod gives that module's table such a field. Such a read is nil at
+//! or by `mod("…")` (in the Lua the suites send, and their `.lua` scenes), and no file of the mod gives that module's table such a field. Such a read is nil at
 //! run time, and `luac` doesn't see it. What it can't be sure of it leaves alone: a name the file also binds another way, and a
 //! module whose fields are made by a computed key.
 
@@ -247,6 +247,8 @@ fn table_of<'a>(modules: &'a BTreeMap<String, Module>, m: &'a str) -> &'a str {
 struct Tables {
     fields: BTreeMap<String, BTreeSet<String>>,
     keyed: BTreeSet<String>,
+    /// For the suites' reads: the recorded surface, by table.
+    recorded: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Tables {
@@ -261,7 +263,8 @@ impl Tables {
             }
             if is(t, i + 1, "[") {
                 let close = (i + 2..t.len()).find(|&k| is(t, k, "]"));
-                if starts(t, i) && close.is_some_and(|k| is(t, k + 1, "=")) {
+                // (`list[#list + 1] = v` appends: it makes no field.)
+                if !is(t, i + 2, "#") && starts(t, i) && close.is_some_and(|k| is(t, k + 1, "=")) {
                     self.keyed.insert(table.clone());
                 }
             } else if (is(t, i + 1, ".") || is(t, i + 1, ":"))
@@ -279,7 +282,10 @@ impl Tables {
     }
 
     fn lacks(&self, table: &str, field: &str) -> bool {
-        !self.keyed.contains(table) && self.fields.get(table).is_some_and(|f| !f.contains(field))
+        // (Keyed: the source can't say what else it has, only a record of the running game can.)
+        let may = self.keyed.contains(table)
+            && self.recorded.get(table).is_none_or(|r| r.contains(field));
+        !may && self.fields.get(table).is_some_and(|f| !f.contains(field))
     }
 }
 
@@ -512,13 +518,12 @@ fn tables(tree: &Mod) -> Tables {
     tables
 }
 
-/// The keys of the recorded surface (fixtures/mod-api.json: `basename -> {key: type}`, written from a running game by
-/// `mod-api --write`) that no file of the mod gives its module any more. `check`'s half of `mod-api --check`, which needs the
+/// fixtures/mod-api.json: `basename -> {key: type}`, written from a running game by `mod-api --write`.
+pub type Surface = BTreeMap<String, BTreeMap<String, String>>;
+
+/// The keys of the recorded surface that no file of the mod gives its module any more. `check`'s half of `mod-api --check`, which needs the
 /// game: types aren't looked at, and a module whose fields are made by a computed key is left alone.
-pub fn api_gone(
-    mod_files: &[(String, String)],
-    recorded: &BTreeMap<String, BTreeMap<String, String>>,
-) -> Vec<String> {
+pub fn api_gone(mod_files: &[(String, String)], recorded: &Surface) -> Vec<String> {
     let tree = Mod::read(mod_files);
     let (modules, tables) = (&tree.modules, tables(&tree));
     let mut out = vec![];
@@ -540,8 +545,12 @@ pub fn api_gone(
     out
 }
 
-/// `mod` (module name, `a.b`, to source) and `suites` (path to Rust source): every read of a field no module defines.
-pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> Vec<String> {
+/// `mod` (module name, `a.b`, to source) and `suites` (path to Rust or `.lua` source): every read of a field no module defines.
+pub fn missing(
+    mod_files: &[(String, String)],
+    suites: &[(String, String)],
+    recorded: &Surface,
+) -> Vec<String> {
     let tree = Mod::read(mod_files);
     let modules = &tree.modules;
     let mut tables = tables(&tree);
@@ -552,6 +561,15 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
         names.retain(|n, _| bound.get(n.as_str()) == Some(&1));
         let shown = format!("mod/{}.lua", m.replace('.', "/"));
         reads(&mut out, &shown, &x.tokens, &names, 1, &tables);
+    }
+    for (base, keys) in recorded {
+        for m in modules.keys() {
+            if m.starts_with("scripts.") && m.rsplit('.').next() == Some(base.as_str()) {
+                let table = tree.table_of(m).to_string();
+                let of = tables.recorded.entry(table).or_default();
+                of.extend(keys.keys().cloned());
+            }
+        }
     }
     // The suites: `local J, T = mod("jobs"), mod("crew.triggers")` and `mod("jobs").f`, each literal on its own.
     let by_suffix = |wanted: &str| {
@@ -575,10 +593,18 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
     let literals: Vec<(&str, usize, Vec<Token>)> = suites
         .iter()
         .flat_map(|(path, src)| {
-            lua_literals(src).into_iter().map(move |(line, lua)| {
-                let lua = lua.replace("\\\"", "\"").replace("\\n", " ");
-                (path.as_str(), line, tokens(&lua))
-            })
+            // (A `.lua` scene is Lua from end to end; in Rust it is the literals, quotes and newlines escaped.)
+            let found = if path.ends_with(".lua") {
+                vec![(1, src.clone())]
+            } else {
+                let literals = lua_literals(src).into_iter();
+                literals
+                    .map(|(line, lua)| (line, lua.replace("\\\"", "\"").replace("\\n", " ")))
+                    .collect()
+            };
+            found
+                .into_iter()
+                .map(move |(line, lua)| (path.as_str(), line, tokens(&lua)))
         })
         .collect();
     let mut bound = Vec::new();
@@ -608,8 +634,11 @@ pub fn missing(mod_files: &[(String, String)], suites: &[(String, String)]) -> V
                 }
             }
         }
-        // (What a suite puts on a module itself is there when it reads it.)
+        // (What a suite puts on a module itself is there when it reads it. By name only: a scene that wraps a module's functions,
+        // `D[name] = …`, gives it no field and must not end what is asked of it.)
+        let keyed = tables.keyed.clone();
         tables.take(t, &names);
+        tables.keyed = keyed;
         for i in 0..t.len() {
             if let Some(asked) = asked_at(t, i)
                 && is(t, i + 4, ".")
@@ -704,12 +733,37 @@ mod tests {
                 "scripts.c",
                 "local a = require(\"scripts.a\")\nlocal function f(a) return a.anything end\nreturn {f = f}",
             ),
+            // (An append makes no field: a list of its own under the module's name doesn't end what is asked of the module.)
+            (
+                "scripts.d",
+                "local a = require(\"scripts.a\")\nlocal function g() local a = {} a[#a + 1] = 1 return a end\nreturn {g = g}",
+            ),
+            (
+                "scripts.e",
+                "local M = {}\nfunction M.kept() end\nfor _, k in ipairs(list) do M[k] = true end\nreturn M",
+            ),
         ]);
-        let suites = files(&[(
-            "s.rs",
-            "// mod(\"a\").in_a_comment\nconst X: &str = r#\"local A = mod(\"a\") A.test_only = 1 rcon.print(A.test_only, A.here(),\nA.gone())\"#;\nconst Y: &str = \"mod('a').lost()\";",
-        )]);
-        let found = missing(&mods, &suites);
+        let suites = files(&[
+            (
+                "s.rs",
+                "// mod(\"a\").in_a_comment\nconst X: &str = r#\"local A = mod(\"a\") A.test_only = 1 rcon.print(A.test_only, A.here(),\nA.gone())\"#;\nconst Y: &str = \"mod('a').lost()\";",
+            ),
+            (
+                "t.rs",
+                "const K: &str = \"mod('e').kept() mod('e').made() mod('e').dropped()\";",
+            ),
+            // (A scene as a .lua file.)
+            ("scene.lua", "local S = mod('a')\nS.unmade()"),
+            // (One that wraps functions by a computed key gives the module no field.)
+            (
+                "w.rs",
+                "const Z: &str = \"local D = mod('a') for k in pairs(t) do D[k] = f end mod('a').moved_away()\";",
+            ),
+        ]);
+        // (`e` has fields made by computed keys: only the record can say what else it has.)
+        let recorded = serde_json::from_str(r#"{"e": {"kept": "function", "made": "function"}}"#)
+            .expect("a record");
+        let found = missing(&mods, &suites, &recorded);
         let said: Vec<&str> = found
             .iter()
             .map(|f| f.split(": nothing").next().unwrap())
@@ -720,6 +774,9 @@ mod tests {
                 "mod/scripts/b.lua:3: `a.moved`",
                 "s.rs:3: `A.gone`",
                 "s.rs:4: `mod(\"a\").lost`",
+                "scene.lua:2: `S.unmade`",
+                "t.rs:1: `mod(\"e\").dropped`",
+                "w.rs:1: `mod(\"a\").moved_away`",
             ]
         );
     }

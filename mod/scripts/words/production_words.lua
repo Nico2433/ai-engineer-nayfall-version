@@ -1,8 +1,8 @@
 -- The sentences of production/'s reasons (words/init.lua).
 local rates = require("scripts.words.rate_text")
 local pos_text = require("scripts.words.pos_text")
+local bounded = require("scripts.words.bounded").bounded
 
--- (`drill`: the item to put down, where one is known.)
 local function by_hand(drill)
   return "; by hand instead: place (item " .. (drill or "a drill that mines it") .. ", on the patch, output = \"chest\"), " ..
     "one drill and chest, not an outpost: you keep it fueled or powered, no rate promised"
@@ -21,11 +21,22 @@ local function ask(rate)
   return rate and ("; ask for at most " .. rates.rate_text_down(rate)) or ""
 end
 
+-- What a column's refusal adds when spots froze (`heat`: site.heat_help's words).
+local function froze(heat)
+  if not heat then return "" end
+  return " that stays warm (the ground freezes machines here away from heat, and I don't lay heat pipes: heat a clear spot first" .. heat .. ")"
+end
+
+local function resume_at(r)
+  return r.site and "" or "; name an open spot: goal resume with x, y"
+end
+
 local function no_graph_for(r)
   return "can't build a graph for " .. rates.rate_text(r.rate) .. " of " .. r.item .. ": "
 end
 
 return {
+  no_belt_for_mine = function(r, to, say) return "no belt available (a lower rate won't help): " .. say(r.because, to) .. by_hand(r.drill) end,
   -- A recipe graph (goals_fluid.fluid_graph) in words: "stage 1 forge; links: stage 1 -fluid molten-> stage 2; ends in ...".
   graph = function(r)
     local g = r.graph
@@ -239,6 +250,369 @@ return {
   end,
   bigger_block = function(r, to, say)
     return "a bigger one: " .. say(r.because, to)
+  end,
+  -- A wait with what else is so: `no_farm` and `cycle` are sentences still.
+  no_farm_yet = function(r, to, say)
+    return say(r.because, to) .. " (no farm can be added yet: " .. r.no_farm .. ")"
+  end,
+  and_cycle = function(r, to, say)
+    return say(r.because, to) .. "; " .. r.cycle
+  end,
+  -- Built, and looked at before it counts.
+  line_checking = function(r)
+    return "checking the " .. r.item .. " fluid line" .. (r.before_put_back and " before putting a part back" or "")
+  end,
+  output_checking = function(r)
+    return "checking the " .. r.item .. " output"
+  end,
+  outpost_checking = function(r)
+    return "checking the " .. r.item .. " outpost's output"
+  end,
+  -- The hand-fed recycler's site (salvage.lua).
+  parts_clash = function(r)
+    return "the " .. r.a .. " and the " .. r.b .. " don't fit side by side in this plan"
+  end,
+  recycler_no_parts = function()
+    return "there's no pole, recycler or power source to set up"
+  end,
+  recycler_planning = function()
+    return "planning the recycler's site"
+  end,
+  recycler_no_room = function()
+    return "no room near home for the recycler, its pole and its power"
+  end,
+  recycler_part_leaf = function(r)
+    return "a part of the recycler's site needs " .. r.item .. ", which only a recycler gives here"
+  end,
+  recycler_tries = function(r)
+    return "the recycler's site couldn't be placed after " .. r.tries .. " tries"
+  end,
+  recycler_crafting = function()
+    return "hand-crafting for the recycler"
+  end,
+  hand_recycling = function(r)
+    return "hand-recycling " .. r.item
+  end,
+  getting_item = function(r)
+    return "getting " .. r.item
+  end,
+  -- (`stuck`: a sentence still.)
+  holds_craft = function(r)
+    return "waiting: the " .. r.machine .. " holds a craft and " .. r.stuck
+  end,
+  recycling_for = function(r)
+    return "recycling " .. r.from .. " for " .. r.item
+  end,
+  waiting_power_machine = function(r)
+    return "waiting for the " .. r.power .. " to power the " .. r.machine
+  end,
+  only_recycler = function(r)
+    return "waiting: " .. r.item .. " itself only comes out of a recycler"
+  end,
+  tech_step = function(r, to, say)
+    return "(" .. r.goal .. ", needs " .. r.tech .. ") " .. say(r.because, to)
+  end,
+  lab_crafting = function()
+    return "hand-crafting for the lab"
+  end,
+  being_researched = function(r)
+    return "waiting: " .. r.tech .. " is being researched"
+  end,
+  researching = function(r)
+    return "researching " .. r.tech .. (r.percent and (" (" .. r.percent .. "%)") or "")
+  end,
+  waiting_power_lab = function(r)
+    return "waiting for the " .. r.power .. " to power the lab"
+  end,
+  -- The sorting cell (salvage_sort.lua). `made`: its plates go into an assembler.
+  sorter_no_parts = function()
+    return "there's no pole or power source for the sorting cell"
+  end,
+  sorter_planning = function()
+    return "planning the sorting cell"
+  end,
+  sorter_no_room = function()
+    return "no room near home for the sorting cell"
+  end,
+  sorter_tries = function(r)
+    return "the sorting cell couldn't be placed after " .. r.tries .. " tries"
+  end,
+  drill_wait = function(r)
+    return "the scrap drill needs " .. r.item .. ", which only a recycler gives here (or nothing does): scrap stays hand-carried until the engineer holds the drill"
+  end,
+  sorter_cant_get = function(r)
+    return "waiting: can't get " .. r.item .. " for the sorting cell"
+  end,
+  sorter_overflow_full = function()
+    return "the sorting cell's overflow chest is full and I can't carry more"
+  end,
+  sorting_by_drill = function(r)
+    return "sorting: " .. r.scrap .. " scrap in the chest (a drill mines it, no hand-carrying), " .. r.gears .. " gears and " .. r.plates .. " " .. r.item ..
+      (r.made and " made so far" or " so far")
+  end,
+  sorting_waiting = function(r)
+    return "sorting: " .. r.scrap .. " scrap waiting, " .. r.gears .. " gears and " .. r.plates .. " " .. r.item .. (r.made and " made so far" or " so far")
+  end,
+  scrap_chest_out = function()
+    return "waiting: the sorting cell's scrap chest was taken out; to have it back, resume the goal"
+  end,
+  no_scrap_near = function()
+    return "waiting: no scrap within reach to feed the sorting cell"
+  end,
+  -- A technology unlocked by doing (unlock.lua). `doing`, `trigger`, `no_farm`: sentences still.
+  trigger_no_hand_mine = function(r)
+    return (r.entity or "it") .. " can't be mined by hand (" .. r.tech .. ")"
+  end,
+  unlock_growing = function(r)
+    return r.plant .. " near home still growing, ready in " .. r.secs .. " s (to unlock " .. r.tech .. ")"
+  end,
+  unlock_none_near = function(r)
+    return "no " .. table.concat(r.names, " or ") .. " within " .. r.reach .. " tiles of home (to unlock " .. r.tech .. ")"
+  end,
+  unlock_farm_grows = function(r)
+    return "the farm " .. r.farm .. " is growing " .. r.plant .. " for the " .. r.item .. " that " .. r.tech .. " asks for"
+  end,
+  unlock_no_farm = function(r)
+    return "no recipe the engineer can hand-craft makes " .. r.item .. " yet (" .. r.tech .. "): " .. r.plant ..
+      " has no source left and no farm can be added: " .. r.no_farm
+  end,
+  unlock_smelted_short = function(r)
+    return r.item .. " for " .. r.tech .. " is smelted from " .. r.ore .. ", which can't be had here now: bring " .. r.count .. " " .. r.ore ..
+      " (plates don't count)"
+  end,
+  unlock_no_recipe = function(r)
+    return "no recipe the engineer can hand-craft makes " .. r.item .. " yet (" .. r.tech .. ")"
+  end,
+  unlock_crafting = function(r)
+    return "crafting " .. (r.count and r.count .. " " or "") .. r.item .. " to unlock " .. r.tech
+  end,
+  unlock_needs_fluid = function(r)
+    return r.recipe .. " needs " .. r.fluid .. ", which isn't hand-crafted (" .. r.tech .. ")"
+  end,
+  unlock_cant_have = function(r)
+    local wanted = {}
+    for i, x in ipairs(r.wanted) do wanted[i] = x.count .. " " .. x.item end
+    return r.recipe .. " needs " .. table.concat(wanted, ", ") .. ", which can't be had here now (" .. r.tech ..
+      "): bring them, or what they're made of"
+  end,
+  unlock_unplaceable = function(r)
+    return r.entity .. " can't be placed (" .. r.tech .. ")"
+  end,
+  unlock_shore = function(r)
+    return "looking for a shore to build " .. r.entity .. " on (" .. r.tech .. ")"
+  end,
+  unlock_no_site = function(r)
+    return "nowhere legal near home to build " .. r.entity .. " (" .. r.tech .. ")"
+  end,
+  unlock_stands = function(r)
+    return r.entity .. " already stands at the spot for " .. r.tech .. "; looking for another"
+  end,
+  lab_researched = function(r)
+    return r.tech .. " is researched in a lab"
+  end,
+  trigger_not_mine = function(r)
+    return r.tech .. " unlocks when you " .. r.trigger .. ", which the engineer doesn't do by itself"
+  end,
+  unlock_waits = function(r)
+    return r.label .. ": waiting for " .. (r.tech or "research")
+  end,
+  unlock_doing = function(r, to, say)
+    return r.label .. ": waiting for " .. r.doing .. (r.because and ("; " .. say(r.because, to)) or "")
+  end,
+  -- A farm (farm_run.lua), a storage chest (stash.lua), a line's or an outpost's site (cells_plan.lua).
+  farm_chest_no_carry = function(r)
+    return "the " .. r.item .. " farm's chest is filling and I have no room to carry any of it away"
+  end,
+  farm_chest_no_room = function(r)
+    return "the " .. r.item .. " farm's chest is filling with " .. r.holds .. ": no storage chest has room and there's no spot for another"
+  end,
+  chest_spot_search = function()
+    return "looking for a clear spot for a storage chest"
+  end,
+  waiting_tower = function(r)
+    return "waiting for the " .. r.tower
+  end,
+  tower_no_power = function(r)
+    return "the " .. r.tower .. " has no power"
+  end,
+  tower_gone = function(r)
+    return "the " .. r.tower .. " at " .. serpent.line(r.at) .. (r.replaced and " was replaced by another one; add the goal again to use it" or " is gone")
+  end,
+  -- (`how`: a sentence still. `left`: seeds the tower still has.)
+  out_of_seeds = function(r)
+    return "no more " .. r.seed .. ": " .. r.how .. (r.left and (" (the tower still has " .. r.left .. " to plant)") or "")
+  end,
+  farm_site_planning = function(r)
+    return "planning the " .. r.item .. " farm's site"
+  end,
+  line_planning = function(r)
+    return "planning the " .. r.item .. (r.belt and " belt line" or " line")
+  end,
+  fluid_line_planning = function(r)
+    return "planning the " .. r.item .. " fluid line"
+  end,
+  outpost_planning = function(r)
+    return "planning the " .. r.resource .. " outpost"
+  end,
+  outpost_fuel = function(r)
+    return "gathering " .. r.fuel .. " for the " .. r.item .. " outpost's fuel chests"
+  end,
+  -- A line of drills and furnaces (lines.lua), and a belt line (belt_line.lua).
+  line_lane_short = function(r)
+    return string.format("%.2f items/s don't fit one lane of the fastest belt here (%.2f/s): a belt of its own for the ore " ..
+      "and the fuel isn't built yet; ask for less", r.need, r.best)
+  end,
+  line_no_belt = function(r)
+    return "a belt line needs a transport belt, and none can be made here yet" ..
+      (r.research and ("; research " .. r.research .. ", then ask again") or "")
+  end,
+  line_too_long = function(r)
+    return rates.rate_text(r.rate) .. " of " .. r.product .. " takes " .. r.drills .. " " .. r.drill .. "s and a belt line's one row holds " ..
+      r.holds .. ": ask for at most " .. rates.rate_text_down(r.most) .. " (split fields aren't built yet)"
+  end,
+  line_fuel_unmined = function(r)
+    return "a belt line burns " .. rates.per_s(r.burns) .. " " .. r.fuel .. "/s, and " .. r.fuel ..
+      " isn't mined from a patch here, so neither the engineer by hand nor fuel drills can keep it in"
+  end,
+  line_fuel_over = function(r)
+    return string.format("%s of %s burns %s %s/s in its drills, furnaces and inserters, more than the %s/s " ..
+      "the engineer can keep in by hand: ask for at most %s", rates.rate_text(r.rate), r.product, rates.per_s(r.burns), r.fuel,
+      rates.per_s(r.budget), rates.rate_text_down(r.most))
+  end,
+  line_no_fuel_patch = function(r, to, say)
+    return say(r.because, to) .. " (and there's no " .. r.fuel .. " patch near home for fuel drills)"
+  end,
+  line_no_patch = function(r)
+    return "a line that runs by itself needs a " .. r.resource .. " patch near home, and there's none" ..
+      (r.seed and ("; " .. r.plant_item .. " comes from a plant here: a goal for " .. r.seed .. " farms it, and a farm ends at its harvest chest (not connected to furnaces)") or "")
+  end,
+  line_no_burner_drill = function(r)
+    return "a line that runs by itself needs a burner drill for " .. r.resource .. ", and none can be made here yet"
+  end,
+  line_drill_unfit = function(r)
+    return "no available burner drill can mine the " .. r.resource .. " patch here (a drill that fits one needs its own kind of deposit)"
+  end,
+  line_no_resource = function(r)
+    return "there's no " .. r.resource .. " within " .. r.reach .. " tiles"
+  end,
+  line_no_room = function(r)
+    return "there's no room for " .. r.units .. " " .. r.drill .. "s in a row on the " .. r.resource .. " near home" ..
+      bounded(r.tried, r.total, r.resource, "goal resume with x, y on a free part of the patch")
+  end,
+  -- (`feedless`: rows with room and a patch near, none a feeder could be built to; else all were `far` from any.)
+  line_no_fuel_site = function(r, to, say)
+    local where = r.feedless
+      and (" a " .. r.resource .. " patch is within " .. r.window .. " tiles of the head of " .. r.feedless ..
+        " rows with room, but no feeder for its " .. r.drills .. " fuel drills could be built there (room, other resources, or areas kept clear)")
+      or (" there's no " .. r.resource .. " patch within " .. r.window .. " tiles of a belt line's head for its " ..
+        r.drills .. " fuel drills (" .. r.far .. " rows too far from any)")
+    return say(r.because, to) .. ", and" .. where
+  end,
+  line_frozen = function(r)
+    return "the only room for " .. r.drills .. " " .. r.drill .. "s in a row facing a belt on the " .. r.resource .. " near home freezes (no heat there)"
+  end,
+  belt_line_no_room = function(r)
+    return "there's no room for " .. r.drills .. " " .. r.drill .. "s in a row facing a belt with " .. r.furnaces .. " " .. r.furnace .. "s beside it on the " ..
+      r.resource .. " near home (" .. r.tries .. " layouts tried)" ..
+      bounded(r.tried, r.total, r.resource, "goal resume with x, y on a free part of the patch")
+  end,
+  line_recipe_changed = function()
+    return "planning the line's parts changed its recipe, so it's built as cells fed by hand"
+  end,
+  -- A column's place (cells_search.lua). `size`: the area's length, 7 wide.
+  pipe_taken_out = function(r)
+    return "the pipe joining your " .. r.fluid .. " line was taken out; it isn't laid again for this goal"
+  end,
+  column_needs_both = function(r)
+    return "a column that needs both power poles and " .. r.fluid .. " pipes isn't built yet"
+  end,
+  net_unknown = function(r)
+    return "what the " .. r.what .. " on it takes can't be told"
+  end,
+  net_spares = function(r)
+    return "it spares " .. rates.per_s(r.spare) .. " of the " .. rates.per_s(r.wanted) .. " a second wanted"
+  end,
+  no_fluid_line = function(r, to, say)
+    return "no " .. r.fluid .. " line of yours near home to join" .. (r.because and (": " .. say(r.because, to)) or "")
+  end,
+  column_beside_search = function(r)
+    return "looking for a clear spot for the " .. r.item .. " machines beside your " .. r.fluid .. " line"
+  end,
+  column_no_area_beside = function(r)
+    return "there's no clear area for the " .. r.item .. " machines within " .. r.runs .. " pipes of your " .. r.fluid .. " line" .. froze(r.heat)
+  end,
+  column_no_pipe = function(r)
+    return "no pipe can be made here yet for the " .. r.fluid .. " of the " .. r.item .. " machines"
+  end,
+  column_output_unfaced = function(r)
+    return "the " .. r.machine .. "'s " .. r.fluid .. " output can't face the column"
+  end,
+  column_supply_search = function(r)
+    return "looking for a clear spot for the " .. r.item .. " machines and their " .. r.fluid .. " supply"
+  end,
+  column_no_area_supply = function(r)
+    return "there's no clear area near home for the " .. r.item .. " machines and their " .. r.fluid .. " supply" .. froze(r.heat)
+  end,
+  column_search = function(r)
+    return "looking for a clear spot for the " .. r.item .. " machines" .. (r.cold and " that stays warm" or "")
+  end,
+  column_no_area_seen = function(r)
+    local where, cold = r.site and "the site" or "home", r.cold
+    return "there's no clear 7x" .. r.size .. " area near " .. where ..
+      (cold and (" that stays warm (machines freeze here away from heat; " ..
+        (cold.lava and ("the nearest lava is " .. cold.lava .. " tiles from home") or "no lava within 96 tiles of home") ..
+        ", and no 7x" .. cold.stretch .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns; " ..
+        "clear the rock plants and buildings along that shore, or heat a clear spot near " .. where .. ":" .. cold.heat .. ")") or "")
+  end,
+  no_powered_pole = function()
+    return "there's no powered pole to connect to"
+  end,
+  column_no_pole_way = function(r)
+    return "no way for poles to a clear 7x" .. r.size .. " area near the power network (water, cliffs, buildings or ground others hold)" .. resume_at(r)
+  end,
+  column_no_area_power = function(r)
+    return "there's no clear 7x" .. r.size .. " area near the power network" .. froze(r.heat) .. resume_at(r)
+  end,
+  column_fewer = function(r)
+    return "no room for all the " .. r.item .. " machines; looking for room for fewer"
+  end,
+  -- A lab for a technology (cells_labs.lua). `out`: what ruled out each lab that takes the packs.
+  no_lab_takes = function(r, to, say)
+    local out = {}
+    for i, why in ipairs(r.out or {}) do out[i] = say(why, to) end
+    return "no lab the engineer can build takes " .. table.concat(r.packs, ", ") .. (#out > 0 and (" (" .. table.concat(out, "; ") .. ")") or "")
+  end,
+  lab_recipe_locked = function(r)
+    return r.name .. "'s recipe is locked"
+  end,
+  lab_unfit_here = function(r)
+    return r.name .. " doesn't work here"
+  end,
+  lab_needs_supply = function(r)
+    return r.name .. " needs a " .. r.kind .. " supply"
+  end,
+  lab_no_fuel = function(r)
+    return r.name .. " has no fuel here"
+  end,
+  lab_none_of_base = function(r, to, say)
+    return say(r.because, to) .. " (no lab of mine and none of the base's I may use" ..
+      (r.off and ": using the force's production is off in the map settings" or "") .. ")"
+  end,
+  -- A column's parts going up (cells_build.lua).
+  line_fuel_gathering = function(r)
+    return "gathering " .. r.fuel .. " for the " .. r.item .. " line's fuel chest"
+  end,
+  fluid_line_unbuilt = function(r, to, say)
+    return "the " .. r.item .. " fluid line: " .. say(r.because, to)
+  end,
+  machines_moving = function(r)
+    return "moving the " .. r.item .. " machines: looking for another site"
+  end,
+  machines_wiring = function(r)
+    return "wiring the " .. r.item .. " machines to the power network again"
+  end,
+  machines_no_power = function(r)
+    return "the machines for " .. r.item .. " have no power"
   end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..

@@ -183,7 +183,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local own, full = power.pole_load, 1
         power.pole_load = function(...) return full or own(...) end
         local ok, err = pcall(function()
-          assert(not step() and tostring(last):find("no spare power", 1, true), tostring(last))
+          assert(not step() and last and mod('words.init').say(last):find("no spare power", 1, true), serpent.line(last))
           local said = 0 for _, l in ipairs(a.log or {}) do if l.text:find("no spare power", 1, true) then said = said + 1 end end
           assert(said == 1, "said " .. said .. " times: " .. serpent.line(a.log)) assert(not a.skipped.lab, "a full network once ended it")
           full = nil a.grid_retry = nil

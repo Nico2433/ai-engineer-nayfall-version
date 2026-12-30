@@ -1,7 +1,6 @@
 -- Where a goal's site is looked for, a share a call: the one stepping place of the belt line's, fluid line's, outpost's and
 -- farm's searches. The engineer's decision calls it, and between decisions every tick does (autopilot.step_searches):
 -- `goal.planning` says a search is under way. Each search takes its turn of the tick's budget (util.turn, util.take).
-local words = require("scripts.words.init")
 local locate = require("scripts.core.where")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
@@ -21,7 +20,7 @@ function P.init(M, shared)
     local s, L = h.state(rec), goal.line
     local belt = L.mode == "belt"
     local b, code, why
-    local looking = "planning the " .. goal.item .. (belt and " belt line" or " line")
+    local looking = {code = "line_planning", item = goal.item, belt = belt or nil}
     if goal.id and not util.turn(rec.id .. ":" .. goal.id, nil, util.budget_left() >= util.SEARCH_UNITS) then return nil, looking end
     util.take(util.SEARCH_UNITS)
     if belt then b, code, why = belt_line.step(rec, goal, goal.site or locate.home(rec), keep_out(rec, s, h))
@@ -48,8 +47,8 @@ function P.init(M, shared)
     local s = h.state(rec)
     local home = goal.site or locate.home(rec)
     local b, code, why = fluid_line.step(rec, goal, home, function(near) return keep_out(rec, s, h, nil, near) end, M)
-    if code then return nil, words.say(why), true, code end
-    if not b then return nil, "planning the " .. goal.item .. " fluid line" end
+    if code then return nil, why, true, code end
+    if not b then return nil, {code = "fluid_line_planning", item = goal.item} end
     goal.block = b goals.touch(goal, rec.id)
     local F = b.fluid
     h.tell(rec, "Building the " .. goal.item .. " fluid line: " .. (F.pump.entity:find("^[aeiou]") and "an " or "a ") .. F.pump.entity .. " on the " .. F.fluid .. " at " ..
@@ -65,9 +64,9 @@ function P.init(M, shared)
     if code then
       O.search = nil
       goals.block(rec, goal, code, why)
-      return nil, words.say(why) -- (the waiting message's chain takes words yet)
+      return nil, why
     end
-    if not done then return nil, "planning the " .. O.resource .. " outpost" end
+    if not done then return nil, {code = "outpost_planning", resource = O.resource} end
     h.tell(rec, string.format("Mining %s: %d %s%s%s (%.2f %s/s) onto a belt into a %s at (%d,%d), %s.", O.resource, O.n, O.drill.item, O.n == 1 and "" or "s",
       O.rows == 2 and " in two shifted rows" or "", O.expect_s, O.product, kits.of(O).chest, math.floor(O.chest.x), math.floor(O.chest.y),
       O.mode == "electric" and ("powered through " .. (O.field_poles + O.line_poles) .. " poles from the network")

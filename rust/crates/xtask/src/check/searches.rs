@@ -1,7 +1,7 @@
 //! Searches of the world are made by their engines (a part of `check`). `ENGINES` names them, each with the question it answers;
 //! anywhere else in mod/scripts every search is counted in `searches.txt`, a `<times> <G or N> <file>: <why>` a file, which may
 //! only shrink: a new file or a higher number is a line written or changed on purpose. G: the geometry of its own layout or
-//! parts, or a question of its own. N: not through an engine yet. `cargo xtask searches --write` lowers the numbers to what is
+//! parts, or a question of its own. N: no engine answers it. `cargo xtask searches --write` lowers the numbers to what is
 //! there, and takes out the lines left with none; it never raises one or adds a file.
 use crate::{R, server::root};
 use std::collections::BTreeMap;

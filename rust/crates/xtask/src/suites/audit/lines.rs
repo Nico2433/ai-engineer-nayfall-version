@@ -128,7 +128,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         for _, x in ipairs({'big-electric-pole', 'substation'}) do f.recipes[x].enabled = true end
         assert(#lost == 0, 'no column across the river at y ' .. table.concat(lost, ' '))
         assert(not col or col.area.left_top.y < 3, 'a column across the sea')
-        assert(col or why:find('no way for poles', 1, true), why)"#].concat(),
+        assert(col or why.code == 'column_no_pole_way', serpent.line(why))"#].concat(),
     )
     .await?;
     loader(server).await?;

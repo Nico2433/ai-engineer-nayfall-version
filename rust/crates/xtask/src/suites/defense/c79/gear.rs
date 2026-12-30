@@ -238,6 +238,8 @@ pub(super) async fn c79_tune(server: &Server) -> R<()> {
          v=fresh(true) group({{60,90}}) mk('small-biter',{{62,61}},'enemy') D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.enemy_close=slots(v) \
          v=fresh(true) group({{60,90}}) mk('wooden-chest',{{63,60}}) D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.own_in_blast=slots(v) \
          v=fresh(false) group({{60,90}}) local res=D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.plain_only=slots(v) out.swapped=res and res.swapped out.gap=D.area_gap(r,v,nil) \
+         v=fresh(true) group({{60,90}}) local inv=v.get_inventory(defines.inventory.spider_ammo) for i=1,#inv do inv[i].set_stack{{name='explosive-rocket',count=20}} end \
+         mk('wooden-chest',{{60+math.floor(mod('knowledge.threat').blast('explosive-rocket'))+7,60}}) D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.aim_by_ours=v.vehicle_automatic_targeting_parameters.auto_target_without_gunner \
          kill() rcon.print(helpers.table_to_json(out))"
     );
     let out = modj(server, &lua).await?;
@@ -266,6 +268,11 @@ pub(super) async fn c79_tune(server: &Server) -> R<()> {
         "defense/c79-tune",
         area(&out["own_in_blast"]) == 0,
         "a building of ours within the blast + margin: every launcher plain: {out}"
+    );
+    check!(
+        "defense/c79-tune",
+        out["aim_by_ours"] == false,
+        "a building of ours 7 tiles past the blast: the spidertron's own aim is off, as its weapons report has it: {out}"
     );
     check!(
         "defense/c79-tune",
@@ -335,7 +342,7 @@ pub(super) async fn c79_trunk(server: &Server, feed: &mut Feed) -> R<()> {
              D.tune_vehicle_ammo(r,v,nil) local n=0 for i=1,#g do if g[i].valid_for_read and g[i].name=='rocket' then n=n+1 end end out.plain=n b.destroy() \
              local function aim() local p=v.vehicle_automatic_targeting_parameters return tostring(p.auto_target_without_gunner)..' '..tostring(p.auto_target_with_gunner) end \
              out.used=aim() local other={{entity=e,defense={{}},id=99}} D.tune_vehicle_ammo(other,v,nil) out.other_was=other.defense.aim and (tostring(other.defense.aim.was.auto_target_without_gunner)..' '..tostring(other.defense.aim.was.auto_target_with_gunner)) \
-             D.restore_aim(r) out.back=aim() rcon.print(helpers.table_to_json(out))"
+             mod('core.spider_aim').restore(r) out.back=aim() rcon.print(helpers.table_to_json(out))"
         ),
     )
     .await?;

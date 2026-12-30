@@ -1,21 +1,20 @@
 -- Job part, take over a group (core/group.lua): round the line's machines, and round again, until the count is in hand.
-local containers = require("scripts.core.containers")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local group = require("scripts.core.group")
-local smelter = require("scripts.core.smelter")
+local feed = require("scripts.job.feed")
 local engineer = require("scripts.crew.engineer")
 local ledger = require("scripts.knowledge.goals_ledger")
 local base_supply = require("scripts.job.base_supply")
-local may_name = require("scripts.job.jobs_chests").may_name
+local jobs_chests = require("scripts.job.jobs_chests")
+local may_name = jobs_chests.may_name
 local jobs_supply = require("scripts.job.jobs_supply")
 local marks = require("scripts.crew.marks")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_machines = require("scripts.job.jobs_machines")
-local crafts = require("scripts.crew.crafts")
 local takeable = jobs_machines.takeable
 local function over(job, m) return math.max(0, takeable(m, job.item) - job.floor) end
 
@@ -26,16 +25,6 @@ local PINGED = 0.6 -- a point this close to a ping of the request is that ping
 local PER_MACHINE = 5 -- a round starts once there is this much a machine (or all that is still wanted)
 local LOOK = 30 -- ticks between looks while waiting
 local ROUNDS = 30 * 60 -- ticks after the last round began at which what is there is collected, however little
-
--- Whether (x, y) is on a building or chest with an inventory the engineer could take from, or on a belt.
-local function exact(e, x, y)
-  local found = e.surface.find_entities_filtered{area = {{x - 0.35, y - 0.35}, {x + 0.35, y + 0.35}}}
-  for _, c in ipairs(found) do
-    if c.type == "transport-belt" or ((c.force == e.force or c.force.name == "neutral") and c.type ~= "character"
-        and c.type ~= "resource" and c.get_max_inventory_index() > 0) then return true end
-  end
-  return false
-end
 
 local function pinged(rec, x, y)
   for _, p in ipairs(marks.current(rec.id)) do
@@ -51,7 +40,7 @@ function M.line_at(rec, args)
   if args.group == false or not (args.item and args.x and args.y) then return nil end
   local shown = pinged(rec, args.x, args.y)
   local asked = args.group == true
-  if not asked and not (args.external and (shown or not exact(e, args.x, args.y))) then return nil end
+  if not asked and not (args.external and (shown or not jobs_chests.exact(e, args.x, args.y))) then return nil end
   -- (The machines it may take from by itself, or the line the owner pointed at, theirs to give: never a farm goal's seed loop, nor
   -- another engineer's.)
   local refused, look = nil, {}
@@ -85,8 +74,7 @@ local function chest_hint(rec, job)
   local e = rec.entity
   local res = base_supply.reservations(e.surface)
   local total, chests, nearest, nd = 0, 0, nil, nil
-  for _, c in ipairs(e.surface.find_entities_filtered{type = containers.CHEST_TYPES, force = e.force,
-      position = job.group[1].position, radius = NEAR}) do
+  for _, c in ipairs(jobs_chests.round(e.surface, e.force, job.group[1].position, NEAR)) do
     local n = c.get_item_count(job.item)
     if n > 0 and may_name(rec, c, res) then
       total, chests = total + n, chests + 1
@@ -127,12 +115,7 @@ local function done(rec, job, why)
   if job.got == 0 then util.fail("Nothing to take (" .. job.item .. ") from the " .. job.label .. ": " .. why) end
   local visited = 0
   for _ in pairs(job.visited) do visited = visited + 1 end
-  if job.on_purpose then
-    rec.defense = rec.defense or {}
-    rec.defense.taken = rec.defense.taken or {}
-    rec.defense.taken[job.item] = game.tick
-    crafts.took(rec, {[job.item] = job.got})
-  end
+  if job.on_purpose then jobs_supply.took_on_purpose(rec, {{name = job.item, count = job.got}}) end
   local short = job.count and job.got < job.count
   return {taken = {{name = job.item, count = job.got}}, from = job.label, machines_visited = visited,
     you_now_have = rec.entity.get_item_count(job.item),
@@ -205,8 +188,8 @@ function M.group_tick(rec, job)
     job.round, job.round_at = {}, game.tick
     return nil
   end
-  -- (The same five minutes as a machine waited on by insert: smelter.LIMIT.)
-  if not job.count or idle >= smelter.LIMIT then
+  -- (The same five minutes as a machine waited on by insert: feed.LIMIT.)
+  if not job.count or idle >= feed.LIMIT then
     return done(rec, job, (job.count and "they made nothing for 5 minutes" or "nothing is ready") .. " (" .. states(job.group) .. ")")
   end
   job.look_at = game.tick + LOOK

@@ -6,6 +6,7 @@ local arms = require("scripts.knowledge.arms")
 local geometry = require("scripts.core.geometry")
 local marks = require("scripts.crew.marks")
 local enemies = require("scripts.core.enemies")
+local turret_filter = require("scripts.core.turret_filter")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
@@ -434,7 +435,10 @@ jobs.kinds.clear = {
   release = function(job)
     if job.volley then volley.release(job.volley) end
   end,
-  ended = function(job) if job.fleet then fleet.release(job) end end,
+  ended = function(job)
+    if job.fleet then fleet.release(job) end
+    turret_filter.off(job)
+  end,
   -- (A hunt it went on by itself, a sally: what it was doing goes on, and the sally told its own end.)
   finished = function(rec, job)
     if not job.sally then return false end
@@ -449,6 +453,17 @@ jobs.kinds.clear = {
     return all
   end,
   waiting = function(rec, job) if job.fleet then fleet.waiting(rec, job) end end,
+  -- (For the arming it waits behind: the vehicle it would fight from with what is held now, nil when it would not fight from one.)
+  vehicle = function(rec, job)
+    for _, group in ipairs(job.groups) do
+      local left = alive(group)
+      if #left > 0 then
+        local ok, plan = pcall(choose, rec, job, left)
+        if not ok then util.unexpected("clear plan", plan) end
+        return ok and plan and plan.vehicle or nil
+      end
+    end
+  end,
   fighting = clear_walk.fighting,
   -- (What it keeps back is said as it stands at the end of each of its ticks.)
   tick = function(rec, job)
@@ -698,14 +713,13 @@ function M.tool(rec, args)
   -- Fetched first only for what the fight needs: when the estimate already passes with what the engineer and its vehicle hold, no trip
   -- to the chests is made for top-ups (a trip drags the wave to the base and leaves a named vehicle behind); when it fails, it goes
   -- for what is missing and judges again.
-  local may_fetch = not (rec.starter or rec.held_order or defense.kit.chased(rec)) -- (as arm_up)
+  local may_fetch = jobs.may_leave(rec) and not defense.kit.chased(rec) -- (as arm_up)
   local wants = may_fetch and defense.kit.fetch_plan(rec, arm_args.more, arm_args.vehicle) or {}
   local fetch = may_fetch and (#wants > 0 or #defense.kit.swap_steps(rec) > 0)
-  if fetch then
-    local ok, plan = pcall(choose, rec, job, found[1])
-    if not ok then util.unexpected("clear plan", plan) end
-    if ok and plan then fetch = false end
-  end
+  -- (Chosen before anything is armed: a vehicle it would be fought from is the one the arming sees to.)
+  local ok, first = pcall(choose, rec, job, found[1])
+  if not ok then util.unexpected("clear plan", first) first = nil end
+  if first then fetch = false end
   -- The same fight refused with the same gear a moment ago (the refusal is of the fight, not of what was missing): no trip to the chests again.
   local gear = gear_key(rec, wants)
   local refused = rec.defense and rec.defense.clear_refused
@@ -725,11 +739,12 @@ function M.tool(rec, args)
   else
     -- (Nothing to fetch, or the estimate passes with what is carried: it equips from the pack at once - a fetch job started here would be
     -- replaced by the clear in this very tick and the gear never put on.)
-    defense.arm_up(rec, {held_only = true, unread = true, vehicle = args.vehicle})
+    defense.arm_up(rec, {held_only = true, unread = true, vehicle = args.vehicle, chosen = first and first.vehicle})
   end
-  local plan, why, lacks = choose(rec, job, found[1])
+  -- (The choice made above stands for this tick, and every later one chooses again.)
+  local plan, why, making, no, looking = first
+  if not plan then plan, why, making, no, looking = clear_stages.judge(rec, job, found[1]) end
   if not plan then
-    local making, no, looking = clear_stages.gather(rec, job, lacks)
     if making then
       return {started = job.describe .. " (making " .. making .. " first)", spawners = spawners, worms = worms, groups = #found,
         note = "I fetch and craft what the fight lacks, then judge it again; job_done says what was cleared, job_failed what is missing."}

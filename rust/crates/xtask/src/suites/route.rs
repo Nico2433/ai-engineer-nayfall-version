@@ -19,7 +19,7 @@ async fn route(server: &Server, ug: bool) -> R<Value> {
         .mod_lua(&format!(
             "{}{ug}{}",
             r#"local m = mod('autopilot') local r, why = m.belt_route({surface=game.surfaces[1]}, {x=-10,y=0}, 1, {x=12,y=0}, 1, {}, {}, "#,
-            ") rcon.print(helpers.table_to_json({route=r, why=why}))"
+            ") rcon.print(helpers.table_to_json({route=r, why = why and mod('words.init').say(why)}))"
         ))
         .await?;
     if !out.starts_with('{') {
@@ -47,7 +47,7 @@ const LOOP: &str = r#" local s = game.surfaces[1]
       if seen[k] then twice = twice + 1 end
       seen[k] = true
     end
-    rcon.print(helpers.table_to_json({route = r ~= nil, why = why, twice = twice}))"#;
+    rcon.print(helpers.table_to_json({route = r ~= nil, why = why and mod('words.init').say(why), twice = twice}))"#;
 
 /// `@SEARCH@`: the ends, and as runs {x, first y, last y} the tiles that were shut and those of the engineer's parts that
 /// could be taken up.
@@ -68,7 +68,7 @@ const SEED_1177: &str = r#"local d = helpers.json_to_table('@SEARCH@') local s =
       if seen[k] then twice = twice + 1 end
       seen[k] = true
     end
-    rcon.print(helpers.table_to_json({route = route ~= nil, why = why, twice = twice, pieces = route and #route}))"#;
+    rcon.print(helpers.table_to_json({route = route ~= nil, why = why and mod('words.init').say(why), twice = twice, pieces = route and #route}))"#;
 
 async fn body(server: &Server) -> R<()> {
     server.lua(r#"rcon.print("ok")"#).await?;

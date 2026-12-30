@@ -32,7 +32,8 @@ local keeping_up = clear_scan.keeping_up
 local positions = clear_scan.positions
 local foot_cost, shield_of, walk_seconds = clear_scan.foot_cost, clear_scan.shield_of, clear_scan.walk_seconds
 local turret_need = require("scripts.combat.turret_need")
-local siege_positions = require("scripts.combat.clear_siege_spot").positions
+local siege_spot = require("scripts.combat.clear_siege_spot")
+local siege_positions, support_spot = siege_spot.positions, siege_spot.support_spot
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
@@ -77,7 +78,8 @@ local function lacking(e, short, item, need, have, turrets)
   short.missing = (short.missing or 0) + need - have
   return ", " .. (need - have) .. " " .. item .. " (" .. need .. " wanted, " .. have .. " held or makeable from the pack)"
 end
-local function turret_plan(rec, group)
+-- `without`: kinds of rounds that were found too few and not to be had (clear_stages.judge): the next best is taken.
+local function turret_plan(rec, group, without)
   local e = rec.entity
   local held = function(n) return util.turret_spare(e, n) end
   local expect = expect_of(e, group, true)
@@ -88,7 +90,7 @@ local function turret_plan(rec, group)
   -- (Ammo by what it does against the enemies expected, as the turret was chosen: ten held, else hand-craftable, else any held, else researched.)
   -- (The kind is chosen by all that is held, the gun's part too; how many there are for turrets is counted without it.)
   local ammo = arms.supply{e = e, cats = cats, force = e.force, ap = gunproto.attack(proto), enemies = expect.enemies, turret = proto.name,
-    full = 10, recipe = true}
+    full = 10, recipe = true, filter = without and function(n) return not without[n] end or nil}
   if not ammo then return nil, "no ammo for " .. turret .. " can be made yet" end
   local ap = gunproto.attack(proto)
   -- Out-ranged by a worm, trade damage for reach when an ammo held reaches past it: the range an ammo gives is the turret's times its
@@ -137,7 +139,7 @@ local function turret_plan(rec, group)
   if turrets < n or rounds < magazines then
     local short = {}
     local why = lacking(e, short, turret, n, turrets) .. lacking(e, short, ammo, magazines, rounds, true)
-    short.way, short.said = turret .. " turrets", "short " .. why:sub(3)
+    short.way, short.said, short.rounds = turret .. " turrets", "short " .. why:sub(3), rounds < magazines and ammo or nil
     return nil, short.said, short
   end
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
@@ -380,7 +382,7 @@ end
 -- The gun with the longest effective range, of those loaded or loadable from the pack: {gun slot, ammo, range, rate, mult, name}.
 -- None of them reaching `need`: also a gun with no rounds, with those it could have (in the stores or researched: `dry`), which the
 -- plan then lacks and `clear` makes.
-local function long_gun(rec, need, enemies_expected)
+local function long_gun(rec, need, enemies_expected, by)
   local e = rec.entity
   local guns, slots, best = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), nil
   local function take(i, gun, ap, ammo, dry)
@@ -400,9 +402,11 @@ local function long_gun(rec, need, enemies_expected)
     end
   end
   if best and best.range >= need then return best end
+  local had = supply.have(rec, "gear", {by = by}) -- (the row and the asker clear_stages.gather takes by)
+  local seen = {} -- (arms.supply asks a kind twice, at least ten and at least one)
   local stock = {get_item_count = function(name)
-    local source = supply.find(rec, name, "normal", 1, {row = "gear"}) -- (the row clear_stages.gather takes by)
-    return e.get_item_count(name) + (source and source.avail or 0)
+    seen[name] = seen[name] or had(name, 10)
+    return e.get_item_count(name) + seen[name]
   end}
   for _, w in ipairs(without) do
     local ammo = arms.supply{e = e, holder = stock, cats = arms.categories(w[3]), force = e.force, ap = w[3], enemies = enemies_expected,
@@ -411,19 +415,24 @@ local function long_gun(rec, need, enemies_expected)
   end
   return best
 end
--- Turrets of the pack that reach as far as the gun (mortars, artillery pieces of a turret kind), with ammo to match: they take the targets
--- the siege names and nothing else.
-local function support_plan(e, reach, front)
+-- Turrets of the pack that reach the first target from ground of their own near the position (siege_spot's support_spot), with ammo
+-- to match: they take the targets the siege names and nothing else. The one that reaches farthest, then the one that does it most.
+local function support_plan(e, front, group, spot)
   local best
+  local first = spot.first
+  local resist = threat.resistances(first.prototype)
   for _, st in ipairs(e.get_main_inventory().get_contents()) do
     local ok, placed = pcall(function() return prototypes.item[st.name].place_result end)
     if ok and placed and placed.type == "ammo-turret" and placed.name ~= front then
       local ap = gunproto.attack(placed)
-      local ammo = arms.pick{holder = util.for_turrets(e), cats = arms.categories(ap), least = 4}
-      local range = ap and ammo and arms.range_with(ap, ammo)
-      if range and range >= reach * 0.8 and (not best or range > best.range) then
-        best = {item = st.name, proto = placed.name, ammo = ammo, range = range, n = math.min(st.count, 3),
-          each = math.max(math.min(math.floor(util.turret_spare(e, ammo) / math.min(st.count, 3)), 20), 1)}
+      local ammo = ap and arms.pick{holder = util.for_turrets(e), cats = arms.categories(ap), least = 4}
+      if ammo and support_spot(e, {proto = placed.name, ammo = ammo}, group, first.position, spot.stand, 1) then
+        local range, info, stats = arms.range_with(ap, ammo), threat.ammo(ammo), threat.shot_stats(e.force, ap, ammo, placed.name)
+        local dps = threat.per_shot(info, resist, stats.mult) * stats.rate + threat.over_time(info, resist, stats.mult)
+        if not best or range > best.range or range == best.range and dps > best.dps then
+          best = {item = st.name, proto = placed.name, ammo = ammo, range = range, dps = dps, n = math.min(st.count, 3),
+            each = math.max(math.min(math.floor(util.turret_spare(e, ammo) / math.min(st.count, 3)), 20), 1)}
+        end
       end
     end
   end
@@ -469,10 +478,10 @@ local function siege_short(e, plan, left)
     ", about " .. shots .. " shots, so I need " .. math.max(more, 1) .. " more " .. plan.ammo
 end
 -- `ban_said`: the assault's reason already tells the map's ban on building near nests.
-local function siege_plan(rec, group, ban_said)
+local function siege_plan(rec, group, ban_said, by)
   local e = rec.entity
   local pos = siege_positions(e, group, {range = 0}) -- (the shallowest way round: what the gun has to reach at least)
-  local gun = long_gun(rec, pos.depth + 1, expect_of(e, group).enemies)
+  local gun = long_gun(rec, pos.depth + 1, expect_of(e, group).enemies, by)
   if not gun then return nil, "siege: no loaded gun" end
   local worst = 0
   for _, t in ipairs(group) do worst = math.max(worst, reach_of(t)) end
@@ -525,7 +534,7 @@ local function siege_plan(rec, group, ban_said)
     short.way, short.said, short.dry = "the " .. gun.name .. " in a siege", "short " .. own:sub(3), gun.dry
     return nil, "siege with " .. gun.name .. ": " .. short.said, short
   end
-  local support = support_plan(e, gun.range, front.turret)
+  local support = support_plan(e, front.turret, group, spot)
   local result = {shots = shots, blocked = spot.blocked, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
     n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = spot.depth}
   result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
@@ -537,11 +546,11 @@ end
 -- vehicle inside the blast and its margin, nor with no way to run, nor a swarm outside the blast that would run it down.
 local BIG_BLAST = 8          -- an ammo whose blast over what is its own is wider than this is this kind
 -- (Not threat.BOMB_BLAST: this is which ammo an atomic plan fires, and which blast a clear on foot leaves to it.)
-local BLAST_MARGIN = 6
+local ATOMIC_MARGIN = 6
 -- What of ours (or a friend's, or another player's at peace) an atomic blast of `radius` at `at` would reach, said; nil: nothing.
 -- (Players and engineers are people: never in it. The engineer's own combat robots may be: they follow it, not the impact.)
 local function in_blast(e, at, radius)
-  local o = arms.own_near(e, at, radius + BLAST_MARGIN, nil, "combat-robot")
+  local o = arms.own_near(e, at, radius + ATOMIC_MARGIN, nil, "combat-robot")
   if o then
     return "atomic rocket: my " .. (o.type == "character" and "character (a player or another engineer)" or arms.named(e, o)) .. " at " ..
       serpent.line(util.pos(o.position)) .. " is inside the blast (" .. math.floor(radius) .. " tiles) and its margin"
@@ -600,16 +609,16 @@ local function atomic_plan(rec, group)
   if not flight then return nil, "atomic rocket: how " .. ammo .. " flies can't be read" end
   local ticks = threat.flight_ticks(flight, fire_d)
   local speed = run_speed(e)
-  local need = radius + BLAST_MARGIN - fire_d
+  local need = radius + ATOMIC_MARGIN - fire_d
   local gain = speed * math.max(ticks - REACTION, 0)
   if need > 0 and gain < need * ESCAPE_FACTOR then
     local wanted = need * ESCAPE_FACTOR / math.max(ticks - REACTION, 1)
     return nil, string.format("atomic rocket: from %d tiles (the launcher's reach) it lands in %.1f s and I run %.1f tiles in that time; the blast reaches %d tiles (+%d margin, x%.1f safety): " ..
       "short by %.1f tiles, I would need to run %.2f tiles a second instead of %.2f (exoskeletons, or a vehicle)", math.floor(fire_d), ticks / 60, gain,
-      math.floor(radius), BLAST_MARGIN, ESCAPE_FACTOR, need * ESCAPE_FACTOR - gain, wanted * 60, speed * 60)
+      math.floor(radius), ATOMIC_MARGIN, ESCAPE_FACTOR, need * ESCAPE_FACTOR - gain, wanted * 60, speed * 60)
   end
   -- The way out: straight back, free ground.
-  local out = geometry.toward(best.at, e.position, math.max(radius + BLAST_MARGIN + 12, fire_d + 10))
+  local out = geometry.toward(best.at, e.position, math.max(radius + ATOMIC_MARGIN + 12, fire_d + 10))
   local free = e.surface.find_non_colliding_position("character", out, 8, 1)
   if not free or util.distance(free, out) > 6 then return nil, "atomic rocket: no free way to run from the impact" end
   -- A swarm outside the blast that outruns the engineer would catch it on the way.
@@ -640,12 +649,12 @@ local function choose(rec, job, group)
   local blocked = route_threat(rec, group[1].position)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
   why[#why + 1] = job.artillery_why or "no loaded artillery in range"
-  local plan, no, lacks, ban_said = turret_plan(rec, group)
+  local plan, no, lacks, ban_said = turret_plan(rec, group, job.without)
   local turret_no = no
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
   -- takes a crowd of turrets; the estimate of both goes with the plan.
   -- (The map's ban on building near nests is said once: by the assault's reason, which carries it whole.)
-  local siege, siege_no, siege_lacks = siege_plan(rec, group, ban_said)
+  local siege, siege_no, siege_lacks = siege_plan(rec, group, ban_said, not job.sally and rec.owner or nil)
   if siege then
     local assault = plan and (plan.n .. " " .. plan.turret .. ", about " .. math.floor(plan.seconds) .. " s" ..
       ((plan.cost or 0) > 0 and (", standing in a worm's reach for a dash worth about " .. math.floor(plan.cost) .. " damage") or ", no reach crossed")) or

@@ -202,6 +202,12 @@ function M.forces(force)
   return out
 end
 
+-- Whether any nest of a force hostile to `force` stands on `surface`, wherever.
+function M.any_nest(surface, force)
+  local hostile = M.forces(force)
+  return #hostile > 0 and surface.count_entities_filtered{type = "unit-spawner", force = hostile, limit = 1} > 0
+end
+
 -- Of the forces hostile to `force`, those that would attack it on `surface` unprovoked: not the map's enemy on a peaceful map
 -- (another force's turrets shoot there all the same), and not one that
 -- holds its own fire (cease-fire on its side) unless it has attacked. THE rule for where the engineer may go and build.
@@ -333,12 +339,6 @@ function M.nearest(surface, force, position, max_distance)
     if r >= far then return found end
     radius = radius * 2
   end
-end
-
--- A turret back to targeting as it likes (a siege and the owner's target filter set it): no priorities, nothing ignored.
-function M.clear_priorities(turret)
-  for i = #turret.priority_targets, 1, -1 do turret.set_priority_target(i, nil) end
-  turret.ignore_unprioritised_targets = false
 end
 
 -- Whether anything hostile to `force` of `types` is within `radius` of `position`: where only that matters, the engine stops at

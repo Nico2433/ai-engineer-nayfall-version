@@ -90,6 +90,13 @@ end
 function M.standing_type(surface, force, type, p, radius)
   return surface.find_entities_filtered{type = type, force = force, position = p, radius = radius or 0.6, limit = 1}[1]
 end
+-- Room for a `name` near `from`: the first spot the game finds by each of `offsets` ({x, y}) in turn that `ok` takes, or nil.
+function M.room_near(surface, name, from, offsets, ok)
+  for _, at in ipairs(offsets) do
+    local p = surface.find_non_colliding_position(name, {from.x + at[1], from.y + at[2]}, 8, 1)
+    if p and ok(p) then return p end
+  end
+end
 
 -- Something changed that an engineer with nothing to do should look at again (autopilot's idle wait): research, a job or goal; with
 -- `entity`, that building put up or gone, which only its own force's engineers on its surface look at (M.built_rev), a bit later.
@@ -164,15 +171,15 @@ end
 function M.why_kept(old, proto, quality)
   if proto.type == "splitter" and old.type == "transport-belt" then return nil end
   if old.name == proto.name then
-    if old.quality.name ~= quality then return "is of " .. old.quality.name .. " quality" end
+    if old.quality.name ~= quality then return {code = "kept_quality", quality = old.quality.name} end
     return nil
   end
   if old.type == proto.type then
     local new, had = M.rank(proto, quality), M.rank(old.prototype, old.quality.name)
-    if new < had then return "is better than a " .. proto.name end
+    if new < had then return {code = "kept_better", name = proto.name} end
     if new > had then return nil end
   end
-  return "is another kind of thing than a " .. proto.name
+  return {code = "kept_other_kind", name = proto.name}
 end
 
 -- Another building of `name`'s fast-replace group on the ground: the game's check calls that free (it could be replaced), but a script

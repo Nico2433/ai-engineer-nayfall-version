@@ -17,7 +17,7 @@
 --                  turrets back doesn't wait for the pack, better ammo, a repair or the kit. A turret running low is loaded all the same.
 --   4 its own      keep_busy (the goals and an order's drills too; it asks the keep-fed order's action itself), pack, refill (turrets low),
 --                  better_ammo, repairs, kit and kit_pass. Among these no order but the clocks: keep-busy and the turrets' upkeep take
---                  turns (defense.upkeep_turn), upkeep, repairs and kit share a clock and go in that order (events_ticks, `upkeep`)
+--                  turns (upkeep_turn, below), upkeep, repairs and kit share a clock and go in that order (events_ticks, `upkeep`)
 -- A Stop (crew/stopped) is a fact read here, as the paused queue is: it holds corpse, replace, keep_fed, repairs, pack and sally; the kit's walks ask it
 -- themselves (kit_stock).
 -- Without walk or job, so in no order: rod (a lightning rod beside it), armour, leave_seat (its own work may get it out of a vehicle).
@@ -55,6 +55,14 @@ local SPARED = {
 
 -- Nothing under way: no job, no order held for a refuelling trip, none waiting for its drills.
 local function idle(rec) return not (rec.job or rec.starter or rec.held_order) end
+-- Whether it may walk off for something of its own in front of what is asked of it: not over an order that waits (for its drills, or
+-- for a refuelling trip). Whether something is on it is calm's to say.
+-- Second result of a no: the reason, naming what waits.
+function M.may_leave(rec)
+  if rec.starter then return false, {code = "order_waits"} end
+  if rec.held_order then return false, {code = "order_waits", refuelling = true} end
+  return true
+end
 -- And free to walk off and work: on foot, nothing being crafted.
 local function hands(rec) return idle(rec) and not rec.entity.vehicle and not crafts.busy(rec) end
 local function talking(rec)
@@ -159,6 +167,20 @@ function M.may_break(rec, why, other)
   local through = (says == "between" and why == "hit") or (says == "over" and (why == "hit" or why == "near"))
   if spared and spared[why] and not through then return nil end
   return "keep"
+end
+
+-- Keep-busy's jobs and the upkeep's take turns (autopilot asks before it decides): the upkeep goes first when its `try` takes
+-- something up, a job or a craft, then keep-busy has one, so neither starves the other.
+function M.upkeep_turn(rec, try)
+  local d = rec.defense or {}
+  rec.defense = d
+  if d.had_turn then
+    d.had_turn = nil
+    return false
+  end
+  try(rec)
+  d.had_turn = (rec.job or rec.crafting) and true or nil
+  return d.had_turn == true
 end
 
 -- Whether a fight is among what it is at, also one set aside for a trip in the middle of it (a siege's).

@@ -14,6 +14,7 @@ local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local plan = require("scripts.knowledge.plan")
 local bus = require("scripts.production.bus")
+local classes = require("scripts.words.classes")
 local lines = require("scripts.production.lines")
 local belt_line = require("scripts.production.belt_line")
 local reach = require("scripts.knowledge.reach")
@@ -29,7 +30,7 @@ function P.init(M, shared)
   -- A goal's part has something on its spot that stays there: the answer `build` gives up with. (Marked, so that goals.block blames no nest.)
   local function ground_taken(goal, why)
     goal.ground_taken = game.tick
-    return nil, why .. ": clear it, then resume goal " .. goal.id, true
+    return nil, why .. goals.clear_it(goal), true
   end
 
   local CHEST = shared.CHEST
@@ -114,7 +115,7 @@ function P.init(M, shared)
       if busy then return action, waiting end
     end
     local held = e.get_item_count(fuel)
-    if held == 0 then return nil, "gathering " .. fuel .. " for the " .. goal.item .. " line's fuel chest" end
+    if held == 0 then return nil, {code = "line_fuel_gathering", fuel = fuel, item = goal.item} end
     return {kind = "steps", describe = "filling the " .. goal.item .. " line's fuel chest",
       args = {steps = {{action = "insert", item = fuel, count = math.min(want, held), x = chest.position.x, y = chest.position.y}}}}
   end
@@ -195,8 +196,8 @@ function P.init(M, shared)
     if #steps == 0 then
       local ok, why = fluid_line.built(rec, goal)
       -- (nil: the sweep it asks for goes on a slice a tick; the line is checked once it's done.)
-      if ok == nil then return nil, "checking the " .. goal.item .. " fluid line" end
-      if not ok then return nil, "the " .. goal.item .. " fluid line: " .. why end
+      if ok == nil then return nil, {code = "line_checking", item = goal.item} end
+      if not ok then return nil, {code = "fluid_line_unbuilt", item = goal.item, because = why} end
       b.placed = true
       return nil
     end
@@ -435,7 +436,7 @@ function P.init(M, shared)
       if pending then
         local oa, ow = others()
         if oa or ow then return oa, ow end
-        return nil, "checking the " .. goal.item .. " fluid line before putting a part back"
+        return nil, {code = "line_checking", item = goal.item, before_put_back = true}
       end
       goals.keep_verdict(goal, c2, t2, st2, slot2)
       code, text = c2, t2
@@ -561,7 +562,7 @@ function P.init(M, shared)
     end
     goal.block, goal.column_search, goal.moving = nil, nil, nil
     goals.touch(goal, rec.id)
-    return nil, "moving the " .. goal.item .. " machines: looking for another site"
+    return nil, {code = "machines_moving", item = goal.item}
   end
 
   local function build(rec, w, goal, h)
@@ -589,9 +590,9 @@ function P.init(M, shared)
       for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
       local c, why, searching, code = find_column(rec, s, rs, product, ms, h, kits.of(goal), goal)
       if not c then
-        if not searching and (why:find("there's no clear", 1, true) or why:find("no way for poles", 1, true)) and shrink_column(goal) then
+        if not searching and classes.is(why, "no_room") and shrink_column(goal) then
           goals.touch(goal, rec.id)
-          return nil, "no room for all the " .. goal.item .. " machines; looking for room for fewer"
+          return nil, {code = "column_fewer", item = goal.item}
         end
         return nil, why, not searching, code
       end
@@ -673,8 +674,8 @@ function P.init(M, shared)
       -- All placed: an electric cell without power means the column isn't on the network.
       local _, dark = goals.column_power(e.surface, b)
       if dark then
-        if M.relink(rec, h, b) then return nil, "wiring the " .. goal.item .. " machines to the power network again" end
-        return nil, "the machines for " .. goal.item .. " have no power", true, "INSUFFICIENT_POWER"
+        if M.relink(rec, h, b) then return nil, {code = "machines_wiring", item = goal.item} end
+        return nil, {code = "machines_no_power", item = goal.item}, true, "INSUFFICIENT_POWER"
       end
       b.placed = true
       if b.piped then b.piped.laid = true end

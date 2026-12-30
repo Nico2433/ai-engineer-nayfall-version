@@ -1,4 +1,5 @@
 -- Job part, job kind give (items to the owner), its plan and tick.
+local words = require("scripts.words.init")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local kinds = shared.kinds
@@ -24,6 +25,7 @@ local kind_give = {
     -- (Who asked is decided now and kept in the job, and in every order made from it, even as "owner": the speaker may lapse later.)
     local player = person_arg(rec, args, true)
     local there, label, why = person(rec, player, true)
+    why = why and words.say(why)
     if not there then util.fail((label or "Your owner") .. " " .. why .. ", so can't take it") end
     local have = rec.entity.get_item_count(args.item)
     local job = {item = args.item, count = args.count, player = player, label = label,
@@ -70,6 +72,7 @@ function M.give_plan(rec, job, args)
     -- (Said in the result: what it left alone although it had to dig or make.)
     job.not_taken = short and M.not_taken(rec, args.item, args.count - have) or nil
     local to, _, why = person(rec, player, true)
+    why = why and words.say(why)
     if not to then util.fail((label or "Your owner") .. " " .. (why or "isn't here") .. ", so can't take it") end
     if start_gathering(rec, job, args.item, args.count or (have > 0 and have or 10), to.position) then
       job.count = job.count or 10
@@ -123,6 +126,7 @@ function M.give_tick(rec, job)
       end
     end
     local character, label, why = person(rec, job.player, true)
+    why = why and words.say(why)
     if not character then util.fail((label or "Your owner") .. " " .. why .. ", so nothing was handed over") end
     -- Re-target only when the owner has moved away from the current goal, as follow_me does.
     local goal = job.walk and job.walk.target

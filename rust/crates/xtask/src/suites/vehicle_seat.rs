@@ -392,27 +392,6 @@ async fn cases(server: &Server) -> R<()> {
         );
     }
 
-    if pick("5") {
-        // 5. Already at the wheel: thrown out, killed, and the car destroyed. The pilot goes back to its seat or goes with the car.
-        for (what, code) in [
-            ("thrown out", "storage.v.set_driver(nil)"),
-            ("car destroyed", "storage.v.die()"),
-            ("killed", "storage.engineers[0].entity.die()"),
-        ] {
-            server.mod_lua(STAGE).await?;
-            tool(&feed.game, "drive", json!({"vehicle": "car"})).await?;
-            wait_for(server, "in the seat", "local e = storage.engineers[0].entity rcon.print(tostring(e.vehicle == storage.v and storage.pilot.vehicle == storage.v and storage.v.get_passenger() == storage.pilot))").await?;
-            server.mod_lua(&format!("{code} rcon.print(1)")).await?;
-            let want = if what == "car destroyed" {
-                "rcon.print(tostring(not (storage.pilot.valid and not storage.pilot.vehicle)))"
-            } else {
-                "rcon.print(tostring(storage.pilot.valid and storage.v.valid and storage.v.get_driver() == storage.pilot and not storage.v.get_passenger() and storage.v.driver_is_gunner == false))"
-            };
-            wait_for(server, what, want).await?;
-            println!("pilot after the engineer is {what}: in place");
-        }
-    }
-
     if pick("seatbeside") {
         // It only rides along beside a driver (only another mod can seat it so): told to walk, it leaves its own seat alone.
         server.mod_lua(STAGE).await?;
@@ -448,6 +427,27 @@ async fn cases(server: &Server) -> R<()> {
             ev["kind"] == json!("job_done") && at.trim().parse::<f64>().is_ok_and(|x| x < 0.0),
             "and it walked there: {ev}, at x {at}"
         );
+    }
+
+    if pick("5") {
+        // 5. (Last: it ends with the engineer killed.) Already at the wheel: thrown out, killed, and the car destroyed. The pilot goes back to its seat or goes with the car.
+        for (what, code) in [
+            ("thrown out", "storage.v.set_driver(nil)"),
+            ("car destroyed", "storage.v.die()"),
+            ("killed", "storage.engineers[0].entity.die()"),
+        ] {
+            server.mod_lua(STAGE).await?;
+            tool(&feed.game, "drive", json!({"vehicle": "car"})).await?;
+            wait_for(server, "in the seat", "local e = storage.engineers[0].entity rcon.print(tostring(e.vehicle == storage.v and storage.pilot.vehicle == storage.v and storage.v.get_passenger() == storage.pilot))").await?;
+            server.mod_lua(&format!("{code} rcon.print(1)")).await?;
+            let want = if what == "car destroyed" {
+                "rcon.print(tostring(not (storage.pilot.valid and not storage.pilot.vehicle)))"
+            } else {
+                "rcon.print(tostring(storage.pilot.valid and storage.v.valid and storage.v.get_driver() == storage.pilot and not storage.v.get_passenger() and storage.v.driver_is_gunner == false))"
+            };
+            wait_for(server, what, want).await?;
+            println!("pilot after the engineer is {what}: in place");
+        }
     }
     Ok(())
 }

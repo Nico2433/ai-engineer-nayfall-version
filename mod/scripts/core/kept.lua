@@ -22,6 +22,7 @@ M.KEYS = {
   app_pairing = {"net/bridge_app", always = true}, -- by app: its pairing's generation, new on every pairing
   apps = {"net/bridge_app", always = true}, -- by app: its owner's player index
   arm_priority = {"combat/gear", "body"},
+  worn_roles = {"combat/wear", "body"},
   arm_far = {"combat/defense_arm", "surface force"},
   attack_counts = {"combat/defense_attack"},
   ["attack_counts.at"] = {"combat/defense_attack", "surface:force:*"},
@@ -120,7 +121,7 @@ M.KEYS = {
   pairing_seq = {"net/bridge_app"},
   parts = {"knowledge/parts"},
   ["parts.tiles"] = {"knowledge/parts", "surface_name"},
-  path_requests = {"job/jobs_walking", "*", "=engineer", always = true},
+  path_requests = {"crew/motion", "*", "=engineer", always = true},
   pilots = {"crew/vehicle_route"},
   pollution_read = {"auto/pollution"}, -- the tick one was read: one a tick
   pings = {"crew/marks", "engineer", "#index=player,surface=surface_name"},

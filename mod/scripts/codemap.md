@@ -13,9 +13,15 @@ Data decides, words only tell (docs/architecture.md).
 | File | What it does |
 |---|---|
 | `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
+| `words/classes.lua` | Which codes (or phrases) are of a class (searching, permanent, cycle, checking), and reasons compared |
+| `words/combat_words.lua` | The templates of combat/'s codes, and of what of a unit's harm can't be read |
+| `words/core_words.lua` | The templates of core/'s codes |
+| `words/crew_words.lua` | The templates of crew/'s codes |
 | `words/job_words.lua` | The templates of job/'s codes |
 | `words/pos_text.lua` | A position in words |
 | `words/rate_text.lua` | A rate in words, per second |
+| `words/bounded.lua` | What a bounded site search adds to its refusal (`core/layout` gives it on) |
+| `words/auto_words.lua` | The templates of auto/'s codes |
 | `words/production_words.lua` | The templates of production/'s codes |
 
 ## core: shared helpers, reached through `util`
@@ -54,10 +60,11 @@ Data decides, words only tell (docs/architecture.md).
 | `core/steps.lua` | How many steps one `steps` job takes, and cutting a longer list |
 | `core/rates.lua` | How fast things work, with the productivity that applies: what a drill or a well gives, what a craft gives with productivity, burner fuel, rounding machines up |
 | `core/status.lua` | What a machine's status means, for sums over machines (`kind`) |
-| `core/spider_aim.lua` | A spidertron's targeting while engineers switch it: the owner's setting, put back by the last holder |
+| `core/spider_aim.lua` | A spidertron's targeting while engineers switch it: switched here, and the owner's setting put back by the last holder; its own clock entry gives it back |
+| `core/turret_filter.lua` | What a turret shoots first: a siege's target filters, put on and taken off |
 | `core/gun_proto.lua` | A prototype's attack_parameters and vehicle guns, read once per load (the game builds them anew at every read) |
 | `core/lightning.lua` | Where and when lightning strikes, the rods held, whether a long walk waits for dawn |
-| `core/smelter.lua` | Recognizes furnaces, indexes what they smelt, sets recipes for those that need one, and is the one rule for whether a furnace or recycler can be fed now (`ready`, `holding`) |
+| `core/smelter.lua` | Recognizes furnaces, indexes what they smelt, sets recipes for those that need one, and says how long its work takes and why it stopped (`patience`, `stalled`, `holding`) |
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
 | `core/built.lua` | The engineer's own buildings (`rec.built`, every planet's) and their groups by surface and type (`rec.built_index`): the one place that writes both. Readers get those of the surface the engineer stands on; `everywhere` gives all |
 | `core/sorted.lua` | Tables in a fixed order |
@@ -71,7 +78,7 @@ Data decides, words only tell (docs/architecture.md).
 |---|---|
 | `crew/engineer.lua` | Facade: the engineer is a character entity owned by a player |
 | `crew/engineer_body.lua` | Identity, spawn, respawn, saved body color, labels, leaving a vehicle; the hand that mines |
-| `crew/motion.lua` | How a body moves: every step is written here (where to is chosen by who asks) |
+| `crew/motion.lua` | How a body and its vehicles move: every step, pedal and spidertron's way is written here, and every path asked (where to is chosen by who asks) |
 | `crew/engineer_care.lua` | When unarmored, chooses held armor before hand-craftable armor from the prototypes; fish and healing |
 | `crew/engineer_kit.lua` | The starting kit, by planet |
 | `crew/engineer_migrate.lua` | Old saves: engineers get ids, and a home that is another planet's becomes one of its own planet |
@@ -132,7 +139,7 @@ To add a job kind:
 | `job/jobs_supply.lua` | Trips to take from the base's production |
 | `job/look.lua` | The wait in front of an order that needs the base counted (arm, fortify, clear) |
 | `combat/door.lua` | The job it waits in: then the call runs as made, by who made it |
-| `job/feed.lua` | FEED: what a machine of ours takes by hand (`may`, `wants`, `put`); reads the game, asks `job/feed_decide` |
+| `job/feed.lua` | FEED: what a machine of ours takes by hand (`may`, `wants`, `put`) and whether a furnace or recycler can be fed now (`ready`, `fuel_out`); reads the game, asks `job/feed_decide` |
 | `job/feed_decide.lua` | FEED's working out from facts; reads nothing of the game |
 | `job/obtain.lua` | An order's fetch (give, insert, place): walks what supply says, an action a line |
 | `job/working_stock.lua` | How many of a raw material it keeps on it, by its prototype: what it fills up to at a source it went to anyway, and past what `production/stash.lua` puts away |
@@ -409,8 +416,9 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
 | `combat/defense_arm.lua` | Arming itself |
+| `combat/arm.lua` | The job kind `arm`: an arming's list of steps, and how it ends |
 | `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
-| `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
+| `combat/defense_equipment.lua` | Armor and vehicle grids, by power; equipment inserted into a vehicle's grid |
 | `combat/defense_ammo.lua` | Ammo numbers and timings |
 | `combat/reload_safety.lua` | Whether a walk to load a turret is one it comes back from, and the side a turret under attack is loaded from |
 | `combat/defense_upkeep.lua` | Keeping turrets loaded without repeatedly crafting ammo they don't take |
@@ -422,9 +430,9 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_result.lua` | What a finished fortify or arm job reports |
 | `combat/defense_artillery.lua` | Places and loads artillery, checks the guard and orders fire |
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
-| `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight |
+| `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight; a building a vehicle of ours ran into is noted |
 | `combat/defense_reaction.lua` | What it does when attacked: the hits on it and its vehicle, and getting away |
-| `combat/defense_vehicle.lua` | Vehicle weapons and loading; buildings a vehicle of ours ran into are noted |
+| `combat/defense_vehicle.lua` | Vehicle weapons and loading |
 | `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |
 | `combat/vehicle_remote.lua` | Driving one with nobody in it |

@@ -5,7 +5,9 @@
 | tool `defense` | `arm`, `gun` |
 | tool `fortify` | `fortify` |
 | kind `door` | `looks`, `waits` |
+| kind `arm` | `arm` |
 | kind `equip` | `equip` |
+| kind `made` | `make` |
 | kind `volley` | `volley` |
 | kind `repair` | `mend` |
 
@@ -28,7 +30,10 @@ flowchart TD
   ride --> take[Takes the gear]:::act
   walk --> take
   take --> equip["Beside the vehicle, if there is one: puts on armor and guns, fits and loads both"]:::act
-  equip --> back[Puts back what it doesn't use]:::act
+  equip --> more{"Told to arm and lacking what it can fetch parts for and make, or the gun that hits what is next to it has no rounds?"}:::ask
+  more -->|yes| make[Fetches the parts, makes it and waits; enemies near end this]:::act
+  make --> equip
+  more -->|no| back[Puts back what it doesn't use]:::act
   wear --> done([Says what it wears and what is missing]):::good
   back --> done
   done --> goes([What waited for this goes on: a clear, a walk, a follow]):::good
@@ -48,11 +53,12 @@ flowchart TD
 | `far`, `ride` | `combat/defense_status.lua` `arm_up` | `defense/c79-ride` |
 | `walk`, `take` | `combat/defense_status.lua` `arm_up` | `defense/armchests` |
 | `equip` | `combat/defense_status.lua` `beside_vehicle`, `equip_all`; `combat/defense_equipment.lua` `layout`, `pack` | `defense/c79-ride`, `defense/grid` |
+| `more`, `make` | `combat/arm.lua` `more`, `unfed`, the job kind made | `defense/armmade`, `defense/armparts`, `defense/armfed` |
 | `back` | `combat/kit_stock.lua` `surplus`, `give_back` | `defense/c79-grid` |
-| `done`, `goes` | `combat/defense_fortify.lua` `on_defense_finished` | `tasks/chain` |
+| `done`, `goes` | `combat/arm.lua` `finished` | `tasks/chain` |
 
 Gun and ammo are chosen by what they do to the enemies near, read from the game's own numbers, so a mod's weapons count too (`knowledge/threat.lua`, `knowledge/arms.lua`).
-Which guns it carries, in which role and with how many rounds is `combat/gear.lua`'s to say, worked out in `combat/gear_decide.lua` (`gear/rows`).
+Which guns it carries, in which role and with how many rounds is `combat/gear.lua`'s to say, worked out in `combat/gear_decide.lua` (`gear/rows`). A status names each gun's role as it was last armed; one put in since reads "not weighed yet" (`defense/armrole`). Ordered to arm, it makes a lacking gun even out of what a goal saves; by itself only from spare materials (`defense/armpays`).
 
 ## The kit, by itself
 
@@ -187,7 +193,7 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `hurt`, `note` | `knowledge/base_types.lua` (the types watched) and `events/events_combat.lua`; `knowledge/guard_places.lua` `damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/bittensilo`, `defense/hit`, `defense/damagescope` |
+| `hurt`, `note` | `knowledge/base_types.lua` (the types watched) and `events/events_combat.lua`; `knowledge/guard_places.lua` `damaged`; `combat/defense_attack.lua` `vehicle_hit` | `defense/bittensilo`, `defense/hit`, `defense/damagescope` |
 | `idle`, `wait` | `combat/mend.lua` `repairs`; `crew/stopped.lua` `holds` (a Stop holds mending) | `defense/hit`, `defense/stopmend` |
 | `robots`, `theirs` | `combat/mend.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
 | `held`, `said` | `combat/mend.lua` `packs_to_be_had`, `repairs`, `fetching` | `defense/nopacks`, `defense/repair-list` |

@@ -31,8 +31,8 @@
 1 move_stack job/kind_insert
 
 # Its own furnaces, emptied of what would never clear by itself.
-1 move_items core/smelter
-1 set_recipe core/smelter # what the old recipe held comes to the pack; only its own, or one with no recipe (may_set)
+1 move_items job/feed
+1 set_recipe job/feed # what the old recipe held comes to the pack; only its own, or one with no recipe (may_set)
 2 clear knowledge/parts # a stuck arm's hand, into the pack in reach, else onto the ground for the robots
 
 # Off the ground, and what is mined whole: nature, its corpse, its own turrets, what it was told to pick up or is marked for it, what shuts

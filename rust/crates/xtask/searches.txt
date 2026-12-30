@@ -1,20 +1,19 @@
 # Searches of the world outside their engines (check/searches.rs), a file a line: <times> <G or N> <file under mod/scripts>: <why>.
-# G: the geometry of its own layout or parts, or a question of its own. N: not through an engine yet ("to route": one answers it;
-# "no engine": none does). It may only shrink: `cargo xtask searches --write` lowers the numbers; raising one is done by hand.
+# G: the geometry of its own layout or parts, or a question of its own. N: no engine answers it: "no engine", and what it asks.
+# It may only shrink: `cargo xtask searches --write` lowers the numbers; raising one is done by hand.
 3 G auto/autopilot_belts: what its own belt can't cross
 4 G auto/autopilot_coal: ground of the coal belt it is laying, beside the engine
 4 G auto/autopilot_fields: ore under, and room for, its own field
 3 G auto/autopilot_footprint: what is in the way of its part
 2 G auto/autopilot_hand: its hand machines at their spots
-2 N auto/autopilot_keep: no engine: the burners round an order, the arms feeding them
+1 N auto/autopilot_keep: no engine: the burners round an order, of every prototype that burns
 1 G auto/autopilot_layout: no player-built entity beside its spot
 2 G auto/autopilot_ore_growth: its own field's belts and the ore beside them
 6 G auto/autopilot_ore_lines: how good the ground is for its own bus and smelting
 2 G auto/autopilot_rebuild: what is left of its own parts
 1 G auto/autopilot_science: poles near home its lab spot can hang on
 1 G auto/autopilot_survey: what was built before adoption, the pole by its coal mine
-2 N auto/pollution: to route: are there nests (core/enemies); how wooded it is round home
-1 N auto/replace: to route: room for a replacement vehicle (production/claims)
+1 N auto/pollution: no engine: how many trees stand round home
 2 G knowledge/guard_places: what of ours stands at the middle a place leaves, empty turrets too (arms.defenders answers only for those that can fire), and whether anything but turrets stands round one, before it is kept
 2 G knowledge/turret_posts: its own question: what of ours stands round a place's turrets, the turrets of a place
 1 G production/stash: its storage chests, room for one more
@@ -51,8 +50,7 @@
 7 G job/blueprint_place: what stands where the paste goes
 3 G job/ground: what lies in a building's box, water under it, and a tile's ghost under it
 4 G job/jobs_ghost_rules: its own question: construction networks reaching a ghost (its items) or the spot of a lost part (range alone, asked first); the ghost on that spot; the ghosts in the 8-tile cell it stands to build (how long it stays there)
-2 N job/jobs_group: to route: who else holds it (jobs_chests); the point pinged
-1 N job/jobs_making: no engine: its own furnaces
+1 N job/jobs_making: no engine: every furnace near it, to take its own idle ones (the engines of what it holds answer by item)
 4 G job/jobs_place_spot: what a drill at a spot would mine; drills beside a furnace or a requested chest
 3 G job/jobs_walking: a free spot, what covers the walk target, a free spot beside it to ask a path from
 1 G job/kind_deconstruct: what is marked in the order's area
@@ -60,7 +58,6 @@
 3 G job/build_site: what stands on the ground the new building takes, the items lying there, and its own ghost on the spot
 2 G job/kind_place: what stands where it places, and the inserter in the gap
 1 G job/put_down: what to clear off the spot it puts a building on
-1 N job/kind_take: to route: which belt items it may take; the belt at the point
 2 G job/kind_travel: a landing pad, a free spot
 1 G job/kind_walk: a free spot beside who it follows
 4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
@@ -78,7 +75,7 @@
 1 G production/cells_labs: its own lab and part at their spots
 2 G production/farm_loop: its plants in its area
 2 G production/farm_run: its plants in its area
-3 N production/farm_site: no engine: what an arm drops into before it has run; its planting ground
+2 N production/farm_site: no engine: wild plants in its tower's area; water or soil to plant on
 2 G production/fluid_line_geometry: fluid boxes that would join its layout, or a pipe of it
 2 G production/fluid_line_place: does its line's part stand here
 2 G production/fluid_line_routes: underground pipes that would pair with its own
@@ -86,19 +83,19 @@
 2 G production/fluid_line_sites: drills and the well at its spot
 2 G production/fluid_line_verify: fluid boxes touching its connections
 2 G production/goals_capabilities: any power source near (poles' own filter)
-2 N production/goals_farms: no engine: its towers; starter and output chests
+1 N production/goals_farms: no engine: every tower of the force (core/standing keeps chests, drills and labs)
 1 G production/group_read: the group of machines the owner pointed at
 1 G production/lines: ore under its drills
 4 G production/outpost_site: ore, obstacles and belts inside its layout
 1 G production/piped_column: its pipe or its ghost
-6 N production/salvage: to route: a furnace, a recycler (core/built); its cells
+2 G production/salvage: its own questions: a building by home that its records lack; ore under its own cell
 2 G production/salvage_sort: ore under its cell and drill
 1 G job/supply: its own question: what machines it may not take from hold near it, for the reply
 1 G tool/tools_action: is the point a seed loop's part
-1 N tool/tools_common: to route: what lies ready to take (supply, jobs_chests)
+1 N tool/tools_common: no engine: what every machine near it holds now (the base's index is up to a minute old)
 1 G tool/tools_deconstruct: what the order's area holds
 1 G tool/tools_goal: a tower at the point
-2 G tool/tools_observe: observe's own view of what stands around
+5 G tool/tools_observe: observe's own view of what stands around; belts by name, counted rather than read one by one
 1 G tool/tools_recipes: a machine near, to rank recipes
 1 G ui/director: a free spot for the camera
 2 G knowledge/arms_line: a part of knowledge/arms (the engine of what is in a line of fire): what of ours and which trees and rocks stand in it

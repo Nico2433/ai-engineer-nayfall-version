@@ -90,15 +90,15 @@ function M.ask(rec, e, t, ammo, turrets)
   if gun then
     local from = M.far_side(e, t)
     if from then return true, from end
-    return false, "a " .. gun.name .. " reaches the turret and it has no safe side"
+    return false, {code = "no_safe_side", gun = gun.name}
   end
   if #units == 0 then return true end
   for _, u in ipairs(units) do
     local unread = threat.bite(u.prototype).unread
-    if unread then return false, "the harm of " .. u.name .. " can't be read: " .. unread end
+    if unread then return false, {code = "harm_unread", unit = u.name, because = unread} end
   end
   if (not e.vehicle and match.meets(rec, units, "together")) or turrets_hold(e, t, ammo, units, turrets) then return true end
-  return false, #units .. " enemies are at it (" .. units[1].name .. "), more than I, or the turrets once loaded, come through"
+  return false, {code = "enemies_at_turret", n = #units, unit = units[1].name}
 end
 
 return M

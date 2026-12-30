@@ -1,0 +1,58 @@
+# Uses of a name that could be a reason table (check/reasons/flow.rs), each looked at: it is text. A line: `<file> <what>: <why>`.
+# A line with nothing left is taken out. A new use of a table is mended (words.say, words.wrap), not listed.
+auto/autopilot_core entry.why: a tally keeps tostring(result)
+auto/autopilot_decide goal.reason: goal.reason is a goal's status words (goals.block says them)
+auto/autopilot_ore_lines why: work.why: every writer writes a sentence
+auto/autopilot_ore_lines work.why: every writer writes a sentence
+auto/autopilot_routes cant: a list of the skips' words
+auto/autopilot_routes code: a blocker code, the fourth answer of carry_out
+auto/autopilot_routes goal.reason: goal.reason is a goal's status words (goals.block says them)
+combat/clear_fleet l.why: vehicle refusals are sentences
+combat/clear_vehicle d.why: vehicle_gun answers sentences
+combat/clear_vehicle h.why: built as a sentence above
+combat/defense_artillery first.why: a skipped step keeps the job's message
+combat/defense_result s.why: a skipped step keeps the job's message
+combat/defense_status why: a skipped step keeps the job's message
+combat/defense_upkeep d.short.why: why_not of defense_ammo answers sentences
+combat/guards answer.why: the answers of guards are written there as sentences
+combat/vehicle_remote l.why: vehicle refusals are sentences
+core/util x.reason: an error's reason that has its message is read first
+crew/crafts s.why: a sentence, or gear.bad_moment's
+crew/gear_swap a.why: every writer in the file writes a sentence
+job/craft_gather said: supply and far_note answer sentences
+job/jobs job.waiting: crafts.wait_text
+job/jobs_supply status: a status word
+job/kind_deconstruct s.why: the error's message, or a sentence
+job/kind_ghosts s.why: ground, safety and supply answer sentences
+job/kind_give job.why: make_steps says it
+job/kind_mine job.unreached.why: the error's message
+job/kind_mine out.why: the error's message
+job/kind_place no.why: ground.said, under no.code "mod" alone
+job/kind_steps first.why: the error's message
+knowledge/milestones r.reason: settle is given sentences
+knowledge/milestones v.why: skip_for is given words.say's
+production/block_shape bus: a list of parts, no reason
+production/block_taps b.why: blocked and cancel write sentences
+production/block_taps last.why: jobs keeps tostring of the message
+production/cells_build retry.why: tostring(result) of a job
+production/fluid_line_outlets why: the verdict is sentences
+production/goals_create goal.reason: goal.reason is a goal's status words (goals.block says them)
+production/goals_graph b.why: a travel blocker's words
+production/goals_index goal.reason: goal.reason is a goal's status words (goals.block says them)
+production/goals_lifecycle goal.reason: goal.reason is a goal's status words (goals.block says them)
+production/goals_parts goal.reason: goal.reason is a goal's status words (goals.block says them)
+production/goals_search unfit.why: a tag: surface, fuel, size, piped
+production/goals_shared g.reason: goal.reason is a goal's status words (goals.block says them)
+production/goals_shared new.reason: goal.reason is a goal's status words (goals.block says them)
+production/goals_supply reason: t.reason, a blocker code
+production/goals_view d.waiting: made with words.say above
+production/goals_view reason: goal.reason is a goal's status words (goals.block says them)
+production/goals_view t.reason: a task's code
+production/group_judge s.why: group_read writes sentences
+production/machine_off x.why: a tag: pollution, seeds
+production/outside why: supply.left answers sentences
+production/supply_goals g.reason: goal.reason is a goal's status words (goals.block says them)
+production/supply_goals pending.reason: goal.reason is a goal's status words (goals.block says them)
+production/supply_goals what: raise answers sentences
+ui/gui_tasks g.reason: goal.reason is a goal's status words (goals.block says them)
+ui/gui_tasks t.reason: a task's code

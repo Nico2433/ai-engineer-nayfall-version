@@ -184,7 +184,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local ok, a, why
         for _ = 1, 400 do
           ok, a, why = pcall(mod('unlock').advance, rec, {}, tech, mod('autopilot').H)
-          if not ok or a or not tostring(why):find("looking") then break end
+          if not ok or a or not why or not mod('words.init').say(why):find("looking") then break end
         end
         rec.auto, storage.goals = was, {}
         e.clear_items_inside()

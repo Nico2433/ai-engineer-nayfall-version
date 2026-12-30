@@ -26,7 +26,8 @@
 3 whose-built auto/autopilot_hand: asks rec.built itself whether a building is its own
 1 whose-built auto/autopilot_sources: asks rec.built itself whether a building is its own
 2 whose-built auto/autopilot_survey: asks rec.built itself whether a building is its own
-3 whose-built core/smelter: may its recipe be changed: only what it built
+1 whose-built core/smelter: may its recipe be changed: only what it built
+2 whose-built job/feed: what is in a furnace's way is taken out only of one it built
 2 whose-built crew/vehicle_route: moves the record to a replaced vehicle
 2 whose-built job/base_supply_hand: supply's own answer to whether it is mine
 1 whose-built job/ground: what of its own could go is a fact GROUND tells the row that asks for it

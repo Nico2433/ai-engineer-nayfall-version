@@ -257,6 +257,32 @@ function M.arm(rec, args)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local armor = e.get_inventory(defines.inventory.character_armor)
   local missing, crafting, grids = {}, {}, {}
+  -- What it goes without and the pack doesn't make: an arming that is a job fetches the parts (combat/arm).
+  local to_make = {}
+  -- (`names`: any one of them will do, the best by `value` first.)
+  local function lacks(names, n, value)
+    local can = {}
+    for _, name in ipairs(names) do
+      -- (By hand: a recipe with a fluid is a machine's.)
+      local r = handcraft.named(e, name)
+      if r and handcraft.can(e, r) then can[#can + 1] = name end
+    end
+    if value then
+      table.sort(can, function(a, b)
+        local x, y = value(a), value(b)
+        if x ~= y then return x > y end
+        return a < b
+      end)
+    end
+    if can[1] then to_make[#to_make + 1] = {names = can, n = n} end
+  end
+  local function lacks_rounds(cats)
+    local rounds = {}
+    for _, a in ipairs(arms.ammo_list()) do
+      if cats[a.category] and not threat.hits_area(a.name) then rounds[#rounds + 1] = a.name end
+    end
+    lacks(rounds, 10, function(a) return ammo_value(a, enemies) end)
+  end
   local notes = {}
   local at, why_there = M.arm_target(rec, args)
   local enemies = threat.enemies(e.surface, e.force, at, threat.ARMING)
@@ -271,7 +297,8 @@ function M.arm(rec, args)
   -- made of, and a gun made for them would then be worn by nobody.)
   local wanted
   local function wants() wanted = wanted or wear.wanted(e, enemies) return wanted end
-  if wear.unworn(e) then wants() end
+  local spare = wear.unworn(e)
+  if spare then wants() end
   engineer.aim(rec, {slot = 1})
   -- A better gun that can be crafted now.
   -- (A gun already in any slot counts as had: the standing kit keeps three.)
@@ -286,6 +313,7 @@ function M.arm(rec, args)
   if swapping and swapping.product and crafts.pending(rec, swapping.product) then crafting[#crafting + 1] = swapping.product end
   -- (Only one it would wear is made, and none it holds already: see wear.wanted.)
   local function would_wear(g)
+    if not wear.fed(e, g) then return false end
     for _, w in ipairs(wants()) do if w.name == g then return true end end
     return false
   end
@@ -310,7 +338,11 @@ function M.arm(rec, args)
   if read and not held_gun and not better then
     local want = arms.hand_guns()
     local try = prototypes.item["submachine-gun"] and "submachine-gun" or want[1]
-    if try then missing[#missing + 1] = "gun: " .. why_not(e, try) end
+    if try then
+      missing[#missing + 1] = "gun: " .. why_not(e, try)
+      lacks({try}, 1)
+      lacks_rounds(categories_of(gunproto.attack(prototypes.item[try])))
+    end
   end
 
   -- Ammo for the gun in slot 1.
@@ -361,6 +393,7 @@ function M.arm(rec, args)
             if cats[a.category] then left = left or jobs.far_note(rec, a.name, 20, true) end
           end
           missing[#missing + 1] = "ammo: " .. (named and why_not(e, named) or "nothing this gun fires can be made") .. (left and (". " .. left) or "")
+          lacks_rounds(cats)
         end
       end
     end
@@ -368,7 +401,7 @@ function M.arm(rec, args)
   end
 
   -- The other slots, by the same plan; and the ammo of every slot.
-  wear.others(rec, e, M.kit.targets(rec).ammo, enemies, plan, wants)
+  wear.others(rec, e, M.kit.targets(rec).ammo, enemies, plan, spare and wants or nil)
 
   -- Armor: the one taking the most off what the enemies deal (their damage types and amounts), a better one crafted when makeable.
   local worn = armor[1]
@@ -403,7 +436,10 @@ function M.arm(rec, args)
     for _, a in ipairs(items_of_type("armor")) do
       if not top or armor_value(a, incoming) > armor_value(top, incoming) then top = a end
     end
-    if top then missing[#missing + 1] = "armor: " .. why_not(e, top) end
+    if top then
+      missing[#missing + 1] = "armor: " .. why_not(e, top)
+      lacks(items_of_type("armor"), 1, function(a) return armor_value(a, incoming) end)
+    end
   end
 
   -- Grids: the worn armor's, and the grid of a vehicle standing close.
@@ -474,7 +510,7 @@ function M.arm(rec, args)
   end
   local vehicle_guns, others = {}, 0
   local v, busy
-  if M.arm_vehicle then v, others, busy = M.arm_vehicle(rec, args.vehicle) end
+  if M.arm_vehicle then v, others, busy = M.arm_vehicle(rec, args.vehicle, args.chosen) end
   notes[#notes + 1] = busy
   if v and util.distance(v.position, e.position) <= defense_equipment.REACH then
     local filled = M.fill_vehicle(rec, v, enemies)
@@ -536,6 +572,7 @@ function M.arm(rec, args)
     vehicles = #vehicle_guns > 0 and vehicle_guns or nil,
     other_vehicles = others > 0 and (others .. " more vehicle(s) stand about, not armed; to arm one, get in it, ping it or call defense arm with vehicle=<name>") or nil,
     crafting = #crafting > 0 and crafting or nil,
+    to_make = #to_make > 0 and to_make or nil,
     missing = #missing > 0 and missing or nil,
     note = (#crafting > 0 and "Crafting started; call defense arm again when crafting_done arrives to equip it. " or "") ..
       table.concat(notes, "; "),

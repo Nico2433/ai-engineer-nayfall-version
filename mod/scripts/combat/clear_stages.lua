@@ -53,7 +53,7 @@ local function gather(rec, job, lacks)
   -- (The MAKES, and the sweeps, are of those that brought nothing: a nest or worm down since the last make, and they count anew.)
   local standing_now = #alive(job.all or {})
   if job.made_left and standing_now < job.made_left then job.gathered, job.swept, job.made_left = nil, nil, nil end
-  if not lacks or (job.gathered or 0) >= MAKES or rec.starter or rec.held_order or not jobs.plan_gather
+  if not lacks or (job.gathered or 0) >= MAKES or not jobs.may_leave(rec) or not jobs.plan_gather
     or defense.kit.chased(rec) then return nil end
   local steps, raw, scanning, told = jobs.plan_gather(rec, lacks, not job.sally, "gear") -- (a clear asked for is the owner's order: the gear chests count; all by the row the estimate counts by)
   if not steps then
@@ -75,8 +75,27 @@ local function gather(rec, job, lacks)
   for _, w in ipairs(lacks) do wanted[#wanted + 1] = (w[2] - rec.entity.get_item_count(w[1])) .. " " .. w[1] end
   local making = table.concat(wanted, ", ")
   job.gathered, job.made_left, job.kind = (job.gathered or 0) + 1, standing_now, "clear"
-  jobs.start(rec, "steps", {steps = steps, defense = "arm", describe = "making " .. making .. " for the clear"}, nil, job)
+  jobs.start(rec, "arm", {steps = steps, defense = "arm", describe = "making " .. making .. " for the clear"}, nil, job)
   return making
+end
+
+-- The plan for `group`; or nil, why there is none, what is fetched for one, why that can't be, and whether it is still looked for. Rounds of one kind that are
+-- too few and not to be had don't end it: the arming brings what there is of several kinds, so the next best is judged too.
+local function judge(rec, job, group)
+  job.without = nil -- (judged anew: what wasn't to be had then may be now)
+  local plan, why, lacks = choose(rec, job, group)
+  if plan then return plan end
+  local making, no, looking = gather(rec, job, lacks)
+  local first = no
+  while no and lacks.rounds do
+    job.without = job.without or {}
+    job.without[lacks.rounds] = true
+    local other, _, less = choose(rec, job, group)
+    if other or not less then return other, why, nil, first, nil, lacks end
+    lacks = less
+    making, no, looking = gather(rec, job, lacks)
+  end
+  return nil, why, making, first, looking, lacks
 end
 
 -- A siege carries what the kit's plan has the gun carry (`clear_job`'s sizer: rounds with margin) when the hand makes the difference
@@ -108,10 +127,9 @@ function stages.pick(rec, job)
     job.since, job.current, job.hunt_from = game.tick, nil, job.site or rec.entity.position
     return
   end
-  local plan, why, lacks = choose(rec, job, group)
+  -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
+  local plan, why, making, no, looking, lacks = judge(rec, job, group)
   if not plan then
-    -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
-    local making, no, looking = gather(rec, job, lacks)
     if making or looking then return end
     -- (What keeps it from going for them is often what is left of the round just fought: shot first, then judged again.)
     if lacks and not no and (job.swept or 0) < MAKES and defense.kit.chased(rec) then
@@ -529,4 +547,4 @@ end
 ---------------------------------------------------------------------------
 -- Siege stages
 
-return {load_up = load_up, aim = aim, cease = cease, gather = gather, hurt = hurt, shoot = shoot}
+return {load_up = load_up, aim = aim, cease = cease, judge = judge, hurt = hurt, shoot = shoot}
