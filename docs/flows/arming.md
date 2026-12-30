@@ -7,6 +7,7 @@
 | kind `door` | `looks`, `waits` |
 | kind `arm` | `arm` |
 | kind `equip` | `equip` |
+| kind `made` | `make` |
 | kind `volley` | `volley` |
 | kind `repair` | `mend` |
 
