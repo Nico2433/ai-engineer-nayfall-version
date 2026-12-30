@@ -22,7 +22,16 @@ local function asked_side(r) return r.first .. " of the bus" .. (r.named and " (
 
 local function stopped(job) return job and (" (" .. job .. ")") or "" end
 
+-- A reason as a player reads it: no goal numbers, no codes, no advice meant for the model.
+local function plain(why)
+  why = why:gsub("^g%d+ is blocked: ", ""):gsub("^[A-Z_]+: ", ""):gsub(" %(a lower rate won't help%)", "")
+  why = why:gsub("; by hand instead.*$", ""):gsub(", then ask again", ""):gsub("g%d+, which", "a goal that"):gsub("you cancelled g%d+", "you cancelled the goal")
+  -- (The first sentence says what is missing; the rest tells the model which tools to call.)
+  return (why:gsub("%. .*$", ""):gsub("%.$", ""))
+end
+
 return {
+  for_player = function(r, to, say) local why = say(r.because, to) return to == "player" and plain(why) or why end,
   gone_resume = function(r) return r.name .. " isn't in this game any more: the mod it came from was removed or changed. Resume to plan it anew" end,
   gone_from_game = function(r)
     return r.name .. " isn't in this game any more: the mod it came from was removed or changed" .. (r.replanned and ". The goal is planned again without it" or "")
