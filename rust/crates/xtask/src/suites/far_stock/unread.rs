@@ -27,7 +27,7 @@ fn scenes() -> Vec<Scene> {
         scene(
             "an empty turret: nothing is made or told of before the base is read",
             "fed(20.5,0.5,'firearm-magazine',150) e.insert{name='iron-plate',count=100}",
-            "while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000} end rec.crafts=nil storage.base_supply=nil rec.own_view=nil T.turret=own(rec,put('gun-turret',6,-6)) mod('defense').upkeep_turn(rec) T.crafts=e.crafting_queue_size",
+            "while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000} end rec.crafts=nil storage.base_supply=nil rec.own_view=nil T.turret=own(rec,put('gun-turret',6,-6)) mod('jobs').upkeep_turn(rec,mod('defense').try_upkeep) T.crafts=e.crafting_queue_size",
             &[
                 "T.crafts==0",
                 "T.turret.get_item_count('firearm-magazine')>0",
@@ -49,9 +49,13 @@ fn scenes() -> Vec<Scene> {
         ),
         scene(
             "planning: what a chest holds is there before the base is read",
-            "fed(20.5,0.5,'iron-plate',300) fed(-20.5,0.5,'transport-belt',50)",
+            // (Its own errands held: plates it fetched while this counts would be in the pack and, for a moment, in the old look too.)
+            "fed(20.5,0.5,'iron-plate',300) fed(-20.5,0.5,'transport-belt',50) rec.defense.next_better=game.tick+36000 mod('stopped').hold(rec,'player')",
             "storage.base_supply=nil rec.own_view=nil T.n=mod('goals').outside.have(rec,'iron-plate')",
-            &["T.n>0", "T.n==mod('goals').outside.have(rec,'iron-plate')"],
+            &[
+                "T.n>0",
+                "T.n==mod('goals').outside.have(rec,'iron-plate') or 'was '..T.n..', now '..mod('goals').outside.have(rec,'iron-plate')..', base read '..tostring(B.ready(rec))..', in the pack '..e.get_item_count('iron-plate')..', in the other pack '..Z.entity.get_item_count('iron-plate')..', in the chest '..s.find_entities_filtered{type='container',position={20.5,0.5},radius=1}[1].get_item_count('iron-plate')",
+            ],
         ),
         Scene {
             name: "a guest's clear stays a guest's when the owner speaks during the look",
@@ -153,7 +157,7 @@ fn scenes() -> Vec<Scene> {
         scene(
             "a dry turret is told of once the look has had its time, read or not",
             "",
-            "T.turret=own(rec,put('gun-turret',6,-6)) rec.defense={kit_on=false} storage.base_supply=nil rec.own_view=nil B.ready(rec) for _,v in pairs(storage.base_supply.views) do v.began=v.began-B.LOOK_TICKS-1 end mod('defense').upkeep_turn(rec) T.told=rec.defense.short~=nil",
+            "T.turret=own(rec,put('gun-turret',6,-6)) rec.defense={kit_on=false} storage.base_supply=nil rec.own_view=nil B.ready(rec) for _,v in pairs(storage.base_supply.views) do v.began=v.began-B.LOOK_TICKS-1 end mod('jobs').upkeep_turn(rec,mod('defense').try_upkeep) T.told=rec.defense.short~=nil",
             &["T.told"],
         ),
         scene(

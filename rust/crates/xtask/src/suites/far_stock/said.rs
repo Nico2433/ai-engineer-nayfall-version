@@ -413,6 +413,95 @@ fn scenes() -> Vec<Scene> {
                 "at(12.5,8.5,'iron-plate')<=44",
             ],
         ),
+        scene(
+            "two parts out of one chest, kept for two machines: both are named",
+            false,
+            "local c=own(rec,chest(12.5,0.5,'iron-plate',3)) c.insert{name='copper-plate',count=5} put('inserter',13.5,0.5,defines.direction.west) put('assembling-machine-1',15.5,0.5).set_recipe('iron-gear-wheel') put('inserter',12.5,1.5,defines.direction.north) put('assembling-machine-1',12.5,3.5).set_recipe('copper-cable')",
+            "tool('craft',{recipe='electronic-circuit',count=3})",
+            "",
+            &[
+                "e.get_item_count('electronic-circuit')==3",
+                "helpers.table_to_json(storage.events):find('left the assembling-machine-1 at (15.5,0.5) and the assembling-machine-1 at (12.5,3.5) without',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "a craft takes what it needs out of the kit chest, no more, and says how many",
+            true,
+            "M.designate(rec,chest(12.5,8.5,'iron-plate',40),'kit')",
+            "local ok,r=pcall(mod('tools').run,0,'craft',{recipe='iron-chest',count=2}) T.first=tostring(ok and r.note or r)",
+            "",
+            &[
+                "e.get_item_count('iron-chest')==2",
+                "at(12.5,8.5)==24",
+                "T.first:find('16 iron-plate from the kit chest',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "a guest's craft is told the kit chest is for arming",
+            true,
+            "M.designate(rec,chest(12.5,8.5,'iron-plate',40),'kit') rec.speaker={index=99,tick=game.tick}",
+            "tool('craft',{recipe='iron-chest',count=2})",
+            "",
+            &[
+                "at(12.5,8.5)==40",
+                "said:find('the kit chest is kept for arming',1,true)~=nil",
+            ],
+        ),
+        // (Its own machine is waited at for what it can bring; the rest is had as ever.)
+        scene(
+            "three ore in its furnace are no 24 plates: the rest is smelted",
+            false,
+            "local z=own(rec,put('stone-furnace',12,0)) z.insert{name='coal',count=5} z.insert{name='iron-ore',count=3} own(rec,chest(12.5,8.5,'iron-ore',100)) own(rec,chest(12.5,12.5,'coal',50)) e.insert{name='stone-furnace',count=1}",
+            "tool('craft',{recipe='iron-chest',count=3})",
+            "",
+            &["e.get_item_count('iron-chest')==3"],
+        ),
+        scene(
+            "a guest's craft waits at a machine and leaves the kit chest",
+            false,
+            "local z=own(rec,put('stone-furnace',12,0)) z.insert{name='coal',count=5} z.insert{name='iron-ore',count=3} M.designate(rec,chest(12.5,8.5,'iron-plate',40),'kit') rec.speaker={index=99,tick=game.tick}",
+            "tool('craft',{recipe='iron-chest',count=2})",
+            "",
+            &["at(12.5,8.5)==40", "e.get_item_count('iron-chest')==0"],
+        ),
+        scene(
+            "belts out of view are counted, the nearest named",
+            false,
+            "for _,x in ipairs({10,60,61,80}) do s.create_entity{name='transport-belt',position={x+0.5,0.5},force=f} end",
+            "",
+            "",
+            &[
+                "(function() local r=mod('tools').run(rec.id,'observe',{}) for _,k in ipairs((r.result or r).buildings_further_away or {}) do \
+                if k.name=='transport-belt' then return k.count==3 and k.nearest.x==60.5 end end return false end)()",
+            ],
+        ),
+        scene(
+            "a machine between crafts is waited at while an arm has more to bring",
+            false,
+            "s.create_entity{name='electric-energy-interface',position={12,6},force=f} s.create_entity{name='medium-electric-pole',position={12.5,3.5},force=f} \
+             local m=s.create_entity{name='assembling-machine-1',position={12.5,0.5},force=f} m.set_recipe('iron-gear-wheel') \
+             local c=s.create_entity{name='iron-chest',position={15.5,0.5},force=f} c.insert{name='iron-plate',count=50} \
+             local a=s.create_entity{name='inserter',position={14.5,0.5},direction=defines.direction.east,force=f} a.disabled_by_script=true",
+            "",
+            "",
+            &[
+                "(function() local m=s.find_entities_filtered{name='assembling-machine-1'}[1] local P=mod('job/jobs_machines') \
+                local yes=P.keep_waiting(rec,{},m,'iron-gear-wheel',10) s.find_entities_filtered{name='iron-chest',position={15.5,0.5}}[1].clear_items_inside() \
+                return yes==true and P.keep_waiting(rec,{},m,'iron-gear-wheel',10)==false end)()",
+            ],
+        ),
+        // (A craft waiting in the queue keeps its plates: the same asked again fetches its own.)
+        scene(
+            "the same craft asked again while the first waits",
+            false,
+            "own(rec,chest(12.5,0.5,'iron-plate',16)) e.insert{name='stone',count=250} e.insert{name='iron-plate',count=16}",
+            "tool('craft',{recipe='stone-furnace',count=50}) tool('craft',{recipe='iron-chest',count=2}) tool('craft',{recipe='iron-chest',count=2})",
+            "",
+            &[
+                "e.get_item_count('iron-chest')==4",
+                "at(12.5,0.5,'iron-plate')==0",
+            ],
+        ),
         // (Arming: the gear chests, then wherever an order would look; what is over goes to a gear chest, and no other becomes one.)
         scene(
             "arming out of a chest of its own, the spare into the gear chest",

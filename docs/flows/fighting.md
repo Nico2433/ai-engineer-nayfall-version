@@ -38,7 +38,7 @@ flowchart TD
 | `evade`, `calm` | `job/jobs.lua` `over`; `combat/defense_reaction.lua` `kinds.evade.finished` | `defense/attacked` |
 | `how` | `combat/defense_reaction.lua` `stance`, `under_guns` | `defense/comes-through`, `defense/outmatched` |
 | `kite` | `combat/defense_reaction.lua` `kite_vector`, `kite` | `defense/kiting`, `defense/acid` |
-| `back` | `combat/defense_reaction.lua` `refuge`, `loaded_turret` | `defense/outmatched` |
+| `back` | `knowledge/refuge.lua` `of`; `combat/defense_reaction.lua` `loaded_turret` | `defense/outmatched` |
 | `turret`, `use` | `combat/defense_reaction.lua` `loaded_turret`, `drop_turrets` | `defense/chased`, `defense/fights` |
 | `stand` | `combat/defense_reaction.lua` `stance` | `evade/standing` |
 

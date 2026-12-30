@@ -38,6 +38,7 @@ local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local pole_rules = require("scripts.knowledge.poles")
 local guards = require("scripts.combat.guards")
+local places = require("scripts.knowledge.guard_places")
 local jobs = require("scripts.job.jobs")
 local defense = require("scripts.combat.defense")
 local footprint = ap_footprint.footprint
@@ -66,7 +67,7 @@ function P.attacked(entity)
     local rec = storage.engineers[id]
     local s = rec.auto
     if s and rec.entity and rec.entity.valid and entity.force == rec.entity.force and entity.surface == rec.entity.surface
-      and entity.type ~= "character" and util.distance(entity.position, locate.home(rec)) < 200 then
+      and entity.type ~= "character" and util.distance(entity.position, locate.home(rec)) < places.HOME then
       s.lost_at = game.tick
     end
   end
@@ -374,7 +375,7 @@ local function radar(rec, w)
       return can_place(e.surface, e.force, RADAR, p, NORTH) and p
     end)
     s.radar_poles = looking and at or nil
-    if looking then return nil, "looking for a clear spot for a radar" end
+    if looking then return nil, {code = "radar_spot_search"} end
     if not spot then
       s.skipped.radar = true
       ap_core.tell_once(rec, "radar", "There's no room for a radar by a power pole in the middle of the base.")

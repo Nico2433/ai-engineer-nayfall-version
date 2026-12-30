@@ -14,9 +14,8 @@ local working_stock = require("scripts.job.working_stock")
 local jobs_machines = require("scripts.job.jobs_machines")
 local keep_waiting, making, output_blocked, short_input = jobs_machines.keep_waiting, jobs_machines.making, jobs_machines.output_blocked, jobs_machines.short_input
 local jobs_supply = require("scripts.job.jobs_supply")
-local take_off, take_out = jobs_supply.take_off, jobs_supply.take_out
+local take_off, take_out, took_on_purpose = jobs_supply.take_off, jobs_supply.take_out, jobs_supply.took_on_purpose
 local jobs_chests = require("scripts.job.jobs_chests")
-local crafts = require("scripts.crew.crafts")
 local container_at = jobs_chests.container_at
 
 local P = {}
@@ -105,7 +104,7 @@ local kind_take = {
     end
     -- Asked for more than is ready: wait while the machine is still making them.
     -- (Not an optional step, kind_steps: what's there now, or nothing.)
-    if job.item and job.count and not job.optional then
+    if job.item and job.count and not job.optional and not job.quality then -- (of another quality: what is there, no making is waited for)
       if keep_waiting(rec, job, job.target, job.item, job.count, true) then
         job.describe = "waiting for " .. job.item .. " from the " .. job.target.name
         return nil
@@ -171,15 +170,8 @@ local kind_take = {
         or ". take moves items out of a building; to put items in, use insert"),
         first and {code = "making"} or nil)
     end
-    if job.on_purpose then
-      rec.defense = rec.defense or {}
-      rec.defense.taken = rec.defense.taken or {}
-      for _, t in ipairs(taken) do
-        rec.defense.taken[t.name] = game.tick
-        crafts.took(rec, {[t.name] = t.count})
-      end
-    end
-    local you_have = job.item and e.get_item_count(job.item) or nil
+    if job.on_purpose then took_on_purpose(rec, taken) end
+    local you_have = job.item and e.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item) or nil
     local blocked = job.item and output_blocked(job.target, job.item)
     local lacks = job.item and short_input(job.target, job.item)
     local cause = job.item and not lacks and smelter.cause(job.target)

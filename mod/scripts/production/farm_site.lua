@@ -38,7 +38,7 @@ function P.init(M, shared)
   function M.find_site(rec, goal, h, C)
     local F, e = goal.farm, rec.entity
     local surface, force = e.surface, e.force
-    local doing = "planning the " .. goal.item .. " farm's site"
+    local doing = {code = "farm_site_planning", item = goal.item}
     if not util.turn(rec.id .. ":" .. tostring(goal.id) .. ":site", nil, util.budget_left() >= util.SEARCH_UNITS) then return nil, doing, true end
     util.take(util.SEARCH_UNITS)
     local proto = prototypes.entity[F.entity]
@@ -172,14 +172,9 @@ function P.init(M, shared)
     if #scored > 0 then
       local best = scored[1].tower
       local pole = C.network_poles(e, best)[1]
-      return nil, "no power line reaches a site for the " .. F.tower .. " from the electric network (the best at " ..
-        serpent.line(util.pos(best)) .. (pole and (", " .. math.floor(util.distance(pole.position, best)) .. " tiles from a powered pole")
-          or ", no powered pole within 200 tiles") .. ")"
+      return nil, {code = "farm_unpowered", tower = F.tower, best = util.pos(best), pole_tiles = pole and math.floor(util.distance(pole.position, best)) or nil}
     end
-    return nil, "no spot for the " .. F.tower .. " near home: none where it can be built with cells to plant" ..
-      (tiles and (" (" .. F.plant .. " needs " .. table.concat(tiles, ", ") .. ")") or "") ..
-      (cold and ", and the spots found would leave it frozen (it needs heat)" or "") ..
-      (blocked > 0 and ", or no room beside it for an inserter and a chest" or "")
+    return nil, {code = "farm_no_spot", tower = F.tower, plant = F.plant, tiles = tiles, cold = cold and true or nil, blocked = blocked > 0 or nil}
   end
 
   -- What a standing tower (and a reused chest) already hold of the product when the farm takes them over: counted
@@ -197,7 +192,7 @@ function P.init(M, shared)
     local surface = e.surface
     local tower, replaced = tower_of(surface, F, F.at, rec)
     if not tower then
-      return nil, "the " .. F.tower .. " at " .. serpent.line(F.at) .. (replaced and " was replaced by another one; add the goal again to use it" or " is gone")
+      return nil, {code = "farm_tower_gone", tower = F.tower, at = F.at, replaced = replaced and true or nil}
     end
     local proto = tower.prototype
     local t = tower.position
@@ -231,7 +226,7 @@ function P.init(M, shared)
     F.loop, F.no_loop = loop, no_loop
     n = cells or n
     parts = parts or parts_layout(e, F, t, (proto.tile_width or 3) / 2)
-    if not parts then return nil, "no room beside the " .. F.tower .. " at " .. serpent.line(util.pos(t)) .. " for an inserter and a chest" end
+    if not parts then return nil, {code = "farm_no_side", tower = F.tower, at = util.pos(t)} end
     return {tower = t, inserter = parts.inserter, dir = parts.dir, chest = parts.chest, pole = parts.pole, cells = n, total = total,
       bonus = 0, existing = true}
   end

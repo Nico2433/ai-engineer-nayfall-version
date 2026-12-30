@@ -127,17 +127,17 @@ local FULL_LOAD = 0.95
 ap_build.build_electric = function(rec, w, goal)
   local s, e = state(rec), rec.entity
   local load = power_load(e, locate.home(rec))
-  if not load then return nil, "electric drills: waiting for power" end
-  if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (power at " .. math.floor(load * 100) .. "%)" end
+  if not load then return nil, {code = "drills_no_power"} end
+  if load > MAX_LOAD then return nil, {code = "drills_no_spare_power", percent = math.floor(load * 100)} end
   local anchor = w.first[key(goal)]
   if not anchor then
     local bases = util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE)
     anchor = jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, bases)
-    if not anchor then return nil, "there's no " .. goal.ore .. " within 256 tiles that's safe from enemy nests", true end
+    if not anchor then return nil, {code = "no_safe_ore", ore = goal.ore, reach = 256}, true end
   end
   local plan, looking = epair_spot(rec, {drill = anchor, ore = goal.ore, kind = goal.kind})
-  if looking then return nil, "looking for a clear spot for an electric drill on " .. goal.ore end
-  if not plan then return nil, "there's no room for an electric drill on " .. goal.ore .. " near the others", true end
+  if looking then return nil, {code = "electric_spot_search", on = goal.ore} end
+  if not plan then return nil, {code = "no_electric_room", ore = goal.ore}, true end
   local action, waiting, steps, more = epair_build(rec, w, plan, goal.label)
   if not steps then return action, waiting end
   return {kind = "steps", args = {steps = steps}, describe = "building an electric " .. goal.label, goal = goal, spot = plan.drill, partial = more or nil}

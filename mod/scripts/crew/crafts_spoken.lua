@@ -241,9 +241,9 @@ end
 -- Whichever it is, what it goes for is on the trip (note_step).
 function M.for_builds(gather)
   local function noted(rec, w, list, label, opts, need)
-    local action, why, busy = gather(rec, w, list, label, opts)
+    local action, why, busy, code = gather(rec, w, list, label, opts)
     if action or not busy then note_step(rec, label or "", list, need, action ~= nil) end
-    return action, why, busy
+    return action, why, busy, code
   end
   return function(rec, w, list, label, opts)
     if within.building then return noted(rec, w, list, label, opts, takes(rec.entity, list)) end
@@ -269,13 +269,13 @@ function M.for_builds(gather)
       return noted(rec, w, list, label, opts, need)
     end
     rec.crafts.build.label = label
-    local action, why, busy = util.during(within, "building", true, noted, rec, w, list, label, opts, need)
+    local action, why, busy, code = util.during(within, "building", true, noted, rec, w, list, label, opts, need)
     local c = rec.crafts
     if not busy and c and c.build and c.build.key == key then
       c.build.done = true
       let_go(rec)
     end
-    return action, why, busy
+    return action, why, busy, code
   end
 end
 
@@ -286,7 +286,7 @@ local function on_the_way(rec)
   local function add(kind, item, n)
     if (kind == "insert" or kind == "give") and type(item) == "string" and n and n > 0 then out[item] = (out[item] or 0) + n end
   end
-  if job and job.kind == "steps" then
+  if job and job.steps then
     local now = job.current
     if now then add(now.kind, now.item, (now.count or 0) - (now.done or 0)) end
     for i = job.index + 1, #job.steps do add(job.steps[i].action, job.steps[i].item, job.steps[i].count) end
@@ -332,15 +332,21 @@ local function needs(e, name, count)
   return need
 end
 
--- Whether `count` crafts of `name` would take from the pack what a player's or the model's waiting orders still need. (The running
--- order's share is out of the pack already: crafts.available doesn't count on getting it back.)
-function M.ordered_away(rec, name, count)
+-- What a player's or the model's waiting orders still need of each item, {[item] = n}. (The running order's share is out of the pack
+-- already: crafts.available doesn't count on getting it back.)
+function M.waiting_uses(rec)
   local e, held = rec.entity, {}
   for _, o in ipairs(rec.crafts and rec.crafts.list or {}) do
     if o.by == "request" then
       for item, n in pairs(needs(e, o.recipe, o.count)) do held[item] = (held[item] or 0) + n end
     end
   end
+  return held
+end
+
+-- Whether `count` crafts of `name` would take from the pack what those orders still need.
+function M.ordered_away(rec, name, count)
+  local e, held = rec.entity, M.waiting_uses(rec)
   if not next(held) then return false end
   for item, n in pairs(needs(e, name, count)) do
     if held[item] and e.get_item_count(item) - held[item] < n then return true end

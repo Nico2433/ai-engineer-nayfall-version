@@ -136,7 +136,7 @@ local kind_unmark = {
           end
         end
         job.current = nil
-        e.mining_state = {mining = false}
+        engineer.mine(e)
         return nil
       end
       if e.get_main_inventory().count_empty_stacks() == 0 then
@@ -164,11 +164,8 @@ local kind_unmark = {
           engineer.halt(rec)
           return nil
         end
-        -- Select the target itself, as kind_mine does: by position an overlapping tree can be selected instead.
-        e.selected = target
-        if e.selected ~= target then e.update_selected_entity(target.position) end
         pickup.mining(e, cur)
-        e.mining_state = {mining = true, position = target.position}
+        engineer.mine(e, target)
         return nil
       end
       local ok, done = pcall(kind_pickup.tick, rec, cur)

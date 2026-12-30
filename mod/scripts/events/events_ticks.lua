@@ -35,6 +35,7 @@ local block_build = require("scripts.production.block_build")
 local parts = require("scripts.knowledge.parts")
 local goals = require("scripts.production.goals")
 local mined_out = require("scripts.production.mined_out")
+local spider_aim = require("scripts.core.spider_aim")
 
 local M = {}
 
@@ -55,6 +56,7 @@ end
 local function upkeep()
   -- (The order in which those that share this clock get the engineer: a reload given up, turrets, mending, then its own guns and the kit.)
   run("on_tick reload watch", defense.watch_reloads)
+  run("on_tick spider aim", spider_aim.tick)
   run("on_tick defense", defense.tick)
   run("on_tick mend", mend.look)
   run("on_tick guns_and_kit", defense.guns_and_kit)
@@ -80,7 +82,7 @@ M.SLOTS = {
     run("on_tick keep_fed", keep_fed.tick, replace.unsafe)
   end},
   {period = 120, offset = 20, run = respawn},
-  {period = 60, offset = 15, run = function() run("on_tick parts", parts.tick) end},
+  {period = 60, offset = 15, run = function() run("on_tick parts", parts.free_arms) run("on_tick goal parts", goals.parts_watch) end},
   {period = 600, offset = 25, run = function() run("on_tick mined_out", mined_out.tick, goals) end},
   {period = defense.UPKEEP_TICKS, offset = 5, run = upkeep},
 }

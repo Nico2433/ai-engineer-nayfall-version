@@ -427,7 +427,7 @@ function P.init(M, shared)
     end
     -- (The line was planned on the first resolve's recipe: kept only while the parts didn't change it.)
     if line and not (#p.recipes == 1 and p.recipes[1].recipe == line.recipe) then
-      line, no_line = nil, "planning the line's parts changed its recipe, so it's built as cells fed by hand"
+      line, no_line = nil, {code = "line_recipe_changed"}
     end
     if line then p.recipes[1].count = line.units end
     local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,

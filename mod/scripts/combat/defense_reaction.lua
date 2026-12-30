@@ -7,6 +7,7 @@ local build_site = require("scripts.job.build_site")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
@@ -52,12 +53,9 @@ local function loaded_turret(rec, within)
   local best, d = geometry.nearest(arms.defenders(e.surface, e.force, e.position, within), e.position)
   if best and d < within then return best, d end
 end
--- Where it falls back to: the nearest such turret within 60 tiles, else one farther off (biters faster than it don't give up at
--- home, only turrets end the chase), else home.
-local function refuge(rec)
-  local turret = loaded_turret(rec, 60) or loaded_turret(rec, flight.FAR)
-  if turret then return turret.position, "its loaded turrets" end
-  return locate.home_or_spawn(rec), "home"
+-- Where a flight from `list` would go from here (knowledge/refuge), asked without keeping anything: the answer.
+local function would_flee(rec, list)
+  return flight.of(rec.entity, list, {home = locate.home_or_spawn(rec), look = true})
 end
 local RANGED, range_of, ranged, outruns, standable = flight.RANGED, flight.range_of, flight.ranged, flight.outruns, flight.standable
 -- Where a flight goes is knowledge/refuge's to say: here it is kept while it is good. A place is given up for a reason - they
@@ -91,6 +89,7 @@ local function behind(e, job, turret, list, now)
   end
   return b.at
 end
+local LOOK_AGAIN = 24 -- tiles run before the way round is looked at again
 -- The point to flee to and what it is, `list` the attackers about; `job` keeps what was chosen (`refuge`) and given up (`spent`).
 local function flee_to(rec, job, list, now)
   local e = rec.entity
@@ -114,6 +113,13 @@ local function flee_to(rec, job, list, now)
     return at, where, near or 6
   end
   if to.kind == "turrets" then
+    -- (Round the worms and guns on the way: looked at when the turrets are chosen, at the point gone by and every LOOK_AGAIN tiles.)
+    local r = job.round
+    if not r or r.turret ~= to.turret.unit_number or r.by and util.distance(e.position, r.by) <= 4 or util.distance(e.position, r.from) > LOOK_AGAIN then
+      r = {turret = to.turret.unit_number, from = {x = e.position.x, y = e.position.y}, by = flight.by(e, to.turret.position)}
+      job.round = r
+    end
+    if r.by then return toward(r.by, "its loaded turrets", 3.5) end
     local spot = behind(e, job, to.turret, list, now)
     return toward(spot or to.at, "its loaded turrets", spot and 1 or 3.5)
   end
@@ -175,7 +181,8 @@ local function stance(rec, hostile)
     if outruns(e, en) then
       local _, proto = carried_turret(e)
       -- (A turret a mod would take away where it stands is none.)
-      if loaded_turret(rec, 60) or (proto and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
+      local turret = would_flee(rec, list).turret
+      if turret and util.distance(e.position, turret.position) <= 60 or (proto and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
       -- (One that leaves a cloud where it dies isn't met standing: it would die on the engineer, and the cloud open on it.)
       if not threat.death(en.prototype).cloud then return "standing" end
     end
@@ -302,7 +309,10 @@ local function kite_vector(rec, hostile, fires)
   if radial > 0 then
     -- (Backing off leans toward its loaded turrets or home.)
     local d = rec.defense
-    if not (d.refuge and game.tick - d.refuge.tick < 30) then d.refuge = {tick = game.tick, at = (refuge(rec))} end
+    if not (d.refuge and game.tick - d.refuge.tick < 30) then
+      local to = would_flee(rec, list)
+      d.refuge = {tick = game.tick, at = to.turret and flight.by(e, to.turret.position) or to.at}
+    end
     local to = d.refuge.at
     local rx, ry = to.x - e.position.x, to.y - e.position.y
     local rl = math.sqrt(rx * rx + ry * ry)
@@ -396,7 +406,7 @@ function M.engaged(rec, target)
   local now = stance(rec, hostile)
   if now == "standing" then return end
   rec.defense = d
-  if d.kit_on == nil then d.kit_on = true end
+  M.kit_comes_on(d)
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now, early = true,
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
@@ -453,7 +463,7 @@ function M.engineer_hit(character, event)
       engineer.struck(rec, event.cause)
       local d = rec.defense or {}
       rec.defense = d
-      if d.kit_on == nil then d.kit_on = true end
+      M.kit_comes_on(d)
       local source = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
       d.hit = {tick = game.tick, attacker = source and source.name or (event.force and event.force.name) or "something",
         position = source and util.pos(source.position) or nil}
@@ -579,7 +589,7 @@ jobs.kinds.evade = {
       local nearest = nearest_of(e, attackers(hostile_near(e, 40)))
       if nearest then job.last_seen, job.from = game.tick, {x = nearest.position.x, y = nearest.position.y} end
       if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
-        route.stop(v)
+        motion.stop(v)
         return {survived = true, health = math.floor(e.health)}
       end
       job.orbit = job.orbit or {}
@@ -672,8 +682,8 @@ jobs.kinds.evade = {
         job.acc = (job.acc or 0) + job.frac
         if job.acc >= 1 then job.acc, direction = job.acc - 1, job.alt end
       end
-      e.walking_state = {walking = true, direction = direction}
-    else e.walking_state = {walking = false} end
+      motion.step(rec, direction)
+    else motion.step(rec, nil) end
     if job.escaping and job.move then engineer.aim(rec, {hold = true})
     elseif rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
     return nil

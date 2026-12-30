@@ -55,7 +55,7 @@ pub(super) const FARM_PROBE: &str = concat!(
     r#"local rec = storage.engineers[0] local s = rec.entity.surface local goal "#,
     r#"for _, x in pairs((storage.goals and storage.goals[0] or {list = {}}).list) do if x.farm then goal = x end end "#,
     r#"if not goal then rcon.print("{}") return end local F, S = goal.farm, goal.farm.site "#,
-    r#"local o = {status = goal.status, seeds = F.out_of_seeds or "", seed_goal = F.seed_goal or "", harvested = F.harvested, chest_max = F.chest_max or 0, growing = F.growing or 0, left = F.seeds_left or 0, "#,
+    r#"local o = {status = goal.status, seeds = F.out_of_seeds and mod("words.init").say(F.out_of_seeds) or "", seed_goal = F.seed_goal or "", harvested = F.harvested, chest_max = F.chest_max or 0, growing = F.growing or 0, left = F.seeds_left or 0, "#,
     r#"bonus = S and S.bonus or 0, cells = S and S.cells or 0, others = {}, chest = {}, tower = false, "#,
     r#"auto = rec.auto and rec.auto.status or "", crafting = rec.crafting and true or false, queue = rec.entity.crafting_queue_size, "#,
     r#"paused_s = math.max(0, math.floor(((rec.auto and rec.auto.pause_until or 0) - game.tick) / 60))} "#,

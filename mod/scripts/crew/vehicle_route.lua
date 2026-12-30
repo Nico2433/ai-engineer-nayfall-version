@@ -11,6 +11,7 @@ local compat = require("scripts.compat.loader")
 local built = require("scripts.core.built")
 local chain = require("scripts.core.job_chain")
 local locate = require("scripts.core.where")
+local motion = require("scripts.crew.motion")
 local M = {}
 
 M.ARRIVE = 4             -- a vehicle this close to the target has arrived
@@ -21,12 +22,6 @@ local MAX_REPATHS = 4
 local TURN = 3             -- tiles: the turning circle a vehicle must be slow enough for when it isn't pointing where it goes
 local GOAL_NEAR = 10 -- tiles round a blocked goal searched for a free spot
 local MARGIN = 0.8       -- tiles kept clear round the vehicle's box on the route (dropped when no route has it)
-
--- A vehicle left going is stopped: a spidertron forgets where it was walking to, a car or tank brakes.
-function M.stop(v)
-  if not v.valid then return end
-  if v.type == "spider-vehicle" then v.autopilot_destination = nil else M.brake(v) end
-end
 
 -- Who sits in it. Some mods drive their vehicles with a character of their own: no player behind it, none of our engineers, and
 -- hidden or not selectable by its prototype. That is nobody: the seat is taken over and the character kept aside as passenger.
@@ -138,6 +133,16 @@ function M.seat(rec, v)
   return v, true
 end
 
+-- `e` out of its own seat, the driver's or the passenger's: whoever else is in stays. Returns the vehicle it left, if any.
+function M.out(e)
+  local v = e.vehicle
+  if not (v and v.valid) then return end
+  local drives = v.get_driver() == e
+  if drives then motion.stop(v) end
+  if drives or not (v.type == "car" or v.type == "spider-vehicle") then v.set_driver(nil) else v.set_passenger(nil) end
+  return v
+end
+
 -- Every tick: once the engineer is out of the seat (got out, died, thrown out, the vehicle gone), the autopilot kept aside takes it
 -- again. It is never left standing on the ground: one with no vehicle to go back to is removed.
 function M.restore()
@@ -201,27 +206,8 @@ guard.interface("ai-engineer-vehicles", {on_entity_replaced = function(data)
   script.register_on_object_destroyed(new)
 end})
 
--- A car or tank stopped by braking (an empty one keeps the last `riding_state` it was given, so it must be told).
-function M.brake(v)
-  if v.valid and v.type == "car" then
-    v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
-  end
-end
-
--- Brakes until the car stands, then lets go of the pedal; true once it does.
-function M.stopped(v)
-  if v.type ~= "car" then return true end
-  if math.abs(v.speed) > 0.01 then
-    M.brake(v)
-    return false
-  end
-  v.riding_state = {acceleration = defines.riding.acceleration.nothing, direction = defines.riding.direction.straight}
-  return true
-end
-
-local function request_path(rec, job, v, target)
+local function drive_path(rec, job, v, target)
   local walk = job.current.walk
-  walk.path, walk.index, walk.no_path = nil, 1, nil
   local proto = v.prototype
   -- (A margin round the box keeps the route off the walls of its own buildings; with none possible the plain box is tried. What the
   -- vehicle drives over, like a transport belt, isn't an obstacle to the pathfinder at all: it reads the collision masks.)
@@ -236,10 +222,8 @@ local function request_path(rec, job, v, target)
     if near >= 3 then m = MARGIN * 3; walk.wide = true end
   end
   local padded = geometry.grow(box, m)
-  walk.request = rec.entity.surface.request_path{bounding_box = padded, collision_mask = proto.collision_mask,
-    start = v.position, goal = target, force = rec.entity.force, radius = M.ARRIVE - 0.5, entity_to_ignore = v,
-    can_open_gates = true, pathfind_flags = {cache = false}}
-  storage.path_requests[walk.request] = rec
+  motion.ask(rec, walk, {bounding_box = padded, collision_mask = proto.collision_mask, start = v.position, goal = target,
+    radius = M.ARRIVE - 0.5, entity_to_ignore = v})
 end
 
 -- One tick of steering toward the next waypoint (a car or tank).
@@ -276,7 +260,7 @@ local function steer(v, job, walk, rec, target)
     acceleration = defines.riding.acceleration.braking
   end
   job.last_direction = direction
-  v.riding_state = {acceleration = acceleration, direction = direction}
+  motion.pedals(v, acceleration, direction)
 end
 
 -- One tick of taking the car or tank `v` toward `target` along a path for its own size, its walk kept in `job.current.walk` (where the
@@ -286,13 +270,13 @@ function M.follow(rec, job, v, target)
   local walk = job.current.walk
   if walk.no_path and walk.wide and not walk.wide_off then
     walk.wide_off, walk.wide, walk.no_path = true, nil, nil
-    request_path(rec, job, v, target)
+    drive_path(rec, job, v, target)
     return nil
   end
   if walk.no_path and not walk.no_margin then
     walk.no_margin, walk.no_path = true, nil
     job.margin_dropped = true
-    request_path(rec, job, v, target)
+    drive_path(rec, job, v, target)
     return nil
   end
   -- (Something stands on the goal, or it is water: the nearest spot the vehicle fits, within GOAL_NEAR, becomes the goal. Over 8
@@ -306,7 +290,7 @@ function M.follow(rec, job, v, target)
       job.goal_moved = "the target can't be stood on: went to the nearest free spot, " .. serpent.line(util.pos(spot))
       target.x, target.y = spot.x, spot.y
       walk.no_path, walk.no_margin, walk.wide_off = nil, nil, nil
-      request_path(rec, job, v, target)
+      drive_path(rec, job, v, target)
       return nil
     end
   end
@@ -316,19 +300,19 @@ function M.follow(rec, job, v, target)
     if spot then
       job.tried, walk.no_path = tried, nil
       target.x, target.y = spot.x, spot.y
-      request_path(rec, job, v, target)
+      drive_path(rec, job, v, target)
       return nil
     end
   end
   if walk.no_path then util.fail("No path for the " .. M.name(v) .. " to " .. serpent.line(util.pos(job.point or target)) .. " (water, cliffs or trees in the way)") end
   if not walk.path then
-    M.brake(v)
-    if not walk.request and game.tick >= (walk.retry_at or 0) then request_path(rec, job, v, target) end
+    motion.stop(v)
+    if not walk.request and game.tick >= (walk.retry_at or 0) then drive_path(rec, job, v, target) end
     return nil
   end
   if job.reverse_until and game.tick < job.reverse_until then
     local opposite = job.last_direction == defines.riding.direction.left and defines.riding.direction.right or defines.riding.direction.left
-    v.riding_state = {acceleration = defines.riding.acceleration.reversing, direction = opposite}
+    motion.pedals(v, defines.riding.acceleration.reversing, opposite)
     return nil
   end
   job.reverse_until = nil

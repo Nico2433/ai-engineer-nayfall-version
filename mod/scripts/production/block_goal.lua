@@ -4,6 +4,7 @@
 -- shape can make, the goal is the usual column.
 -- Keep-busy hangs its own too (M.auto, M.offer; "keep-busy hangs its own goals" in the plan): it never asks, a refusal is
 -- its usual way, and what it fed by hand stops being fed once the block gives the rate.
+local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
@@ -209,9 +210,7 @@ function M.measured(rec, hung)
     -- have starved it: planned again later, it would be fed beside the block.)
     if g ~= hung and hand_fed(g) and g.item == hung.item and g.surface == hung.surface and not g.superseded
         and (goals.running(g) or g.status == "BLOCKED" or (g.status == "PAUSED" and g.paused_from)) then
-      if g.status ~= "PAUSED" then goals.pause(rec.id, g, nil, "autopilot") end
-      g.superseded, g.reason_before, g.reason = hung.id, g.reason, "the block on the bus makes it now"
-      goals.touch(g, rec.id)
+      goals.stand_in(rec.id, g, hung.id, "the block on the bus makes it now")
       n = n + 1
     end
   end
@@ -223,13 +222,7 @@ function M.released(rec, goal_id)
   local busy = (storage.keep_busy or {})[rec.id]
   for _, g in ipairs(goals.list(rec.id)) do
     if g.superseded == goal_id and g.status == "PAUSED" then
-      -- (One a player paused stays so. A save from before kept nobody: the block paused it.)
-      if g.paused_by ~= "player" then
-        if g.origin == "PLAYER" or busy then goals.come_back(rec.id, g)
-        else g.paused_by = "autopilot" end
-      end
-      g.reason, g.superseded, g.reason_before = g.reason_before, nil, nil
-      goals.touch(g, rec.id)
+      goals.stand_down(rec.id, g, busy)
     end
   end
 end
@@ -260,7 +253,7 @@ function M.try(rec, item, at, rate, recipe, side)
     local bus = p and bus_read.read(e.surface, e.force, p)
     if bus and by(bus, p) then
       local ok, wrong = block_site.side_of(bus, side)
-      if not ok then util.fail("WRONG_SIDE: " .. wrong) end
+      if not ok then util.fail("WRONG_SIDE: " .. words.say(wrong)) end
     end
   end
   local before

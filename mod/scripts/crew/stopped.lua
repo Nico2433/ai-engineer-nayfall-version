@@ -21,8 +21,14 @@ function M.hold(rec, by)
   rec.still = {by = was and RANK[was] > RANK[by] and was or by, went = went}
 end
 
--- One trip to its chest for rounds a Stop, when bitten without any (combat/rounds_trip).
-function M.may_trip(rec) return M.holds(rec, "kit") and not rec.still.went end
+-- One trip to its chest for rounds a Stop, when bitten without any (combat/rounds_trip). A look that found nothing to go for holds a
+-- while: it is asked at every bite, and costs a few ms (the while is what combat/sally weighs a place at).
+local LOOK_AGAIN = 300
+function M.may_trip(rec)
+  local mark = rec.still
+  return M.holds(rec, "kit") and not mark.went and not (mark.none_at and game.tick - mark.none_at < LOOK_AGAIN)
+end
+function M.none_found(rec) rec.still.none_at = game.tick end
 function M.went(rec) rec.still.went = true end
 
 -- Whether a Stop holds `what` ("corpse", "orders", "mending", "kit": the kit's walks, "sally": going by itself for what is bitten,

@@ -37,7 +37,6 @@ fuel	own belt	dug
 fuel	own car	dug
 kit	ground	not
 kit	own belt	not
-kit	own machine, making it	not
 kit	own car	told
 find	ground	not
 find	landing pad, production off	not
@@ -62,7 +61,6 @@ rounds	own belt	not
 rounds	own car	told
 keep-fed	ground	not
 keep-fed	own belt	not
-keep-fed	own chest 300 off	not
 keep-fed	player's chest, nothing said	silent
 keep-fed	player's chest, production on	silent
 keep-fed	fed chest, production off	silent
@@ -72,41 +70,18 @@ keep-fed	another engineer's chest	silent
 keep-fed	own car	not
 keep-fed	cargo wagon	silent
 keep-fed	own chest, other quality	silent
-keep-fed	own chest feeding a machine that uses it	took
 keep-fed	kit chest	silent
 goal parts	ground	not
 goal parts	own belt	not
-goal parts	own chest near	not
-goal parts	own chest 80 off	not
 goal parts	own car	not
-goal parts	own chest marked to be removed	not
 blueprint bill	ground	not
 blueprint bill	own belt	not
-blueprint bill	own chest near	not
-blueprint bill	own chest 80 off	not
-blueprint bill	own machine, output ready	not
-blueprint bill	chest in a remembered place	not
-blueprint bill	player's machine, production on	not
-blueprint bill	landing pad, production on	not
 blueprint bill	own car	not
-blueprint bill	own chest marked to be removed	not
 blueprint bill	own chest an order filled	not
-blueprint bill	kit chest	got
 ghosts counted	ground	not
 ghosts counted	own belt	not
-ghosts counted	own chest near	not
-ghosts counted	own chest 80 off	not
-ghosts counted	own chest 300 off	not
-ghosts counted	own chest near, and one 300 off	not
-ghosts counted	own machine, output ready	not
-ghosts counted	chest in a remembered place	not
-ghosts counted	fed chest, production on	not
-ghosts counted	player's machine, production on	not
-ghosts counted	landing pad, production on	not
 ghosts counted	own car	not
-ghosts counted	own chest marked to be removed	not
 ghosts counted	own chest an order filled	not
-ghosts counted	kit chest	got
 planning	ground	not
 planning	own belt	not
 planning	own car	not

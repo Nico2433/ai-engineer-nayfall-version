@@ -285,16 +285,16 @@ local bites = {}
 -- does; a walker's feet may hurt (their triggers are there, how often they come down is not); what stands in a turret or a
 -- character's hands is its ammunition's.
 local function unread_of(proto, ap)
-  if proto.type == "segmented-unit" then return "it hurts with its body and its territory, which no attack of its prototype tells" end
+  if proto.type == "segmented-unit" then return {code = "unread_body"} end
   local ok, engine = pcall(function() return proto.spider_engine end)
   for _, leg in ipairs(ok and engine and engine.legs or {}) do
     for _, trigger in ipairs({leg.leg_hit_the_ground_trigger or false, leg.leg_hit_the_ground_when_attacking_trigger or false}) do
       local feet = trigger and analyse(trigger)
-      if feet and (#feet.hits > 0 or #feet.dot > 0) then return "its feet hurt, and how often they come down isn't in its prototype" end
+      if feet and (#feet.hits > 0 or #feet.dot > 0) then return {code = "unread_feet"} end
     end
   end
   if enemies.is_gun(proto.type) and proto.type ~= "turret" and not (ap and ap.ammo_type) then
-    return "what it deals is its ammunition's"
+    return {code = "unread_ammo"}
   end
 end
 function M.bite(proto)

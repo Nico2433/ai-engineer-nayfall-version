@@ -115,6 +115,90 @@ const SCENES: &[Scene] = &[
             "said:find('I fetch the normal quality only',1,true)~=nil",
         ],
     },
+    // Asked for at a quality, it is counted and taken at that quality: the normal ones beside them stay.
+    Scene {
+        name: "a take of another quality, out of its own chest",
+        on: false,
+        setup: "own(rec,chest(12.5,0.5,'iron-gear-wheel',3)).insert{name='iron-gear-wheel',count=10,quality='uncommon'}",
+        act: "local st={} T.have=S.have(rec,'gear')('iron-gear-wheel',5,'uncommon') S.take_steps(rec,'iron-gear-wheel',5,st,{row='gear',quality='uncommon'}) J.start(rec,'steps',{steps=st})",
+        meanwhile: "",
+        want: &[
+            "T.have==5",
+            "e.get_item_count({name='iron-gear-wheel',quality='uncommon'})==5",
+            "e.get_item_count('iron-gear-wheel')==0",
+            "at(12.5,0.5,'iron-gear-wheel')==3",
+        ],
+    },
+    Scene {
+        name: "a take of another quality, out of the base's chest",
+        on: true,
+        setup: "fed(20.5,0.5,'iron-gear-wheel',5).insert{name='iron-gear-wheel',count=30,quality='uncommon'}",
+        act: "local st={} T.have=S.have(rec,'gear')('iron-gear-wheel',4,'uncommon') S.take_steps(rec,'iron-gear-wheel',4,st,{row='gear',quality='uncommon'}) J.start(rec,'steps',{steps=st})",
+        meanwhile: "",
+        want: &[
+            "T.have==4",
+            "e.get_item_count({name='iron-gear-wheel',quality='uncommon'})==4",
+            "e.get_item_count('iron-gear-wheel')==0",
+        ],
+    },
+    Scene {
+        name: "a take of another quality, out of the kit chest",
+        on: false,
+        setup: "local c=chest(6.5,0.5,nil,nil,'iron-chest') M.designate(rec,c,'kit') c.insert{name='iron-gear-wheel',count=8,quality='uncommon'}",
+        act: "local st={} S.take_steps(rec,'iron-gear-wheel',5,st,{row='craft_order',quality='uncommon',by=rec.owner}) J.start(rec,'steps',{steps=st})",
+        meanwhile: "",
+        want: &["e.get_item_count({name='iron-gear-wheel',quality='uncommon'})==5"],
+    },
+    Scene {
+        name: "a take of another quality that falls short is asked again at that quality",
+        on: false,
+        setup: "own(rec,chest(12.5,0.5)).insert{name='iron-gear-wheel',count=5,quality='uncommon'} own(rec,chest(16.5,0.5,'iron-gear-wheel',9)).insert{name='iron-gear-wheel',count=5,quality='uncommon'}",
+        act: "local st={} S.take_steps(rec,'iron-gear-wheel',5,st,{row='gear',quality='uncommon'}) J.start(rec,'steps',{steps=st}) thing(12.5,0.5).clear_items_inside()",
+        meanwhile: "",
+        want: &[
+            "e.get_item_count({name='iron-gear-wheel',quality='uncommon'})==5",
+            "e.get_item_count('iron-gear-wheel')==0",
+            "at(16.5,0.5,'iron-gear-wheel')==9",
+        ],
+    },
+    // (A ghost of a quality is built with it: what is said of the normal ones may not claim I fetch those alone.)
+    Scene {
+        name: "a normal ghost beside uncommon stock says what it takes",
+        on: false,
+        setup: "own(rec,chest(12.5,0.5)).insert{name='gun-turret',count=30,quality='uncommon'} s.create_entity{name='entity-ghost',inner_name='gun-turret',position={6,6},force=f}",
+        act: "J.start(rec,'ghosts',{x=6,y=6,radius=8,drills_ready=true})",
+        meanwhile: "",
+        want: &[
+            "said:find('30 uncommon gun-turret',1,true)~=nil",
+            "said:find('this takes normal quality, not uncommon',1,true)~=nil",
+            "said:find('I fetch the normal quality only',1,true)==nil",
+        ],
+    },
+    // (A thrown capsule of another quality only: the one chosen is the one that leaves the pack.)
+    Scene {
+        name: "an uncommon grenade is thrown",
+        on: false,
+        setup: "for i=0,4 do local u=s.create_entity{name='medium-biter',position={e.position.x+13+(i%3),e.position.y+(i%2)-1},force='enemy'} u.disabled_by_script=true end",
+        act: "local C=mod('capsule') local was=C.auto C.auto=false e.clear_items_inside() e.insert{name='grenade',count=5,quality='uncommon'} local u=s.find_entities_filtered{type='unit'} local c,why=C.choose(rec,u) T.ok=tostring(c and C.throw(rec,c))..' '..tostring(why) C.auto=was for _,x in pairs(u) do x.destroy() end",
+        meanwhile: "",
+        want: &[
+            "T.ok=='true nil'",
+            "e.get_item_count({name='grenade',quality='uncommon'})==4",
+        ],
+    },
+    // (The supplies' own takes: a mend, shells, a vehicle's fuel.)
+    Scene {
+        name: "a vehicle's fuel of another quality that falls short is asked again",
+        on: false,
+        setup: "own(rec,chest(12.5,0.5)).insert{name='coal',count=5,quality='uncommon'} own(rec,chest(16.5,0.5,'coal',9)).insert{name='coal',count=5,quality='uncommon'}",
+        act: "local D,st=mod('defense'),{} D.supply_takes(rec,D.supplies(rec,'coal',5,'uncommon'),'coal',5,st,'gear','uncommon') J.start(rec,'steps',{steps=st}) thing(12.5,0.5).clear_items_inside()",
+        meanwhile: "",
+        want: &[
+            "e.get_item_count({name='coal',quality='uncommon'})==5",
+            "at(16.5,0.5,'coal')==9",
+            "said:find('\"you_now_have\":5',1,true)~=nil",
+        ],
+    },
 ];
 
 /// The idle give-back of gear beyond the loadout: it runs by itself, so the case waits for it.

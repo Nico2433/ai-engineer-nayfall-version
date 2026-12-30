@@ -1,4 +1,5 @@
 -- Job part, job kind place (validation and placing a building).
+local words = require("scripts.words.init")
 local shared = require("scripts.job.jobs_shared")
 local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
@@ -170,7 +171,7 @@ function PLACING.look(rec, job)
   -- the part, during the walk: goals.place_guard, set as M.place_guard by control.lua.)
   if job.guard and M.place_guard then
     local safe, why = M.place_guard(rec, job.guard)
-    if not safe then return "Not placing the " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. ": " .. tostring(why) end
+    if not safe then return "Not placing the " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. ": " .. words.say(why) end
   end
   -- A chest that went to a drill's output tile: still that drill's, on this surface, with that output free (it may have been picked up, turned
   -- or taken by someone else during the walk).
@@ -191,7 +192,7 @@ function PLACING.build(rec, job)
   local placed, quality, why, replaced = build_site.create(e, {name = job.entity, position = job.position, direction = job.direction,
     force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}, job.item,
     {rec = rec, asked = job.asked, keep_direction = job.no_direction, back = job.back})
-  if why then util.fail("Not placed: " .. why) end
+  if why then util.fail("Not placed: " .. words.say(why)) end
   if not placed then
     -- (Allowed by the check but not created.)
     local there = {}
@@ -341,6 +342,7 @@ local kind_place = {
     if item.place_result.type == "mining-drill" then
       local problem
       problem, note = check_drill_spot(rec.entity, item.place_result, snapped(item.place_result, args, direction), direction)
+      note = note and words.say(note)
       if problem then util.fail(problem) end
     end
     -- A drill with `output = "chest"`: the chest goes in with it, at its drop position (chosen once it stands).
@@ -350,7 +352,7 @@ local kind_place = {
       if item.place_result.type ~= "mining-drill" then util.fail("output = \"chest\" is for placing a mining drill") end
       out_chest, chest_fetch = drill_chest(rec)
     end
-    if snap_note then note = (note and (note .. ". ") or "") .. snap_note end
+    if snap_note then note = (note and (note .. ". ") or "") .. words.say(snap_note) end
     -- A lab one gap (a tile) from a lab of this force, in a row or a column: packs pass from one to the next by an inserter in the gap, so only
     -- the first needs packs put into it. Said with the spot and the direction, when no inserter is there yet.
     if item.place_result.type == "lab" then

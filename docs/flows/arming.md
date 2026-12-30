@@ -5,6 +5,7 @@
 | tool `defense` | `arm`, `gun` |
 | tool `fortify` | `fortify` |
 | kind `door` | `looks`, `waits` |
+| kind `arm` | `arm` |
 | kind `equip` | `equip` |
 | kind `volley` | `volley` |
 | kind `repair` | `mend` |
@@ -49,10 +50,10 @@ flowchart TD
 | `walk`, `take` | `combat/defense_status.lua` `arm_up` | `defense/armchests` |
 | `equip` | `combat/defense_status.lua` `beside_vehicle`, `equip_all`; `combat/defense_equipment.lua` `layout`, `pack` | `defense/c79-ride`, `defense/grid` |
 | `back` | `combat/kit_stock.lua` `surplus`, `give_back` | `defense/c79-grid` |
-| `done`, `goes` | `combat/defense_fortify.lua` `on_defense_finished` | `tasks/chain` |
+| `done`, `goes` | `combat/arm.lua` `finished` | `tasks/chain` |
 
 Gun and ammo are chosen by what they do to the enemies near, read from the game's own numbers, so a mod's weapons count too (`knowledge/threat.lua`, `knowledge/arms.lua`).
-Which guns it carries, in which role and with how many rounds is `combat/gear.lua`'s to say, worked out in `combat/gear_decide.lua` (`gear/rows`).
+Which guns it carries, in which role and with how many rounds is `combat/gear.lua`'s to say, worked out in `combat/gear_decide.lua` (`gear/rows`). A status names each gun's role as it was last armed; one put in since reads "not weighed yet" (`defense/armrole`). Ordered to arm, it makes a lacking gun even out of what a goal saves; by itself only from spare materials (`defense/armpays`).
 
 ## The kit, by itself
 

@@ -45,12 +45,14 @@ local function fed_by(chest)
   return out
 end
 
--- A take that left `chest` none of `item` leaves a machine it is kept for without: named in `into`, by the chest's unit.
-function M.emptied(into, chest, item)
-  if not (into and chest and chest.valid and containers.is_chest(chest.type)) or chest.get_item_count(item) > 0 then return end
+-- A take that left `chest` none of `item` leaves a machine it is kept for without: named in `into`, by the machine's unit (a chest may
+-- keep two things for two machines).
+function M.emptied(into, chest, item, quality)
+  if not (into and chest and chest.valid and containers.is_chest(chest.type))
+      or chest.get_item_count(quality and {name = item, quality = quality} or item) > 0 then return end
   for _, m in ipairs(fed_by(chest)) do
     if m.valid and needs(m, item) then
-      into[chest.unit_number] = "the " .. m.name .. " at " .. geometry.short_text(m.position)
+      into[m.unit_number] = "the " .. m.name .. " at " .. geometry.short_text(m.position)
       return
     end
   end
@@ -62,7 +64,7 @@ local function promised(rec, chest, item)
   for _, id in ipairs(util.engineer_order()) do
     local other = storage.engineers[id]
     local job = other ~= rec and other.job
-    if job and job.kind == "steps" and other.entity and other.entity.valid and other.entity.surface == chest.surface then
+    if job and job.steps and other.entity and other.entity.valid and other.entity.surface == chest.surface then
       for i = math.max(job.current and job.index or job.index + 1, 1), #job.steps do
         local step = job.steps[i]
         if step.action == "take" and step.item == item and step.x == at.x and step.y == at.y then n = n + (step.count or 0) end

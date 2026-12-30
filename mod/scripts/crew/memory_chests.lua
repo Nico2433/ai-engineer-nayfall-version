@@ -20,10 +20,12 @@ function P.keeping(rec)
 end
 
 -- What a keep-fed order can't do (no packs, no fuel), told to the owner when it changes; nil when it can.
-function P.keep_note(rec, order, why)
+function P.keep_note(rec, order, why, reason)
   if order.keep.missing == why then return end
-  order.keep.missing = why
-  if why then gui.log(rec.id, rec.name or "Engineer", "I can't keep the machines fed yet: " .. why) end
+  -- (`reason`: a sentence with a count in it is told once while its reason stands.)
+  local told = why and reason and order.keep.reason == reason
+  order.keep.missing, order.keep.reason = why, why and reason
+  if why and not told then gui.log(rec.id, rec.name or "Engineer", "I can't keep the machines fed yet: " .. why) end
   shared.changed(rec)
 end
 

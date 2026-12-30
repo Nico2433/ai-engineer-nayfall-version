@@ -3,6 +3,7 @@
 //! ammo upkeep reloads a drained turret (and says so when it can't get ammo); artillery switches mode and a manual flare makes it fire;
 //! a car and a spidertron take the engineer 60+ tiles around a lake and it gets out when asked. `CASE=arm,fortify,biters,upkeep,
 //! artillery,vehicle,loadout,audit` runs some (the later ones need the earlier fortify).
+use super::util::lua_num as num;
 use super::util::{Feed, each, flat, list, modj, modl, tick, wait_ticks};
 use crate::case::{Selection, filter, number, select, skip};
 use crate::harness::{Session, with_session};
@@ -19,6 +20,7 @@ mod armlevels;
 mod arms;
 pub(super) mod artygun;
 mod artyhold;
+mod asked;
 mod attacks;
 mod audit;
 mod bites;
@@ -63,6 +65,7 @@ mod seat;
 mod siege;
 mod siege_guns;
 mod siege_supplies;
+mod siege_support;
 mod targets;
 mod trip_ways;
 mod turrets;
@@ -76,6 +79,7 @@ use arm::*;
 use arms::*;
 use artygun::*;
 use artyhold::*;
+use asked::*;
 use attacks::*;
 use audit::*;
 use bites::*;
@@ -107,6 +111,7 @@ use repairlist::repair_list;
 use sally::*;
 use searches::searches;
 use siege::*;
+use siege_support::*;
 use targets::*;
 use turrets::*;
 use upgrades::*;
@@ -423,12 +428,25 @@ pub async fn run() -> R<()> {
                 .server(StartOptions::port(ports::DEFENSE_ATOMIC), atomic)
                 .await?;
         }
+        if wanted("rocketwalled") {
+            session
+                .server(StartOptions::port(ports::DEFENSE_ATOMIC), rocket_walled)
+                .await?;
+        }
         if wanted("siege") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
                 session.server(o, siege).await?;
             } else {
                 no_mods("siege");
+            }
+        }
+        if wanted("siegesupport") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
+                session.server(o, siege_support).await?;
+            } else {
+                no_mods("siegesupport");
             }
         }
         if wanted("siegeshort") {
@@ -614,7 +632,7 @@ pub(super) const VA: [&str; 5] = ["scene", "volley", "gun", "cost", "probe"];
 pub(super) const CASES: &[&str] = &[
     "remote-engine", "remote", "remote-mods", "audit", "loadout", "threat", "bites", "combat", "capsules", "artyhold",
     "mendpack", "vehammo", "clear", "perf", "damagescope", "guard", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
-    "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
+    "reload", "gridkeep", "choice", "atomic", "rocketwalled", "siege", "siegesupport", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
     "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "meets", "meetshunt", "fewrounds", "farnests", "gunloop", "deadgun", "gungoal", "gpast", "gorder", "gauto", "gdone", "gcodes", "gunseen", "gring", "gleft", "arms", "armchests", "armshort", "armslots", "armkeep", "armcut", "armoff",
@@ -623,56 +641,12 @@ pub(super) const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "fighttold", "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
     "acid", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "siegeclose", "siegeshut", "siegewalk", "siegespot", "siegepocket", "siegesecond", "seatreload", "whofires", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "pellets", "siegedepth", "noround", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmghost", "calmcloser", "calmarm", "calmbehind", "calmbeside", "calmgate", "calmcomes", "calmfetch", "calmend", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armsupport", "armwaits", "armurgent", "armheld", "armfull", "kitmade", "armmade", "armtwo", "armalone", "armbomb", "stoptable", "stopnext", "stopclear", "stopgoal", "stopcraft", "stopbitten", "stoprounds", "stopkit", "stoporders",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "siegeclose", "siegeshut", "siegewalk", "siegespot", "siegepocket", "siegesecond", "seatreload", "whofires", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "pellets", "siegedepth", "noround", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "vehbreaks", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmkept", "calmghost", "calmcloser", "calmarm", "calmbehind", "calmbeside", "calmgate", "calmcomes", "calmfetch", "calmend", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armsupport", "armwaits", "armurgent", "armheld", "armfull", "armrole", "armpays", "armstray", "kitmade", "armmade", "armtwo", "armalone", "armbomb", "stoptable", "stopnext", "stopclear", "stopgoal", "stopcraft", "stopbitten", "stoprounds", "stopkit", "stoporders", "armwaiting",
     "posts",
     "bystanders",
     "flee",
-    "fleeways", "runheld",
+    "fleeways", "runheld", "fleeworm",
 ];
-
-static ASKED: OnceLock<Selection> = OnceLock::new();
-
-/// A case that only runs when `CASE` names it.
-fn opt_in(case: &str) -> bool {
-    ASKED.get().is_some_and(|a| a.names(case)) && wanted(case)
-}
-
-/// Whether this run asks for `case` (which counts as run then).
-fn wanted(case: &str) -> bool {
-    assert!(CASES.contains(&case), "defense: {case} isn't in CASES");
-    ASKED.get().is_none_or(|a| a.take(case))
-}
-
-const E: &str = "game.surfaces[1].find_entities_filtered{type=\"character\"}[1]";
-
-/// The owner pings a spot (this request): the chests within a few tiles of it are the engineer's to take from (jobs.allowed_chests).
-async fn ping_at(server: &Server, x: f64, y: f64) -> R<()> {
-    server
-        .mod_lua(&format!("storage.pings=storage.pings or {{}} storage.pings[0]={{{{x={x},y={y},surface=game.surfaces[1].name,tick=game.tick+1,by='owner',force='player',index=storage.engineers[0].owner}}}} rcon.print(1)"))
-        .await?;
-    Ok(())
-}
-
-use super::util::lua_num as num;
-
-/// `util::tool` on the game the feed polls.
-async fn tool(feed: &Feed, name: &str, args: Value) -> R<Value> {
-    super::util::tool(&feed.game, name, args).await
-}
-
-/// `wanted`, for the cases that share one world: one asked for starts free of a Stop a case before it left (`stop` holds standing
-/// orders and the kit's walks).
-async fn start(server: &Server, name: &str) -> R<bool> {
-    let asked = wanted(name);
-    if asked {
-        modl(
-            server,
-            "mod('stopped').let_go(storage.engineers[0]) storage.engineers[0].deaths = nil rcon.print(1)",
-        )
-        .await?;
-    }
-    Ok(asked)
-}
 
 async fn body(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-test"));
@@ -739,6 +713,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if start(server, "ridehit").await? {
         ride_hit(server, &mut feed).await?;
+    }
+    if start(server, "vehbreaks").await? {
+        vehicle_breaks(server, &mut feed).await?;
     }
     if start(server, "powered").await? {
         powered(server, &mut feed).await?;

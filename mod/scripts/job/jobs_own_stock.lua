@@ -21,6 +21,8 @@ local feeders = require("scripts.core.feeders")
 local choice = require("scripts.knowledge.supply_choice")
 local marks = require("scripts.crew.marks")
 local chest_spare = require("scripts.job.chest_spare")
+local how_near = require("scripts.knowledge.calm")
+local enemies = require("scripts.core.enemies")
 local SUPPLY_RADIUS, owned, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.owned, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 
 local P = {}
@@ -178,7 +180,15 @@ local function collected(rec, job, target)
     end
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
-      if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then return false end
+      -- (Arming's wait ends with enemies near, and is said once: kind_steps.)
+      if job.watch and not job.no_wait and how_near.at(e, "chase", enemies.ROAMING_TYPES) then job.no_wait = true end
+      if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then
+        if job.watch and not job.says then -- (the steps job says it: an engine doesn't tell)
+          job.says = true
+          job.describe = "waiting at the " .. m.name .. " at " .. geometry.short_text(m.position) .. " for " .. need .. " " .. job.item
+        end
+        return false
+      end
       local ready = takeable(m, job.item)
       if job.keeps and containers.is_chest(m.type) then ready = math.min(ready, chest_spare.counter(rec)(m, job.item, true, true)) end
       local got = base_supply.take_out(rec, m, job.item, math.min(need, ready))
@@ -210,16 +220,16 @@ end
 -- production, staying for up to `comes` ticks for what its machines are making; `exclude` is never taken from.
 local kind_collect = {
   start = function(rec, args)
-    local held = rec.entity.get_item_count(args.item)
+    local held = rec.entity.get_item_count(args.quality and {name = args.item, quality = args.quality} or args.item)
     -- (`from`: a source supply.lua chose, that one and no other: what it doesn't bring, kind_steps asks for again.)
     local list = args.from and {} or M.machines_with(rec, args.item, args.exclude, args.count)
     -- (`no_kit`: an order that isn't the owner's.)
     for i = args.no_kit and #list or 0, 1, -1 do
       if base_supply.kit(rec, list[i]) then table.remove(list, i) end
     end
-    return {item = args.item, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
+    return {item = args.item, quality = args.quality, watch = args.watch, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
       collect = #list > 0 and list or nil, no_wait = not args.wait, comes = args.comes, own_limit = args.comes and true or nil,
-      supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true}) or nil,
+      supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true, quality = args.quality}) or nil,
       describe = "collecting " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)
@@ -228,7 +238,7 @@ local kind_collect = {
     if not supply_done(rec, job, job.supply) then return nil end
     local out = supply_report(job.supply)
     -- (A job begun before the two ways of collecting became one didn't keep what was held.)
-    out.collected = math.max(0, rec.entity.get_item_count(job.item) - (job.held or job.count - job.wanted))
+    out.collected = math.max(0, rec.entity.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item) - (job.held or job.count - job.wanted))
     out.item, out.from_base, out.taken = job.item, out.taken, nil
     out.note = short_note(out.collected, job.wanted, job.item, job.stopped or "that's all the base had")
     return out

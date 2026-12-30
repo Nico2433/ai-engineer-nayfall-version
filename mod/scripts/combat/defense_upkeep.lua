@@ -1,6 +1,7 @@
 -- Defense ammo upkeep: owned turrets and artillery kept loaded while the engineer is idle. (A reload that has to be given up is
 -- the reaction's: defense_reaction.watch_reloads.)
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local words = require("scripts.words.init")
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local base_supply = require("scripts.job.base_supply")
@@ -122,7 +123,7 @@ local SEAT_WAYS = 4 -- turrets whose way on foot is judged in one look from a ve
 -- `waits` low turrets it doesn't walk to now (0: none): said once, with the reason.
 local function say_waits(rec, waits, why, note)
   local d = rec.defense
-  if waits > 0 and not d.reload_waits then util.emit(rec.id, "defense_ammo_short", {turrets_low = waits, reason = why, note = note}) end
+  if waits > 0 and not d.reload_waits then util.emit(rec.id, "defense_ammo_short", {turrets_low = waits, reason = why and words.say(why), note = note}) end
   d.reload_waits = waits > 0 or nil
 end
 -- Of the low turrets, those a walk may be made to now; the others wait.
@@ -170,8 +171,9 @@ local function upkeep(rec, e)
   local low = {}
   for _, t in ipairs(turrets) do
     -- Ammo whose blast reaches the turret or what stands round it is taken out (into the pack, or left where it lies if the pack is
-    -- full): the turret then counts as empty, and is loaded with the ammo that fits.
-    local unsafe = arms.turret_unsafe_ammo(t)
+    -- full): the turret then counts as empty, and is loaded with the ammo that fits. One that shoots only what it was told to (a
+    -- siege's support, at nests far from all of ours) keeps it: by its room, any wall within its range would count.
+    local unsafe = not t.ignore_unprioritised_targets and arms.turret_unsafe_ammo(t)
     if unsafe then
       local inv = arms.ammo_inventory(t)
       local stack = inv[unsafe.slot]
@@ -366,7 +368,15 @@ local function upkeep(rec, e)
   d.short_told = type(d.short_told) == "table" and d.short_told or {} -- (a time, up to 0.2.80)
   if not d.short_told[missing] then
     d.short_told[missing] = true
-    util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why,
+    -- (Rounds that lie about and aren't fetched are told where: they needn't be made.)
+    local lies
+    for _, a in ipairs(lacking and arms.ammo_list() or {}) do
+      if not lies and arms.turret_categories(lacking)[a.category] then
+        local need = math.min(lacks, 20)
+        lies = M.supply_said(rec, M.supplies(rec, a.name, need), a.name, need)
+      end
+    end
+    util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why .. (lies and ". " .. lies or ""),
       note = "Bring or make ammo" .. (to_make and (" (" .. to_make .. ")") or "") .. " and I load the turrets again by myself."})
   end
 end
@@ -380,27 +390,13 @@ function M.slots_to_fill(rec, e)
   d.slot_probe = {x = p.x, y = p.y, tick = game.tick}
   return arms.slot_unloaded(e)
 end
--- Keep-busy's jobs and the upkeep's take turns (autopilot asks before it decides): the upkeep goes first when it has
--- something to do, then keep-busy has one, so neither starves the other.
-function M.upkeep_turn(rec)
-  local d = rec.defense or {}
-  rec.defense = d
-  if d.had_turn then
-    d.had_turn = nil
-    return false
-  end
-  upkeep(rec, rec.entity)
-  d.had_turn = (rec.job or rec.crafting) and true or nil
-  return d.had_turn == true
-end
+-- The upkeep's try outside its own clock, for the turn it gets beside keep-busy's jobs (job/jobs_break.upkeep_turn).
+function M.try_upkeep(rec) upkeep(rec, rec.entity) end
 -- The turrets' clock is three entries, run in the order events_ticks has them: the turrets (here), mending (combat/mend), its own guns
 -- and the kit.
 function M.tick()
   util.each_engineer("the guard", function(rec)
     local e = rec.entity
-    -- (Done with a spidertron - no clear or drive under way and out of its seat -: its own aim again as its owner had it.)
-    local aim = rec.defense and rec.defense.aim
-    if aim and not (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) and not (e and e.valid and e.vehicle == aim.vehicle) then M.restore_aim(rec) end
     -- (No ground to work aboard, and a trip empties the pack and the ammo slots on purpose: nothing is placed, loaded, restocked or crafted until it lands.)
     if e and e.valid and not (locate.aboard(rec) or ship.traveling(rec)) then upkeep(rec, e) end
   end)

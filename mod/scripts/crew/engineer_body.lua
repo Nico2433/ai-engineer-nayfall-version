@@ -10,6 +10,8 @@ local deaths = require("scripts.crew.deaths")
 local route = require("scripts.crew.vehicle_route")
 local calm = require("scripts.knowledge.calm")
 local walkable = require("scripts.core.walkable")
+local motion = require("scripts.crew.motion")
+local words = require("scripts.words.init")
 local M = {}
 
 -- Identity: `storage.engineers[id] = rec`, with `rec.id` (immutable, save-local, never
@@ -165,9 +167,9 @@ local function new_body(surface, force, near, color)
     surface.force_generate_chunk_requests()
   end
   local position = walkable.spot(surface, force, near, {x = near.x + 2, y = near.y}, SEARCH, APART)
-  if not position then return nil, "There is no ground to stand on within " .. SEARCH .. " tiles of " .. geometry.short_text(near) end
+  if not position then return nil, {code = "no_ground", radius = SEARCH, near = {x = near.x or near[1], y = near.y or near[2]}} end
   local entity = surface.create_entity{name = "character", position = position, force = force}
-  if not entity then return nil, "Could not create the engineer near " .. geometry.short_text(near) end
+  if not entity then return nil, {code = "not_created", near = {x = near.x or near[1], y = near.y or near[2]}} end
   entity.color = color
   return entity
 end
@@ -310,7 +312,8 @@ function M.respawn_dead(lookup)
         local back, none = M.respawn(player, rec)
         if not back then
           -- (Tried again at the next pass; said once.)
-          if rec.respawn_note ~= none then rec.respawn_note = none gui.note(rec.id, none) end
+          local line = words.say(none) -- (compared as words: each try's reason is a table of its own)
+          if rec.respawn_note ~= line then rec.respawn_note = line gui.note(rec.id, line) end
           return
         end
         if not deaths.folding(rec) then
@@ -326,14 +329,26 @@ function M.respawn_dead(lookup)
   return n
 end
 
+-- The hand that mines: `e` selects `target` and mines it, until told otherwise; without one it stops.
+function M.mine(e, target)
+  if not target then
+    e.mining_state = {mining = false}
+    return
+  end
+  -- (The thing itself: by position, a tree overlapping it can be selected instead, and mined.)
+  e.selected = target
+  if e.selected ~= target then e.update_selected_entity(target.position) end
+  e.mining_state = {mining = true, position = target.position}
+end
+
 function M.halt(rec)
   local e = rec.entity
   if not (e and e.valid) then return end
-  e.walking_state = {walking = false}
-  e.mining_state = {mining = false}
+  motion.step(rec, nil)
+  M.mine(e)
   -- A vehicle it was driving stops (a job ended or stopped leaves no pedal held and nowhere to walk to); not one it only rides in.
   local v = e.vehicle
-  if v and v.valid and v.get_driver() == e then route.stop(v) end
+  if v and v.valid and v.get_driver() == e then motion.stop(v) end
 end
 
 -- Whether work nobody asked for this moment may take it out of the vehicle it sits in: never when it was told to get in and stay
@@ -342,19 +357,14 @@ end
 function M.may_get_out(rec, to)
   local v = rec.entity.vehicle
   if not v then return true end
-  return rec.stay_in ~= v and v.speed == 0 and not route.companion(v, rec.entity) and (not to or calm.walk(rec.entity, to) == "safe")
+  return rec.stay_in ~= v and v.speed == 0 and not route.companion(v, rec.entity) and (not to or calm.way(rec.entity, to) == "safe")
 end
 
 -- Gets the engineer out of the vehicle it is in, if any (a walking job starts on foot).
 function M.leave_vehicle(rec)
   rec.stay_in = nil
   local e = rec.entity
-  local v = e and e.valid and e.vehicle
-  if v and v.valid then
-    if v.get_driver() == e then route.stop(v) end
-    v.set_driver(nil)
-    return v
-  end
+  if e and e.valid then return route.out(e) end
 end
 
 return M

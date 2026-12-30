@@ -359,7 +359,7 @@ fn buildings_outside_owner(shown: &str, line: &str) -> bool {
 /// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that): hands the status on or
 /// gives it. What stays open: the status kept in a variable or a table first.
 fn parts_outside_owner(shown: &str, line: &str) -> bool {
-    shown != "mod/scripts/knowledge/parts.lua"
+    shown != "mod/scripts/production/goals_parts.lua"
         && (line.contains(",\"PAUSED_BY_OWNER\"") || line.contains("status=\"PAUSED_BY_OWNER\""))
 }
 
@@ -552,7 +552,7 @@ pub fn mod_rules() -> R<()> {
             }
             if parts_outside_owner(&shown, line) {
                 bad.push(format!(
-                    "{shown}:{}: what a player takes out of a goal is parts.lua's",
+                    "{shown}:{}: what a player takes out of a goal is goals_parts.lua's",
                     i + 1
                 ));
             }
@@ -681,11 +681,11 @@ pub fn mod_rules() -> R<()> {
     })?;
     let mut suites = source("rust/crates/xtask/src", "rs", &|p| p)?;
     suites.retain(|(p, _)| !p.ends_with("lua_fields.rs"));
-    bad.extend(crate::lua_fields::missing(&modules, &suites));
-    // (The recorded surface: a key that is meant to go leaves the record with `cargo xtask mod-api --write`.)
+    suites.extend(source("rust/crates/xtask/src", "lua", &|p| p)?);
     let recorded = crate::disk::text(&repo.join("rust/crates/xtask/fixtures/mod-api.json"))
         .map_err(|e| format!("mod-api.json: {e}"))?;
     let recorded = serde_json::from_str(&recorded).map_err(|e| format!("mod-api.json: {e}"))?;
+    bad.extend(crate::lua_fields::missing(&modules, &suites, &recorded));
     bad.extend(
         crate::lua_fields::api_gone(&modules, &recorded)
             .into_iter()

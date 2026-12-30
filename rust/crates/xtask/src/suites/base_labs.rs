@@ -55,6 +55,15 @@ const FETCH: &str = concat!(
     "mod('put_away').mark(rec,c,P) local m=mod('cells').fetch(rec,P,10,left) rcon.print(helpers.table_to_json({n,#takes,m,#left}))",
 );
 
+/// Then end to end: a lab of its own on the base's power, a research, the autopilot on, and the only packs in that far chest.
+const RESEARCH: &str = concat!(
+    "__ai-engineer-nayfall__ local rec=storage.engineers[0] local e=rec.entity local f=e.force local P='automation-science-pack' ",
+    "rec.put_away=nil e.remove_item{name=P,count=1000} storage.far_chest.clear_items_inside() storage.far_chest.insert{name=P,count=40} ",
+    "local lab=e.surface.create_entity{name='lab',position={6.5,5.5},force=f} mod('built').add(rec,lab) storage.own_lab=lab ",
+    "f.research_queue={} f.add_research('gun-turret') mod('bridge_chat').set_busy(rec.id,true) rec.auto.past_opening=true rcon.print(1)",
+);
+const RESEARCHED: &str = "__ai-engineer-nayfall__ local rec=storage.engineers[0] local P='automation-science-pack' local f=rec.entity.force rcon.print(helpers.table_to_json({chest=storage.far_chest.get_item_count(P),lab=storage.own_lab.get_item_count(P),done=f.technologies['gun-turret'].researched,progress=f.research_progress,why=tostring(rec.auto and rec.auto.status)}))";
+
 const ADD: &str = "__ai-engineer-nayfall__ local rec=storage.engineers[0] rec.adopted=true mod('goals').add(rec,'logistic-science-pack',10,'PLAYER') rcon.print(1)";
 
 async fn look(server: &Server) -> R<Value> {
@@ -171,6 +180,21 @@ async fn body(server: &Server) -> R<()> {
         "base-labs/far",
         far == json!([10, 1, 0, 0]),
         "packs 150 tiles off in its own chest are fetched, and left once an order had put them there ({far})"
+    );
+    server.lua(RESEARCH).await?;
+    let mut got = server.lua_json(RESEARCHED).await?;
+    for _ in 0..120 {
+        if got["chest"] != json!(40) && (got["lab"] != json!(0) || got["done"] == json!(true)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        got = server.lua_json(RESEARCHED).await?;
+    }
+    println!("research from 150 tiles off: {got}");
+    check!(
+        "base-labs/research",
+        got["chest"] != json!(40) && (got["lab"] != json!(0) || got["done"] == json!(true)),
+        "with the autopilot on, its lab gets the packs that lie 150 tiles off ({got})"
     );
     println!("BASE LABS TEST PASSED");
     Ok(())

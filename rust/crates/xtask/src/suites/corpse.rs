@@ -136,6 +136,8 @@ async fn body(server: &Server) -> R<()> {
     mod_ctx(server, RESET).await?;
     server.lua(&format!("local c={ENGINEER} c.teleport({{60,0}}) c.insert{{name=\"copper-plate\",count=30}} c.die()")).await?;
     server.lua("storage.test_worm=game.surfaces[1].create_entity{name=\"medium-worm-turret\",position={70,0},force=\"enemy\"} storage.test_worm.disabled_by_script=true").await?;
+    // (A worm doesn't appear in a moment in play: what was kept of who is about, from before it, goes.)
+    mod_ctx(server, "storage.kept_about=nil").await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.until(server, "the corpse_unsafe notice", 30.0, |f| {
         f.count("corpse_unsafe") > 0
@@ -317,6 +319,8 @@ async fn body(server: &Server) -> R<()> {
     server
         .lua("storage.test_worm=game.surfaces[1].create_entity{name='behemoth-worm-turret', position={125,0}, force='enemy'} rcon.print(1)")
         .await?;
+    // (Nor does this one: what was kept of who is about goes.)
+    mod_ctx(server, "storage.kept_about=nil").await?;
     let walk = feed.game.tool("walk_to", json!({"x": 121, "y": 0})).await?;
     check!(
         "corpse/walk-hint",

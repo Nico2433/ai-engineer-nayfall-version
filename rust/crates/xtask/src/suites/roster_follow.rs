@@ -650,7 +650,7 @@ pub async fn run(server: &Server) -> R<()> {
     .await?;
     lua(
         server,
-        "mod('jobs').start(storage.engineers[191], 'steps', {steps = {{action = 'walk_to', x = 12, y = 0}}, tolerant = true, defense = 'arm', describe = 'arming myself from my chests'}) rcon.print('{}')",
+        "mod('jobs').start(storage.engineers[191], 'arm', {steps = {{action = 'walk_to', x = 12, y = 0}}, tolerant = true, defense = 'arm', describe = 'arming myself from my chests'}) rcon.print('{}')",
     )
     .await?;
     let r = ok_call(server, 191, "follow_me", json!({"engineer": "193"})).await?;

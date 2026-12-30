@@ -15,11 +15,10 @@ use std::sync::LazyLock;
 /// (what, the attributes and methods, a line it catches, the engine under mod/scripts, what is said of another file)
 #[rustfmt::skip]
 pub(super) const ROWS: &[Row] = &[
-    ("stop-walking", "walking_state", "e.walking_state={walking=false}", "job/jobs_walking", "stopping is walking too: ask engineer.halt, or hand job/jobs_walking the step"),
-    ("mining", "mining_state selected update_selected_entity", "e.selected=target", "", "no engine says what is mined or pointed at yet: don't add another place"),
+    ("mining", "mining_state selected update_selected_entity", "e.selected=target", "crew/engineer_body", "the hand that mines is engineer.mine's (without a target it stops)"),
     ("spider-aim", "vehicle_automatic_targeting_parameters", "v.vehicle_automatic_targeting_parameters=was", "core/spider_aim", "a vehicle's own targeting is core/spider_aim's to set and put back"),
     ("artillery-auto", "artillery_auto_targeting", "a.artillery_auto_targeting=false", "combat/defense_artillery", "whether a gun fires by itself is combat/defense_artillery's"),
-    ("turret-targets", "set_priority_target ignore_unprioritised_targets", "t.set_priority_target(1,nil)", "combat/defense_vehicle", "what a turret shoots first is combat/defense_vehicle's (set_target_filter)"),
+    ("turret-targets", "set_priority_target ignore_unprioritised_targets", "t.set_priority_target(1,nil)", "core/turret_filter", "what a turret shoots first is core/turret_filter's (set)"),
     ("gunner", "driver_is_gunner driving", "v.driver_is_gunner=true", "crew/vehicle_route", "who drives and who shoots from a seat is crew/vehicle_route's"),
     ("filters", "use_filters inserter_filter_mode inserter_stack_size_override set_filter", "entity.use_filters=true", "", "no engine sets filters yet: don't add another place"),
     ("chest-bar", "set_bar", "i.set_bar(2)", "", "no engine sets a chest's bar yet: don't add another place"),
@@ -299,15 +298,12 @@ mod tests {
     fn what_another_row_covers_is_not_counted_twice() {
         for line in [
             "e.walking_state={walking=true,direction=d}",
+            "e.walking_state={walking=false}",
             "e.shooting_state={state=s}",
             "e.mining_state={mining=true}",
             "a.swap_stack(b)",
         ] {
             assert_eq!(told("zz/x", line), Vec::<&str>::new(), "{line}");
         }
-        assert_eq!(
-            told("zz/x", "e.walking_state={walking=false}"),
-            ["stop-walking"]
-        );
     }
 }

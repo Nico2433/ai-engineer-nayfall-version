@@ -30,9 +30,9 @@ end
 
 -- 1. The table, read off its answers and written here a second time: a cell turned is a cell noticed. A letter a cell, y or n:
 -- own near, given near, the force's near, any of them far off, what a chest keeps, what an order put away.
-local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", quality = "yynnyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
-  before_drills = "nnnyyy", gear = "yyyynn", gear_part = "yyyynn", gear_near = "yyynnn",
-  supplies = "yyyynn", rounds = "yyyynn", craft = "yyyyny", build = "yyyynn", build_order = "yyyynn", feed = "yyyynn", craft_order = "yyyyyy", feed_order = "yyyyyy"}
+local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
+  before_drills = "nnnyyy", gear = "yyyynn", gear_order = "yyyynn", gear_near = "yyynnn",
+  supplies = "yyyynn", rounds = "yyyynn", craft = "yyyyny", build = "yyyynn", build_order = "yyyynn", feed = "yyyynn", craft_order = "yyyyyy", feed_order = "yyyyny"}
 for name in pairs(D.ROWS) do if not TABLE[name] then out[#out + 1] = "the row " .. name .. " has no line here" end end -- (into a list of faults: the order is no matter)
 for name, cells in pairs(TABLE) do
   local function gives(near, f) return said(name, 5, near, f):find("^done") and "y" or "n" end
@@ -170,12 +170,14 @@ local camp = dead(1, 2, 3, 4)
 local seen
 is("sure death: four dead ones of one place hide no other", said("order", 5, {}, {far = {far(at(1, "o", 300, 20)), far(at(2, "o", 301, 20)), far(at(3, "o", 302, 20)), far(at(4, "o", 303, 20)), far(at(5, "o", 340, 20))}, stack = 100, deadly = function(p) local is_dead = camp(p) local new = not is_dead or not seen seen = seen or is_dead return is_dead, new end}) .. " judged " .. judged, "done 5:20 judged 5")
 -- How much a trip brings, for counting: a part is brought too.
-local function trip(near, ...) return said("gear_part", 50, near, {far = {...}, stack = 50}) end
+local function trip(near, ...) return said("gear", 50, near, {far = {...}, stack = 50}) end
 is("counting: twenty in its own far chest", trip({}, far(at(1, "o", 200, 20))), "no 1:20 short 30")
 is("counting: fifteen to spare in the force's", trip({}, far(at(1, "f", 200, 15))), "no 1:15 short 35")
 is("counting: three near and twenty far", trip({at(1, "o", 10, 3)}, far(at(2, "o", 200, 20))), "no 2:20 1:3 short 27")
 is("counting: twelve and eight in two far chests", trip({}, far(at(1, "o", 200, 12)), far(at(2, "o", 210, 8))), "no 1:12 2:8 short 30")
 is("counting: four hundred in the force's", trip({}, far(at(1, "f", 200, 400))), "done 1:400")
+-- Arming takes by the row it counts with: a far place that holds a part is gone to.
+is("gear: twenty of the fifty wanted in its own far chest", said("gear", 50, {}, {far = {far(at(1, "o", 200, 20))}, stack = 50}), "no 1:20 short 30")
 -- What was given: after them, one far off only when worth it.
 local function given(list, have, need)
   local t = {}

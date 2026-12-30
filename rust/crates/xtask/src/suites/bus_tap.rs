@@ -153,7 +153,7 @@ async fn tap(server: &Server, c: &Case, dir: u8) -> R<()> {
              local plan, why = mod('bus_taps').plan(b, {{lines = {{{take}}}, side = '{side}', at = -4}}, mod('bus_read').world(s, f, b)) \
              storage.bus_test = plan \
              local lines = {{}} for _, l in ipairs(b.lines) do lines[#lines + 1] = {{l.y, l.lanes.left, l.lanes.right}} end \
-             rcon.print(helpers.table_to_json({{dir = b.dir, lines = lines, groups = #b.groups, why = why, plan = plan and {{steps = #plan.steps, branches = plan.branches, items = plan.items}}}}))",
+             rcon.print(helpers.table_to_json({{dir = b.dir, lines = lines, groups = #b.groups, why = why and mod('words.init').say(why), plan = plan and {{steps = #plan.steps, branches = plan.branches, items = plan.items}}}}))",
             take = taken.join(", "),
             side = c.side,
         ),
@@ -294,15 +294,15 @@ async fn tap(server: &Server, c: &Case, dir: u8) -> R<()> {
 async fn reading(server: &Server) -> R<()> {
     let not = lua(
         server,
-        "local r = mod('bus_read') local out = {} \
-         clear() run(1, 0, -20, 20) out.alone = select(2, r.read(s, f, W(1, 0, 0))) \
-         clear() run(1, 0, -20, 20) run(1, 1, -20, 20) for i = -18, 18, 3 do make('inserter', W(1, i, -1), 2) make('inserter', W(1, i, 2), 0) end out.fed = select(2, r.read(s, f, W(1, 0, 0))) \
-         clear() run(1, 0, -20, 20) run(1, 1, -20, 20) for l = 1, 1 do local e = s.find_entities_filtered{name = 'transport-belt', position = W(1, 3, 0)}[1] e.get_transport_line(1).insert_at_back{name = 'iron-plate'} e = s.find_entities_filtered{name = 'transport-belt', position = W(1, 9, 0)}[1] e.get_transport_line(1).insert_at_back{name = 'copper-plate'} end out.sushi = select(2, r.read(s, f, W(1, 0, 0))) \
-         clear() run(1, 0, -20, 20) run(1, 6, -20, 20) out.apart = select(2, r.read(s, f, W(1, 0, 0))) \
+        "local r = mod('bus_read') local out = {} local function say(w) return w and mod('words.init').say(w) end \
+         clear() run(1, 0, -20, 20) out.alone = say(select(2, r.read(s, f, W(1, 0, 0)))) \
+         clear() run(1, 0, -20, 20) run(1, 1, -20, 20) for i = -18, 18, 3 do make('inserter', W(1, i, -1), 2) make('inserter', W(1, i, 2), 0) end out.fed = say(select(2, r.read(s, f, W(1, 0, 0)))) \
+         clear() run(1, 0, -20, 20) run(1, 1, -20, 20) for l = 1, 1 do local e = s.find_entities_filtered{name = 'transport-belt', position = W(1, 3, 0)}[1] e.get_transport_line(1).insert_at_back{name = 'iron-plate'} e = s.find_entities_filtered{name = 'transport-belt', position = W(1, 9, 0)}[1] e.get_transport_line(1).insert_at_back{name = 'copper-plate'} end out.sushi = say(select(2, r.read(s, f, W(1, 0, 0)))) \
+         clear() run(1, 0, -20, 20) run(1, 6, -20, 20) out.apart = say(select(2, r.read(s, f, W(1, 0, 0)))) \
          clear() run(1, 0, -20, 20) run(1, 1, -20, 20) make('small-electric-pole', W(1, -3, 2), 0) local b = assert(r.read(s, f, W(1, 0, 0))) local t = mod('bus_taps') \
-         out.blocked = select(2, t.plan(b, {lines = {1}, side = 'right', at = -4}, r.world(s, f, b))) \
-         out.close = select(2, t.plan(b, {lines = {1, 0}, side = 'right', at = {-6, -5}}, r.world(s, f, b))) \
-         out.group = select(2, t.plan(b, {group = 1, count = 3, side = 'right', at = -4}, r.world(s, f, b))) \
+         out.blocked = say(select(2, t.plan(b, {lines = {1}, side = 'right', at = -4}, r.world(s, f, b)))) \
+         out.close = say(select(2, t.plan(b, {lines = {1, 0}, side = 'right', at = {-6, -5}}, r.world(s, f, b)))) \
+         out.group = say(select(2, t.plan(b, {group = 1, count = 3, side = 'right', at = -4}, r.world(s, f, b)))) \
          out.clear = b.clear.right rcon.print(helpers.table_to_json(out))",
     )
     .await?;
@@ -352,7 +352,7 @@ async fn reading(server: &Server) -> R<()> {
          put((bus.base(g))) put(bus.slot(g, 0, {}, 25)) \
          for i = g.X + 14, g.X + 40 do for row = 5, 7 do s.create_entity{name = 'transport-belt', position = bus.tile(g, i, row), direction = bus.dir(g, 1) * 4, force = f} end end \
          local b, why = mod('bus_read').read(s, f, bus.tile(g, g.X + 25, 6)) local lines = {} for _, l in ipairs(b and b.lines or {}) do lines[#lines + 1] = l.y end \
-         rcon.print(helpers.table_to_json({why = why, lines = lines, dir = b and b.dir, groups = b and #b.groups, taps = b and #b.taps, clear = b and b.clear}))",
+         rcon.print(helpers.table_to_json({why = why and mod('words.init').say(why), lines = lines, dir = b and b.dir, groups = b and #b.groups, taps = b and #b.taps, clear = b and b.clear}))",
     )
     .await?;
     println!("the engineer's own bus: {own}");
@@ -377,7 +377,7 @@ async fn reading(server: &Server) -> R<()> {
              local east = s.find_entities_filtered{{type = 'transport-belt', force = f}} \
              for n = 1, #east, 5 do local e = east[n] if e.direction == 4 then local got = r.read(s, f, e.position) if got and got.dir == 1 and (not b or #got.lines > #b.lines) then b, best = got, e.position end end end \
              local prof = helpers.create_profiler() if best then b, why = r.read(s, f, best) end prof.stop() local lines = {{}} for _, l in ipairs(b and b.lines or {{}}) do lines[#lines + 1] = {{y = l.y, length = l.to - l.from + 1, belt = l.belt}} end \
-             storage.bus_prof = prof rcon.print(helpers.table_to_json({{at = best, why = why, lines = lines, dir = b and b.dir, groups = b and b.groups, taps = b and b.taps, excluded = b and b.excluded}}))",
+             storage.bus_prof = prof rcon.print(helpers.table_to_json({{at = best, why = why and mod('words.init').say(why), lines = lines, dir = b and b.dir, groups = b and b.groups, taps = b and b.taps, excluded = b and b.excluded}}))",
             text.trim()
         ),
     )

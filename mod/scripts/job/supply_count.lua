@@ -12,6 +12,7 @@ local jobs = require("scripts.job.jobs_shared").facade
 return function(M, H)
 local given_places, inventory_of, refuse = H.given_places, H.inventory_of, M.refuse
 local by_item, skipped = H.by_item, H.skipped
+local being_made, add_made = H.being_made, H.add_made
 
 -- What stands where it would go for it, for who weighs one kind against another before it asks for any (the kit: which gun, whose ammo): a
 -- lookup `stock(item)` -> how many, each kind asked of M.plan when it is first looked up; what stands in any place at all (a set of names: only these
@@ -30,6 +31,7 @@ local function stock(rec, opts)
   for _, type in ipairs(containers.CHEST_TYPES) do
     for _, c in pairs(by_type.of(rec, type)) do see(c) end -- (its own far off too; `names` is a set: no order in it)
   end
+  if opts.waits then add_made(rec, names) end
   if base_supply.on() then
     -- (The force's chests anywhere: by the index's reading, a minute old at most. What lies in them now is M.plan's to read.)
     local around, held = base_supply.surplus(rec, ALL), index.get(e.surface, e.force)
@@ -50,7 +52,11 @@ local function stock(rec, opts)
       n = had(item, ALL, "gear_near")
       -- (Less than a stack near: what the places farther off bring of one, though it be less.)
       local stack = prototypes.item[item].stack_size
-      if n < stack then n = math.max(n, had(item, stack, "gear_part")) end
+      if n < stack then
+        n = math.max(n, had(item, stack, "gear"))
+        -- (And what its own machines are making of it, for who waits there for that.)
+        if opts.waits and n < stack then n = n + being_made(rec, item, stack - n) end
+      end
       known[item] = n
     end
     return n
@@ -120,25 +126,27 @@ function M.by_index(rec, item, quality, skip)
     asked.of[id] = found
   end
   local n = found.n
-  for unit in pairs(skip or {}) do n = n - (found.at[unit] or 0) end -- (a sum: no order in it)
+  for unit, k in pairs(skip and found.at or {}) do -- (a sum: no order in it)
+    if skip[unit] then n = n - k end
+  end
   return n
 end
 
--- How many of an item a take by `row` would bring: `of(item, need)`. `need`: how many are asked for; nil: all that is there to be brought, for who
+-- How many of an item a take by `row` would bring: `of(item, need, quality)` (`quality` nil: normal). `need`: how many are asked for; nil: all that is there to be brought, for who
 -- doesn't know yet (a bill), what is still being made not among it. Asked of the taking itself (`take_steps`), so the two can't disagree. `opts`: `by`
 -- (the player whose order it is), `exclude` (a unit number or a set) and `made_of`, as the take will be asked. While the base isn't read: what shows, with
 -- the index's reading of the force's added, and true (what lies far off isn't in it: "not read yet" is never "none").
 function M.have(rec, row, opts)
   opts = opts or {}
   local out, look = opts.exclude, {} -- (one look for all the items of a bill: the lookup is for one decision)
-  return function(item, need)
+  return function(item, need, quality)
     local most = not need
     need = need or ALL
-    local _, n, looking = M.take_steps(rec, item, need, nil, {row = row, by = opts.by, exclude = out, most = most, look = look, made_of = opts.made_of, part = true})
+    local _, n, looking = M.take_steps(rec, item, need, nil, {row = row, by = opts.by, quality = quality, exclude = out, most = most, look = look, made_of = opts.made_of, part = true})
     if not looking then return n, false end
     local seen = skipped(out)
-    for _, line in ipairs(M.where(rec, {item = item, need = need - n, row = row, exclude = out, most = most, look = look, by = opts.by, made_of = opts.made_of}).lines) do n, seen[line.unit] = n + line.avail, true end
-    if decide.row(row, opts.by).force then n = n + M.by_index(rec, item, "normal", seen) end
+    for _, line in ipairs(M.where(rec, {item = item, need = need - n, quality = quality, row = row, exclude = out, most = most, look = look, by = opts.by, made_of = opts.made_of}).lines) do n, seen[line.unit] = n + line.avail, true end
+    if decide.row(row, opts.by).force then n = n + M.by_index(rec, item, quality, seen) end
     return math.min(n, need), true
   end
 end

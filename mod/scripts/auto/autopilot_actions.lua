@@ -59,11 +59,11 @@ local function visits_to(rec, places)
     if asked[key] == nil then
       local m = middles[key]
       local spot = m and {x = m.x / m.n, y = m.y / m.n} or at
-      local level, v = how_near.walk(rec.entity, spot)
+      local may = how_near.may(rec.entity, spot, "work")
       asked[key] = true
-      if level == "death" then
+      if not may.go then
         asked[key] = "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: walking there is sure death (" ..
-          (v.units + v.guns + v.unknown) .. " enemies). I go back once it's safe."
+          (may.v.units + may.v.guns + may.v.unknown) .. " enemies). I go back once it's safe."
         local s = state(rec)
         if game.tick - (s.left_for_death or -LEFT_SAID) >= LEFT_SAID then tell(rec, asked[key]) end
         s.left_for_death = game.tick
@@ -142,7 +142,8 @@ local function round(rec, stops, describe, opts)
     if #steps >= steps_job.MAX then break end
     steps[#steps + 1] = step
   end
-  return {kind = "steps", args = {steps = steps, tolerant = puts or nil}, describe = describe}
+  -- (`collects`: a trip that brings things in, which build_ghosts counts as progress and no failed try.)
+  return {kind = "steps", args = {steps = steps, tolerant = puts or nil}, describe = describe, collects = opts.collects}
 end
 
 -- Whether digging `count` of `name` where a mine job would (jobs.nearest) is less effort than fetching what `src` gives.
@@ -232,14 +233,14 @@ local function get_coal(rec, w, amount, item)
       got = got + spare
     end
   end
-  if got >= math.min(amount, 10) then return round(rec, todo, "collecting " .. item .. " from the loops") end
+  if got >= math.min(amount, 10) then return round(rec, todo, "collecting " .. item .. " from the loops", {collects = true}) end
   if state(rec).base_done or rec.fuel_loops then
     local running = false
     for _, drill in ipairs(w.loop_drills) do
       if fuel(drill) > 0 then running = true; break end
     end
     if running then
-      if got > 0 then return round(rec, todo, "collecting " .. item .. " from the loops") end
+      if got > 0 then return round(rec, todo, "collecting " .. item .. " from the loops", {collects = true}) end
       return nil, "waiting for the " .. item .. " loops"
     end
   end

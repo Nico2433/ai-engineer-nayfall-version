@@ -44,7 +44,7 @@ end
 -- What `times` crafts of `recipe` take, asked of the one place that says it (nothing is reserved: the steps run as one job): the steps
 -- that fetch and craft it, or nil and what is short; nil alone when the pack holds enough.
 local function takes(rec, recipe, times)
-  return gather.plan(rec, recipe, times, true, nil, nil, true) -- (better_ammo asks what is still looked for)
+  return gather.plan(rec, recipe, times, true, nil, nil, true, "rounds") -- (its own accord: what its rounds are made of follows the row the rounds are had by)
 end
 -- The best ammo of `ctx.cats` that beats `than` and can be had: held (`held(name)`: enough of it for what it is wanted for; any at all
 -- by default), or `count` of it crafted by hand from the pack and what may be
@@ -182,14 +182,28 @@ function M.fetch_rounds(rec, t, count)
     if name then return steps, name end
   end
 end
--- Finished rounds better than `ctx`'s that the base already has: the takes for up to `count` of them, their name and how many; else
--- nil and, of each better kind it found none to take of, {item, n, no = the engine's refusal}. Taking them is never held back.
-local function from_base(rec, ctx, than, count)
+-- Whether `steps` lead farther off than it walks to a turret: rounds got there would stay in its pack.
+local function far_off(e, steps)
+  for _, step in ipairs(steps) do
+    local at = step.from or step
+    if at.x and util.distance(e.position, at) > WALK then return true end
+  end
+  return false
+end
+-- `steps`, and back to where it stands now when they lead that far.
+local function and_back(e, steps)
+  if far_off(e, steps) then steps[#steps + 1] = {action = "walk_to", x = e.position.x, y = e.position.y} end
+  return steps
+end
+-- Finished rounds better than `ctx`'s that the base already has: the takes for up to `count` of them, their name and how many (from far off only
+-- when a turret is handed some of them, with what is held past its gun's `keep`); else nil and, of each better kind it found none to take of, {item, n, no = the engine's refusal}. Taking them is never held back.
+local function from_base(rec, ctx, than, count, keep)
   if not supply.look_over(rec) then return nil end -- (not read: nothing to say of the chests yet)
   local found, refused = {}, {}
   local name = best(ctx, than, function(n)
     local steps = {}
     local _, got, _, _, _, no = supply.take_steps(rec, n, count, steps, {row = "rounds"})
+    if got > 0 and spare(rec.entity, n, keep) + got < defense_ammo.AMMO_LOW and far_off(rec.entity, steps) then return 0 end
     if got > 0 then found[n] = {steps, got}
     else refused[#refused + 1] = {item = n, n = count, no = no} end
     return got
@@ -197,21 +211,17 @@ local function from_base(rec, ctx, than, count)
   if name then return found[name][1], name, found[name][2] end
   return nil, refused
 end
--- Says where the first of `refused` (from_base's) lies and why it isn't taken: the sentence is made here. Told once: again when it is
--- another reason, kind or place, not for a count that moved. ("none" is no reason: the engine says it of the same chest between looks
--- that name one.)
+-- Says where the first of `refused` (from_base's) lies and why it isn't taken: the sentence is made here. Once for each kind and reason until some
+-- are fetched: which chest is the nearest changes with every walk.
 local function tell_refused(rec, d, refused)
   for _, r in ipairs(refused) do
     local said = shared.supply_said(rec, r, r.item, r.n)
     if said then
-      local at, was = r.no and r.no.at or {}, d.told_rounds or {}
-      local now = {code = r.no and r.no.code, item = r.item, x = at.x, y = at.y}
-      local again = was.item ~= now.item or now.code ~= "none" and was.code ~= "none" and (was.code ~= now.code or was.x ~= now.x or was.y ~= now.y)
-      if now.code ~= "none" or was.item ~= now.item then d.told_rounds = now end
-      if again then
-        gui.tell(rec, "Better rounds for the turrets: " .. said)
-      end
-      return
+      local told, code = d.told_rounds or {}, r.no and r.no.code or "none"
+      local of = told[r.item] or {}
+      if of[code] then return end
+      of[code], told[r.item], d.told_rounds = true, of, told
+      return gui.tell(rec, "Better rounds for the turrets: " .. said)
     end
   end
 end
@@ -289,7 +299,7 @@ local function make(rec, e, d, choice)
   if #plan.walk > 0 then
     d.next_better = game.tick + LOOK
     if plan.smelting > 0 then d.smelting_till = game.tick + plan.smelting end
-    jobs.start(rec, "steps", {steps = plan.walk, tolerant = true, defense = "upkeep",
+    jobs.start(rec, "steps", {steps = and_back(e, plan.walk), tolerant = true, defense = "upkeep",
       describe = (plan.smelting > 0 and "setting the plates smelting for " or "fetching what it takes to make ") .. plan.name .. " for the turrets"})
   else
     local n = foe and plan.times or crafts.spare(rec, plan.recipe, plan.times)
@@ -391,11 +401,11 @@ function M.upgrade(rec, e, all)
   if not weakest or d.better_at then return end
   local rounds = math.min(holding[weakest.loaded] * defense_ammo.AMMO_FILL, MOST)
   local want = rounds + keep
-  local taken, made, got = from_base(rec, weakest, weakest.loaded, want)
+  local taken, made, got = from_base(rec, weakest, weakest.loaded, want, keep)
   if taken then
-    d.next_better = game.tick + LOOK
+    d.next_better, d.told_rounds = game.tick + LOOK, nil
     local short = got < want and " (" .. got .. " of " .. want .. ": no more is to be had)" or ""
-    jobs.start(rec, "steps", {steps = taken, tolerant = true, defense = "upkeep", describe = "fetching " .. made .. " for the turrets" .. short})
+    jobs.start(rec, "steps", {steps = and_back(e, taken), tolerant = true, defense = "upkeep", describe = "fetching " .. made .. " for the turrets" .. short})
     return
   end
   -- (Its plates are still in the furnace: collected when they are out. The next batch is planned once this one is in, whatever

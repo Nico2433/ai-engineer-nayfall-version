@@ -106,3 +106,20 @@ fn the_plan_has_every_kind_and_none_that_is_gone() {
     let (bad, _) = tree(GOOD, "").problems();
     assert!(bad.contains(&"docs/flows/README.md: kind `walk` is on no page".to_string()));
 }
+
+#[test]
+fn a_file_or_function_named_in_the_running_text_is_held_too() {
+    let right = "In `job/jobs.lua`, `job/jobs.start` and `engineer-core/src/turn.rs`; the case `tasks/cut`.";
+    assert_eq!(
+        tree(&format!("{GOOD}\n{right}\n"), "walk").problems().0,
+        Vec::<String>::new()
+    );
+    let gone = "It is `jobs_end.lua`'s, by `job/jobs.lost`.";
+    assert_eq!(
+        tree(&format!("{GOOD}\n{gone}\n"), "walk").problems().0,
+        [
+            "docs/flows/jobs.md:22: mod/scripts/jobs_end.lua doesn't exist",
+            "docs/flows/jobs.md:22: job/jobs.lua has no function lost (it is in job/jobs_end.lua)",
+        ]
+    );
+}

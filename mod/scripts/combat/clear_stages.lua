@@ -12,6 +12,7 @@ local jobs = require("scripts.job.jobs")
 local route = require("scripts.crew.vehicle_route")
 local crafts = require("scripts.crew.crafts")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local defense = require("scripts.combat.defense")
 local H = defense.h
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -52,9 +53,9 @@ local function gather(rec, job, lacks)
   -- (The MAKES, and the sweeps, are of those that brought nothing: a nest or worm down since the last make, and they count anew.)
   local standing_now = #alive(job.all or {})
   if job.made_left and standing_now < job.made_left then job.gathered, job.swept, job.made_left = nil, nil, nil end
-  if not lacks or (job.gathered or 0) >= MAKES or rec.starter or rec.held_order or not jobs.plan_gather
+  if not lacks or (job.gathered or 0) >= MAKES or not jobs.may_leave(rec) or not jobs.plan_gather
     or defense.kit.chased(rec) then return nil end
-  local steps, raw, scanning, told = jobs.plan_gather(rec, lacks, not job.sally) -- (a clear asked for is the owner's order: its stock as a craft's)
+  local steps, raw, scanning, told = jobs.plan_gather(rec, lacks, not job.sally, "gear") -- (a clear asked for is the owner's order: the gear chests count; all by the row the estimate counts by)
   if not steps then
     if scanning then
       job.looking = job.looking or game.tick
@@ -74,8 +75,27 @@ local function gather(rec, job, lacks)
   for _, w in ipairs(lacks) do wanted[#wanted + 1] = (w[2] - rec.entity.get_item_count(w[1])) .. " " .. w[1] end
   local making = table.concat(wanted, ", ")
   job.gathered, job.made_left, job.kind = (job.gathered or 0) + 1, standing_now, "clear"
-  jobs.start(rec, "steps", {steps = steps, defense = "arm", describe = "making " .. making .. " for the clear"}, nil, job)
+  jobs.start(rec, "arm", {steps = steps, defense = "arm", describe = "making " .. making .. " for the clear"}, nil, job)
   return making
+end
+
+-- The plan for `group`; or nil, why there is none, what is fetched for one, why that can't be, and whether it is still looked for. Rounds of one kind that are
+-- too few and not to be had don't end it: the arming brings what there is of several kinds, so the next best is judged too.
+local function judge(rec, job, group)
+  job.without = nil -- (judged anew: what wasn't to be had then may be now)
+  local plan, why, lacks = choose(rec, job, group)
+  if plan then return plan end
+  local making, no, looking = gather(rec, job, lacks)
+  local first = no
+  while no and lacks.rounds do
+    job.without = job.without or {}
+    job.without[lacks.rounds] = true
+    local other, _, less = choose(rec, job, group)
+    if other or not less then return other, why, nil, first, nil, lacks end
+    lacks = less
+    making, no, looking = gather(rec, job, lacks)
+  end
+  return nil, why, making, first, looking, lacks
 end
 
 -- A siege carries what the kit's plan has the gun carry (`clear_job`'s sizer: rounds with margin) when the hand makes the difference
@@ -107,10 +127,9 @@ function stages.pick(rec, job)
     job.since, job.current, job.hunt_from = game.tick, nil, job.site or rec.entity.position
     return
   end
-  local plan, why, lacks = choose(rec, job, group)
+  -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
+  local plan, why, making, no, looking, lacks = judge(rec, job, group)
   if not plan then
-    -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
-    local making, no, looking = gather(rec, job, lacks)
     if making or looking then return end
     -- (What keeps it from going for them is often what is left of the round just fought: shot first, then judged again.)
     if lacks and not no and (job.swept or 0) < MAKES and defense.kit.chased(rec) then
@@ -154,7 +173,7 @@ end
 function stages.guard(rec, job)
   local e = rec.entity
   move(rec, job)
-  if not job.dodge then e.walking_state = {walking = false} end
+  if not job.dodge then motion.step(rec, nil) end
   if game.tick % 30 ~= 0 then return end
   local nearest, nd
   for _, u in ipairs(defense.hostile_near(e, 50)) do
@@ -273,7 +292,7 @@ function stages.wait(rec, job)
   if not move(rec, job) then
     local there = job.walked_off or walk(rec, job, job.safe)
     job.walked_off = there or nil
-    if there then e.walking_state = {walking = false} end
+    if there then motion.step(rec, nil) end
   end
   if game.tick % 30 ~= 0 then return end
   local turrets = standing(job)
@@ -376,9 +395,8 @@ function stages.recover(rec, job)
   next_stage(job, "pick")
 end
 local function cease(rec)
-  local e = rec.entity
   engineer.aim(rec, {hold = true})
-  e.walking_state = {walking = false}
+  motion.step(rec, nil)
 end
 -- The job is ending with turrets of its own standing: once it is fit to go back and nothing is on it, they are picked up
 -- (`recover`); after OVER_WAIT, or when the way is no way, the report says how many stay and where. Meanwhile it is an engineer like
@@ -392,7 +410,7 @@ function stages.over(rec, job)
   if not fit_to_fetch(e) then engineer.halt(rec) return end
   -- (The way there, judged once a second: one that is death is waited out like enemies near. Only that: a nest beside its turrets
   -- makes every way there "risky".)
-  if game.tick % 60 ~= 0 or how_near.walk(e, turrets[1].position) == "death" then engineer.halt(rec) return end
+  if game.tick % 60 ~= 0 or not how_near.may(e, turrets[1].position, "work").go then engineer.halt(rec) return end
   job.stand, job.after_recover, job.stalled = ground(e, turrets[1].position), "done", nil
   next_stage(job, "recover")
 end
@@ -510,7 +528,7 @@ function stages.fight(rec, job)
       job.move = H.step_toward(e, target.position.x - e.position.x, target.position.y - e.position.y)
     else job.move = nil end
   end
-  if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
+  motion.step(rec, job.move)
   local area = gun == plan.gun and (plan.blast or 0) > 0 and plan.ammo or nil
   if area and shot and game.tick % 5 == 0 then
     if not engineer.shoot_guard or engineer.shoot_guard(rec, area, shot.position) then job.blocked_since = nil
@@ -529,4 +547,4 @@ end
 ---------------------------------------------------------------------------
 -- Siege stages
 
-return {load_up = load_up, aim = aim, cease = cease, gather = gather, hurt = hurt, shoot = shoot}
+return {load_up = load_up, aim = aim, cease = cease, judge = judge, hurt = hurt, shoot = shoot}

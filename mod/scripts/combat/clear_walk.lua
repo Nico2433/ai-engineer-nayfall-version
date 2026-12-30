@@ -3,11 +3,13 @@
 local util = require("scripts.core.util")
 local arms = require("scripts.knowledge.arms")
 local enemies = require("scripts.core.enemies")
+local turret_filter = require("scripts.core.turret_filter")
 local geometry = require("scripts.core.geometry")
 local walkable = require("scripts.core.walkable")
 local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local defense = require("scripts.combat.defense")
@@ -138,14 +140,11 @@ local function report(job, stopped)
       "; fortify (urgent) if more reach the base.") or "Shelling draws the biters that are left to the guns: none reached me.") or nil}
 end
 -- A siege's turrets take any target again.
-local function unfilter(job)
-  if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
-end
 -- It can't meet what comes: the clear is over, and the engineer gets away on top of it (`defense.fall_back`); back, it goes for the
 -- turrets (stages.over). Said at once: the report comes only then.
 local function fall_back(rec, job, why)
   settle(rec, job)
-  unfilter(job)
+  turret_filter.off(job)
   job.over, job.over_why, job.stage, job.current = true, "falling back: " .. why, "over", nil
   local n = 0
   for _, t in ipairs(job.turrets or {}) do if t.valid then n = n + 1 end end
@@ -181,7 +180,7 @@ local function finish(rec, job, stopped)
     for _, t in ipairs(job.turrets or {}) do if t.valid then n = n + 1 end end
     stopped = job.siege.short .. ". " .. (n == 0 and "My turrets are taken back" or (n .. " of my turrets stay there: I couldn't get to them"))
   end
-  unfilter(job)
+  turret_filter.off(job)
   -- (Its turrets went on while it got away: with nothing left standing it wasn't stopped.)
   if job.over and job.total > 0 and #alive(job.all) == 0 then stopped = nil end
   -- (A hunt has no nests to count: what it killed is what it got done.)
@@ -444,7 +443,7 @@ local function move(rec, job)
   if game.tick % 5 == 0 then job.dodge = dodge(rec, job) end
   if job.dodge then
     job.current, job.walked_off = nil, nil
-    rec.entity.walking_state = {walking = true, direction = job.dodge}
+    motion.step(rec, job.dodge)
     job.dodged = (job.dodged or 0) + 1
     return true
   end

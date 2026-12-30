@@ -7,7 +7,6 @@
 -- Same modules, same order as before the split (load order matters for modules that stub each other).
 require("scripts.core.util")
 require("scripts.core.where")
-local enemies = require("scripts.core.enemies")
 require("scripts.core.containers")
 require("scripts.crew.engineer")
 require("scripts.crew.triggers")
@@ -25,6 +24,7 @@ local M = shared.facade
 local kinds = shared.kinds
 local state = shared.state
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local geometry = require("scripts.core.geometry")
 local gone = require("scripts.core.gone")
 local chain = require("scripts.core.job_chain")
@@ -177,22 +177,12 @@ function M.take_back(rec)
   end
 end
 
--- What a job set on the world that must not outlive it: the target filters a siege put on its support turrets (priority_targets and
--- ignore_unprioritised_targets) - the turrets would shoot only worms and nests for good. Called wherever a job ends: done, failed,
--- cancelled, replaced, the engineer dead.
+-- What a job holds in the world goes back wherever it ends: done, failed, cancelled, replaced, the engineer dead.
 function M.release(job)
   M.stop_moving(job)
   -- (What a kind holds as long as the job lasts, waiting or not, goes back now.)
   local kind = job and job.kind and kinds[job.kind]
   if kind and kind.ended then kind.ended(job) end
-  local list = job and job.siege and job.siege.filtered
-  if not list then return end
-  for _, t in ipairs(list) do
-    if t.valid then
-      pcall(enemies.clear_priorities, t)
-    end
-  end
-  job.siege.filtered = nil
 end
 
 function M.log(rec, tag, job)
@@ -439,11 +429,11 @@ end
 -- meanwhile (how old a look is, since when somebody is gone). `check` asks that every tick a job keeps is named here.
 local CLOCKS = {
   since = "again", scan_from = "again", stalled_since = "again", waiting_since = "again", wait_from = "again",
-  blocked_since = "again", hatch = "again", way_since = "again", planned = "again",
+  blocked_since = "again", hatch = "again", way_since = "again", planned = "again", reaching = "again",
   progress_at = "now", gave_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
   last_shot = "now",
   started = "on", began = "on", collect_since = "on", round_at = "on", under_since = "on",
-  tick = "left", begun = "left", checked = "left", best_tick = "left", begun = "left", released = "left", away = "left", robots_since = "left", created = "left",
+  tick = "left", begun = "left", checked = "left", best_tick = "left", begun = "left", released = "left", away = "left", robots_since = "left", created = "left", asked = "left",
   at = "left", first = "left", last = "left", -- (what the robots have had in hand: jobs_ghost_rules)
 }
 -- (A fight's are all of the second kind: the time a group, a siege or a look round may take.)
@@ -480,7 +470,7 @@ function M.describe(rec)
   local job = rec.job
   if not job then return nil end
   local d = {kind = job.kind, doing = job.describe}
-  if job.kind == "steps" then
+  if job.steps then
     -- (A step not yet started that waits for its item is the one after `index`.)
     d.doing = "step " .. math.max(job.index + (job.waiting and 1 or 0), 1) .. " of " .. #job.steps ..
       (job.current and (": " .. job.current.describe) or job.waiting and (": " .. job.waiting) or "")
@@ -496,6 +486,15 @@ function M.describe(rec)
     d.done = job.item and (rec.entity.get_item_count(job.item) - job.start_count) or job.mined
   end
   return d
+end
+
+-- A vehicle it drove destroyed `entity` of its force's: gone with the blow, so on no repair list. Kept by name and place for a job's
+-- end to say.
+function M.note_broke(rec, entity)
+  local war = rec.defense or {}
+  rec.defense = war
+  war.broke = war.broke or {}
+  war.broke[#war.broke + 1] = {name = entity.name, x = entity.position.x, y = entity.position.y}
 end
 
 local function end_job(rec, job, ok, result)
@@ -528,7 +527,17 @@ local function end_job(rec, job, ok, result)
     elseif job.task and M.on_task_finished then M.on_task_finished(rec, job, ok, result) end
     return
   end
-  if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end
+  -- What a vehicle it drove destroyed, said with the end of a job that is told, arrived or not (the ends above tell the model nothing).
+  local broke = rec.defense and rec.defense.broke
+  if broke then
+    rec.defense.broke = nil
+    local said = words.say({code = "vehicle_broke", things = broke})
+    if not ok then result = (type(result) == "table" and result.message or tostring(result)) .. ". " .. said
+    else
+      if type(result) ~= "table" then result = {done = result} end
+      result.destroyed = said
+    end
+  end
   if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
   util.emit(rec.id, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil,

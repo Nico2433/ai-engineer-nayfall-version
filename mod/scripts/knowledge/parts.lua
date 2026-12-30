@@ -1,7 +1,7 @@
 -- The parts of the engineer's goals and of keep-busy's own works, and what becomes of one that goes, for lines, columns,
--- outposts, farms, fluid lines and blocks hung from a bus. What a player takes out stays out (docs/decisions.md): it is never put back, their owner is told
--- once, and the goal pauses only when nothing can come of it without the part. What died is built again, as before.
--- It is the engine of what a missing part does to its goal; it lives under knowledge/ because folders stay.
+-- outposts, farms, fluid lines and blocks hung from a bus. What a player takes out stays out (docs/decisions.md): it is never put back. What
+-- died is built again, as before. What that does to a goal (said, paused, taken up again) is production/goals_parts.lua's; this file
+-- keeps which parts stand and who took one out.
 -- This file alone decides "taken out by a person", "destroyed" and "put back". Outposts, fluid lines and farms keep
 -- unit tables of their own to verify what stands (and a fluid line `F.removed`, written from here): they follow.
 --
@@ -10,14 +10,14 @@
 -- before) when a build of the goal finds its own building standing on a planned spot.
 -- `storage.parts.units[unit_number]` and `storage.parts.tiles[surface][tile]` list who has that part, so that an event
 -- looks up and never walks goals or parts. `storage.parts.watch` lists the goals with something out: `goal.parts_news`
--- is what hasn't been said yet, `goal.parts_out` when the goal last gave something, `goal.lost` that a part may be down.
+-- is what hasn't been said yet, `goal.parts_out` when the goal last gave something, `goal.parts_taken` the parts taken since the goals last
+-- looked, `goal.lost` that a part may be down.
 --
 -- Keep-busy's own works (ore lines, coal belt, power plant, labs, every pole it puts up) have one holder of the same shape per
 -- surface, `rec.auto.works` (`works = true`): what died of it is put back from here, without its plan (auto/autopilot_rebuild.lua).
 -- Its parts also keep `recipe`, `belt_type` and `fuel` (a belt that carried some), and what the engineer moves itself is forgotten.
 
 local util = require("scripts.core.util")
-local goal_kinds = require("scripts.knowledge.goal_kinds")
 local sorted = require("scripts.core.sorted")
 local feeders = require("scripts.core.feeders")
 local churn = require("scripts.knowledge.churn")
@@ -26,12 +26,9 @@ local by_type = require("scripts.core.built")
 
 local M = {}
 
--- production/goals.lua, set by events_wiring.lua (goals' own files call this one).
-M.goals = nil
-
 local ENGINEER = 0 -- on a mark, in place of a player's index (none is 0): the engineer's own
 local QUIET = 600 -- ticks after the last part taken before it is said: somebody taking things down walks between them
-local WAIT = 2 * 3600 -- ticks a goal with a part out may give nothing before it is paused
+M.QUIET = QUIET
 
 local CHECK = 36000 -- ticks between two looks for works that went without an event, as often as a finished goal is looked at
 -- What of the build order's own steps are works: by the step (autopilot_steps' `count`) or the `fix` of the job. (Not its burner
@@ -117,7 +114,7 @@ end
 
 -- The crafting machines bound to a goal since the last look (new ones, and lost ones that stand again): their arms, the ones that
 -- are a goal's or the engineer's own, are freed of what the machine doesn't take. A player's own arms are left alone.
-local function free_arms()
+function M.free_arms()
   local all = storage.parts and storage.parts.arms
   if not all then return end
   local units = sorted.keys(all)
@@ -164,7 +161,7 @@ function M.placed(rec, entity)
   local info = rec.job and rec.job.auto
   if not info then return end
   local goal
-  if info.goal_id then goal = M.goals.get(rec.id, info.goal_id)
+  if info.goal_id then goal = ledger.get(rec.id, info.goal_id)
   -- (A block's job names no goal: its poles are its goal's, not the works'.)
   elseif not info.block and entity.type ~= "ammo-turret" and (info.works or WORKS[info.goal or info.fix] or entity.type == "electric-pole") then
     goal = rec.auto and rec.auto.works
@@ -416,100 +413,6 @@ function M.removed(goal)
   return n, by_name
 end
 
--- Nothing can come of the goal without `part`: no other drill, tower or machine of its kind stands, or it was the
--- last of its output chests.
-local MAKERS = {["mining-drill"] = true, ["agricultural-tower"] = true, ["assembling-machine"] = true, furnace = true}
-
-local function vital(goal, part)
-  if MAKERS[part.type] then
-    for _, other in pairs(goal.parts) do
-      if other.type == part.type and not other.removed then return false end
-    end
-    return true
-  end
-  local spots = goal.farm and {} or M.goals.output_spots(goal) -- (a farm's chest is a part like any other)
-  local mine = false
-  for _, p in ipairs(spots) do
-    local other = goal.parts[tile_key({x = p.x or p[1], y = p.y or p[2]})]
-    if other and other.removed then mine = mine or other == part
-    else return false end
-  end
-  return mine
-end
-
--- What only a missing pole explains in a machine that stands still, and what no missing part explains.
-local DARK = {no_power = true, not_plugged_in_electric_network = true, low_power = true}
-local OF_ITSELF = {no_minable_resources = true, no_recipe = true}
-local AT_IT = {working = true, waiting_for_plants_to_grow = true}
-local status_names
-
--- Whether nothing coming of `goal` for a while has another reason than what was taken out, by its machines' own status: one of
--- them works, its output chests are full, a removed machine has others beside it that do its work, or what they stand on is
--- nothing the missing part gives.
-local function not_the_part(rec, goal)
-  if not goal.evaluated then return true end
-  if not status_names then
-    status_names = {}
-    for name, v in pairs(defines.entity_status) do status_names[v] = name end
-  end
-  local chests = goal.farm and {} or M.goals.output_chests(rec.entity, goal)
-  local full = #chests > 0
-  for _, c in ipairs(chests) do full = full and c.get_inventory(defines.inventory.chest).is_full() end
-  if full then return true end
-  local idle, beside, stands = {}, {}, {}
-  for _, part in pairs(goal.parts or {}) do
-    -- (What stands on its spot: a player may have upgraded it since.)
-    local x = MAKERS[part.type] and M.stands_at(game.surfaces[goal.surface], rec.entity.force, part.name, {x = part.x, y = part.y})
-    if x then
-      stands[part] = true
-      local status = status_names[x.status]
-      if AT_IT[status] then return true end
-      local recipe = x.type == "assembling-machine" and x.get_recipe()
-      beside[part.type], beside[part.type .. ":" .. (recipe and recipe.name or "")] = true, true
-      idle[#idle + 1] = status or ""
-    end
-  end
-  if #idle == 0 then return false end
-  local pole, other = false, false
-  for _, part in pairs(goal.parts or {}) do
-    if part.removed and not stands[part] then
-      if part.type == "electric-pole" then pole = true
-      -- (One whose recipe isn't known has any machine of its kind beside it.)
-      elseif not MAKERS[part.type] or not beside[part.type .. (part.recipe and (":" .. part.recipe) or "")] then other = true end
-    end
-  end
-  for _, status in ipairs(idle) do
-    if DARK[status] and pole or not DARK[status] and not OF_ITSELF[status] and other then return false end
-  end
-  return true
-end
-
-local function progress(goal)
-  if goal.outpost then return goal.outpost.delivered or 0 end
-  if goal.farm then return goal.farm.harvested or 0 end
-  return goal.made or 0
-end
-
-local function pause(owner, goal, why)
-  local _, by_name = M.removed(goal)
-  M.goals.pause(owner, goal, "PAUSED_BY_OWNER")
-  goal.parts_paused = true
-  goal.reason = "PAUSED_BY_OWNER: " .. why .. "; nothing of it is built or fed until the goal is resumed"
-  goal.evaluated = nil
-  return by_name
-end
-
--- How the goal's event ends. What somebody took down is their choice: no invitation to resume.
-local function back(goal)
-  return goal.parts_theirs and ("It stays out: resume goal " .. goal.id .. " only if asked") or ("To have it back: resume goal " .. goal.id)
-end
-
--- Too little comes of `goal` without what a player took out: paused, and said.
-function M.give_up(owner, goal, why)
-  local by_name = pause(owner, goal, why)
-  M.goals.news(owner, goal, "PART_REMOVED: " .. why .. " (" .. M.counts_text(by_name) .. " taken out): paused. " .. back(goal))
-end
-
 function M.counts_text(by_name)
   local names, out = {}, {}
   for name in pairs(by_name) do names[#names + 1] = name end
@@ -517,14 +420,25 @@ function M.counts_text(by_name)
   for _, name in ipairs(names) do out[#out + 1] = by_name[name] .. " " .. name end
   return table.concat(out, ", ")
 end
-local counts_text = M.counts_text
+-- The goals to look at (production/goals_parts.lua), each once.
+local function watched(owner, goal)
+  local watch = store().watch
+  for _, w in ipairs(watch) do
+    if w.goal == goal then return end
+  end
+  watch[#watch + 1] = {owner = owner, goal = goal}
+end
 
 -- The part is out by a player's choice.
 local function take(ref, part, player_index, marked, ordered)
-  local P, goal = storage.parts, ref.goal
+  local goal = ref.goal
   part.unit, part.removed = nil, true
   if goal.fluid then M.fluid_taken(goal, part) end
-  if not (goal.works or goal.parts_news or goal.parts_out) then P.watch[#P.watch + 1] = {owner = ref.owner, goal = goal} end
+  if not goal.works then
+    watched(ref.owner, goal)
+    goal.parts_taken = goal.parts_taken or {}
+    goal.parts_taken[#goal.parts_taken + 1] = ref.key
+  end
   local news = goal.parts_news or {counts = {}}
   goal.parts_news = news
   news.tick = game.tick
@@ -547,8 +461,7 @@ local function take(ref, part, player_index, marked, ordered)
     if not named then news.who[#news.who + 1] = who end
   end
   -- (A block on the bus counts nothing as made: its own watch says when it gives too little.)
-  if not (goal.works or goal.hung) then goal.parts_out = {tick = game.tick, at = progress(goal)} end
-  if M.goals.running(goal) and vital(goal, part) then pause(ref.owner, goal, "the " .. part.name .. " at (" .. part.x .. "," .. part.y .. ") was taken out") end
+  if not (goal.works or goal.hung) then goal.parts_out = {tick = game.tick} end
 end
 
 -- A player's hand took `entity` (player_index: theirs, when known): it mined it, or robots did what it marked, or the
@@ -676,7 +589,8 @@ function M.built(entity, taken_only)
         end
         if M.removed(goal) == 0 then
           goal.parts_out = nil
-          if goal.parts_paused and goal.status == "PAUSED_BY_OWNER" then M.goals.take_up(ref.owner, goal) end
+          -- (Looked at again: one paused over it goes on.)
+          if goal.parts_paused then watched(ref.owner, goal) end
         end
       end
     end
@@ -692,6 +606,7 @@ function M.restore(goal)
       if goal.farm and part.type == "agricultural-tower" then goal.farm.unit, goal.farm.at = nil, nil end
     end
   end
+  goal.parts_taken = nil
   goal.parts_paused, goal.parts_news, goal.parts_out, goal.parts_checked, goal.parts_theirs = nil, nil, nil, nil, nil -- (A column or line is looked at now.)
   if M.fluid_restore then M.fluid_restore(goal) end
 end
@@ -701,7 +616,7 @@ function M.forget(goal)
   local P = storage.parts
   goal.lost = nil -- (a mark with no parts to look at would be asked for ever)
   if not (P and goal.parts) then return end
-  goal.parts_news, goal.parts_out = nil, nil
+  goal.parts_news, goal.parts_out, goal.parts_taken = nil, nil, nil
   local tiles = P.tiles[goal.surface] or {}
   local function without(map, key)
     local list = map[key]
@@ -737,53 +652,6 @@ function M.forget_surface(_, name)
   end
   for unit, list in pairs(P.units) do
     if list[1] and list[1].goal.surface == name then P.units[unit] = nil end
-  end
-end
-
--- Says what was taken out, once it has been quiet for a moment, and pauses a goal that has given nothing since.
--- Only goals with a part out are looked at.
-function M.tick()
-  free_arms()
-  local watch = storage.parts and storage.parts.watch
-  for i = #(watch or {}), 1, -1 do
-    local owner, goal = watch[i].owner, watch[i].goal
-    util.guarded("the parts watch", owner, function()
-      if goal.status == "CANCELLED" then goal.parts_news, goal.parts_out = nil, nil end
-      local news = goal.parts_news
-      if news and game.tick - news.tick >= QUIET then
-        goal.parts_news = nil
-        M.goals.news(owner, goal, "PART_REMOVED: " .. counts_text(news.counts) .. " of the " .. goal.item .. " goal taken out" ..
-          (news.who and (" by " .. table.concat(news.who, ", and ")) or " by hand") .. "; not put back" ..
-          (goal.status == "PAUSED_BY_OWNER" and ", and the goal is paused: nothing comes of it without" or
-            goal.status == "BLOCKED" and "" or ", the rest goes on") ..
-          (goal.status == "BLOCKED" and (". The goal is blocked, and resuming doesn't mend that: " .. (goal.reason or "?") ..
-            ". Once it is mended, resume goal " .. goal.id .. " puts them back") or (". " .. back(goal))))
-      end
-      local out = goal.parts_out
-      -- (Time it stands blocked or paused isn't time it gives nothing.)
-      if out and not M.goals.running(goal) then out.tick, out.at = game.tick, progress(goal) end
-      local rec = out and game.tick - out.tick >= WAIT and M.goals.running(goal) and storage.engineers[owner]
-      if rec and rec.entity and rec.entity.valid then
-        -- (Nothing is judged from another surface: looked at again once the engineer is there.)
-        local here = rec.entity.surface.name == goal.surface
-        if here then
-          goal.evaluated = nil
-          M.goals.evaluate(rec, goal)
-        end
-        -- (Nor is one still going up: it is built first, the spot left empty, and has a whole wait after that.)
-        local kind, p = goal_kinds.of(goal), goal.block or goal.outpost
-        local going = kind.going_up and kind.going_up(goal) or p ~= nil and not p.placed
-        if not here or going or out.going or progress(goal) > out.at or M.goals.running(goal) and not_the_part(rec, goal) then
-          out.tick, out.at, out.going = game.tick, progress(goal), going or nil
-        elseif M.goals.running(goal) then
-          goal.parts_out = nil
-          local by_name = pause(owner, goal, "it has given nothing since a part was taken out")
-          M.goals.news(owner, goal, "PART_REMOVED: the " .. goal.item .. " goal gives nothing without " ..
-            counts_text(by_name) .. ": paused. " .. back(goal))
-        end
-      end
-      if not (goal.parts_news or goal.parts_out) then table.remove(watch, i) end
-    end)
   end
 end
 

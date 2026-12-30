@@ -29,7 +29,9 @@ pub(super) const CLEAN: &str = concat!(
     "storage.base_supply=nil storage.find_index=nil storage.pads=nil storage.standing=nil storage.keep_busy={} storage.goals={} storage.drill_fed=nil storage.sources_seen=nil storage.events={} storage.pings=nil storage.request_points={} storage.find_index=nil SAID='' ",
     // (And free of a Stop: the cases that share this world call `stop`, and what is started by `jobs.start` isn't the next thing to it.)
     "for _,r in ipairs({rec,Z}) do mod('stopped').let_go(r) end ",
-    "for _,r in ipairs({rec,Z}) do r.defense={kit_on=false} end e.teleport({0,0}) Z.entity.teleport({3,20}) ",
+    // (Every engineer: the ones a case made for itself, 770 and 771, stay, and went for a stack of plates to restock their kit in the
+    // middle of another scene.)
+    "for _,r in pairs(storage.engineers) do if r~=rec and r~=Z then pcall(J.cancel,r) end r.defense={kit_on=false} end e.teleport({0,0}) Z.entity.teleport({3,20}) ",
 );
 
 const NOW: &str = "local why=SAID for _,x in ipairs(storage.events) do if x.kind=='job_done' or x.kind=='job_failed' then why=helpers.table_to_json(x.data) end end local said=why or '' ";
@@ -40,7 +42,8 @@ pub(super) struct Scene {
     pub(super) on: bool,
     pub(super) setup: &'static str,
     pub(super) act: &'static str,
-    /// Lua run every 5 ticks while the job goes on (`T`: a table that stays between them).
+    /// Lua run every 5 ticks while the job goes on (`T`: a table that stays between them; with `T.drilling` it goes on while drills are
+    /// being looked for too, which is no job).
     pub(super) meanwhile: &'static str,
     /// Lua expressions that must be true at the end (`said`: the job's result, or the refusal).
     pub(super) want: &'static [&'static str],
@@ -80,7 +83,7 @@ async fn play(server: &Server, scene: &Scene) -> R<Vec<String>> {
         wait_ticks(server, 30).await?;
         let busy = server
             .lua(&format!(
-                "{PRE} {} rcon.print(tostring(rec.job~=nil or e.crafting_queue_size>0))",
+                "{PRE} {} rcon.print(tostring(rec.job~=nil or e.crafting_queue_size>0 or T.drilling~=nil and rec.starter~=nil))",
                 scene.meanwhile
             ))
             .await?;

@@ -672,7 +672,7 @@ async fn fuel(server: &Server) -> R<()> {
     ))
     .await?;
     let state = format!(
-        "{PRE}{PADS}local o={{status=tostring(rec.auto and rec.auto.status),job=tostring(rec.job and rec.job.describe),wait=(function() for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then return g.status..' '..tostring(g.waiting and g.waiting.text)..' '..tostring(g.reason) end end end)(),pad=pad.get_item_count('{asked}'),held=e.get_item_count('{asked}'),furnaces={{}}}} for _,x in pairs(s.find_entities_filtered{{type='furnace',force=f}}) do o.furnaces[#o.furnaces+1]={{fuel=x.get_fuel_inventory().get_item_count('{asked}'),done=x.products_finished}} end rcon.print(helpers.table_to_json(o))"
+        "{PRE}{PADS}local o={{status=tostring(rec.auto and rec.auto.status),job=tostring(rec.job and rec.job.describe),wait=(function() for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then return g.status..' '..tostring(g.waiting and mod('words.init').say(g.waiting.text))..' '..tostring(g.reason) end end end)(),pad=pad.get_item_count('{asked}'),held=e.get_item_count('{asked}'),furnaces={{}}}} for _,x in pairs(s.find_entities_filtered{{type='furnace',force=f}}) do o.furnaces[#o.furnaces+1]={{fuel=x.get_fuel_inventory().get_item_count('{asked}'),done=x.products_finished}} end rcon.print(helpers.table_to_json(o))"
     );
     let mut now = server.lua_json(&state).await?;
     for _ in 0..150 {

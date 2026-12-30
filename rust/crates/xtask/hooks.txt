@@ -18,6 +18,7 @@ job/jobs.far_note tool/tools_advice
 job/jobs.get_items tool/tools_action
 job/jobs.import_note tool/tools_advice
 job/jobs.insert_equipment combat/defense_vehicle
+job/jobs.kinds.arm combat/arm
 job/jobs.kinds.clear combat/clear_job
 job/jobs.kinds.drive combat/vehicle
 job/jobs.kinds.equip combat/defense_status
@@ -31,12 +32,10 @@ job/jobs.on_auto_finished auto/autopilot
 job/jobs.look combat/defense_reaction
 job/jobs.on_defense_finished combat/defense_fortify
 job/jobs.on_placed events/events_wiring
-job/jobs.on_quiet_finished crew/corpse
 job/jobs.place_guard events/events_wiring
 job/jobs.plan_fetch tool/tools_recipes
 job/jobs.plan_gather tool/tools_recipes
 job/jobs.range_note combat/defense_artillery
-job/jobs.restore_aim combat/defense_vehicle
 job/jobs.saving_plates tool/tools_action
 job/jobs.to_hand tool/tools_action
 job/tasks.on_changed net/bridge_chat
@@ -49,14 +48,10 @@ production/goals.drop_job events/events_wiring
 production/goals.how_to_get tool/tools_advice
 production/goals.on_change auto/autopilot
 production/goals.on_unblocked auto/autopilot
-production/goals.parts_forget events/events_wiring
-production/goals.parts_removed events/events_wiring
-production/goals.parts_restore events/events_wiring
 knowledge/parts.adopt_works auto/autopilot_rebuild # (loading an older save binds keep-busy's works with the goals' parts; production can't require auto, which knows the plans)
 knowledge/parts.fluid_adopt events/events_wiring
 knowledge/parts.fluid_built events/events_wiring
 knowledge/parts.fluid_restore events/events_wiring
 knowledge/parts.fluid_taken events/events_wiring
-knowledge/parts.goals events/events_wiring
 ui/gui.models_of net/bridge_models
 ui/gui.picker_source crew/roster

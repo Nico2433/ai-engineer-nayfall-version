@@ -1,4 +1,5 @@
 -- Job part, making: the give/make-steps planner (raw needs, smelting batches, drills fed) and start_making.
+local words = require("scripts.words.init")
 local containers = require("scripts.core.containers")
 local shared = require("scripts.job.jobs_shared")
 local handcraft = require("scripts.core.handcraft")
@@ -11,6 +12,7 @@ local ground = require("scripts.job.ground")
 local drills = require("scripts.core.drills")
 local rates = require("scripts.core.rates")
 local smelter = require("scripts.core.smelter")
+local feed = require("scripts.job.feed")
 local sources = require("scripts.knowledge.sources")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -248,13 +250,13 @@ local function furnace_steps(rec, smelts, steps, exclude)
       local fuel = goals.burner_fuel(f.proto, e.surface, e.force, home_of(rec))
       if not fuel then
         local ask = goals.fuel_ask(f.proto, e.surface, e.force, home_of(rec), rec)
-        return nil, "nothing here burns in a " .. f.proto.name .. (ask and (": it " .. ask) or "")
+        return nil, {code = "nothing_burns", machine = f.proto.name, because = ask}
       end
       local energy = 0
       for _, s in ipairs(smelts) do energy = energy + s.runs * s.recipe.energy / #furnaces end
       local needed = energy / f.proto.get_crafting_speed() * rates.burner_watts(f.proto)
       local n = math.ceil((needed - f.stored) / prototypes.item[fuel].fuel_value)
-      local out = n > 0 and f.entity and smelter.fuel_out(f.entity, fuel)
+      local out = n > 0 and f.entity and feed.fuel_out(f.entity, fuel)
       if out then
         -- (Another fuel in its slot, too little of it: taken back, or ours doesn't go in.)
         steps[#steps + 1] = out
@@ -373,7 +375,7 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back,
     end
   end
   if #missing > 0 then
-    return nil, "it needs " .. table.concat(missing, ", ") .. ", which can't be mined, smelted or hand-crafted here"
+    return nil, {code = "no_hand_source", missing = missing}
   end
   if #asks > 0 then return nil, table.concat(asks, ". "), nil, true end
   if #starter > 0 then
@@ -396,9 +398,9 @@ local function make_steps(rec, item, count, player, drills_ready, exclude, no_ki
   if not steps and not by_build_order(rec) and craft_queue.give_way(rec, function(back)
     return plan_steps(rec, item, count, player, drills_ready, exclude, back, no_kit) ~= nil
   end) then
-    return plan_steps(rec, item, count, player, drills_ready, exclude, nil, no_kit)
+    steps, why, ores, ask = plan_steps(rec, item, count, player, drills_ready, exclude, nil, no_kit)
   end
-  return steps, why, ores, ask
+  return steps, why and words.say(why), ores, ask
 end
 M.make_steps = make_steps -- for test-game (give needs a player, which a headless test has none of)
 

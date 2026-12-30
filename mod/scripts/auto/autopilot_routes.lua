@@ -1,5 +1,6 @@
 -- Which route keep-busy takes (vanilla build order or general goals) and the general route: route, goal_making, autonomous rates, reconcile_science (goal science), carry_out, general, settle.
 
+local words = require("scripts.words.init")
 local base_supply = require("scripts.job.base_supply")
 local util = require("scripts.core.util")
 local core_labs = require("scripts.core.labs")
@@ -265,9 +266,9 @@ function P.carry_out(rec, w, intent)
       if hold then return nil, pollution.HOLDING .. hold end
       local rate = M.autonomous_rate(rec, w, tech, intent.pack)
       local hung = block_goal.by_itself.auto(rec, intent.pack, rate, M.STALL_TICKS)
-      if not hung and not goals.planned(rec, intent.pack, rate) then return nil, "planning " .. intent.pack end
+      if not hung and not goals.planned(rec, intent.pack, rate) then return nil, {code = "planning_pack", item = intent.pack} end
       s.replanned[intent.pack] = rev
-      if hung == "wait" then return nil, "waiting to hang " .. intent.pack .. " from the bus, after the block being built" end
+      if hung == "wait" then return nil, {code = "waiting_to_hang", item = intent.pack} end
       local ok, added = true, hung
       if not hung then ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS") end
       if not ok then util.unexpected("goal " .. intent.pack, added) end
@@ -276,7 +277,7 @@ function P.carry_out(rec, w, intent)
       if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(rate) .. ") for " .. intent.tech .. ".") end
     end
     if goals.running(goal) then
-      return nil, "automating " .. intent.pack .. " (" .. goal.id .. " " .. goal.status:lower() .. ")"
+      return nil, {code = "automating_pack", item = intent.pack, goal = goal.id, status = goal.status:lower()}
     end
     if goal.origin == "PLAYER" then
       return nil, nil, "your goal for " .. intent.pack .. " is " .. goal.status:lower() .. "; left as it is", "CANT", nil,
@@ -532,6 +533,7 @@ function P.pursue(rec, w, r, intent, goal_why)
   r.ordinal = M.milestones.ordinal(goals.here(rec), e.surface.name)
   r.next_check = intent.ready_at
   local act, why, give_up, code, ask, owner = M.carry_out(rec, w, intent)
+  give_up = give_up and words.say(give_up) -- (kept by milestones and said: as words from here)
   local held = act and pollution.held(rec, act)
   if held then act, why = nil, held end
   r.progress = M.progress_of(rec, intent)
@@ -554,11 +556,11 @@ function P.pursue(rec, w, r, intent, goal_why)
     return nil, {state = "needs_owner", say = step}
   end
   if not give_up then
-    local say = M.milestones.text(intent, game.tick) .. ((why or goal_why) and (": " .. (why or goal_why)) or "")
+    local say = M.milestones.text(intent, game.tick) .. ((why or goal_why) and (": " .. words.say(why or goal_why)) or "")
     if stalled(rec, intent) then
       state(rec).stall[intent.key] = nil
-      if M.milestones.skip_for(rec, intent.key, "nothing to do for it for a while: " .. (why or goal_why or "waiting")) then
-        tell(rec, "Setting " .. intent.text .. " aside for now: " .. (why or goal_why or "waiting") .. ".")
+      if M.milestones.skip_for(rec, intent.key, "nothing to do for it for a while: " .. words.say(why or goal_why or "waiting")) then
+        tell(rec, "Setting " .. intent.text .. " aside for now: " .. words.say(why or goal_why or "waiting") .. ".")
       end
       return nil
     end
@@ -602,7 +604,7 @@ function P.settle(rec, r, st, reason, action)
       {surface = rec.entity.surface.name, reason = reason, told_owner = st == "needs_owner" or nil})
   end
   if action then return action end
-  return nil, "Autopilot here: " .. (st == "needs_owner" and ("waiting for you to " .. reason) or reason)
+  return nil, {code = "autopilot_here", reason = reason, needs_owner = st == "needs_owner" or nil}
 end
 
 function P.init(facade) M = facade end

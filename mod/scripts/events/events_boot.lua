@@ -17,6 +17,7 @@ local tasks = require("scripts.job.tasks")
 local block_build = require("scripts.production.block_build")
 local obtain = require("scripts.job.obtain")
 local look = require("scripts.job.look")
+local arm = require("scripts.combat.arm")
 local stopped = require("scripts.crew.stopped")
 
 -- Who keeps names of items, ores, recipes, technologies or planets in the save. After a change of mods each says what becomes of its own that
@@ -80,6 +81,7 @@ guard.on_configuration_changed(function(data)
   engineer.migrate() -- first: the GUI and goal migrations and everything after address engineers by id
   obtain.migrate()
   look.migrate()
+  arm.migrate() -- (after the looks: one of an arming's was a list of steps too)
   gui.migrate()
   goals.migrate(own and own.old_version)
   tasks.migrate()

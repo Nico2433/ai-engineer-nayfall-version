@@ -19,6 +19,7 @@ local clear_edge = require("scripts.combat.clear_edge")
 local clear_walk = require("scripts.combat.clear_walk")
 local gunproto = require("scripts.core.gun_proto")
 local clear_estimate = require("scripts.combat.clear_estimate")
+local motion = require("scripts.crew.motion")
 local alive = clear_scan.alive
 local worm_range = clear_scan.worm_range
 local foes = clear_scan.foes
@@ -41,7 +42,7 @@ local function switch(m, on)
   local v = m.vehicle
   if m.was == nil then m.was = spider_aim.owners(v, m) end
   if m.on ~= on then
-    v.vehicle_automatic_targeting_parameters = {auto_target_without_gunner = on, auto_target_with_gunner = on}
+    spider_aim.set(v, on)
     m.on = on
   end
 end
@@ -71,7 +72,7 @@ local function send_home(m, why)
   m.homing = true
   if m.vehicle.valid then
     restore(m)
-    m.vehicle.autopilot_destination = m.start
+    motion.send(m.vehicle, m.start)
   end
 end
 
@@ -290,7 +291,7 @@ local function watch(rec, job)
     local who = not m.gone and v.valid and route.occupant(v)
     if who and who ~= e then
       restore(m)
-      v.autopilot_destination = nil
+      motion.stop(v)
       m.gone, m.ended, m.why = true, true, route.who(who) .. " got into it"
     end
   end
@@ -303,8 +304,8 @@ local function watch(rec, job)
       if v.health < v.max_health * HURT then send_home(m, "below " .. math.floor(HURT * 100) .. "% health")
       elseif rounds(v) == 0 then send_home(m, "out of ammo")
       else fighting[#fighting + 1] = m end
-    elseif m.homing and not job.returning and v.valid and not v.autopilot_destination and util.distance(v.position, m.start) > 6 then
-      v.autopilot_destination = m.start -- (its way was taken from it)
+    elseif m.homing and not job.returning and v.valid and util.distance(v.position, m.start) > 6 then
+      motion.keep(v, m.start) -- (its way was taken from it)
     end
   end
   return fighting
@@ -329,7 +330,7 @@ function stages.fleet(rec, job)
     for _, m in ipairs(job.fleet) do
       if not m.gone and m.vehicle.valid then
         if util.distance(m.vehicle.position, m.start) > 6 then
-          if not m.vehicle.autopilot_destination then m.vehicle.autopilot_destination = m.start end
+          motion.keep(m.vehicle, m.start)
           out = true
         end
       end
@@ -379,7 +380,7 @@ function stages.fleet(rec, job)
     else
       switch(m, true)
       if util.distance(v.position, m.spot) > 3 then
-        if not v.autopilot_destination then v.autopilot_destination = m.spot end
+        motion.keep(v, m.spot)
       end
     end
   end
@@ -390,7 +391,7 @@ function M.release(job)
   for _, m in ipairs(job.fleet or {}) do
     if m.vehicle.valid and not m.gone then
       restore(m)
-      m.vehicle.autopilot_destination = nil
+      motion.stop(m.vehicle)
       m.spot = nil
     end
   end

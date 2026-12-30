@@ -23,7 +23,7 @@ end
 
 -- The solid items a bus would have to bring and doesn't, nearest the block's own recipes first: walking from the product
 -- down the chosen recipes, the first ingredient of each branch that no assembling machine here would make (a plate, an ore).
--- "a (for b) and c", or nil: nothing missing, a fluid among them, or the product isn't an assembling machine's.
+-- {{name, of = what takes it (nil: the product itself)}}, or nil: nothing missing, a fluid among them, or the product isn't an assembling machine's.
 local function not_carried(job, p, force)
   local by = {}
   for _, e in ipairs(p.recipes) do by[e.item] = e end
@@ -44,12 +44,12 @@ local function not_carried(job, p, force)
   if fluid or not next(missing) then return nil end
   local out = {}
   for _, name in ipairs(sorted.keys(missing)) do
-    out[#out + 1] = missing[name] == job.item and name or name .. " (for " .. missing[name] .. ")"
+    out[#out + 1] = {name = name, of = missing[name] ~= job.item and missing[name] or nil}
   end
-  return table.concat(out, " and ")
+  return out
 end
 
--- The plan from the finished search: {steps, machines} (block_shape's), or nil, why no block makes the item, and true when
+-- The plan from the finished search: {steps, machines} (block_shape's), or nil, why (a reason: words/) no block makes the item, and true when
 -- it is only for want of items the bus doesn't carry.
 local function chosen(job, g, force)
   local item = job.item
@@ -58,24 +58,24 @@ local function chosen(job, g, force)
   if job.recipe then
     local used = false
     for _, e in ipairs(p.recipes) do used = used or e.recipe == job.recipe end
-    if not used then return nil, "the recipe " .. job.recipe .. " is no step of making " .. item .. " from this bus" end
+    if not used then return nil, {code = "recipe_no_step", recipe = job.recipe, item = item} end
   end
   local lacks = not_carried(job, p, force)
-  if lacks then return nil, item .. " takes " .. lacks .. ", which no line of the bus carries", true end
+  if lacks then return nil, {code = "bus_lacks", item = item, lacks = lacks}, true end
   for _, r in ipairs(p.raw) do
-    if not job.supplied[r.item] then return nil, item .. " takes " .. r.item .. ", which no line of the bus carries" end
+    if not job.supplied[r.item] then return nil, {code = "bus_lacks", item = item, lacks = {{name = r.item}}} end
   end
   local steps, machines = {}, {}
   for _, e in ipairs(p.recipes) do
     if e.kind == "fluid" or e.fluid or e.machine_type ~= "assembling-machine" then
-      return nil, e.item .. " (recipe " .. e.recipe .. ") isn't made by an assembling machine from solids: not in a block yet"
+      return nil, {code = "not_from_solids", item = e.item, recipe = e.recipe}
     end
     -- (A block can't wait on research: the usual way researches first.)
-    if not force.recipes[e.recipe].enabled then return nil, "the recipe " .. e.recipe .. " isn't researched yet" end
+    if not force.recipes[e.recipe].enabled then return nil, {code = "recipe_unresearched", recipe = e.recipe} end
     steps[e.item] = facts.step(e.item, e.recipe, e.machine, force)
     machines[e.machine] = machines[e.machine] or facts.machine(e.machine)
   end
-  if not steps[item] then return nil, "nothing makes " .. item .. " by recipe here" end
+  if not steps[item] then return nil, {code = "no_recipe_makes", item = item} end
   local parts, why = columns.parts({product = item, steps = steps}, 1)
   if not parts then return nil, why end
   return {steps = steps, machines = machines}
@@ -103,8 +103,9 @@ end
 
 -- The plan `found` (M.step's) with the machines that can be had (`tier`: goals.part_tier): a step whose machine can't takes
 -- the fastest one that can. Returns it and, when a machine was changed, a sentence a change saying why. With none that
--- can, the planned one stays: the build waits for it and names what is missing.
-function M.had(found, force, surface, tier)
+-- can, the planned one stays: the build waits for it and names what is missing. `stuff`: the same of an item as a material (what a
+-- machine is made of), so that the sentence names what the machine's own bill found missing.
+function M.had(found, force, surface, tier, stuff)
   local steps, machines, notes, said = {}, {}, {}, {}
   for _, item in ipairs(sorted.keys(found.steps)) do
     local step = found.steps[item]
@@ -124,7 +125,7 @@ function M.had(found, force, surface, tier)
       local why = "the " .. step.machine .. " can't be had here"
       local r = handcraft.item_recipe(force, fact.item)
       for _, i in ipairs(r and r.ingredients or {}) do
-        if i.type == "item" and tier(i.name) > 0 then why = "there is no " .. i.name .. " for the " .. step.machine break end
+        if i.type == "item" and stuff(i.name) > 0 then why = "there is no " .. i.name .. " for the " .. step.machine break end
       end
       local note = "With " .. name .. ": " .. why .. "."
       if not said[note] then said[note], notes[#notes + 1] = true, note end
@@ -160,7 +161,7 @@ function M.spec(opts)
   end
   local found, why = opts.found
   if not found then
-    if opts.bus[item] then return nil, item .. " is already a line of the bus" end
+    if opts.bus[item] then return nil, {code = "already_line", item = item} end
     local job = M.search(item, opts.bus, force, opts.surface, opts.center or force.get_spawn_position(opts.surface))
     repeat found, why = M.step(job) until found ~= nil
     if not found then return nil, why end

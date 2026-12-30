@@ -3,6 +3,8 @@
 
 
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
+local classes = require("scripts.words.classes")
 local gone = require("scripts.core.gone")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
@@ -51,31 +53,25 @@ function P.init(M, shared)
     return {code = wake.code, wait = math.min(wake.wait * 2, SITE_WAIT_MAX), from = game.tick, stamp = ground_stamp(rec)}
   end
 
-  local PERMANENT = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}
-
   function M.note_waiting(rec, goal, action, why)
     -- (Searched for again by itself, and the site is there now: said only here.)
     if goal.wake and goal.wake.trying and goal.block and goal.status == "ACTIVE" then
       goal.wake = nil
       if M.on_unblocked then M.on_unblocked(rec, goal) end
     end
-    if action or goal.status ~= "ACTIVE" or type(why) ~= "string" or why:find("^checking the ") then
+    if action or goal.status ~= "ACTIVE" or not why or classes.is(why, "checking") then
       goal.waiting = nil
       return
     end
-    local text = why:gsub("^waiting for ", "")
-    -- (The same wait whatever the counts in it: "12 more iron-plate", then "11 more".)
-    local kind = text:gsub("%d+", "#")
+    local text = words.waited(why) -- (a reason, or the sentence: goals_view says it)
+    local kind = classes.kind(text)
     if goal.waiting and goal.waiting.kind == kind then goal.waiting.text = text
     else goal.waiting = {text = text, kind = kind, since = game.tick} end
     -- (Not while a lost part of it is out: the rest stands, and blocked it would be planned again, a second set beside it.)
     if game.tick - goal.waiting.since >= M.WAIT_BLOCK_TICKS and not goal.lost then
-      for _, pattern in ipairs(PERMANENT) do
-        if why:find(pattern) then
-          goal.waiting = nil
-          M.block(rec, goal, "NO_MATERIAL", "it has waited ten minutes and nothing here gives it: " .. why)
-          return
-        end
+      if classes.is(why, "permanent") then
+        goal.waiting = nil
+        M.block(rec, goal, "NO_MATERIAL", "it has waited ten minutes and nothing here gives it: " .. words.say(why))
       end
     end
   end
@@ -114,10 +110,11 @@ function P.init(M, shared)
   end
 
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
-  -- `gun`: {x, y} of another force's gun that a walk for it was refused for.
+  -- `text`: a reason, or its sentence. `gun`: {x, y} of another force's gun that a walk for it was refused for.
   function M.block(rec, goal, code, text, gun)
+    text = words.say(text) -- (a reason or the sentence itself: kept as words, for the goal's status)
     local nest, resource
-    if SITELESS[code] then nest, resource = nest_in_the_way(rec, goal) end
+    if SITELESS[code] and goal.ground_taken ~= game.tick then nest, resource = nest_in_the_way(rec, goal) end
     if nest then
       local at = math.floor(nest.at.x) .. "," .. math.floor(nest.at.y)
       text = "an enemy " .. nest.enemy .. " at " .. at .. " holds " .. (resource and ("the " .. resource .. " by it") or "ground near home") ..
@@ -261,7 +258,7 @@ function P.init(M, shared)
     if goal.paused_from == "BLOCKED" then return M.come_back(id, goal) end
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
     -- (Paused over a part a player took out, and told to go on: it is wanted back.)
-    if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
+    if goal.status == "PAUSED_BY_OWNER" then parts.restore(goal) end
     goal.status, goal.paused_from, goal.reason, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil
     goal.paused_by, goal.wake = nil, nil
     if goal.status == "ACTIVE" then runs_anew(goal) end
@@ -271,7 +268,7 @@ function P.init(M, shared)
   -- A paused goal that comes back by itself (the block that stood in for it is gone, keep-busy is on again): as it was, a
   -- blocked one with its reason and blockers.
   function M.come_back(id, goal)
-    if goal.status == "PAUSED_BY_OWNER" and M.parts_restore then M.parts_restore(goal) end
+    if goal.status == "PAUSED_BY_OWNER" then parts.restore(goal) end
     goal.status, goal.paused_from, goal.paused_by = goal.paused_from or "ACTIVE", nil, nil
     if goal.status == "ACTIVE" then runs_anew(goal) end
     M.touch(goal, id)
@@ -281,7 +278,7 @@ function P.init(M, shared)
   -- wanted again.
   function M.asked_again(id, goal)
     local paused = goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER"
-    if M.parts_removed and M.parts_removed(goal) > 0 then M.parts_restore(goal) end
+    if parts.removed(goal) > 0 then parts.restore(goal) end
     if not paused then return end
     local blocked = goal.paused_from == "BLOCKED"
     M.take_up(id, goal)
@@ -315,13 +312,14 @@ function P.init(M, shared)
     if replaced then goal.replaced = true end
     M.touch(goal, id)
     goal_kinds.release(goal)
-    if M.parts_forget then M.parts_forget(goal) end
+    parts.forget(goal)
     end_work(id, goal)
   end
 
   -- Paused (or `status`, PAUSED_BY_OWNER): taken up again where it was (M.take_up). A farm lets go of its tower. `by`: who
   -- did, kept on the goal: "autopilot" (its switch, a block on the bus), else a player (a save without it too).
   function M.pause(id, goal, status, by)
+    if goal.status == "PAUSED" and not status then goal.paused_by = by or "player" return end -- (paused already: by whom changes)
     goal.paused_from, goal.status, goal.paused_by = goal.status, status or "PAUSED", by or "player"
     goal_kinds.release(goal)
     end_work(id, goal)
@@ -480,7 +478,7 @@ function P.init(M, shared)
       if n > 0 then short[#short + 1] = n .. " " .. name end
     end
     rec.unlock_short = {bill = bill, tick = game.tick}
-    M.block(rec, goal, "NO_INGREDIENT", why .. "; bring ore, plates, or the parts themselves (" .. table.concat(short, ", ") .. ")")
+    M.block(rec, goal, "NO_INGREDIENT", words.say(why) .. "; bring ore, plates, or the parts themselves (" .. table.concat(short, ", ") .. ")")
   end
 
   -- A blocked goal whose kind says it can go on as it stands (`again`: an empty farm with a seed to be had) is taken up. Whether it was.
@@ -665,7 +663,7 @@ function P.init(M, shared)
   -- Nothing of the goal's layout is kept: what stands of it, if anything, stays on the map.
   local function let_go(goal)
     goal_kinds.release(goal)
-    if M.parts_forget then M.parts_forget(goal) end
+    parts.forget(goal)
     for _, key in ipairs({"block", "farm", "outpost", "line", "fluid", "kit", "recycle", "recipe", "add_recipe", "alternatives", "harvests", "awaits", "short_of", "outside",
         "column_search", "fluid_search", "fluid_cache", "row_retries", "full", "parts", "parts_news", "waiting", "failed"}) do goal[key] = nil end
     goal.tasks = {}

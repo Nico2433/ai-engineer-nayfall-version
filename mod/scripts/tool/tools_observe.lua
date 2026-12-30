@@ -54,6 +54,34 @@ local stopped = require("scripts.crew.stopped")
 local plant_note = advice.plant_note
 local nearest_water, shore_next_to, power_spot = power.nearest_water, power.shore_next_to, power.spot
 
+-- Belts are most of a base (18,000 of 21,000 things on one save): counted by the game and their nearest looked for outward,
+-- instead of each being read. `FURTHER_READ`: the other types, read one by one.
+local FURTHER_READ = {}
+for _, t in ipairs(FURTHER_TYPES) do if t ~= "transport-belt" then FURTHER_READ[#FURTHER_READ + 1] = t end end
+
+local function further_belts(e, radius, kinds)
+  local function filter(name, r) return {position = e.position, radius = r, force = e.force, name = name} end
+  for name in pairs(prototypes.get_entity_filtered{{filter = "type", type = "transport-belt"}}) do
+    local count = e.force.get_entity_count(name) > 0 and e.surface.count_entities_filtered(filter(name, FURTHER_RADIUS)) or 0
+    if count > 0 then
+      for _, x in ipairs(e.surface.find_entities_filtered(filter(name, radius))) do
+        if util.distance(e.position, x.position) <= radius then count = count - 1 end
+      end
+    end
+    local r, step, best, least = radius, 8, nil, nil
+    while count > 0 and not best and r < FURTHER_RADIUS do
+      r, step = math.min(r + step, FURTHER_RADIUS), step * 4
+      for _, x in ipairs(e.surface.find_entities_filtered(filter(name, r))) do
+        local d = util.distance(e.position, x.position)
+        if d > radius and (not least or d < least) then best, least = x, d end
+      end
+    end
+    if best then
+      kinds[name] = {name = name, count = count, distance = least, nearest = util.pos(best.position), status = util.status_name(best.status)}
+    end
+  end
+end
+
 local function machine_details(entity)
   local d = {name = entity.name, position = util.pos(entity.position), status = util.status_name(entity.status)}
   -- (Where machines freeze: what heats here and the nearest heat.)
@@ -154,13 +182,13 @@ local function ghost_summary(rec, found)
     if i <= 8 then out[#out + 1] = {name = k.name, count = k.count, nearest = k.nearest} end
   end
   local now, missing = 0, {}
-  local chests -- (those it may take from, as a blueprint's bill and the ghosts job count them: listed once, when something is short)
+  local of -- (what the ghosts job would take, as a blueprint's bill counts it; asked only of what the pack is short of)
   for _, n in pairs(need) do
     local id = {name = n.item, quality = n.quality}
     local have = e.get_item_count(id)
     if have < n.ghosts * n.per then
-      chests = chests or jobs.allowed_chests(rec)
-      for _, chest in ipairs(chests) do have = have + chest.get_item_count(id) end
+      of = of or jobs.have(rec, "build", {by = rec.owner})
+      have = have + of(n.item, n.ghosts * n.per - have, n.quality)
     end
     local can = math.min(n.ghosts, math.floor(have / n.per))
     now = now + can
@@ -383,7 +411,7 @@ tools.observe = function(rec, args)
   -- kind, counted, with the nearest one (a list of the nearest few left a far power plant out).
   local kinds = {}
   for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = FURTHER_RADIUS,
-      force = e.force, type = FURTHER_TYPES}) do
+      force = e.force, type = FURTHER_READ}) do
     local d = util.distance(e.position, entity.position)
     if d > radius and not entity.name:find("^crash%-site") then
       local k = kinds[entity.name]
@@ -397,12 +425,13 @@ tools.observe = function(rec, args)
       end
     end
   end
+  further_belts(e, radius, kinds)
   local further = {}
   for _, k in pairs(kinds) do
     k.distance = math.floor(k.distance)
     further[#further + 1] = k
   end
-  table.sort(further, function(a, b) return a.distance < b.distance end)
+  table.sort(further, function(a, b) if a.distance ~= b.distance then return a.distance < b.distance end return a.name < b.name end)
   result.buildings_further_away = #further > 0 and further or nil
   -- The nearest enemy's distance from the engineer, so the AI doesn't have to work it out.
   if enemies.distance then

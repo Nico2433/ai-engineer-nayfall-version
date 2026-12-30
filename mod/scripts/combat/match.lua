@@ -1,6 +1,7 @@
 -- The match on foot: whether the engineer comes through `units` (nothing spawns more) with the guns, armor and health it has,
 -- and the sums it stands on. It reads, and changes nothing. A sally, a hunt and an order ask "apart" (the units of a whole radius
 -- don't come at once: crowd by crowd); what is already coming at it is asked "together".
+local words = require("scripts.words.init")
 local arms = require("scripts.knowledge.arms")
 local geometry = require("scripts.core.geometry")
 local gunproto = require("scripts.core.gun_proto")
@@ -140,7 +141,7 @@ local function outmatched(rec, units)
       proto = u.prototype
       seen[name] = proto
       local unread = threat.bite(proto).unread
-      if unread then return "the harm of " .. name .. " can't be read: " .. unread, math.huge end
+      if unread then return words.say({code = "harm_unread", unit = name, because = unread}), math.huge end
     end
     list[i] = {name = name, proto = proto, health = u.health, d = geometry.distance(at, p)}
   end

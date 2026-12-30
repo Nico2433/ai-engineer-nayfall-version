@@ -68,7 +68,7 @@ const SIDES: &str = "storage.round = {} pack(100) e.insert{name = 'automation-sc
     local fu, lab = own('stone-furnace', 34, 16), own('lab', 60, 16) own('substation', 60, 20) own('electric-energy-interface', 63, 20) \
     local worms = {} for i = 1, 4 do worms[i] = s.create_entity{name = 'behemoth-worm-turret', position = {100, 4 + i * 4}, force = 'enemy'} end \
     local calm, memory, had = mod('knowledge/calm'), mod('memory'), rec.memory \
-    local o = {furnace = calm.walk(e, fu.position), lab = calm.walk(e, lab.position)} \
+    local o = {furnace = calm.may(e, fu.position, 'work').code or 'safe', lab = calm.may(e, lab.position, 'work').code or 'safe'} \
     local function pass(first, second) rec.memory, rec.keep_at, rec.own_view, storage.sources_seen = nil, nil, nil, nil \
       for i, k in ipairs({first, second}) do memory.add(rec, 'order', 'keep fed ' .. i, nil, nil, nil, k) end \
       local a = mod('autopilot_keep').action(rec) return a and a.args.steps[1].item or 'nothing' end \

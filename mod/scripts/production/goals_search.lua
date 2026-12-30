@@ -271,15 +271,15 @@ local function enter(m, item, depth, kind)
   -- (The item's own recipe first: another name has to beat it, not only what is best by then.)
   local order = {}
   for _, name in ipairs(candidates) do table.insert(order, name == item and 1 or #order + 1, name) end
-  m.frames[#m.frames + 1] = {key = key, item = item, kind = kind, depth = depth, candidates = candidates, order = order, ci = 1,
+  -- (A copy: the frames and what comes of them may go into the save, the graph's own list is kept for the load.)
+  m.frames[#m.frames + 1] = {key = key, item = item, kind = kind, depth = depth, candidates = copies.shallow(candidates), order = order, ci = 1,
     pump = pump, hand = hand}
 end
 
 -- Whether `o` beats the best of frame `f` so far, and the item's own recipe.
 local function wins(f, o) return (not f.best or better(o, f.best)) and (not f.own or better(o, f.own)) end
 
--- Recipe `name` for frame `f`'s item before its ingredients: {recipe, research, blockers, size, renamed, plain} and the recipe, or
--- nil when it can't win.
+-- Recipe `name` for frame `f`'s item before its ingredients: {recipe, research, blockers, size, renamed, plain}, or nil when it can't win.
 local function weigh(ctx, name, f)
   local item = f.item
   local g = ctx.g
@@ -345,18 +345,21 @@ local function weigh(ctx, name, f)
   -- same one is chosen, ties too; an item with hundreds of recipes - a big pack's crushing and matter recipes - isn't walked through for
   -- each.)
   if not wins(f, o) then return nil end
-  return o, r
+  return o
 end
 
+-- The ingredient frame `f` is at, or nil past the last. (Asked of the graph: its facts are no part of the search, which is saved.)
+local function ingredient(m, f) return m.ctx.g.recipe(f.o.recipe).ingredients[f.ii] end
+
 -- An ingredient's result merged into the frame's candidate, which is dropped once it can't beat the best.
-local function take(f, result)
+local function take(m, f, result)
   f.cut = f.cut or result.cut and true
   merge(f.o, result)
   -- (It needs something already being made further up, or what can only be had so: it goes round. See goals_rank.)
   if result.round or (f.o.cycle and next(f.o.cycle)) then f.o.round = true end
   if result.hand then f.o.hand = true end
   if f.hand and f.o.hand then
-    f.why = f.why or {recipe = f.o.recipe, text = "it takes " .. f.r.ingredients[f.ii].name .. ", which is only picked up by hand here"}
+    f.why = f.why or {recipe = f.o.recipe, text = "it takes " .. ingredient(m, f).name .. ", which is only picked up by hand here"}
     f.o, f.ci = nil, f.ci + 1
   elseif not wins(f, f.o) then
     f.o, f.ci = nil, f.ci + 1
@@ -394,8 +397,7 @@ local function close(m, f)
       or {research = {}, blockers = {{code = "NO_SOURCE", what = item, text = fluid and
       ("no recipe, resource or " .. item .. " tiles near home give " .. item) or (sources.launch_text(item) and (item .. ": " .. sources.launch_text(item)) or "no recipe or resource makes " .. item)}}, size = 0}
   end
-  -- (A copy: the result may go into the save, the graph's own list is kept for the load.)
-  best.alternatives = not best.source and #f.candidates > 1 and copies.shallow(f.candidates) or nil
+  best.alternatives = not best.source and #f.candidates > 1 and f.candidates or nil
   -- (Also after a cycle: whether an item is an import doesn't depend on the way it was reached. Never a fluid.)
   if not fluid then best = imported(ctx, item, f.depth, best) end
   m.stack[key] = nil
@@ -416,21 +418,21 @@ end
 local function step(m)
   local f = m.frames[#m.frames]
   if f.o then
-    local i = f.r.ingredients[f.ii]
+    local i = ingredient(m, f)
     if not i then
       if not f.o.renamed then f.own = f.o end
       f.best, f.o, f.ci = f.o, nil, f.ci + 1
     else
       local result = enter(m, i.name, f.depth + 1, i.type)
-      if result then take(f, result) end
+      if result then take(m, f, result) end
     end
   elseif f.ci <= #f.order then
-    local o, r = weigh(m.ctx, f.order[f.ci], f)
-    if o then f.o, f.r, f.ii = o, r, 1 else f.ci = f.ci + 1 end
+    local o = weigh(m.ctx, f.order[f.ci], f)
+    if o then f.o, f.ii = o, 1 else f.ci = f.ci + 1 end
   else
     local result = close(m, f)
     local parent = m.frames[#m.frames]
-    if parent then take(parent, result) else m.result = result end
+    if parent then take(m, parent, result) else m.result = result end
   end
 end
 

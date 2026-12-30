@@ -47,11 +47,8 @@
 4 destroy job/travel_ride: its own copy rocket, and the pod on arrival
 2 destroy production/block_build: the block's own ghosts
 3 destroy production/block_parts: the block's own ghosts (others' are marked `theirs` and left)
-6 driving combat/clear_fleet: spidertron remote for a fight: occupant checked, targeting restored
-1 driving combat/clear_job: brakes its own car
-1 driving crew/engineer_body: gets out when the job ends
-1 driving crew/ship: the engineer as a cargo pod's passenger
-1 driving job/travel_ride: leaves the pod on arrival
+1 seat crew/ship: the engineer as a cargo pod's passenger
+1 seat job/travel_ride: leaves the pod on arrival
 1 enemy combat/clear_estimate: is_enemy is the engine's answer, cease-fire and friends included
 2 first-product core/group: names a standing group by one product; who makes what is knowledge/index's, by handcraft.gives
 2 first-product core/smelter: only a tie-break, the recipe named as its main product first
@@ -70,13 +67,9 @@
 2 flags ui/director: the watched body kept safe, restored after
 1 free auto/autopilot: says there is work left to report, claims nothing
 1 free auto/autopilot_decide: keep-busy's own refuelling trip never holds an order something already waits on
-1 free combat/clear_job: a clear under way fetches nothing over an order that waits
-1 free combat/clear_stages: a fight under way makes nothing over an order that waits
-1 free combat/defense_status: a defense request adds no fetch of its own over an order that waits: a player's tool
 1 free combat/kit_stock: a pass that did nothing is remembered as such, claims nothing
 1 free job/tasks: says once that a task waits for another planet, claims nothing
 1 free tool/tools_deconstruct: a player's tool refusing over an order that runs
-1 free tool/tools_combat: a clear that will fetch nothing over an order that waits has no look to wait for: a player's tool
 2 guard combat/clear_walk: a hunt's own job reads the place it goes to
 6 guard combat/sally: the hunt's own list of what bites, until it joins the places' record
 5 guard knowledge/guard_places: an older save's per-engineer lists, taken in once
@@ -97,7 +90,6 @@
 3 put-down production/block_taps: swaps a belt of a running bus, in one tick or not at all
 1 refuge combat/clear_stages: a clear that flees with no spot takes safe_spot's: refuge commit 6
 2 refuge combat/clear_walk: safe_spot, the clear's own way to flee, and its asker: refuge commit 6
-2 refuge combat/defense_reaction: kiting's lean toward turrets or home: refuge commit 4
 4 refuge knowledge/calm: where a walk or a trip turns back: refuge commit 5
 1 research production/cells_feed: reads the queue to stock packs
 2 research tool/tools_research: the one asked for, past research_own on purpose (research_own.theirs first); the force refuses a disabled tech
@@ -126,16 +118,15 @@
 1 where-from auto/autopilot_routes: whether it holds an import already: goes in step 9
 1 where-from auto/autopilot_upkeep: whether there is coal for a round: goes in step 6
 1 where-from combat/ammo_upgrade: better rounds: goes in step 5
-5 where-from combat/clear_estimate: what a clear's estimate and its siege count: go in steps 5 and 9
+4 where-from combat/clear_estimate: what a clear's estimate and its siege count: go in steps 5 and 9
 2 where-from combat/defense_status: arming looks whether there is any chest: goes in step 5
 6 where-from combat/kit_fetch: arming's own choice among kit, given and base: goes in step 5
 4 where-from combat/kit_stock: the kit's restock and the chests gear goes back to: go in step 5
-1 where-from job/blueprint_place: a blueprint's bill: goes in step 7
 1 where-from job/blueprint_source: what the chests hold for a blueprint: goes in step 7
 1 where-from job/craft_gather: a craft's ingredients and the gear chest: go in step 3
 5 where-from job/jobs_making: how it is had, from stock or made: goes in step 4
 1 where-from job/jobs_supply: the supply errand's next trip to the base: goes when the errand moves to obtain
-8 where-from job/kind_ghosts: a ghost's parts: go in step 7
+7 where-from job/kind_ghosts: a ghost's parts: go in step 7
 1 where-from job/kind_steps: an older step asks again when it got less: goes as its callers move, from step 2
 1 where-from job/kind_take: another chest to name when a take is short; the take itself names its place
 1 where-from job/kind_travel: lists the chests it may leave things in: it fetches nothing
@@ -146,12 +137,11 @@
 1 where-from production/goals_capabilities: whether there is coal to plan with: goes in step 9
 2 where-from production/goals_farms: defines starter_takes over take_from: goes in step 8
 4 where-from production/outside: what planning counts and watches: goes in step 9
-1 where-from tool/tools_observe: the ghosts observe says it can build: goes in step 7
 2 gear-choice auto/autopilot_defend: theirs: a turret's rounds, stays
 1 gear-choice combat/ammo_upgrade: theirs: a turret's rounds, stays
-1 gear-choice combat/arm_better: what would be better to fetch, for the report: goes in step 4
+1 gear-choice combat/arm_better: which gun standing somewhere is worth more than the carried one, for the report; combat/gear says what is worn: stays
 6 gear-choice combat/clear_estimate: the siege's own gun: the siege's; theirs: its turrets' and vehicles' rounds, stays
-5 gear-choice combat/defense_arm: what is loaded goes in step 3, the ammo crafted for it in step 4
+5 gear-choice combat/defense_arm: the gun and ammo it crafts and why none is loaded: gear first
 2 gear-choice combat/defense_artillery: theirs: a turret's and a vehicle's rounds, stays
 7 gear-choice combat/defense_fortify: theirs: a turret's rounds, stays
 2 gear-choice combat/defense_reaction: theirs: a turret's rounds, stays
@@ -161,7 +151,8 @@
 1 gear-choice combat/kit_fetch: theirs: a turret's rounds, stays
 3 gear-choice combat/kit_stock: theirs: a turret's rounds, stays
 1 gear-choice combat/vehicle: theirs: a vehicle's rounds, stays
-2 gear-choice crew/gear_swap: whether what a craft takes off is the worse gun: goes in step 3
+1 gear-choice crew/shot: which loaded gun fires at this target now is the shot's (gear says what is worn), asked of the common figure, arms.gun_value: stays
+2 gear-choice crew/gear_swap: whether what a craft makes is better than the gun it takes off: the swap's own, stays
 4 feed-trip auto/autopilot_acquire: plates smelted by hand, obtain's
 6 feed-trip auto/autopilot_build: a build's first fuel, building's
 1 feed-trip auto/autopilot_defend: a new turret's first rounds, the turrets', stays
@@ -212,9 +203,11 @@
 6 count combat/kit_fetch: door arm: the door is in front; its report and an urgent call use so_far
 1 count combat/kit_stock: pass: the restock ends without resting while unread
 1 count job/craft_gather: part: the craft's asker goes on with what is still looked for
+1 count job/kind_ghosts: part: a ghost of another quality waits while it is still looked for
 1 so-far auto/autopilot_keep: a pass that must not stop on labs
 1 so-far combat/kit_fetch: who may not wait: an urgent fortify, the upkeep, a report
 1 so-far job/craft_gather: it tells its asker what is still being looked for
+1 so-far job/kind_ghosts: what shows is taken; with nothing showing it waits for the look before it says none is held
 1 so-far combat/vehicle: only the item names it then asks the engine about; with no fuel found it waits for the look before saying none
 1 so-far core/kept: a local named part, not the flag
 1 look-clock job/look: the door's own wait for the clock's answer
@@ -234,3 +227,4 @@
 1 fuel-choice production/outside: what may be brought from another planet: planning's
 1 count production/cells_feed: part: a lab is filled from what shows, the next trip brings the rest
 1 so-far production/cells_feed: a lab is filled from what shows, the next trip brings the rest
+1 walking ui/director: parks the owner's own character while they watch, not an engineer
