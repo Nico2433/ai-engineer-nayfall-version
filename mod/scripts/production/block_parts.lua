@@ -253,7 +253,7 @@ function P.build(b, rec)
         end
       end
       if lack then
-        return blocked(b, "NO_MATERIAL: the block waits for " .. lack .. ", for " .. what .. ". What stands stays. I go on when it is there: bring it (to a chest you give me)")
+        return blocked(b, "the block waits for " .. lack .. ", for " .. what .. ". What stands stays. I go on when it is there: bring it (to a chest you give me)", "NO_MATERIAL")
       end
       return blocked(b, #left .. " of the block's ghosts aren't built after " .. TRIES .. " tries: " .. what ..
         " still to place" .. (b.job_error and (" (" .. b.job_error .. ")") or "") ..
@@ -382,8 +382,8 @@ function P.taps_parts(b, rec, plan)
   if b.tried and game.tick - b.tried < PARTS_RETRY then return true end
   b.tried = game.tick
   if game.tick - b.short_since > PARTS_WAIT then
-    blocked(b, "NO_MATERIAL: the block stands, its taps into the bus need " .. lack .. " and I can't get them" ..
-      (b.job_error and (" (" .. b.job_error .. ")") or "") .. ". Bring them (to a chest you give me) and resume this goal: it goes on from there")
+    blocked(b, "the block stands, its taps into the bus need " .. lack .. " and I can't get them" ..
+      (b.job_error and (" (" .. b.job_error .. ")") or "") .. ". Bring them (to a chest you give me) and resume this goal: it goes on from there", "NO_MATERIAL")
     return true
   end
   doing(b, "getting the parts to connect it to the bus: " .. lack)

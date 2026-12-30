@@ -3,7 +3,6 @@
 local containers = require("scripts.core.containers")
 local supply = require("scripts.job.supply")
 local util = require("scripts.core.util")
-local core_proto = require("scripts.core.proto")
 local crafts = require("scripts.crew.crafts")
 local put_away = require("scripts.core.put_away")
 local goals = require("scripts.production.goals")
@@ -18,9 +17,6 @@ local pollution = require("scripts.auto.pollution")
 local rebuild = require("scripts.auto.autopilot_rebuild")
 local places = require("scripts.knowledge.guard_places")
 local guards = require("scripts.combat.guards")
-local REFUEL = ap_core.REFUEL
-local LOW = ap_core.LOW
-local FILL = ap_core.FILL
 local COLLECT_AT = ap_core.COLLECT_AT
 local CARRY_MAX = ap_core.CARRY_MAX
 local COAL_RESERVE = ap_core.COAL_RESERVE
@@ -38,16 +34,6 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
 -- Refueling and collecting
 
--- Boilers burn coal far faster than drills and furnaces (one at full load takes about 27 a minute), so
--- they're topped up sooner and fuller, or the power goes out between trips.
-local BOILER_LOW, BOILER_REFUEL, BOILER_FILL = 15, 30, 50
-local function low_at(b) return b.type == "boiler" and BOILER_LOW or LOW end
-local function refuel_at(b) return b.type == "boiler" and BOILER_REFUEL or REFUEL end
-local function fill_to(b) return b.type == "boiler" and BOILER_FILL or FILL end
--- A trip that sets an order of the owner's aside tops up whatever is under three quarters full, not only what is nearly low: one machine
--- left just above that line was another trip a little later.
-local function top_at(b) return math.floor(fill_to(b) * 3 / 4) end
-
 -- A job taking `fuel` off the backed-up feeder of one of the engineer's belt lines with fuel drills (belt_line.lua),
 -- off those feeder tiles alone (`belt_only`: never the line's own belt, the coal belt or anyone else's), at most
 -- `want` and what the line's own hand-fuelled burners (its ore drills, fuel drills and output inserters) lack of FILL,
@@ -64,7 +50,7 @@ function P.feeder_fuel(rec, fuel, want)
       local function lack(p, type)
         local x = util.standing_type(s, e.force, type, p, 0.5)
         local fi = x and x.get_fuel_inventory()
-        if fi then short = short + math.max(0, FILL - fi.get_item_count(fuel)) end
+        if fi then short = short + math.max(0, feed.levels("mining-drill").fill - fi.get_item_count(fuel)) end
       end
       for _, p in ipairs(B.drills) do lack(p, "mining-drill") end
       for _, d in ipairs(F.drills) do lack(d.position, "mining-drill") end
@@ -126,9 +112,10 @@ function P.report_stuck_drills(rec)
 end
 
 -- A stop of the fuel round. `rank`: how urgent, for the round's cut (boilers first, then what is about to go out).
-local function fuelling(entity, item, count, rank)
+local function fuelling(entity, item, count, level, rank)
   local visit = insert(entity, item, count)
-  visit.rank = rank
+  -- (Never past `level`: what another engineer put in meanwhile counts.)
+  visit.rank, visit.step.upto = rank, level
   return visit
 end
 
@@ -142,82 +129,57 @@ local function maintenance(rec, w, refuel_only, own_only)
   local fuel_item = own_only and world or goals.work_fuel(e, 1, function() return stocked(rec)("coal") + supply.by_index(rec, "coal") end)
   local coal = e.get_item_count(fuel_item)
   local todo, may_visit = {}, visits_to(rec, {w.burners, w.furnaces, w.plate_chests})
+  -- (A burner's level, and a drill's ring, are worked out once a round and handed on.)
+  local rings, levels = w.rings or {}, {}
+  local function level_of(b)
+    local k = b.unit_number
+    if levels[k] == nil then levels[k] = feed.level(b, rings) or false end
+    return levels[k] or nil
+  end
   local urgent = false
   for _, b in ipairs(w.burners) do
-    if fuel(b) < low_at(b) then urgent = true; break end
+    local level = level_of(b)
+    if level and level.fuel < level.low then urgent = true; break end
   end
   -- A loop that went out (all its drills empty) restarts with one coal.
   local dead, seen = {}, {}
-  for _, drill in ipairs(w.loop_drills) do
-    local partner = util.drill_target(drill)
-    if not seen[drill.unit_number] and partner and fuel(drill) == 0 and fuel(partner) == 0 then
+  for _, drill in ipairs(w.loops or w.loop_drills) do
+    local ring = not seen[drill.unit_number] and feed.loop(drill, rings)
+    local out = ring
+    for _, d in ipairs(ring or {}) do
+      seen[d.unit_number] = true
+      -- (A coal that burns has left the slot: the loop isn't out yet.)
+      if fuel(d) > 0 or d.burner.remaining_burning_fuel > 0 then out = false end
+    end
+    if out then
       dead[#dead + 1] = drill
-      seen[partner.unit_number] = true
       urgent = true
     end
   end
   if not urgent then rec.fuel_wait = nil end
   if urgent then
-    -- Each machine burns what fits its burner: the world's fuel where it does, else reach.fuel_for (a
-    -- biolab: nutrients; Obsidiax's foundry: obsidian cubes), from what the engineer holds of it.
-    -- (One coal stays for the loop that is to go up: P.coal_first.)
-    local spare = {[fuel_item] = math.max(0, coal - (M.coal_first(rec, w) and 1 or 0))}
-    local quality = {} -- (of a fuel held only in a higher one)
-    -- (A drill isn't given a fuel the mod keeps out of it.)
-    local function drill_takes(b, name)
-      local no = feed.may(rec, b, name)
-      return no == true or no.no ~= "drill"
-    end
-    -- The best of what it carries, not spoken for, that `burner` takes beside the world's fuel: that before a trip for more.
-    local function carried(burner, b)
-      local names = {}
-      for _, s in ipairs(e.get_main_inventory().get_contents()) do
-        local name = s.name
-        if name ~= fuel_item and not spare[name] then
-          spare[name] = math.min(crafts.free(rec, name, "kit"), e.get_item_count({name = name, quality = "normal"}))
-        end
-        -- (Only what a hand gets from the ground: rocket fuel held for the silo isn't burnt. FEED is asked of what burns in it alone:
-        -- for an ore it looks through every recipe, 12 ms a furnace in a big pack.)
-        if name ~= fuel_item and spare[name] > 0 and M.reach.burns(burner, name) and #sources.hand(name) > 0 and drill_takes(b, name) then
-          names[#names + 1] = name
-        end
-      end
-      return core_proto.best_fuel(names, burner.fuel_categories)
-    end
-    local function fuel_of(b)
-      local burner = M.reach.burner(b.prototype)
-      -- (Nothing here fuels it, but what has come from elsewhere does.)
-      local brought = goals.outside and goals.outside.brought_fuel(rec, b.prototype)
-      if brought then
-        if spare[brought] == nil then spare[brought] = e.get_item_count(brought) end
-        return brought
-      end
-      if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then
-        -- (None of it left to give, but coal held: that before more is gathered: goals.work_fuel.)
-        local other = spare[fuel_item] <= 0 and burner and carried(burner, b)
-        if not other then return fuel_item end
-        -- (A slot still holding another fuel burns out first: more isn't gathered with something to burn in the pack.)
-        if not b.get_fuel_inventory().can_insert{name = other, count = 1} then return nil end
-        return other
-      end
-      local f = M.reach.fuel_for(b.prototype, e.surface, e.force, M.search_center(rec))
-      if not f or e.get_item_count({name = f, quality = "normal"}) == 0 then
-        local held, q = M.reach.held_fuel(burner, e)
-        if held then f, quality[held] = held, q ~= "normal" and q or nil end
-      end
-      if f and spare[f] == nil then spare[f] = e.get_item_count({name = f, quality = quality[f] or "normal"}) end
-      return f
-    end
+    -- Each machine burns what fits its burner (job/feed). Handed in: what may be given of each item, and what is the round's
+    -- to know. (One coal stays for the loop that is to go up: P.coal_first.)
+    local ask = {level = level_of, world = fuel_item, spare = {[fuel_item] = math.max(0, coal - (M.coal_first(rec, w) and 1 or 0))}, quality = {},
+      resource = M.fuel_resource(fuel_item),
+      free = function(name) return crafts.free(rec, name, "kit") end,
+      brought = goals.outside and function(proto) return goals.outside.brought_fuel(rec, proto) end,
+      center = function() return M.search_center(rec) end,
+      kept = function(machine, name) return not M.is_hand_machine(rec, machine) and M.hand_made(rec, name) end}
+    local spare = ask.spare
     local world_dead = false
     for _, drill in ipairs(dead) do
-      local f = may_visit(drill) and fuel_of(drill) or nil
+      local f = may_visit(drill) and feed.choose(rec, drill.prototype, drill, ask) or nil
       if f == fuel_item then world_dead = true end
-      if f and spare[f] > 0 then todo[#todo + 1] = fuelling(drill, f, 1, 2); spare[f] = spare[f] - 1 end
+      if f then spare[f] = spare[f] or e.get_item_count({name = f, quality = ask.quality[f] or "normal"}) end
+      if f and spare[f] > 0 then todo[#todo + 1] = fuelling(drill, f, 1, 1, 2); spare[f] = spare[f] - 1 end
     end
     local low = {}
     for _, b in ipairs(w.burners) do
-      local f = fuel(b)
-      if f < (refuel_only and top_at(b) or refuel_at(b)) then low[#low + 1] = {entity = b, fuel = f, fill = fill_to(b)} end
+      local level = level_of(b)
+      if level and level.fuel < (refuel_only and level.top or level.refuel) then
+        low[#low + 1] = {entity = b, fuel = level.fuel, fill = level.fill}
+      end
     end
     -- Boilers first (everything electric stops without them), then the emptiest.
     table.sort(low, function(a, b)
@@ -226,41 +188,17 @@ local function maintenance(rec, w, refuel_only, own_only)
       return a.fuel < b.fuel
     end)
     local need = 0
-    -- (A by-product of the fuel drills that burns, peat's wood: used up first, in slots that take it.)
-    local res = M.fuel_resource(fuel_item)
-    local extra = {}
-    for _, p in ipairs(res and prototypes.entity[res].mineable_properties.products or {}) do
-      local other = p.name ~= fuel_item and prototypes.item[p.name]
-      if other and other.fuel_value > 0 then extra[#extra + 1] = p.name end
-    end
     for _, l in ipairs(low) do
-      local f = may_visit(l.entity) and fuel_of(l.entity) or nil
-      for _, name in ipairs(f == fuel_item and extra or {}) do
-        local slot = l.entity.get_fuel_inventory()
-        spare[name] = spare[name] or e.get_item_count(name)
-        if spare[name] > 0 and slot.can_insert({name = name, count = 1}) and drill_takes(l.entity, name) then f = name; break end
-      end
-      -- (A fuel slot holding another fuel can't take it: a burner inserter fuels itself from what it carries,
-      -- a farm's from the fruit, and the insert failed again every minute, stopping everything else.)
-      local fi = f and l.entity.get_fuel_inventory()
-      if fi and not fi.can_insert({name = f, quality = quality[f], count = 1}) then f = nil end
-      -- (A fuel of another kind, Obsidiax's cubes of 50 MJ, is only topped up to a few.)
-      local fill = f and f ~= fuel_item and f ~= "coal" and math.min(l.fill, M.OTHER_FILL) or l.fill
-      -- (A fuel only a hand machine of ours makes (Obsidiax's cubes): FUEL_RESERVE of it stays for that machine, which makes more;
-      -- another burner is given the rest, and one empty burner one even from the reserve.)
-      local available = f and spare[f] or 0
-      if f and f ~= fuel_item and not M.is_hand_machine(rec, l.entity) and M.hand_made(rec, f) then
-        available = math.max(spare[f] - M.FUEL_RESERVE, l.fuel < 1 and math.min(spare[f], 1) or 0)
-      end
-      local n = f and math.min(fill - l.fuel, available) or 0
-      if n > 0 then
-        local visit = fuelling(l.entity, f, n, l.entity.type == "boiler" and 1 or l.fuel < low_at(l.entity) and 2 or nil)
-        visit.step.quality = quality[f]
+      local want = may_visit(l.entity) and feed.wants(rec, l.entity, "fuel", ask) or nil
+      local f = want and want.item
+      if want and want.n > 0 then
+        local visit = fuelling(l.entity, f, want.n, l.fuel + want.n, want.rank)
+        visit.step.quality = want.quality
         todo[#todo + 1] = visit
-        spare[f] = spare[f] - n
+        spare[f] = spare[f] - want.n
       end
       if f == fuel_item then need = need + l.fill - l.fuel end
-      l.other = f and f ~= fuel_item and spare[f] <= 0 and fill - l.fuel > 0 and f or nil
+      l.other = f and f ~= fuel_item and spare[f] <= 0 and want.fill - l.fuel > 0 and f or nil
     end
     -- A machine low on a fuel the engineer holds none of and the world doesn't give (Obsidiax's cubes, which a foundry smelting
     -- the bacteria makes beside the plates): got like any item, smelted by hand when that's the way (hand_smelt).
@@ -268,7 +206,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       for _, l in ipairs(low) do
         if l.other then
           local action, why = M.nested(rec, function()
-            return M.get_items(rec, w, {{l.other, M.OTHER_FILL - l.fuel}}, "fuel for the " .. l.entity.name)
+            return M.get_items(rec, w, {{l.other, feed.OTHER_FILL - l.fuel}}, "fuel for the " .. l.entity.name)
           end, "fuel:" .. l.other)
           if action then return action end
           -- (Nothing to be had: said on the goals whose machines wait for it, goals.note_waiting.)

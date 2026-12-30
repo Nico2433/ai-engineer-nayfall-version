@@ -231,7 +231,7 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         "still_growing",
         r#"local A = mod('autopilot')
         local why = "tree-plant near home still growing, ready in 30 s; call remind_me(seconds=35) and mine it then"
-        local job = {auto = {what = "mining wood"}, describe = "mining wood", arg = "wood"}
+        local job = {auto = {what = "mining wood"}, describe = "mining wood", arg = "wood", no = {code = "growing", secs = 30, plant = "tree-plant"}}
         A.finished(rec, job, false, why)
         local st = rec.auto
         assert(st.grow_wait and st.grow_wait.wood and st.grow_wait.wood.till - game.tick == 31 * 60, "no wait for the plants: " .. serpent.line(st.grow_wait))

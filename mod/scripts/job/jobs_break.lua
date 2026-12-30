@@ -40,7 +40,7 @@ M.AI_QUIET_TICKS = 3 * 60 -- after the model's own call its turn may still be ru
 
 -- What a job is, by its kind, else by its `defense` tag. One that is in neither may be cut by all of them.
 local KINDS = {clear = "fight", evade = "fight", shelter = "shelter", drive = "drive", travel = "trip", volley = "gun"}
-local TAGS = {arm = "arming", arty = "gun", fortify = "gun", upkeep = "reload"}
+local TAGS = {arm = "arming", arty = "gun", fortify = "gun", upkeep = "reload", rounds = "rounds"}
 -- What doesn't cut each.
 local SPARED = {
   fight = {hit = true, near = true, vehicle_hit = true, storm = true, reload = true, sally = true},
@@ -50,6 +50,7 @@ local SPARED = {
   gun = {sally = true},
   arming = {reload = true, sally = true},
   reload = {reload = true},
+  rounds = {hit = true, near = true, reload = true, sally = true, storm = true}, -- (the one trip for rounds: it goes bitten)
 }
 
 -- Nothing under way: no job, no order held for a refuelling trip, none waiting for its drills.
@@ -66,7 +67,7 @@ local function kit_off(rec) return rec.defense ~= nil and rec.defense.kit_on == 
 local function next_step(rec, blocks_too)
   local job = rec.job
   if not job then return "free" end
-  return (job.auto or (blocks_too and job.block)) and "drop" or nil
+  return (job.auto or job.rounds_trip or (blocks_too and job.block)) and "drop" or nil
 end
 
 -- Whether each could have the engineer now, the order aside: the setting, the Stop, the paused queue and the rest are read here.
@@ -131,6 +132,11 @@ function M.may_break(rec, why, other)
     return job and "keep" or "free"
   end
   if why == "armour" then return not job and "free" or nil end
+  -- (The one trip for rounds after a Stop: at nothing, or at an escape with nothing set aside under it, which the trip is instead.)
+  if why == "rounds" then
+    local away = not job or (job.kind == "evade" and not job.aside)
+    return away and not (vehicle or rec.starter or rec.held_order or locate.aboard(rec)) and "free" or nil
+  end
   if why == "fall_back" then
     -- (A job that went on would walk it back into what it falls back from: it waits.)
     if vehicle or (job and (job.kind == "evade" or job.kind == "shelter")) then return nil end

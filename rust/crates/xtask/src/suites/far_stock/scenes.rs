@@ -40,7 +40,8 @@ pub(super) struct Scene {
     pub(super) on: bool,
     pub(super) setup: &'static str,
     pub(super) act: &'static str,
-    /// Lua run every 5 ticks while the job goes on (`T`: a table that stays between them).
+    /// Lua run every 5 ticks while the job goes on (`T`: a table that stays between them; with `T.drilling` it goes on while drills are
+    /// being looked for too, which is no job).
     pub(super) meanwhile: &'static str,
     /// Lua expressions that must be true at the end (`said`: the job's result, or the refusal).
     pub(super) want: &'static [&'static str],
@@ -80,7 +81,7 @@ async fn play(server: &Server, scene: &Scene) -> R<Vec<String>> {
         wait_ticks(server, 30).await?;
         let busy = server
             .lua(&format!(
-                "{PRE} {} rcon.print(tostring(rec.job~=nil or e.crafting_queue_size>0))",
+                "{PRE} {} rcon.print(tostring(rec.job~=nil or e.crafting_queue_size>0 or T.drilling~=nil and rec.starter~=nil))",
                 scene.meanwhile
             ))
             .await?;

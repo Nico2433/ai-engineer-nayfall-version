@@ -241,9 +241,9 @@ end
 -- Whichever it is, what it goes for is on the trip (note_step).
 function M.for_builds(gather)
   local function noted(rec, w, list, label, opts, need)
-    local action, why, busy = gather(rec, w, list, label, opts)
+    local action, why, busy, code = gather(rec, w, list, label, opts)
     if action or not busy then note_step(rec, label or "", list, need, action ~= nil) end
-    return action, why, busy
+    return action, why, busy, code
   end
   return function(rec, w, list, label, opts)
     if within.building then return noted(rec, w, list, label, opts, takes(rec.entity, list)) end
@@ -269,13 +269,13 @@ function M.for_builds(gather)
       return noted(rec, w, list, label, opts, need)
     end
     rec.crafts.build.label = label
-    local action, why, busy = util.during(within, "building", true, noted, rec, w, list, label, opts, need)
+    local action, why, busy, code = util.during(within, "building", true, noted, rec, w, list, label, opts, need)
     local c = rec.crafts
     if not busy and c and c.build and c.build.key == key then
       c.build.done = true
       let_go(rec)
     end
-    return action, why, busy
+    return action, why, busy, code
   end
 end
 
