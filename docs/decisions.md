@@ -51,7 +51,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **The fuel is what the planet gives most easily** (owner, 2026-12-26). `goals.fuel_item` prefers usable coal near the force's spawn. Uncharted patches don't count. Where the map has a coal generation setting, it checks again after 30 game seconds. Coal the engineer carries or has in stock (its own chests, those given to it) is coal to be had: `goals.work_fuel` makes it the round's fuel before anything is gathered, and goes back to the planet's fuel when that stock can't be taken. Upkeep can also burn spare wood instead of fetching coal for a furnace, not a drill (`auto/autopilot_upkeep.lua`).
 - **A dangerous corpse is the owner's call** (2026-11-28): it fetches its corpse by itself only when nothing awake threatens the way; having died there is a warning, not a refusal.
 - **Trips between planets follow a player's limits** (owner, 2026-12-19): inside the hub during flight, landing on a pad if available, with worn armor, its grid and unloaded guns. It can board a ship named in a request but only changes the schedule of its remembered ship. See [space travel](research/space-travel.md).
-- **A furnace is what smelts, not the type `furnace`** (2026-12-20): Krastorio 2 makes them assembling machines that take nothing until their recipe is set. `core/smelter.lua` is the only place that tells, and whoever feeds or places one has its recipe set there.
+- **A furnace is what smelts, not the type `furnace`** (2026-12-20): Krastorio 2 makes them assembling machines that take nothing until their recipe is set. `core/smelter.lua` is the only place that tells, and whoever feeds (`job/feed.lua`) or places one has its recipe set by what it says.
 
 ## Combat
 

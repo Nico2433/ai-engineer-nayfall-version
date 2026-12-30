@@ -246,8 +246,8 @@ function M.refusal_why(target, item)
   local no = feed.may(nil, target, item)
   if no ~= true and no.no == "full" then return ": it is full (" .. no.used .. " of " .. no.slots .. " slots used)" end
   -- (Inventory numbers repeat between types: a furnace has one where a turret has its ammo.)
-  local out = smelter.fuel_out(target, item)
-  if out then return ": " .. smelter.holds_words(out.item, out.count) end
+  local out = feed.fuel_out(target, item)
+  if out then return ": " .. feed.holds_words(out.item, out.count) end
   local ammo = AMMO_SLOTS[target.type]
   local okc, category = pcall(function() return prototypes.item[item].ammo_category end) -- (an item that isn't ammo may raise)
   if not okc then category = nil end
@@ -331,12 +331,12 @@ function M.insert_tick(rec, job)
     local into = job.target.type == "inserter" and job.target.get_fuel_inventory() or job.target
     local no = into ~= job.target and count > 0 and feed.may(rec, job.target, job.item, job.quality)
     if no and no ~= true and no.no == "slot" then
-      util.fail(job.target.name .. " won't take " .. job.item .. (no.held and (": " .. smelter.holds_words(no.held, no.n)) or ": it isn't fuel it burns"))
+      util.fail(job.target.name .. " won't take " .. job.item .. (no.held and (": " .. feed.holds_words(no.held, no.n)) or ": it isn't fuel it burns"))
     end
-    -- (One rule for every furnace and recycler, smelter.ready: one finishing something else is waited for while it gets on with it.
+    -- (One rule for every furnace and recycler, feed.ready: one finishing something else is waited for while it gets on with it.
     -- Unpowered, or still not done after a while, nothing is put in and that is no failure: the next decision looks again.)
     local why_not, wait = nil, nil
-    if count > 0 then why_not, wait = smelter.ready(rec, job.target, job.item, job.recipe) end
+    if count > 0 then why_not, wait = feed.ready(rec, job.target, job.item, job.recipe) end
     if why_not then
       local made = job.target.products_finished
       if made ~= job.seen_made then job.seen_made, job.progress_at = made, game.tick end

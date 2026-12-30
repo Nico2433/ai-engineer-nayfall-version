@@ -5,7 +5,7 @@ local M = shared.facade
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local group = require("scripts.core.group")
-local smelter = require("scripts.core.smelter")
+local feed = require("scripts.job.feed")
 local engineer = require("scripts.crew.engineer")
 local ledger = require("scripts.knowledge.goals_ledger")
 local base_supply = require("scripts.job.base_supply")
@@ -205,8 +205,8 @@ function M.group_tick(rec, job)
     job.round, job.round_at = {}, game.tick
     return nil
   end
-  -- (The same five minutes as a machine waited on by insert: smelter.LIMIT.)
-  if not job.count or idle >= smelter.LIMIT then
+  -- (The same five minutes as a machine waited on by insert: feed.LIMIT.)
+  if not job.count or idle >= feed.LIMIT then
     return done(rec, job, (job.count and "they made nothing for 5 minutes" or "nothing is ready") .. " (" .. states(job.group) .. ")")
   end
   job.look_at = game.tick + LOOK
