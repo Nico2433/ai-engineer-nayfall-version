@@ -567,7 +567,7 @@ async fn fluid(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()>
 /// by itself, takes its loadout and leaves the rest, and then goes nowhere again.
 pub(super) async fn alone(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     reset(server, feed).await?;
-    let items = "{{'submachine-gun',1},{'firearm-magazine',500},{'heavy-armor',1}}";
+    let items = "{{'submachine-gun',1},{'firearm-magazine',500},{'heavy-armor',1},{'raw-fish',20}}";
     chest(server, "lv", 20.5, 0.5, items).await?;
     role(server, 20.5, 0.5, "kit").await?;
     let pass = |ticks| async move {
@@ -594,7 +594,10 @@ pub(super) async fn alone(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     let (stopped, worn_stopped) = pass(1800).await?;
     modl(server, "storage.engineers[0].still=nil rcon.print(1)").await?;
     let (after, worn) = pass(2 * 3600).await?;
+    // (Trips, not counts: a thing taken and put back every pass leaves the chest as it was.)
+    modl(server, "storage.job_log={} rcon.print(1)").await?;
     let (again, _) = pass(3600).await?;
+    let trips = modl(server, "local c=0 for _,l in ipairs(storage.job_log or {}) do if l:find(' kit ') then c=c+1 end end rcon.print(c)").await?;
     set_kit(server, false).await?;
     println!(
         "read\tarmalone\tstopped: chest {} worn {worn_stopped}\tfree: mine {} worn {worn} chest {}\tlater: chest {}",
@@ -611,8 +614,13 @@ pub(super) async fn alone(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     {
         bad.push(format!("armalone: {after} {worn}"));
     }
-    if again["chest"] != after["chest"] || again["mine"] != after["mine"] {
-        bad.push(format!("armalone again: {after} then {again}"));
+    if again["chest"] != after["chest"] || again["mine"] != after["mine"] || trips.trim() != "0" {
+        bad.push(format!(
+            "armalone again: {after} then {again}, {trips} trips"
+        ));
+    }
+    if n(&after, "mine", "raw-fish") < 1.0 {
+        bad.push(format!("armalone healing: {after}"));
     }
     // A gear chest a long walk off is no reason to set out, and the kit does what it did: it puts on what it holds.
     reset(server, feed).await?;

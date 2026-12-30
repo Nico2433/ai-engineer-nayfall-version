@@ -184,7 +184,7 @@ local function surplus(rec, feeds)
     elseif it.type == "ammo" then
       local okc, cat = pcall(function() return it.ammo_category and it.ammo_category.name end)
       drop = not (okc and cat and fired[cat] and keep_ammo[s.name])
-    elseif it.type == "capsule" then
+    elseif it.type == "capsule" and threat.heal(s.name) == 0 then -- (healing is the kit's stock: what arming fetched of it stays)
       local okc, ca = pcall(function() return it.capsule_action end)
       if okc and ca and ca.type == "equipment-remote" then
         local has = false
