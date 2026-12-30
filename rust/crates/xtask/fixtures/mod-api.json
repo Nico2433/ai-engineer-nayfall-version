@@ -1528,6 +1528,7 @@
     "awaits": "function",
     "busy": "function",
     "cancel": "function",
+    "coming": "function",
     "feeds": "function",
     "for_builds": "function",
     "forget_missing": "function",
@@ -1566,6 +1567,7 @@
   },
   "crafts_spoken": {
     "asked": "function",
+    "claimed": "function",
     "feeds": "function",
     "for_builds": "function",
     "free": "function",

@@ -343,6 +343,20 @@ function M.free(rec, item, task)
   return math.max(0, held - kept - (on_the_way(rec)[item] or 0))
 end
 
+-- How many of the `item` still to come from the hands are claimed: what a build's list, a step's trip, a goal's bill, a request or an insert
+-- or give under way is to have of it, past what the pack holds.
+function M.claimed(rec, item)
+  local h, kept = set_aside(rec), trip_keeps(rec, item)
+  for _, x in ipairs(h and h.list or {}) do
+    if x[1] == item then kept = math.max(kept, x[2]) end
+  end
+  local bill = billed(rec)
+  kept = math.max(kept, bill and bill[item] or 0)
+  for _, v in pairs(live(rec) or {}) do kept = kept + (v.items[item] or 0) end
+  kept = kept + (on_the_way(rec, true)[item] or 0)
+  return math.max(0, kept - rec.entity.get_item_count(item))
+end
+
 -- (`name` here and below: a recipe's, or an item's, whose recipe may be named otherwise: handcraft.named, as an order of it is.)
 -- How many crafts of `name` the part of the engineer's own gun is short of (inventory.GUN_PART): 0 for what isn't its gun's ammo.
 function M.gun_short(rec, name)

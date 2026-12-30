@@ -593,6 +593,11 @@ function M.running(rec, item)
   return false
 end
 
+-- How many of `item` are coming to this body: what is queued past what a build, a step or an insert or give is to have of it.
+function M.coming(rec, item)
+  return math.max(0, M.queued(rec, item) - spoken.claimed(rec, item))
+end
+
 -- Whether `item` is on its way.
 function M.pending(rec, item)
   return M.queued(rec, item) > 0
