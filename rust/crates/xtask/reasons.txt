@@ -2,7 +2,6 @@
 # It may only shrink: `cargo xtask reasons --write` lowers the numbers; a new line is written by hand. `either` ends at 0.
 # Two more of obtain's sentence readers are under names the row doesn't know: job/base_supply_hand's NOT_GIVEN prefix
 # (with its `prep`) and job/kind_ghosts' "collecting " (with its `ghosts`).
-1 either auto/autopilot_decide: obtain's: unmade.text, mended with its `getting`
 1 either job/kind_ghosts: words of a caught error, to words/ with job (2d)
 1 either net/bridge_app: a caught error's own shape (expected), not a reason; goes when errors carry reasons (2e)
 2 read auto/autopilot: a sentence read to decide: why-codes 1a
