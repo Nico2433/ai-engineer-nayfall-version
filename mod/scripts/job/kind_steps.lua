@@ -132,6 +132,12 @@ local function pass_over(rec, job)
   engineer.halt(rec)
 end
 
+-- Leaves what is under way, its walk stopped, and goes on at step `n`.
+local function go_to(rec, job, n)
+  pass_over(rec, job)
+  job.again, job.waiting, job.index = nil, nil, n - 1
+end
+
 -- A round (a list that only feeds and empties machines) keep-busy made goes on past a machine under another force's guns:
 -- that one is left out, the others are served.
 local function left_for_guns(rec, job, result)
@@ -369,6 +375,7 @@ local kind_steps = {
   end,
 }
 
+kind_steps.go_to = go_to -- (also a kind of a list's own, such as an arming's)
 P.kind_steps = kind_steps
 
 return P

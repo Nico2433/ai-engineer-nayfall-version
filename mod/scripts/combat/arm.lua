@@ -8,7 +8,6 @@ local job_chain = require("scripts.core.job_chain")
 local handcraft = require("scripts.core.handcraft")
 local gunproto = require("scripts.core.gun_proto")
 local crafts = require("scripts.crew.crafts")
-local engineer = require("scripts.crew.engineer")
 local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
 local shared = require("scripts.combat.defense_shared")
@@ -170,9 +169,7 @@ jobs.kinds.arm = {
       if job.steps[i].round then
         job.making_since = job.making_since or game.tick
         if chased(rec) or game.tick - job.making_since > BOUND then -- (what is under way too)
-          jobs.stop_moving(job.current or {})
-          job.current, job.index = nil, i - 1
-          engineer.halt(rec)
+          jobs.kinds.steps.go_to(rec, job, i)
         end
         break
       end
