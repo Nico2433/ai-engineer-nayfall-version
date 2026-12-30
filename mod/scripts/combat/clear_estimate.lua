@@ -546,11 +546,11 @@ end
 -- vehicle inside the blast and its margin, nor with no way to run, nor a swarm outside the blast that would run it down.
 local BIG_BLAST = 8          -- an ammo whose blast over what is its own is wider than this is this kind
 -- (Not threat.BOMB_BLAST: this is which ammo an atomic plan fires, and which blast a clear on foot leaves to it.)
-local BLAST_MARGIN = 6
+local ATOMIC_MARGIN = 6
 -- What of ours (or a friend's, or another player's at peace) an atomic blast of `radius` at `at` would reach, said; nil: nothing.
 -- (Players and engineers are people: never in it. The engineer's own combat robots may be: they follow it, not the impact.)
 local function in_blast(e, at, radius)
-  local o = arms.own_near(e, at, radius + BLAST_MARGIN, nil, "combat-robot")
+  local o = arms.own_near(e, at, radius + ATOMIC_MARGIN, nil, "combat-robot")
   if o then
     return "atomic rocket: my " .. (o.type == "character" and "character (a player or another engineer)" or arms.named(e, o)) .. " at " ..
       serpent.line(util.pos(o.position)) .. " is inside the blast (" .. math.floor(radius) .. " tiles) and its margin"
@@ -609,16 +609,16 @@ local function atomic_plan(rec, group)
   if not flight then return nil, "atomic rocket: how " .. ammo .. " flies can't be read" end
   local ticks = threat.flight_ticks(flight, fire_d)
   local speed = run_speed(e)
-  local need = radius + BLAST_MARGIN - fire_d
+  local need = radius + ATOMIC_MARGIN - fire_d
   local gain = speed * math.max(ticks - REACTION, 0)
   if need > 0 and gain < need * ESCAPE_FACTOR then
     local wanted = need * ESCAPE_FACTOR / math.max(ticks - REACTION, 1)
     return nil, string.format("atomic rocket: from %d tiles (the launcher's reach) it lands in %.1f s and I run %.1f tiles in that time; the blast reaches %d tiles (+%d margin, x%.1f safety): " ..
       "short by %.1f tiles, I would need to run %.2f tiles a second instead of %.2f (exoskeletons, or a vehicle)", math.floor(fire_d), ticks / 60, gain,
-      math.floor(radius), BLAST_MARGIN, ESCAPE_FACTOR, need * ESCAPE_FACTOR - gain, wanted * 60, speed * 60)
+      math.floor(radius), ATOMIC_MARGIN, ESCAPE_FACTOR, need * ESCAPE_FACTOR - gain, wanted * 60, speed * 60)
   end
   -- The way out: straight back, free ground.
-  local out = geometry.toward(best.at, e.position, math.max(radius + BLAST_MARGIN + 12, fire_d + 10))
+  local out = geometry.toward(best.at, e.position, math.max(radius + ATOMIC_MARGIN + 12, fire_d + 10))
   local free = e.surface.find_non_colliding_position("character", out, 8, 1)
   if not free or util.distance(free, out) > 6 then return nil, "atomic rocket: no free way to run from the impact" end
   -- A swarm outside the blast that outruns the engineer would catch it on the way.
