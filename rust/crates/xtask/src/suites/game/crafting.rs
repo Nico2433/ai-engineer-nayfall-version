@@ -357,7 +357,7 @@ for _, t in ipairs(f.research_queue) do queue[#queue + 1] = t.name end f.researc
 local lab = s.create_entity{name = "lab", position = {36, 30}, force = f} local box = s.create_entity{name = "iron-chest", position = {39, 30}, force = f}
 rec.built = {[lab.unit_number] = lab, [box.unit_number] = box}
 local goal = {origin = "AUTONOMOUS", status = "COMPLETE", item = "automation-science-pack"}
-local function at(n) box.clear_items_inside() if n > 0 then box.insert{name = goal.item, count = n} end return cells.stocked(rec, goal) end
+local function at(n) box.clear_items_inside() if n > 0 then box.insert{name = goal.item, count = n} end return cells.has_enough(rec, goal) end
 local out = {under = at(19), floor = at(20)}
 goal.origin = "PLAYER" out.asked = at(200) goal.origin, goal.status = "AUTONOMOUS", "ACTIVE" out.proving = at(200) goal.status = "COMPLETE"
 local big, before, names = nil, {}, {} for name, t in pairs(f.technologies) do local x = t.research_unit_ingredients if not t.researched and #x == 1 and x[1].name == goal.item and t.research_unit_count > 36000 / t.research_unit_energy then names[#names + 1] = name end end
