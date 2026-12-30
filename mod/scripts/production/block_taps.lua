@@ -280,8 +280,8 @@ local function go_on(b, rec)
     if walking == false then
       b.laying = nil
       local far = not bus_taps.spot(group, rec.entity.build_distance)
-      blocked(b, (far and "TAPS_OUT_OF_REACH: " or "") .. "the taps at " .. geometry.short_text(middle) .. " can't be reached" ..
-        (b.job_error and (": " .. b.job_error) or ""))
+      blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached" ..
+        (b.job_error and (": " .. b.job_error) or ""), far and "TAPS_OUT_OF_REACH" or nil)
     end
     laying.walked = laying.walked or game.tick
     return
@@ -367,7 +367,7 @@ function T.taps(b, rec)
   if #lines == 0 then return laid(b, rec, nil, 0) end
   -- (The items first: one waiting for them doesn't walk to and fro, using up its tries.)
   local groups = bus_taps.groups(plan.steps, e.build_distance)
-  if not groups then return blocked(b, "TAPS_OUT_OF_REACH: the taps can't be reached from where they would have to be laid") end
+  if not groups then return blocked(b, "the taps can't be reached from where they would have to be laid", "TAPS_OUT_OF_REACH") end
   b.laying = {plan = plan, groups = groups, k = 1, tick = game.tick}
   return lay_on(b, rec)
 end

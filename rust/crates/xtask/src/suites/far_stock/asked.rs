@@ -212,7 +212,7 @@ fn scenes() -> Vec<Scene> {
             ghosts!(
                 "for _,o in ipairs(s.find_entities_filtered{name='iron-ore'}) do if (math.floor(o.position.x)+math.floor(o.position.y))%2==0 then o.destroy() end end chest(97.5,40.5,'iron-plate',20) e.insert{name='burner-mining-drill',count=2} e.insert{name='stone-furnace',count=2} e.insert{name='coal',count=30} e.insert{name='wooden-chest',count=2}"
             ),
-            order!(),
+            concat!(order!(), "T.drilling=true "),
             "",
             &[
                 "T.drills==true",

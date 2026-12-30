@@ -40,7 +40,7 @@ flowchart TD
 |---|---|---|
 | `craft`, `can`, `no` | `tool/tools_recipes.lua` `craft` | `game/craft` |
 | `have`, `queue` | `tool/tools_recipes.lua` `craft`; `core/handcraft.lua` `count`; `crew/crafts.lua` `give_way_for` | `game/craft`, `far-stock/craft` |
-| `find` | `job/craft_gather.lua` `plan`, `from_gear_chests` | `defense/craftsources`, `far-stock/ore` |
+| `find` | `job/craft_gather.lua` `plan`; `job/supply.lua` `take_steps` | `defense/craftsources`, `far-stock/ore` |
 | `busy`, `later` | `tool/tools_recipes.lua` `craft` | `far-stock/craft` |
 | `view`, `look`, `rest` | `job/kind_fetch_craft.lua` `tick` | `far-stock/craft` |
 | `fetch`, `made` | `job/craft_gather.lua` `plan`; `job/kind_steps.lua` `tick` | `game/craft-gathers`, `far-stock/ore` |

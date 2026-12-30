@@ -399,6 +399,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/wear.lua` | Which gun and which ammo go into which slot now: asks `gear`, moves through `crew/worn` |
 | `combat/kit_fetch.lua` | What arm takes, and from which chests |
 | `combat/kit_stock.lua` | How much of each, stowing and swapping |
+| `combat/rounds_trip.lua` | Stopped, bitten and out of rounds: the one trip a Stop to a chest near by for them |
 | `combat/defense.lua` | Facade: the `defense` and `fortify` tools |
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |

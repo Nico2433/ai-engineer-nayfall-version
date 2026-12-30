@@ -182,13 +182,13 @@ function M.offer(rec, stall)
 end
 
 -- A block of keep-busy's refused before anything was placed: its goal goes, and the usual way takes the item.
-function M.refused(rec, goal, why)
+function M.refused(rec, goal, why, code)
   storage.bus_refused = storage.bus_refused or {}
   local key = refusal_key(rec, goal.item)
-  local kind = why:match("^([A-Z_]+):") or why:gsub("%d+", "#")
+  local kind = code or why:gsub("%d+", "#")
   local said = (storage.bus_refused[key] or {}).said
   storage.bus_refused[key] = {on = decided_on(rec, {}), said = kind,
-    till = why:find("^RATE_LIMIT") and game.tick + RATE_AGAIN or nil}
+    till = code == "RATE_LIMIT" and game.tick + RATE_AGAIN or nil}
   goals.cancel(rec.id, goal)
   goal.reason = "not hung from the bus: " .. why
   -- (Asked again and answered the same: not said again.)

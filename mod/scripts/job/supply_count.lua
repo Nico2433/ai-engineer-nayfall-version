@@ -120,25 +120,27 @@ function M.by_index(rec, item, quality, skip)
     asked.of[id] = found
   end
   local n = found.n
-  for unit in pairs(skip or {}) do n = n - (found.at[unit] or 0) end -- (a sum: no order in it)
+  for unit, k in pairs(skip and found.at or {}) do -- (a sum: no order in it)
+    if skip[unit] then n = n - k end
+  end
   return n
 end
 
--- How many of an item a take by `row` would bring: `of(item, need)`. `need`: how many are asked for; nil: all that is there to be brought, for who
+-- How many of an item a take by `row` would bring: `of(item, need, quality)` (`quality` nil: normal). `need`: how many are asked for; nil: all that is there to be brought, for who
 -- doesn't know yet (a bill), what is still being made not among it. Asked of the taking itself (`take_steps`), so the two can't disagree. `opts`: `by`
 -- (the player whose order it is), `exclude` (a unit number or a set) and `made_of`, as the take will be asked. While the base isn't read: what shows, with
 -- the index's reading of the force's added, and true (what lies far off isn't in it: "not read yet" is never "none").
 function M.have(rec, row, opts)
   opts = opts or {}
   local out, look = opts.exclude, {} -- (one look for all the items of a bill: the lookup is for one decision)
-  return function(item, need)
+  return function(item, need, quality)
     local most = not need
     need = need or ALL
-    local _, n, looking = M.take_steps(rec, item, need, nil, {row = row, by = opts.by, exclude = out, most = most, look = look, made_of = opts.made_of, part = true})
+    local _, n, looking = M.take_steps(rec, item, need, nil, {row = row, by = opts.by, quality = quality, exclude = out, most = most, look = look, made_of = opts.made_of, part = true})
     if not looking then return n, false end
     local seen = skipped(out)
-    for _, line in ipairs(M.where(rec, {item = item, need = need - n, row = row, exclude = out, most = most, look = look, by = opts.by, made_of = opts.made_of}).lines) do n, seen[line.unit] = n + line.avail, true end
-    if decide.row(row, opts.by).force then n = n + M.by_index(rec, item, "normal", seen) end
+    for _, line in ipairs(M.where(rec, {item = item, need = need - n, quality = quality, row = row, exclude = out, most = most, look = look, by = opts.by, made_of = opts.made_of}).lines) do n, seen[line.unit] = n + line.avail, true end
+    if decide.row(row, opts.by).force then n = n + M.by_index(rec, item, quality, seen) end
     return math.min(n, need), true
   end
 end

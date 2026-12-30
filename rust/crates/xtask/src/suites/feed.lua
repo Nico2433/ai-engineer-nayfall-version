@@ -47,6 +47,10 @@ is("a chest with room", said({type = "container", item = "coal", used = 3, slots
 is("everything into a farm's fuel chest", said({type = "container", fuel_chest = true}), "role")
 is("everything into another chest", said({type = "container", fuel_chest = false}), "yes")
 
+is("as fuel, a slot holding another", said({type = "boiler", item = "wood", fuel = true, as_fuel = true, slot = false, held = "coal", n = 4}), "slot 4 coal")
+is("as fuel, the slot answers before the drill's rule", said({type = "mining-drill", item = "wood", fuel = true, as_fuel = true, world = "coal", slot = false}), "slot")
+is("as fuel, no furnace is asked what is made of it", said({type = "furnace", item = "wood", fuel = true, as_fuel = true, slot = true}), "yes")
+
 -- 3. No count given.
 local function wants(type, slot, held) return tostring(D.wants({type = type, slot = slot, held = held})) end
 is("a drill with no count", wants("mining-drill", true, 3), "7")

@@ -226,9 +226,9 @@ local function loads(c, errors)
   local demand, best = {}, {rate = math.huge}
   local lane_load, taken, put_load = {}, {}, {}
   local direct = {} -- what a maker hands straight to another machine
-  local function limit(what, e, capacity, load)
+  local function limit(kind, what, e, capacity, load) -- (`kind`: what asks; `what`: the words)
     if load > 0 and capacity / load < best.rate - 1e-9 then
-      best = {rate = capacity / load, limit = {what = what, x = e.x, y = e.y, capacity = capacity}}
+      best = {rate = capacity / load, limit = {kind = kind, what = what, x = e.x, y = e.y, capacity = capacity}}
     end
   end
   for _, item in ipairs(c.order) do
@@ -236,7 +236,7 @@ local function loads(c, errors)
     local want = item == c.block.goal and 1 or demand[item] or 0
     for _, m in ipairs(makers) do
       local out = want / #makers
-      limit("the " .. item .. " machine", m, m.step.yield * m.step.per_s, out)
+      limit("machine", "the " .. item .. " machine", m, m.step.yield * m.step.per_s, out)
       local crafts = out / m.step.yield
       for _, need in ipairs(m.step.ins) do
         local r = crafts * need.amount
@@ -301,10 +301,10 @@ local function loads(c, errors)
     local f, lane = i.e.fact, i.to.lane or math.huge
     local other = put_load[n] or 0
     -- (Two limits: the arm, which is slower onto a lane in use, and the room the others leave on the lane.)
-    if i.e.kind == "loader" then limit("the loader", i.e, f.rate, share)
+    if i.e.kind == "loader" then limit("loader", "the loader", i.e, f.rate, share)
     else
-      limit("the inserter", i.e, rates.put(f, lane, other > 0 and 1e-9 or 0), share)
-      if other > 0 then limit("the inserter", i.e, lane * f.stack, share + other) end
+      limit("inserter", "the inserter", i.e, rates.put(f, lane, other > 0 and 1e-9 or 0), share)
+      if other > 0 then limit("inserter", "the inserter", i.e, lane * f.stack, share + other) end
     end
     for _, m in ipairs(downstream(c, n)) do
       put_load[m] = (put_load[m] or 0) + share
@@ -314,8 +314,8 @@ local function loads(c, errors)
   for _, i in ipairs(c.ends) do
     if not (is_belt(i.to)) then
       local f = i.e.fact
-      if i.e.kind == "loader" then limit("the loader", i.e, f.rate, taken[i] or 0)
-      else limit("the inserter", i.e, is_belt(i.from) and rates.take(f, math.huge) or f.rate, taken[i] or 0) end
+      if i.e.kind == "loader" then limit("loader", "the loader", i.e, f.rate, taken[i] or 0)
+      else limit("inserter", "the inserter", i.e, is_belt(i.from) and rates.take(f, math.huge) or f.rate, taken[i] or 0) end
     end
   end
   -- What empties the product's belt into chests, together: each takes what the ones before it left.
@@ -325,14 +325,14 @@ local function loads(c, errors)
       into_chests, first = into_chests + rates.take(i.e.fact, math.huge), first or i.e
     end
   end
-  if first then limit("the inserters into the chests", first, into_chests, 1) end
+  if first then limit("chests", "the inserters into the chests", first, into_chests, 1) end
   for _, n in ipairs(sorted.keys(lane_load)) do
     local tile = c.tile[n]
-    if tile and tile.lane then limit("a belt lane", tile, tile.lane, lane_load[n]) end
+    if tile and tile.lane then limit("lane", "a belt lane", tile, tile.lane, lane_load[n]) end
   end
   for _, n in ipairs(sorted.keys(c.sources)) do
     local s = c.sources[n]
-    if s.rate then limit("what the " .. s.item .. " line has left", s, s.rate, s.load or 0) end
+    if s.rate then limit("line", "what the " .. s.item .. " line has left", s, s.rate, s.load or 0) end
     s.load = nil
   end
   return best

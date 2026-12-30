@@ -291,6 +291,14 @@ function P.init(M, shared)
     return goal.held_back .. " (" .. why .. ")"
   end
 
+  -- What a fluid line's diagnosis found, kept on the goal: what is acted on (`fluid_diag`) and what is told (`fluid_problem`), always of
+  -- the same look. (Nothing before the layout is chosen: a stale "not laid out yet" must not be said once it is.)
+  function M.keep_verdict(goal, code, why, structural, slot)
+    goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, slot = slot, tick = game.tick} or nil
+    local placed = goal.block and goal.block.placed
+    goal.fluid_problem = placed and code and (code .. ": " .. M.stopped_by(goal, code, why, fluid_line.slots(goal, true)[slot or 1].block.fluid)) or nil
+  end
+
   -- How often a finished goal with nothing to do is looked at. What is built, taken out or dies clears `evaluated`
   -- (parts.lua), so this is for what says nothing: power lost, a machine gone without an event.
   local DONE_TICKS = 300
@@ -345,10 +353,7 @@ function P.init(M, shared)
         -- (Pending: no sweep has been made yet and the tick's budget had none to give: nothing is said, nothing changes.)
         if not pending then
           local ok = not (code and structural)
-          -- (Nothing before the layout is chosen: a stale "not laid out yet" must not be said once it is.)
-          goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, slot = slot, tick = game.tick} or nil
-          local placed = goal.block and goal.block.placed
-          goal.fluid_problem = placed and code and (code .. ": " .. M.stopped_by(goal, code, why, fluid_line.slots(goal, true)[slot or 1].block.fluid)) or nil
+          M.keep_verdict(goal, code, why, structural, slot)
           t.built = ok and (goal.fluid.count or 1) or 0
           t.status = ok and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
           -- (A code, and what's wrong in words beside it.)

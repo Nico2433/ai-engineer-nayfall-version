@@ -29,7 +29,7 @@ async fn body(server: &Server) -> R<()> {
     check_eq!(
         "obtain/old-more",
         rows.trim(),
-        "order craft_made gear any",
+        "order craft gear any",
         "the row each old `more` is asked again by"
     );
     // (The cell `again`: a take planned by `before_drills` that falls short is asked again as `any`. The answer is made up: only what
