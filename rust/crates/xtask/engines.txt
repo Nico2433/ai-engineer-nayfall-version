@@ -188,9 +188,7 @@
 1 raw-count tool/tools_action: hands to_hand to the job engine
 2 look-clock combat/clear_stages: a clear's own wait for its makes, longer than one look: not yet moved
 1 look-clock combat/door: asks whether it was all read, to say so
-4 look-clock job/jobs_supply: the errand's own ticks for its wait: not yet moved
-1 look-clock job/kind_steps: the errand's ticks: not yet moved
-3 look-clock job/obtain: asks whether it is read; two waits on the errand's ticks: not yet moved
+1 look-clock job/obtain: stays, because it only asks whether the base is read
 1 count auto/autopilot_keep: part: keeping labs fed says it is still looking
 1 count auto/autopilot_upkeep: part: keep-fed's fuel: the round goes on to what it gets for itself, and the next one asks again
 1 count combat/ammo_upgrade: pass: better rounds wait for the look
