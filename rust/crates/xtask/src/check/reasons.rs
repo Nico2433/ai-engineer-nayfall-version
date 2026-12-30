@@ -45,29 +45,34 @@ fn reason_name(name: &str) -> bool {
     NAME.is_match(name)
 }
 
-/// Calls whose words are kept as a goal's reason, and `error`, which throws them.
-const BUILDERS: [&str; 7] = [
+/// Calls whose words are kept as a goal's, an order's or a part's reason.
+const BUILDERS: [&str; 6] = [
     "block",
     "blocked",
-    "error",
     "give_up",
     "no",
     "order_failed",
     "refuse",
 ];
 
-/// Whether a statement returns, throws or stores as a reason a sentence that isn't one of `tags` (literals the mod
-/// compares with: states, not words). A value under another key (`describe`, `label`), a label handed to a call and
-/// a comparison are none of the three.
+/// Calls that throw their words to whoever asked: no code of the mod is handed them.
+const THROWERS: [&str; 3] = ["error", "expected", "fail"];
+
+/// Whether a statement hands the mod's code a sentence as why something didn't happen: returned beside nil, false or a
+/// status word, kept under a reason's name, or given to a call that keeps it (`BUILDERS`). Not that: a function's whole
+/// answer (a note, a description), a blocker's `text` beside its code, what is thrown, a label handed to a call, a
+/// value under another key, a comparison, and a literal of `tags` (what the mod compares with: states, not words).
 fn says(line: &str, tags: &BTreeSet<String>) -> bool {
     static TOKEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r#""(?:[^"\\]|\\.)*"|\w+|[=~<>]=|\.\.|\S"#).unwrap()
     });
     let t: Vec<&str> = TOKEN.find_iter(line).map(|m| m.as_str()).collect();
     let name = |s: &str| s.starts_with(|c: char| c.is_alphabetic() || c == '_');
+    let status = |s: &str| s == "nil" || s == "false" || s.starts_with('"') && !s.contains(' ');
     // (An open bracket: what opened it, the call's name before a `(`, and the key its value is being read for.)
     let mut open: Vec<(&str, &str, &str)> = vec![];
-    let (mut returns, mut stored, mut blocker) = (false, false, false);
+    // (`beside`: the return's first value says no, and this is a later one of them, at the return's own depth.)
+    let (mut returned, mut refusing, mut beside, mut stored) = (None, false, false, false);
     for (i, &token) in t.iter().enumerate() {
         let before = if i > 0 { t[i - 1] } else { "" };
         match token {
@@ -76,13 +81,20 @@ fn says(line: &str, tags: &BTreeSet<String>) -> bool {
                 open.pop();
             }
             "," => {
+                if returned == Some(open.len()) {
+                    beside = refusing;
+                }
                 if let Some(o) = open.last_mut() {
                     o.2 = "";
                 }
             }
-            "return" => (returns, stored) = (true, false),
+            "return" => {
+                returned = Some(open.len());
+                refusing = t.get(i + 1).is_some_and(|v| status(v)) && t.get(i + 2) == Some(&",");
+                (beside, stored) = (false, false);
+            }
             "then" | "do" | "else" | "end" | ";" | "local" | "function" => {
-                (returns, stored) = (false, false)
+                (returned, beside, stored) = (None, false, false)
             }
             "=" => match open.last_mut() {
                 Some(o) if o.0 == "{" => o.2 = before,
@@ -96,28 +108,26 @@ fn says(line: &str, tags: &BTreeSet<String>) -> bool {
                         .contains(*w)
                     });
                     stored = lhs.into_iter().any(|w| reason_name(w));
-                    returns = false;
+                    (returned, beside) = (None, false);
                 }
             },
             s if s.starts_with('"') => {
                 let literal = &s[1..s.len() - 1];
-                if literal.bytes().all(|b| b.is_ascii_uppercase() || b == b'_') {
-                    blocker |= before == "=" && i > 1 && t[i - 2] == "code";
-                }
                 let after = t.get(i + 1).copied().unwrap_or("");
                 if !sentence(literal)
                     || tags.contains(literal)
                     || ["==", "~="].contains(&before)
                     || ["==", "~="].contains(&after)
+                    || open.iter().any(|o| THROWERS.contains(&o.1))
                 {
                     continue;
                 }
-                let mut thrown = false;
+                let mut kept = false;
                 let mut other = false;
                 let mut key = None;
                 for &(bracket, call, k) in open.iter().rev() {
                     match bracket {
-                        "(" if BUILDERS.contains(&call) => thrown = true,
+                        "(" if BUILDERS.contains(&call) => kept = true,
                         "(" if ["", "format", "and", "or", "return"].contains(&call) => {}
                         "{" if key.is_none() => key = Some(k),
                         "{" => {}
@@ -125,10 +135,10 @@ fn says(line: &str, tags: &BTreeSet<String>) -> bool {
                     }
                 }
                 let counted = match key {
-                    _ if thrown => true,
+                    _ if kept => true,
                     _ if other => false,
-                    Some(k) => reason_name(k) || k == "text" && blocker,
-                    None => returns || stored,
+                    Some(k) => reason_name(k),
+                    None => beside || stored,
                 };
                 if counted {
                     return true;
@@ -184,7 +194,9 @@ fn hits(file: &str, line: &str) -> Vec<&'static str> {
         ))
         .unwrap()
     });
-    let said = says(line, &TAGS).then_some("said");
+    // (tool/, net/ and ui/ make the words of an answer: nothing there hands a reason on.)
+    let speaks = ["tool/", "net/", "ui/"].iter().any(|d| file.starts_with(d));
+    let said = (!speaks && says(line, &TAGS)).then_some("said");
     said.into_iter()
         .chain(
             [("read", &READ), ("either", &EITHER)]
@@ -299,30 +311,39 @@ mod tests {
     }
 
     #[test]
-    fn a_sentence_is_said_however_it_ends_and_names_tags_and_keys_are_not() {
+    fn a_reason_is_counted_and_words_are_not() {
         let tags: BTreeSet<String> = ["on foot".to_string()].into();
         let says = |line: &str| says(&crate::text_views::lua_lines(line).join(""), &tags);
         for line in [
+            // (Returned beside nil, false or a status word, however it ends.)
             r#"return nil, "ore lines: planning the layout""#,
             r#"if p then return nil, "waiting to hang it" end"#,
             r#"return nil, util.rate_text(r) .. " of it""#,
-            r#"return x and "not yet" or nil"#,
             r#"return false, string.format("%s is full", name)"#,
-            r#"return nil, {code = "a", why = "no room here"}"#,
-            r#"why = "no room here""#,
+            r#"return "wait", (x and "not yet" or "never now")"#,
+            r#"return nil, nil, "your goal is " .. status"#,
+            // (Kept as a reason.)
+            r#"rec.auto.grid_why = "no lab there""#,
             r#"local ok, lines_why = false, "not laid yet""#,
             r#"why[#why + 1] = name .. " is locked""#,
-            r#"blockers[#blockers + 1] = {code = "NOT_MADE", text = "nothing makes it"}"#,
+            r#"return {kind = "steps", why = "no room here"}"#,
             r#"goals.block(rec, goal, "NO_ROOM", "no room here")"#,
-            r#"error("can't do that")"#,
+            r#"jobs.order_failed(rec, st, "can't build it")"#,
         ] {
             assert!(says(line), "{line}");
         }
         for line in [
+            // (A function's whole answer, or one beside what was done.)
+            r#"return "it takes " .. n .. " of them""#,
+            r#"return true, "started it now""#,
             r#"return "on foot""#,
-            r#"return "iron-plate", "claimed", "NO_ROOM""#,
+            r#"return nil, "claimed", "NO_ROOM""#,
+            // (A blocker's text, what is thrown, a reply's other fields, a label, a note, a comparison.)
+            r#"blockers[#blockers + 1] = {code = "NOT_MADE", text = "nothing makes it"}"#,
+            r#"error("can't do that")"#,
+            r#"util.fail("no such thing", {why = "nobody has it"})"#,
             r#"return {kind = "steps", describe = "building a lab", args = {}}"#,
-            r#"return h.round(rec, steps, "filling the lab")"#,
+            r#"return nil, h.round(rec, steps, "filling the lab")"#,
             r#"tell(rec, "Built the lab.")"#,
             r#"if how == "to run" then return nil end"#,
             r#"local label = "drill and chest""#,
