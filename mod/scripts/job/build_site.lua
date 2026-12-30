@@ -55,15 +55,15 @@ local function in_place(surface, spec, quality, opts)
       -- (A bus row laid through a slot before that slot was taken: the belt goes on through the splitter.)
       local splitter_over = proto.type == "splitter" and o.type == "transport-belt"
       local worse = o.type == proto.type and util.rank(proto, quality) < util.rank(old, o.quality.name)
-      local why = o.force ~= spec.force and "isn't ours"
-        or not (same or splitter_over) and ("is in the way of a " .. spec.name)
+      local why = o.force ~= spec.force and {code = "not_ours"}
+        or not (same or splitter_over) and {code = "in_the_way_of", name = spec.name}
       if not (why or opts.asked) then
         local user = o.last_user
-        if user and not (opts.rec and util.may_work(opts.rec, o)) then why = "is " .. user.name .. "'s"
+        if user and not (opts.rec and util.may_work(opts.rec, o)) then why = {code = "players_own", player = user.name}
         elseif not opts.fast_replace then why = util.why_kept(o, proto, quality)
         end
       end
-      if why then return nil, "the " .. o.name .. " at " .. geometry.short_text(o.position) .. " stands there and " .. why end
+      if why then return nil, {code = "stands_there", name = o.name, at = {x = o.position.x, y = o.position.y}, because = why} end
       found = found or {name = o.name, direction = o.direction}
       found.worse = found.worse or worse
     end

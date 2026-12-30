@@ -6,6 +6,7 @@ local sorted = require("scripts.core.sorted")
 local index = require("scripts.knowledge.index")
 local crafts = require("scripts.crew.crafts")
 local base_supply = require("scripts.job.base_supply")
+local by_type = require("scripts.core.built")
 
 local M = {}
 
@@ -21,7 +22,7 @@ end
 local function whose(rec, members)
   local counts, best, n = {}, nil, 0
   each_sampled(members, function(x)
-    local who = rec.built and rec.built[x.unit] and "yours" or (x.by and (x.by .. "'s")) or "your force's"
+    local who = by_type.own(rec, x.unit) and "yours" or (x.by and (x.by .. "'s")) or "your force's"
     counts[who] = (counts[who] or 0) + 1
     if counts[who] > n then best, n = who, counts[who] end
   end)

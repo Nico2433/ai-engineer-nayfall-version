@@ -8,7 +8,7 @@ local M = {}
 -- Of the planet.
 local REC_STAYS = [[bus_offered clear_ended farm_tried farm_why fuel_cycle fuel_loops fuel_wait goal_turn guns_left no_drills no_fuel_mine own_view pack_left placed pollution
   pollution_control refused seed_tried starved supply_tried]]
-local DEFENSE_STAYS = [[better_at choice clear_refused evo_mark clear_target fortify guns_told held hoard_looked hoard_next hoard_told kit_foes kit_idle last last_craft last_repair low
+local DEFENSE_STAYS = [[better_at broke choice clear_refused evo_mark clear_target fortify guns_told held hoard_looked hoard_next hoard_told kit_foes kit_idle last last_craft last_repair low
   next_better next_repair reload_waits seat_at no_packs_told no_packs_till next_upkeep on_planned refuge robots shelled short short_told skips slot_probe smelting_till swapped told told_rounds worst]]
 -- The engineer's own (or with its surface written in it, and looked at before use).
 local REC_ALONG = [[adopted aim aimed ammo_swap app_cheats armor_again asked ate_at blueprint_view built built_index built_info capsule_clouds close_by
@@ -17,7 +17,7 @@ local REC_ALONG = [[adopted aim aimed ammo_swap app_cheats armor_again asked ate
   job keep_at keeping_out kit_given kit_told label last_end led left_behind legacy lines looking machine_waits marker marker_name memory model name number outside_chests marked own_research shown
   owner owner_wrote paused_told pins place_told put_away queued recall_token remind respawn_note ride shooting speaker speaker_next starter stay_in still storm struck_by swap task_asker
   travel turn_stamp unlock_short unmade unlocked velocity world_surface]]
-local DEFENSE_ALONG = [[aim arm_done busy_at calm_until had_turn hit hit_by_vehicle hit_told kit kit_next kit_on kit_run kite taken]]
+local DEFENSE_ALONG = [[aim arm_done busy_at calm_until had_turn hit hit_told kit kit_next kit_on kit_run kite taken]]
 -- Kept here by surface name: `auto` and what the lists above say stays.
 local REC_KEPT = [[auto auto_at auto_by_surface defense defense_by_surface left_by_surface]]
 

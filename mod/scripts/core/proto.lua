@@ -67,11 +67,12 @@ function M.recipe_refusal(p, recipe, surface)
   return "A " .. p.name .. " doesn't make " .. recipe.name .. (#names > 0 and (": it is made by " .. table.concat(names, ", ")) or ": nothing here makes it")
 end
 
--- Sets `machine` to `recipe`: whether it has it now, read back from the machine (set_recipe raises nothing for one it can't take).
+-- Sets `machine` to `recipe`: whether it has it now, read back from the machine (set_recipe raises nothing for one it can't take),
+-- and the stacks the change took out of it, which are the caller's to keep (job/feed.lua `change_recipe` puts them in the pack).
 function M.set_recipe(machine, recipe)
-  local ok = pcall(machine.set_recipe, recipe)
+  local ok, removed = pcall(machine.set_recipe, recipe)
   local now = ok and machine.get_recipe()
-  return now ~= nil and now ~= false and now.name == recipe
+  return now ~= nil and now ~= false and now.name == recipe, ok and removed or nil
 end
 
 -- Whether item prototype `item` burns in `categories` (a burner's fuel_categories: a set by name).

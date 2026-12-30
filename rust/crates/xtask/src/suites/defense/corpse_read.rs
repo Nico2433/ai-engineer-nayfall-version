@@ -312,10 +312,10 @@ const DOORS: &str = "local c=s.create_entity{name='character-corpse',position=to
     mod('jobs').cancel(r) r.job=nil \
     local C,words=mod('knowledge.calm'),{} \
     local function grave(line,w) if line then words[#words+1]=((line:find('may well kill me: ',1,true) and line:find('What would help: ',1,true)) and 1 or 0)..((w.damage>=0.75*w.pool) and 1 or 0) end end \
-    if ok then local _,w=C.walk(e,to,true) grave(said.warning,w) end \
-    local spot,line=C.ordered(e,to) if spot then local _,w=C.walk(e,to) grave(line,w) end";
+    if ok then grave(said.warning,C.may(e,to,'work',{back=true}).v) end \
+    local asked=C.may(e,to,'order') if asked.go then grave(asked.words,C.may(e,to,'work').v) end";
 
-/// What `danger.assess_route` and `calm.walk` say of the same way, (0, 0) to (60, 0), with something beside it, for a bare body and
+/// What `danger.assess_route` and `calm.may` say of the same way, (0, 0) to (60, 0), with something beside it, for a bare body and
 /// an armored one, and what each door to a corpse at its end answers. One table for whoever starts the trip: by itself it goes a
 /// safe way with no unit within 50 of it; an order goes any way but a sure death, and says when it is a risky one.
 async fn judges(server: &Server) -> R<()> {
@@ -353,8 +353,8 @@ async fn judges(server: &Server) -> R<()> {
             let said = say(server, &format!(
                 "local r=storage.engineers[0] local e=r.entity local s=e.surface {setup}\
                  local to={{x=60,y=0}} local a=mod('danger').assess_route(s,e.position,to,e.force) \
-                 local level,v=mod('knowledge.calm').walk(e,to) \
-                 local back=mod('knowledge.calm').walk(e,to,true) \
+                 local there=mod('knowledge.calm').may(e,to,'work') local level,v=there.code or 'safe',there.v \
+                 local back=mod('knowledge.calm').may(e,to,'work',{{back=true}}).code or 'safe' \
                  local units=s.count_entities_filtered{{force='enemy',type='unit',area={{{{-50,-50}},{{110,50}}}}}} {DOORS} \
                  rcon.print(a.level..'\\t'..level..(v and (' '..math.ceil(v.damage)..'/'..math.floor(v.pool)) or '')..'\\t'..itself..'\\t'..order..'\\t'..((back=='safe' and units==0) and 'goes' or 'stays')..'\\t'..(back=='death' and 'refused' or back=='risky' and 'goes, said' or 'goes')..'\\t'..table.concat(words,' '))"
             ))

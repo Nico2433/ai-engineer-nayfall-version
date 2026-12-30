@@ -5,7 +5,8 @@
 -- space across the files. `to` is "player" for a player's version (which may then go through the game's locale), else
 -- the model's.
 local templates = {}
-for _, of in ipairs({require("scripts.words.job_words"), require("scripts.words.production_words")}) do
+for _, of in ipairs({require("scripts.words.auto_words"), require("scripts.words.combat_words"), require("scripts.words.core_words"),
+  require("scripts.words.crew_words"), require("scripts.words.job_words"), require("scripts.words.production_words")}) do
   for code, template in pairs(of) do
     assert(not templates[code], code)
     templates[code] = template
@@ -28,6 +29,19 @@ end
 function M.made(reason)
   local template = reason and templates[reason.code]
   return template and template(reason) or nil
+end
+
+-- `wrapper` (a reason) said of `why`, its `because`: data when `why` is data, else the sentence at once.
+function M.wrap(why, wrapper)
+  wrapper.because = why
+  if type(why) == "string" then return M.say(wrapper) end
+  return wrapper
+end
+
+-- A wait without its "waiting for ": a sentence here, data as it is.
+function M.waited(why)
+  if type(why) == "string" then return (why:gsub("^waiting for ", "")) end
+  return why
 end
 
 return M

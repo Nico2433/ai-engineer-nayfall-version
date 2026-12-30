@@ -19,10 +19,25 @@ local P = {}
 local TOLD = 3 -- places named in one refusal
 local function bring(rec, list, steps, anyway, by, row)
   local e = rec.entity
-  local plain = handcraft.expand(e, list)
+  -- (Asked by somebody: what the orders waiting already hold isn't in the pack for this one.)
+  local free = {}
+  for item, n in pairs(by and crafts.waiting_uses(rec) or {}) do free[item] = math.max(0, e.get_item_count(item) - n) end
+  local function unheld()
+    local avail = {}
+    for item, n in pairs(free) do avail[item] = n end -- (into a table: the order is no matter)
+    return avail
+  end
+  local plain = handcraft.expand(e, list, {avail = unheld()})
   if not next(plain.raw) then return nil end
   local fetched, short, scanning, smelts = {}, {}, {}, {}
   local ore_used, said, wants, asked = {}, {}, {}, {}
+  -- (What comes out of the kit chest is said only when it is taken: a refusal takes nothing.)
+  local of_kit = {}
+  local function drop_kit()
+    for i = #said, 1, -1 do
+      if of_kit[said[i]] then table.remove(said, i) end
+    end
+  end
   -- (The takes of `n` of an item, onto `to`: what is left, how many come, whether the base is still being looked through, why one was refused.)
   local function ask(item, n, to, told)
     local before = #to
@@ -32,17 +47,20 @@ local function bring(rec, list, steps, anyway, by, row)
     for i = before + 1, #to do
       if to[i].from_kit then kit = kit + to[i].count end
     end
-    if kit > 0 then told[#told + 1] = kit .. " " .. item .. " from the kit chest." end
+    if kit > 0 then
+      local note = kit .. " " .. item .. " from the kit chest."
+      told[#told + 1], of_kit[note] = note, true
+    end
     return left, got, looking, why or words.made(no)
   end
   local function lacking(item, n)
     if n > 0 and not plain.raw[item] then wants[item] = (wants[item] or 0) + n end
   end
-  for _, w in ipairs(list) do lacking(w[1], w[2] - e.get_item_count(w[1])) end
+  for _, w in ipairs(list) do lacking(w[1], w[2] - (free[w[1]] or e.get_item_count(w[1]))) end
   for _, m in ipairs(plain.mid) do lacking(m[1], m[2]) end
   -- (Each made thing the walk comes to is asked for before it is taken apart, once, for the most it may take; the takes are planned once it is
   -- known how many.)
-  local x = handcraft.expand(e, list, {stock = function(item, used)
+  local x = handcraft.expand(e, list, {avail = unheld(), stock = function(item, used)
     if used or not wants[item] then return 0 end
     local _, got, looking, why = ask(item, wants[item], {}, {})
     if looking and not anyway then short[item], scanning[item] = wants[item], true end
@@ -83,6 +101,7 @@ local function bring(rec, list, steps, anyway, by, row)
     end
   end
   if next(short) then
+    drop_kit()
     for _, a in ipairs(asked) do
       if a.got < wants[a.item] and #said < TOLD then
         said[#said + 1] = a.why or (jobs.far_note and jobs.far_note(rec, a.item, wants[a.item] - a.got, true))
@@ -93,7 +112,8 @@ local function bring(rec, list, steps, anyway, by, row)
   if next(short) then return fetched, x.crafts, short, scanning, told end
   if #smelts > 0 and not making.furnace_steps(rec, smelts, steps) then
     for _, s in ipairs(smelts) do short[s.plate] = s.count end
-    return fetched, x.crafts, short, scanning, told
+    drop_kit()
+    return fetched, x.crafts, short, scanning, said[1] and table.concat(said, " ") or nil
   end
   return fetched, x.crafts, nil, nil, told
 end
@@ -154,16 +174,18 @@ end
 -- takes, the intermediates first (the game queues by itself only those whose own recipe it would pick); or nil and {item = short}.
 -- `ordered`: as P.plan's. `row`: the one row all of it is asked by, where it isn't the craft's. Third: whether that is only not known
 -- yet; fourth, why what holds it was left.
-function P.plan_list(rec, list, ordered, row)
+function P.plan_list(rec, list, ordered, row, hold)
   local steps = {}
   local fetched, made, short, scanning, told = bring(rec, list, steps, nil, ordered and rec.owner or nil, row)
   if short then return nil, short, next(scanning) ~= nil, told end
   for _, c in ipairs(made or handcraft.expand(rec.entity, list).crafts) do steps[#steps + 1] = {action = "craft", recipe = c[1], count = c[2]} end
-  crafts.reserve(rec, "request", fetched or {})
+  if not hold then crafts.reserve(rec, "request", fetched or {}) end
   return steps
 end
 
 -- (For the kinds in this folder: a fetch asked again, kind_steps; an order's stock, jobs_chests.)
 jobs.fetch_steps = supply.take_steps
+-- (For a blueprint's bill and observe's ghosts: what a take would bring, so what they promise is what the job fetches.)
+jobs.have = supply.have
 
 return P

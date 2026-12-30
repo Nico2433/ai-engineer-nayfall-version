@@ -1,13 +1,85 @@
 -- The sentences of job/'s reasons (words/init.lua).
+local pos_text = require("scripts.words.pos_text")
+
+local function building(r) return "the " .. r.name .. " at " .. serpent.line(r.at) end
 -- Where the engine's `no` (job/supply.lua) says `item` lies.
 local function lies(r) return r.have .. " " .. r.item .. " in the " .. r.at.name .. string.format(" at (%g,%g): ", r.at.x, r.at.y) end
 
+-- How many of the things destroyed are named.
+local NAMED = 8
+
 return {
+  -- `refuelling`: the order held for a refuelling trip, else one waiting for its drills.
+  order_waits = function(r) return "an order of yours waits " .. (r.refuelling and "while I refuel for it" or "for its drills") end,
+  -- `things` {name, x, y}: what the vehicle it drove destroyed of its force's.
+  vehicle_broke = function(r)
+    local said = {}
+    for i = 1, math.min(#r.things, NAMED) do
+      local t = r.things[i]
+      said[i] = t.name .. string.format(" at (%g,%g)", t.x, t.y)
+    end
+    return "The vehicle destroyed buildings of yours on the way: " .. table.concat(said, ", ") ..
+      (#r.things > NAMED and (" and " .. (#r.things - NAMED) .. " more") or "")
+  end,
   -- `plant`, `secs`: mining, with only plants near home that are still growing.
   growing = function(r)
     return r.plant .. " near home still growing, ready in " .. r.secs .. " s; call remind_me(seconds=" ..
       math.min(r.secs + 5, 600) .. ") and mine it then"
   end,
+  goals_recipe = function(r)
+    return "the " .. r.machine .. " makes " .. r.makes .. " for the goal of " .. r.item .. ": it isn't set to anything else while the goal has it"
+  end,
+  not_a_building = function(r) return "'" .. r.name .. "' is not a building that can be placed" end,
+  cant_place_here = function(r, to, say) return "can't be placed at " .. pos_text.short(r.at) .. ": " .. say(r.because, to) end,
+  nothing_placed = function(r) return "the game placed nothing at " .. pos_text.short(r.at) end,
+  -- What keeps a building off a spot (build_site): `name`, `at` the thing that stands there.
+  stands_there = function(r, to, say) return "the " .. r.name .. " at " .. pos_text.short(r.at) .. " stands there and " .. say(r.because, to) end,
+  not_ours = function() return "isn't ours" end,
+  in_the_way_of = function(r) return "is in the way of a " .. r.name end,
+  players_own = function(r) return "is " .. r.player .. "'s" end,
+  -- `of`: the tiles under the drill, `n` of which have `resource`.
+  few_ore_tiles = function(r) return "only " .. r.n .. " of " .. r.of .. " tiles have " .. r.resource end,
+  -- `feeds`: what the nearest drill already feeds; else it drops at `drop`, `far` from the spot asked.
+  not_at_drill = function(r)
+    return "not at any drill's output: the " .. r.name .. " at " .. serpent.line(r.at) ..
+      (r.feeds and (" already feeds the " .. r.feeds) or (" drops at " .. serpent.line(r.drop) ..
+        (r.far and ", too far from here to snap to it (place the chest there)" or ", where it can't be placed")))
+  end,
+  -- Somebody to walk to or give to who can't be reached (jobs_policy.person): said after their name.
+  engineer_gone = function() return "isn't in the game any more" end,
+  engineer_dead = function() return "is dead and waits to respawn" end,
+  engineer_elsewhere = function(r) return "is on " .. r.surface .. " (I can travel there if you want me to; I don't go by myself)" end,
+  -- `rockets`: each {at, items = {{item, count}}, used, slots}.
+  rockets_loaded = function(r)
+    local lines = {}
+    for _, x in ipairs(r.rockets) do
+      local list, named = {table.unpack(x.items)}, {}
+      table.sort(list, function(a, b)
+        if a.count ~= b.count then return a.count > b.count end
+        return a.item < b.item
+      end)
+      for i = 1, math.min(#list, 3) do named[i] = list[i].count .. " " .. list[i].item end
+      lines[#lines + 1] = "the one at " .. serpent.line(x.at) .. " carries " .. table.concat(named, ", ") ..
+        (#list > 3 and (" and " .. (#list - 3) .. " more kinds") or "") .. " (" .. x.used .. " of " .. x.slots .. " slots)"
+    end
+    table.sort(lines)
+    return "every ready rocket left here is loaded: " .. table.concat(lines, "; ") ..
+      ". I fly with that cargo aboard if my owner says so: ask them which (a ping on it), or if they already said to, travel again with force true"
+  end,
+  no_rocket_ready = function() return "no rocket of yours here is ready (each of us needs their own)" end,
+  -- A take from the force's production that no longer holds (base_supply.withdraw).
+  production_off = function() return "using the force's production was turned off in the map settings" end,
+  source_gone = function() return "the source is gone" end,
+  source_changed_hands = function() return "the source changed hands" end,
+  drill_gone = function() return "the drill that filled the belt is gone" end,
+  not_output_now = function(r) return building(r) .. " isn't production output any more" end,
+  may_not_take = function(r, to, say) return "I may not take from " .. building(r) .. ": " .. say(r.because, to) end,
+  no_room_for = function(r) return "no room in the inventory for " .. r.item end,
+  drawn_down = function(r) return r.n .. " " .. r.item .. " left there: the rest stays for what draws on it" end,
+  only_left = function(r) return "only " .. r.n .. " " .. r.item .. " left there" end,
+  -- `because`: what the fuel would take (goals.fuel_ask's words).
+  nothing_burns = function(r, to, say) return "nothing here burns in a " .. r.machine .. (r.because and (": it " .. say(r.because, to)) or "") end,
+  no_hand_source = function(r) return "it needs " .. table.concat(r.missing, ", ") .. ", which can't be mined, smelted or hand-crafted here" end,
   -- `item`, `have`, `at` {name, x, y}: it lies there and isn't fetched.
   death = function(r) return lies(r) .. "the way there is sure death" end,
   put_away = function(r) return lies(r) .. "an order had it put there, so I leave it: take it from there first" end,

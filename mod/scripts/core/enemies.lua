@@ -145,7 +145,7 @@ function M.ground(surface, force, center, radius)
 end
 
 -- The kept boxes are dropped: something seen to be gone must be gone for the next search too.
-function M.forget_ground() storage.threats = nil end
+function M.forget_ground() storage.threats, storage.kept_about = nil, nil end
 
 -- Of `tiles` (positions), those not on a nest's ground (the `enemy` boxes among `avoid`): for a search that looks at only so many
 -- of the nearest, which a nest beside the nearest patch must not use up.
@@ -202,6 +202,12 @@ function M.forces(force)
   return out
 end
 
+-- Whether any nest of a force hostile to `force` stands on `surface`, wherever.
+function M.any_nest(surface, force)
+  local hostile = M.forces(force)
+  return #hostile > 0 and surface.count_entities_filtered{type = "unit-spawner", force = hostile, limit = 1} > 0
+end
+
 -- Of the forces hostile to `force`, those that would attack it on `surface` unprovoked: not the map's enemy on a peaceful map
 -- (another force's turrets shoot there all the same), and not one that
 -- holds its own fire (cease-fire on its side) unless it has attacked. THE rule for where the engineer may go and build.
@@ -243,7 +249,7 @@ function M.covers(gun, position)
   return (p.x - position.x) ^ 2 + (p.y - position.y) ^ 2 <= r * r
 end
 
--- Whether a walk of `force`'s takes `gun` into account, for going round it (knowledge/danger.way_round) and for not walking
+-- Whether a walk of `force`'s takes `gun` into account, for going round it (knowledge/calm_round.way_round) and for not walking
 -- under it (M.gun_over) alike: it can fire, and stands on ground the force has seen.
 function M.walk_counts(force, surface, gun)
   return M.can_fire(gun) and locate.seen_ground(force, surface, gun.position.x, gun.position.y)
@@ -335,18 +341,77 @@ function M.nearest(surface, force, position, max_distance)
   end
 end
 
--- A turret back to targeting as it likes (a siege and the owner's target filter set it): no priorities, nothing ignored.
-function M.clear_priorities(turret)
-  for i = #turret.priority_targets, 1, -1 do turret.set_priority_target(i, nil) end
-  turret.ignore_unprioritised_targets = false
-end
-
 -- Whether anything hostile to `force` of `types` is within `radius` of `position`: where only that matters, the engine stops at
 -- the first one.
 function M.any_near(surface, force, position, radius, types)
   local hostile = M.forces(force)
   return #hostile > 0 and surface.count_entities_filtered{position = position, radius = radius, force = hostile,
     type = types or M.HOSTILE_TYPES, limit = 1} > 0
+end
+
+-- What `read` says, kept `ticks` under `key` (in storage: a player who joins has the same); old ones are swept now and then.
+local SWEEP = 600
+function M.kept(key, ticks, read)
+  local k = storage.kept_about
+  if not k or game.tick >= k.sweep then
+    local next_k = {sweep = game.tick + SWEEP, at = {}}
+    for name, v in pairs(k and k.at or {}) do
+      if game.tick < v.till then next_k.at[name] = v end
+    end
+    k, storage.kept_about = next_k, next_k
+  end
+  local v = k.at[key]
+  if not v or game.tick >= v.till then
+    v = {till = game.tick + ticks, said = read()}
+    k.at[key] = v
+  end
+  return v.said
+end
+
+-- Whether anything hostile to `force` may be within a circle, by what is kept of each SQUARE-tile square about it: for one
+-- question of many circles, `near(position, radius)`, which looks at a square once. False: nothing was there when last looked
+-- (what walks: MOVED ticks ago at most; what stands: STOOD). True says only: look.
+local SQUARE, MOVED, STOOD = 64, 30, 600
+local MOVING = {"unit", "spider-unit", "segmented-unit", "character"}
+local STANDING = {"turret", "unit-spawner", "ammo-turret", "electric-turret", "fluid-turret", "artillery-turret"}
+function M.somebody(surface, force)
+  local seen, hostile = {}, nil
+  local function there(cx, cy, types)
+    hostile = hostile or M.forces(force)
+    return #hostile > 0 and surface.count_entities_filtered{area = {{cx * SQUARE, cy * SQUARE}, {(cx + 1) * SQUARE, (cy + 1) * SQUARE}},
+      force = hostile, type = types, limit = 1} > 0
+  end
+  return function(position, radius)
+    for cx = math.floor((position.x - radius) / SQUARE), math.floor((position.x + radius) / SQUARE) do
+      for cy = math.floor((position.y - radius) / SQUARE), math.floor((position.y + radius) / SQUARE) do
+        local n = cx * 1048576 + cy
+        local found = seen[n]
+        if found == nil then
+          local key = surface.index .. "|" .. force.index .. "|" .. cx .. "," .. cy
+          found = M.kept(key .. ",m", MOVED, function() return there(cx, cy, MOVING) end)
+            or M.kept(key .. ",s", STOOD, function() return there(cx, cy, STANDING) end)
+          seen[n] = found
+        end
+        if found then return true end
+      end
+    end
+    return false
+  end
+end
+
+-- An expansion has put a nest or worm down at `position` (on_biter_base_built): what is kept of what stands in its square goes,
+-- and how far guns were to be looked for (it may reach farther than any did). What a script or an enemy player's turret puts
+-- down is seen up to STOOD ticks late.
+function M.settled(surface, position)
+  local at = storage.kept_about and storage.kept_about.at
+  if not at then return end
+  local cx, cy = math.floor(position.x / SQUARE), math.floor(position.y / SQUARE)
+  for _, force in pairs(game.forces) do
+    at[surface.index .. "|" .. force.index .. "|" .. cx .. "," .. cy .. ",s"] = nil
+  end
+  for key in pairs(at) do
+    if key:find("^0|%d+|guns|") then at[key] = nil end
+  end
 end
 
 local SIGHT = 30 -- how far a unit comes from when its prototype doesn't say

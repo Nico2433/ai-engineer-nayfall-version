@@ -29,7 +29,7 @@ Each page starts with where the job kinds, tools and goal kinds come in. Then co
 | [`autopilot.md`](autopilot.md) | One decision from start to end, on Nauvis and elsewhere | | | |
 | [`upkeep.md`](upkeep.md) | Refuelling, reloading turrets, rebuilding, storage, keep-fed orders | | | |
 | [`fighting.md`](fighting.md) | Being hit, sheltering, going out for the base, clearing nests | evade, clear, shelter | clear | |
-| [`arming.md`](arming.md) | Guns, armor and kit; turrets and walls; artillery; repairs | equip, door, volley, repair | defense, fortify | |
+| [`arming.md`](arming.md) | Guns, armor and kit; turrets and walls; artillery; repairs | arm, equip, made, door, volley, repair | defense, fortify | |
 | [`death.md`](death.md) | Dying, coming back, fetching the body | recover | recover_corpse | |
 | [`travel.md`](travel.md) | Rockets, ships, landing, the gear left behind | travel | travel | |
 | [`saves.md`](saves.md) | A new map, loading, a changed mod, a player joining, the app connecting | | | |

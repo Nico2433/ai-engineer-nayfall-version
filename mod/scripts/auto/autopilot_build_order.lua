@@ -1,6 +1,8 @@
 -- The build order's next step: research (what the lab researches next), next_goal, later_steps, progress (the one number the log shows) and the gear crafting between steps.
 
+local classes = require("scripts.words.classes")
 local locate = require("scripts.core.where")
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local research_own = require("scripts.production.research_own")
 local techs = require("scripts.knowledge.tech")
@@ -85,7 +87,7 @@ local function research(rec, w)
   if in_lab + have < PACK_BATCH then
     local action, waiting, busy = get_items(rec, w, {{PACK, PACK_BATCH}}, "science packs")
     if busy then return action, waiting end
-    return nil, "crafting science packs for " .. tech.name
+    return nil, {code = "crafting_packs", tech = tech.name}
   end
   return nil, progress
 end
@@ -214,18 +216,18 @@ local function later_steps(rec, w)
     local skip = optional and (s.skipped[goal.count] or (goal == SCIENCE_GEARS and not w.count.science)) or goal == STEAM and theirs
     local on_theirs = goal == POWERED_LAB and theirs
     if (w.count[goal.count] or 0) == 0 and not skip then
-      if s.skipped[goal.count] then return nil, "skipped the " .. goal.label end
+      if s.skipped[goal.count] then return nil, {code = "step_skipped", label = goal.label} end
       if on_theirs and game.tick < (s.grid_retry or 0) then return nil, s.grid_why end
       local action, why, stuck = run_step(rec, w, goal)
       if stuck and on_theirs then
         -- (Said once and looked at again soon: whose network it is may make it grow.)
-        s.grid_retry, s.grid_why = game.tick + GRID_RETRY, "no lab on the power near home yet: " .. why
-        ap_core.tell_once(rec, "grid_lab", "I have no lab on the power near home yet: " .. why .. ".")
+        s.grid_retry, s.grid_why = game.tick + GRID_RETRY, words.wrap(why, {code = "no_grid_lab"})
+        ap_core.tell_once(rec, "grid_lab", "I have no lab on the power near home yet: " .. words.say(why) .. ".")
         return nil, s.grid_why
       end
       if stuck then
         s.skipped[goal.count] = true
-        ap_core.tell_once(rec, goal.count, "Skipping the " .. goal.label .. ": " .. why .. ".")
+        ap_core.tell_once(rec, goal.count, "Skipping the " .. goal.label .. ": " .. words.say(why) .. ".")
       end
       -- Without the assemblers, research carries on with hand-crafted packs (or gears).
       if not (stuck and optional) then return action, why end
@@ -240,7 +242,7 @@ local function later_steps(rec, w)
     action, why, stuck = coal_belt(rec, w)
     if not stuck then return action, why end
     s.skipped.coal_belt = true
-    ap_core.tell_once(rec, "coal_belt", "Skipping the " .. COAL_BELT.label .. ": " .. why .. ".")
+    ap_core.tell_once(rec, "coal_belt", "Skipping the " .. COAL_BELT.label .. ": " .. words.say(why) .. ".")
   end
   return nil, nil, true
 end
@@ -298,7 +300,7 @@ end
 -- science assembler use them).
 local function gears(rec, why)
   local e = rec.entity
-  if crafts.busy(rec) or (why and why:find("iron-plate", 1, true)) then return end
+  if crafts.busy(rec) or classes.mentions(why, "iron-plate") then return end
   local have = e.get_item_count(GEAR)
   if have >= GEAR_TARGET then return end
   local n = math.min(GEAR_BATCH, GEAR_TARGET - have, handcraft.count(e, GEAR))

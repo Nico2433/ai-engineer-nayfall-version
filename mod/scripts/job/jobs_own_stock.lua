@@ -21,6 +21,8 @@ local feeders = require("scripts.core.feeders")
 local choice = require("scripts.knowledge.supply_choice")
 local marks = require("scripts.crew.marks")
 local chest_spare = require("scripts.job.chest_spare")
+local how_near = require("scripts.knowledge.calm")
+local enemies = require("scripts.core.enemies")
 local SUPPLY_RADIUS, owned, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.owned, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 
 local P = {}
@@ -55,10 +57,10 @@ local function own_sources(rec)
   local list = {}
   -- (Where each own building stands and whether it's a source kind, read once: they don't move, so the far
   -- ones cost arithmetic only. rec.built_info follows rec.built.)
-  local info, built = rec.built_info or {}, rec.built or {}
+  local info = rec.built_info or {}
   rec.built_info = info
   for unit in pairs(info) do
-    if not built[unit] then info[unit] = nil end
+    if not by_type.own(rec, unit) then info[unit] = nil end
   end
   local r2 = SUPPLY_RADIUS * SUPPLY_RADIUS
   local sources = {}
@@ -122,7 +124,7 @@ end
 -- shared sum leaves the others out), memoized for one decision; `stock(name, used)` counts `used` of it as spoken for (several items
 -- planned at once share it). `given_only`: of the chests given to it alone.
 local function stocked(rec, exclude, given_only, no_kit)
-  local built, known, given = rec.built or {}, {}, {}
+  local known, given = {}, {}
   if not given_only then
     for _, m in ipairs(own_sources(rec)) do
       if m.valid and not base_supply.kit(rec, m) then known[m.unit_number] = true end
@@ -134,7 +136,7 @@ local function stocked(rec, exclude, given_only, no_kit)
     end
   end
   -- (A lookup, not stored: own and given buildings and the excluded unit.)
-  local skip = setmetatable({}, {__index = function(_, unit) return unit == exclude or built[unit] ~= nil or known[unit] == true end})
+  local skip = setmetatable({}, {__index = function(_, unit) return unit == exclude or by_type.own(rec, unit) or known[unit] == true end})
   local memo = {}
   return function(name, used)
     local n = memo[name]
@@ -178,7 +180,15 @@ local function collected(rec, job, target)
     end
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
-      if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then return false end
+      -- (Arming's wait ends with enemies near, and is said once: kind_steps.)
+      if job.watch and not job.no_wait and how_near.at(e, "chase", enemies.ROAMING_TYPES) then job.no_wait = true end
+      if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then
+        if job.watch and not job.says then -- (the steps job says it: an engine doesn't tell)
+          job.says = true
+          job.describe = "waiting at the " .. m.name .. " at " .. geometry.short_text(m.position) .. " for " .. need .. " " .. job.item
+        end
+        return false
+      end
       local ready = takeable(m, job.item)
       if job.keeps and containers.is_chest(m.type) then ready = math.min(ready, chest_spare.counter(rec)(m, job.item, true, true)) end
       local got = base_supply.take_out(rec, m, job.item, math.min(need, ready))
@@ -217,7 +227,7 @@ local kind_collect = {
     for i = args.no_kit and #list or 0, 1, -1 do
       if base_supply.kit(rec, list[i]) then table.remove(list, i) end
     end
-    return {item = args.item, quality = args.quality, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
+    return {item = args.item, quality = args.quality, watch = args.watch, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
       collect = #list > 0 and list or nil, no_wait = not args.wait, comes = args.comes, own_limit = args.comes and true or nil,
       supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true, quality = args.quality}) or nil,
       describe = "collecting " .. args.count .. " " .. args.item .. " from the base"}

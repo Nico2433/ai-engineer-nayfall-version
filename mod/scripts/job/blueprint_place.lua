@@ -7,6 +7,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
+local by_build_order = require("scripts.job.jobs_policy").by_build_order
 local source = require("scripts.job.blueprint_source")
 local ground = require("scripts.job.ground")
 
@@ -18,20 +19,17 @@ local BLOCKERS_SHOWN = 5
 local IGNORED = {"entity-ghost", "tile-ghost"}
 for _, t in ipairs(geometry.PASSABLE) do IGNORED[#IGNORED + 1] = t end
 
--- What a blueprint costs against what the engineer holds and the chests it may use hold: `short` = [{item, quality, short}] (still to
+-- What a blueprint costs against what the engineer holds and what a take for a build would bring (supply, row `build`): `short` = [{item, quality, short}] (still to
 -- get: crafted, mined, taken from chests or the base by the job), `cannot` = those among them nothing here can make (with why: no
 -- recipe researched, an import, a quality not held). Both nil when nothing is missing.
 function M.bill(rec, cost)
   local e = rec.entity
   local short, cannot = {}, {}
-  local chests
+  local of = jobs.have(rec, "build", {by = not by_build_order(rec) and rec.owner or nil})
   for _, c in ipairs(cost or {}) do
     local quality = c.quality or "normal"
     local have = e.get_item_count{name = c.name, quality = quality}
-    if have < c.count then
-      chests = chests or jobs.allowed_chests(rec) -- (all of them: asked by item, a chest holding it at another quality only is left out)
-      for _, chest in ipairs(chests) do have = have + chest.get_item_count{name = c.name, quality = quality} end
-    end
+    if have < c.count then have = have + of(c.name, c.count - have, quality) end
     if have < c.count then
       local row = {item = c.name, quality = quality ~= "normal" and quality or nil, short = c.count - have}
       short[#short + 1] = row
@@ -381,14 +379,14 @@ end
 function M.ghost(rec, name, position, direction)
   local e = rec.entity
   local proto = prototypes.entity[name]
-  if not proto or #(proto.items_to_place_this or {}) == 0 then return nil, "'" .. tostring(name) .. "' is not a building that can be placed" end
+  if not proto or #(proto.items_to_place_this or {}) == 0 then return nil, {code = "not_a_building", name = tostring(name)} end
   local dir = geometry.direction_arg(direction or 0)
   if not util.can_build(e.surface, e.force, name, position, direction or 0) then
-    return nil, "can't be placed at " .. geometry.short_text(position) .. ": " .. ground.said(ground.at(rec, {name = name, position = position, direction = geometry.direction_index(dir)}, "blueprint"))
+    return nil, {code = "cant_place_here", at = position, because = ground.said(ground.at(rec, {name = name, position = position, direction = geometry.direction_index(dir)}, "blueprint"))}
   end
   local ghost = e.surface.create_entity{name = "entity-ghost", inner_name = name, force = e.force, position = position, direction = dir,
     raise_built = true}
-  if not ghost then return nil, "the game placed nothing at " .. geometry.short_text(position) end
+  if not ghost then return nil, {code = "nothing_placed", at = position} end
   return ghost
 end
 

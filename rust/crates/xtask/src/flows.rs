@@ -7,6 +7,7 @@
 //!   `No case: …` after the table names the same boxes again.
 //! - `| Starts here | Box |`: where each job kind, tool and goal kind comes in (``kind `walk` ``). The plan in `docs/flows/README.md` says which
 //!   page has which, and between them the pages have every one there is.
+//! - The running text: a `` `….lua` `` it names is there, and so is the function of a `` `folder/file.function` ``.
 use crate::R;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -204,6 +205,24 @@ impl Tree {
             .collect()
     }
 
+    /// What a line of running text names that isn't there (the tables are held row by row).
+    fn text(&self, line: &str) -> Vec<String> {
+        let gone = |name: &str| {
+            if name.ends_with(".lua") {
+                let there = [LUA, "mod/"]
+                    .iter()
+                    .any(|root| self.files.contains_key(&format!("{root}{name}")));
+                return (!there).then(|| format!("{LUA}{name} doesn't exist"));
+            }
+            let (folder, _) = name.split_once('/')?;
+            let (file, function) = name.rsplit_once('.')?;
+            let of_mod = format!("{LUA}{folder}/");
+            let module = function != "rs" && self.files.keys().any(|f| f.starts_with(&of_mod));
+            module.then(|| self.lacks(&format!("{file}.lua"), function))?
+        };
+        quoted(line).into_iter().filter_map(gone).collect()
+    }
+
     /// The problems of one page; what starts on it goes into `starts` (``kind `walk` ``).
     fn page(&self, file: &str, text: &str, starts: &mut Names) -> Vec<String> {
         let mut bad = vec![];
@@ -267,6 +286,17 @@ impl Tree {
                 ));
             }
             all.extend(known);
+        }
+        let mut drawn = false;
+        for (l, line) in &lines {
+            drawn = *line == "```mermaid" || drawn && *line != "```";
+            if !drawn && !line.starts_with('|') {
+                bad.extend(
+                    self.text(line)
+                        .into_iter()
+                        .map(|w| format!("{file}:{l}: {w}")),
+                );
+            }
         }
         // (Read last: they may stand above the diagram their box is in.)
         for (l, line) in entries {
@@ -356,7 +386,7 @@ impl Tree {
 pub fn problems(files: &[String], read: impl Fn(&str) -> R<String>) -> R<Vec<String>> {
     let mut texts = BTreeMap::new();
     for f in files {
-        if (f.starts_with(LUA) && f.ends_with(".lua"))
+        if (f.starts_with("mod/") && f.ends_with(".lua"))
             || (f.starts_with(RUST) && f.ends_with(".rs"))
             || (f.starts_with(DIR) && f.ends_with(".md"))
         {

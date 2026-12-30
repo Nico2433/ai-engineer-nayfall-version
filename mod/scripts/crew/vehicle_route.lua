@@ -73,16 +73,6 @@ function M.who(x)
   return player and player.name or ("a " .. x.name)
 end
 
-local function uses(job, v)
-  -- (A clear job's chosen vehicle is in its plan until it gives it up.)
-  if job and (job.members or job.fleet) then
-    for _, m in ipairs(job.members or job.fleet) do
-      if m.vehicle == v and not m.ended then return true end
-    end
-  end
-  return job ~= nil and (job.vehicle == v or (type(job.plan) == "table" and job.plan.vehicle == v and not job.abandoned)
-    or uses(job.current, v))
-end
 local function taken_by(v, name)
   return "the " .. M.name(v) .. " at " .. serpent.line(util.pos(v.position)) .. " is taken: " .. name
 end
@@ -97,7 +87,7 @@ function M.taken(rec, v)
   if why then return why end
   for _, id in ipairs(util.engineer_order()) do
     local other = storage.engineers[id]
-    if other ~= rec and chain.find(other, function(job) return uses(job, v) end) then return taken_by(v, (other.name or "another engineer") .. " is on it") end
+    if other ~= rec and chain.find(other, function(job) return chain.uses(job, v) end) then return taken_by(v, (other.name or "another engineer") .. " is on it") end
   end
 end
 function M.free_for(rec, v) return M.taken(rec, v) == nil end
@@ -188,7 +178,7 @@ guard.interface("ai-engineer-vehicles", {on_entity_replaced = function(data)
   local seen = {}
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
-    if rec.built and rec.built[old.unit_number] then
+    if built.own(rec, old.unit_number) then
       built.remove(rec, old.unit_number)
       built.add(rec, new)
       rec.own_view = nil
@@ -206,9 +196,8 @@ guard.interface("ai-engineer-vehicles", {on_entity_replaced = function(data)
   script.register_on_object_destroyed(new)
 end})
 
-local function request_path(rec, job, v, target)
+local function drive_path(rec, job, v, target)
   local walk = job.current.walk
-  walk.path, walk.index, walk.no_path = nil, 1, nil
   local proto = v.prototype
   -- (A margin round the box keeps the route off the walls of its own buildings; with none possible the plain box is tried. What the
   -- vehicle drives over, like a transport belt, isn't an obstacle to the pathfinder at all: it reads the collision masks.)
@@ -223,10 +212,8 @@ local function request_path(rec, job, v, target)
     if near >= 3 then m = MARGIN * 3; walk.wide = true end
   end
   local padded = geometry.grow(box, m)
-  walk.request = rec.entity.surface.request_path{bounding_box = padded, collision_mask = proto.collision_mask,
-    start = v.position, goal = target, force = rec.entity.force, radius = M.ARRIVE - 0.5, entity_to_ignore = v,
-    can_open_gates = true, pathfind_flags = {cache = false}}
-  storage.path_requests[walk.request] = rec
+  motion.ask(rec, walk, {bounding_box = padded, collision_mask = proto.collision_mask, start = v.position, goal = target,
+    radius = M.ARRIVE - 0.5, entity_to_ignore = v})
 end
 
 -- One tick of steering toward the next waypoint (a car or tank).
@@ -273,13 +260,13 @@ function M.follow(rec, job, v, target)
   local walk = job.current.walk
   if walk.no_path and walk.wide and not walk.wide_off then
     walk.wide_off, walk.wide, walk.no_path = true, nil, nil
-    request_path(rec, job, v, target)
+    drive_path(rec, job, v, target)
     return nil
   end
   if walk.no_path and not walk.no_margin then
     walk.no_margin, walk.no_path = true, nil
     job.margin_dropped = true
-    request_path(rec, job, v, target)
+    drive_path(rec, job, v, target)
     return nil
   end
   -- (Something stands on the goal, or it is water: the nearest spot the vehicle fits, within GOAL_NEAR, becomes the goal. Over 8
@@ -293,7 +280,7 @@ function M.follow(rec, job, v, target)
       job.goal_moved = "the target can't be stood on: went to the nearest free spot, " .. serpent.line(util.pos(spot))
       target.x, target.y = spot.x, spot.y
       walk.no_path, walk.no_margin, walk.wide_off = nil, nil, nil
-      request_path(rec, job, v, target)
+      drive_path(rec, job, v, target)
       return nil
     end
   end
@@ -303,14 +290,14 @@ function M.follow(rec, job, v, target)
     if spot then
       job.tried, walk.no_path = tried, nil
       target.x, target.y = spot.x, spot.y
-      request_path(rec, job, v, target)
+      drive_path(rec, job, v, target)
       return nil
     end
   end
   if walk.no_path then util.fail("No path for the " .. M.name(v) .. " to " .. serpent.line(util.pos(job.point or target)) .. " (water, cliffs or trees in the way)") end
   if not walk.path then
     motion.stop(v)
-    if not walk.request and game.tick >= (walk.retry_at or 0) then request_path(rec, job, v, target) end
+    if not walk.request and game.tick >= (walk.retry_at or 0) then drive_path(rec, job, v, target) end
     return nil
   end
   if job.reverse_until and game.tick < job.reverse_until then

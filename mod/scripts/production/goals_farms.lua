@@ -13,6 +13,7 @@ local site = require("scripts.knowledge.site")
 local salvage = require("scripts.production.salvage")
 local milestones = require("scripts.knowledge.milestones")
 local ledger = require("scripts.knowledge.goals_ledger")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -197,7 +198,7 @@ function P.init(M, shared)
   function M.add_farm_at(rec, item, at, rate, origin, asked)
     local e = rec.entity
     local surface = e.surface
-    local tower = surface.find_entities_filtered{type = "agricultural-tower", position = at, radius = 2}[1]
+    local tower = util.standing_type(surface, nil, "agricultural-tower", at, 2)
     local where = serpent.line(util.pos(at))
     if not tower then util.fail("No agricultural tower at " .. where .. " (observe or marks give positions)") end
     if not util.may_work(rec, tower) then
@@ -585,7 +586,7 @@ function P.init(M, shared)
     -- (Its own, or one near home: each is tried in full.)
     local towers = {}
     for _, tower in ipairs(e.surface.find_entities_filtered{type = "agricultural-tower", force = e.force}) do
-      if (rec.built or {})[tower.unit_number] or util.distance(tower.position, home) <= sources.REACH then towers[#towers + 1] = tower end
+      if by_type.own(rec, tower.unit_number) or util.distance(tower.position, home) <= sources.REACH then towers[#towers + 1] = tower end
     end
     table.sort(towers, geometry.nearer(home))
     for _, tower in ipairs(towers) do

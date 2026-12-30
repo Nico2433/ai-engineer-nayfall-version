@@ -38,7 +38,7 @@ function P.init(M, shared)
   function M.find_site(rec, goal, h, C)
     local F, e = goal.farm, rec.entity
     local surface, force = e.surface, e.force
-    local doing = "planning the " .. goal.item .. " farm's site"
+    local doing = {code = "farm_site_planning", item = goal.item}
     if not util.turn(rec.id .. ":" .. tostring(goal.id) .. ":site", nil, util.budget_left() >= util.SEARCH_UNITS) then return nil, doing, true end
     util.take(util.SEARCH_UNITS)
     local proto = prototypes.entity[F.entity]
@@ -205,8 +205,10 @@ function P.init(M, shared)
     end)
     -- (By where it drops: an inserter's targets are only set once it has run.)
     for _, ins in ipairs(inserters) do
-      local drop = ins.drop_target or surface.find_entities_filtered{position = ins.drop_position, force = e.force,
-        type = containers.CHEST_TYPES}[1]
+      local drop
+      for _, to in ipairs(feeders.into(ins)) do
+        if containers.is_chest(to.type) then drop = to break end
+      end
       local ii = ins.prototype.items_to_place_this
       local ci = drop and drop.prototype.items_to_place_this
       if drop and containers.is_chest(drop.type)

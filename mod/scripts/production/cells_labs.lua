@@ -1,6 +1,8 @@
 -- Labs and research: lab chains, science rate, growing and filling labs.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local classes = require("scripts.words.classes")
+local words = require("scripts.words.init")
 local rates = require("scripts.core.rates")
 local pole_facts = require("scripts.knowledge.poles")
 local arm_ends = require("scripts.core.feeders")
@@ -61,35 +63,19 @@ function P.init(M, shared)
 
   -- A lab to build for `tech`: the vanilla lab on steam power when its recipe is enabled and it takes the
   -- packs (as before), else the first other lab by name that does (M.pick_lab). Nil, why and true when there's none.
-  -- The first lab prototype (by name, not the vanilla one) that takes `tech`'s packs, whose recipe is enabled, that works here and whose
-  -- energy the engineer can supply, read from its prototype: an electric one (it goes by a powered pole), a burner one that something
-  -- obtainable fuels (near home), a heat one (it needs a spot a heat source reaches: hand_spot looks for one), a void one (nothing).
-  -- Nil and why (the list of what ruled each out) when there's none.
+  -- The lab core/labs' lab_to_make names whose energy the engineer can supply too, read from its prototype: an electric one (it goes by a
+  -- powered pole), a burner one that something obtainable fuels (near home), a heat one (it needs a spot a heat source reaches: hand_spot
+  -- looks for one), a void one (nothing). Nil and why when there's none.
   function M.pick_lab(rec, tech, h)
     local e = rec.entity
-    local force, surface = e.force, e.surface
-    local names, why = {}, {}
-    for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
-    table.sort(names)
-    for _, name in ipairs(names) do
-      local proto = prototypes.entity[name]
-      if lab_takes(proto, tech) then
-        local item = proto.items_to_place_this and proto.items_to_place_this[1]
-        local r = item and handcraft.enabled_for(force, item.name)
-        local kind = util.energy_kind(proto)
-        if not (r ~= nil and r.enabled) then why[#why + 1] = name .. "'s recipe is locked"
-        elseif not reach.surface_ok(proto, surface) then why[#why + 1] = name .. " doesn't work here"
-        elseif kind ~= "electric" and kind ~= "burner" and kind ~= "heat" and kind ~= "void" then
-          why[#why + 1] = name .. " needs a " .. tostring(kind) .. " supply"
-        -- (Around the same center M.burner_lab asks about, so what's chosen here gets built there.)
-        elseif kind == "burner" and not reach.fuel_for(proto, surface, force, h.search_center(rec)) then why[#why + 1] = name .. " has no fuel here"
-        else return name end
-      end
-    end
-    local packs = {}
-    for _, i in ipairs(tech.research_unit_ingredients) do packs[#packs + 1] = i.name end
-    return nil, "no lab the engineer can build takes " .. table.concat(packs, ", ") ..
-      (#why > 0 and (" (" .. table.concat(why, "; ") .. ")") or "")
+    local name, why = core_labs.lab_to_make(e.force, e.surface, tech, function(name, proto)
+      local kind = util.energy_kind(proto)
+      if kind ~= "electric" and kind ~= "burner" and kind ~= "heat" and kind ~= "void" then return {name = name, supply = tostring(kind)} end
+      -- (Around the same center M.burner_lab asks about, so what's chosen here gets built there.)
+      if kind == "burner" and not reach.fuel_for(proto, e.surface, e.force, h.search_center(rec)) then return {name = name, no_fuel = true} end
+    end)
+    if why then why.built = true end
+    return name, why
   end
 
   local function new_lab(rec, w, tech, h, at, pole)
@@ -150,7 +136,7 @@ function P.init(M, shared)
     local reserved = base_supply.reservations(e.surface, true)
     local home, out, key = h.search_center(rec), {}, {}
     for _, lab in ipairs(core_labs.standing(e.surface, e.force)) do
-      if (rec.built or {})[lab.unit_number] ~= lab and lab_takes(lab.prototype, tech) and powered(lab)
+      if not by_type.own(rec, lab.unit_number) and lab_takes(lab.prototype, tech) and powered(lab)
           and not jobs_supply.siblings(rec, lab) and not base_supply.reserved(lab, reserved) then
         local passed = 0
         for _, ins in ipairs(feeders(lab)) do
@@ -191,9 +177,8 @@ function P.init(M, shared)
   end
 
   -- Why none of the base's labs does, for what is said when the engineer can't build its own either.
-  local function no_base_lab()
-    return "no lab of mine and none of the base's I may use" ..
-      (base_supply.on() and "" or ": using the force's production is off in the map settings")
+  local function no_base_lab(why)
+    return words.wrap(why, {code = "lab_none_of_base", off = not base_supply.on() or nil})
   end
 
   -- The lab the engineer fills by hand, and the packs that come to it by belt: the bus's first lab once it's
@@ -249,7 +234,7 @@ function P.init(M, shared)
       return nil, first_why
     end
     local action, why, stuck = M.in_lab(rec, w, tech, h, "for " .. goal.item)
-    if stuck then goals.block(rec, goal, why:find("^no lab") and "NO_LAB" or "NO_PLACEMENT", why) end
+    if stuck then goals.block(rec, goal, classes.is(why, "no_lab") and "NO_LAB" or "NO_PLACEMENT", why) end
     return action, why
   end
 
@@ -558,7 +543,7 @@ function P.init(M, shared)
       if carry then return nil end
       -- (A lab that takes these packs: the powered lab, or a burner one like Lignumis's wood lab.)
       local action, why, stuck = new_lab(rec, w, tech, h)
-      if stuck then why = why .. " (" .. no_base_lab() .. ")" end
+      if stuck then why = no_base_lab(why) end
       return action, why, stuck
     end
     research_own.queue(rec, tech)
@@ -566,7 +551,7 @@ function P.init(M, shared)
     -- filled for the one under way, which nothing else feeds (the goals that wait on a tech are the only ones working a lab here).
     local current = force.current_research
     if current and current.name ~= tech.name then
-      local waiting = "waiting: " .. current.name .. " is being researched"
+      local waiting = {code = "being_researched", tech = current.name}
       tech = current
       lab, belted = choose()
       if not lab then return nil, waiting end
@@ -742,7 +727,7 @@ function P.init(M, shared)
       local action, waiting = h.feed_science(rec, w)
       if action then return action, waiting end
     end
-    return nil, "researching " .. tech.name .. " (" .. math.floor(techs.progress(force, tech) * 100) .. "%)"
+    return nil, {code = "researching", tech = tech.name, percent = math.floor(techs.progress(force, tech) * 100)}
   end
 
   shared.next_research = next_research

@@ -69,7 +69,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "one_building",
         &format!(
             "{PATCH}local B = mod('build_site') \
-            local function make(n, x, o, force) e.insert{{name = n}} local p, _, why = B.create(e, {{name = n, position = {{x, 30.5}}, force = force}}, n, o) return p, why end \
+            local function make(n, x, o, force) e.insert{{name = n}} local p, _, why = B.create(e, {{name = n, position = {{x, 30.5}}, force = force}}, n, o) return p, why and mod('words.init').say(why) end \
             local function there(x) local out = {{}} for _, o in pairs(s.find_entities_filtered{{area = {{{{x - 0.2, 30.3}}, {{x + 0.2, 30.7}}}}, force = {{f, 'neutral', 'enemy'}}}}) do \
               if o ~= e and o.type ~= 'item-entity' then out[#out + 1] = o.name end end return table.concat(out, ' ') end \
             put('fast-inserter', -8.5, 30.5) local p, why = make('inserter', -8.5) \
@@ -97,7 +97,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
               quality = {{name = 'normal'}}, last_user = {{name = 'fay', index = 9}}}} \
             local fake = {{find_entities_filtered = function() return {{fays}} end}} \
             local function ask(o) return B.in_place(fake, {{name = 'fast-inserter', position = fays.position, force = f}}, 'normal', o) end \
-            local r, no = ask({{rec = rec}}) assert(not r and no:find(\"is fay's\", 1, true), 'whose: ' .. tostring(no)) \
+            local r, no = ask({{rec = rec}}) no = no and mod('words.init').say(no) assert(not r and no:find(\"is fay's\", 1, true), 'whose: ' .. tostring(no)) \
             assert(ask({{rec = rec, asked = true}}), 'asked by name, as mine') \
             storage.grants = storage.grants or {{}} local before = storage.grants[rec.id] storage.grants[rec.id] = {{[9] = true}} \
             r = ask({{rec = rec}}) storage.grants[rec.id] = before assert(r, 'who may use me: theirs may be worked')"
@@ -117,7 +117,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
               local old = put(t[1], x, 40.5) if two > 0 then old.direction = defines.direction.east end e.insert{{name = t[2]}} \
               local dir = two > 0 and 1 or 0 \
               local said = util.can_build(s, f, t[2], at, dir) \
-              local m, _, why = B.create(e, {{name = t[2], position = at, direction = dir * 4}}, t[2], {{rec = rec}}) local built = m ~= nil \
+              local m, _, why = B.create(e, {{name = t[2], position = at, direction = dir * 4}}, t[2], {{rec = rec}}) local built = m ~= nil why = why and mod('words.init').say(why) \
               if said ~= t[3] or built ~= t[3] then bad[#bad + 1] = t[2] .. ' on ' .. t[1] .. ': free ' .. tostring(said) .. ', built ' .. tostring(built) .. ' ' .. tostring(why) end \
             end assert(#bad == 0, table.concat(bad, '; '))"
         ),
@@ -130,7 +130,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             "{PATCH}if not script.active_mods['quality'] then return end local util, B = mod('util'), mod('build_site') \
             s.create_entity{{name = 'gun-turret', position = {{4, 40}}, force = f, quality = 'legendary'}} e.insert{{name = 'gun-turret'}} \
             assert(not util.can_build(s, f, 'gun-turret', {{x = 4, y = 40}}, 0), 'a legendary turret keeps its spot') \
-            local m, _, why = B.create(e, {{name = 'gun-turret', position = {{4, 40}}}}, 'gun-turret', {{rec = rec}}) \
+            local m, _, why = B.create(e, {{name = 'gun-turret', position = {{4, 40}}}}, 'gun-turret', {{rec = rec}}) why = why and mod('words.init').say(why) \
             assert(not m and why:find('legendary', 1, true), 'built over it: ' .. tostring(why)) \
             assert(s.count_entities_filtered{{name = 'gun-turret', quality = 'legendary'}} == 1, 'swapped')"
         ),

@@ -6,7 +6,6 @@ local util = require("scripts.core.util")
 local ledger = require("scripts.knowledge.parts")
 local crafts_queue = require("scripts.crew.crafts")
 local power = require("scripts.knowledge.power")
-local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -198,7 +197,7 @@ local function grid_lab_spot(rec, taken, name)
     elseif ok then
       if tried >= from + GRID_LOOK then
         s.lab_look = tried
-        return nil, "looking for a clear spot for a lab by the power poles", false
+        return nil, {code = "lab_spot_search"}, false
       end
       tried = tried + 1
       local lab = lab_under(pole.position, pole_facts.supply_of(pole.name, pole.quality))
@@ -216,9 +215,9 @@ local function grid_lab_spot(rec, taken, name)
       short = short or pole.position
     end
   end
-  if tried > 0 then return nil, "there's no room for a lab by the power poles near home", true end
-  if short then return nil, "the power network at " .. geometry.short_text(short) .. " has no spare power: more engines or fuel would give it", true end
-  return nil, "there's no electric network of ours within " .. GRID_REACH .. " tiles of home: a power plant there would give one", true
+  if tried > 0 then return nil, {code = "no_pole_lab_room"}, true end
+  if short then return nil, {code = "no_spare_power", at = util.pos(short)}, true end
+  return nil, {code = "no_own_network", reach = GRID_REACH}, true
 end
 
 function P.lab_places(spot)
@@ -241,7 +240,7 @@ local function lab_on_power(rec, w, name)
     local poles, lab
     if w.engine and name == LAB then
       poles, lab = lab_spot(e, w.engine, keep_clear(s, w.engine), s.home, power.growth_dir(s.plant))
-      if not poles then return nil, "there's no room for a lab outside the power plant's area", true end
+      if not poles then return nil, {code = "no_plant_lab_room"}, true end
     else
       local taken = goals.areas_on(e.surface.name, true)
       for _, box in ipairs(claims.keep_out(rec)) do taken[#taken + 1] = box end
@@ -258,11 +257,11 @@ local function lab_on_power(rec, w, name)
   if how == "done" then
     if a.out then return nil, a.out end
     s.lab_spot = nil
-    return nil, "the lab and its poles are placed but the lab has no power", true
+    return nil, {code = "lab_unpowered"}, true
   end
   if how == "taken" then
     s.lab_spot = nil
-    return nil, "lab: planned again (" .. a .. ")", b
+    return nil, {code = "plan_again", what = "lab", why = a}, b
   end
   return {kind = "steps", describe = "building a " .. POWERED_LAB.label, goal = POWERED_LAB, args = {steps = a}}
 end
@@ -416,7 +415,7 @@ local function science(rec, w, goal)
   if not ok then return M.unlock.waits(rec, w, "science assembler", missing, M.H) end
   local spot = science_plan(rec, w)
   if not spot then
-    return nil, "there's no room by the lab for the science and gear assemblers with their inserters, chests and poles", true
+    return nil, {code = "no_science_room"}, true
   end
   local places = {}
   for _, pl in ipairs(spot.places) do
@@ -428,12 +427,12 @@ local function science(rec, w, goal)
     if a.out then return nil, a.out, true end
     s.science_spot = nil
     plan_changed(rec)
-    return nil, "the science assemblers are placed but don't feed the lab", true
+    return nil, {code = "science_unfed"}, true
   end
   if how == "taken" then
     s.science_spot = nil
     plan_changed(rec)
-    return nil, "red science: planned again (" .. a .. ")", b
+    return nil, {code = "plan_again", what = "red science", why = a}, b
   end
   return {kind = "steps", describe = "building a " .. goal.label, goal = goal, args = {steps = a}}
 end

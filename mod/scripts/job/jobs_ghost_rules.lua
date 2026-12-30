@@ -105,7 +105,7 @@ local function ghost_refusal(rec, job, ghost, grounded)
     direction = entity and util.direction_index(ghost.direction) or 0, own = job.goal, box = not entity and ghost_foot(ghost) or nil}, "ghosts"))
 end
 
--- How many of each item an expansion left free for a smelt (jobs.can_gather): the pack's rest (`avail`), and the chests'
+-- How many of each item an expansion left free for a smelt (what jobs.to_hand's can_gather takes): the pack's rest (`avail`), and the chests'
 -- less what it took of them (`used`). With `n`: a smelt takes so many, and the bill's next has the rest.
 local function free(rec, to_hand, avail, used)
   local gone = {}

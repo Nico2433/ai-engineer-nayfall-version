@@ -9,6 +9,7 @@ local goals = require("scripts.production.goals")
 local ledger = require("scripts.knowledge.parts")
 local farms = require("scripts.knowledge.goals_ledger")
 local D = require("scripts.job.ground_decide")
+local by_type = require("scripts.core.built")
 
 local M = {}
 
@@ -25,7 +26,7 @@ local KEEP = {boiler = true, generator = true, ["offshore-pump"] = true, pipe = 
 local function fact(rec, x, r, proto)
   local f = {entity = x, type = x.type, name = x.name, box = x.bounding_box, unit = x.unit_number ~= nil}
   -- (Only what it built is asked who touched it: the game has no last user for a tree.)
-  if r.mine and (rec.built or {})[x.unit_number] then
+  if r.mine and by_type.own(rec, x.unit_number) then
     f.ours = true
     f.touched = x.last_user ~= nil
     f.base = KEEP[x.type] == true and not smelter.is(x)

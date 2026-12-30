@@ -282,13 +282,13 @@ function P.init(M, shared)
   local function cell_build(c, R, step)
     local rec, h = c.rec, c.h
     local e = rec.entity
-    if not (step.pole and step.power) then return nil, nil, "there's no pole or power source for the sorting cell", "NO_PLACEMENT" end
+    if not (step.pole and step.power) then return nil, nil, {code = "sorter_no_parts"}, "NO_PLACEMENT" end
     local parts = cell_parts(R, step)
     local clash = shared.clash(parts, function(p) return CELL[p.key][1], CELL[p.key][2] end)
     if clash then return nil, nil, clash, "NO_PLACEMENT" end
     local o, looking = find_cell(c, parts)
-    if looking then return nil, nil, "planning the sorting cell" end
-    if not o then return nil, nil, "no room near home for the sorting cell", "NO_PLACEMENT" end
+    if looking then return nil, nil, {code = "sorter_planning"} end
+    if not o then return nil, nil, {code = "sorter_no_room"}, "NO_PLACEMENT" end
     -- (The cell's ground, held from here on for every other search: production/claims.lua.)
     local box = geometry.box(o.x - 7, o.y - 7, o.x + 3, o.y + 5)
     local ground = {table.unpack(parts)}
@@ -341,7 +341,7 @@ function P.init(M, shared)
         need("pole3", step.pole, prototypes.item[step.pole].place_result.name, 0)
         need("drill", drill.item, drill.entity, drill.dir)
       else
-        R.drill_wait = "the scrap drill needs " .. (probe.leaf and probe.leaf.item or probe.stuck) .. ", which only a recycler gives here (or nothing does): scrap stays hand-carried until the engineer holds the drill"
+        R.drill_wait = {code = "drill_wait", item = probe.leaf and probe.leaf.item or probe.stuck}
       end
     end
     local standing_drill = scrap_drill()
@@ -353,9 +353,9 @@ function P.init(M, shared)
     local todo = new_todo(c)
     for _, item in ipairs(order) do walk(c, item, counts[item], 0) end
     if todo.leaf then return nil, recycle(c, todo.leaf) end
-    if (holder.site_tries or 0) >= M.TRIES then return nil, nil, "the sorting cell couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
+    if (holder.site_tries or 0) >= M.TRIES then return nil, nil, {code = "sorter_tries", tries = M.TRIES}, "NO_PLACEMENT" end
     local action, why = get(c)
-    if action == nil and why == nil and todo.stuck then why = "waiting: can't get " .. todo.stuck .. " for the sorting cell" end
+    if action == nil and why == nil and todo.stuck then why = {code = "sorter_cant_get", item = todo.stuck} end
     if action ~= false then return nil, action, why end
     local how, steps, why = h.stage(rec, c.w, {label = "recycler", places = places, row = "try", as_stands = true})
     if how == "wait" then return nil, steps, why end
@@ -409,7 +409,7 @@ function P.init(M, shared)
           local room = e.get_main_inventory().get_insertable_count(it.name)
           if room > 0 then takes[#takes + 1] = h.take(x, it.name, math.min(it.count, room)) end
         end
-        if #takes == 0 then return nil, "the sorting cell's overflow chest is full and I can't carry more" end
+        if #takes == 0 then return nil, {code = "sorter_overflow_full"} end
       end
     end
     if takes then return h.round(rec, takes, "emptying the sorting cell's overflow chest") end
@@ -432,22 +432,21 @@ function P.init(M, shared)
     if R.drilled then
       -- (The drill fills the chest by itself, on the same lightning: nothing is carried; it waits for power at night's end.)
       R.t0 = R.t0 or game.tick
-      return nil, "sorting: " .. scrap .. " scrap in the chest (a drill mines it, no hand-carrying), " .. gears .. " gears and " .. plates .. " " .. goal.item ..
-        (R.sci and " made so far" or " so far")
+      return nil, {code = "sorting_by_drill", scrap = scrap, gears = gears, plates = plates, item = goal.item, made = R.sci and true or nil}
     end
     if scrap < M.SCRAP_LOW then
       local carried = e.get_item_count("scrap")
       local from = entity_at(e, o, "s", chest)
-      if not from then return nil, "waiting: the sorting cell's scrap chest was taken out; to have it back, resume the goal" end
+      if not from then return nil, {code = "scrap_chest_out"} end
       if carried >= M.SCRAP_LOW then
         R.t0 = R.t0 or game.tick
         R.hand_fed = (R.hand_fed or 0) + carried
         return h.round(rec, {h.insert(from, "scrap", carried)}, "feeding scrap to the sorting cell")
       end
-      if not h.minable_near(rec, "scrap") then return nil, "waiting: no scrap within reach to feed the sorting cell" end
+      if not h.minable_near(rec, "scrap") then return nil, {code = "no_scrap_near"} end
       return h.mine_near(rec, "scrap", M.SCRAP_BATCH - carried)
     end
-    return nil, "sorting: " .. scrap .. " scrap waiting, " .. gears .. " gears and " .. plates .. " " .. goal.item .. (R.sci and " made so far" or " so far")
+    return nil, {code = "sorting_waiting", scrap = scrap, gears = gears, plates = plates, item = goal.item, made = R.sci and true or nil}
   end
 
   shared.sort_step = sort_step

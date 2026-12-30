@@ -7,6 +7,7 @@
 
 local geometry = require("scripts.core.geometry")
 local pole_facts = require("scripts.knowledge.poles")
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local ledger = require("scripts.knowledge.parts")
 local jobs = require("scripts.job.jobs")
@@ -115,7 +116,7 @@ local function coal_grid(e, w, S, room, lane, avoid)
   local surface = e.surface
   local engine = w.engine
   local boiler = power.boiler_by(engine)
-  if not boiler then return nil, "there's no boiler by the steam engine" end
+  if not boiler then return nil, {code = "no_engine_boiler"} end
   local side = axis({x = engine.position.x - boiler.position.x, y = engine.position.y - boiler.position.y})
   local along = {side[2], -side[1]}
   local drop = prototypes.entity[INSERTER].inserter_drop_position
@@ -126,7 +127,7 @@ local function coal_grid(e, w, S, room, lane, avoid)
   end
   local bases = util.enemy_bases(surface, boiler.position, 200 + util.NEST_CLEARANCE)
   local coal = jobs.nearest(surface, {"coal"}, boiler.position, nil, 200, bases)
-  if not coal then return nil, "there's no coal within 200 tiles that's safe from enemy nests" end
+  if not coal then return nil, {code = "no_safe_coal", reach = 200} end
 
   -- A grid of the tiles a belt can go on, around the boiler and the coal.
   local bp, cp = boiler.position, coal.position
@@ -155,7 +156,7 @@ local function coal_grid(e, w, S, room, lane, avoid)
   for _, thing in ipairs(surface.find_entities_filtered{area = area, type = PASSABLE, invert = true}) do block(thing.bounding_box) end
   for _, box in ipairs(avoid or {}) do block(box) end
   -- The inserter beside the boiler (any of the three tiles along it), and the belt's end beside that.
-  if not ins_dir then return nil, "can't work out which way an inserter drops" end
+  if not ins_dir then return nil, {code = "inserter_drop_unknown"} end
   local ins, last
   local tried = {}
   for _, o in ipairs({0, 1, -1}) do
@@ -173,11 +174,10 @@ local function coal_grid(e, w, S, room, lane, avoid)
         {math.max(ix + 0.5, ex + 1), math.max(iy + 0.5, ey + 1)}}}) do
       here[#here + 1] = thing.name
     end
-    tried[#tried + 1] = serpent.line({ix, iy}) .. (#here > 0 and (" has " .. table.concat(here, "/")) or "")
+    tried[#tried + 1] = {at = {ix, iy}, has = here}
   end
   if not ins then
-    return nil, "there's no room for an inserter beside the boiler at " .. serpent.line(util.pos(bp)) .. " (tried " ..
-      table.concat(tried, ", ") .. ")"
+    return nil, {code = "no_boiler_inserter_room", at = util.pos(bp), tried = tried}
   end
   blocked[idx(math.floor(ins.x), math.floor(ins.y))] = true
   -- The line's poles stay out of the plant's room but for its lane too: boilers and engines go there.
@@ -399,8 +399,7 @@ local function fit(e, S)
   end
   S.at = stop + 1
   if S.at <= #candidates then return nil end
-  return nil, "there's no belt route from the coal to the boiler (within " .. MAX_BELTS .. " belts; " .. #candidates ..
-    " drill spots in reach, " .. S.fitting .. " with room, coal at " .. serpent.line(S.cp) .. ")"
+  return nil, {code = "no_coal_route", belts = MAX_BELTS, spots = #candidates, fitting = S.fitting, at = {x = S.cp.x, y = S.cp.y}}
 end
 
 -- One slice of the search for the coal belt (`S`: its state, in storage; {} to begin): the plan once found; nil, why when there is
@@ -534,7 +533,7 @@ end
 
 local function coal_belt(rec, w)
   local s, e = state(rec), rec.entity
-  if not reach.burns(reach.burner(prototypes.entity["boiler"]), "coal") then return nil, "coal doesn't burn in a boiler", true end
+  if not reach.burns(reach.burner(prototypes.entity["boiler"]), "coal") then return nil, {code = "coal_no_burn"}, true end
   local ok, missing = unlocked(e.force, {EDRILL, BELT, INSERTER, POLE})
   if not ok then return M.unlock.waits(rec, w, "coal belt", missing, M.H) end
   if not w.engine then
@@ -567,11 +566,11 @@ local function coal_belt(rec, w)
     end
     plan, why, pending = coal_line_plan(e, w, work.S, work.along and power.grown(s.plant, room) or room,
       work.along and power.grown(s.plant, lane) or lane, avoid)
-    if pending then return nil, "planning the coal belt" end
+    if pending then return nil, {code = "coal_belt_planning"} end
     if not plan and work.along then
-      note(rec, "coal belt: no way in along the plant's growth strip (" .. tostring(why) .. "); planning it with just the room")
+      note(rec, "coal belt: no way in along the plant's growth strip (" .. tostring(why and words.say(why)) .. "); planning it with just the room")
       work.along, work.S = false, {}
-      return nil, "planning the coal belt"
+      return nil, {code = "coal_belt_planning"}
     end
     s.coal_work = nil
     -- (The search read the claims when it began, decisions ago: the poles keep off what is claimed now, and the whole belt
@@ -581,16 +580,16 @@ local function coal_belt(rec, w)
     local claimed = claims.keep_out(rec, {without_plant = true})
     local again = taken_since(claimed, work.seen or {})
     if not plan then
-      if again then return nil, "planning the coal belt" end
+      if again then return nil, {code = "coal_belt_planning"} end
       return nil, why, true
     end
     plan.poles = coal_line_poles(e, w, plan, claimed)
     if not plan.poles then
-      if again then return nil, "planning the coal belt" end
-      return nil, "there's no way to run poles along the coal belt", true
+      if again then return nil, {code = "coal_belt_planning"} end
+      return nil, {code = "no_coal_poles"}, true
     end
     for _, pl in ipairs(P.coal_places(plan)) do
-      if not claims.free(claimed, claims.place_box(pl)) then return nil, "planning the coal belt" end
+      if not claims.free(claimed, claims.place_box(pl)) then return nil, {code = "coal_belt_planning"} end
     end
     plan.taken, plan.blocked = nil, nil
     plan.surface = e.surface.name
@@ -603,12 +602,12 @@ local function coal_belt(rec, w)
   if how == "done" then
     if a.out then return nil, a.out, true end
     s.coal_line = nil
-    return nil, "the coal belt is built but no coal reaches the boiler", true
+    return nil, {code = "coal_unreached"}, true
   end
   if how == "taken" then
     s.coal_line = nil
     plan_changed(rec)
-    return nil, "coal belt: planned again (" .. a .. ")", b
+    return nil, {code = "plan_again", what = "coal belt", why = a}, b
   end
   return {kind = "steps", describe = "building a " .. COAL_BELT.label, goal = COAL_BELT, args = {steps = a}, partial = b}
 end

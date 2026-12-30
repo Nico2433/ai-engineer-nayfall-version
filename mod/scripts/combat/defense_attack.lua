@@ -1,10 +1,12 @@
--- Defense attack events: what counts as a real attack, and note_attack (the base_attacked event).
+-- Defense attack events: what counts as a real attack, note_attack (the base_attacked event) and a building a vehicle of ours ran into.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local gunproto = require("scripts.core.gun_proto")
+local containers = require("scripts.core.containers")
+local jobs = require("scripts.job.jobs")
 local arms = require("scripts.knowledge.arms")
 local M = require("scripts.combat.defense_shared")
 local defense_expect = require("scripts.combat.defense_expect")
@@ -40,7 +42,7 @@ function M.attack_refusal(rec, args, tool)
     serpent.line({x = math.floor(last.position.x), y = math.floor(last.position.y)}), math.floor((game.tick - last.tick) / 60), tool,
     math.floor(util.distance(dest, last.position)))
 end
-local HOME_NEAR = places.NEAR_HOME
+local HOME_NEAR = 250 -- an attack this near home turns the kit on
 -- How many enemy units are around an attacked place, counted again at most every COUNT_EVERY ticks per COUNT_CELL-tile square (every
 -- hit of a base attack comes here), one count for all engineers.
 local COUNT_EVERY, COUNT_CELL, COUNT_KEPT = 30, 32, 32
@@ -84,7 +86,7 @@ function M.note_attack(entity, cause, destroyed)
       and util.distance(entity.position, locate.home(rec)) < HOME_NEAR then
       local d = rec.defense or {}
       rec.defense = d
-      if d.kit_on == nil then d.kit_on = true end
+      M.kit_comes_on(d)
       attackers = attackers_at(entity)
       d.last = {position = util.pos(entity.position), tick = game.tick, what = entity.name, attackers = attackers}
       -- The worst attack, remembered by its count and kinds (what a fortification is sized by, half an hour on: defense_expect).
@@ -144,6 +146,23 @@ function M.real_attack(entity, event)
   local attacker = event.force
   if not (attacker and enemies.hostile_force(entity.force, attacker)) then return false end
   return enemies.nearest(entity.surface, entity.force, entity.position, ATTACK_NEAR) ~= nil
+end
+
+---------------------------------------------------------------------------
+-- Collisions of its vehicle with its own buildings
+-- An impact hurt something of ours: when a vehicle the engineer drives did it, the building is remembered for repair.
+function M.vehicle_hit(entity, event)
+  local cause = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
+  if not (cause and containers.is_vehicle(cause.type)) or cause == entity then return end
+  local driver = cause.get_driver()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local sent = rec.job and rec.job.remote and rec.job.vehicle == cause -- (a vehicle it sent by remote has no driver)
+    if rec.entity and rec.entity.valid and (driver == rec.entity or sent) and entity.force == rec.entity.force and entity.unit_number then
+      places.damaged(entity)
+      if event.final_health <= 0 then jobs.note_broke(rec, entity) end
+    end
+  end
 end
 
 return {nearest_enemy = nearest_enemy}

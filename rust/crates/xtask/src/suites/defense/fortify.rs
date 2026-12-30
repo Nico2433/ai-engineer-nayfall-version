@@ -214,6 +214,8 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
         })
         .await?;
     // No ammo but its own gun's part (which no turret gets) and no plates: the shortage is said once.
+    // Magazines an order had put into its chest, which its own work leaves: told where they are.
+    modl(server, "local r=storage.engineers[0] local c=game.surfaces[1].create_entity{name='steel-chest',position={r.entity.position.x+20,r.entity.position.y},force=r.entity.force} c.insert{name='firearm-magazine',count=200} mod('core.built').add(r,c) mod('put_away').mark(r,c,'firearm-magazine') storage.put_chest=c rcon.print(1)").await?;
     server
         .lua(&format!(
             "local e={E} e.clear_items_inside() e.insert{{name=\"submachine-gun\",count=1}} e.insert{{name=\"firearm-magazine\",count=5}} \
@@ -231,6 +233,14 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
         short["turrets_low"].as_i64().unwrap_or(0) >= 1 && short["reason"].is_string(),
         "it says how many and why: {short}"
     );
+    check!(
+        "defense/short",
+        short["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains("in the steel-chest")),
+        "it says where the put-away rounds are: {short}"
+    );
+    modl(server, "storage.put_chest.destroy() rcon.print(1)").await?;
     let st = tool(feed, "defense", json!({})).await?;
     check!(
         "defense/short",
@@ -563,7 +573,11 @@ pub(super) async fn outmatched(server: &Server) -> R<()> {
              local w=s.create_entity{name='small-worm-turret',position={44,0},force='enemy'} w.destructible=true storage.worm=w storage.sturret=t \
              storage.bait={} for i=1,3 do local u=s.create_entity{name='small-biter',position={38,-3+i*2},force='enemy'} u.disabled_by_script=true storage.bait[#storage.bait+1]=u end rcon.print(1)")
         .await.map(|r| println!("outmatched filter setup: {r}"))?;
-    let set = modl(server, "local D=mod('defense') rcon.print(D.set_target_filter({storage.sturret},{'small-worm-turret'}))").await?;
+    let set = modl(
+        server,
+        "rcon.print(mod('core.turret_filter').set({storage.sturret},{'small-worm-turret'}))",
+    )
+    .await?;
     server.lua("game.speed=3 rcon.print(1)").await?;
     tokio::time::sleep(std::time::Duration::from_secs(8)).await;
     let state = server.mod_lua("local b=0 for _,u in ipairs(storage.bait) do if u.valid and u.health>=u.max_health then b=b+1 end end local w=storage.worm rcon.print(b..' '..(w.valid and (w.health<w.max_health and 'hurt' or 'whole') or 'dead'))").await?;
@@ -579,7 +593,7 @@ pub(super) async fn outmatched(server: &Server) -> R<()> {
     );
     modl(
         server,
-        "local D=mod('defense') D.clear_target_filter({storage.sturret}) rcon.print(1)",
+        "mod('core.turret_filter').clear({storage.sturret}) rcon.print(1)",
     )
     .await?;
     tokio::time::sleep(std::time::Duration::from_secs(6)).await;

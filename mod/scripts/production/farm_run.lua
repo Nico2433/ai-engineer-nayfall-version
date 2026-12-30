@@ -12,6 +12,7 @@ local site = require("scripts.knowledge.site")
 local memory = require("scripts.crew.memory")
 local stash = require("scripts.production.stash")
 local ledger = require("scripts.knowledge.goals_ledger")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -115,10 +116,9 @@ function P.init(M, shared)
     local F = goal.farm
     if not goals.once(goal, "SEEDS") then return end
     local how = goals.how_to_get and goals.how_to_get(rec, F.seed) or "none can be had here yet"
-    F.out_of_seeds = "no more " .. F.seed .. ": " .. how ..
-      (left > 0 and (" (the tower still has " .. left .. " to plant)") or "")
-    h.tell(rec, "The " .. goal.item .. " farm: " .. F.out_of_seeds .. ".")
-    goals.news(rec.id, goal, "seeds running out: " .. F.out_of_seeds)
+    F.out_of_seeds = {code = "out_of_seeds", seed = F.seed, how = how, left = left > 0 and left or nil}
+    h.tell(rec, "The " .. goal.item .. " farm: " .. words.say(F.out_of_seeds) .. ".")
+    goals.news(rec.id, goal, "seeds running out: " .. words.say(F.out_of_seeds))
   end
 
   -- There are seeds again, or a way to them: running out is news once more.
@@ -284,7 +284,7 @@ function P.init(M, shared)
   local function own_chest(rec, F, surface)
     local chest = F.site and find(surface, F.chest, F.site.chest, rec.entity.force)
     if not chest then return nil end
-    if not F.chest_unit and (rec.built or {})[chest.unit_number] == chest then F.chest_unit = chest.unit_number end
+    if not F.chest_unit and by_type.own(rec, chest.unit_number) then F.chest_unit = chest.unit_number end
     return F.chest_unit == chest.unit_number and chest or nil
   end
 
@@ -328,7 +328,7 @@ function P.init(M, shared)
     -- new one once this one is full.
     local name, main, p = surplus[1], e.get_main_inventory(), chest.position
     local n = math.min(surplus[name], main.get_insertable_count(name))
-    if n <= 0 then return nil, "the " .. goal.item .. " farm's chest is filling and I have no room to carry any of it away" end
+    if n <= 0 then return nil, {code = "farm_chest_no_carry", item = goal.item} end
     local to, steps = nil, {}
     for _, list in ipairs({memory.chests(rec, "storage"), stash.chests(rec, s)}) do
       for _, c in ipairs(list) do
@@ -339,8 +339,8 @@ function P.init(M, shared)
     if not to then
       local looking
       to, looking = stash.spot(rec, s, h, C.keep_out(rec, s, h))
-      if looking then return nil, "looking for a clear spot for a storage chest" end
-      if not to then return nil, "the " .. goal.item .. " farm's chest is filling with " .. name .. ": no storage chest has room and there's no spot for another" end
+      if looking then return nil, {code = "chest_spot_search"} end
+      if not to then return nil, {code = "farm_chest_no_room", item = goal.item, holds = name} end
       local how, place, why = h.stage(rec, w, {label = "storage chest", places = {{stash.CHEST, {position = to}}}, row = "try", as_stands = true})
       if how == "wait" then return place, why end
       for _, step in ipairs(place) do steps[#steps + 1] = step end
@@ -361,7 +361,7 @@ function P.init(M, shared)
     if looking then return nil, why end
     if not s then
       goals.block(rec, goal, "NO_PLACEMENT", why)
-      return nil, words.say(why) -- (the waiting message's chain takes words yet)
+      return nil, why
     end
     F.site, F.area = s, site.tower_box(prototypes.entity[F.entity], s.tower)
     goals.touch(goal, rec.id)
@@ -411,7 +411,7 @@ function P.init(M, shared)
     end
     local tower, replaced = tower_of(surface, F, t, rec)
     if replaced or (F.at and not tower) then
-      local why = "the " .. F.tower .. " at " .. serpent.line(util.pos(t)) .. (replaced and " was replaced by another one; add the goal again to use it" or " is gone")
+      local why = {code = "tower_gone", tower = F.tower, at = util.pos(t), replaced = replaced and true or nil}
       goals.block(rec, goal, "NO_PLACEMENT", why)
       return nil, why
     end
@@ -469,9 +469,9 @@ function P.init(M, shared)
       end
     end
     tower = tower or tower_of(surface, F, t, rec)
-    if not tower then return nil, "waiting for the " .. F.tower end
+    if not tower then return nil, {code = "waiting_tower", tower = F.tower} end
     if F.electric and not tower.is_connected_to_electric_network() then
-      return nil, "the " .. F.tower .. " has no power"
+      return nil, {code = "tower_no_power", tower = F.tower}
     end
     if F.loop then
       local action, why = keep_loop(rec, w, goal, h, tower)

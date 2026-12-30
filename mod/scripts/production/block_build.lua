@@ -494,6 +494,8 @@ function phases.shape(b, rec)
   b.shape = nil
   local said = {}
   for _, text in ipairs({less or false, b.tier_note or false, block_words.warning(b) or false}) do if text then said[#said + 1] = text end end
+  -- (A part that is a whole sentence already has its full stop: the joining gives the one between two.)
+  for i = 1, #said - 1 do said[i] = (said[i]:gsub("%.$", "")) end
   b.warning = said[1] and table.concat(said, ". ") or nil
   local goal = goal_of(b)
   if goal and goal.hung then

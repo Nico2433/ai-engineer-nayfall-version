@@ -80,7 +80,7 @@ local JOBS = {
   {"a volley", {kind = "volley"}, "kkkkk---"},
   {"a gun going up", {kind = "steps", defense = "arty"}, "kkkkk---"},
   {"turrets going up", {kind = "steps", defense = "fortify"}, "kkkkk---"},
-  {"the arming", {kind = "steps", defense = "arm"}, "kkkk----"},
+  {"the arming", {kind = "arm", defense = "arm"}, "kkkk----"},
   {"a reload", {kind = "steps", defense = "upkeep"}, "kkkk-k--"},
   {"the kit", {kind = "steps", defense = "kit"}, "kkkkkk--"},
   {"a repair", {kind = "repair", defense = "repair"}, "kkkkkk--"},
@@ -118,20 +118,20 @@ row("struck by lightning in a fight, it fights on", function(rec, e)
   return rec.job.kind == "clear"
 end)
 row("a turret is reloaded over a walk", function(rec, e)
-  walk(rec) low_turret(rec, e) mod("combat.defense").upkeep_turn(rec)
+  walk(rec) low_turret(rec, e) mod("jobs").upkeep_turn(rec, mod("combat.defense").try_upkeep)
   return rec.job.defense == "upkeep" and rec.job.aside_upkeep ~= nil
 end)
 row("a turret isn't reloaded out of a vehicle's seat", function(rec, e)
   low_turret(rec, e)
   local tank = put(nil, "tank", 2, 6) tank.set_driver(e)
   rec.job = {kind = "drive", vehicle = tank, describe = "driving"}
-  mod("combat.defense").upkeep_turn(rec)
+  mod("jobs").upkeep_turn(rec, mod("combat.defense").try_upkeep)
   return rec.job.kind == "drive"
 end)
 row("a turret isn't reloaded out of the shelter", function(rec, e)
   low_turret(rec, e)
   rec.job = {kind = "shelter", defense = "shelter", started = game.tick, describe = "sheltering"}
-  mod("combat.defense").upkeep_turn(rec)
+  mod("jobs").upkeep_turn(rec, mod("combat.defense").try_upkeep)
   return rec.job.kind == "shelter"
 end)
 for _, tag in ipairs({"none", "arty", "fortify", "refuel", "drills"}) do
@@ -280,10 +280,34 @@ local function idle_turret(rec, x, rounds)
   rec.defense = {kit_on = false}
   return t
 end
+row("the upkeep's turn, a turret to load: it takes it", function(rec, e)
+  idle_turret(rec, 40, 0)
+  local took = mod("jobs").upkeep_turn(rec, mod("combat.defense").try_upkeep)
+  return took and rec.job.defense == "upkeep" and rec.defense.had_turn == true, tostring(took) .. ", " .. at(rec)
+end)
+row("the upkeep's turn, nothing it can load or make: no turn taken, twice over", function(rec, e)
+  idle_turret(rec, 40, 0) e.clear_items_inside()
+  local J, try = mod("jobs"), mod("combat.defense").try_upkeep
+  local first, second = J.upkeep_turn(rec, try), J.upkeep_turn(rec, try)
+  return not first and not second and rec.job == nil and rec.defense.had_turn == nil,
+    tostring(first) .. " " .. tostring(second) .. ", " .. at(rec)
+end)
+row("both want it: the upkeep, then keep-busy though the turret still wants loading, then the upkeep", function(rec, e)
+  idle_turret(rec, 40, 0)
+  local function turn()
+    rec.job, rec.defense.next_upkeep = nil, nil
+    return mod("jobs").upkeep_turn(rec, mod("combat.defense").try_upkeep), rec.job and rec.job.defense
+  end
+  local a, first = turn()
+  local b, between = turn()
+  local c, again = turn()
+  return a == true and first == "upkeep" and b == false and between == nil and c == true and again == "upkeep",
+    table.concat({tostring(a), tostring(first), tostring(b), tostring(between), tostring(c), tostring(again)}, " ")
+end)
 for _, how in ipairs({"alone", "told to stay", "with somebody", "moving"}) do
   row("an empty turret out of reach, in a vehicle " .. how, function(rec, e)
     seat(rec, e, how) idle_turret(rec, 40, 0)
-    mod("combat.defense").upkeep_turn(rec)
+    mod("jobs").upkeep_turn(rec, mod("combat.defense").try_upkeep)
     return (e.vehicle == nil) == (how == "alone") and (rec.job ~= nil) == (how == "alone")
   end)
 end
@@ -294,13 +318,13 @@ row("out of a spidertron that stands still", function(rec, e)
 end)
 row("a low turret out of reach, in a vehicle", function(rec, e)
   seat(rec, e, "alone") idle_turret(rec, 40, 2)
-  mod("combat.defense").upkeep_turn(rec)
+  mod("jobs").upkeep_turn(rec, mod("combat.defense").try_upkeep)
   return e.vehicle ~= nil and rec.job == nil
 end)
 row("a turret in reach is loaded from the seat", function(rec, e)
   seat(rec, e, "alone")
   local t = idle_turret(rec, 10, 0)
-  mod("combat.defense").upkeep_turn(rec)
+  mod("jobs").upkeep_turn(rec, mod("combat.defense").try_upkeep)
   local n = t.get_inventory(defines.inventory.turret_ammo).get_item_count()
   return e.vehicle ~= nil and rec.job == nil and n > 0, n .. " rounds, " .. at(rec)
 end)
@@ -313,7 +337,7 @@ for _, how in ipairs({"alone", "told to stay"}) do
     -- (With the force's production on it says so a pass later, once the base is read: far-stock/unread. Off, in this one call.)
     local was = settings.global["ai-engineer-use-force-production"].value
     settings.global["ai-engineer-use-force-production"] = {value = false}
-    mod("combat.defense").upkeep_turn(rec)
+    mod("jobs").upkeep_turn(rec, mod("combat.defense").try_upkeep)
     local n = t.get_inventory(defines.inventory.turret_ammo).get_item_count()
     local short = rec.defense.short
     settings.global["ai-engineer-use-force-production"] = {value = was}
@@ -323,7 +347,7 @@ end
 row("better ammo waits till it is out of the vehicle", function(rec, e)
   seat(rec, e, "alone") idle_turret(rec, 40, 10)
   e.get_main_inventory().insert{name = "piercing-rounds-magazine", count = 100}
-  mod("combat.defense").upkeep_turn(rec)
+  mod("jobs").upkeep_turn(rec, mod("combat.defense").try_upkeep)
   return e.vehicle ~= nil and rec.job == nil
 end)
 for _, how in ipairs({"on foot", "in a vehicle"}) do
@@ -391,7 +415,8 @@ for _, whose in ipairs({"auto", "block"}) do
 end
 -- Upkeep's trips ask knowledge/calm for the walk: none goes into sure death.
 local U = mod("auto.autopilot_upkeep")
-local function raid(x, y) for i = 0, 29 do biter(x + i % 10, y + math.floor(i / 10)) end end
+-- (Put here in the tick of the last ask: in play it would have walked here. What is kept of who is about goes with it.)
+local function raid(x, y) storage.kept_about = nil for i = 0, 29 do biter(x + i % 10, y + math.floor(i / 10)) end end
 local function upkeep_visits(rec)
   local a = U.maintenance(rec, A.survey(rec))
   local out = {raided = 0, safe = 0}

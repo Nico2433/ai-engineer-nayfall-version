@@ -27,6 +27,35 @@ const BRING_HALF: &str = "for name, n in pairs(g.blockers[1].bill) do local h = 
     local r = f.recipes[name] for _, i in ipairs(r.ingredients) do rec.entity.insert{name = i.name, count = i.amount * math.ceil((n - h) / r.products[1].amount)} end end \
     storage.goals[rec.id].replan_at = 0";
 
+/// A goal waiting on a bill, made by hand (nothing runs it): what `crafts.spare` then leaves the kit. Each line its own command (the
+/// bill is looked at once a tick).
+const BILL: &str = r#"local crafts = mod('crew.crafts') rec.crafts, rec.defense = nil, {kit_on = false} e.clear_items_inside()
+    for _, r in ipairs({'electronic-circuit', 'inserter', 'long-handed-inserter', 'repair-pack'}) do f.recipes[r].enabled = true end
+    local function goal(t) storage.goals = {[rec.id] = {next = 2, replan_at = 1e12, list = {t}}} t.id, t.item, t.kind, t.surface, t.trace, t.tasks = 'g1', 'inserter', 'automate', s.name, {}, {} end
+    local function held(list) for n, c in pairs(list) do e.insert{name = n, count = c} end end
+    local function spare(n) return crafts.spare(rec, n, 1) end
+    local function done() storage.goals = {} e.clear_items_inside() end
+    local function blocked(bill) return {status = 'BLOCKED', blockers = {{code = 'NO_INGREDIENT', bill = bill}}} end
+    local MAKINGS = {['iron-gear-wheel'] = 3, ['electronic-circuit'] = 3, ['iron-plate'] = 3}
+"#;
+/// The kit's own pass, all of it now, with the pack holding exactly what a blocked goal's bill is made of: it wants repair packs, which
+/// take those gears and circuits (two sets of them: the kit crafts only what it could make twice, `surplus_ok`).
+const KIT_PASS: &str = "goal(blocked({inserter = 6})) held(MAKINGS) held(MAKINGS) rec.job = nil rec.defense = {kit_on = true, kit_next = 0} \
+    local kit = mod('defense').kit kit.tick(rec, e) assert(rec.defense.kit_run, 'no pass of the kit') \
+    for _ = 1, 100 do if not rec.defense.kit_run then break end rec.defense.kit_run.tick = -1 kit.step_all() end \
+    local short = mod('handcraft').expand(e, {{'inserter', 6}}).raw \
+    assert(not next(short), 'the goal cannot build its bill: short ' .. serpent.line(short) .. ', the kit crafting ' .. serpent.line(e.crafting_queue)) \
+    done()";
+
+const BILLS: [&str; 6] = [
+    "goal(blocked({inserter = 3})) held(MAKINGS) assert(spare('repair-pack') == 0, 'the kit took the makings of a bill that is covered') done()",
+    "goal(blocked({inserter = 3})) held({['iron-gear-wheel'] = 3, ['electronic-circuit'] = 3}) assert(spare('repair-pack') == 1, 'a bill not covered held something') done()",
+    "local g = blocked({inserter = 3}) g.status = 'PAUSED' goal(g) held(MAKINGS) assert(spare('repair-pack') == 1, 'a paused goal held something') done()",
+    "goal(blocked({inserter = 3})) held({inserter = 3, ['iron-gear-wheel'] = 1, ['iron-plate'] = 1}) assert(spare('long-handed-inserter') == 0, 'the kit took a part of the bill') done()",
+    "goal({status = 'ACTIVE', bill = {inserter = 3}}) held(MAKINGS) assert(spare('repair-pack') == 0, 'taken up again, not yet building: taken') done()",
+    "local g = blocked({inserter = 3}) goal(g) G.blocked(g, {{code = 'NO_PLACEMENT', text = 'no room'}}) held(MAKINGS) assert(spare('repair-pack') == 1, 'a reason with no bill held something') done()",
+];
+
 /// Parts nothing here gives.
 const VANILLA_PARTS: &str = "g.kit = {chest = 'wooden-chest', inserter = 'inserter', long = 'long-handed-inserter', pole = 'small-electric-pole'}";
 
@@ -195,6 +224,17 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         run(format!("{CLEAR} rcon.print(1)")).await?;
     }
 
+    if wanted("bill_held") {
+        for line in BILLS {
+            wait_ticks(server, 2).await?;
+            case(server, "bill_held", &format!("{BILL} {line}")).await?;
+        }
+    }
+
+    if wanted("mall_bill") {
+        case(server, "mall_bill", &format!("{BILL} {KIT_PASS}")).await?;
+    }
+
     // It dies with machines of the mall standing and its things are lost: brought the parts, it finishes that mall where it
     // stands (it built a whole second one beside it).
     // Brought exactly what it says, the finished parts and more (not the list's: any of them), or half of them and the makings of the rest.
@@ -285,7 +325,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             server,
             "mall_stop",
             &format!(
-                r#"local g = storage.goals[rec.id].list[1] g.block.marked, g.reason = true, g.reason:gsub('%(.*%)$', '(999 old-part)')
+                r#"local g = storage.goals[rec.id].list[1] g.block.marked, g.reason = true, g.reason:gsub('%([^()]*%)$', '(999 old-part)')
                 {RESUME}
                 assert(g.status == 'BLOCKED' and g.reason:find('wooden-chest', 1, true) and not g.reason:find('old-part', 1, true), 'resumed with nothing: ' .. serpent.line({{g.status, g.reason}}))
                 mod('jobs').stop(rec) G.pause_all(rec)

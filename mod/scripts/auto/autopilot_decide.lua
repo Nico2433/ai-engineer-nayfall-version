@@ -2,6 +2,7 @@
 
 local locate = require("scripts.core.where")
 local research_own = require("scripts.production.research_own")
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
@@ -97,7 +98,7 @@ local function goal_work(rec, w, origin, keep_busy)
       -- (With a plan, what is asked is what still has to go up of it, as when it is taken up again: goals.take_again.)
       local bill = unmade and unmade.tick == game.tick and unmade.bill and (goals.parts_left(rec, goal) or unmade.bill)
       if bill and goal.status == "ACTIVE" and not stands(goal)
-          and type(waiting) == "string" and waiting:find(unmade.text, 1, true)
+          and waiting and words.say(waiting):find(unmade.text, 1, true)
           and not goals.can_have(rec, bill, H.gathers, M.search_center(rec)) then
         goals.block_bill(rec, goal, waiting, bill)
       end
@@ -270,7 +271,7 @@ local function choose(rec, w, keep_busy, held)
     action = open(rec, action)
     if stuck then
       s.skipped[id(goal)] = true
-      ap_core.tell_once(rec, id(goal), "Skipping the " .. goal.label .. ": " .. why .. ".")
+      ap_core.tell_once(rec, id(goal), "Skipping the " .. goal.label .. ": " .. words.say(why) .. ".")
     end
   end
   -- Once the coal belt runs, a drill waiting (for power, say) doesn't hold up the rest, which may be what

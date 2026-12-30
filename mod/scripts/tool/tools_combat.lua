@@ -76,7 +76,7 @@ end
 -- It judges the fight by what is at hand, so it waits until that can be counted. (With enemies on it, or an order waiting, it goes with
 -- the pack.)
 tools.clear = function(rec, args)
-  local may_fetch = not (rec.starter or rec.held_order or defense.kit.chased(rec))
+  local may_fetch = jobs.may_leave(rec) and not defense.kit.chased(rec)
   return may_fetch and look.wait(rec, "clear", args, "look", "looking over the base for what clearing takes",
     "Then I judge the fight and go; job_done says what was cleared, job_failed what is missing.") or clear.tool(rec, args)
 end
@@ -94,7 +94,7 @@ tools.recover_corpse = function(rec, args)
   local e = rec.entity
   local c = deaths.ranked(deaths.corpses(rec), e.surface, e.position)[1]
   if type(args.x) == "number" and type(args.y) == "number" then c = deaths.at(rec, {x = args.x, y = args.y}, 6, e.surface) end
-  if c and c.entity.surface == e.surface and how_near.walk(e, c.entity.position, true) ~= "safe" then
+  if c and c.entity.surface == e.surface and how_near.way(e, c.entity.position, {back = true}) ~= "safe" then
     -- (From its chests too: after a death the pack is empty.)
     defense.arm_up(rec, {quiet = true, x = c.position.x, y = c.position.y})
   end

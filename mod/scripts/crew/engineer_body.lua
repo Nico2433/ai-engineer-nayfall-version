@@ -11,6 +11,7 @@ local route = require("scripts.crew.vehicle_route")
 local calm = require("scripts.knowledge.calm")
 local walkable = require("scripts.core.walkable")
 local motion = require("scripts.crew.motion")
+local words = require("scripts.words.init")
 local M = {}
 
 -- Identity: `storage.engineers[id] = rec`, with `rec.id` (immutable, save-local, never
@@ -166,9 +167,9 @@ local function new_body(surface, force, near, color)
     surface.force_generate_chunk_requests()
   end
   local position = walkable.spot(surface, force, near, {x = near.x + 2, y = near.y}, SEARCH, APART)
-  if not position then return nil, "There is no ground to stand on within " .. SEARCH .. " tiles of " .. geometry.short_text(near) end
+  if not position then return nil, {code = "no_ground", radius = SEARCH, near = {x = near.x or near[1], y = near.y or near[2]}} end
   local entity = surface.create_entity{name = "character", position = position, force = force}
-  if not entity then return nil, "Could not create the engineer near " .. geometry.short_text(near) end
+  if not entity then return nil, {code = "not_created", near = {x = near.x or near[1], y = near.y or near[2]}} end
   entity.color = color
   return entity
 end
@@ -311,7 +312,8 @@ function M.respawn_dead(lookup)
         local back, none = M.respawn(player, rec)
         if not back then
           -- (Tried again at the next pass; said once.)
-          if rec.respawn_note ~= none then rec.respawn_note = none gui.note(rec.id, none) end
+          local line = words.say(none) -- (compared as words: each try's reason is a table of its own)
+          if rec.respawn_note ~= line then rec.respawn_note = line gui.note(rec.id, line) end
           return
         end
         if not deaths.folding(rec) then
@@ -355,7 +357,7 @@ end
 function M.may_get_out(rec, to)
   local v = rec.entity.vehicle
   if not v then return true end
-  return rec.stay_in ~= v and v.speed == 0 and not route.companion(v, rec.entity) and (not to or calm.walk(rec.entity, to) == "safe")
+  return rec.stay_in ~= v and v.speed == 0 and not route.companion(v, rec.entity) and (not to or calm.way(rec.entity, to) == "safe")
 end
 
 -- Gets the engineer out of the vehicle it is in, if any (a walking job starts on foot).

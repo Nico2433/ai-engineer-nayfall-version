@@ -6,6 +6,7 @@ local handcraft = require("scripts.core.handcraft")
 local crafts_queue = require("scripts.crew.crafts")
 local jobs = require("scripts.job.jobs")
 local smelter = require("scripts.core.smelter")
+local feed = require("scripts.job.feed")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local power = require("scripts.knowledge.power")
@@ -163,7 +164,7 @@ function P.fuel_sitting(rec, item)
   local e, out = rec.entity, {}
   for _, entity in ipairs(e.surface.find_entities_filtered{position = M.search_center(rec), radius = 200, force = e.force, type = fuel_types()}) do
     local fi = entity.get_fuel_inventory()
-    if fi and fi.get_item_count(item) > 0 and (rec.built or {})[entity.unit_number] ~= entity then
+    if fi and fi.get_item_count(item) > 0 and not by_type.own(rec, entity.unit_number) then
       out[#out + 1] = fi.get_item_count(item) .. " in the " .. entity.name .. " at " .. math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)
     end
     if #out >= 3 then break end
@@ -389,7 +390,7 @@ function P.burner_lab(rec, w, name)
   -- (A lab standing on the spot counts only when it's the engineer's own: someone else's is left alone.)
   local spot = s.burner_lab
   local there = spot and spot.name == name and util.standing(e.surface, nil, name, {spot.x, spot.y}, 0.5)
-  local own = there and (rec.built or {})[there.unit_number] == there
+  local own = there and by_type.own(rec, there.unit_number)
   if not (spot and spot.name == name and (own or (not there and can_place(e.surface, e.force, name, spot, NORTH)))) then
     local p = M.hand_spot(rec, name)
     if not p then return nil, "there's no room near home for a " .. name, true end
@@ -454,8 +455,12 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   if not M.minable_near(rec, ore) and #goals.farms_of(rec, ore) > 0 then
     local avail = crafts_queue.free(rec, ore) + goals.farm_stock(rec, ore)
     if avail < per then
+      -- (Plates to come while the farms give: ten minutes without a harvest and nobody's are held back for them.)
+      local reaped = 0
+      for _, farm in ipairs(goals.farms_of(rec, ore)) do reaped = reaped + (farm.farm.harvested or 0) end
+      local coming = ap_acquire.still_coming(rec, "harvest:" .. ore, reaped, 36000)
       return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)",
-        {code = "smelting", item = plate}
+        coming and {code = "smelting", item = plate} or nil
     end
     count = math.min(count, math.floor(avail / per) * per)
   end
@@ -477,7 +482,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   -- (Only the engineer's own machine at that spot: someone else may have built there since.)
   local function standing(at)
     local m = at and util.standing(e.surface, e.force, machine, at, 0.5)
-    return m and (rec.built or {})[m.unit_number] == m and m or nil
+    return m and by_type.own(rec, m.unit_number) and m or nil
   end
   local at = by_recipe and (s.hand_spots or {})[recipe.name] or s.hand_furnace
   local furnace = standing(at)
@@ -514,7 +519,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   if not spot then return nil, "there's no " .. (by_recipe and "warm " or "") .. "room near home for a " .. machine .. " to smelt " .. plate end
   local add_fuel = math.max(0, (by_recipe and 2 or 5) - (furnace and fuel(furnace) or 0))
   -- (Too little of another fuel in its slot: taken back, or ours doesn't go in.)
-  local fuel_out = furnace and add_fuel > 0 and smelter.fuel_out(furnace, fuel_item)
+  local fuel_out = furnace and add_fuel > 0 and feed.fuel_out(furnace, fuel_item)
   if fuel_out then add_fuel = by_recipe and 2 or 5 end
   local list = {{ore, count}}
   if add_fuel > 0 then list[#list + 1] = {fuel_item, add_fuel} end

@@ -140,7 +140,7 @@ local function sample(tick)
       local had, now = R.goals[id] or {}, {}
       for _, g in ipairs(goals.list(id)) do
         local text = g.status .. ' | ' .. tostring(g.item) .. ' x' .. tostring(g.rate) .. ' | ' .. tostring(g.origin) .. (g.farm and ' farm' or '') .. (g.outpost and ' outpost' or '') .. (g.superseded and ' superseded' or '') ..
-          ' | ' .. tostring(g.reason) .. ' | ' .. tostring(g.waiting and g.waiting.text)
+          ' | ' .. tostring(g.reason) .. ' | ' .. tostring(g.waiting and mod('words.init').say(g.waiting.text))
         now[g.id] = hash(text)
         if had[g.id] ~= now[g.id] then out('goal', id, g.id .. ' | ' .. text) end
       end

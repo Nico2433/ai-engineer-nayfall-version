@@ -21,27 +21,4 @@
 3 order-waits auto/autopilot: keep-busy weighs what waits before it takes over
 1 order-waits auto/autopilot_decide: keep-busy weighs what waits as it decides
 1 order-waits tool/tools: a tool refused while an order is held
-1 whose-built auto/autopilot_acquire: asks rec.built itself whether a building is its own
-1 whose-built auto/autopilot_actions: asks rec.built itself whether a building is its own
-3 whose-built auto/autopilot_hand: asks rec.built itself whether a building is its own
-1 whose-built auto/autopilot_sources: asks rec.built itself whether a building is its own
-2 whose-built auto/autopilot_survey: asks rec.built itself whether a building is its own
-3 whose-built core/smelter: may its recipe be changed: only what it built
-2 whose-built crew/vehicle_route: moves the record to a replaced vehicle
-2 whose-built job/base_supply_hand: supply's own answer to whether it is mine
-1 whose-built job/ground: what of its own could go is a fact GROUND tells the row that asks for it
-2 whose-built job/jobs_own_stock: asks rec.built itself whether a building is its own
-1 whose-built job/jobs_place_spot: asks rec.built itself whether a building is its own
-1 whose-built job/kind_pickup: asks rec.built itself whether a building is its own
-1 whose-built job/kind_place: asks rec.built itself whether a building is its own
-4 whose-built job/shut_in: asks rec.built itself whether a building is its own
-1 whose-built job/supply: asks rec.built itself whether a building is its own
-3 whose-built knowledge/parts: binds its own parts; one only notes whose
-2 whose-built production/cells_build: asks rec.built itself whether a building is its own
-1 whose-built production/cells_labs: asks rec.built itself whether a building is its own
-3 whose-built production/cells_upkeep: asks rec.built itself whether a building is its own
-1 whose-built production/farm_layout: asks rec.built itself whether a building is its own
-1 whose-built production/farm_run: asks rec.built itself whether a building is its own
-1 whose-built production/goals_farms: asks rec.built itself whether a building is its own
-2 whose-built production/index_view: names the owner in a list, gates nothing
-1 whose-built production/salvage: asks rec.built itself whether a building is its own
+1 whose-built auto/autopilot_acquire: open: the obtain lane holds the file

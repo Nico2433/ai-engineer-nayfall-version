@@ -47,9 +47,9 @@ flowchart TD
 | `to` | `tool/tools_action.lua` `tools.walk_to`; `job/kind_walk.lua` `kind_walk.start` | `game/walk` |
 | `safe`, `no` | `job/jobs_walking.lua` `check_safe`; `knowledge/danger.lua` `assess` | `corpse/walk-hint` |
 | `near`, `there` | `job/jobs_walking.lua` `step_walk`, `walk_radius` | `game/walk` |
-| `robots` | `job/jobs_walking.lua` `wait_for_robots`, `request_path` | `game/robots` |
+| `robots` | `job/jobs_walking.lua` `wait_for_robots`, `walk_path` | `game/robots` |
 | `path` | `job/jobs_walking.lua` `path_finished` | `game/walk`, `game/nested-walk` |
-| `worms` | `knowledge/danger.lua` `way_round` | `defense/wormwalk`, `defense/gring` |
+| `worms` | `knowledge/calm_round.lua` `way_round` | `defense/wormwalk`, `defense/gring` |
 | `guns` | `job/jobs_walking.lua` `refuse_guns`; `core/enemies.lua` `gun_over` | `defense/gunloop`, `defense/deadgun` |
 | `step`, `stuck` | `job/jobs_walking.lua` `step_walk` | `game/stuck` |
 | `shut` | `job/shut_in.lua` `start`; for a pocket over 8 tiles each way, up to 64, `far_look` over `core/walkable.lua` `tiles_run`, a share a tick | `tasks/shut-walls-named`, `tasks/shut-water`, `tasks/shore`, `building/ringplace`, `building/ringghost`, `building/ringwide`, `building/ringothers`, `building/ringopened`, `building/ringcar`, `building/ringbiters`, `building/ringtoowide`, `audit/shut_far`, `audit/shut_huge_wall` |
@@ -141,11 +141,11 @@ flowchart TD
 |---|---|---|
 | `ask`, `out`, `left` | `tool/tools_combat.lua` `tools.drive`, `drive`; `combat/vehicle.lua` `leave_now` | `defense/car`, `memory/drive` |
 | `danger` | `combat/vehicle.lua` `refuse_danger` | `defense/basedrive` |
-| `which`, `no` | `combat/vehicle.lua` `find_vehicle`, `meant`; `crew/vehicle_route.lua` `taken` | `defense/c79-drive` |
+| `which`, `no` | `combat/vehicle.lua` `which`, `meant`; `crew/vehicle_route.lua` `taken` | `defense/c79-drive` |
 | `remote`, `send` | `combat/vehicle.lua` `by_remote`; `combat/vehicle_remote.lua` `refusal`, `start`, `tick` | `defense/remote`, `memory/drive` |
 | `fuel`, `fetch` | `combat/vehicle.lua` `wanted`, `carried_fuel` | `memory/drive-fuel` |
 | `board` | `combat/vehicle.lua` `put_in`; `crew/vehicle_route.lua` `seat` | `defense/car`, `defense/c79-ride` |
-| `drive` | `crew/vehicle_route.lua` `follow`, `steer`, `request_path` | `defense/car`, `defense/passable`, `defense/basedrive` |
+| `drive` | `crew/vehicle_route.lua` `follow`, `steer`, `drive_path` | `defense/car`, `defense/passable`, `defense/basedrive` |
 | `end1`, `done`, `fail` | `combat/vehicle.lua` `leave`; `combat/vehicle_remote.lua` `release` | `defense/car`, `defense/remote`, `defense/c79-drive` |
 
 `ride` is the same drive as one step of arming: to far chests and out again (`ride_vehicle` in `combat/vehicle.lua`). A vehicle more than 20 tiles off is first called over by remote; one that can't be called is left out. Several spidertrons at once go by remote, each to a spot of its own, and the job says which arrived (`start_group`, `tick_group` in `combat/vehicle_remote.lua`; suite `spider-group`).

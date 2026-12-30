@@ -14,6 +14,7 @@
 -- coal belt can't reach the boiler, and for the boilers the belt doesn't feed: two drills per boiler.
 
 local locate = require("scripts.core.where")
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local claims = require("scripts.production.claims")
@@ -38,6 +39,7 @@ local ap_footprint = require("scripts.auto.autopilot_footprint")
 local footprint = ap_footprint.footprint
 local CHEST = ap_core.CHEST
 local poles = require("scripts.knowledge.poles")
+local by_type = require("scripts.core.built")
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
 local SOUTH = ap_core.SOUTH
@@ -117,29 +119,29 @@ local function steam(rec, w)
     return action, why, nil, true
   end
   local water = power.nearest_water(e.surface, s.home, 512)
-  if not water then return nil, "there's no water within 512 tiles", true end
+  if not water then return nil, {code = "no_water", reach = 512}, true end
   -- Plan once: the layout is kept (also while it's half built), so gathering for its pipes doesn't change it.
   local spot = s.plant
   if not (spot and (ledger.stands_at(e.surface, e.force, "boiler", spot.boiler.position)
       or can_place(e.surface, e.force, "boiler", spot.boiler.position, spot.boiler.direction))) then
     local pumps = P.shore(rec)
-    if not pumps then return nil, "steam power: looking for a shore for the offshore pump" end
+    if not pumps then return nil, {code = "steam_shore_search"} end
     s.pump_spots = nil
     spot = power.plant(e.surface, e.force, pumps, s.home, (unlocked(e.force, {"pipe"})), fluid_claims(rec))
     if spot then spot.surface = e.surface.name end -- (no room: spot is nil and the check below says so)
     s.plant = spot
     goals.bump(e.surface.name) -- (a plant's room is reserved: a row's check reads it)
   end
-  if not (spot and spot.boiler) then return nil, "there's no room by the water near " .. serpent.line(util.pos(water)), true end
+  if not (spot and spot.boiler) then return nil, {code = "no_water_room", at = util.pos(water)}, true end
   local places = P.first_places(spot)
   -- The whole footprint against every claim as it stands now (a plan kept from before may sit on what was claimed since).
   local clash = M.footprint_clash(rec, places)
   if clash then
     s.plant = nil
-    return nil, "steam power: the planned plant " .. clash .. "; planning it again", true
+    return nil, {code = "plant_clash", clash = clash}, true
   end
   local fuel = goals.carried_fuel(prototypes.entity["boiler"], e, s.home, 20)
-  if not fuel then return nil, "steam power: nothing that burns in a boiler can be had here" end
+  if not fuel then return nil, {code = "no_boiler_fuel"} end
   -- (The fuel goes in with the last of its parts. What has come to stand on a part's spot since is moved if it is the engineer's to move, else
   -- the plant is planned beside it at once.)
   local how, a, b = ap_place.stage(rec, w, {label = STEAM.label, places = places, extra = {{fuel, 20}}, works = s.works, row = "plan", key = STEAM.count,
@@ -149,7 +151,7 @@ local function steam(rec, w)
   if how == "taken" then
     s.plant = nil
     goals.bump(e.surface.name)
-    return nil, "steam power: planned again (" .. a .. ")", b
+    return nil, {code = "plan_again", what = "steam power", why = a}, b
   end
   return {kind = "steps", describe = "building a " .. STEAM.label, goal = STEAM, args = {steps = a}, partial = b}
 end
@@ -197,14 +199,6 @@ local function boiler_feed(e, at, a, built)
   return parts
 end
 
--- Whether an engineer put `entity` up (any of them: what one planned is in the other's way too).
-local function engineers_own(entity)
-  for _, id in ipairs(util.engineer_order()) do
-    if (storage.engineers[id].built or {})[entity.unit_number] == entity then return true end
-  end
-  return false
-end
-
 -- The parts still to build for the next growth step, or nil and why there's none. First a second engine on
 -- the first boiler, then rows, each a few tiles further back where it fits (a belt or pole of the coal
 -- line may be in the first spot).
@@ -239,7 +233,7 @@ local function power_parts(rec, s)
         for _, t in ipairs(answer.things) do
           local b = t.entity
           -- Only the engineers' own poles (a player's are left alone, and a goal's, which it would put back there).
-          local to = b.type == "electric-pole" and b.name == POLE and engineers_own(b) and not ledger.of_goal(b.unit_number) and pole_bypass(e, b, avoid)
+          local to = b.type == "electric-pole" and b.name == POLE and by_type.anyones(b) and not ledger.of_goal(b.unit_number) and pole_bypass(e, b, avoid)
           if not to then return false, why end
           moves[#moves + 1] = {from = b.position, to = to}
           for _, p in ipairs(to) do avoid[#avoid + 1] = {{p.x - 0.5, p.y - 0.5}, {p.x + 0.5, p.y + 0.5}} end
@@ -295,7 +289,7 @@ local ANEW_RETRY, APART = 30 * 3600, 20
 function P.plant_anew(rec, why)
   local s, e = state(rec), rec.entity
   local pumps = P.shore(rec)
-  if not pumps then return nil, "more steam power: looking for a shore for the offshore pump" end
+  if not pumps then return nil, {code = "steam_shore_search", more = true} end
   s.pump_spots = nil
   s.plants = s.plants or {}
   local avoid, open = fluid_claims(rec), {}
@@ -340,7 +334,7 @@ local function more_power(rec, w, load, limited)
   end
   if not parts or #parts == 0 then
     -- (Another plant is boilers too: not while they are held back.)
-    if not limited then return P.plant_anew(rec, tostring(why)) end
+    if not limited then return P.plant_anew(rec, tostring(why and words.say(why))) end
     s.power_retry = game.tick + util.RETRY_TICKS
     return nil
   end
@@ -396,7 +390,7 @@ local function upgrade(rec, w)
   if not (recipe and recipe.enabled) or s.skipped.upgrade or #w.burner_pairs == 0 then return nil end
   local load = power_load(e, locate.home(rec))
   if not load then return nil end
-  if load > MAX_LOAD then return nil, "electric drills: waiting for spare power (power at " .. math.floor(load * 100) .. "%)" end
+  if load > MAX_LOAD then return nil, {code = "drills_no_spare_power", percent = math.floor(load * 100)} end
   s.upgrades = s.upgrades or {}
   for _, pair in ipairs(w.burner_pairs) do
     local unit = pair.drill.unit_number
@@ -410,7 +404,7 @@ local function upgrade(rec, w)
       if not (plan and (ledger.stands_at(e.surface, e.force, EDRILL, plan.drill) or can_place(e.surface, e.force, EDRILL, plan.drill, SOUTH))) then
         local looking
         plan, looking = epair_spot(rec, pair)
-        if looking then return nil, "looking for a clear spot for an electric drill on " .. pair.ore end
+        if looking then return nil, {code = "electric_spot_search", on = pair.ore} end
         s.upgrades[unit] = plan
         if not plan and not s.upgrade_room_told then
           s.upgrade_room_told = true
@@ -552,7 +546,7 @@ local function feed_boilers(rec, w, limited)
     if not (built or plan and can_place(e.surface, e.force, EDRILL, plan.drill, plan.dir, removable)) then
       local looking
       plan, looking = M.belt_drill_spot(e, s.coal_line.belts, "coal", s.plant.room, 12, removable, rec)
-      if looking then return nil, "looking for a clear spot for an electric drill on the coal belt" end
+      if looking then return nil, {code = "electric_spot_search", on = "the coal belt"} end
       if not plan then
         s.belt_drills_retry_at = game.tick + 5 * 60 * 60
         if not s.belt_drills_told then
@@ -621,7 +615,7 @@ local function coal_mine(rec, w)
     end
     local looking
     plan, looking = epair_spot(rec, {drill = {position = anchor}, ore = "coal", kind = "chest", off = claims.emptied(rec)})
-    if looking then return nil, "looking for a clear spot for an electric drill on the coal for the boilers" end
+    if looking then return nil, {code = "electric_spot_search", on = "the coal for the boilers"} end
     if not plan then
       s.skipped.coal_mine = true
       ap_core.tell_once(rec, "coal_mine", "There's no room for electric drills on the coal near " .. serpent.line(util.pos(anchor)) .. " with power to them, off ground that's taken.")

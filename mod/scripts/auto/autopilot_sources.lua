@@ -1,5 +1,6 @@
 -- Getting anything else, where it comes from: the search centre, what is minable or farmable near, drills/chests/outlets that make an item, and the fuel the engineer's own drills supply.
 
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local handcraft = require("scripts.core.handcraft")
@@ -12,6 +13,7 @@ local ap_build = require("scripts.auto.autopilot_build")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
 local feed = require("scripts.job.feed")
+local by_type = require("scripts.core.built")
 local DRILL = ap_core.DRILL
 local CHEST = ap_core.CHEST
 local state = ap_core.state
@@ -67,7 +69,7 @@ end
 -- decision). Only chests the engineer built. Nil when they hold none.
 function P.from_drills(rec, w, item, count)
   local todo, got = {}, 0
-  local chests, built = {}, rec.built or {}
+  local chests = {}
   for _, pair in ipairs(w.burner_pairs or {}) do
     if pair.chest then chests[#chests + 1] = pair.chest end
   end
@@ -76,7 +78,7 @@ function P.from_drills(rec, w, item, count)
   for _, o in ipairs(M.outlets(rec, item)) do chests[#chests + 1] = o.chest end
   local counted = {}
   for _, chest in ipairs(chests) do
-    local own = chest.valid and chest.unit_number and built[chest.unit_number] == chest and not counted[chest.unit_number]
+    local own = chest.valid and chest.unit_number and by_type.own(rec, chest.unit_number) and not counted[chest.unit_number]
     if own then counted[chest.unit_number] = true end
     local n = own and chest.get_item_count(item) or 0
     if n > 0 and got < count then
@@ -88,7 +90,7 @@ function P.from_drills(rec, w, item, count)
   -- (And what their furnaces finished: bricks from a stone drill into a furnace, plates of a pair.)
   for _, pair in ipairs(w.burner_pairs or {}) do
     local f = pair.furnace
-    local own = f and f.valid and f.unit_number and built[f.unit_number] == f
+    local own = f and f.valid and f.unit_number and by_type.own(rec, f.unit_number)
     local n = own and f.get_output_inventory().get_item_count(item) or 0
     if n > 0 and got < count then
       todo[#todo + 1] = take(f)
@@ -141,7 +143,7 @@ function P.fuel_drill(rec, w, wanted)
   end
   if (s.fuel_drill_tries or 0) >= M.FUEL_DRILL_TRIES or s.skipped["chest:" .. res] then return nil end
   local action, why = build(rec, w, {kind = "chest", ore = res, target = 1, label = fuel_item .. " drill and chest", fuel = {drill = 10, furnace = 0}})
-  if not action then s.fuel_drill_note = "build gave nothing: " .. tostring(why) end
+  if not action then s.fuel_drill_note = "build gave nothing: " .. tostring(why and words.say(why)) end
   if action then
     action.describe = "burner demand has started: " .. action.describe .. " (its own " .. fuel_item .. ")"
     s.fuel_drill_note = "built an action for " .. res
@@ -188,7 +190,7 @@ function P.line_fuel_drill(rec, w)
   local action, why, stuck = build(rec, w, goal)
   if stuck then
     s.skipped[goal.kind .. ":" .. res] = true
-    if goal.kind ~= "ring" then rec.no_fuel_mine = why end
+    if goal.kind ~= "ring" then rec.no_fuel_mine = why and words.say(why) end
   end
   return action
 end

@@ -174,7 +174,7 @@ local function person(rec, key, giving)
   local id = engineer_key(key)
   if id then
     local other = storage.engineers[id]
-    if not other then return nil, "engineer #" .. id, "isn't in the game any more" end
+    if not other then return nil, "engineer #" .. id, {code = "engineer_gone"} end
     local label = other.name or ("engineer #" .. id)
     if giving and other.owner ~= rec.owner then
       local owner = other.owner > 0 and util.find_player(other.owner)
@@ -183,8 +183,8 @@ local function person(rec, key, giving)
       end
     end
     local e = other.entity
-    if not (e and e.valid) then return nil, label, "is dead and waits to respawn" end
-    if e.surface ~= rec.entity.surface then return nil, label, "is on " .. e.surface.name .. " (I can travel there if you want me to; I don't go by myself)", true end
+    if not (e and e.valid) then return nil, label, {code = "engineer_dead"} end
+    if e.surface ~= rec.entity.surface then return nil, label, {code = "engineer_elsewhere", surface = e.surface.name}, true end
     return e, label
   end
   local player

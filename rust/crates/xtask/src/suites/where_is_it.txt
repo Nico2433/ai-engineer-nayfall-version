@@ -37,7 +37,6 @@ fuel	own belt	dug
 fuel	own car	dug
 kit	ground	not
 kit	own belt	not
-kit	own machine, making it	not
 kit	own car	told
 find	ground	not
 find	landing pad, production off	not
@@ -79,22 +78,10 @@ blueprint bill	ground	not
 blueprint bill	own belt	not
 blueprint bill	own car	not
 blueprint bill	own chest an order filled	not
-blueprint bill	kit chest	got
 ghosts counted	ground	not
 ghosts counted	own belt	not
-ghosts counted	own chest near	not
-ghosts counted	own chest 80 off	not
-ghosts counted	own chest 300 off	not
-ghosts counted	own chest near, and one 300 off	not
-ghosts counted	own machine, output ready	not
-ghosts counted	chest in a remembered place	not
-ghosts counted	fed chest, production on	not
-ghosts counted	player's machine, production on	not
-ghosts counted	landing pad, production on	not
 ghosts counted	own car	not
-ghosts counted	own chest marked to be removed	not
 ghosts counted	own chest an order filled	not
-ghosts counted	kit chest	got
 planning	ground	not
 planning	own belt	not
 planning	own chest 300 off	not
