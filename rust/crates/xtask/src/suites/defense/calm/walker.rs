@@ -180,7 +180,7 @@ pub(super) async fn goal(server: &Server) -> R<()> {
     let said = modl(server, "local g=mod('goals').list(0) g=g[#g] rcon.print(tostring(g.waiting and g.waiting.text)..' | paused '..tostring(storage.engineers[0].auto.pause_until))").await?;
     check!(
         case,
-        said.contains("too dangerous") && said.contains("paused nil"),
+        said.contains("sure death") && said.contains("paused nil"),
         "the goal says it, the rest goes on: {said}"
     );
     Ok(())
