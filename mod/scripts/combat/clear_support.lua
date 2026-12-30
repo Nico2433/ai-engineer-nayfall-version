@@ -89,10 +89,14 @@ local function count(e, held, stock, spare, more, targets, seconds, cost)
   return n > 0 and n or nil
 end
 
+-- The trip to the base for support is made for a nest no larger than this, in nests and worms: it was measured to pay there, and
+-- at one of 32 the siege was set up less often after it.
+local FETCH_NEST = 8
 -- `ask`: group, front (the front turrets' entity), spot (the siege's: stand, first), gun {ammo, rate, mult}, seconds (without
 -- support), short (the gun's rounds may end short), fetch (it may go for them), by (whose order). Returns the support to lay ({item, proto, ammo, range,
 -- n, each, saves, fetch = {{item, count, place}...} or nil}) or nil, and what is to be said once about one that stays away.
 function M.support(rec, ask)
+  local may_go = ask.fetch and #ask.group <= FETCH_NEST
   local e, group, spot = rec.entity, ask.group, ask.spot
   local best, note
   local turrets = kinds(ask.front)
@@ -102,14 +106,14 @@ function M.support(rec, ask)
     local ap = gunproto.attack(proto)
     local held = e.get_item_count(item)
     local stock, place, answer = 0, nil, nil
-    if ask.fetch then
+    if may_go then
       stock, place, answer = base_holds(rec, item, math.max(clear_scan.TURRET_CAP - held, 1), ask.by)
       unread = unread or answer.state == "wait"
     end
     local rounds = {}  -- (by ammo: {stock, place})
     local ammo = ap and arms.pick{holder = {get_item_count = function(name)
       local spare = util.turret_spare(e, name)
-      if ask.fetch and not rounds[name] then
+      if may_go and not rounds[name] then
         local n, at, a = base_holds(rec, name, clear_scan.TURRET_CAP * EACH, ask.by)
         unread = unread or a.state == "wait"
         rounds[name] = {n = n, place = at}
@@ -142,7 +146,7 @@ function M.support(rec, ask)
           saves = saved(targets, ask.seconds, n), fetch = fetch}
         if not best or c.saves > best.saves or c.saves == best.saves and c.range > best.range then best = c end
       end
-    elseif ask.fetch and not note then
+    elseif may_go and not note then
       -- (Both or neither: what of the two is there and what isn't, and one the base holds that it may not take.)
       if held + stock > 0 and not ammo then
         note = "I leave the " .. item .. " out: there are no rounds for it in my pack or that I may take"

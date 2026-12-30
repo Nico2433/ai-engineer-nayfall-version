@@ -166,7 +166,7 @@ async fn fetch(
 
 /// The same nest asked for its plan at rest, and again just after a shot (which slows the legs for a moment): the speed read,
 /// and what the plan says, each time. A mortar lies in a chest beside the way.
-async fn rest_and_shot(server: &Server) -> R<(Value, Value)> {
+async fn rest_and_shot(server: &Server) -> R<(Value, Value, Value)> {
     modl(server, "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.defense={kit_on=false} r.memory=nil \
          for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
          for _,x in pairs(s.find_entities_filtered{force='player'}) do if x.valid and x.type~='character' then x.destroy() end end \
@@ -187,9 +187,19 @@ async fn rest_and_shot(server: &Server) -> R<(Value, Value)> {
          storage.dummy=t e.shooting_state={state=defines.shooting.shooting_enemies,position=t.position} rcon.print(1)").await?;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let shot = modl(server, &format!("if storage.dummy.valid then storage.dummy.destroy() end storage.engineers[0].entity.shooting_state={{state=defines.shooting.not_shooting}} {ask}")).await?;
+    // Three more spawners make eight nests and worms, the largest nest the trip was measured to pay at; one more makes nine.
+    let mut grown = Vec::new();
+    for more in ["{{108,-10},{122,0},{110,16}}", "{{120,-8}}"] {
+        modl(server, &format!("local s=game.surfaces[1] for _,p in ipairs({more}) do table.insert(storage.nest,s.create_entity{{name='biter-spawner',position=p,force='enemy'}}) end rcon.print(#storage.nest)")).await?;
+        grown.push(
+            serde_json::from_str::<Value>(modl(server, ask).await?.trim())
+                .map_err(|e| e.to_string())?,
+        );
+    }
     Ok((
         rest,
         serde_json::from_str(shot.trim()).map_err(|e| e.to_string())?,
+        json!(grown),
     ))
 }
 
@@ -312,8 +322,15 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         guarded["nearest"].as_f64().unwrap_or(0.0) > 50.0,
         "no support turret is laid where it is taken away: {guarded}"
     );
-    let (rest, shot) = rest_and_shot(server).await?;
-    println!("{case}: at rest {rest}\n{case}: just after a shot {shot}");
+    let (rest, shot, grown) = rest_and_shot(server).await?;
+    println!("{case}: at rest {rest}\n{case}: just after a shot {shot}\n{case}: grown {grown}");
+    check!(
+        case,
+        grown[0]["fetch"] == json!(true)
+            && grown[1]["fetch"] == json!(false)
+            && grown[1]["why"].is_null(),
+        "the trip is made for a nest of eight nests and worms and not for one of nine: {grown}"
+    );
     check!(
         case,
         shot["speed"].as_f64() < rest["speed"].as_f64(),

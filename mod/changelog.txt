@@ -60,7 +60,7 @@ Date: 26. 12. 2026
     - The combat kit no longer crafts with the plates and parts a waiting goal's whole bill is made of.
     - A bus column short of something that isn't coming (fuel, room for a furnace) no longer keeps plates from the other machines while it waits.
     - A siege now uses your mortars and other turrets that reach from near its position, even when your gun reaches farther, and they keep their ammo while it shoots.
-    - For a siege it fetches mortars or other support turrets and their rounds from your chests when that saves more time than the walk costs or its own ammo may run short, then puts back what is left.
+    - For a siege at a small nest it fetches mortars or other support turrets and their rounds from your chests when that saves more time than the walk costs or its own ammo may run short, then puts back what is left.
     - The coal mine for the boilers is planned again when something of yours ends up on a spot of its plan, instead of failing three times.
     - Its further red science units are planned around what you put on their spots, however often you do, instead of failing there.
     - Before a build it gets everything it takes in one go, what it moves aside included, instead of waiting for its crafts and then gathering again.
