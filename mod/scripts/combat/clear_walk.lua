@@ -201,15 +201,21 @@ local function path_threat(rec, job, path, dashing)
   local t = how_near.may(rec.entity, points[#points], "clear", {path = points, but = own_group(job, dashing)}).thing
   if t then return "the way there passes within reach of the " .. t.name .. " at " .. serpent.line(util.pos(t.position)) .. ": clear it first", t end
 end
--- A waypoint that takes the way to `to` round a nest or worm in it (calm's finder), when both its legs then pass the clear's row;
--- nil otherwise (then the way is refused as before). The pathfinder only avoids terrain, so this is what routes it round a worm's circle.
+-- A waypoint that takes the way to `to` round a nest or worm in it (calm's finder), the leg to it passing the clear's row; nil: none
+-- (then the way is refused as before). The pathfinder only avoids terrain, so this is what routes it round a worm's circle. (The finder
+-- goes abreast of the worm, a leg that may still cut its reach: asked again for the way to that point. What is past the waypoint is
+-- looked at as the walk goes on from it.)
 local function detour_via(rec, job, to, dashing)
   local e, but, circles = rec.entity, own_group(job, dashing), {}
   for _, t in ipairs(targets(e, e.position, util.distance(e.position, to) + 60)) do
     if not but[t.unit_number] then circles[#circles + 1] = {gun = t, worm = true, seen = true, position = t.position, reach = how_near.reach(t)} end
   end
-  local via = calm_round.way_round(e.surface, e.force, nil, e.position, to, circles)
-  if via and how_near.may(e, to, "clear", {path = {e.position, via, to}, but = but}).go then return via end
+  local via = to
+  for _ = 1, 3 do
+    via = calm_round.way_round(e.surface, e.force, nil, e.position, via, circles)
+    if not via then return nil end
+    if how_near.may(e, via, "clear", {path = {e.position, via}, but = but}).go then return via end
+  end
 end
 M.detour_via = detour_via
 M.path_threat = path_threat
