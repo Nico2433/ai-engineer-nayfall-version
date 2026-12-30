@@ -145,7 +145,8 @@ local function works_facts(s, near, rec, key, part, robots)
     near[chunk] = near[chunk] or danger.assess(rec.entity.surface, position, rec.entity.force)
     local a = near[chunk]
     if a.level == "deadly" and a.base then return "stays" end
-    if a.go == nil then a.go = how_near.may(rec.entity, position, "work").go end
+    -- (Asked only where somebody was seen: with nobody there it cost a third more over 30 chunks, and twice with a few seen.)
+    if a.go == nil then a.go = a.level == "safe" or how_near.may(rec.entity, position, "work").go end
     return not a.go and "roams" or nil
   end
   return f
