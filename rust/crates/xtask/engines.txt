@@ -123,7 +123,7 @@
 1 where-from auto/autopilot_routes: whether it holds an import already: goes in step 9
 1 where-from auto/autopilot_upkeep: whether there is coal for a round: goes in step 6
 1 where-from combat/ammo_upgrade: better rounds: goes in step 5
-5 where-from combat/clear_estimate: what a clear's estimate and its siege count: go in steps 5 and 9
+4 where-from combat/clear_estimate: what a clear's estimate and its siege count: go in steps 5 and 9
 2 where-from combat/defense_status: arming looks whether there is any chest: goes in step 5
 6 where-from combat/kit_fetch: arming's own choice among kit, given and base: goes in step 5
 4 where-from combat/kit_stock: the kit's restock and the chests gear goes back to: go in step 5

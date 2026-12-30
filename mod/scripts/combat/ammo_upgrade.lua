@@ -212,14 +212,14 @@ local function from_base(rec, ctx, than, count, keep)
   return nil, refused
 end
 -- Says where the first of `refused` (from_base's) lies and why it isn't taken: the sentence is made here. Once for each kind and reason until some
--- are fetched: which chest is the nearest changes with every walk. ("none" is no reason of its own.)
+-- are fetched: which chest is the nearest changes with every walk.
 local function tell_refused(rec, d, refused)
   for _, r in ipairs(refused) do
     local said = shared.supply_said(rec, r, r.item, r.n)
     if said then
       local told, code = d.told_rounds or {}, r.no and r.no.code or "none"
       local of = told[r.item] or {}
-      if of[code] or code == "none" and next(of) then return end
+      if of[code] then return end
       of[code], told[r.item], d.told_rounds = true, of, told
       return gui.tell(rec, "Better rounds for the turrets: " .. said)
     end
