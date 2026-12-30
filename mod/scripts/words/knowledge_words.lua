@@ -3,6 +3,9 @@ return {
   -- Why a walk judged on the way turns back (calm.turns).
   turned_hostiles = function() return "Turned back: hostile units came near" end,
   turned_death = function(r, to, say) return "Turned back: going on is sure death (" .. say(r.because, to) .. ")" end,
+  -- (Not begun, at the first look along the path: work, then any.)
+  not_gone = function(r, to, say) return "Not gone: it may well kill me (" .. say(r.because, to) .. ")" end,
+  not_gone_death = function(r, to, say) return "Not gone: going there is sure death (" .. say(r.because, to) .. ")" end,
   turned_reaches = function(r, to, say) return "Turned back: a worm or turret reaches the way there (" .. say(r.because, to) .. ")" end,
   -- Why a trip isn't begun: `n` units within `within` tiles.
   trip_units = function(r) return "deadly: " .. r.n .. " hostile units near the corpse or on the way (within " .. r.within .. " tiles)" end,

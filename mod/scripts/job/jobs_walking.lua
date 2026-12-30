@@ -28,6 +28,17 @@ local LOOK_AGAIN = 24     -- tiles walked before the way is looked at again
 -- Jobs that weigh enemies on their way by their own rules: no way round is added to their walks.
 local OWN_WAY = {clear = true, drive = true, evade = true}
 
+local SAME = 25 -- tiles: a place to turn back to this near the end of the way is that same place
+
+-- By whom a walk is judged on its way (knowledge/calm.turns): "trip" to a corpse, "work" of the mod's own, else "order". Nil: by the job itself
+-- (OWN_WAY; the turrets' and the kit's, combat/reload_safety), or it is getting away already.
+local function asker(rec, job)
+  local top = rec.job or job
+  if OWN_WAY[top.kind] or top.defense or job.fleeing or job.turned then return nil end
+  if job.kind == "recover" then return "trip" end
+  return (top.auto or top.block) and "work" or "order"
+end
+
 ---------------------------------------------------------------------------
 -- Its own robots: a careful player lets the personal construction robots dock before going far, or they chase it and run dry.
 
@@ -76,10 +87,11 @@ end
 -- Walking
 
 -- What is walked of `walk`'s path from `from`: up to where it comes within reach of the target, which is where it would
--- stand (a furnace inside a gun's range may be fed from outside it). A leg round something is walked to its end.
-local function walked(from, walk)
+-- stand (a furnace inside a gun's range may be fed from outside it). A leg round something is walked to its end. `first`: from that point
+-- of the path, not the one it is walking to.
+local function walked(from, walk, first)
   local points, last, target = {from}, from, walk.goal or walk.target
-  for i = walk.index or 1, #walk.path do
+  for i = first or walk.index or 1, #walk.path do
     local p = walk.path[i].position
     if not walk.by and util.distance(p, target) <= walk.radius then
       local d = util.distance(last, target)
@@ -362,20 +374,30 @@ end
 -- Walk until within `radius` of `position`; true once there. Failures end the job.
 -- `strict` (walk_to): fail when the pathfinder finds no path, instead of walking straight at it.
 local function approach(rec, job, position, radius, strict)
-  -- (A walk judged on the way, `job.set_out` set: what comes into it turns it back, and it ends where it got back to. An ordered
-  -- walk and a trip to a corpse are; a trip the mod started by itself turns back sooner.)
-  if job.set_out and not job.turned then
-    local trip, walk = job.kind == "recover", job.walk
-    -- (A trip's worms and turrets are judged along the path it walks, once that has been looked at for a way round them; a leg
-    -- round one has the target behind it. Made only when asked for: it is a list as long as the way.)
-    local path = trip and walk and walk.path and walk.looked and function()
-      local points = walked(rec.entity.position, walk)
-      if walk.by then points[#points + 1] = position end
+  -- (Every walk is judged on its way: what comes into it turns it back, and it ends where it got back to; a trip the mod started by
+  -- itself turns back sooner. Once the path is known and has been looked at for a way round worms and turrets: they are judged along it,
+  -- and a leg round one has the target behind it. The first look comes before it has gone anywhere: then it isn't begun.)
+  local who, on = asker(rec, job), job.walk
+  if who and on and on.path and on.looked and on.target.x == position.x and on.target.y == position.y then
+    local trip, first = who == "trip", not on.judged
+    on.judged = true
+    local spot, why, gun = how_near.turns(rec.entity, position, who, trip, trip and job.quiet, function(from)
+      local points = walked(rec.entity.position, on, from)
+      if on.by then points[#points + 1] = position end
       return points
-    end or nil
-    local spot, why, gun = how_near.turns(rec.entity, job.set_out, position, trip, trip and job.quiet, path)
+    end, first, on)
+    -- (Turning to where it goes anyway is no turning: on its way to its own turrets it goes on.)
+    if why and not first and not trip then
+      spot = spot or flight.back(rec.entity, job.set_out or on.from)
+      if util.distance(spot, position) <= SAME then why = nil end
+    end
+    if why and first and not trip then
+      motion.step(rec, nil)
+      refuse(no("danger", words.say(why), position))
+    end
     if why then
-      turn_back(job, spot or flight.back(rec.entity, job.set_out), why)
+      turn_back(job, spot or flight.back(rec.entity, job.set_out or on.from), why)
+      job.turned.to = {x = position.x, y = position.y}
       job.turned.gun = gun
       job.turned.turrets = arms.defenders(rec.entity.surface, rec.entity.force, job.turned, 12, 1)[1] ~= nil or nil
     end
@@ -386,13 +408,17 @@ local function approach(rec, job, position, radius, strict)
   end
   local walk = job.walk
   if not walk or walk.target.x ~= position.x or walk.target.y ~= position.y or walk.radius ~= radius then
-    walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil, named = not job.turned and job.named or nil}
+    walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil, named = not job.turned and job.named or nil,
+      from = {x = rec.entity.position.x, y = rec.entity.position.y}}
     job.walk = walk
   end
   local result = step_walk(rec, walk, job)
   if result == "arrived" then
     -- (Said here: a reason handed to `fail` is kept as the job's `no`, which is for why it couldn't walk.)
-    if job.turned then util.fail(words.say(job.turned.why)) end
+    if job.turned then
+      if job.turned.to then refuse(no("danger", words.say(job.turned.why), job.turned.to)) end
+      util.fail(words.say(job.turned.why))
+    end
     return true
   end
   if result then refuse(no("way", result, position)) end

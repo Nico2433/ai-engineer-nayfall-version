@@ -1139,7 +1139,8 @@
   },
   "calm_walk": {
     "carries": "function",
-    "estimate": "function"
+    "estimate": "function",
+    "reached": "function"
   },
   "capsule": {
     "auto": "boolean",
@@ -3631,6 +3632,8 @@
     "warm": "function"
   },
   "knowledge_words": {
+    "not_gone": "function",
+    "not_gone_death": "function",
     "order_death": "function",
     "trip_died": "function",
     "trip_units": "function",
