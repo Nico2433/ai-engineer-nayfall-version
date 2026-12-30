@@ -4,7 +4,7 @@
 //! codes whose sentence still stands beside them are named in `BESIDE`.
 //!
 //! Not seen: a sentence kept or read under another name than a reason's, one built in a variable and then returned,
-//! and a bare code string.
+//! and a bare code string. That no reason table is used as a text is `reason_flow.rs`'s.
 use crate::counted::{Of, Rule};
 use crate::{R, server::root};
 use std::collections::BTreeSet;
@@ -263,7 +263,14 @@ fn codes(files: &[(String, String)], beside: &[&str]) -> Vec<String> {
 
 pub fn check() -> R<()> {
     RULE.check()?;
-    let bad = codes(&crate::size::scripts(&root())?, BESIDE);
+    let scripts = crate::size::scripts(&root())?;
+    let mut bad = codes(&scripts, BESIDE);
+    let list = crate::disk::text(&root().join(super::reason_flow::LIST))
+        .map_err(|e| format!("{}: {e}", super::reason_flow::LIST))?;
+    bad.extend(super::reason_flow::problems(
+        &super::reason_flow::check(&scripts),
+        &list,
+    ));
     if bad.is_empty() {
         return Ok(());
     }
