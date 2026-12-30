@@ -241,10 +241,11 @@ To add a job kind:
 | `knowledge/world_cache.lua` | Its caches, and when they go stale |
 | `knowledge/site.lua` | Tower fields (`tower_areas` for mining), plantable cells and places that freeze |
 | `knowledge/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` and `goal_kinds` alone |
-| `knowledge/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers for itself: its next job, its measure, its words, its ground, and where it isn't as a plain goal. Each engine adds its own; requires nothing |
+| `knowledge/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers for itself: its next job, its measure, its words, its ground, the places of its plan, and where it isn't as a plain goal. Each engine adds its own; requires nothing |
 | `knowledge/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out (what that does to a goal: `production/goals_parts.lua`) |
 | `knowledge/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
 | `knowledge/index.lua` | What a force has on a surface, by product and item: the on-demand reading behind searches |
+| `knowledge/made_here.lua` | Whether the force's machines here make an item, so a pack isn't asked to be automated again |
 | `knowledge/danger.lua` | How dangerous a spot is |
 | `knowledge/calm.lua` | How near an enemy has to be to matter, by what is to be done there |
 | `knowledge/calm_walk.lua` | What a walk on foot would cost, by what it has on and what is seen (a part of calm) |
@@ -325,7 +326,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/block_site.lua` | Where a block stands beside its bus, stepped |
 | `production/block_build.lua` | The request to the last tap: a phase a tick, in the save |
 | `production/block_power.lua` | The poles that bring a block its power from a powered one |
-| `production/block_parts.lua` | What a block's build gets and places: its ghosts' retries and its taps' parts |
+| `production/block_parts.lua` | What a block's build gets and places: its ghosts' retries, its taps' parts, and binding what its jobs put down |
 | `production/research_own.lua` | The research the engineer queues by itself: the one writer of the queue for it |
 | `production/block_watch.lua` | What a block's machines make and take, and the watch over one that stands in for hand-fed machines |
 | `production/block_words.lua` | What a bus block says about its lines: what they have to spare, as a ceiling, and what one gave less of |

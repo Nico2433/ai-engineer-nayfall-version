@@ -1,4 +1,5 @@
 -- Prototype and entity reads: recipe categories, entity status names, drill targets (split from util.lua).
+local words = require("scripts.words.init")
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
 local staged = require("scripts.core.staged")
@@ -53,7 +54,7 @@ function M.recipe_refusal(p, recipe, surface)
   if M.crafted_by(recipe, p.crafting_categories) then
     local ok, why = M.surface_ok(recipe.prototype, surface)
     if ok then return nil end
-    return recipe.name .. " can't be made here: " .. why
+    return recipe.name .. " can't be made here: " .. words.say(why)
   end
   local names, seen = {}, {}
   for _, c in ipairs(M.categories(recipe)) do
@@ -337,7 +338,7 @@ function M.surface_ok(proto, surface)
   for _, c in ipairs(ok and conditions or {}) do
     local got, value = pcall(surface.get_property, c.property)
     if got and value and ((c.min and value < c.min) or (c.max and value > c.max)) then
-      return false, c.property .. " is " .. value .. " on " .. surface.name
+      return false, {code = "surface_property", property = c.property, value = value, surface = surface.name}
     end
   end
   return true

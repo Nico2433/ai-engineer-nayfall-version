@@ -274,7 +274,7 @@ pub(super) async fn survive(server: &Server, feed: &mut Feed) -> R<()> {
          game.forces.player.set_cease_fire('enemy', true) \
          local c = E.safe_respawn_spot(s, game.forces.player, {x = 0, y = 0}) \
          game.forces.player.set_cease_fire('enemy', false) \
-         rcon.print(helpers.table_to_json({a = nearest(a), c = nearest(c), why = why_a, m = m_a, reach = made[1].prototype.vision_distance or 30}))",
+         rcon.print(helpers.table_to_json({a = nearest(a), c = nearest(c), why = mod('words.init').say(why_a), m = m_a, reach = made[1].prototype.vision_distance or 30}))",
     )
     .await?;
     let reach = spot["reach"].as_f64().unwrap_or(30.0);

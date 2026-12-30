@@ -280,6 +280,8 @@ local function lacking(job, wants)
     local got, why = job.got[item] or 0, nil
     if got < planned[item] then
       for _, s in ipairs(job.skipped) do if s.item == item then why = s.why end end
+      -- (A wait at a machine that ended skips nothing: its result says why.)
+      for _, s in ipairs(job.done_steps) do if s.result.item == item then why = s.result.stopped or why end end
       out[#out + 1] = (planned[item] - got) .. " " .. item .. " short: " .. got .. " of the " .. planned[item] .. " planned came" ..
         (why and (" (" .. tostring(why):sub(1, 160) .. ")") or "")
     end

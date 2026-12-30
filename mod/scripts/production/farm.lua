@@ -50,6 +50,7 @@ goal_kinds.add("farm", {
   end,
   holds = function() return true end,
   decide = M.decide,
+  places = function(rec, goal) return goal.farm.site and M.places(goal.farm) or nil end,
   again = function(rec, goal, goals) return goals.blocked_by(goal, "NO_SEED") and not M.farm_dead(rec, goal) end,
   measure = M.evaluate,
   -- (Planted by its tower; its seeds either come back from the plant or run out.)

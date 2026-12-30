@@ -244,11 +244,17 @@ function M.arm(rec, args)
   -- are survival, as turret ammo is, and stay.)
   local by = args.surplus and not how_near.at(rec.entity, "gear") and "kit" or nil
   local function make(name, n)
+    local coming = 0
     if args.surplus then
       -- (What is under way counts. The gun's own part comes before what a goal saves, too.)
       n = crafts.pending(rec, name) and 0 or surplus_ok(rec, name) and crafts.spare(rec, name, n) or crafts.gun_short(rec, name)
+    else
+      -- (What is on order already counts, whoever asked for it: asked twice, a piece is made once. Said as being crafted.)
+      coming = math.min(crafts.queued(rec, name), n)
+      n = n - coming
     end
-    return n > 0 and craft(rec, name, n, args.quiet, by) or 0
+    if n <= 0 then return coming end
+    return coming + craft(rec, name, n, args.quiet, by)
   end
   local read = not args.unread
   local make_ammo = make -- (the kit's own pass takes no plates a goal is saving for its gun's magazines either; `make` is shadowed below)

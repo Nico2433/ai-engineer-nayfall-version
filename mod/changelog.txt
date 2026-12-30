@@ -40,6 +40,7 @@ Date: 26. 12. 2026
     - The app saves several games' RCON connections: add yours and a friend's once, then pick one in Settings.
   Optimizations:
     - Faster goal planning in large mod packs. Rechecking research for each recipe once froze the game for 16 seconds.
+    - Ordering a goal in a base with many pipes freezes the game for much less.
     - With large mod packs, the first furnace it feeds no longer stalls the game for a moment.
     - Autopilot spreads planning over time, reducing pauses after loading and late in the game.
     - Looking for room, planning lines and routes, finding resources, choosing a gun and aiming artillery cost far less at once.
@@ -52,6 +53,8 @@ Date: 26. 12. 2026
     - A hunt it turns down says what it expects to lose. If you insist, it goes, unless that would kill it.
     - A goal's belt line or machine column with something of yours on a spot builds the rest, then says what stands where, at once, instead of failing three times; it gathers nothing for that spot and moves nothing for a goal.
     - A finished goal with something on a lost part's spot says so once, shows it until it is gone and no longer asks for a resume it refuses.
+    - Nothing is put where a farm goal's tower and parts are to go, and a farm with something on its tower's spot says so at once and goes on once it is gone.
+    - A block's part you pick up again while the engineer is still rebuilding the rest stays picked up.
     - A farm with no harvest for ten minutes no longer holds back the plates everything else waits for.
     - The combat kit no longer crafts with the plates and parts a waiting goal's whole bill is made of.
     - A bus column short of something that isn't coming (fuel, room for a furnace) no longer keeps plates from the other machines while it waits.

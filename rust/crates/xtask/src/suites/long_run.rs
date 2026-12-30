@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 
 const SLOW: f64 = 10.0;
 const HALF: u64 = 108_000;
+/// The tick a fresh map's engineers come at, well past what a loaded host lets by before the server is reached.
+const FIRST: u64 = 600;
 
 pub async fn run() -> R<()> {
     if let Some(of) = std::env::var_os("RUN_RECORD") {
@@ -160,6 +162,31 @@ async fn body(server: &Server) -> R<()> {
                 Duration::from_secs(5),
             )
             .await;
+    }
+    // (One tick on every host: a first order given whenever the server was reached made two plays of one version two games.)
+    if crate::case::selector("RUN_SAVE").is_none() {
+        server
+            .lua(&format!("game.tick_paused = true if game.tick < {FIRST} then game.ticks_to_run = {FIRST} - game.tick end rcon.print(1)"))
+            .await?;
+        let since = Instant::now();
+        loop {
+            let tick = server.lua("rcon.print(game.tick)").await?;
+            let tick: u64 = tick.trim().parse().map_err(|_| "the tick isn't a number")?;
+            if tick >= FIRST {
+                if tick > FIRST {
+                    println!(
+                        "the server was reached at tick {tick}: this run can't be compared with another"
+                    );
+                }
+                break;
+            }
+            if since.elapsed() > Duration::from_secs(120) {
+                return Err(format!(
+                    "the game didn't run on to tick {FIRST}: it stands at {tick}"
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
     }
     let first = server
         .lua("local s = game.surfaces[1] local p = game.forces.player.get_spawn_position(s) game.forces.player.chart(s, {{p.x - 200, p.y - 200}, {p.x + 200, p.y + 200}}) rcon.print(s.name .. ' seed ' .. s.map_gen_settings.seed .. ' peaceful ' .. tostring(s.peaceful_mode) .. ' enemies ' .. s.count_entities_filtered{force = 'enemy'} .. ' expansion ' .. tostring(game.map_settings.enemy_expansion.enabled))")

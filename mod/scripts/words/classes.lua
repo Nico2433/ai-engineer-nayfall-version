@@ -49,6 +49,18 @@ function M.mentions(why, text)
   return false
 end
 
+-- Whether two reasons say the same: two sentences, or two tables with the same code and facts.
+function M.same(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+  for k, v in pairs(a) do
+    if not M.same(v, b[k]) then return false end
+  end
+  for k in pairs(b) do
+    if a[k] == nil then return false end
+  end
+  return true
+end
+
 -- The same wait or refusal whatever the counts in it: "12 more iron-plate", then "11 more".
 function M.kind(why)
   if type(why) == "number" then return "#" end

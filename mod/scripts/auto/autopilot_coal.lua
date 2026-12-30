@@ -537,8 +537,8 @@ local function coal_belt(rec, w)
   local ok, missing = unlocked(e.force, {EDRILL, BELT, INSERTER, POLE})
   if not ok then return M.unlock.waits(rec, w, "coal belt", missing, M.H) end
   if not w.engine then
-    return nil, power.engines_standing(e.surface, e.force) and "the coal belt feeds a power plant of mine, and I have none: the engines standing aren't mine"
-      or "there's no steam engine", true
+    if power.engines_standing(e.surface, e.force) then return nil, {code = "engines_not_mine"}, true end
+    return nil, {code = "no_steam_engine"}, true
   end
   local plan = s.coal_line
   local first = plan and plan.drills[1]

@@ -8,7 +8,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 /// The flat ground empty and the engineer at its middle with nothing: no job, goal, keep-busy or remembered source.
-const CLEAR: &str = r#"for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x ~= e then x.destroy() end end
+pub(super) const CLEAR: &str = r#"for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}}) do if x ~= e then x.destroy() end end
     mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() e.teleport({0, 0})
     storage.goals, storage.keep_busy, storage.events, storage.ai_turn, rec.auto, rec.built, rec.defense = {}, {}, {}, nil, nil, {}, nil
     storage.sources_seen, storage.sources_counts = nil, nil "#;
@@ -209,8 +209,6 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         storage.milestones = nil"#,
     )
     .await?;
-
-    super::words_said::words_said(server).await?;
 
     // Plants still growing are no failure: it waits till they are grown, said once.
     at_once(

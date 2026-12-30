@@ -6,6 +6,7 @@
 -- coal enough for every furnace), its line made longer upstream two drills at a time (a pole each and
 -- four more belts), or a side belt with drills run into it where the ore goes on beside it; drills on ore that ran out come out. Plans from before don't grow (no `layout`).
 -- Part of autopilot_ore_lines (which puts smelting_sample and grow_smelting on its own table).
+local words = require("scripts.words.init")
 local locate = require("scripts.core.where")
 local geometry = require("scripts.core.geometry")
 local rates = require("scripts.core.rates")
@@ -184,7 +185,7 @@ local function field_more(e, line, ore, taken, rec)
         for _, t in ipairs(answer.things) do
           local x = t.entity
           if not (x.name == POLE and job_ground.movable(rec, x)) then
-            return nil, nil, x.type == "electric-pole" and "a " .. x.name .. " at " .. serpent.line(util.pos(x.position)) or nil
+            return nil, nil, x.type == "electric-pole" and {code = "a_thing_at", name = x.name, at = util.pos(x.position)} or nil
           end
         end
       end
@@ -363,7 +364,7 @@ local function next_growth(rec, s, plan, have)
       s.grow_blocked[ore] = true
       local pole = (s.in_way or {})[ore]
       ap_core.tell_once(rec, "field:" .. ore, "The " .. ore .. " line to the smelting area has no room for more drills ("
-        .. (pole and pole .. " stands where its belt goes on" or "its ore ends there, or something's in the way") .. "): more "
+        .. (pole and words.say(pole) .. " stands where its belt goes on" or "its ore ends there, or something's in the way") .. "): more "
         .. ore .. " needs a new field. Trying again every few minutes.")
     end
   end
