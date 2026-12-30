@@ -368,7 +368,8 @@ function M.may(e, to, who, about_way)
   -- (Only worms and turrets on the straight way, none that reaches the place: the walk goes round those, and is judged along its path before
   -- it sets out, turns.)
   if level ~= "safe" and not nest and not v.deadly and (v.crowd or 0) == 0 and not v.there and not e.vehicle then
-    return {go = true, code = "risky", v = v}
+    local against = "risky" -- (M.may's own word, no reason with a sentence)
+    return {go = true, code = against, v = v}
   end
   return {go = level == "safe" or not (nest or crowd) and level ~= "death" and v.damage < MUCH * v.pool,
     code = level == "death" and "death" or nest and "nest" or level ~= "safe" and level or nil, v = v}
@@ -548,7 +549,10 @@ function M.turns(e, to, who, back, own, path, first, on)
     -- (The mod's own work: what worms and turrets do to it counts from half of what it can take, no rounds of its own stop them, and a body
     -- hit flees and comes by again. The way round them has been tried by now. An order goes unless it is sure death.)
     if who == "work" and level ~= "safe" and (v.by_guns or 0) > GUNS_MOST * v.pool then level = "death" end
-    if level == "death" then return nil, {code = first and "not_gone_death" or "turned_death", because = M.sight(v), stays = stays(v)} end
+    if level == "death" then
+      if first then return nil, {code = "not_gone_death", because = M.sight(v), stays = stays(v)} end
+      return nil, {code = "turned_death", because = M.sight(v), stays = stays(v)}
+    end
     if first and who == "work" and level ~= "safe" and ((v.nests or 0) > 0 or (v.crowd or 0) >= CROWD or v.damage >= MUCH * v.pool) then
       return nil, {code = "not_gone", because = M.sight(v), stays = stays(v)}
     end

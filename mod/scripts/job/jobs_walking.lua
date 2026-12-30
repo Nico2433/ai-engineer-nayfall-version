@@ -464,8 +464,8 @@ local function check_spot(rec, position, stay, back)
   end
   local free, kept = how_near.rested(rec, position, may)
   if not free then
-    refuse(no("danger", words.say({code = kept and "left_stands" or "left_rests", spot = serpent.line(util.pos(position)),
-      by = kept and serpent.line(util.pos(kept))}), position, kept))
+    local spot = serpent.line(util.pos(position))
+    refuse(no("danger", words.say(kept and {code = "left_stands", spot = spot, by = serpent.line(util.pos(kept))} or {code = "left_rests", spot = spot}), position, kept))
   end
 end
 
