@@ -14,7 +14,7 @@ D.ROWS = {
   any = {own = true, given = true, force = true, far = true, calm = true}, -- what an order lacks, asked again
   order = {own = true, given = true, force = true, far = "part", waits = true, calm = true, kit = "last", lists = false}, -- give, insert, place
   order_big = {own = true, given = true, force = true, beside = true, kit = "last", lists = false}, -- the same, a big order that drills should make
-  own_parts = {own = true, own_far = true, calm = true}, -- a goal's parts, out of its own buildings, however far off
+  own_parts = {own = true, own_far = true, calm = true}, -- a goal's parts, out of its own buildings, past the view too where the walk is worth it
   far = {force = true, far = true, put_away = "left", calm = true}, -- the same past what it holds and was given, before it digs
   can_gather = {far = true, put_away = "left", calm = true}, -- whether those can be had
   before_drills = {far = true, again = "any", calm = true}, -- what an order lacks, before drills go up for it

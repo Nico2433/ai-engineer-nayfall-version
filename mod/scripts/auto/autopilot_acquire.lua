@@ -509,7 +509,7 @@ function P.to_hand(rec)
     for _, src in ipairs(supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines) do
       n = n + math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item)))
     end
-    -- (Past what the view reads too, one worth the walk for what's short of a part; a material's amount isn't known here.)
+    -- (And the force's production as far as the view reads, landing pads wherever; by the index until looked through. Not its far chests.)
     return n + M.base.available(rec, item, "normal", apart) + supply.by_index(rec, item, "normal", apart)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
