@@ -1321,7 +1321,6 @@
     "reach_of": "function",
     "shield_of": "function",
     "targets": "function",
-    "walk_seconds": "function",
     "worm_range": "function"
   },
   "clear_shared": {
@@ -1343,6 +1342,7 @@
     "tool": "function"
   },
   "clear_siege_spot": {
+    "gap": "function",
     "positions": "function",
     "safe_names": "function",
     "support_spot": "function"
@@ -1354,6 +1354,9 @@
     "judge": "function",
     "load_up": "function",
     "shoot": "function"
+  },
+  "clear_support": {
+    "support": "function"
   },
   "clear_vehicle": {
     "FUEL_RESERVE": "number",
@@ -1610,6 +1613,7 @@
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
+    "rockets_reach": "function",
     "run": "function",
     "sally": "table",
     "shell_blast": "function",
@@ -1807,6 +1811,7 @@
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
+    "rockets_reach": "function",
     "run": "function",
     "sally": "table",
     "shell_blast": "function",
@@ -1891,6 +1896,7 @@
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
+    "rockets_reach": "function",
     "run": "function",
     "sally": "table",
     "shell_blast": "function",
@@ -3394,10 +3400,12 @@
     "fill_ammo": "function",
     "forget_missing": "function",
     "give_back": "function",
+    "give_back_lent": "function",
     "hoard": "function",
     "hold": "function",
     "kit_chest": "function",
     "left_better": "function",
+    "lend": "function",
     "line": "function",
     "make_gun": "function",
     "remember_kit_chest": "function",
@@ -3418,6 +3426,9 @@
     "warm": "function"
   },
   "kit_fetch": {
+    "<module>": "boolean"
+  },
+  "kit_lent": {
     "<module>": "boolean"
   },
   "kit_roles": {
@@ -3449,10 +3460,12 @@
     "fill_ammo": "function",
     "forget_missing": "function",
     "give_back": "function",
+    "give_back_lent": "function",
     "hoard": "function",
     "hold": "function",
     "kit_chest": "function",
     "left_better": "function",
+    "lend": "function",
     "line": "function",
     "make_gun": "function",
     "remember_kit_chest": "function",
@@ -3485,10 +3498,12 @@
     "fill_ammo": "function",
     "forget_missing": "function",
     "give_back": "function",
+    "give_back_lent": "function",
     "hoard": "function",
     "hold": "function",
     "kit_chest": "function",
     "left_better": "function",
+    "lend": "function",
     "line": "function",
     "make_gun": "function",
     "remember_kit_chest": "function",
@@ -3751,7 +3766,8 @@
     "send": "function",
     "step": "function",
     "stop": "function",
-    "stopped": "function"
+    "stopped": "function",
+    "walk_seconds": "function"
   },
   "names": {
     "clean": "function",

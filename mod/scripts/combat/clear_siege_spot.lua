@@ -67,6 +67,7 @@ end
 local M = {}
 -- Of `names`, those a turret loaded with `ammo` at `at`, reaching `range`, may be told to shoot: a turret picks by name, so one
 -- enemy of the name in its reach with something of ours in the blast (arms.blast_hit) takes the name off. A flat shot takes all.
+M.gap = gap
 function M.safe_names(e, ammo, at, range, names)
   if threat.blast(ammo) == 0 then return names end
   local out, bad = {}, {}

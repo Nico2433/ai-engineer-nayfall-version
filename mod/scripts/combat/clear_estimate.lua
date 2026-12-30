@@ -30,10 +30,12 @@ local foes = clear_scan.foes
 local healing = clear_scan.healing
 local keeping_up = clear_scan.keeping_up
 local positions = clear_scan.positions
-local foot_cost, shield_of, walk_seconds = clear_scan.foot_cost, clear_scan.shield_of, clear_scan.walk_seconds
+local foot_cost, shield_of = clear_scan.foot_cost, clear_scan.shield_of
 local turret_need = require("scripts.combat.turret_need")
 local siege_spot = require("scripts.combat.clear_siege_spot")
-local siege_positions, support_spot = siege_spot.positions, siege_spot.support_spot
+local siege_positions = siege_spot.positions
+local clear_support = require("scripts.combat.clear_support")
+local motion = require("scripts.crew.motion")
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
@@ -238,7 +240,7 @@ local function foot_plan(rec, group, explicit)
             dps, dps_raw = dps + (mine or 0), dps_raw + (mine_raw or 0)
             depth = math.max(depth, worm_range(t) - stand_d)
           end
-          local exposed = secs + walk_seconds(e, math.max(depth, 0))
+          local exposed = secs + motion.walk_seconds(e, math.max(depth, 0))
           worms_cost, worms_raw = worms_cost + dps * exposed, worms_raw + dps_raw * exposed
           total = total + secs
           local so_far, taken = foot_cost(shield, worms_cost * TUNE.foot_fudge, worms_raw * TUNE.foot_fudge)
@@ -415,29 +417,6 @@ local function long_gun(rec, need, enemies_expected, by)
   end
   return best
 end
--- Turrets of the pack that reach the first target from ground of their own near the position (siege_spot's support_spot), with ammo
--- to match: they take the targets the siege names and nothing else. The one that reaches farthest, then the one that does it most.
-local function support_plan(e, front, group, spot)
-  local best
-  local first = spot.first
-  local resist = threat.resistances(first.prototype)
-  for _, st in ipairs(e.get_main_inventory().get_contents()) do
-    local ok, placed = pcall(function() return prototypes.item[st.name].place_result end)
-    if ok and placed and placed.type == "ammo-turret" and placed.name ~= front then
-      local ap = gunproto.attack(placed)
-      local ammo = ap and arms.pick{holder = util.for_turrets(e), cats = arms.categories(ap), least = 4}
-      if ammo and support_spot(e, {proto = placed.name, ammo = ammo}, group, first.position, spot.stand, 1) then
-        local range, info, stats = arms.range_with(ap, ammo), threat.ammo(ammo), threat.shot_stats(e.force, ap, ammo, placed.name)
-        local dps = threat.per_shot(info, resist, stats.mult) * stats.rate + threat.over_time(info, resist, stats.mult)
-        if not best or range > best.range or range == best.range and dps > best.dps then
-          best = {item = st.name, proto = placed.name, ammo = ammo, range = range, dps = dps, n = math.min(st.count, 3),
-            each = math.max(math.min(math.floor(util.turret_spare(e, ammo) / math.min(st.count, 3)), 20), 1)}
-        end
-      end
-    end
-  end
-  return best
-end
 -- The siege plan, or nil and why not. `waves`: the front turrets are sized for what the nests send over the whole siege.
 -- Rounds over the whole shots: the units in the line take theirs (counted on two sieges of 6 and 8 nests: 21 of 78 rounds and
 -- 25 of 138 hit only a unit; 1 / (1 - 0.27) = 1.37).
@@ -478,7 +457,7 @@ local function siege_short(e, plan, left)
     ", about " .. shots .. " shots, so I need " .. math.max(more, 1) .. " more " .. plan.ammo
 end
 -- `ban_said`: the assault's reason already tells the map's ban on building near nests.
-local function siege_plan(rec, group, ban_said, by)
+local function siege_plan(rec, group, ban_said, by, fetch)
   local e = rec.entity
   local pos = siege_positions(e, group, {range = 0}) -- (the shallowest way round: what the gun has to reach at least)
   local gun = long_gun(rec, pos.depth + 1, expect_of(e, group).enemies, by)
@@ -534,10 +513,13 @@ local function siege_plan(rec, group, ban_said, by)
     short.way, short.said, short.dry = "the " .. gun.name .. " in a siege", "short " .. own:sub(3), gun.dry
     return nil, "siege with " .. gun.name .. ": " .. short.said, short
   end
-  local support = support_plan(e, front.turret, group, spot)
   local result = {shots = shots, blocked = spot.blocked, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
-    n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = spot.depth}
+    n = front.n, each = front.each, mags = mags, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = spot.depth}
   result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
+  -- (The gun's rounds above are counted without it: a turret that dies must not leave the gun dry.)
+  result.support, result.support_note = clear_support.support(rec, {group = group, front = front.proto, spot = spot, seconds = seconds,
+    gun = {ammo = gun.ammo, rate = gun.rate, mult = gun.mult}, short = result.may_end_short ~= nil, fetch = fetch, by = by})
+  if result.support then result.seconds = seconds - result.support.saves end
   return result
 end
 -- An atomic rocket, for a cluster nothing else here beats: allowed counting the engineer's own legs. It fires at the point that kills the
@@ -654,7 +636,8 @@ local function choose(rec, job, group)
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
   -- takes a crowd of turrets; the estimate of both goes with the plan.
   -- (The map's ban on building near nests is said once: by the assault's reason, which carries it whole.)
-  local siege, siege_no, siege_lacks = siege_plan(rec, group, ban_said, not job.sally and rec.owner or nil)
+  local siege, siege_no, siege_lacks = siege_plan(rec, group, ban_said, not job.sally and rec.owner or nil,
+    not (job.sally or job.support_fetched or defense.kit.chased(rec)))
   if siege then
     local assault = plan and (plan.n .. " " .. plan.turret .. ", about " .. math.floor(plan.seconds) .. " s" ..
       ((plan.cost or 0) > 0 and (", standing in a worm's reach for a dash worth about " .. math.floor(plan.cost) .. " damage") or ", no reach crossed")) or

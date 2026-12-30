@@ -218,20 +218,21 @@ local function put_away(rec, items, tiers, tag)
 end
 function M.stow(rec, args)
   local e = rec.entity
-  local tiers, why = {}, {}
+  local first = args.first and args.first[1] and args.first -- (what was borrowed: the chest it came from before any)
+  local tiers, why = {first or nil}, {first and "the chest I borrowed it from" or nil}
   -- (`args.kit`: the idle give-back of what is beyond the loadout goes to the kit chests first.)
   if args.kit and #memory.chests(rec, "kit") > 0 then tiers[#tiers + 1], why[#why + 1] = memory.chests(rec, "kit"), "the kit chest" end
   if #memory.chests(rec, "storage") > 0 then tiers[#tiers + 1], why[#why + 1] = memory.chests(rec, "storage"), "your storage chest" end
   local allowed = jobs.allowed_chests(rec, nil, nil, true)
   if #allowed > 0 then tiers[#tiers + 1], why[#why + 1] = allowed, "the chest you pointed at" end
-  if #tiers == 0 then
+  if #tiers == (first and 1 or 0) then
     local near = e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = containers.CHEST_TYPES}
     table.sort(near, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
     local res = base_supply.reservations(e.surface)
     for i = #near, 1, -1 do if not jobs_chests.may_name(rec, near[i], res) then table.remove(near, i) end end
-    if near[1] then tiers[1], why[1] = near, "the nearest chest of yours" end
+    if near[1] then tiers[#tiers + 1], why[#why + 1] = near, "the nearest chest of yours" end
   end
-  if #tiers == 0 then util.fail("No chest to store things in: none designated as storage, none pinged and none of yours within 40 tiles") end
+  if #tiers == 0 then if args.first then return {} end util.fail("No chest to store things in: none designated as storage, none pinged and none of yours within 40 tiles") end
   local items = {}
   for _, s in ipairs(args.items or M.surplus(rec)) do items[#items + 1] = {item = s.item, count = s.count, quality = s.quality} end
   local steps, left = put_away(rec, items, tiers, "stow")
@@ -248,8 +249,7 @@ function M.stow(rec, args)
     return {stowed = {}, full = full, note = full}
   end
   if args.kit and #left == 0 then memory.full_said(rec, false) end
-  local said = {}
-  for i, st in ipairs(steps) do if i <= 6 then said[#said + 1] = st.item .. " x" .. st.count end end
+  local said = {}; for i, st in ipairs(steps) do if i <= 6 then said[#said + 1] = st.item .. " x" .. st.count end end
   local into = why[1]
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = args.kit and "kit" or nil,
     describe = (args.kit and "putting the gear beyond my loadout back in " or "storing what I don't need in ") .. into .. " at " ..
@@ -566,9 +566,9 @@ local function kept(rec, d, line, note, items, asks)
   util.emit(rec.id, "kit_gear_kept", {note = note, items = items, told_owner = true})
 end
 local function give_back_idle(rec, e, d)
-  if game.tick < give_back_due(d) or stopped.holds(rec, "kit") then return false end
-  if how_near.at(e, "give_back") then return false end
+  if game.tick < give_back_due(d) or stopped.holds(rec, "kit") or how_near.at(e, "give_back") then return false end
   d.hoard_next, d.hoard_looked = game.tick + 1800, game.tick
+  if d.lent and M.give_back_lent(rec, e, d) then return true end
   local items = M.hoard(rec)
   if #items == 0 then return false end
   local kits = memory.chests(rec, "kit")

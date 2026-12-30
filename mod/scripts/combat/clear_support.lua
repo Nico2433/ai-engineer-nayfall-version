@@ -1,0 +1,158 @@
+-- A siege's support turrets: which kind, from where, how many, and what of them to fetch first. The one answer: the plan
+-- (clear_estimate) asks it, and the fetch before the siege (clear_stages) reads what it said.
+local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
+local gunproto = require("scripts.core.gun_proto")
+local sorted = require("scripts.core.sorted")
+local arms = require("scripts.knowledge.arms")
+local threat = require("scripts.knowledge.threat")
+local calm = require("scripts.knowledge.calm")
+local motion = require("scripts.crew.motion")
+local supply = require("scripts.job.supply")
+local clear_scan = require("scripts.combat.clear_scan")
+local siege_spot = require("scripts.combat.clear_siege_spot")
+
+local EACH = 20  -- rounds a support turret is loaded with at most
+local LEAST = 4  -- and at least: fewer and it isn't worth laying
+local LAY = 1    -- seconds to put one down and pick it up, besides the walk out to it
+
+local M = {}
+
+-- The turrets there are besides `front`, by the item that places each, in the items' order.
+local function kinds(front)
+  local out = {}
+  for name, proto in pairs(prototypes.get_entity_filtered{{filter = "type", type = "ammo-turret"}}) do
+    local items = name ~= front and proto.items_to_place_this
+    if items and items[1] then out[items[1].name] = proto end
+  end
+  return out
+end
+
+-- How many of `item` the base gives by the gear's row (never made), the first place, and supply's answer.
+local function base_holds(rec, item, need, by)
+  local a = supply.where(rec, {item = item, need = need, row = "gear", by = by})
+  local n = 0
+  for _, line in ipairs(a.lines) do n = n + line.avail end
+  local first = a.lines[1]
+  return n, first and {x = first.x, y = first.y, chest = first.entity}, a
+end
+
+-- Seconds off a siege of `seconds` that `n` turrets take: target by target, the gun's damage a second and theirs on those they
+-- reach from their ground (`targets`: {health, gun, turret}).
+local function saved(targets, seconds, n)
+  local without, with = 0, 0
+  for _, t in ipairs(targets) do
+    without, with = without + t.health / t.gun, with + t.health / (t.gun + n * t.turret)
+  end
+  return without > 0 and seconds * (1 - with / without) or 0
+end
+
+-- What a turret of `proto` loaded with `ammo` at `at` does to each of `group`, beside the gun; and whether it reaches any.
+local function targets_of(e, group, proto, ap, ammo, at, gun)
+  local range, least, out, any = arms.range_with(ap, ammo), ap.min_range or 0, {}, false
+  local info, stats = threat.ammo(ammo), threat.shot_stats(e.force, ap, ammo, proto)
+  for _, t in ipairs(group) do
+    if t.valid then
+      local secs = clear_scan.fight({{proto = t.prototype, n = 1, health = t.health}}, gun.ammo, gun.rate, gun.mult, {})
+      local d, dps = siege_spot.gap(at, t.position, t), 0
+      if d <= range and d >= least and siege_spot.safe_names(e, ammo, at, range, {t.name})[1] then
+        local resist = threat.resistances(t.prototype)
+        dps = threat.per_shot(info, resist, stats.mult) * stats.rate + threat.over_time(info, resist, stats.mult)
+        any = any or dps > 0
+      end
+      if secs then out[#out + 1] = {health = t.health, gun = t.health / math.max(secs, 0.1), turret = dps} end
+    end
+  end
+  return out, any
+end
+
+-- The seconds the way from where the engineer stands by `stops` to `stand` takes over going straight there, by calm's ways; nil: a
+-- way there is sure death.
+local function trip(e, stops, stand)
+  local at, tiles = e.position, 0
+  for _, to in ipairs(stops) do
+    local verdict, way = calm.way(e, to, {from = at, tiles = true})
+    if verdict == "death" then return nil end
+    at, tiles = to, tiles + way.tiles
+  end
+  local _, last = calm.way(e, stand, {from = at, tiles = true})
+  local _, straight = calm.way(e, stand, {tiles = true})
+  return motion.walk_seconds(e, math.max(tiles + last.tiles - straight.tiles, 0))
+end
+
+-- One kind's answer with `stock` more turrets (`more` rounds) than the pack's `held` (`spare` rounds); nil: none is laid.
+local function count(e, held, stock, spare, more, targets, seconds, cost)
+  local most = math.min(clear_scan.TURRET_CAP, held + stock, math.floor((spare + more) / LEAST))
+  -- (The first of the pack's is laid as it is; every other, and every one fetched, only for more than it costs to lay.)
+  local n = math.min(held, most, 1)
+  while n < most and saved(targets, seconds, n + 1) - saved(targets, seconds, n) > cost do n = n + 1 end
+  return n > 0 and n or nil
+end
+
+-- `ask`: group, front (the front turrets' entity), spot (the siege's: stand, first), gun {ammo, rate, mult}, seconds (without
+-- support), short (the gun's rounds may end short), fetch (it may go for them), by (whose order). Returns the support to lay ({item, proto, ammo, range,
+-- n, each, saves, fetch = {{item, count, place}...} or nil}) or nil, and what is to be said once about one that stays away.
+function M.support(rec, ask)
+  local e, group, spot = rec.entity, ask.group, ask.spot
+  local best, note
+  local turrets = kinds(ask.front)
+  local unread = false -- (the base not read yet: nothing is said to be missing)
+  for _, item in ipairs(sorted.keys(turrets)) do
+    local proto = turrets[item]
+    local ap = gunproto.attack(proto)
+    local held = e.get_item_count(item)
+    local stock, place, answer = 0, nil, nil
+    if ask.fetch then
+      stock, place, answer = base_holds(rec, item, math.max(clear_scan.TURRET_CAP - held, 1), ask.by)
+      unread = unread or answer.state == "wait"
+    end
+    local rounds = {}  -- (by ammo: {stock, place})
+    local ammo = ap and arms.pick{holder = {get_item_count = function(name)
+      local spare = util.turret_spare(e, name)
+      if ask.fetch and not rounds[name] then
+        local n, at, a = base_holds(rec, name, clear_scan.TURRET_CAP * EACH, ask.by)
+        unread = unread or a.state == "wait"
+        rounds[name] = {n = n, place = at}
+      end
+      return spare + (rounds[name] and rounds[name].n or 0)
+    end}, cats = arms.categories(ap), least = LEAST}
+    local at = ammo and (held + stock > 0) and siege_spot.support_spot(e, {proto = proto.name, ammo = ammo}, group, spot.first.position, spot.stand, 1)
+    if at then
+      local targets, any = targets_of(e, group, proto.name, ap, ammo, at, ask.gun)
+      local cost = motion.walk_seconds(e, 2 * geometry.distance(spot.stand, at)) + LAY
+      local spare, got = util.turret_spare(e, ammo), rounds[ammo] or {n = 0}
+      local own = any and count(e, held, 0, spare, 0, targets, ask.seconds, cost)
+      local n = own
+      local fetch
+      local with = any and stock + got.n > 0 and count(e, held, stock, spare, got.n, targets, ask.seconds, cost)
+      if with then
+        local each = math.max(math.min(math.floor((spare + got.n) / with), EACH), 1)
+        local want = {}
+        if with > held then want[#want + 1] = {item = item, count = with - held, x = place.x, y = place.y, chest = place.chest} end
+        if with * each > spare and got.n > 0 then want[#want + 1] = {item = ammo, count = math.min(with * each - spare, got.n), x = got.place.x, y = got.place.y, chest = got.place.chest} end
+        if want[1] then
+          local way = trip(e, want, spot.stand)
+          local gains = saved(targets, ask.seconds, with) - saved(targets, ask.seconds, own or 0)
+          if way and (way < gains or ask.short) then n, fetch = with, want end
+        end
+      end
+      if n then
+        local each = math.max(math.min(math.floor((spare + (fetch and got.n or 0)) / n), EACH), 1)
+        local c = {item = item, proto = proto.name, ammo = ammo, range = arms.range_with(ap, ammo), n = n, each = each,
+          saves = saved(targets, ask.seconds, n), fetch = fetch}
+        if not best or c.saves > best.saves or c.saves == best.saves and c.range > best.range then best = c end
+      end
+    elseif ask.fetch and not note then
+      -- (Both or neither: what of the two is there and what isn't, and one the base holds that it may not take.)
+      if held + stock > 0 and not ammo then
+        note = "I leave the " .. item .. " out: there are no rounds for it in my pack or that I may take"
+      elseif answer and held + stock == 0 and answer.no and answer.no.have and answer.no.at
+          and (answer.no.setting or answer.no.code == "kept" or answer.no.code == "put_away") then
+        note = "I leave out " .. answer.no.have .. " " .. item .. " at " .. geometry.short_text(answer.no.at) .. " that I may not take (" .. answer.no.code .. ")"
+      end
+    end
+  end
+  return best, not unread and note or nil
+end
+
+return M

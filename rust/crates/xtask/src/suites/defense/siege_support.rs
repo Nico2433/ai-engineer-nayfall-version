@@ -66,6 +66,114 @@ async fn play(
     Ok(got)
 }
 
+/// A siege with no turret of its own and a mortar in a storage chest beside it, with `bombs` rounds: what it fetched and did with
+/// it, what it said, and what the chest holds once the gear is given back. `emptied`: the chest is emptied as it sets out.
+async fn fetch(
+    server: &Server,
+    feed: &mut Feed,
+    bombs: u32,
+    emptied: bool,
+    (cx, cy): (f64, f64),
+) -> R<Value> {
+    let set = format!(
+        "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.defense={{kit_on=false}} r.memory=nil \
+         for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+         for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+         game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+         e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
+         for _,i in ipairs({{{{'sniper-rifle',1}},{{'sniper-magazine-1',150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+         local c=s.create_entity{{name='steel-chest',position={{{cx},{cy}}},force='player'}} c.insert{{name='mortar-turret',count=1}} if {bombs}>0 then c.insert{{name='mortar-bomb',count={bombs}}} end \
+         mod('memory').designate(r,c,'storage') storage.chest=c \
+         for _,p in ipairs({{{{100,0}},{{104,10}}}}) do s.create_entity{{name='medium-worm-turret',position=p,force='enemy'}} end \
+         for _,p in ipairs({{{{112,-4}},{{116,6}},{{118,-14}}}}) do s.create_entity{{name='biter-spawner',position=p,force='enemy'}} end \
+         storage.sup={{planned='none',dealt=0,fetched=false}} rcon.print(1)"
+    );
+    modl(server, &set).await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let notes = feed.count("goal_note");
+    tool(feed, "clear", json!({"x": 105, "y": 0})).await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let look = format!(
+        "local r=storage.engineers[0] local j=r.job local o=storage.sup \
+         if j and j.stage=='siege_fetch' then o.fetched=true if {emptied} then storage.chest.clear_items_inside() end end \
+         if j and j.plan and j.plan.support then o.planned=j.plan.support.item end \
+         for _,t in ipairs(j and j.siege and j.siege.support or {{}}) do if t.valid then o.dealt=math.max(o.dealt,t.damage_dealt) end end \
+         local c=storage.chest o.turrets=c.get_item_count('mortar-turret') o.bombs=c.get_item_count('mortar-bomb') o.held=r.entity.get_item_count('mortar-turret') rcon.print(helpers.table_to_json(o))"
+    );
+    let mut got = json!(null);
+    let begin = std::time::Instant::now();
+    while begin.elapsed().as_secs() < 240 {
+        feed.poll().await?;
+        got = serde_json::from_str(modl(server, &look).await?.trim()).map_err(|e| e.to_string())?;
+        if feed.count("job_done") > done || feed.count("job_failed") > failed {
+            break;
+        }
+        // (Slow, and asked often, until the mortar is out of the chest: the fetch is a few seconds of walking.)
+        let taken = got["turrets"] == json!(0);
+        if taken {
+            server.lua("game.speed=2 rcon.print(1)").await?;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(if taken {
+            500
+        } else {
+            100
+        }))
+        .await;
+    }
+    let said: Vec<String> = feed.of("goal_note")[notes..]
+        .iter()
+        .map(|e| e["data"]["result"].to_string())
+        .collect();
+    // (The clocks the give-back waits on are wound past.)
+    modl(server, "local r=storage.engineers[0] r.defense=r.defense or {} r.defense.kit_on=true r.defense.clear_target=nil r.defense.last=nil r.defense.busy_at=-100000 r.defense.hoard_next=nil rcon.print(1)").await?;
+    let back = "local c=storage.chest local r=storage.engineers[0] rcon.print(helpers.table_to_json{turrets=c.get_item_count('mortar-turret'),bombs=c.get_item_count('mortar-bomb'),held=r.entity.get_item_count('mortar-turret'),lent=r.defense and r.defense.lent~=nil or false})";
+    let mut after = json!(null);
+    for _ in 0..80 {
+        feed.poll().await?;
+        after =
+            serde_json::from_str(modl(server, back).await?.trim()).map_err(|e| e.to_string())?;
+        if bombs == 0 || after["lent"] == json!(false) && (emptied || after["turrets"] == json!(1))
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    got["said"] = json!(said);
+    got["after"] = after;
+    got["cleared"] = json!(feed.count("job_done") > done);
+    Ok(got)
+}
+
+/// The same nest asked for its plan at rest, and again just after a shot (which slows the legs for a moment): the speed read,
+/// and what the plan says, each time. A mortar lies in a chest beside the way.
+async fn rest_and_shot(server: &Server) -> R<(Value, Value)> {
+    modl(server, "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.defense={kit_on=false} r.memory=nil \
+         for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
+         for _,x in pairs(s.find_entities_filtered{force='player'}) do if x.valid and x.type~='character' then x.destroy() end end \
+         game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({0,0}) e.health=e.max_health \
+         e.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} \
+         for _,i in ipairs({{'sniper-rifle',1},{'sniper-magazine-1',150},{'gun-turret',8},{'piercing-rounds-magazine',200},{'stone-wall',20}}) do e.insert{name=i[1],count=i[2]} end \
+         local c=s.create_entity{name='steel-chest',position={20.5,12.5},force='player'} c.insert{name='mortar-turret',count=1} c.insert{name='mortar-bomb',count=20} \
+         mod('memory').designate(r,c,'storage') storage.nest={} \
+         for _,p in ipairs({{100,0},{104,10}}) do table.insert(storage.nest,s.create_entity{name='medium-worm-turret',position=p,force='enemy'}) end \
+         for _,p in ipairs({{112,-4},{116,6},{118,-14}}) do table.insert(storage.nest,s.create_entity{name='biter-spawner',position=p,force='enemy'}) end rcon.print(1)").await?;
+    let ask = "local r=storage.engineers[0] local e=r.entity local speed=e.character_running_speed \
+         local plan,why=mod('clear_estimate').choose(r,{},storage.nest) local s=plan and plan.support \
+         rcon.print(helpers.table_to_json{speed=speed,seconds=plan and plan.seconds or -1,support=s and s.item or 'none',n=s and s.n or 0,fetch=s and s.fetch~=nil or false,why=why})";
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let rest: Value =
+        serde_json::from_str(modl(server, ask).await?.trim()).map_err(|e| e.to_string())?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local t=e.surface.create_entity{name='small-worm-turret',position={-14,0},force='enemy'} \
+         storage.dummy=t e.shooting_state={state=defines.shooting.shooting_enemies,position=t.position} rcon.print(1)").await?;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let shot = modl(server, &format!("if storage.dummy.valid then storage.dummy.destroy() end storage.engineers[0].entity.shooting_state={{state=defines.shooting.not_shooting}} {ask}")).await?;
+    Ok((
+        rest,
+        serde_json::from_str(shot.trim()).map_err(|e| e.to_string())?,
+    ))
+}
+
 pub(super) async fn siege_support(server: &Server) -> R<()> {
     let case = "defense/siegesupport";
     server.lua("rcon.print(1)").await?;
@@ -184,6 +292,66 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         case,
         guarded["nearest"].as_f64().unwrap_or(0.0) > 50.0,
         "no support turret is laid where it is taken away: {guarded}"
+    );
+    let (rest, shot) = rest_and_shot(server).await?;
+    println!("{case}: at rest {rest}\n{case}: just after a shot {shot}");
+    check!(
+        case,
+        shot["speed"].as_f64() < rest["speed"].as_f64(),
+        "the scene's shot slows the legs: {rest} then {shot}"
+    );
+    check!(
+        case,
+        rest["support"] == json!("mortar-turret")
+            && ["support", "n", "fetch", "seconds"]
+                .iter()
+                .all(|k| rest[*k] == shot[*k]),
+        "a shot just fired doesn't change the plan: {rest} then {shot}"
+    );
+    let lent = fetch(server, &mut feed, 20, false, (20.5, 12.5)).await?;
+    let dry = fetch(server, &mut feed, 0, false, (20.5, 12.5)).await?;
+    let gone = fetch(server, &mut feed, 20, true, (20.5, 12.5)).await?;
+    let far = fetch(server, &mut feed, 20, false, (-30.5, 0.5)).await?;
+    println!("{case}: too far {far}");
+    println!("{case}: fetched {lent}\n{case}: no rounds {dry}\n{case}: emptied {gone}");
+    check!(
+        case,
+        lent["fetched"] == json!(true)
+            && lent["after"]["bombs"].as_u64().is_some_and(|n| n < 20)
+            && lent["cleared"] == json!(true),
+        "a mortar the base holds is fetched, laid and fires: {lent}"
+    );
+    check!(
+        case,
+        lent["after"]["turrets"] == json!(1) && lent["after"]["held"] == json!(0),
+        "once it is quiet the mortar is back in the chest it came from: {lent}"
+    );
+    check!(
+        case,
+        dry["fetched"] == json!(false)
+            && dry["turrets"] == json!(1)
+            && dry["cleared"] == json!(true)
+            && dry["said"]
+                .as_array()
+                .is_some_and(|all| all.len() == 1
+                    && all[0].as_str().is_some_and(|t| t.contains("no rounds"))),
+        "a mortar without rounds stays where it is, said once: {dry}"
+    );
+    check!(
+        case,
+        far["fetched"] == json!(false)
+            && far["turrets"] == json!(1)
+            && far["cleared"] == json!(true)
+            && far["said"] == json!([]),
+        "a mortar whose trip costs more than it saves stays in its chest: {far}"
+    );
+    check!(
+        case,
+        gone["fetched"] == json!(true)
+            && gone["cleared"] == json!(true)
+            && gone["after"]["held"] == json!(0)
+            && gone["after"]["lent"] == json!(false),
+        "the chest emptied on the way, the siege goes on with what it has: {gone}"
     );
     Ok(())
 }

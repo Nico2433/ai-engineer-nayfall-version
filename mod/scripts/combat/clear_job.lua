@@ -437,6 +437,7 @@ jobs.kinds.clear = {
   end,
   ended = function(job)
     if job.fleet then fleet.release(job) end
+    if job.obtain and job.obtain.current then jobs.release(job.obtain.current) end
     turret_filter.off(job)
   end,
   -- (A hunt it went on by itself, a sally: what it was doing goes on, and the sally told its own end.)

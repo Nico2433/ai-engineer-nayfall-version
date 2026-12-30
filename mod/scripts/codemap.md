@@ -411,6 +411,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/wear.lua` | Which gun and which ammo go into which slot now: asks `gear`, moves through `crew/worn` |
 | `combat/kit_fetch.lua` | What arm takes, and from which chests |
 | `combat/kit_stock.lua` | How much of each, stowing and swapping |
+| `combat/kit_lent.lua` | Gear borrowed for a job and owed back |
 | `combat/rounds_trip.lua` | Stopped, bitten and out of rounds: the one trip a Stop to a chest near by for them |
 | `combat/defense.lua` | Facade: the `defense` and `fortify` tools |
 | `combat/defense_shared.lua` | Its table |
@@ -442,6 +443,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/clear_estimate.lua` | Whether and how a group can be beaten |
 | `combat/match.lua` | Whether it comes through units on foot, all at once or crowd by crowd |
 | `combat/clear_siege_spot.lua` | Where a siege is laid from: the side of the nest whose ground takes turrets and has the fewest trees and rocks in the long gun's way, and the rounds to break them |
+| `combat/clear_support.lua` | A siege's support turrets: which kind, how many, what to fetch |
 | `combat/clear_vehicle.lua` | Which vehicle and which of its guns can take a group |
 | `combat/clear_stages.lua` | The fight's stages |
 | `combat/clear_walk.lua` | Walking under threat; moving turrets |

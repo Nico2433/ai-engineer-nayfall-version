@@ -6,6 +6,7 @@
 -- name here, with what its size covers.
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
+local calm_round = require("scripts.knowledge.calm_round")
 local gunproto = require("scripts.core.gun_proto")
 local way = require("scripts.knowledge.calm_walk")
 local estimate = way.estimate
@@ -174,8 +175,33 @@ end
 
 -- What a way costs, for no asker in particular: walk's answer. `about`: `back`, `path` (as walk's), `foes` (who is about it,
 -- already read), `bare`: as with its guns empty (one that runs isn't shooting at full speed).
+-- `from` with `tiles`: only how long the way from there is (`answer.tiles`), round what stands and reaches the straight one
+-- (calm_round), however it is judged from where `e` is.
+local ROUNDS = 4 -- worms and guns gone round on one way
+local function tiles(e, from, to)
+  local legs = {from, to}
+  for _ = 1, ROUNDS do
+    local found
+    for i = 1, #legs - 1 do
+      local a, b = legs[i], legs[i + 1]
+      local d, line = geometry.distance(a, b), {}
+      for k = 0, math.ceil(d) do line[#line + 1] = {position = geometry.toward(a, b, math.min(k, d))} end
+      local by = calm_round.way_round(e.surface, e.force, line, a, b)
+      if by then table.insert(legs, i + 1, by) found = true break end
+    end
+    if not found then break end
+  end
+  local sum = 0
+  for i = 2, #legs do sum = sum + geometry.distance(legs[i - 1], legs[i]) end
+  return sum
+end
 function M.way(e, to, about_way)
   local o = about_way or {}
+  if o.tiles then
+    local verdict, figures = M.way(e, to, {back = o.back, bare = o.bare, foes = o.foes, path = o.path})
+    figures.tiles = tiles(e, o.from or e.position, to)
+    return verdict, figures
+  end
   local had
   if o.bare then
     had = way.carries(e)
