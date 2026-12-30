@@ -126,10 +126,11 @@ local function own_makers(rec, item, exclude)
 end
 
 -- What its own machines that are making `item` can bring of it, `most` at most: what a row that waits at them counts besides what lies.
-local function being_made(rec, item, most)
+-- `till`: for who waits to that tick and no longer.
+local function being_made(rec, item, most, till)
   local n, first = 0, nil
   for _, p in ipairs(own_makers(rec, item)) do
-    local k = jobs_machines.brings(p.entity, item, most - n)
+    local k = jobs_machines[till and "brings_by" or "brings"](p.entity, item, most - n, till)
     n, first = n + k, first or k > 0 and p.entity or nil
     if n >= most then break end
   end
@@ -594,12 +595,12 @@ function P.take_steps(rec, item, left, steps, opts)
   if kit == "last" and left > 0 then from_kit() end
   -- (Then its own machines that are making it are waited at, for what they can bring of it: a `collect` step, as an order's is.)
   if (cell.waits or opts.waits) and cell.lists ~= false and left > 0 and not opts.most and not quality then
-    local n, m = being_made(rec, item, left)
+    local n, m = being_made(rec, item, left, opts.waits)
     if n > 0 then
       -- (With where it waits: a list's steps say where they go.)
       if steps then
         local p = m.position
-        -- (`watch`: arming's: it is said, and enemies near end it.)
+        -- (`watch`: arming's, to that tick at most: it is said, and enemies near end it.)
         steps[#steps + 1] = {action = "collect", item = item, count = n, wait = true, x = p.x, y = p.y, watch = opts.waits or nil,
           no_kit = opts.by ~= rec.owner or nil}
       end
