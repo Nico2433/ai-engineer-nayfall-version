@@ -161,6 +161,19 @@ const SCENES: &[Scene] = &[
             "at(16.5,0.5,'iron-gear-wheel')==9",
         ],
     },
+    // (A ghost of a quality is built with it: what is said of the normal ones may not claim I fetch those alone.)
+    Scene {
+        name: "a normal ghost beside uncommon stock says what it takes",
+        on: false,
+        setup: "own(rec,chest(12.5,0.5)).insert{name='gun-turret',count=30,quality='uncommon'} s.create_entity{name='entity-ghost',inner_name='gun-turret',position={6,6},force=f}",
+        act: "J.start(rec,'ghosts',{x=6,y=6,radius=8,drills_ready=true})",
+        meanwhile: "",
+        want: &[
+            "said:find('30 uncommon gun-turret',1,true)~=nil",
+            "said:find('this takes normal quality, not uncommon',1,true)~=nil",
+            "said:find('I fetch the normal quality only',1,true)==nil",
+        ],
+    },
     // (The supplies' own takes: a mend, shells, a vehicle's fuel.)
     Scene {
         name: "a vehicle's fuel of another quality that falls short is asked again",
