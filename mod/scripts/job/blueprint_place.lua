@@ -24,7 +24,7 @@ for _, t in ipairs(geometry.PASSABLE) do IGNORED[#IGNORED + 1] = t end
 function M.bill(rec, cost)
   local e = rec.entity
   local short, cannot = {}, {}
-  local ctx, chests
+  local chests
   for _, c in ipairs(cost or {}) do
     local quality = c.quality or "normal"
     local have = e.get_item_count{name = c.name, quality = quality}
@@ -39,8 +39,7 @@ function M.bill(rec, cost)
       if quality ~= "normal" then
         why = "needs " .. quality .. " " .. c.name .. ", and none is held"
       else
-        ctx = ctx or {counted = true}
-        why = jobs_ghost_rules.ghost_unobtainable(rec, c.name, row.short, ctx)
+        why = jobs_ghost_rules.ghost_unobtainable(rec, c.name, c.count - e.get_item_count(c.name))
       end
       if why then cannot[#cannot + 1] = {item = c.name, quality = row.quality, short = row.short, why = why} end
     end

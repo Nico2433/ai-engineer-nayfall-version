@@ -120,7 +120,9 @@ function M.by_index(rec, item, quality, skip)
     asked.of[id] = found
   end
   local n = found.n
-  for unit in pairs(skip or {}) do n = n - (found.at[unit] or 0) end -- (a sum: no order in it)
+  for unit, k in pairs(skip and found.at or {}) do -- (a sum: no order in it)
+    if skip[unit] then n = n - k end
+  end
   return n
 end
 
