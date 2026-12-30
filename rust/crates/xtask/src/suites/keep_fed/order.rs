@@ -64,6 +64,18 @@ const KEPT_SET: &str = "storage.m[1] = own('lab', 0.5, 4.5) theirs('lab', 20.5, 
     rcon.print(helpers.table_to_json{told = told() - storage.was, missing = tostring(k.missing)})";
 const KEPT: &str = "round() local n, last = told() rcon.print(helpers.table_to_json{told = n - storage.was, last = last})";
 
+/// Two cold furnaces and an empty chest, no coal to dig and no wood to fell; looked at once so that the base is read.
+const FUEL_SET: &str = "for _, o in ipairs(s.find_entities_filtered{name = 'coal'}) do o.destroy() end \
+    for _, o in ipairs(s.find_entities_filtered{type = {'tree', 'simple-entity'}}) do o.destroy() end \
+    for i, x in ipairs({0, 4}) do storage.m[i] = own('stone-furnace', x, 4) end storage.c = own('steel-chest', -4.5, 1.5) \
+    mod('memory').add(rec, 'order', 'keep the burners fed', nil, nil, nil, {what = 'fuel', x = 0, y = 0, r = 30}) storage.was = told() round() rcon.print(1)";
+/// The same ten rounds with a coal at a time; then the furnaces filled, gone cold, and one round more.
+const FUEL: &str = "local was = storage.was local c = storage.c \
+    local function empty() c.get_inventory(defines.inventory.chest).clear() end \
+    for i = 1, 10 do empty() if i % 2 == 0 then c.insert{name = 'coal', count = 1} end round() end \
+    local once = told() - was for _, m in ipairs(storage.m) do m.get_fuel_inventory().insert{name = 'coal', count = 40} end round() \
+    for _, m in ipairs(storage.m) do m.get_fuel_inventory().clear() end empty() round() \
+    local _, last = told() rcon.print(helpers.table_to_json{once = once, again = told() - was, last = last})";
 /// Coal in a chest with an arm into the first of three furnaces the order is for; that one is full, the others empty. A tree stands by.
 const ARM_FUEL: &str = "storage.was = told() storage.m = {} for i, x in ipairs({-4, 1, 6}) do storage.m[i] = own('stone-furnace', x, 4) end \
     storage.c = own('steel-chest', -4.5, 1.5) storage.c.insert{name = 'coal', count = 1000} arm(-4.5) storage.m[1].get_fuel_inventory().insert{name = 'coal', count = 20} \
@@ -178,6 +190,15 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         run(server, TRICKLE).await?.trim(),
         "1 2",
         "packs trickling in: told once, and again only after no lab was low"
+    );
+
+    case(server, &format!("{START}{FUEL_SET}")).await?;
+    wait_ticks(server, 120).await?;
+    let v = modj(server, &format!("{PRELUDE}{HELP}{FUEL}")).await?;
+    check!(
+        T,
+        int(&v["once"]) == 1 && int(&v["again"]) == 2,
+        "coal trickling in: told once, and again only after nothing was short: {v}"
     );
 
     modl(server, &format!("{PRELUDE}{WIPE}")).await?;

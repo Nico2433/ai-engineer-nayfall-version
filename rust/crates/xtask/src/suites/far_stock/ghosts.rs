@@ -9,7 +9,26 @@ macro_rules! walking {
         "e.insert{name='inserter',count=2} for x=40,41 do s.create_entity{name='entity-ghost',inner_name='inserter',position={x+0.5,0.5},force=f} end"
     };
 }
+// (A chest of its own, 20 panels in the pack to be put there by order, and 20 panels planned.)
+macro_rules! panels {
+    () => {
+        "own(rec,chest(6.5,0.5)) e.insert{name='solar-panel',count=20} for i=0,19 do s.create_entity{name='entity-ghost',inner_name='solar-panel',position={11.5+3*(i%5),10.5+3*math.floor(i/5)},force=f} end"
+    };
+}
+const PUT: &str = "tool('insert',{item='solar-panel',count=20,x=6.5,y=0.5})";
 const START: &str = "J.start(rec,'ghosts',{x=41,y=0,radius=8,drills_ready=true})";
+
+macro_rules! far_part {
+    ($chest:literal) => {
+        concat!(
+            $chest,
+            " for i=0,19 do s.create_entity{name='entity-ghost',inner_name='solar-panel',position={11.5+3*(i%5),10.5+3*math.floor(i/5)},force=f} end"
+        )
+    };
+}
+const GHOSTS: &str = "J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=true})";
+const OWN_GHOSTS: &str =
+    "J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=true}) rec.job.auto={}";
 
 const SCENES: &[Scene] = &[
     Scene {
@@ -33,6 +52,66 @@ const SCENES: &[Scene] = &[
             "T.aged==true",
             "s.count_entities_filtered{name='inserter'}==1",
             "said:find('get there',1,true)~=nil",
+        ],
+    },
+    // (What an order put away: a player's ghosts take it, those the engineer planned itself leave it and say so.)
+    Scene {
+        name: "panels an order put in a chest, then the player's ghosts of them",
+        on: false,
+        setup: panels!(),
+        act: PUT,
+        meanwhile: "if not T.started and rec.job==nil and at(6.5,0.5,'solar-panel')==20 then T.started=true J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=true}) end",
+        want: &[
+            "T.started==true",
+            "s.count_entities_filtered{name='solar-panel'}==20",
+            "at(6.5,0.5,'solar-panel')==0",
+        ],
+    },
+    Scene {
+        name: "panels an order put in a chest, then ghosts it planned itself",
+        on: false,
+        setup: panels!(),
+        act: PUT,
+        meanwhile: "if not T.started and rec.job==nil and at(6.5,0.5,'solar-panel')==20 then T.started=true J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=true}) rec.job.auto={} T.job=rec.job end",
+        want: &[
+            "T.started==true",
+            "at(6.5,0.5,'solar-panel')==20",
+            "helpers.table_to_json(T.job.skipped):find('an order',1,true)~=nil",
+        ],
+    },
+    // (A part of them lying far off, in a chest of the force's production: a player's ghosts walk there, for what the chest has to spare; its own don't.)
+    Scene {
+        name: "half the panels far off, the player's ghosts",
+        on: true,
+        setup: far_part!("fed(118.5,0.5,'solar-panel',10)"),
+        act: GHOSTS,
+        meanwhile: "",
+        want: &[
+            "s.count_entities_filtered{name='solar-panel'}==5",
+            "at(118.5,0.5,'solar-panel')==5",
+        ],
+    },
+    Scene {
+        name: "half the panels far off, ghosts it planned itself",
+        on: true,
+        setup: far_part!("fed(118.5,0.5,'solar-panel',10)"),
+        act: OWN_GHOSTS,
+        meanwhile: "",
+        want: &["at(118.5,0.5,'solar-panel')==10"],
+    },
+    // (Stock far off never makes it build less: what is made of the near stock is built, the far chest stays.)
+    Scene {
+        name: "panels far off and the makings of as many near, ghosts it planned itself",
+        on: true,
+        setup: far_part!(
+            "f.recipes['solar-panel'].enabled=true local m=own(rec,chest(6.5,0.5,'steel-plate',25)) m.insert{name='electronic-circuit',count=75} m.insert{name='copper-plate',count=25} fed(118.5,0.5,'solar-panel',10)"
+        ),
+        act: OWN_GHOSTS,
+        meanwhile: "",
+        want: &[
+            "s.count_entities_filtered{name='solar-panel'}==5",
+            "at(118.5,0.5,'solar-panel')==10",
+            "(function() f.recipes['solar-panel'].enabled=false return true end)()",
         ],
     },
 ];

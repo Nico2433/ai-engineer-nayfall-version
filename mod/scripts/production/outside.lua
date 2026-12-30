@@ -14,9 +14,7 @@ local imports = require("scripts.knowledge.imports")
 local piped = require("scripts.production.piped_column")
 local goals = require("scripts.production.goals")
 local base_supply = require("scripts.job.base_supply")
-local supply_given = require("scripts.job.supply_given")
 local supply = require("scripts.job.supply")
-local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local lines = require("scripts.production.lines")
 local news = require("scripts.crew.news")
 local ledger = require("scripts.knowledge.goals_ledger")
@@ -103,43 +101,12 @@ function M.rate(rec, item)
   return n * 3600 / (now - list[1].tick)
 end
 
--- The engineer's own and given chests on its surface (no belt line's fuel chest), kept on it: {tick, surface, list, seen}.
--- Listing them costs a millisecond or two on a real base, so the watch lists them in three calls of its own (M.watch) and
--- reads that list; who asks otherwise gets this tick's.
-local function list_chests(rec, own, given)
-  local e, list, seen = rec.entity, {}, {}
-  for _, from in ipairs({own, given}) do
-    for _, c in ipairs(from) do
-      if c.valid and not seen[c.unit_number] and c.surface == e.surface then
-        seen[c.unit_number] = true
-        if not goals.fuel_chest(c) then list[#list + 1] = c end
-      end
-    end
-  end
-  rec.outside_chests = {tick = game.tick, surface = e.surface.index, list = list, seen = seen}
-  return rec.outside_chests
-end
-
--- How old a list may be: 0 but inside the watch and for a fuel, set and cleared within one call.
-local within = {max_age = 0}
-
-local function stock_chests(rec)
-  local kept = rec.outside_chests
-  if kept and kept.surface == rec.entity.surface.index and game.tick - kept.tick <= within.max_age then return kept end
-  return list_chests(rec, jobs_own_stock.own_sources(rec), supply_given.list(rec))
-end
-
 -- How many of `item` stand where the engineer may take them, and, with the force's production off, what the pads hold that it
 -- may not: {n, x, y}.
 function M.have(rec, item)
   local e = rec.entity
-  local n, chests = e.get_item_count(item), stock_chests(rec)
-  for _, c in ipairs(chests.list) do
-    if c.valid then n = n + c.get_item_count(item) end
-  end
-  if base_supply.on() then
-    return n + base_supply.available(rec, item, nil, chests.seen) + supply.by_index(rec, item, nil, chests.seen)
-  end
+  local n = e.get_item_count(item) + supply.have(rec, "build")(item)
+  if base_supply.on() then return n end
   local locked
   for _, pad in ipairs(base_supply.pads(e.surface, e.force)) do
     local k = pad.get_item_count(item)
@@ -283,6 +250,19 @@ local function came(rec, item)
   return false
 end
 
+-- The first fuel `burner` takes that came from elsewhere, can't be made here and is held or arriving; false when none.
+local function fuel_from_elsewhere(rec, burner, home)
+  local e = rec.entity
+  local here = reach.now(e.force, e.surface, home)
+  local elsewhere = imports.checker(e.force, e.surface, home, here).elsewhere
+  for _, f in ipairs(reach.fuels()) do
+    -- (Whether any came first: what can be made here is the dear question.)
+    if reach.burns(burner, f.name) and came(rec, f.name) and not reach.makeable(here, f.name) and #elsewhere(f.name) > 0
+        and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then return f.name end
+  end
+  return false
+end
+
 -- A fuel burner `proto` can't be given from here but that has come, or comes, from elsewhere, or nil. Only one a goal
 -- would ask the owner for (goals' `fuel_import`: not made here, and another planet gives it). Kept for the tick.
 local fuel_tick, fuel_seen
@@ -295,16 +275,7 @@ function M.brought_fuel(rec, proto)
     -- (Around home, as goals and the build order look for fuel.)
     local e, home, found = rec.entity, locate.home(rec), false
     if not goals.burner_fuel(proto, e.surface, e.force, home) then
-      found = util.during(within, "max_age", M.CHECK_TICKS, function()
-        local here = reach.now(e.force, e.surface, home)
-        local elsewhere = imports.checker(e.force, e.surface, home, here).elsewhere
-        for _, f in ipairs(reach.fuels()) do
-          -- (Whether any came first: what can be made here is the dear question.)
-          if reach.burns(burner, f.name) and came(rec, f.name) and not reach.makeable(here, f.name) and #elsewhere(f.name) > 0
-              and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then return f.name end
-        end
-        return false
-      end)
+      found = fuel_from_elsewhere(rec, burner, home)
     end
     fuel_seen[key] = found
   end
@@ -566,7 +537,7 @@ end
 
 -- Goals that wait for, or stand on, something from elsewhere or another goal's output (goals.replan_tick): one of them a
 -- call, a round starting at most every CHECK_TICKS.
-M.CHECK_TICKS, M.STOCK_TICKS = 300, 1800
+M.CHECK_TICKS = 300
 function M.watch(rec, book)
   if not book.watch_cursor then
     if game.tick < (book.watch_at or 0) then return end
@@ -574,25 +545,13 @@ function M.watch(rec, book)
     local any = false
     for _, goal in ipairs(book.list) do any = any or watched(goal) end
     if not any then return end
-    book.watch_cursor, book.watch_own = 1, jobs_own_stock.own_sources(rec)
-    return
-  end
-  if book.watch_own then
-    -- (The given ones in one call, the two merged in the next.)
-    if book.watch_given then
-      list_chests(rec, book.watch_own, book.watch_given)
-      book.watch_own, book.watch_given = nil, nil
-    else
-      book.watch_given = supply_given.list(rec)
-    end
-    return
+    book.watch_cursor = 1
   end
   for i = book.watch_cursor, #book.list do
     local goal = book.list[i]
     if goal.surface == rec.entity.surface.name and watched(goal) then
       book.watch_cursor = i + 1
-      -- (The round's list serves all its goals.)
-      util.during(within, "max_age", M.STOCK_TICKS, look, rec, book, goal)
+      look(rec, book, goal)
       return
     end
   end

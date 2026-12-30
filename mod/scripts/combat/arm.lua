@@ -85,7 +85,7 @@ function M.more(rec, step, report, to_make)
   local function get(of, n)
     local long, why, known
     for _, name in ipairs(of) do
-      if crafts.pending(rec, name) then
+      if crafts.coming(rec, name) > 0 then
         if queued <= LONG then return name end
         long = long or after(name, queued)
       else
