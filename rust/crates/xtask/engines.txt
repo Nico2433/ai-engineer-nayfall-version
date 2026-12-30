@@ -127,7 +127,6 @@
 2 where-from combat/defense_status: arming looks whether there is any chest: goes in step 5
 6 where-from combat/kit_fetch: arming's own choice among kit, given and base: goes in step 5
 4 where-from combat/kit_stock: the kit's restock and the chests gear goes back to: go in step 5
-1 where-from job/blueprint_place: a blueprint's bill: goes in step 7
 1 where-from job/blueprint_source: what the chests hold for a blueprint: goes in step 7
 1 where-from job/craft_gather: a craft's ingredients and the gear chest: go in step 3
 5 where-from job/jobs_making: how it is had, from stock or made: goes in step 4
@@ -144,7 +143,6 @@
 2 where-from production/goals_farms: defines starter_takes over take_from: goes in step 8
 9 where-from production/outside: what planning counts and watches: goes in step 9
 1 where-from production/research_own: whether there is a pack for a research: goes in step 8
-1 where-from tool/tools_observe: the ghosts observe says it can build: goes in step 7
 2 gear-choice auto/autopilot_defend: theirs: a turret's rounds, stays
 1 gear-choice combat/ammo_upgrade: theirs: a turret's rounds, stays
 1 gear-choice combat/arm_better: what would be better to fetch, for the report: goes in step 4

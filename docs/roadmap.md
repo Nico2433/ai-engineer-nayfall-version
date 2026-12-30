@@ -160,6 +160,10 @@ Places where the app and another part decide the same thing ([the rule](decision
 - **Permission.** The runner refuses tools on its own, on top of the mod's gate (`runner/turn.rs`). Tell the mod what only the app knows and let it decide.
 - **Copied settings.** Two computers with one `config.json` both answer: the mod pairs by app id alone.
 
+## Speed
+
+- **`observe`: items waiting in machines' outputs.** `waiting_output` reads every furnace and assembler within 256 tiles each call: 17 ms of about 100 on a base with 719 of them in reach. The base's index holds those outputs, but up to a minute old, so it can't give the same answer; `craft` and `tools_action` read the same way.
+
 ## Tests
 
 - **Local model alone.** Repeat first-pack milestones on Obsidiax (one of two runs) and Fulgora (not reached), then reach the second pack and a rocket. Trace the owner's Lignumis burner-drill failure on the original mod set: the `opening` fixture didn't reproduce it.
