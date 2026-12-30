@@ -63,7 +63,7 @@ const ONE: [&str; 8] = [
     "repair/repair",
     "repair/repair",
     "none",
-    "steps/kit",
+    "kit/kit",
     "none",
     "none",
     "none",
@@ -71,12 +71,12 @@ const ONE: [&str; 8] = [
 const TWO: [&str; 8] = [
     "upkeep/upkeep\tupkeep/upkeep",
     "repair/repair\tnone",
-    "repair/repair\tsteps/kit",
+    "repair/repair\tkit/kit",
     "repair/repair\tnone",
     "repair/repair\tnone",
     "repair/repair\tnone",
     "none\tnone",
-    "steps/kit\tnone",
+    "kit/kit\tnone",
 ];
 
 fn numbered(want: [&str; 8]) -> Vec<String> {

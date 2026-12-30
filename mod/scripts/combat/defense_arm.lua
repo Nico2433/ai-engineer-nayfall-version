@@ -274,14 +274,14 @@ function M.arm(rec, args)
         return a < b
       end)
     end
-    if can[1] then to_make[#to_make + 1] = {names = can, n = n} end
+    if can[1] then to_make[#to_make + 1] = {names = can, n = n} return to_make[#to_make] end
   end
   local function lacks_rounds(cats)
     local rounds = {}
     for _, a in ipairs(arms.ammo_list()) do
       if cats[a.category] and not threat.hits_area(a.name) then rounds[#rounds + 1] = a.name end
     end
-    lacks(rounds, 10, function(a) return ammo_value(a, enemies) end)
+    return lacks(rounds, 10, function(a) return ammo_value(a, enemies) end)
   end
   local notes = {}
   local at, why_there = M.arm_target(rec, args)
@@ -340,8 +340,9 @@ function M.arm(rec, args)
     local try = prototypes.item["submachine-gun"] and "submachine-gun" or want[1]
     if try then
       missing[#missing + 1] = "gun: " .. why_not(e, try)
-      lacks({try}, 1)
-      lacks_rounds(categories_of(gunproto.attack(prototypes.item[try])))
+      -- (Its rounds only with it: fetched for a gun that can't be had, they were taken for nothing, and again on the second round.)
+      local rounds = lacks({try}, 1) and lacks_rounds(categories_of(gunproto.attack(prototypes.item[try])))
+      if rounds then rounds.with = try end
     end
   end
 

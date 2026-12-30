@@ -284,7 +284,7 @@ function P.init(M, shared)
     end
     -- What the base supplies, except the goal's own item: a goal for plates (or bricks) plans them, and
     -- smelting from a mined resource becomes a line that runs by itself. Only what's makeable here.
-    local supplied = M.take_choices(rec, g, item, recipe) or M.supplied_here(g, item)
+    local supplied = M.take_choices(rec, g, item, recipe, rate) or M.supplied_here(g, item)
     -- The machines first, then the cells' parts to match them (burner machines get this world's burner parts).
     local farmed = M.farmed_items(rec)
     local p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, farmed = farmed})
