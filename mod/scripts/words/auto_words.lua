@@ -13,6 +13,7 @@ return {
   belt_route_crosses = function(r) return "the only belt route crosses itself at " .. r.at end,
   -- The build order.
   crafting_packs = function(r) return "crafting science packs for " .. r.tech end,
+  fuel_spoiling = function(r) return "no " .. r.item .. " for the burners yet: I'm gathering " .. r.from .. ", which takes about " .. r.minutes .. " minutes to spoil into it" end,
   labs_none_left = function(r) return "no " .. r.item .. " left to take for the labs" end,
   step_skipped = function(r) return "skipped the " .. r.label end,
   no_grid_lab = function(r, to, say) return "no lab on the power near home yet: " .. say(r.because, to) end,
