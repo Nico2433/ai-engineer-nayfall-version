@@ -304,17 +304,23 @@ function M.fetch_plan(rec, more, named, from, away, chosen)
     -- The ammo of its guns, summed by kind (defense.vehicle_kinds): twenty of the direct kind a gun, and where it fires an area kind as well that
     -- one sized by the group when there is one. All of it goes into the trunk (defense.stock_trunk), where the guns are fed from.
     local vwant, vsized = {}, {}
-    local kinds = defense.vehicle_kinds(e, vehicle, have, sizer and sizer.expect and sizer.expect.enemies or {})
-    for _, k in ipairs(kinds) do
-      if k.direct then vwant[k.direct] = (vwant[k.direct] or 0) + 20 end
-      if k.area then
-        local okz, items = false, nil
-        if sizer then okz, items = pcall(sizer.gun, k.gun.name, k.area) end
-        local per_gun = math.max(40, okz and items and math.min(math.ceil(items / #kinds), 400) or 0)
-        vwant[k.area] = (vwant[k.area] or 0) + per_gun
-        vsized[#vsized + 1] = k.area .. " x" .. per_gun .. (k.direct and (" and " .. k.direct .. " x20") or "") .. " for the " .. k.gun.name ..
-          ": area ammo for the dense group, " .. (k.direct and "plain as the reserve for what comes close" or "and nothing plain at hand for what comes close")
+    for _, count in ipairs(next(made) and {ready, have} or {have}) do -- (the ready ones first, as the hand guns')
+      local asked = {}
+      local kinds = defense.vehicle_kinds(e, vehicle, count, sizer and sizer.expect and sizer.expect.enemies or {})
+      for _, k in ipairs(kinds) do
+        if k.direct then asked[k.direct] = (asked[k.direct] or 0) + 20 end
+        if k.area then
+          local okz, items = false, nil
+          if sizer then okz, items = pcall(sizer.gun, k.gun.name, k.area) end
+          local per_gun = math.max(40, okz and items and math.min(math.ceil(items / #kinds), 400) or 0)
+          asked[k.area] = (asked[k.area] or 0) + per_gun
+          if count == have then
+            vsized[#vsized + 1] = k.area .. " x" .. per_gun .. (k.direct and (" and " .. k.direct .. " x20") or "") .. " for the " .. k.gun.name ..
+              ": area ammo for the dense group, " .. (k.direct and "plain as the reserve for what comes close" or "and nothing plain at hand for what comes close")
+          end
+        end
       end
+      for name, n in pairs(asked) do vwant[name] = math.max(vwant[name] or 0, n) end
     end
     -- (On top of what the engineer's own guns take of the same kind; what the vehicle holds counts.)
     for _, name in ipairs(sorted.keys(vwant)) do
@@ -347,8 +353,11 @@ function M.fetch_plan(rec, more, named, from, away, chosen)
   if turret and has(turret) then
     local tproto = prototypes.item[turret].place_result
     -- (Ammo for the turret by what it does against the enemies the job expects, else by its damage.)
-    turret_ammo = arms.pick{holder = {get_item_count = have}, cats = arms.categories(gunproto.attack(tproto)),
-      force = e.force, ap = gunproto.attack(tproto), turret = tproto.name, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e, at = e.position}
+    local function best(count)
+      return arms.pick{holder = {get_item_count = count}, cats = arms.categories(gunproto.attack(tproto)),
+        force = e.force, ap = gunproto.attack(tproto), turret = tproto.name, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e, at = e.position}
+    end
+    turret_ammo = best(have)
     size = sizer and turret_ammo and sizer.turrets(prototypes.item[turret].place_result, turret_ammo) or nil
     if size then
       t.turrets, t.turret_ammo = size.turrets, size.each
@@ -356,11 +365,15 @@ function M.fetch_plan(rec, more, named, from, away, chosen)
         " units and " .. math.floor(sizer.health) .. " health in " .. sizer.groups .. " group(s), rounds with margin"
     end
     need(turret, t.turrets - e.get_item_count(turret))
-    -- (A job's turrets take theirs on top of what the guns take; standing by, the guns' stacks of a kind do for both.)
-    local left = more and function(n) return have(n) - (fed[n] or 0) end or have
-    for _, k in ipairs(gear.feed_turrets(e, tproto, turret_ammo, t.turrets * t.turret_ammo, left, sizer and sizer.expect and sizer.expect.enemies)) do
-      feeds[k.ammo] = true
-      if more or not want[k.ammo] then need(k.ammo, (more and fed[k.ammo] or 0) + k.count - e.get_item_count(k.ammo)) end
+    -- (A job's turrets take theirs on top of what the guns take; standing by, the guns' stacks of a kind do for both. The ready ones
+    -- first, as the hand guns'.)
+    for _, count in ipairs(next(made) and {ready, have} or {have}) do
+      local left = more and function(n) return count(n) - (fed[n] or 0) end or count
+      local first = count == have and turret_ammo or best(count)
+      for _, k in ipairs(gear.feed_turrets(e, tproto, first, t.turrets * t.turret_ammo, left, sizer and sizer.expect and sizer.expect.enemies)) do
+        feeds[k.ammo] = true
+        if more or not want[k.ammo] then need(k.ammo, (more and fed[k.ammo] or 0) + k.count - e.get_item_count(k.ammo)) end
+      end
     end
   end
   local pack = top(arms.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end, t.packs)
