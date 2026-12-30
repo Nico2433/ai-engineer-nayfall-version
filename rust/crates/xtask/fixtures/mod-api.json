@@ -2581,6 +2581,7 @@
     "field_bounded": "function",
     "field_no_room": "function",
     "field_row_short": "function",
+    "for_player": "function",
     "ghosts_unbuilt": "function",
     "goal_no_farm": "function",
     "gone_from_game": "function",
@@ -4598,7 +4599,8 @@
     "holds": "function",
     "kept_back": "function",
     "mark": "function",
-    "prune": "function"
+    "prune": "function",
+    "units": "function"
   },
   "put_down": {
     "clear_at_once": "function",
