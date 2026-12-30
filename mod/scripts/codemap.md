@@ -70,7 +70,8 @@ Data decides, words only tell (docs/architecture.md).
 | File | What it does |
 |---|---|
 | `crew/engineer.lua` | Facade: the engineer is a character entity owned by a player |
-| `crew/engineer_body.lua` | Identity, spawn, respawn, saved body color, labels, leaving a vehicle |
+| `crew/engineer_body.lua` | Identity, spawn, respawn, saved body color, labels, leaving a vehicle; the hand that mines |
+| `crew/motion.lua` | How a body moves: every step is written here (where to is chosen by who asks) |
 | `crew/engineer_care.lua` | When unarmored, chooses held armor before hand-craftable armor from the prototypes; fish and healing |
 | `crew/engineer_kit.lua` | The starting kit, by planet |
 | `crew/engineer_migrate.lua` | Old saves: engineers get ids, and a home that is another planet's becomes one of its own planet |
@@ -229,12 +230,14 @@ To add a job kind:
 | `knowledge/site.lua` | Tower fields (`tower_areas` for mining), plantable cells and places that freeze |
 | `knowledge/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` and `goal_kinds` alone |
 | `knowledge/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers for itself: its next job, its measure, its words, its ground, and where it isn't as a plain goal. Each engine adds its own; requires nothing |
-| `knowledge/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
+| `knowledge/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out (what that does to a goal: `production/goals_parts.lua`) |
 | `knowledge/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
 | `knowledge/index.lua` | What a force has on a surface, by product and item: the on-demand reading behind searches |
 | `knowledge/danger.lua` | How dangerous a spot is |
 | `knowledge/calm.lua` | How near an enemy has to be to matter, by what is to be done there |
 | `knowledge/calm_walk.lua` | What a walk on foot would cost, by what it has on and what is seen (a part of calm) |
+| `knowledge/refuge.lua` | Where to run from what is on the engineer: turrets, home or open ground |
+| `knowledge/faster.lua` | Whether a unit outruns the engineer |
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |
 | `knowledge/arms.lua` | The one owner of which ammo, gun or turret |
 | `knowledge/arms_line.lua` | What stands in a line of fire: what of ours it would hit, and the trees and rocks that take a flying round that doesn't pierce |
@@ -277,6 +280,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
 | `production/machine_off.lua` | Whether a machine of ours is switched off: who may hold it off, for what, and what ends it (pollution's drills, a farm loop's arms) |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again, cancelled, paused: blocking, cancelling and pausing end the engineer's step for the goal |
+| `production/goals_parts.lua` | What a goal does without a part a player took out: paused when nothing can come of it, said, taken up when every part is back |
 | `production/goals_measure.lua` | Measuring sustained output for a rate goal and checking that a mall made each product |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
 | `production/goals_shared.lua` | A part another goal already makes: what is spare of it, and the chests it comes from |
@@ -399,6 +403,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/wear.lua` | Which gun and which ammo go into which slot now: asks `gear`, moves through `crew/worn` |
 | `combat/kit_fetch.lua` | What arm takes, and from which chests |
 | `combat/kit_stock.lua` | How much of each, stowing and swapping |
+| `combat/rounds_trip.lua` | Stopped, bitten and out of rounds: the one trip a Stop to a chest near by for them |
 | `combat/defense.lua` | Facade: the `defense` and `fortify` tools |
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
@@ -434,7 +439,6 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/turret_need.lua` | How many turrets and magazines a fight takes |
 | `combat/guards.lua` | The engine of who sees to an attack and with how many turrets: `decide` works out from facts (done, under way, wait, no), `next` follows it |
 | `combat/guards_need.lua` | The raid to expect at a place and the turrets that hold it |
-| `combat/faster.lua` | Whether a unit outruns the engineer |
 | `combat/sally.lua` | Goes by itself when something of ours is bitten and it can win, then back to its job |
 | `combat/clear_edge.lua` | A vehicle's way round a group, from the outside in |
 | `combat/clear_siege.lua` | Siege, and the atomic rocket |

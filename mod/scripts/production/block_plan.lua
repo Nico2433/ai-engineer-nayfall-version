@@ -103,8 +103,9 @@ end
 
 -- The plan `found` (M.step's) with the machines that can be had (`tier`: goals.part_tier): a step whose machine can't takes
 -- the fastest one that can. Returns it and, when a machine was changed, a sentence a change saying why. With none that
--- can, the planned one stays: the build waits for it and names what is missing.
-function M.had(found, force, surface, tier)
+-- can, the planned one stays: the build waits for it and names what is missing. `stuff`: the same of an item as a material (what a
+-- machine is made of), so that the sentence names what the machine's own bill found missing.
+function M.had(found, force, surface, tier, stuff)
   local steps, machines, notes, said = {}, {}, {}, {}
   for _, item in ipairs(sorted.keys(found.steps)) do
     local step = found.steps[item]
@@ -124,7 +125,7 @@ function M.had(found, force, surface, tier)
       local why = "the " .. step.machine .. " can't be had here"
       local r = handcraft.item_recipe(force, fact.item)
       for _, i in ipairs(r and r.ingredients or {}) do
-        if i.type == "item" and tier(i.name) > 0 then why = "there is no " .. i.name .. " for the " .. step.machine break end
+        if i.type == "item" and stuff(i.name) > 0 then why = "there is no " .. i.name .. " for the " .. step.machine break end
       end
       local note = "With " .. name .. ": " .. why .. "."
       if not said[note] then said[note], notes[#notes + 1] = true, note end

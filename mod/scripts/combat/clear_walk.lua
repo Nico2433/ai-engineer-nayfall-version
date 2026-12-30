@@ -8,6 +8,7 @@ local walkable = require("scripts.core.walkable")
 local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local defense = require("scripts.combat.defense")
@@ -444,7 +445,7 @@ local function move(rec, job)
   if game.tick % 5 == 0 then job.dodge = dodge(rec, job) end
   if job.dodge then
     job.current, job.walked_off = nil, nil
-    rec.entity.walking_state = {walking = true, direction = job.dodge}
+    motion.step(rec, job.dodge)
     job.dodged = (job.dodged or 0) + 1
     return true
   end

@@ -457,8 +457,9 @@ function P.init(M, shared)
       end
       -- (A loop's new arms are primed with its fuel as they're placed.)
       local extra = F.loop and missing[F.inserter] and {{F.loop.fuel, util.PRIME_FUEL * missing[F.inserter]}} or nil
-      local how, steps, more = h.stage(rec, w, {label = goal.item .. " farm", places = list, extra = extra, row = "try", as_stands = true})
+      local how, steps, more = h.stage(rec, w, {label = goal.item .. " farm", places = list, extra = extra, row = "goal"})
       if how == "wait" then return steps, more end
+      if how == "taken" then return goals.ground_taken(rec, goal, steps) end
       if #steps > 0 then
         -- (A long line of poles takes more than a trip: the tower is primed with the last of them, when it stands.)
         more = how == "trip" and more

@@ -431,7 +431,7 @@ local kind_ghosts = {
     if job.retry_at and game.tick < job.retry_at then return nil end
     job.retry_at = nil
     local function go_on()
-      job.index, job.walk, job.since, job.waiting_since, job.down = job.index + 1, nil, nil, nil, nil
+      job.index, job.walk, job.since, job.reaching, job.waiting_since, job.down = job.index + 1, nil, nil, nil, nil, nil
     end
     local function skip(g, why)
       job.skipped[#job.skipped + 1] = {name = g.name, why = why}
@@ -450,7 +450,7 @@ local kind_ghosts = {
       if not g.ghost.valid then
         -- (Built or removed by someone else meanwhile: counted either way, never passed over unsaid.)
         count_gone(rec, job, g)
-        job.index, job.walk, job.since, job.down = job.index + 1, nil, nil, nil
+        job.index, job.walk, job.since, job.reaching, job.down = job.index + 1, nil, nil, nil, nil
         g = nil
       elseif not g.checked then
         local why = ghost_refusal(rec, job, g.ghost) or unsafe_spot(rec, job, g.ghost)
@@ -478,33 +478,43 @@ local kind_ghosts = {
     end
     if g.made and e.get_item_count({name = g.item, quality = g.quality}) < g.per then
       job.to_robots, job.robots_make = (job.to_robots or 0) + 1, true
-      job.index, job.walk, job.since, job.down = job.index + 1, nil, nil, nil
+      job.index, job.walk, job.since, job.reaching, job.down = job.index + 1, nil, nil, nil, nil
       return nil
     end
     local key = g.item .. "/" .. g.quality
-    job.since = job.since or game.tick
-    if crafts.moving(rec) and crafts.pending(rec, g.item) then job.since = game.tick end
-    if game.tick - job.since > GHOST_TICKS then
-      job.cant[key] = "took over " .. math.floor(GHOST_TICKS / 3600) .. " minutes (getting " .. g.item .. " or getting there)"
-      return nil
-    end
     local ghost, per = g.ghost, g.per
     local stack = {name = g.item, quality = g.quality}
+    -- Two clocks. Getting the part (it runs only while there is none of it in the pack): out of time, its whole name is given up.
+    -- Getting there with it: one ghost that can't be reached is that ghost's matter alone.
+    if e.get_item_count(stack) < per then
+      job.reaching = nil
+      job.since = job.since or game.tick
+      if crafts.moving(rec) and crafts.pending(rec, g.item) then job.since = game.tick end
+      if game.tick - job.since > GHOST_TICKS then
+        job.cant[key] = "took over " .. math.floor(GHOST_TICKS / 3600) .. " minutes getting " .. g.item
+        return nil
+      end
+    else
+      job.since = nil
+      job.reaching = job.reaching or game.tick
+      if game.tick - job.reaching > GHOST_TICKS then
+        return skip(g, "I couldn't get there in " .. math.floor(GHOST_TICKS / 3600) .. " minutes")
+      end
+    end
     if e.get_item_count(stack) < per then
       -- (A craft of the kit or keep-busy may hold what the part is made of: asked before it is waited for, after it the materials are
       -- gone. ghost_unobtainable has that craft give way when only that makes the part possible.)
       local craft = crafts.now_id(rec)
       if g.quality == "normal" and crafts.busy(rec) and (craft ~= job.way_craft or game.tick - (job.way_since or -60) >= 60) then
         job.way_craft, job.way_since = craft, game.tick
-        job.ctx = job.ctx or {}
-        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack), job.ctx)
+        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack))
       end
       -- (Crafting it, or something it needs.)
       local ok, waits = pcall(crafts.awaits, rec, job)
       if not ok then util.unexpected("ghosts: crafting", waits) job.cant[key] = waits.message or tostring(waits) end
       if not ok or waits then return nil end
-      -- Another quality can't be made here: it is taken from a chest it may use that holds it, else from the force's production
-      -- (the supply engine's own look, by quality), for the ghosts near ahead too.
+      -- Another quality can't be made here: it is taken where the supply engine says (row `build`, by whose order it is), for the
+      -- ghosts near ahead too: from a building it has or was given, else by an errand to the force's production.
       if g.quality ~= "normal" then
         local id = {name = g.item, quality = g.quality}
         local function short()
@@ -520,24 +530,24 @@ local kind_ghosts = {
           sub.kind = kind
           job.making, job.making_since, job.walk = sub, game.tick, nil
         end
-        -- (Its own and given buildings, the nearest that keeps none for what it feeds, then the force's production.)
-        local c = base_supply.source_near(rec, g.item, g.quality, per)
-        if c then
-          return go("take", {x = c.position.x, y = c.position.y, item = g.item, quality = g.quality, optional = true,
-            count = short(), tag = "ghosts", expect_unit = c.unit_number})
+        local takes = {}
+        local _, _, looking = M.fetch_steps(rec, g.item, short(), takes,
+          {row = "build", by = not (job.goal or jobs_policy.by_build_order(rec)) and rec.owner or nil, quality = g.quality, part = true})
+        local first = takes[1]
+        if first and first.action == "take" then
+          return go("take", {x = first.x, y = first.y, item = g.item, quality = g.quality, optional = true,
+            count = first.count, tag = "ghosts", expect_unit = first.expect_unit})
         end
-        local src, status
-        if (job.tries[key] or 0) < GHOST_TRIES then src, status = base_supply.find(rec, g.item, g.quality, per) end
-        if status == "scanning" then
+        if not first and looking then
           engineer.halt(rec)
           return nil
         end
-        if src then
+        if first and (job.tries[key] or 0) < GHOST_TRIES then
           -- (An errand that brings something is no failed try, as for any other part.)
           job.tries[key] = (job.tries[key] or 0) + 1
           job.before = {}
           for _, c in ipairs(e.get_main_inventory().get_contents()) do job.before[c.name .. "/" .. c.quality] = c.count end
-          return go("supply", {item = g.item, quality = g.quality, count = short(), ghost = g.ghost})
+          return go("supply", {item = g.item, quality = g.quality, count = short(), ghost = g.ghost, from = first.from})
         end
         job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
         return nil
@@ -563,7 +573,6 @@ local kind_ghosts = {
       end
       local want = math.max(per, math.min(scan.want, stack_size))
       local have = e.get_item_count(stack)
-      job.ctx = job.ctx or {}
       -- (A building stocked in the engineer's own buildings, a chest given to it or the force's production
       -- is taken from there even when it can't be made here: an imported one in an output chest.)
       -- (The engineer moved since the job began: the view of the force's production is made again, and until it's done "none
@@ -572,13 +581,13 @@ local kind_ghosts = {
       local refusal = ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost)
       if refusal then return skip(g, refusal) end
       local stock = stocked(rec)
-      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
+      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have) or nil
       if why then
         -- (Not all of them: as many as what there is makes, then the rest is told by what is short.)
         local low, high = 0, want - have - 1
         while low < high do
           local mid = math.ceil((low + high) / 2)
-          if ghost_unobtainable(rec, g.item, mid, job.ctx) then high = mid - 1 else low = mid end
+          if ghost_unobtainable(rec, g.item, mid) then high = mid - 1 else low = mid end
         end
         if low >= per - have then want, why = have + low, nil end
       end
@@ -654,7 +663,7 @@ local kind_ghosts = {
         end
         sub.kind = action.kind
         -- (A trip to collect from the engineer's own drills' chests is progress, not a failed try: the drills make it slowly, a trip at a time.)
-        if action.kind == "steps" and tostring(action.describe or ""):find("collecting ", 1, true) then job.tries[key] = job.tries[key] - 1 end
+        if action.collects then job.tries[key] = job.tries[key] - 1 end
         job.making, job.making_since, job.walk, job.waiting_since, job.before = sub, game.tick, nil, nil, nil
         if action.kind == "supply" then
           job.before = {}

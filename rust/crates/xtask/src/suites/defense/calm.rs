@@ -1,6 +1,8 @@
 //! Whether enemies are near enough to matter (knowledge/calm): each enemy counts by its own reach, a mod's too.
 use super::*;
 
+mod sum;
+
 /// The cases of this file that were asked for.
 pub(super) async fn cases(session: &Session) -> R<()> {
     let options = || {
@@ -75,6 +77,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("calmpack") {
         session.server(options(), pack_left).await?;
     }
+    sum::cases(session, options).await?;
     Ok(())
 }
 

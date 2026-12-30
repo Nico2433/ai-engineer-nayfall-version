@@ -1,12 +1,9 @@
 # The faults of where-is-it known today: asker, place, word (tab separated). A mended cell: take its line out.
 craft	ground	not
 craft	own belt	not
-craft	own machine, making it	not
 craft	own car	told
-craft	own chest feeding a machine that uses it	not
 craft raw	ground	not
 craft raw	own belt	not
-craft raw	own machine, making it	not
 craft raw	own machine, stopped with 2	not
 craft raw	own car	told
 insert	ground	not
@@ -62,19 +59,7 @@ vehicle	own belt	not
 vehicle	own car	told
 rounds	ground	not
 rounds	own belt	not
-rounds	own chest 300 off	not
-rounds	player's chest, nothing said	silent
-rounds	player's chest, production on	silent
-rounds	fed chest, production off	silent
-rounds	player's machine, production off	silent
-rounds	landing pad, production off	silent
-rounds	another engineer's chest	silent
-rounds	own car	not
-rounds	cargo wagon	silent
-rounds	own chest, other quality	silent
-rounds	own chest an order filled	took
-rounds	own chest feeding a machine that uses it	took
-rounds	kit chest	not
+rounds	own car	told
 keep-fed	ground	not
 keep-fed	own belt	not
 keep-fed	own chest 300 off	not
@@ -91,20 +76,10 @@ keep-fed	own chest feeding a machine that uses it	took
 keep-fed	kit chest	silent
 goal parts	ground	not
 goal parts	own belt	not
-goal parts	own chest near	not
-goal parts	own chest 80 off	not
 goal parts	own car	not
-goal parts	own chest marked to be removed	not
 blueprint bill	ground	not
 blueprint bill	own belt	not
-blueprint bill	own chest near	not
-blueprint bill	own chest 80 off	not
-blueprint bill	own machine, output ready	not
-blueprint bill	chest in a remembered place	not
-blueprint bill	player's machine, production on	not
-blueprint bill	landing pad, production on	not
 blueprint bill	own car	not
-blueprint bill	own chest marked to be removed	not
 blueprint bill	own chest an order filled	not
 blueprint bill	kit chest	got
 ghosts counted	ground	not

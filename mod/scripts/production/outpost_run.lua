@@ -179,7 +179,7 @@ function P.init(M, shared)
     -- (Nor while a drill lacks power or fuel: then too little arriving isn't the taken part's doing.)
     if out > 0 and rate and not reason and goal.status == "ACTIVE" and rate < VERIFY_SHARE * O.expect_s
         and s[1].tick - (O.whole_since or game.tick) >= settle(O) then
-      goal_parts.give_up(rec.id, goal, "without what was taken out only " .. util.rate_text(rate * 60) .. " of the " ..
+      goals.give_up_over_parts(rec.id, goal, "without what was taken out only " .. util.rate_text(rate * 60) .. " of the " ..
         util.rate_text(O.expect_s * 60) .. " " .. O.product .. " arrives")
       return
     end
@@ -325,8 +325,9 @@ function P.init(M, shared)
         end
         if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
       end
-      local how, steps, partial = h.stage(rec, w, {label = goal.item .. " outpost", places = O.places, extra = extra, row = "try", as_stands = true})
+      local how, steps, partial = h.stage(rec, w, {label = goal.item .. " outpost", places = O.places, extra = extra, row = "goal"})
       if how == "wait" then return steps, partial end
+      if how == "taken" then return goals.ground_taken(rec, goal, steps) end
       if how == "done" then
         O.placed = true
       else

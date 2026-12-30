@@ -134,6 +134,33 @@ async fn siege_supplies(server: &Server) -> R<()> {
         feed.count("job_failed") == failed,
         "kit chest: cleared"
     );
+    // The plates, then turrets ready made besides, are only in its own chest that an order had them put into: a clear leaves them,
+    // what it counts and what it takes being one.
+    for turrets in [0, 10] {
+        stage(server, "{'copper-plate',100},{'iron-gear-wheel',100}", "").await?;
+        modl(server, &format!("local r=storage.engineers[0] local c=game.surfaces[1].create_entity{{name='steel-chest',position={{-10.5,0.5}},force=r.entity.force,raise_built=true}} c.insert{{name='iron-plate',count=100}} if {turrets}>0 then c.insert{{name='gun-turret',count={turrets}}} end mod('core.built').add(r,c) mod('put_away').mark(r,c,'iron-plate') mod('put_away').mark(r,c,'gun-turret') storage.put=c rcon.print(1)")).await?;
+        feed.poll().await?;
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+        let asked = feed.game.tool("clear", json!({"x": 60, "y": 0})).await?;
+        if asked.ok {
+            server.lua("game.speed=10 rcon.print(1)").await?;
+            feed.until(server, "the clear job", 600.0, |f| {
+                f.count("job_done") > done || f.count("job_failed") > failed
+            })
+            .await?;
+        }
+        let left = modl(server, "local c=storage.put rcon.print(c.get_item_count('iron-plate')..' '..c.get_item_count('gun-turret'))").await?;
+        println!(
+            "gunsupplies, put away: {} left in the chest; {}",
+            left.trim(),
+            asked.error
+        );
+        check!(
+            case,
+            left.trim() == format!("100 {turrets}"),
+            "what an order put away stays: {left}"
+        );
+    }
     // What is only short says first which way would do with it.
     stage(server, "{'copper-plate',1}", "").await?;
     // (Nothing to look through: the answer is at once.)

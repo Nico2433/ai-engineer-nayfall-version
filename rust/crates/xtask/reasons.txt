@@ -12,7 +12,7 @@
 1 read auto/autopilot_decide: obtain's: unmade.text, mended with its `getting`
 1 read production/block_goal: a sentence read to decide: why-codes 1b
 1 read production/block_parts: a sentence read to decide: why-codes 1b
-3 read production/cells_build: a sentence read to decide: why-codes 1b
+2 read production/cells_build: a sentence read to decide: why-codes 1b
 1 read production/cells_labs: a sentence read to decide: why-codes 1b
 1 read production/cells_upkeep: a sentence read to decide: why-codes 1b
 4 read production/goals_lifecycle: a sentence read to decide: why-codes 1b

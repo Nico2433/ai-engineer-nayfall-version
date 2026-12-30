@@ -12,6 +12,7 @@ local jobs = require("scripts.job.jobs")
 local route = require("scripts.crew.vehicle_route")
 local crafts = require("scripts.crew.crafts")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local defense = require("scripts.combat.defense")
 local H = defense.h
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -54,7 +55,7 @@ local function gather(rec, job, lacks)
   if job.made_left and standing_now < job.made_left then job.gathered, job.swept, job.made_left = nil, nil, nil end
   if not lacks or (job.gathered or 0) >= MAKES or rec.starter or rec.held_order or not jobs.plan_gather
     or defense.kit.chased(rec) then return nil end
-  local steps, raw, scanning, told = jobs.plan_gather(rec, lacks, not job.sally) -- (a clear asked for is the owner's order: its stock as a craft's)
+  local steps, raw, scanning, told = jobs.plan_gather(rec, lacks, not job.sally, "gear") -- (a clear asked for is the owner's order: the gear chests count; all by the row the estimate counts by)
   if not steps then
     if scanning then
       job.looking = job.looking or game.tick
@@ -154,7 +155,7 @@ end
 function stages.guard(rec, job)
   local e = rec.entity
   move(rec, job)
-  if not job.dodge then e.walking_state = {walking = false} end
+  if not job.dodge then motion.step(rec, nil) end
   if game.tick % 30 ~= 0 then return end
   local nearest, nd
   for _, u in ipairs(defense.hostile_near(e, 50)) do
@@ -251,10 +252,12 @@ local function hurt(rec, job)
   job.flee_why = retreat_why(rec, job)
   -- (A hunt of loose units has no safe spot of a nest group's: one is found away from the hostiles near.)
   job.safe = job.safe or safe_spot(rec)
+  job.to_turrets = arms.defenders(e.surface, e.force, job.safe, 12, 1)[1] ~= nil or nil
   next_stage(job, "flee")
   return true
 end
 function stages.flee(rec, job)
+  engineer.running(rec, job, job.to_turrets and job.safe or nil)
   if walk(rec, job, job.safe) then return finish(rec, job, job.flee_why) end
 end
 function stages.approach(rec, job)
@@ -271,7 +274,7 @@ function stages.wait(rec, job)
   if not move(rec, job) then
     local there = job.walked_off or walk(rec, job, job.safe)
     job.walked_off = there or nil
-    if there then e.walking_state = {walking = false} end
+    if there then motion.step(rec, nil) end
   end
   if game.tick % 30 ~= 0 then return end
   local turrets = standing(job)
@@ -374,9 +377,8 @@ function stages.recover(rec, job)
   next_stage(job, "pick")
 end
 local function cease(rec)
-  local e = rec.entity
   engineer.aim(rec, {hold = true})
-  e.walking_state = {walking = false}
+  motion.step(rec, nil)
 end
 -- The job is ending with turrets of its own standing: once it is fit to go back and nothing is on it, they are picked up
 -- (`recover`); after OVER_WAIT, or when the way is no way, the report says how many stay and where. Meanwhile it is an engineer like
@@ -508,7 +510,7 @@ function stages.fight(rec, job)
       job.move = H.step_toward(e, target.position.x - e.position.x, target.position.y - e.position.y)
     else job.move = nil end
   end
-  if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
+  motion.step(rec, job.move)
   local area = gun == plan.gun and (plan.blast or 0) > 0 and plan.ammo or nil
   if area and shot and game.tick % 5 == 0 then
     if not engineer.shoot_guard or engineer.shoot_guard(rec, area, shot.position) then job.blocked_since = nil

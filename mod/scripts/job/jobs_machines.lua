@@ -182,6 +182,24 @@ local function from_inside(machine, item, recipe)
   return math.floor(crafts * rates.yield(recipe, item, rates.standing_bonus(machine, recipe)) + 0.001)
 end
 
+-- How many of `item`, `want` at most, waiting at `machine` brings: all of them where a drill goes on filling it, or arms that keep up with it (two
+-- crafts' worth lies ready in it, and more is coming), else what comes of what is in it. (Three ore in a furnace were counted on for fifty plates.)
+local function brings(machine, item, want)
+  local recipe = making(machine, item)
+  if not recipe then return fed_by_drill(machine, item) and want or 0 end
+  local n = from_inside(machine, item, recipe)
+  if not n or n >= want then return want end
+  local input, takes = machine.get_inventory(defines.inventory.crafter_input), {}
+  for _, i in ipairs(recipe.ingredients) do
+    if i.type == "item" and input.get_item_count(i.name) < 2 * i.amount then return n end
+    takes[i.name] = true
+  end
+  for _, name in ipairs(coming(machine)) do
+    if takes[name] then return want end
+  end
+  return n
+end
+
 -- `inside` (take): wait only for what the machine can make of what was in it when the engineer got there. One an inserter
 -- keeps fed never stops, and is somebody's production: what is ready is taken and the job goes on (`job.still_made`).
 local function keep_waiting(rec, job, machine, item, wanted, inside)
@@ -229,6 +247,7 @@ P.fed_by_drill = fed_by_drill
 P.unset = unset
 P.keep_waiting = keep_waiting
 P.making = making
+P.brings = brings
 P.output_blocked = output_blocked
 P.short_input = short_input
 P.takeable = takeable

@@ -12,6 +12,7 @@ local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_upkeep = require("scripts.auto.autopilot_upkeep")
 local sorted = require("scripts.core.sorted")
+local feed = require("scripts.job.feed")
 local stopped = require("scripts.crew.stopped")
 local LAB_LOW = ap_core.LAB_LOW
 local P = {}
@@ -20,7 +21,7 @@ P.LOOK = 90 -- ticks between two turns of `tick` (events_ticks)
 P.CHECK_TICKS = 300 -- between two looks at the machines of one engineer
 local LAB_FILL = 50 -- packs of one kind a low lab is filled to (cells' hand feeding gives up to 50 too)
 local MAX_LABS = 12 -- labs fed in one trip; the rest next round
-local BURNER_TYPES = {"boiler", "furnace", "mining-drill", "assembling-machine", "inserter"}
+local BURNER_TYPES = {"boiler", "furnace", "mining-drill", "assembling-machine", "inserter", "lab"}
 
 -- The names of the entity prototypes that burn fuel (from the loaded prototypes: no list of machines), built once.
 local burner_names
@@ -116,7 +117,11 @@ function P.action(rec)
       local arms = e.surface.find_entities_filtered{type = "inserter", position = {k.x, k.y}, radius = k.r + 3, force = e.force}
       burners = ap_survey.hand_fed(rec, burners, arms, ap_survey.belt_boilers(arms))
       -- (The same fuel step autopilot runs for its own machines: engineer's stock, chests, the force's production, then mining.)
-      local w = {burners = burners, furnaces = {}, plate_chests = {}, loop_drills = {}, count = {}, mine_chests = {}}
+      -- (Drills that fuel each other are left alone, and get one coal once all are out, as keep-busy's. Not `loop_drills`: whose spare
+      -- coal is taken for the rest, and these are the player's.)
+      local loops, rings = {}, {}
+      for _, b in ipairs(burners) do if feed.loop(b, rings) then loops[#loops + 1] = b end end
+      local w = {burners = burners, furnaces = {}, plate_chests = {}, loop_drills = {}, loops = loops, rings = rings, count = {}, mine_chests = {}}
       action = ap_upkeep.maintenance(rec, w, true)
     end
     memory.keep_note(rec, o, not action and why or nil)

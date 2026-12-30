@@ -12,6 +12,7 @@ local deaths = require("scripts.crew.deaths")
 local compat = require("scripts.compat.loader")
 local defense = require("scripts.combat.defense")
 local storm = require("scripts.combat.storm")
+local rounds_trip = require("scripts.combat.rounds_trip")
 local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
@@ -128,7 +129,8 @@ guard.on(defines.events.on_entity_damaged, function(event)
         local rec = storage.engineers[id]
         if rec.entity == entity then
           jobs.grab_under_fire(rec)
-          if defense.stays_bare(rec) then gui.tell(rec, {"ai-engineer-chat.kit-held"}) end
+          if rounds_trip.go(rec, defense.bare) then gui.tell(rec, {"ai-engineer-chat.kit-once"})
+          elseif defense.stays_bare(rec) then gui.tell(rec, {"ai-engineer-chat.kit-held"}) end
         end
       end
       defense.engineer_hit(entity, event)

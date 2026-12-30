@@ -22,6 +22,7 @@ local jobs_policy = require("scripts.job.jobs_policy")
 local craft_one, by_build_order, by_itself = jobs_policy.craft_one, jobs_policy.by_build_order, jobs_policy.by_itself
 local jobs_gather = require("scripts.job.jobs_gather")
 local obtain = require("scripts.job.obtain")
+local feed = require("scripts.job.feed")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 
 local P = {}
@@ -256,9 +257,7 @@ function PLACING.build(rec, job)
   if fuel and fuel.is_empty() and placed.type == "inserter" then
     -- A burner inserter is primed with the world's fuel when held (util.PRIME_FUEL).
     local n = prototypes.item[world_fuel] and math.min(util.PRIME_FUEL, e.get_item_count(world_fuel)) or 0
-    if n > 0 and fuel.can_insert({name = world_fuel, count = n}) then
-      util.move_from(e, fuel, world_fuel, nil, n)
-    end
+    if n > 0 then feed.put(rec, placed, world_fuel, n) end
   end
   if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. M.fuel_note(rec, placed, "to run") end
   -- (An artillery turret: how far it fires by itself and by hand, from its prototype and the force's research; set by defense_artillery.)

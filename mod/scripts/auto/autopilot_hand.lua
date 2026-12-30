@@ -225,7 +225,6 @@ function P.machine_fuel(rec, proto)
   return found, why
 end
 P.FUEL_START = 2 -- (what a first batch of a hand machine takes)
-P.FUEL_RESERVE = 5 -- (held of a fuel only a hand machine makes, kept for it)
 
 -- Whether a hand machine `name` of ours stands with fuel in it (hand_spots): it needs no first fuel.
 function P.running_machine(rec, name)
@@ -455,7 +454,8 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   if not M.minable_near(rec, ore) and #goals.farms_of(rec, ore) > 0 then
     local avail = crafts_queue.free(rec, ore) + goals.farm_stock(rec, ore)
     if avail < per then
-      return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)"
+      return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)",
+        {code = "smelting", item = plate}
     end
     count = math.min(count, math.floor(avail / per) * per)
   end

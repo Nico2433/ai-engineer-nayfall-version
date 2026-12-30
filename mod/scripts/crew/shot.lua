@@ -1,7 +1,8 @@
--- What it fires at and with which gun (`engineer.select_gun`, `engineer.engage`); and the engineer's own gun holds fire when its shot
+-- What it fires at and with which gun (`engineer.pick`); and the engineer's own gun holds fire when its shot
 -- would reach own things (`engineer.shoot_guard`).
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
+local geometry = require("scripts.core.geometry")
 local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
 local arms_line = require("scripts.knowledge.arms_line")
@@ -180,8 +181,9 @@ function M.engage(rec)
   local d = util.distance(e.position, target.position)
   -- What each gun is worth against it, whether or not it reaches yet.
   local function value_of(s)
-    local per = threat.per_shot(s.info, tresist, s.stats.mult)
-    local value = math.min(per, hp) * s.stats.rate + threat.over_time(s.info, tresist, s.stats.mult)
+    -- (At least 1 of health: on a sliver every gun would read as one that can't hurt it.)
+    local value = arms.gun_value(e.force, s.gun, {{resist = tresist, health = math.max(hp, 1), weight = 1, at = d}}, s.ammo)
+    if value <= arms.NOTHING * 1.01 then value = 0 end -- (it can't hurt it: not a gun to take)
     -- (Rounds left: a gun nearly out is the priority target's, and loses the rest.)
     local rounds = s.count * (prototypes.item[s.ammo].magazine_size or 1)
     if rounds < 10 and target ~= best then value = value * rounds / 10 end
@@ -234,5 +236,41 @@ function M.engage(rec)
   end
   rec.engage.seen = game.tick
   return rec.engage
+end
+---------------------------------------------------------------------------
+-- The gun and the target together: the gun in hand (M.select), then what that gun fires at. The priority target when the gun in
+-- hand is the one picked for it and reaches it, else the nearest; nil with nothing to fire at, or with no shot it may take.
+function M.pick(rec)
+  M.select(rec)
+  local e = rec.entity
+  local index = e.selected_gun_index
+  local gun = index and e.get_inventory(defines.inventory.character_guns)[index]
+  local ammo = index and e.get_inventory(defines.inventory.character_ammo)[index]
+  if not (gun and gun.valid_for_read and ammo and ammo.valid_for_read) then return nil end
+  local range = arms.range_with(gunproto.attack(gun.prototype), ammo.name)
+  local target
+  local eng = rec.engage
+  if eng and eng.slot == index and eng.target and eng.target.valid and game.tick - (eng.seen or eng.tick) < 60
+      and util.distance(e.position, eng.target.position) <= range then
+    target = eng.target
+  else
+    -- Anything mobile of a force that is an enemy of ours (the biters' force, a mod's natives): by type, not by force name.
+    -- (Worms too while it is being attacked: nests and worms are left alone otherwise.)
+    local types = {table.unpack(enemies.ROAMING_TYPES)}
+    if rec.job and rec.job.kind == "evade" then
+      types[#types + 1] = "turret"
+      for _, t in ipairs(enemies.ARMED_TYPES) do types[#types + 1] = t end
+    end
+    local near = {}
+    for _, u in ipairs(enemies.near(e.surface, e.force, e.position, range, types)) do
+      if M.may_shoot(rec, u) then near[#near + 1] = u end
+    end
+    target = geometry.nearest(near, e.position)
+  end
+  -- (Area weapons stay quiet with its own buildings in their blast.)
+  if target and not M.clear_to_fire(rec, ammo.name, target.position) then return nil end
+  -- (Rounds a siege counts on are its own: `reserved`.)
+  if target and F.reserved(rec) == ammo.name then return nil end
+  return target
 end
 return M

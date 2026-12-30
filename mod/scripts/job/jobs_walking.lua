@@ -10,6 +10,9 @@ local shut_in = require("scripts.job.shut_in")
 local gui = require("scripts.ui.gui")
 local locate = require("scripts.core.where")
 local how_near = require("scripts.knowledge.calm")
+local arms = require("scripts.knowledge.arms")
+local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 
 local P = {}
 local on_point -- (below: step_walk is above it)
@@ -59,7 +62,7 @@ local function wait_for_robots(rec, holder, dest)
       holder.describe = "waiting for my robots to come back"
     end
     holder.robots_look = game.tick + ROBOT_LOOK
-    e.walking_state = {walking = false}
+    motion.step(rec, nil)
     return true
   end
   if holder.describe_was then holder.describe, holder.describe_was = holder.describe_was, nil end
@@ -214,7 +217,7 @@ local function unstick(rec, walk)
       -- (The job that asked for the walk says so in its result, whatever it was for: jobs.lua `finish`.)
       rec.job.teleported = (rec.job.teleported or 0) + math.floor(util.distance(e.position, spot))
       e.teleport(spot)
-      e.walking_state = {walking = false}
+      motion.step(rec, nil)
       return "arrived"
     end
   end
@@ -242,7 +245,7 @@ local function step_walk(rec, walk, job)
     return unstick(rec, walk)
   end
   if util.distance(e.position, walk.target) <= walk.radius or walk.goal and util.distance(e.position, walk.goal) <= walk.radius then
-    e.walking_state = {walking = false}
+    motion.step(rec, nil)
     return "arrived"
   end
   -- walk_to looks at once. A build walk first goes on as it can, straight at it, often near enough: it looks when
@@ -257,13 +260,13 @@ local function step_walk(rec, walk, job)
       walk.escaped = true
       return nil
     elseif why then
-      e.walking_state = {walking = false}
+      motion.step(rec, nil)
       local t = util.pos(walk.target)
       return "No path to (" .. t.x .. "," .. t.y .. ") from here: " .. why
     end
   end
   if walk.no_path then
-    e.walking_state = {walking = false}
+    motion.step(rec, nil)
     local why = shut_in.crowd(rec)
     -- (A named place: free ground round it will do, core/where.beside.)
     if not why and walk.named then
@@ -280,7 +283,7 @@ local function step_walk(rec, walk, job)
       or " (no way there on foot: water, lava, cliffs or buildings in between)")
   end
   if not walk.path then
-    e.walking_state = {walking = false}
+    motion.step(rec, nil)
     if not walk.request and game.tick >= (walk.retry_at or 0) and not (job and not job.urgent and wait_for_robots(rec, job, walk.target)) then request_path(rec, walk) end
     return nil
   end
@@ -306,12 +309,8 @@ local function step_walk(rec, walk, job)
     end
     if not own then refuse_guns(rec, walk) end
   end
+  walk.index = motion.along(rec, walk.path, walk.index, 0.6, walk.goal or walk.target)
   local waypoint = walk.path[walk.index]
-  while waypoint and util.distance(e.position, waypoint.position) < 0.6 do
-    walk.index = walk.index + 1
-    waypoint = walk.path[walk.index]
-  end
-  e.walking_state = {walking = true, direction = util.direction_to(e.position, waypoint and waypoint.position or walk.goal or walk.target)}
   walk.checked = walk.checked or game.tick
   if game.tick - walk.checked >= 30 then
     walk.checked = game.tick
@@ -379,9 +378,13 @@ local function approach(rec, job, position, radius, strict)
     if why then
       turn_back(job, spot, why)
       job.turned.gun = gun
+      job.turned.turrets = arms.defenders(rec.entity.surface, rec.entity.force, spot, 12, 1)[1] ~= nil or nil
     end
   end
-  if job.turned then position, radius, strict = job.turned, 3, false end
+  if job.turned then
+    position, radius, strict = job.turned, 3, false
+    engineer.running(rec, job, job.turned.turrets and job.turned or nil)
+  end
   local walk = job.walk
   if not walk or walk.target.x ~= position.x or walk.target.y ~= position.y or walk.radius ~= radius then
     walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil, named = not job.turned and job.named or nil}

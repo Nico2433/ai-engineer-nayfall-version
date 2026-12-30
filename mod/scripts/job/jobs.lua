@@ -439,7 +439,7 @@ end
 -- meanwhile (how old a look is, since when somebody is gone). `check` asks that every tick a job keeps is named here.
 local CLOCKS = {
   since = "again", scan_from = "again", stalled_since = "again", waiting_since = "again", wait_from = "again",
-  blocked_since = "again", hatch = "again", way_since = "again", planned = "again",
+  blocked_since = "again", hatch = "again", way_since = "again", planned = "again", reaching = "again",
   progress_at = "now", gave_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
   last_shot = "now",
   started = "on", began = "on", collect_since = "on", round_at = "on", under_since = "on",
@@ -537,7 +537,7 @@ end
 
 local function finish(rec, job, ok, result)
   if rec.job ~= job then return end
-  local fine, err = pcall(end_job, rec, job, ok, result)
+  local fine, err = util.try(end_job, rec, job, ok, result)
   if fine then
     -- (`gives_back`: what such a job stood over goes on, but for what waited behind it having taken its place.)
     if kinds[job.kind] and kinds[job.kind].gives_back then
