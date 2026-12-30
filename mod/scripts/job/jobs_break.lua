@@ -57,10 +57,10 @@ local SPARED = {
 local function idle(rec) return not (rec.job or rec.starter or rec.held_order) end
 -- Whether it may walk off for something of its own in front of what is asked of it: not over an order that waits (for its drills, or
 -- for a refuelling trip). Whether something is on it is calm's to say.
--- Second result of a no: what waits.
+-- Second result of a no: the reason, naming what waits.
 function M.may_leave(rec)
-  if rec.starter then return false, "an order of yours waits for its drills" end
-  if rec.held_order then return false, "an order of yours waits while I refuel for it" end
+  if rec.starter then return false, {code = "order_waits"} end
+  if rec.held_order then return false, {code = "order_waits", refuelling = true} end
   return true
 end
 -- And free to walk off and work: on foot, nothing being crafted.

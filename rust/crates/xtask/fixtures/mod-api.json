@@ -3048,6 +3048,7 @@
     "nothing_burns": "function",
     "nothing_placed": "function",
     "only_left": "function",
+    "order_waits": "function",
     "players_own": "function",
     "production_off": "function",
     "put_away": "function",

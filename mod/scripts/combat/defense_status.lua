@@ -18,6 +18,7 @@ local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
 local gear = require("scripts.combat.gear")
 local look = require("scripts.job.look")
+local words = require("scripts.words.init")
 local AMMO_LOW = defense_ammo.AMMO_LOW
 local ammo_count = defense_ammo.ammo_count
 local owned = defense_ammo.owned
@@ -173,7 +174,7 @@ function M.arm_up(rec, args)
     local result, to_make = equip_all(rec, args)
     say_left(result, wants)
     if not free then
-      result.not_fetched = waits_for .. ": nothing is fetched or made over it, I arm with what I hold"
+      result.not_fetched = words.say(waits_for) .. ": nothing is fetched or made over it, I arm with what I hold"
       return result
     end
     -- (What it can fetch the parts for and make, or is making, is waited for: the arming becomes a job.)
