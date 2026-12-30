@@ -113,6 +113,6 @@ function M.way_round(surface, force, path, from, to, about)
   local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
   local ux, uy = -dy / len, dx / len
   if (closest.x - c.x) * ux + (closest.y - c.y) * uy < 0 then ux, uy = -ux, -uy end
-  return {x = c.x + ux * r, y = c.y + uy * r}
+  return {x = c.x + ux * r, y = c.y + uy * r}, first
 end
 return M
