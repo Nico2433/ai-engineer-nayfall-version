@@ -18,7 +18,15 @@ local P = {}
 local TOLD = 3 -- places named in one refusal
 local function bring(rec, list, steps, anyway, by, row)
   local e = rec.entity
-  local plain = handcraft.expand(e, list)
+  -- (Asked by somebody: what the orders waiting already hold isn't in the pack for this one.)
+  local free = {}
+  for item, n in pairs(by and crafts.waiting_uses(rec) or {}) do free[item] = math.max(0, e.get_item_count(item) - n) end
+  local function unheld()
+    local avail = {}
+    for item, n in pairs(free) do avail[item] = n end -- (into a table: the order is no matter)
+    return avail
+  end
+  local plain = handcraft.expand(e, list, {avail = unheld()})
   if not next(plain.raw) then return nil end
   local fetched, short, scanning, smelts = {}, {}, {}, {}
   local ore_used, said, wants, asked = {}, {}, {}, {}
@@ -37,11 +45,11 @@ local function bring(rec, list, steps, anyway, by, row)
   local function lacking(item, n)
     if n > 0 and not plain.raw[item] then wants[item] = (wants[item] or 0) + n end
   end
-  for _, w in ipairs(list) do lacking(w[1], w[2] - e.get_item_count(w[1])) end
+  for _, w in ipairs(list) do lacking(w[1], w[2] - (free[w[1]] or e.get_item_count(w[1]))) end
   for _, m in ipairs(plain.mid) do lacking(m[1], m[2]) end
   -- (Each made thing the walk comes to is asked for before it is taken apart, once, for the most it may take; the takes are planned once it is
   -- known how many.)
-  local x = handcraft.expand(e, list, {stock = function(item, used)
+  local x = handcraft.expand(e, list, {avail = unheld(), stock = function(item, used)
     if used or not wants[item] then return 0 end
     local _, got, looking, why = ask(item, wants[item], {}, {})
     if looking and not anyway then short[item], scanning[item] = wants[item], true end

@@ -1379,6 +1379,7 @@
     "moving": "function",
     "now_id": "function",
     "order": "function",
+    "ordered_away": "function",
     "pending": "function",
     "preempts": "function",
     "queued": "function",
@@ -1398,7 +1399,8 @@
     "trip": "function",
     "unslot": "function",
     "wait_text": "function",
-    "waiting": "function"
+    "waiting": "function",
+    "waiting_uses": "function"
   },
   "crafts_spoken": {
     "asked": "function",
@@ -1417,6 +1419,7 @@
     "tidy": "function",
     "took": "function",
     "trip": "function",
+    "waiting_uses": "function",
     "within": "table"
   },
   "danger": {
