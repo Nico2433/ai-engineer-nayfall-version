@@ -597,9 +597,28 @@ function M.running(rec, item)
   return false
 end
 
--- How many of `item` are coming to this body: what is queued past what a build, a step or an insert or give is to have of it.
+-- How many of `item` a goal's steps and builds have queued: the orders say whose they are.
+local function for_others(rec, item)
+  local n, now = 0, rec.crafts and rec.crafts.now
+  local function theirs(o) return o.by == "autopilot" or o.build end
+  for _, o in ipairs(rec.crafts and rec.crafts.list or {}) do
+    local proto = theirs(o) and prototypes.recipe[o.recipe]
+    if proto then n = n + o.count * handcraft.makes(proto, item) end
+  end
+  -- (The game's queue holds one order at a time, `now`'s.)
+  if now and theirs(now) then
+    for recipe, count in pairs(counts(rec.entity)) do
+      local proto = prototypes.recipe[recipe]
+      if proto then n = n + count * handcraft.makes(proto, item) end
+    end
+  end
+  return n
+end
+
+-- How many of `item` are coming to this body: what is queued, but for what is a goal's or a build's, or what a build, a step or an insert
+-- or give under way is to have. (The two say the same craft twice over: the larger counts.)
 function M.coming(rec, item)
-  return math.max(0, M.queued(rec, item) - spoken.claimed(rec, item))
+  return math.max(0, M.queued(rec, item) - math.max(for_others(rec, item), spoken.claimed(rec, item)))
 end
 
 -- Whether `item` is on its way.

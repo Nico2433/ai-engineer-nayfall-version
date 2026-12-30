@@ -4046,7 +4046,8 @@
     "send": "function",
     "step": "function",
     "stop": "function",
-    "stopped": "function"
+    "stopped": "function",
+    "walk_seconds": "function"
   },
   "names": {
     "clean": "function",
