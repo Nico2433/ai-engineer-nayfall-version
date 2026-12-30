@@ -1292,7 +1292,9 @@
     "tool": "function"
   },
   "clear_siege_spot": {
-    "positions": "function"
+    "positions": "function",
+    "safe_names": "function",
+    "support_spot": "function"
   },
   "clear_stages": {
     "aim": "function",
