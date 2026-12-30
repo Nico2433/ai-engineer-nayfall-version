@@ -16,6 +16,7 @@
 --   stays                      its machines can't be moved to another site (true)
 --   holds(goal)                a cancelled one stays in the ledger
 --   drop(goal)                 throws away its search, once cancelled
+--   places(rec, goal)          the places of its plan ({{item, {position, direction...}}...}), or nil; left out: its block's column
 --   release(goal)              leaves what stands of it working by itself: it is paused, blocked, cancelled or its engineer gone
 --   again(rec, goal, goals)    a blocked one: whether what it was blocked for is there now, so that it goes on as it stands
 --   resume(goal)               a blocked one told to go on: its engine takes its work up where it stopped; false: it can't
@@ -44,6 +45,13 @@ function M.of(goal)
     if goal[name] then return KINDS[name] end
   end
   return PLAIN
+end
+
+-- The answer `name` of the first of `goal`'s kinds that has one, or nil: a goal may be of two (a mall with a fluid line).
+function M.answer(goal, name)
+  for _, kind in ipairs(ORDER) do
+    if goal[kind] and KINDS[kind][name] then return KINDS[kind][name] end
+  end
 end
 
 -- What stands of `goal` is left working by itself (the kind's `release`).

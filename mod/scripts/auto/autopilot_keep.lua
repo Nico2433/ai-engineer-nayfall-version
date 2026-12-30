@@ -13,6 +13,7 @@ local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_upkeep = require("scripts.auto.autopilot_upkeep")
 local sorted = require("scripts.core.sorted")
 local feed = require("scripts.job.feed")
+local feeders = require("scripts.core.feeders")
 local stopped = require("scripts.crew.stopped")
 local words = require("scripts.words.init")
 local LAB_LOW = ap_core.LAB_LOW
@@ -61,7 +62,7 @@ end
 
 -- One steps job: the packs of the current research taken from where supply finds them, then put into every lab of `labs` below LAB_LOW
 -- (up to LAB_FILL). Nil, why when a pack can't be had; nil when no lab is low. `by`: the player who gave the standing order. Third
--- result, for a pack left where it lies: the item and the reason's code, which don't change as its count does.
+-- result: the item and the reason's code, which don't change as a count does; false while the base is still looked through.
 local function feed_labs(rec, labs, by)
   local e = rec.entity
   local tech = e.force.current_research
@@ -81,15 +82,16 @@ local function feed_labs(rec, labs, by)
     end
   end
   if #lows == 0 then return nil end
-  local steps, avail, short, reason = {}, {}, nil, nil
+  local steps, avail, short, reason, feeds = {}, {}, nil, nil, {}
+  -- (A chest with an arm into one of these labs keeps nothing for it: the packs are for them all.)
+  for _, lab in ipairs(labs) do feeds[lab.unit_number] = true end
   for _, item in ipairs(sorted.keys(total)) do
     local held = e.get_item_count(item)
-    local left, n, looking, _, _, no = supply.take_steps(rec, item, total[item] - held, steps, {row = "feed", by = by, part = true})
+    local left, n, looking, refused, _, no = supply.take_steps(rec, item, total[item] - held, steps, {row = "feed", by = by, part = true, feeds = feeds})
     avail[item] = held + n
-    if looking then short = short or ("looking through the base for " .. item) end
+    if looking and not short then short, reason = words.say({code = "looking_through", item = item}), false end
     if left > 0 and not short then
-      local said = words.made(no)
-      short, reason = said or ("no " .. item .. " left to take for the labs"), said and (item .. ":" .. no.code)
+      short, reason = words.made(no) or refused or ("no " .. item .. " left to take for the labs"), item .. ":" .. (no and no.code or "none")
     end
   end
   local visits = {}
@@ -120,19 +122,22 @@ function P.action(rec)
     if not action and what ~= "labs" and #burners > 0 then
       -- (What a belt or a farm's arms feed is left to them, as autopilot does with its own: autopilot_survey.hand_fed.)
       local e, k = rec.entity, o.keep
-      local arms = e.surface.find_entities_filtered{type = "inserter", position = {k.x, k.y}, radius = k.r + 3, force = e.force}
+      local d = k.r + 3
+      local arms = feeders.around(e.surface, math.floor(k.x - d), math.floor(k.y - d), math.floor(k.x + d), math.floor(k.y + d), e.force)
       burners = ap_survey.hand_fed(rec, burners, arms, ap_survey.belt_boilers(arms))
       -- (The same fuel step autopilot runs for its own machines: engineer's stock, chests, the force's production, then mining.)
       -- (Drills that fuel each other are left alone, and get one coal once all are out, as keep-busy's. Not `loop_drills`: whose spare
       -- coal is taken for the rest, and these are the player's.)
       local loops, rings = {}, {}
       for _, b in ipairs(burners) do if feed.loop(b, rings) then loops[#loops + 1] = b end end
-      local w = {burners = burners, furnaces = {}, plate_chests = {}, loop_drills = {}, loops = loops, rings = rings, count = {}, mine_chests = {}}
+      local w = {burners = burners, furnaces = {}, plate_chests = {}, loop_drills = {}, loops = loops, rings = rings, count = {}, mine_chests = {}, by = o.by or rec.owner}
       action = ap_upkeep.maintenance(rec, w, true)
+      if not why then why, reason = w.short, w.reason end
     end
-    memory.keep_note(rec, o, not action and why or nil, reason)
-    -- (One left a while after failing the same way gives the next order its turn.)
+    -- (One left a while after failing the same way gives the next order its turn, and this one says why.)
+    local short = why ~= nil
     action = ap_core.open(rec, action)
+    memory.keep_note(rec, o, not action and why or nil, reason, short)
     if action then return action end
   end
 end

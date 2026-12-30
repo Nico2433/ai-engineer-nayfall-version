@@ -3,8 +3,10 @@
 //! that comes out right must not, so a mend shows as "right now: take its line out". A scene that can't be made says so and fails.
 //! `ONLY=a,b` runs some; `quality`, `coldpaste` and `coldmany` need TEST_SPACE_AGE=1.
 mod big;
+mod farm;
 mod goal;
 mod hand;
+mod mend;
 mod mine;
 mod ring;
 mod site;
@@ -19,7 +21,7 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 51] = [
+pub(super) const CASES: [(&str, &str, bool); 58] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
     ("stagerows", "ok", false),
@@ -32,7 +34,14 @@ pub(super) const CASES: [(&str, &str, bool); 51] = [
     ),
     ("lastone", "others up", false),
     ("linetaken", "NO_PLACEMENT at once", false),
+    ("lineback", "built", false),
+    ("linestood", "shown, back", false),
+    ("harvestgone", "held, then let go", false),
     ("takennest", "taken: ground; no room: nest", false),
+    ("minetaken", "beside it", false),
+    ("farmspot", "refused, goal named", true),
+    ("farmtaken", "names it, goes on", true),
+    ("blocktaken", "stays taken", false),
     ("lostblock", "forgotten", false),
     ("quality", "uncommon", true),
     ("settings", "filter", false),
@@ -81,7 +90,7 @@ pub(super) const CASES: [(&str, &str, bool); 51] = [
 const PRE: &str = r#" local J = mod('jobs')
   local function clean_scene() if s.index ~= 1 then e.teleport({0, 0}, game.surfaces[1]) s = e.surface end fresh(100)
     local t = {} for x = -100, 99 do for y = -100, 99 do t[#t + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t)
-    rec.defense = {kit_on = false} storage.events = {} f.create_ghost_on_entity_death = false e.teleport({0, 0}) end
+    rec.defense = {kit_on = false} storage.events = {} storage.layout_index = nil f.create_ghost_on_entity_death = false e.teleport({0, 0}) end
   local function ends() local out = {} for _, x in ipairs(storage.events) do if x.kind == 'job_done' or x.kind == 'job_failed' then
     out[#out + 1] = x.kind .. ' ' .. helpers.table_to_json(x.data) end end return table.concat(out, ' || ') end "#;
 
@@ -214,14 +223,18 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
                     line = Some(goal::taken_line(server).await);
                 }
                 match line.as_ref() {
-                    Some(Ok((last, trips))) => {
+                    Some(Ok((last, trips, _))) => {
                         Ok(if case == "lastone" { last } else { trips }.clone())
                     }
                     Some(Err(e)) => Err(e.clone()),
                     None => Err("the line wasn't played".to_string()),
                 }
             }
+            "minetaken" => lua(server, include_str!("building/minetaken.lua")).await,
             "takennest" => lua(server, include_str!("building/takennest.lua")).await,
+            "lineback" => goal::line_back(server).await,
+            "linestood" => goal::line_stood(server).await,
+            "harvestgone" => lua(server, include_str!("building/harvestgone.lua")).await,
             "longpair" => mine::long_pair(server).await,
             "groundrows" => lua(server, include_str!("building/ground.lua")).await,
             "givenback" => lua(server, include_str!("building/back.lua")).await,
@@ -235,6 +248,9 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "turned" => goal::turned(server).await,
             "carinway" => site::car_in_way(server).await,
             "goalspot" => site::goal_spot(server).await,
+            "farmspot" => farm::farm_spot(server).await,
+            "farmtaken" => farm::farm_taken(server).await,
+            "blocktaken" => mend::block_taken(server).await,
             "ownsmelt" => site::own_smelt(server).await,
             "drillchest" => site::drill_chest(server).await,
             "ownspot" => site::own_spot(server).await,

@@ -244,11 +244,17 @@ function M.arm(rec, args)
   -- are survival, as turret ammo is, and stay.)
   local by = args.surplus and not how_near.at(rec.entity, "gear") and "kit" or nil
   local function make(name, n)
+    -- (What this arming's first dressing ordered and the hands are still at is the one wanted: it counts, and isn't ordered again.)
+    if args.dressed and args.dressed[name] and crafts.pending(rec, name) then return n end
     if args.surplus then
       -- (What is under way counts. The gun's own part comes before what a goal saves, too.)
       n = crafts.pending(rec, name) and 0 or surplus_ok(rec, name) and crafts.spare(rec, name, n) or crafts.gun_short(rec, name)
     end
-    return n > 0 and craft(rec, name, n, args.quiet, by) or 0
+    if n <= 0 then return 0 end
+    local started = craft(rec, name, n, args.quiet, by)
+    -- (`started` is 0 for one that enters the queue a tick later: what is on order is asked of crafts.)
+    if args.orders and crafts.pending(rec, name) then args.orders[name] = true end
+    return started
   end
   local read = not args.unread
   local make_ammo = make -- (the kit's own pass takes no plates a goal is saving for its gun's magazines either; `make` is shadowed below)
@@ -257,6 +263,32 @@ function M.arm(rec, args)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local armor = e.get_inventory(defines.inventory.character_armor)
   local missing, crafting, grids = {}, {}, {}
+  -- What it goes without and the pack doesn't make: an arming that is a job fetches the parts (combat/arm).
+  local to_make = {}
+  -- (`names`: any one of them will do, the best by `value` first.)
+  local function lacks(names, n, value)
+    local can = {}
+    for _, name in ipairs(names) do
+      -- (By hand: a recipe with a fluid is a machine's.)
+      local r = handcraft.named(e, name)
+      if r and handcraft.can(e, r) then can[#can + 1] = name end
+    end
+    if value then
+      table.sort(can, function(a, b)
+        local x, y = value(a), value(b)
+        if x ~= y then return x > y end
+        return a < b
+      end)
+    end
+    if can[1] then to_make[#to_make + 1] = {names = can, n = n} return to_make[#to_make] end
+  end
+  local function lacks_rounds(cats)
+    local rounds = {}
+    for _, a in ipairs(arms.ammo_list()) do
+      if cats[a.category] and not threat.hits_area(a.name) then rounds[#rounds + 1] = a.name end
+    end
+    return lacks(rounds, 10, function(a) return ammo_value(a, enemies) end)
+  end
   local notes = {}
   local at, why_there = M.arm_target(rec, args)
   local enemies = threat.enemies(e.surface, e.force, at, threat.ARMING)
@@ -312,7 +344,12 @@ function M.arm(rec, args)
   if read and not held_gun and not better then
     local want = arms.hand_guns()
     local try = prototypes.item["submachine-gun"] and "submachine-gun" or want[1]
-    if try then missing[#missing + 1] = "gun: " .. why_not(e, try) end
+    if try then
+      missing[#missing + 1] = "gun: " .. why_not(e, try)
+      -- (Its rounds only with it: fetched for a gun that can't be had, they were taken for nothing, and again on the second round.)
+      local rounds = lacks({try}, 1) and lacks_rounds(categories_of(gunproto.attack(prototypes.item[try])))
+      if rounds then rounds.with = try end
+    end
   end
 
   -- Ammo for the gun in slot 1.
@@ -363,6 +400,7 @@ function M.arm(rec, args)
             if cats[a.category] then left = left or jobs.far_note(rec, a.name, 20, true) end
           end
           missing[#missing + 1] = "ammo: " .. (named and why_not(e, named) or "nothing this gun fires can be made") .. (left and (". " .. left) or "")
+          lacks_rounds(cats)
         end
       end
     end
@@ -405,7 +443,10 @@ function M.arm(rec, args)
     for _, a in ipairs(items_of_type("armor")) do
       if not top or armor_value(a, incoming) > armor_value(top, incoming) then top = a end
     end
-    if top then missing[#missing + 1] = "armor: " .. why_not(e, top) end
+    if top then
+      missing[#missing + 1] = "armor: " .. why_not(e, top)
+      lacks(items_of_type("armor"), 1, function(a) return armor_value(a, incoming) end)
+    end
   end
 
   -- Grids: the worn armor's, and the grid of a vehicle standing close.
@@ -476,7 +517,7 @@ function M.arm(rec, args)
   end
   local vehicle_guns, others = {}, 0
   local v, busy
-  if M.arm_vehicle then v, others, busy = M.arm_vehicle(rec, args.vehicle) end
+  if M.arm_vehicle then v, others, busy = M.arm_vehicle(rec, args.vehicle, args.chosen) end
   notes[#notes + 1] = busy
   if v and util.distance(v.position, e.position) <= defense_equipment.REACH then
     local filled = M.fill_vehicle(rec, v, enemies)
@@ -538,6 +579,7 @@ function M.arm(rec, args)
     vehicles = #vehicle_guns > 0 and vehicle_guns or nil,
     other_vehicles = others > 0 and (others .. " more vehicle(s) stand about, not armed; to arm one, get in it, ping it or call defense arm with vehicle=<name>") or nil,
     crafting = #crafting > 0 and crafting or nil,
+    to_make = #to_make > 0 and to_make or nil,
     missing = #missing > 0 and missing or nil,
     note = (#crafting > 0 and "Crafting started; call defense arm again when crafting_done arrives to equip it. " or "") ..
       table.concat(notes, "; "),

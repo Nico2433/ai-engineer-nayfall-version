@@ -90,6 +90,13 @@ end
 function M.standing_type(surface, force, type, p, radius)
   return surface.find_entities_filtered{type = type, force = force, position = p, radius = radius or 0.6, limit = 1}[1]
 end
+-- Room for a `name` near `from`: the first spot the game finds by each of `offsets` ({x, y}) in turn that `ok` takes, or nil.
+function M.room_near(surface, name, from, offsets, ok)
+  for _, at in ipairs(offsets) do
+    local p = surface.find_non_colliding_position(name, {from.x + at[1], from.y + at[2]}, 8, 1)
+    if p and ok(p) then return p end
+  end
+end
 
 -- Something changed that an engineer with nothing to do should look at again (autopilot's idle wait): research, a job or goal; with
 -- `entity`, that building put up or gone, which only its own force's engineers on its surface look at (M.built_rev), a bit later.

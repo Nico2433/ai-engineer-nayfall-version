@@ -24,6 +24,7 @@ local decide = require("scripts.job.supply_decide")
 local chest_spare = require("scripts.job.chest_spare")
 local jobs = shared.facade
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
+local jobs_policy = require("scripts.job.jobs_policy")
 local jobs_machines = require("scripts.job.jobs_machines")
 local making, fed_by_drill, takeable = jobs_machines.making, jobs_machines.fed_by_drill, jobs_machines.takeable
 local crafts = require("scripts.crew.crafts")
@@ -84,8 +85,7 @@ end
 -- (The force's places never count an own or given building: the shared sum leaves them out.)
 local function apart(rec, skip, given)
   for _, c in ipairs(given) do skip[c.unit_number] = true end
-  local own = rec.built or {}
-  return setmetatable(skip, {__index = function(_, unit) return own[unit] ~= nil end})
+  return setmetatable(skip, {__index = function(_, unit) return by_type.own(rec, unit) end})
 end
 
 -- The force's chests that hold `item`, for base_supply.far, by the index's reading (a minute old at most), or nil while there is none.
@@ -101,16 +101,16 @@ end
 
 -- Its own places for the long way (decide.makers), as machines: kept with the own view for its 30 ticks (`making` and `fed_by_drill` look at
 -- recipes and drills, which a few hundred own buildings make costly to ask every decision). Each is checked again when it's reached.
-local function own_makers(rec, item, exclude)
+local function own_makers(rec, item, exclude, between)
   local view = jobs_own_stock.kept_view(rec)
-  local key = item .. "|" .. tostring(exclude)
+  local key = item .. "|" .. tostring(exclude) .. "|" .. tostring(between)
   local found = view.items[key]
   if not found then
     local list = {}
     for _, m in ipairs(view.list) do
       if m.valid and m.unit_number ~= exclude and not base_supply.kit(rec, m) then
         local n, p = takeable(m, item), m.position
-        list[#list + 1] = {entity = m, unit = m.unit_number, x = p.x, y = p.y, n = n, makes = n <= 0 and (making(m, item) or fed_by_drill(m, item)) and true}
+        list[#list + 1] = {entity = m, unit = m.unit_number, x = p.x, y = p.y, n = n, makes = n <= 0 and (making(m, item) or between and jobs_machines.between_crafts(m, item) or fed_by_drill(m, item)) and true}
       end
     end
     found = {}
@@ -127,10 +127,11 @@ local function own_makers(rec, item, exclude)
 end
 
 -- What its own machines that are making `item` can bring of it, `most` at most: what a row that waits at them counts besides what lies.
-local function being_made(rec, item, most)
+-- `till`: for who waits to that tick and no longer.
+local function being_made(rec, item, most, till)
   local n, first = 0, nil
-  for _, p in ipairs(own_makers(rec, item)) do
-    local k = jobs_machines.brings(p.entity, item, most - n)
+  for _, p in ipairs(own_makers(rec, item, nil, till ~= nil)) do
+    local k = jobs_machines[till and "brings_by" or "brings"](p.entity, item, most - n, till)
     n, first = n + k, first or k > 0 and p.entity or nil
     if n >= most then break end
   end
@@ -173,9 +174,10 @@ end
 
 -- Where an order looks for `item`, the machines and chests alone (the long way's, decide.makers and decide.given), for who still goes round them
 -- itself. `exclude`: a unit number left out. `need`: a given chest far off only when what it gives of that many is worth the walk.
-function P.machines_with(rec, item, exclude, need)
+-- `between`: an assembler between crafts too, for a row that was planned to wait there (brings_by).
+function P.machines_with(rec, item, exclude, need, between)
   local out, have = {}, {}
-  for _, p in ipairs(own_makers(rec, item, exclude)) do out[#out + 1], have[p.unit] = p.entity, true end
+  for _, p in ipairs(own_makers(rec, item, exclude, between)) do out[#out + 1], have[p.unit] = p.entity, true end
   for _, p in ipairs(given_after(rec, item, exclude, have, need)) do out[#out + 1] = p.entity end
   return out
 end
@@ -211,12 +213,14 @@ end
 -- What stands at one place shares its way there (tiles a side).
 local PLACE = 16
 local function way_to(p) return math.floor(p.x / PLACE) .. "," .. math.floor(p.y / PLACE) end
--- Whether the way to `p` is sure death, and whether it was judged just now: once in the own view's 30 ticks for all that stands at one place.
+-- Whether the way to `p` is refused (calm: sure death for an order, three quarters of what it can take for its own work), and whether it was
+-- judged just now: once in the own view's 30 ticks for all that stands at one place.
 local function deadly(rec, p)
-  local view, at = jobs_own_stock.kept_view(rec), way_to(p)
+  local who = jobs_policy.by_itself(rec) and "work" or "order"
+  local view, at = jobs_own_stock.kept_view(rec), who .. way_to(p)
   view.ways = view.ways or {}
   local new = view.ways[at] == nil
-  if new then view.ways[at] = not how_near.may(rec.entity, {x = p.x, y = p.y}, "work").go end
+  if new then view.ways[at] = not how_near.may(rec.entity, {x = p.x, y = p.y}, who).go end
   return view.ways[at], new
 end
 
@@ -273,7 +277,7 @@ function P.where(rec, ask)
   local row = decide.row(ask.row, ask.by)
   local item, need, quality = ask.item, ask.need or 1, ask.quality or "normal"
   local id, here, on = {name = item, quality = quality}, rec.entity.position, base_supply.on()
-  local skip, spare = skipped(ask.exclude), row.keeps == "left" and (ask.look and ask.look.spare or chest_spare.counter(rec))
+  local skip, spare = skipped(ask.exclude), row.keeps == "left" and (ask.look and ask.look.spare or chest_spare.counter(rec, ask.feeds))
 
   local look = ask.look
   if look then
@@ -358,7 +362,7 @@ function P.where(rec, ask)
   -- (Its own and the given ones that it leaves before what the force's hand refuses.)
   if a.state == "no" then
     local p, code = a.no and a.no.place, a.no and a.no.code
-    a.no = p and {code = code, have = p.n, at = {name = p.entity.name, x = p.x, y = p.y}, tiles = (code == "far" or code == "death") and math.floor(choice.between(p, here)) or nil}
+    a.no = p and {code = code, have = p.whose == "force" and holding(p.entity, id) or p.n, at = {name = p.entity.name, x = p.x, y = p.y}, tiles = (code == "far" or code == "death") and math.floor(choice.between(p, here)) or nil}
       or refused and {code = refused.code, have = refused.have, setting = refused.setting, at = refused.at} or {code = "none"}
     a.no.item, a.no.n = item, a.short
   end
@@ -582,7 +586,7 @@ function P.take_steps(rec, item, left, steps, opts)
   end
   if kit == "first" then from_kit() end
   if left <= 0 then return left, fetched, false end
-  local a = P.where(rec, {item = item, need = left, quality = quality, row = row, exclude = opts.exclude, at = at, anyway = opts.anyway, most = opts.most, look = opts.look, by = opts.by, made_of = opts.made_of})
+  local a = P.where(rec, {item = item, need = left, quality = quality, row = row, exclude = opts.exclude, at = at, anyway = opts.anyway, most = opts.most, look = opts.look, by = opts.by, made_of = opts.made_of, feeds = opts.feeds})
   if a.state == "wait" then
     -- (Nothing brought is not "none": only who says so (`opts.part`) may go on with it.)
     if not opts.part then refuse() end
@@ -590,17 +594,17 @@ function P.take_steps(rec, item, left, steps, opts)
   end
   local stops = a.lines
   if steps and not a.round then choice.route(stops, at or rec.entity.position) end
-  local more = {exclude = skipped(opts.exclude), row = cell.again or row, by = opts.by, made_of = opts.made_of, quality = quality}
+  local more = {exclude = skipped(opts.exclude), row = cell.again or row, by = opts.by, made_of = opts.made_of, feeds = opts.feeds, quality = quality}
   for _, src in ipairs(stops) do add(src, more) end
   if kit == "last" and left > 0 then from_kit() end
   -- (Then its own machines that are making it are waited at, for what they can bring of it: a `collect` step, as an order's is.)
   if (cell.waits or opts.waits) and cell.lists ~= false and left > 0 and not opts.most and not quality then
-    local n, m = being_made(rec, item, left)
+    local n, m = being_made(rec, item, left, opts.waits)
     if n > 0 then
       -- (With where it waits: a list's steps say where they go.)
       if steps then
         local p = m.position
-        -- (`watch`: arming's: it is said, and enemies near end it.)
+        -- (`watch`: arming's, to that tick at most: it is said, and enemies near end it.)
         steps[#steps + 1] = {action = "collect", item = item, count = n, wait = true, x = p.x, y = p.y, watch = opts.waits or nil,
           no_kit = opts.by ~= rec.owner or nil}
       end

@@ -7,17 +7,50 @@ local sorted = require("scripts.core.sorted")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
 local base_supply = require("scripts.job.base_supply")
+local news = require("scripts.crew.news")
+local words = require("scripts.words.init")
 
 local P = {}
 
 function P.init(M)
-  -- What a goal whose part has something on its spot, which stays, answers: nil and why. One being built is blocked (no nest is blamed for
-  -- it); a finished one only says it.
-  function M.ground_taken(rec, goal, why)
-    why = why .. ": clear it, then resume goal " .. goal.id
+  -- Something stays on a goal's part's spot (`facts`: the stage's). The one rule: a goal that never stood is blocked and goes on once its plan
+  -- fits (ground_free); one that stood keeps its status, says it once and shows it until it is gone (cells_places: still_taken). Gives the reason: a code and facts.
+  function M.ground_words(rec, goal, facts)
+    local why = {code = "ground_taken_resume", because = {code = "part_ground", stands = facts, label = facts.label, more = facts.more}, goal = goal.id,
+      stood = M.stood(goal) or nil}
     goal.ground_taken = game.tick
+    if M.stood(goal) then
+      local key = facts[1].thing .. " " .. facts[1].x .. "," .. facts[1].y
+      if not (goal.ground and goal.ground.key == key) then news.tell(rec, words.say({code = "goal_ground", goal = goal.id, because = why})) end
+      goal.ground = {key = key, why = why, facts = facts}
+    end
+    return why
+  end
+
+  -- What a goal outside `build` answers then: nil and why. One being built is blocked; a finished one only says it.
+  function M.ground_taken(rec, goal, facts)
+    local why = M.ground_words(rec, goal, facts)
     if goal.status == "ACTIVE" then M.block(rec, goal, "NO_PLACEMENT", why) end
     return nil, why
+  end
+
+  -- A goal that stood and whose part has something on its spot goes on with its other parts, like every other kind, unless its kind has a
+  -- row here: then it is stopped, and offers this. (The owner's to decide for a column.)
+  local STOOD_BLOCKS = {column = {code = "machines_stay"}}
+
+  -- Whether `goal`, of `kind`, is stopped for `why` by its row (then nothing goes on; one stopped already keeps its own reason).
+  function M.ground_blocks(rec, goal, kind, why)
+    local offer = STOOD_BLOCKS[kind]
+    if offer and goal.status ~= "BLOCKED" then
+      goal.was_complete, goal.ground_taken = true, game.tick
+      M.block(rec, goal, "NO_PLACEMENT", words.wrap(why, {code = offer.code}))
+    end
+    return offer ~= nil
+  end
+
+  -- Whether what stood on a part's spot, which the goal was blocked for, is gone: its own plan fits again.
+  function M.ground_free(rec, goal)
+    return goal.ground_taken ~= nil and M.blocked_by(goal, "NO_PLACEMENT") and M.plan_fits(rec, goal)
   end
 
 

@@ -30,6 +30,7 @@ mod state;
 mod tiers;
 mod waits;
 mod walks;
+mod words_said;
 
 // (Borrowed by the suite `building`: the same clean ground and the same robot network.)
 pub(super) use columns::RUN;
@@ -281,11 +282,13 @@ async fn body(server: &Server) -> R<()> {
     place::plan_poles(server).await?;
     owners::block_bonus(server).await?;
     owners::take_bonus(server).await?;
+    owners::goal_recipe(server).await?;
     owners::research_first(server).await?;
     owners::chance_told(server).await?;
     waits::starved_maker(server).await?;
     waits::spare_maker(server).await?;
     waits::set_aside(server).await?;
+    waits::one_rate(server).await?;
     waits::sent_for(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
     // column is found there; with no room at all the answer says what the owner can do.

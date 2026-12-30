@@ -106,7 +106,7 @@ flowchart TD
 | `stay` | `combat/sally.lua` `holds`; `combat/guards.lua` `decide` | `defense/sally-two` |
 | `go` | `combat/sally.lua` `go`; `combat/clear_job.lua` `sally_arm`, `sally_fill` | `defense/sally` |
 | `hunt`, `done` | `combat/clear_job.lua` `sally_go`, `hunt` | `defense/sally`, `defense/hunt` |
-| `fail` | `combat/clear_stages.lua` `hurt`; `combat/clear_walk.lua` `safe_spot` | `defense/c79-hunt` |
+| `fail` | `combat/clear_stages.lua` `hurt`; `combat/clear_walk.lua` `flee_spot` | `defense/c79-hunt`, `defense/huntfar` |
 
 ## Clear: an order to take nests
 

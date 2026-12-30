@@ -91,6 +91,48 @@ pub(super) async fn mined(w: &World<'_>) -> R<String> {
     ))
 }
 
+/// A drill of a finished outpost destroyed and a chest of the player's put where it was: the outpost goes on mining, says once what
+/// stands where and shows it (never "resume"), and puts the drill back when the spot is free.
+pub(super) async fn covered(w: &World<'_>) -> R<String> {
+    let c = "outposts/covered";
+    let (x, y) = block_with_kits(w).await?;
+    let want = json!({"resource": "iron-ore", "per_second": 0.5, "x": x, "y": y});
+    let (id, _) = mine(c, w, want).await?;
+    let g = until(w, &id).await?;
+    check!(c, g["status"] == "COMPLETE", "{g}");
+    in_mod(w, "local n = mod('crew.news') local was = n.tell storage.t_told = 0 n.tell = function(r, text, asks) if text:find('stands where', 1, true) then storage.t_told = storage.t_told + 1 end return was(r, text, asks) end rcon.print(1)").await?;
+    let n = in_goal(w, &id, "local p = O.drills[1] local d = s.find_entities_filtered{name = O.drill.entity, position = p, radius = 0.5}[1] local at = d.position d.die() storage.t_chest = assert(s.create_entity{name = 'wooden-chest', position = {at.x - 0.5, at.y - 0.5}, force = 'player'}) rcon.print(#O.drills)", &[]).await?;
+    let shown = until_stop(w, &id, |g| stringify(g).contains("stands where")).await?;
+    let said = stringify(&shown);
+    check!(
+        c,
+        said.contains("stands where") && !said.contains("resume") && shown["status"] == "COMPLETE",
+        "shown: {said}"
+    );
+    after_a_minute(w, &id).await?;
+    let st = state(w, &id).await?;
+    let told = in_mod(w, "rcon.print(storage.t_told)").await?;
+    check!(
+        c,
+        num(&st["working"]) >= 1.0 && number(&told) == 1.0,
+        "goes on mining, said once: told {told}, {st}"
+    );
+    in_mod(w, "storage.t_chest.destroy() rcon.print(1)").await?;
+    let back = until_stop(w, &id, |g| !stringify(g).contains("stands where")).await?;
+    check!(
+        c,
+        !stringify(&back).contains("stands where"),
+        "still shown: {back}"
+    );
+    let st = state(w, &id).await?;
+    check!(
+        c,
+        num(&st["drills"]) == number(&n),
+        "the drill back: {n} drills, {st}"
+    );
+    Ok("the drill's spot covered: said once, mining goes on, put back".to_string())
+}
+
 /// Run dry before it was ever measured: blocked with the reason, not ACTIVE for ever.
 pub(super) async fn mined_verifying(w: &World<'_>) -> R<String> {
     let c = "outposts/mined-verifying";

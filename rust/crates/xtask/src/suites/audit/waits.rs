@@ -399,6 +399,28 @@ pub(super) async fn set_aside(server: &Server) -> R<()> {
     .await
 }
 
+/// Technologies waiting on an import all fall back to the first pack nothing makes: one need, asked at one figure (each
+/// asked at its own lab time's, and the two threw each other's plan away).
+pub(super) async fn one_rate(server: &Server) -> R<()> {
+    case(
+        server,
+        "one_rate",
+        r#"storage.goals, storage.milestones = {}, nil rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}}
+        local A = mod('autopilot') local w, asked, rate, planned = A.survey(rec), {}, A.autonomous_rate, G.planned
+        A.autonomous_rate = function(_, _, t) return t and t.research_unit_energy / 60 or 5 end
+        G.planned = function(_, item, per) asked[#asked + 1] = item .. ' ' .. per return false end
+        local ok, err = pcall(function()
+          for _, n in ipairs({'automation', 'rocket-silo'}) do
+            A.carry_out(rec, w, {kind = 'import', key = 'import:' .. n, tech = n, needs = {'iron-plate'}, text = n})
+          end
+        end)
+        A.autonomous_rate, G.planned = rate, planned
+        assert(ok, tostring(err))
+        assert(#asked == 2 and asked[1] == asked[2], 'asked: ' .. table.concat(asked, '; '))"#,
+    )
+    .await
+}
+
 /// What it was sent for isn't what it makes its armor of: forty-five plates an order took from a chest, then as many keep-busy went for,
 /// stay plates; with an enemy near it is alive first.
 pub(super) async fn sent_for(server: &Server) -> R<()> {

@@ -120,11 +120,6 @@ function M.holding(machine)
     or machine.type == "furnace" and machine.get_recipe() ~= nil
 end
 
--- Whether `rec` may change `machine`'s recipe: none set, or its own. (Somebody else's, set by them, is left as it is.)
-function M.may_set(rec, machine)
-  return machine.get_recipe() == nil or (rec.built or {})[machine.unit_number] == machine
-end
-
 -- Why a machine's work won't go on by itself (someone has to see to it), or nil.
 function M.stalled(machine)
   if machine.frozen then return "is frozen (warm it)" end
@@ -133,6 +128,14 @@ function M.stalled(machine)
   if machine.prototype.electric_energy_source_prototype and not machine.electric_network_id then
     return "isn't connected to any power"
   end
+end
+
+-- The share of its full speed `machine`'s power allows now: what its network gives of what is asked of it. 1: it runs on no network;
+-- 0: it is on none, or on one that gives nothing.
+function M.pace(machine)
+  if not machine.prototype.electric_energy_source_prototype then return 1 end
+  local sub = machine.electric_network
+  return sub and sub.parent_network.flow_last_tick.consumption_satisfaction or 0
 end
 
 -- When a machine is no longer producing, THE one rule: nothing finished for M.patience(it) ticks - two of its crafts, at

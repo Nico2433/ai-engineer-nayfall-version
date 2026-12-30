@@ -23,9 +23,42 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("threeways") {
         session.server(options(), three_ways).await?;
     }
+    if wanted("huntfar") {
+        session.server(options(), hunt_far).await?;
+    }
     if wanted("judges") {
         session.server(options(), judges).await?;
     }
+    Ok(())
+}
+
+/// A hunt 500 tiles from home, hurt, with no turret and nobody on the way home: it gets away as far as a flight would, not home.
+async fn hunt_far(server: &Server) -> R<()> {
+    let case = "defense/huntfar";
+    kitnext::world(server).await?;
+    clean(server, 500, true).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface \
+        e.get_inventory(defines.inventory.character_guns)[1].set_stack{name='submachine-gun'} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{name='firearm-magazine',count=50} \
+        s.request_to_generate_chunks({256,0},10) s.force_generate_chunk_requests() local tiles={} for x=-40,579 do for y=-24,23 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
+        for _,o in pairs(s.find_entities_filtered{area={{-40,-24},{580,24}}}) do if o~=e and o.valid then o.destroy() end end e.force.chart(s,{{-40,-24},{580,24}}) \
+        for i=-1,1 do local u=s.create_entity{name='medium-biter',position={525,i*3},force='enemy'} u.disabled_by_script=true end \
+        e.health=80 local j=mod('combat.clear_walk').hunt_job({x=525,y=0},3) j.kind='clear' r.job=j storage.set_out=game.tick rcon.print(1)").await?;
+    let mut got = String::new();
+    for _ in 0..150 {
+        wait_ticks(server, 30).await?;
+        got = say(server, "local r=storage.engineers[0] local j=r.job while j and j.kind~='clear' do j=j.aside end local e=r.entity \
+            local ev=storage.events[#storage.events] rcon.print((j and 'going' or 'over')..' '..math.floor(500-e.position.x)..' '..math.floor((game.tick-storage.set_out)/60)..' '..(j and tostring(j.stage) or serpent.line(ev and ev.data,{comment=false}):sub(1,200)))").await?;
+        if got.starts_with("over") {
+            break;
+        }
+    }
+    println!("table\thuntfar\t{got} (tiles toward home, seconds)");
+    let tiles = got.split(' ').nth(1).and_then(|n| n.parse::<i64>().ok());
+    check!(
+        case,
+        got.starts_with("over") && tiles.is_some_and(|t| t < 200),
+        "the flight from a hunt ends when nobody is after it: {got} (tiles toward home, seconds)"
+    );
     Ok(())
 }
 
@@ -200,10 +233,11 @@ async fn sent_again(server: &Server) -> R<()> {
     until(server, "it goes by itself, armed", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
     modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
     wait_ticks(server, 60).await?;
+    // (Before the new body: a way with nobody on it the mod sets out on by itself, and that trip's figures would be the last ones.)
+    sleepers(server, 28, 20).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     modl(server, ARMED).await?;
-    sleepers(server, 28, 20).await?;
     refused_as_died(&feed, "with the same gun").await?;
 
     // And with fish: what heals isn't a stronger body because the way got longer under fire.
@@ -214,10 +248,11 @@ async fn sent_again(server: &Server) -> R<()> {
     until(server, "it goes by itself, with fish", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
     modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
     wait_ticks(server, 60).await?;
+    // (Before the new body: a way with nobody on it the mod sets out on by itself, and that trip's figures would be the last ones.)
+    sleepers(server, 28, 20).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     modl(server, FISH).await?;
-    sleepers(server, 28, 20).await?;
     refused_as_died(&feed, "with the same fish").await?;
     Ok(())
 }
@@ -251,7 +286,7 @@ async fn clean(server: &Server, x: i32, armor: bool) -> R<()> {
 }
 
 /// Where each of the three answers sends it from (40, 0), three small biters 12 tiles east of it, home at the spawn (0, 0): the
-/// reaction's refuge (read off its job), a trip's (`calm.refuge`) and a clear that flees (read off its job). Tiles from where it
+/// reaction's refuge (read off its job), a trip's (`knowledge/refuge.back`) and a clear that flees (read off its job). Tiles from where it
 /// stands, east and south.
 async fn three_ways(server: &Server) -> R<()> {
     kitnext::world(server).await?;
@@ -278,7 +313,7 @@ async fn three_ways(server: &Server) -> R<()> {
         modl(server, &format!(
             "local r=storage.engineers[0] local e=r.entity local s=e.surface {setup}\
              for i=-1,1 do local u=s.create_entity{{name='small-biter',position={{52,i}},force='enemy'}} u.disabled_by_script=true end \
-             local C=mod('knowledge.calm') local p=C.refuge(e,{{x=0,y=0}}) \
+             local p=mod('knowledge.refuge').back(e,{{x=0,y=0}}) \
              storage.trip_way=p.x-e.position.x storage.trip_way_y=p.y-e.position.y \
              r.job={{kind='evade',defense='evade',started=game.tick,last_seen=game.tick,stance='retreating',keep='retreating'}} rcon.print(1)"
         ))
@@ -299,6 +334,28 @@ async fn three_ways(server: &Server) -> R<()> {
         )
         .await?;
         println!("table\tthreeways\t{name}\t{reaction}\t{trip}\t{clear}");
+        // (The clear flees to the turrets a flight would take, not 40 tiles away from whoever is near.)
+        if name == "turret 80" {
+            let x = clear
+                .trim_start_matches('(')
+                .split(',')
+                .next()
+                .unwrap_or("");
+            check!(
+                "defense/threeways",
+                x.parse::<i64>().is_ok_and(|x| x <= -70),
+                "a clear that flees goes to the turret 80 off: {clear}"
+            );
+        }
+        // (Farther than 100 tiles is a refuge too.)
+        if name == "turret 150" {
+            let x = say(server, "rcon.print(math.floor(storage.trip_way))").await?;
+            check!(
+                "defense/threeways",
+                x.trim().parse::<i64>().is_ok_and(|x| x <= -140),
+                "a trip that turns back goes to the turret 150 off: {x}"
+            );
+        }
     }
     Ok(())
 }

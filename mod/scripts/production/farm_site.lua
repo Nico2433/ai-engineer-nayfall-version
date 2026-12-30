@@ -205,8 +205,10 @@ function P.init(M, shared)
     end)
     -- (By where it drops: an inserter's targets are only set once it has run.)
     for _, ins in ipairs(inserters) do
-      local drop = ins.drop_target or surface.find_entities_filtered{position = ins.drop_position, force = e.force,
-        type = containers.CHEST_TYPES}[1]
+      local drop
+      for _, to in ipairs(feeders.into(ins)) do
+        if containers.is_chest(to.type) then drop = to break end
+      end
       local ii = ins.prototype.items_to_place_this
       local ci = drop and drop.prototype.items_to_place_this
       if drop and containers.is_chest(drop.type)

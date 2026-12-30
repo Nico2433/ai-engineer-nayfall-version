@@ -2,6 +2,7 @@
 local rates = require("scripts.core.rates")
 local drills = require("scripts.core.drills")
 local smelter = require("scripts.core.smelter")
+local status = require("scripts.core.status")
 local containers = require("scripts.core.containers")
 local jobs_find = require("scripts.job.jobs_find")
 local feeders = require("scripts.core.feeders")
@@ -218,6 +219,25 @@ local function between_crafts(machine, item)
   return short and recipe or nil
 end
 
+-- The same by tick `till`, for who waits no longer (arming): as far as its crafts get by then at the speed its power allows, and nothing
+-- of a machine that stands (no power, no fuel) or that an arm empties (each is gone before it can be taken). An assembler between crafts
+-- with its next on the way gives that one.
+local function brings_by(machine, item, want, till)
+  local recipe, between = making(machine, item), nil
+  if not recipe then
+    between = between_crafts(machine, item)
+    recipe = between
+  end
+  if not recipe or feeders.emptied(machine) then return 0 end
+  -- (A brownout only slows it: `cause` says "has no power" of that too.)
+  local pace = smelter.pace(machine)
+  if pace <= 0 or smelter.stalled(machine) or smelter.cause(machine) and status.kind(machine.status) ~= "power" then return 0 end
+  local crafts = math.floor((till - game.tick) / (recipe.energy / (machine.crafting_speed * pace) * 60) + machine.crafting_progress)
+  if between then crafts = math.min(crafts, 1) end
+  local n = math.floor(crafts * rates.yield(recipe, item, rates.standing_bonus(machine, recipe)) + 0.001)
+  return math.min(between and want or brings(machine, item, want), n)
+end
+
 -- `inside` (take): wait only for what the machine can make of what was in it when the engineer got there. One an inserter
 -- keeps fed never stops, and is somebody's production: what is ready is taken and the job goes on (`job.still_made`).
 local function keep_waiting(rec, job, machine, item, wanted, inside)
@@ -265,7 +285,7 @@ P.fed_by_drill = fed_by_drill
 P.unset = unset
 P.keep_waiting = keep_waiting
 P.making = making
-P.brings = brings
+P.brings, P.brings_by, P.between_crafts = brings, brings_by, between_crafts
 P.output_blocked = output_blocked
 P.short_input = short_input
 P.takeable = takeable

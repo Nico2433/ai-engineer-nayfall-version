@@ -12,6 +12,7 @@ local site = require("scripts.knowledge.site")
 local memory = require("scripts.crew.memory")
 local stash = require("scripts.production.stash")
 local ledger = require("scripts.knowledge.goals_ledger")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -264,7 +265,7 @@ function P.init(M, shared)
 
   -- What the farm still needs placed: {item, {position, direction}} (the pole line, the tower, the chest, the
   -- inserter (after what it takes from and drops into), the tower's pole).
-  local function places(F)
+  function M.places(F)
     local S = F.site
     local out = {}
     for _, p in ipairs(S.line or {}) do out[#out + 1] = {p.item or F.pole, {position = p}} end
@@ -283,7 +284,7 @@ function P.init(M, shared)
   local function own_chest(rec, F, surface)
     local chest = F.site and find(surface, F.chest, F.site.chest, rec.entity.force)
     if not chest then return nil end
-    if not F.chest_unit and (rec.built or {})[chest.unit_number] == chest then F.chest_unit = chest.unit_number end
+    if not F.chest_unit and by_type.own(rec, chest.unit_number) then F.chest_unit = chest.unit_number end
     return F.chest_unit == chest.unit_number and chest or nil
   end
 
@@ -372,7 +373,7 @@ function P.init(M, shared)
         (s.reused and " (its inserter and chest already there)" or "") .. ". Not automated yet: moving the harvest on to furnaces." ..
         (F.loop and (" Building a seed loop too: a burner assembler makes " .. F.seed .. " from part of the " .. goal.item ..
           " and returns it to this tower; I keep its " .. F.loop.fuel .. " chests stocked.")
-        or (F.no_loop and (" No seed loop: " .. F.no_loop .. ".") or "")))
+        or (F.no_loop and (" No seed loop: " .. words.say(F.no_loop) .. ".") or "")))
     else
       h.tell(rec, "Farming " .. goal.item .. ": a " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ", " .. s.cells ..
         " of " .. s.total .. " cells plantable" .. (s.bonus > 0 and (" (planet preference +" .. s.bonus .. ")") or "") ..
@@ -426,7 +427,7 @@ function P.init(M, shared)
         if action or why then return action, why end
       end
     end
-    local list = places(F)
+    local list = M.places(F)
     local missing = {}
     for _, pl in ipairs(list) do
       if not find(surface, pl[1], pl[2].position, F.force) then missing[pl[1]] = (missing[pl[1]] or 0) + 1 end
@@ -451,8 +452,12 @@ function P.init(M, shared)
       local takes = goals.starter_takes(e, F.home or e.position, wants)
       if #takes > 0 then return job(goal, takes, "taking the " .. goal.item .. " farm's parts from the starter chest") end
       -- The tower at hand goes up at once (with its seeds and fuel), before the parts still to be made.
+      -- (Its ground is asked first, the tower alone: the rest may not be at hand yet.)
       if not tower and e.get_item_count(F.tower) > 0 then
-        return job(goal, primed({{action = "place", item = F.tower, x = t.x, y = t.y, seed = F.seed}}), "placing the " .. F.tower .. " for " .. goal.item)
+        local how, steps, more = h.stage(rec, w, {label = goal.item .. " farm", places = {{F.tower, {position = t, seed = F.seed}}}, row = "goal"})
+        if how == "wait" then return steps, more end
+        if how == "taken" then return goals.ground_taken(rec, goal, steps) end
+        if how == "trip" then return job(goal, primed(steps), "placing the " .. F.tower .. " for " .. goal.item) end
       end
       -- (A loop's new arms are primed with its fuel as they're placed.)
       local extra = F.loop and missing[F.inserter] and {{F.loop.fuel, util.PRIME_FUEL * missing[F.inserter]}} or nil

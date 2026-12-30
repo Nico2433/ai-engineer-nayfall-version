@@ -49,6 +49,10 @@ require("scripts.production.fluid_line_verify").init(M, shared)
 require("scripts.production.fluid_line_outlets").init(M, shared)
 
 -- (Its other machines take what the base supplies, though its view says its pump feeds it.)
-goal_kinds.add("fluid", {stays = true, tells_fed = true, resource = function(goal) return goal.fluid.fluid end})
+goal_kinds.add("fluid", {stays = true, tells_fed = true, resource = function(goal) return goal.fluid.fluid end,
+  places = function(rec, goal)
+    local b, e = goal.block, rec.entity
+    return b and M.places(b, e.surface, e.force, goal, rec) or nil
+  end})
 
 return M

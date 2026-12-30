@@ -115,8 +115,7 @@ local function nestless(surface, force)
       if not auto.control or (control and control.size > 0) or (not control and gen.default_enable_all_autoplace_controls) then return false end
     end
   end
-  local hostile = enemies.forces(force)
-  return #hostile == 0 or surface.count_entities_filtered{type = "unit-spawner", force = hostile, limit = 1} == 0
+  return not enemies.any_nest(surface, force)
 end
 
 -- Measure: per chunk of nests, how many chunk steps away the nearest polluted chunk is.

@@ -3,6 +3,8 @@
 use super::*;
 
 pub(super) mod hand;
+mod making;
+mod onelist;
 
 /// The foes at (0, 70) a table is read against; "nobody" has none.
 const FOES: [(&str, &str, u32); 3] = [
@@ -428,6 +430,13 @@ async fn waits(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()>
         "read\tarmwaits\tchests_looked_at {}\tfetching {}\tmine {}\tchest {}",
         answer["chests_looked_at"], answer["fetching"], after["mine"], after["chest"]
     );
+    if !answer["chests_looked_at"].is_null()
+        || !answer["not_fetched"]
+            .as_str()
+            .is_some_and(|s| s.contains("waits while I refuel"))
+    {
+        bad.push(format!("armwaits: {answer}"));
+    }
     modl(
         server,
         "mod('jobs').take_back(storage.engineers[0]) rcon.print(1)",
@@ -466,35 +475,6 @@ async fn urgent(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()
     Ok(())
 }
 
-/// No gun, the parts for one in the pack, the kit off: where the made gun ends up.
-async fn made(server: &Server, feed: &mut Feed) -> R<()> {
-    reset(server, feed).await?;
-    give(server, "{{'iron-plate',30},{'copper-plate',5}}").await?;
-    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
-    server.lua("game.speed=5 rcon.print(1)").await?;
-    let empty = server
-        .until("armmade: the craft done", 60.0, async || {
-            let n = num(server, &format!("rcon.print({E}.crafting_queue_size)")).await?;
-            Ok((n == 0.0).then_some(()))
-        })
-        .await;
-    wait_ticks(server, 600).await?;
-    server.lua("game.speed=1 rcon.print(1)").await?;
-    let slots = modl(server, SLOTS).await?;
-    let packed = num(
-        server,
-        &format!("rcon.print({E}.get_main_inventory().get_item_count('submachine-gun'))"),
-    )
-    .await?;
-    println!(
-        "read\tarmmade\tnote {}\tqueue_empty {}\tslots {}\tgun_in_pack {packed}",
-        answer["note"],
-        empty.is_ok(),
-        slots.trim()
-    );
-    Ok(())
-}
-
 /// Two tanks, one grid's worth of pieces, none named: what arming does with them, and then a clear.
 async fn two(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     reset(server, feed).await?;
@@ -530,24 +510,9 @@ async fn two(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
         .await?;
     let cleared = feed.game.tool("clear", json!({"x": 0, "y": 90})).await?;
     server.lua("game.speed=3 rcon.print(1)").await?;
-    // (The handles are the scenario's: the mod is asked for the unit number.)
-    let first = num(server, "rcon.print(storage.lv_t1.unit_number)").await?;
-    let sat = server
-        .until("armtwo: in a tank", 60.0, async || {
-            let n = modl(
-                server,
-                "local v=storage.engineers[0].entity.vehicle rcon.print(v and v.unit_number or 0)",
-            )
-            .await?;
-            let n: f64 = n.trim().parse().map_err(|e| format!("armtwo: {e}: {n}"))?;
-            Ok((n > 0.0).then_some(if n == first {
-                "the first tank"
-            } else {
-                "the second tank"
-            }))
-        })
-        .await;
+    let sat = hand::seat(server).await?;
     let after = server.lua(grids).await?;
+    hand::fitted("armtwo", sat.as_ref().ok().copied(), &after, bad);
     println!(
         "read\tarmtwo\tclear\tin {}\tgrid pieces {}\tok {}\tanswer {}",
         sat.unwrap_or("none"),
@@ -561,41 +526,11 @@ async fn two(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     );
     server.lua("game.speed=1 rcon.print(1)").await?;
     feed.game.tool("stop", json!({})).await?;
-    server
-        .lua("for _,k in ipairs({'lv_t1','lv_t2'}) do if storage[k].valid then storage[k].set_driver(nil) storage[k].destroy() end end rcon.print(1)")
-        .await?;
-    Ok(())
+    server.lua(hand::NO_TANKS).await?;
+    hand::two_fetch(server, feed, bad).await
 }
 
-/// The kit on and nothing to do, a gun, ammo and armor 20 tiles away: two minutes later.
-async fn alone(server: &Server, feed: &mut Feed) -> R<()> {
-    reset(server, feed).await?;
-    chest(
-        server,
-        "lv",
-        20.5,
-        0.5,
-        "{{'submachine-gun',1},{'firearm-magazine',200},{'heavy-armor',1}}",
-    )
-    .await?;
-    role(server, 20.5, 0.5, "kit").await?;
-    set_kit(server, true).await?;
-    server.lua("game.speed=10 rcon.print(1)").await?;
-    wait_ticks(server, 2 * 3600).await?;
-    set_kit(server, false).await?;
-    server.lua("game.speed=1 rcon.print(1)").await?;
-    let after = stock(server).await?;
-    let worn = modl(server, "local a=storage.engineers[0].entity.get_inventory(defines.inventory.character_armor)[1] rcon.print(a.valid_for_read and a.name or 'none')").await?;
-    println!(
-        "read\tarmalone\tmine {}\tworn {}\tchest {}",
-        after["mine"],
-        worn.trim(),
-        after["chest"]
-    );
-    Ok(())
-}
-
-/// The eleven scenes, run with the other cases of `armlevels`.
+/// The scenes, run with the other cases of `armlevels`.
 pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     if wanted("armwaits") {
         waits(server, feed, bad).await?;
@@ -606,6 +541,15 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     if wanted("armheld") {
         hand::held(server, feed, bad).await?;
     }
+    if wanted("armready") {
+        making::ready(server, feed, bad).await?;
+    }
+    if wanted("armtwice") {
+        making::twice(server, feed, bad).await?;
+    }
+    if wanted("armbrings") {
+        making::brings(server, feed, bad).await?;
+    }
     if wanted("armfull") {
         hand::full(server, feed, bad).await?;
     }
@@ -615,6 +559,7 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     if wanted("armpays") {
         hand::pays(server, feed, bad).await?;
     }
+    hand::beside(server, feed, bad).await?;
     if wanted("armstray") {
         hand::stray(server, feed, bad).await?;
     }
@@ -622,13 +567,19 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         hand::made_once(server, feed, bad).await?;
     }
     if wanted("armmade") {
-        made(server, feed).await?;
+        hand::made(server, feed, bad).await?;
+    }
+    if wanted("armparts") {
+        hand::parts(server, feed, bad).await?;
     }
     if wanted("armtwo") {
         two(server, feed, bad).await?;
     }
     if wanted("armalone") {
-        alone(server, feed).await?;
+        hand::alone(server, feed, bad).await?;
+    }
+    if wanted("armholds") {
+        onelist::scene(server, feed, bad).await?;
     }
     Ok(())
 }
@@ -698,7 +649,7 @@ async fn support(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<(
 /// Whether this run reads the tables with the owner's whole mods folder: only when it names one of them and `FACTORIO_MODS` is set
 /// (never by the default run: 280 mods).
 fn modded() -> Option<std::ffi::OsString> {
-    let named = ["armmain", "armkind", "armsupport"]
+    let named = ["armmain", "armkind", "armsupport", "armholds"]
         .iter()
         .any(|c| opt_in(c));
     std::env::var_os("FACTORIO_MODS").filter(|_| named)
@@ -710,7 +661,9 @@ pub(super) async fn tables(session: &Session) -> R<()> {
     if wanted("armsupport") && !support {
         super::super::no_mods("armsupport");
     }
-    if !(wanted("armmain") || wanted("armkind") || support) {
+    // (The one-list property is played here only for a mod set's own guns and gear: without mods it runs with the other hand cases.)
+    let holds = wanted("armholds") && modded().is_some();
+    if !(wanted("armmain") || wanted("armkind") || support || holds) {
         return Ok(());
     }
     let mut o = StartOptions::port(ports::DEFENSE_ARMCHESTS);
@@ -777,6 +730,9 @@ async fn read(server: &Server) -> R<()> {
         println!("read\twide\t{line}");
     }
     let mut bad = Vec::new();
+    if wanted("armholds") && modded().is_some() {
+        onelist::scene(server, &mut feed, &mut bad).await?;
+    }
     if wanted("armmain") {
         main_gun(server, &mut feed, &mut bad).await?;
     }

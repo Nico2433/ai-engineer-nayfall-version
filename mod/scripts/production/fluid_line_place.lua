@@ -230,18 +230,19 @@ function P.init(M, shared)
       local variants = goal.fluid_variant
       goal.fluid_variant = nil
       goal.fluid_cache = nil
-      local hint = ""
+      local reason = {code = "line_layout", because = S.why, variants = variants}
       -- (Only want of room or of yield gets better with fewer machines: not a well or a shore that isn't there.)
       if goal.fluid.graph and (goal.fluid.units or 1) > 1 and goal.fluid.ask_rate and FEWER_HELPS[S.code]
           and not S.no_shore then
         -- (A layout of fewer machines: about the rate with one machine less.)
-        hint = "; ask for at most " .. util.rate_text_down(goal.fluid.ask_rate * (goal.fluid.units - 1) / goal.fluid.units) .. " (a layout of fewer machines)"
+        reason.fewer = goal.fluid.ask_rate * (goal.fluid.units - 1) / goal.fluid.units
       end
-      if variants and variants > 0 then hint = " (" .. (variants + 1) .. " layouts tried)" .. hint end
-      local why = words.say(S.why)
-      return nil, S.code, (S.row and (S.row.net and ("net " .. S.row.ni .. " of " .. #goal.fluid.nets .. " (the " .. goal.fluid.nets[S.row.ni].fluid .. " of stage " .. goal.fluid.nets[S.row.ni].stage .. "): " .. why)
-        or S.row.chain and ("stage " .. S.row.k .. " of " .. (1 + #(goal.fluid.stages or {})) .. " of the chain: " .. why)
-        or ("machine " .. S.row.k .. " of " .. (goal.fluid.count or 1) .. " in the row: " .. why)) or why) .. hint
+      if S.row and S.row.net then
+        local net = goal.fluid.nets[S.row.ni]
+        reason.net, reason.nets, reason.fluid, reason.stage = S.row.ni, #goal.fluid.nets, net.fluid, net.stage
+      elseif S.row and S.row.chain then reason.link, reason.links = S.row.k, 1 + #(goal.fluid.stages or {})
+      elseif S.row then reason.slot, reason.slots = S.row.k, goal.fluid.count or 1 end
+      return nil, S.code, reason
     end
     if S.stage ~= "done" then return nil end
     -- (The layout found is made into slots in the next call.)

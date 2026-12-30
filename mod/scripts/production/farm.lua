@@ -50,6 +50,7 @@ goal_kinds.add("farm", {
   end,
   holds = function() return true end,
   decide = M.decide,
+  places = function(rec, goal) return goal.farm.site and M.places(goal.farm) or nil end,
   again = function(rec, goal, goals) return goals.blocked_by(goal, "NO_SEED") and not M.farm_dead(rec, goal) end,
   measure = M.evaluate,
   -- (Planted by its tower; its seeds either come back from the plant or run out.)
@@ -72,7 +73,7 @@ goal_kinds.add("farm", {
         seed_returned = L.returned, wood_exported = math.max(F.chest_max or 0, 0),
         fuel = L.source and ("drill:" .. L.source.x .. "," .. L.source.y) or "hand"}
     elseif F.no_loop then
-      d.seed_loop = {planned = false, why = F.no_loop}
+      d.seed_loop = {planned = false, why = words.say(F.no_loop)}
     end
   end,
   task = function(t)

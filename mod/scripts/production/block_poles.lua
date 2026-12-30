@@ -82,7 +82,7 @@ function M.step(at)
       if n and n > best and free(at, k % width, math.floor(k / width)) then best, spot = n, k end
     end
     if not spot then
-      at.why = "no free tile for a pole that supplies the " .. wants[1].kind .. " at (" .. wants[1].x .. "," .. wants[1].y .. ")"
+      at.why = {code = "no_pole_spot", kind = wants[1].kind, x = wants[1].x, y = wants[1].y}
       return true
     end
     local bx, by = spot % width, math.floor(spot / width)
@@ -137,7 +137,7 @@ function M.wire(at)
     if not sx or sd >= d then break end
     place(at, sx, sy)
   end
-  return "the poles can't be wired together"
+  return {code = "poles_unwired"}
 end
 
 return M

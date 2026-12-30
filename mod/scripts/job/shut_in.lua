@@ -41,7 +41,7 @@ local function cost(rec, c)
   local e = rec.entity
   if not (c.valid and c.unit_number and c.force == e.force and RESTORABLE[c.type] and c.minable) then return nil end
   if containers.stays(c) or memory.role_of(rec, c) or reserved(rec, c) then return nil end
-  local own = rec.built and rec.built[c.unit_number] ~= nil
+  local own = built.own(rec, c.unit_number)
   local by = c.last_user
   if not own and by and by.index ~= rec.owner then return nil end
   local items = c.prototype.items_to_place_this
@@ -67,7 +67,7 @@ local function whose(rec, c)
   if c.force ~= rec.entity.force then return "not yours" end
   if reserved(rec, c) then return "a goal's" end
   local by = c.last_user
-  if rec.built and rec.built[c.unit_number] then return "yours" end
+  if built.own(rec, c.unit_number) then return "yours" end
   return by and (by.name .. "'s") or "your force's"
 end
 
@@ -385,7 +385,7 @@ local function put_back(rec, s)
   end
   -- (Who built it counts it as theirs again.)
   for _, other in pairs(storage.engineers) do
-    if other.built and other.built[s.unit] ~= nil then
+    if built.own(other, s.unit) then
       built.remove(other, s.unit)
       built.add(other, c)
     end

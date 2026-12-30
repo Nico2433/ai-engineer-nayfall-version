@@ -3,8 +3,12 @@ return {
   -- `packs`: what the research takes; `labs`: each lab that takes them, `locked` (its recipe) or else not working here.
   no_lab = function(r)
     local why = {}
-    for _, lab in ipairs(r.labs) do why[#why + 1] = lab.name .. (lab.locked and "'s recipe is locked" or " doesn't work here") end
-    return "no lab the engineer can make takes " .. (#r.packs > 0 and table.concat(r.packs, ", ") or "its packs") ..
+    for _, lab in ipairs(r.labs) do
+      why[#why + 1] = lab.name .. (lab.locked and "'s recipe is locked" or lab.supply and (" needs a " .. lab.supply .. " supply")
+        or lab.no_fuel and " has no fuel here" or " doesn't work here")
+    end
+    -- `built`: asked for one the engineer builds and keeps supplied (cells_labs.pick_lab).
+    return "no lab the engineer can " .. (r.built and "build" or "make") .. " takes " .. (#r.packs > 0 and table.concat(r.packs, ", ") or "its packs") ..
       (#why > 0 and (" (" .. table.concat(why, "; ") .. ")") or "")
   end,
   -- Why the building that stands there stays (util.why_kept): said after what it is.

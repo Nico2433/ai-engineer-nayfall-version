@@ -218,25 +218,10 @@ local FUEL_RESERVE, DRIVE_SPEED = 20 * 60, 0.15
 -- `only`: the vehicle the owner named (its name, or what it called one of its own): no other is considered.
 local function vehicle_plan(rec, group, only)
   local e = rec.entity
-  -- (A vehicle the owner named is found wherever it stands on the surface; else the ones within 80 tiles.)
-  local list = route.vehicles(e, (not only) and 80 or nil)
-  if only then
-    local keep = {}
-    for _, v in ipairs(list) do if vehicle.is_named(rec, v, only) then keep[#keep + 1] = v end end
-    list = keep
-  end
-  local free, busy = {}, {}
-  for _, v in ipairs(list) do
-    local taken = route.taken(rec, v)
-    if taken then busy[#busy + 1] = taken else free[#free + 1] = v end
-  end
-  local why, best, others = "no car, tank or spidertron of yours is near", nil, {}
-  if #free == 0 and #busy > 0 then why = table.concat(busy, "; ", 1, math.min(#busy, 3)) end
-  -- (One that is only an item - in the pack or a chest I may take from - is named, with how to put it down.)
-  local items = defense.kit and defense.kit.vehicle_items_at_hand and defense.kit.vehicle_items_at_hand(rec) or {}
-  if #items > 0 then why = why .. "; but " .. table.concat(items, "; ") end
+  local why, others = nil, {}
   local enemies = threat.enemies(e.surface, e.force, group[1].position, 40)
-  for _, v in ipairs(free) do
+  -- (Which one is vehicle.which's: here, what each would do in this fight.)
+  local best, free, busy = vehicle.which(rec, "fight", only, function(v)
     local _, left = defense.vehicle_fuel(e, v, true)
     if left and left <= 0 then why = "the " .. route.name(v) .. " has no fuel"
     else
@@ -249,9 +234,15 @@ local function vehicle_plan(rec, group, only)
           route.name(v), math.floor(left / 60), math.ceil(takes / 60))
       else
         others[#others + 1] = route.name(v) .. " " .. string.format("%.1f s, %.1f%% of its health lost", plan.seconds, plan.loss * 100)
-        if not best or plan.loss < best.loss or (plan.loss == best.loss and plan.seconds < best.seconds) then best = plan end
+        return plan
       end
     end
+  end)
+  if free == 0 then
+    why = #busy > 0 and table.concat(busy, "; ", 1, math.min(#busy, 3)) or "no car, tank or spidertron of yours is near"
+    -- (One that is only an item - in the pack or a chest I may take from - is named, with how to put it down.)
+    local items = defense.kit and defense.kit.vehicle_items_at_hand and defense.kit.vehicle_items_at_hand(rec) or {}
+    if #items > 0 then why = why .. "; but " .. table.concat(items, "; ") end
   end
   if best and #others > 1 then best.why = route.name(best.vehicle) .. " chosen (" .. table.concat(others, "; ") .. ")" end
   return best, why

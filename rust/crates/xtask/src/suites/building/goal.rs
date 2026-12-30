@@ -39,13 +39,13 @@ const SUPPLY: &str = "local n = {} for _, pl in ipairs(places) do n[pl[1]] = (n[
 
 /// The line of `lines.rs` with a wall of nobody's on its first part's spot. Two words: how many other parts stand once it is
 /// blocked, and how many trips of the line until it says so, with its code.
-pub(super) async fn taken_line(server: &Server) -> R<(String, String)> {
+pub(super) async fn taken_line(server: &Server) -> R<(String, String, String)> {
     let id = planned(server, 30).await?;
     lua(
         server,
         &format!(
             "local g = G.get(0, '{id}') local places = mod('lines').places(g.block) \
-             local at = places[1][2].position put('stone-wall', at.x - 0.5, at.y - 0.5) \
+             local at = places[1][2].position storage.t_wall = put('stone-wall', at.x - 0.5, at.y - 0.5) \
              local was = J.on_auto_finished storage.t_trips = {{}} \
              J.on_auto_finished = function(r, job, ok, result) \
                if job.auto and job.auto.label == 'iron-plate line' then storage.t_trips[#storage.t_trips + 1] = tostring(ok) .. ' at step ' .. tostring(job.index) .. ': ' .. tostring(result) end \
@@ -91,7 +91,85 @@ pub(super) async fn taken_line(server: &Server) -> R<(String, String)> {
     } else {
         format!("{code} after {trips}")
     };
-    Ok((last, first))
+    Ok((last, first, id))
+}
+
+/// Takes the wall away from a goal that is blocked for it: whether it goes on by itself and its parts all go up.
+async fn wall_away(server: &Server, id: &str) -> R<String> {
+    lua(
+        server,
+        "storage.t_wall.destroy() game.speed = 20 rcon.print(1)",
+    )
+    .await?;
+    let done = until(
+        server,
+        "gone on and built",
+        36000,
+        &format!(
+            "local g = G.get(0, '{id}') rcon.print(g.status ~= 'BLOCKED' and g.block and g.block.placed and 'built' or '')"
+        ),
+    )
+    .await;
+    if done.is_ok() {
+        return Ok("built".to_string());
+    }
+    lua(
+        server,
+        &format!("local g = G.get(0, '{id}') rcon.print(g.status .. ' ' .. tostring(g.reason):sub(1, 200))"),
+    )
+    .await
+}
+
+pub(super) async fn line_back(server: &Server) -> R<String> {
+    let (_, _, id) = taken_line(server).await?;
+    wall_away(server, &id).await
+}
+
+/// A line that stood, a drill of it destroyed and a wall put where it was: the goal isn't stopped, shows what stands where (never "resume",
+/// which refuses it), and the drill goes back up once the wall is gone, with nothing said any more.
+pub(super) async fn line_stood(server: &Server) -> R<String> {
+    let (_, _, id) = taken_line(server).await?;
+    let built = wall_away(server, &id).await?;
+    if built != "built" {
+        return Ok(built);
+    }
+    let view =
+        format!("local g = G.get(0, '{id}') local said = G.describe(g, false, rec).problem or '' ");
+    lua(
+        server,
+        "local d = s.find_entities_filtered{name = 'burner-mining-drill', force = f}[1] \
+         storage.t_drills = s.count_entities_filtered{name = 'burner-mining-drill', force = f} local p = d.position d.die() \
+         storage.t_wall = put('stone-wall', p.x - 0.5, p.y - 0.5) rcon.print(1)",
+    )
+    .await?;
+    let said = until(
+        server,
+        "the wall shown",
+        36000,
+        &format!("{view}rcon.print(said:find('stands where') and (g.status .. ' ' .. said) or '')"),
+    )
+    .await;
+    let Ok(said) = said else {
+        return lua(
+            server,
+            &format!("{view}rcon.print(g.status .. ' ' .. said:sub(1, 200))"),
+        )
+        .await;
+    };
+    if said.starts_with("BLOCKED") || said.contains("resume") {
+        return Ok(said);
+    }
+    lua(server, "storage.t_wall.destroy() rcon.print(1)").await?;
+    until(
+        server,
+        "the drill back and nothing shown",
+        36000,
+        &format!(
+            "{view}rcon.print(not said:find('stands where') and s.count_entities_filtered{{name = 'burner-mining-drill', force = f}} == storage.t_drills and 'back' or '')"
+        ),
+    )
+    .await?;
+    Ok("shown, back".to_string())
 }
 
 /// A goal that never stood, with a part lost, fails three trips at one part and is blocked: whether its counts are kept.
@@ -144,7 +222,7 @@ async fn put_back(server: &Server, read: &str) -> R<String> {
     match got {
         Ok(word) => Ok(word),
         Err(_) => {
-            let v = lua(server, "local g = G.get(0, storage.t_arm.goal) rcon.print(g.status .. ' ' .. tostring(g.reason) .. ' ' .. tostring(g.lost_why))").await?;
+            let v = lua(server, "local g = G.get(0, storage.t_arm.goal) rcon.print(g.status .. ' ' .. tostring(g.reason) .. ' ' .. tostring(g.lost_why and mod('words.init').say(g.lost_why)))").await?;
             println!("  not put back: {v}");
             Ok("not put back".to_string())
         }

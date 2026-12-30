@@ -9,6 +9,7 @@ local walkable = require("scripts.core.walkable")
 local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
+local flight = require("scripts.knowledge.refuge")
 local motion = require("scripts.crew.motion")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
@@ -269,7 +270,7 @@ local function detour_via(rec, job, to, dashing)
 end
 M.detour_via = detour_via
 local DETOURS = 6
-local walk_raw, safe_spot
+local walk_raw, flee_spot
 -- The job's turrets back into the pack; `near`: only those in its hands' reach.
 local function pick_up(rec, job, near)
   local e = rec.entity
@@ -296,7 +297,7 @@ local function walk(rec, job, to, check, dashing, radius, loose)
     if pick_up(rec, job, true) > 0 and job.stage == "siege_fire" then job.siege.took = true end
   end
   -- (A walk to a spot the job never set - the safe one of a hunt - goes to one found now, kept for the job.)
-  if not to then to = safe_spot(rec); job.safe = job.safe or to end
+  if not to then to = flee_spot(rec); job.safe = job.safe or to end
   local d = job.detour
   if d and util.distance(d.to, to) > 2 then d, job.detour = nil, nil end
   if d then
@@ -344,26 +345,9 @@ local function ground(e, p)
   return e.surface.find_non_colliding_position("character", p, 12, 0.5) or p
 end
 local away = geometry.toward
--- A spot to fall back to when the job has none (a hunt of loose units has no nest group to take a side of): 40 tiles from the middle of the
--- hostiles near, away from them; bent toward home when the way home also leads away from them (never toward them: they would follow it
--- to the chests). Where `ground` finds room to stand.
-function safe_spot(rec)
-  local e = rec.entity
-  local units = {}
-  for _, u in ipairs(defense.hostile_near(e, 60)) do
-    if enemies.moves(u.type) then units[#units + 1] = u end
-  end
-  local from = geometry.middle(units) or e.position
-  local dir = away(from, e.position, 1)
-  local ux, uy = dir.x - from.x, dir.y - from.y
-  local home = locate.home(rec)
-  if home then
-    local hx, hy = home.x - e.position.x, home.y - e.position.y
-    local hl = math.sqrt(hx * hx + hy * hy)
-    if hl > 1 and (hx * ux + hy * uy) / hl > 0.3 then ux, uy = ux + hx / hl, uy + hy / hl end
-  end
-  local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
-  return ground(e, {x = e.position.x + ux / len * 40, y = e.position.y + uy / len * 40})
+-- A spot to flee to when the job has none (a hunt of loose units has no nest group to take a side of): knowledge/refuge's.
+function flee_spot(rec)
+  return ground(rec.entity, flight.back(rec.entity, nil, locate.home_or_spawn(rec)))
 end
 -- Where a turret put down in a fight goes, near `ideal`: free, buildable (not a farm's ground, not frozen) and not burning. Where the
 -- spot itself is in a cloud a dying unit left or on burning ground (the turret would stand in it the whole fight), the nearest
@@ -471,4 +455,4 @@ local function fighting(rec, job)
 end
 local stages = {}
 
-return {announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, safe_spot = safe_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
