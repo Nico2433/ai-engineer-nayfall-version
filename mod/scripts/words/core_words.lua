@@ -7,4 +7,8 @@ return {
     return "no lab the engineer can make takes " .. (#r.packs > 0 and table.concat(r.packs, ", ") or "its packs") ..
       (#why > 0 and (" (" .. table.concat(why, "; ") .. ")") or "")
   end,
+  -- Why the building that stands there stays (util.why_kept): said after what it is.
+  kept_quality = function(r) return "is of " .. r.quality .. " quality" end,
+  kept_better = function(r) return "is better than a " .. r.name end,
+  kept_other_kind = function(r) return "is another kind of thing than a " .. r.name end,
 }

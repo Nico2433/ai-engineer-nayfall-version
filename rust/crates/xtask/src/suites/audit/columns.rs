@@ -152,7 +152,7 @@ const BUS: &str = r#"fresh(58) e.teleport({-30, 20}) kit() e.insert{name = 'iron
         local n = prototypes.item[st.item].place_result.name
         if e.get_item_count(st.item) == 0 then e.insert{name = st.item, count = 20} end
         local m, _, why = B.create(e, {name = n, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe, type = st.belt_type}, st.item, {rec = rec})
-        if m then e.remove_item{name = st.item, count = 1} rec.built[m.unit_number] = m mod('parts').bind(rec.id, goal, m) else refused = refused or why end
+        if m then e.remove_item{name = st.item, count = 1} rec.built[m.unit_number] = m mod('parts').bind(rec.id, goal, m) else refused = refused or mod('words.init').say(why) end
       end
     end
     assert(not refused, 'refused: ' .. tostring(refused))
