@@ -45,6 +45,7 @@
 1 whose-built production/goals_farms: asks rec.built itself whether a building is its own
 2 whose-built production/index_view: names the owner in a list, gates nothing
 1 whose-built production/salvage: asks rec.built itself whether a building is its own
+1 range-margin combat/clear_scan: how far out it stands to take a worm (way 5)
 1 range-margin combat/clear_siege: a spot a worm reaches is no stand (way 5)
 1 range-margin combat/clear_stages: the ground it stands on while a clear waits (way 5)
 3 range-margin combat/clear_walk: the circles a clear walks round (way 5)
