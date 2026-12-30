@@ -656,7 +656,7 @@ async fn support(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<(
 /// Whether this run reads the tables with the owner's whole mods folder: only when it names one of them and `FACTORIO_MODS` is set
 /// (never by the default run: 280 mods).
 fn modded() -> Option<std::ffi::OsString> {
-    let named = ["armmain", "armkind", "armsupport"]
+    let named = ["armmain", "armkind", "armsupport", "armholds"]
         .iter()
         .any(|c| opt_in(c));
     std::env::var_os("FACTORIO_MODS").filter(|_| named)
@@ -668,7 +668,9 @@ pub(super) async fn tables(session: &Session) -> R<()> {
     if wanted("armsupport") && !support {
         super::super::no_mods("armsupport");
     }
-    if !(wanted("armmain") || wanted("armkind") || support) {
+    // (The one-list property is played here only for a mod set's own guns and gear: without mods it runs with the other hand cases.)
+    let holds = wanted("armholds") && modded().is_some();
+    if !(wanted("armmain") || wanted("armkind") || support || holds) {
         return Ok(());
     }
     let mut o = StartOptions::port(ports::DEFENSE_ARMCHESTS);
@@ -735,6 +737,9 @@ async fn read(server: &Server) -> R<()> {
         println!("read\twide\t{line}");
     }
     let mut bad = Vec::new();
+    if wanted("armholds") && modded().is_some() {
+        onelist::scene(server, &mut feed, &mut bad).await?;
+    }
     if wanted("armmain") {
         main_gun(server, &mut feed, &mut bad).await?;
     }
