@@ -7,8 +7,6 @@ auto/autopilot_routes cant: a list of the skips' words
 auto/autopilot_routes code: a blocker code, the fourth answer of carry_out
 auto/autopilot_routes goal.reason: goal.reason is a goal's status words (goals.block says them)
 combat/clear_fleet l.why: vehicle refusals are sentences
-combat/clear_vehicle d.why: vehicle_gun answers sentences
-combat/clear_vehicle h.why: built as a sentence above
 combat/defense_artillery first.why: a skipped step keeps the job's message
 combat/defense_result s.why: a skipped step keeps the job's message
 combat/defense_status why: a skipped step keeps the job's message
@@ -18,7 +16,6 @@ job/craft_gather said: supply and far_note answer sentences
 job/jobs job.waiting: crafts.wait_text
 job/jobs_supply status: a status word
 job/kind_deconstruct s.why: the error's message, or a sentence
-job/kind_ghosts s.why: ground, safety and supply answer sentences
 job/kind_give job.why: make_steps says it
 job/kind_mine job.unreached.why: the error's message
 job/kind_mine out.why: the error's message
@@ -43,7 +40,6 @@ production/goals_view reason: goal.reason is a goal's status words (goals.block 
 production/goals_view t.reason: a task's code
 production/group_judge s.why: group_read writes sentences
 production/machine_off x.why: a tag: pollution, seeds
-production/outside why: supply.left answers sentences
 production/supply_goals g.reason: goal.reason is a goal's status words (goals.block says them)
 production/supply_goals pending.reason: goal.reason is a goal's status words (goals.block says them)
 production/supply_goals what: raise answers sentences

@@ -418,7 +418,8 @@ function M.rescue_chest(e)
     return a.name < b.name
   end)
   for _, chest in ipairs(chests) do
-    local pos = e.surface.find_non_colliding_position(chest.name, e.position, 12, 0.5)
+    local pos = e.surface.find_non_colliding_position(chest.name, e.position, 12, 0.5, true)
+    pos = pos and util.off_bodies(e.surface, e.force, chest.name, pos) -- (a big one half a tile off its spot: onto nobody)
     if pos then return e.surface.create_entity{name = chest.name, position = pos, force = e.force} end
   end
 end

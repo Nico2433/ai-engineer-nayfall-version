@@ -620,7 +620,7 @@ local function choose(rec, job, group)
   if job.vehicle_only then
     local plan, no = vehicle_plan(rec, group, job.vehicle_only)
     if plan then plan.method = plan.vehicle.type == "spider-vehicle" and "spidertron" or "vehicle"; return plan end
-    return nil, "with the " .. job.vehicle_only .. ": " .. no .. ". Your owner named the " .. job.vehicle_only .. ": tell them this is why it cannot, and do not use another vehicle or way unasked"
+    return nil, "with the " .. job.vehicle_only .. ": " .. words.say(no) .. ". Your owner named the " .. job.vehicle_only .. ": tell them this is why it cannot, and do not use another vehicle or way unasked"
   end
   -- (Getting there on foot: turrets and the gun both walk it. A vehicle drives past, or fights.)
   -- Asked to go on foot (`clear` on_foot): that way or the numbers of why not.
@@ -631,7 +631,7 @@ local function choose(rec, job, group)
   end
   local blocked = route_threat(rec, group[1].position)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
-  why[#why + 1] = job.artillery_why or "no loaded artillery in range"
+  why[#why + 1] = job.artillery_why and words.say(job.artillery_why) or "no loaded artillery in range"
   local plan, no, lacks, ban_said = turret_plan(rec, group, job.without)
   local turret_no = no
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
@@ -664,14 +664,14 @@ local function choose(rec, job, group)
   else
     plan, no = vehicle_plan(rec, group)
     if plan then plan.method = plan.vehicle.type == "spider-vehicle" and "spidertron" or "vehicle"; return plan end
-    why[#why + 1] = no
+    why[#why + 1] = no and words.say(no)
   end
   plan, no = foot_plan(rec, group, false)
   if plan and not blocked then plan.method = "on foot"; return plan end
   why[#why + 1] = plan and blocked or no
   -- The last resort: an atomic rocket, when the legs allow it.
   local atomic, atomic_no
-  if job.no_atomic then atomic_no = "atomic rocket: " .. job.no_atomic
+  if job.no_atomic then atomic_no = "atomic rocket: " .. words.say(job.no_atomic)
   else atomic, atomic_no = atomic_plan(rec, group) end
   if atomic and not blocked then atomic.method = "atomic"; atomic.others = table.concat(why, "; "); return atomic end
   why[#why + 1] = atomic and blocked or atomic_no

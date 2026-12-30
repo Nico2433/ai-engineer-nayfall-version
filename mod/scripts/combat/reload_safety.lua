@@ -3,7 +3,6 @@
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local threat = require("scripts.knowledge.threat")
-local danger = require("scripts.knowledge.danger")
 local gunproto = require("scripts.core.gun_proto")
 local defense_expect = require("scripts.combat.defense_expect")
 local how_near = require("scripts.knowledge.calm")
@@ -32,14 +31,14 @@ local function open_way(e, from, to)
   return true
 end
 -- Where a turret under attack is loaded from: within the hand's reach on its far side from the nearest enemy, out of every enemy's
--- own reach and not a spot the danger engine calls deadly; nil: there is none now.
+-- own reach and where the mod's own work may go (knowledge/calm, the walk's own question); nil: there is none now.
 function M.far_side(e, t)
   local foe = enemies.nearest(e.surface, e.force, t.position, FARTHEST)
   if not foe then return nil end
   local dx, dy = t.position.x - foe.position.x, t.position.y - foe.position.y
   local d, back = math.max(math.sqrt(dx * dx + dy * dy), 0.1), e.reach_distance - 2 -- (a floor: one standing on its centre)
   local at = {x = t.position.x + dx / d * back, y = t.position.y + dy / d * back}
-  if danger.assess(e.surface, at, e.force).level ~= "deadly" and open_way(e, e.position, at) then return at end
+  if how_near.may(e, at, "work").go and open_way(e, e.position, at) then return at end
 end
 
 -- What the engineer's best loaded gun adds against `enemies` (nothing with a blast: not fired among its own turrets).

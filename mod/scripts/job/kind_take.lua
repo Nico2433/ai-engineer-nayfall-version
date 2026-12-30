@@ -17,6 +17,7 @@ local jobs_supply = require("scripts.job.jobs_supply")
 local take_off, take_out, took_on_purpose = jobs_supply.take_off, jobs_supply.take_out, jobs_supply.took_on_purpose
 local jobs_chests = require("scripts.job.jobs_chests")
 local jobs_find = require("scripts.job.jobs_find")
+local words = require("scripts.words.init")
 local container_at = jobs_chests.container_at
 
 local P = {}
@@ -122,7 +123,7 @@ local kind_take = {
     local taken = {}
     for _, stack in ipairs(wanted) do
       local kept, refused = take_out(rec, job.target, stack.name, stack.count, stack.quality, as)
-      if refused then util.fail("I may not take from the " .. job.target.name .. " at " .. geometry.short_text(job.target.position) .. ": " .. refused) end
+      if refused then util.fail("I may not take from the " .. job.target.name .. " at " .. geometry.short_text(job.target.position) .. ": " .. words.say(refused)) end
       if kept > 0 then
         taken[#taken + 1] = {name = stack.name, count = kept}
         if (stack.quality or "normal") == "normal" then left_pack.taken(rec, job.target, stack.name, kept) end

@@ -25,7 +25,7 @@ macro_rules! asks {
                 $list,
                 " local bill={} for _,x in ipairs(T.list) do bill[x[1]]=x[2] end T.lack=J.bill_lacks(rec,bill)"
             ),
-            "if T.list and rec.job==nil and e.crafting_queue_size==0 then local short=false for _,x in ipairs(T.list) do short=short or e.get_item_count(x[1])<x[2] end if short then local a,why=J.get_items(rec,T.list,'x') T.why=why T.looking=why~=nil and why:find('looking',1,true)~=nil if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end end",
+            "if T.list and rec.job==nil and e.crafting_queue_size==0 then local short=false for _,x in ipairs(T.list) do short=short or e.get_item_count(x[1])<x[2] end if short then local a,why=J.get_items(rec,T.list,'x') why=why and mod('words.init').say(why) T.why=why T.looking=why~=nil and why:find('looking',1,true)~=nil if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end end",
         )
     };
 }

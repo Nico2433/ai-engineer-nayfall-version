@@ -541,7 +541,7 @@ async fn in_the_way(server: &Server) -> R<()> {
         "e.insert{name = 'iron-plate', count = 100} e.insert{name = 'copper-plate', count = 50} rcon.print(tostring(a and a.describe) .. ' | ' .. tostring(why and mod('words.init').say(why)))"))).await?;
     check!(
         C,
-        first.contains("lab on steam power: ") && !first.contains("building"),
+        first.contains("lab on steam power: ") && !first.contains("power: building"), // (from "its chests and buildings" is getting them)
         "with no plates for a spare turret those come first: {first}"
     );
     work(server, "(function() local spot = storage.t.lab if s.count_entities_filtered{name = 'lab', position = spot.lab, radius = 0.4} > 0 then return end \

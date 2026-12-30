@@ -452,8 +452,8 @@ async fn body(server: &Server) -> R<()> {
             "#{id} on Nauvis: {s}"
         );
     }
-    // Each takes back the ten magazines it left in the shared chest (#11 makes more of the plates it left there too); #13's ten stay, and so do
-    // the five somebody put there since.
+    // Each takes back the ten magazines it left in the shared chest (#11 makes more of the plates it left there too); #13's ten stay, kept
+    // for it. The five somebody put there since are nobody's: an engineer arming from the chest may take them.
     let held = "local o = {chest = game.surfaces[1].find_entities_filtered{name='steel-chest'}[1].get_item_count('firearm-magazine')} \
                 for _, id in ipairs({11, 12}) do o['m' .. id] = storage.engineers[id].entity.get_item_count('firearm-magazine') end rcon.print(helpers.table_to_json(o))";
     let fetched = server
@@ -466,7 +466,7 @@ async fn body(server: &Server) -> R<()> {
     let h = m(server, held).await?;
     check!(
         T,
-        fetched.is_ok() && h["chest"] == json!(15),
+        fetched.is_ok() && h["chest"].as_i64().is_some_and(|n| (10..=15).contains(&n)),
         "back on Nauvis their gear stays in the chest, or they took what isn't theirs: {h}"
     );
     let after = schedule(server).await?;

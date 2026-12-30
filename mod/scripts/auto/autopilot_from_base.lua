@@ -2,6 +2,7 @@
 
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
+local put_away = require("scripts.core.put_away")
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
@@ -9,7 +10,7 @@ local M = P -- (replaced by the facade in init: its hooks are read at call time)
 -- itself, then the hand-crafted intermediates it's made of, then its raw materials (`raw`, by name), the
 -- first the base has past its floors becomes one trip (a `supply` job), then the build order decides again.
 -- Nil, why while the base is still being looked through; nil, nil when it has none of them.
-function P.from_base(rec, list, raw, own)
+function P.from_base(rec, list, raw, own, by)
   local e = rec.entity
   local main = e.get_main_inventory()
   local order, seen = {}, {}
@@ -27,13 +28,15 @@ function P.from_base(rec, list, raw, own)
   if #order == 0 then return nil end
   for _, want in ipairs(order) do
     if not main or main.get_insertable_count({name = want[1], quality = "normal"}) > 0 then
-      local src, scanning = M.base.find(rec, want[1], "normal", want[2])
+      -- (What an order put away is left there by its own works.)
+      local src, scanning = M.base.find(rec, want[1], "normal", want[2], not by and put_away.units(rec, want[1]) or nil)
       if scanning then return nil, "looking through the base for " .. order[1][1] end
       if src then
         -- (`all`: the whole of it, for one that goes round several sources in one errand.)
         -- (A line's few coal a stop: along the belt in one go.)
         local along = src.kind == "line"
-        return {kind = "supply", args = {item = want[1], count = along and want[2] or math.min(want[2], src.avail), trips = not along and 1 or nil, all = want[2]},
+        return {kind = "supply", args = {item = want[1], count = along and want[2] or math.min(want[2], src.avail), trips = not along and 1 or nil, all = want[2], by = by,
+            from = not along and {x = src.entity.position.x, y = src.entity.position.y, unit = src.unit} or nil},
           describe = "taking " .. want[1] .. " from the base"}
       end
     end

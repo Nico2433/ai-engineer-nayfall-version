@@ -17,6 +17,7 @@ local defense = require("scripts.combat.defense")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
+local words = require("scripts.words.init")
 local alive = clear_scan.alive
 local counts = clear_scan.counts
 local reach_of = clear_scan.reach_of
@@ -325,7 +326,7 @@ local function walk(rec, job, to, check, dashing, radius, loose)
   -- A nest or worm in the way that is not part of the job: the job takes it first (when the estimate allows), from the outside in,
   -- instead of refusing and leaving the owner to clear the blocker, whose own way is blocked by this one.
   if why and blocker and M.adopt and M.adopt(rec, job, blocker) then return false end
-  if why and blocker and job.blocker_why then why = why .. " - and it can't be taken first: " .. job.blocker_why end
+  if why and blocker and job.blocker_why then why = why .. " - and it can't be taken first: " .. words.say(job.blocker_why) end
   return ok, why
 end
 -- (The plain walk under it.)
@@ -349,13 +350,17 @@ local away = geometry.toward
 function flee_spot(rec)
   return ground(rec.entity, flight.back(rec.entity, nil, locate.home_or_spawn(rec)))
 end
--- Where a turret put down in a fight goes, near `ideal`: free, buildable (not a farm's ground, not frozen) and not burning. Where the
--- spot itself is in a cloud a dying unit left or on burning ground (the turret would stand in it the whole fight), the nearest
--- ground outside it: a few tiles to each side. nil: none.
-local function turret_spot(e, name, ideal)
+-- Where a turret put down in a fight goes, near `ideal`: free, buildable (not a farm's ground, not frozen), not burning and on no
+-- body. Where the spot itself is in a cloud a dying unit left or on burning ground (the turret would stand in it the whole fight),
+-- the nearest ground outside it: a few tiles to each side. nil: none. `facing`: as util.off_bodies'.
+local function turret_spot(e, name, ideal, facing)
+  local function calm(p) return H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 end
   for _, o in ipairs({{0, 0}, {5, 0}, {-5, 0}, {0, 5}, {0, -5}, {7, 7}, {-7, 7}, {7, -7}, {-7, -7}}) do
     local p = e.surface.find_non_colliding_position(name, {x = ideal.x + o[1], y = ideal.y + o[2]}, 4, 0.5, true)
-    if p and util.can_build(e.surface, e.force, name, p, 0) and H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 then return p end
+    if p and util.can_build(e.surface, e.force, name, p, 0) and calm(p) then
+      local at = util.off_bodies(e.surface, e.force, name, p, facing, calm)
+      if at then return at end
+    end
   end
 end
 -- (Whose ground isn't asked: the clear picks these turrets up again, and seconds matter in a fight.)
@@ -374,12 +379,12 @@ local function place(rec, job, plan)
     local gap = plan.gap or 2.2
     local side, row = (i % per_row - (per_row - 1) / 2) * gap, math.floor(i / per_row) * -gap
     local ideal = {x = at.x - uy * side + ux * row, y = at.y + ux * side + uy * row}
-    local spot = turret_spot(e, plan.proto, ideal)
+    local function facing(p) return util.facing(prototypes.entity[plan.proto], toward.x - p.x, toward.y - p.y) end
+    local spot = turret_spot(e, plan.proto, ideal, facing)
     if spot then
       -- (Facing what it is to shoot: a turret with a narrow arc can't turn round.)
       -- (The nearest of the 4, 8 or 16 directions the turret's prototype can face: a mod's diagonal turrets.)
-      local t = build_site.place(rec, {name = plan.proto, position = spot, force = e.force,
-        direction = util.facing(prototypes.entity[plan.proto], toward.x - spot.x, toward.y - spot.y)}, {item = plan.turret})
+      local t = build_site.place(rec, {name = plan.proto, position = spot, force = e.force, direction = facing(spot)}, {item = plan.turret})
       -- (The game had room for it and it isn't there: another mod took it. No other spot is tried for that.)
       if not t and util.can_build(e.surface, e.force, plan.proto, spot, 0) then job.taken = true break end
       if t then

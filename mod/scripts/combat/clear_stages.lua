@@ -2,7 +2,6 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local threat = require("scripts.knowledge.threat")
 local util = require("scripts.core.util")
-local geometry = require("scripts.core.geometry")
 local words = require("scripts.words.init")
 local enemies = require("scripts.core.enemies")
 local how_near = require("scripts.knowledge.calm")
@@ -65,12 +64,11 @@ local function gather(rec, job, lacks)
         job.look_at = game.tick + LOOK_EVERY
         return nil, nil, true
       end
-      return nil, "I couldn't look through the base for what it takes"
+      return nil, {code = "gather_unseen"}
     end
     local none = {}
-    for _, item in ipairs(sorted.keys(raw)) do none[#none + 1] = raw[item] .. " " .. item end
-    none = table.concat(none, ", ")
-    return nil, "I can't make it either: " .. (told and "I'm short of " .. none .. ". " .. told or "no source I may use has " .. none)
+    for _, item in ipairs(sorted.keys(raw)) do none[#none + 1] = {item = item, n = raw[item]} end
+    return nil, {code = "gather_short", items = none, because = told or nil}
   end
   job.looking = nil
   local wanted = {}
@@ -143,10 +141,10 @@ function stages.pick(rec, job)
       job.sweep_short = why
       return
     end
-    why = no and (why .. " - " .. no) or why
+    why = no and (why .. " - " .. words.say(no)) or why
     if followed then
       job.fled_to = {at = util.pos(group[1].position), nests = #group, why = why}
-      why = "a survivor ran to the nest at " .. serpent.line(util.pos(group[1].position)) .. " that I can't take on: " .. why
+      why = words.say({code = "survivor_fled", at = util.pos(group[1].position), because = why})
     end
     return finish(rec, job, why)
   end
@@ -234,7 +232,7 @@ function stages.artillery(rec, job)
     job.guard_since, job.quiet_since, job.safe = game.tick, game.tick, nil
     return next_stage(job, "guard")
   end
-  job.no_artillery, job.artillery_why = true, "the artillery left " .. fired.targets_left .. " standing: " .. fired.ended
+  job.no_artillery, job.artillery_why = true, {code = "artillery_left", n = fired.targets_left, because = fired.ended}
   next_stage(job, "pick")
 end
 function stages.prepare(rec, job)
@@ -262,19 +260,18 @@ end
 local function retreat_why(rec, job)
   local e, plan = rec.entity, job.plan
   local left = job.group and alive(job.group) or {}
-  local said = "I was getting badly hurt"
+  local why = {code = "hurt_retreat"}
   if left[1] then
     local nests, worms = 0, 0
     for _, t in ipairs(left) do if t.type == "unit-spawner" then nests = nests + 1 else worms = worms + 1 end end
-    said = said .. ": " .. nests .. " nests and " .. worms .. " worms left at " .. geometry.short_text(util.pos(left[1].position))
+    why.nests, why.worms, why.at = nests, worms, util.pos(left[1].position)
   end
   if plan and plan.ammo then
     local size = math.max(prototypes.item[plan.ammo].magazine_size or 1, 1)
-    local shots = plan.method == "siege" and left[1] and clear_estimate.siege_shots(left, plan.ammo, plan.rate, plan.mult)
-    said = said .. "; I had " .. e.get_item_count(plan.ammo) * size .. " rounds of " .. plan.ammo ..
-      (shots and (" for about " .. shots .. " shots") or "")
+    why.ammo, why.rounds = plan.ammo, e.get_item_count(plan.ammo) * size
+    why.shots = plan.method == "siege" and left[1] and clear_estimate.siege_shots(left, plan.ammo, plan.rate, plan.mult) or nil
   end
-  return said .. ". It takes better armor or shields, artillery or a tank"
+  return why
 end
 local function hurt(rec, job)
   local e = rec.entity
@@ -315,7 +312,7 @@ function stages.flee(rec, job)
   local over = job.ran and game.tick % 10 == 0 and defense.flight_over(job.ran, defense.after_it(rec.entity), game.tick)
   if over or walk(rec, job, job.safe) then
     engineer.halt(rec)
-    return finish(rec, job, job.flee_why)
+    return finish(rec, job, words.say(job.flee_why))
   end
 end
 function stages.approach(rec, job)

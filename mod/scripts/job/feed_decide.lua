@@ -41,6 +41,12 @@ function D.fuel(f)
   return f.held() or own
 end
 
+-- The first fuel of a machine lit for one batch: what `runs` crafts of `seconds` each at `watts` take of a fuel worth `value`, at least
+-- one, at most a burner's fill.
+function D.batch(runs, seconds, watts, value)
+  return math.max(1, math.min(BURNER.fill, math.ceil(runs * seconds * watts / value)))
+end
+
 -- How many go in, and the level it is filled to. Facts: item, world (it is the world's fuel), fill, fuel (in the slot), have (how
 -- many may be given), kept (only a hand machine of ours makes it, and this is no hand machine).
 function D.amount(f)

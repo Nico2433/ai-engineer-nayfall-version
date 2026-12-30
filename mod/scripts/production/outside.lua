@@ -20,6 +20,7 @@ local news = require("scripts.crew.news")
 local ledger = require("scripts.knowledge.goals_ledger")
 local kits = require("scripts.production.goal_kit")
 local power = require("scripts.knowledge.power")
+local words = require("scripts.words.init")
 local M = {}
 
 M.WINDOW = 108000 -- ticks of arrivals a rate is measured over (30 minutes)
@@ -197,7 +198,7 @@ end
 function M.far_note(rec, item, per_minute, plain, order)
   local left = prototypes.item[item] and supply.left(rec, item, order)
   if not left then return not plain and "" or nil end
-  local why = left.why
+  local why = left.why and words.say(left.why)
   if left.quality then
     -- (Of this ask, which is for normal ones: a ghost of a quality is fetched at it.)
     why = "this takes normal quality, not " .. left.quality

@@ -5,6 +5,7 @@ local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
+local feed = require("scripts.job.feed")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -131,7 +132,6 @@ function P.init(M, shared)
   local function supply(rec, w, goal, h, tower)
     local F, e = goal.farm, rec.entity
     local takes, inserts, gather = {}, {}, {}
-    local tp = tower.position
     if F.fuel then
       local inv = tower.get_fuel_inventory()
       local have = inv and inv.get_item_count() or 0
@@ -139,13 +139,13 @@ function P.init(M, shared)
         local want = FUEL_FILL - have
         local held = e.get_item_count(F.fuel)
         -- (A fuel only a hand machine of ours makes, Obsidiax's cubes: the first ones are kept for that machine, which makes the rest.)
-        local reserve = h.hand_made_static and h.hand_made_static(F.fuel) and 2 or 0
+        local kept = h.hand_made_static and h.hand_made_static(F.fuel)
         local in_chests = goals.farm_supplies(e, F.home or e.position).chest[F.fuel] or 0
-        want = math.max(0, math.min(want, held + in_chests - reserve))
+        want = feed.amount({item = F.fuel, world = true, fill = FUEL_FILL, fuel = have, have = held + in_chests, kept = kept})
         local steps, got = goals.starter_takes(e, F.home or e.position, held < want and {{F.fuel, want - held}} or {})
         for _, s in ipairs(steps) do takes[#takes + 1] = s end
         local n = math.min(want, held + (got[F.fuel] or 0))
-        if n > 0 then inserts[#inserts + 1] = {action = "insert", item = F.fuel, count = n, x = tp.x, y = tp.y}
+        if n > 0 then inserts[#inserts + 1] = h.insert(tower, F.fuel, n)
         else gather[#gather + 1] = {F.fuel, want} end
       end
     end
@@ -182,7 +182,7 @@ function P.init(M, shared)
         end
       end
       if n > 0 then
-        inserts[#inserts + 1] = {action = "insert", item = F.seed, count = n, x = tp.x, y = tp.y}
+        inserts[#inserts + 1] = h.insert(tower, F.seed, n)
         seeded(goal, F)
       elseif M.farm_dead(rec, goal) then
         goals.block(rec, goal, "NO_SEED", no_seed(F))
@@ -200,13 +200,39 @@ function P.init(M, shared)
     end
     local ins = find(e.surface, F.inserter, F.site.inserter, e.force)
     local fi = ins and ins.get_fuel_inventory()
-    if fi and fi.is_empty() and F.inserter_fuel and e.get_item_count(F.inserter_fuel) > 0 then
-      local p = ins.position
-      inserts[#inserts + 1] = {action = "insert", item = F.inserter_fuel, count = math.min(INSERTER_FUEL, e.get_item_count(F.inserter_fuel)), x = p.x, y = p.y}
+    if fi and fi.is_empty() and F.inserter_fuel then
+      -- (FEED says which: the farm's own first, held or in a starter chest; another only when there is none, and never what is kept
+      -- back for a hand machine. An empty slot only: the other burns out before the farm's goes in again.)
+      local kept = h.hand_made_static
+      local ask = feed.asked(rec, F.inserter_fuel, ins.position)
+      ask.spare[F.inserter_fuel] = e.get_item_count(F.inserter_fuel) + (goals.farm_supplies(e, F.home or e.position).chest[F.inserter_fuel] or 0)
+      local free = ask.free
+      ask.free = function(name) return free(name) - (kept and kept(name) and feed.RESERVE or 0) end
+      ask.kept = function() return false end
+      ask.level = function() return {fuel = 0, low = 1, fill = INSERTER_FUEL} end
+      local want = feed.wants(rec, ins, "fuel", ask)
+      if want and want.n > 0 then
+        local held = e.get_item_count({name = want.item, quality = want.quality or "normal"})
+        local n = math.min(want.n, held)
+        if want.item == F.inserter_fuel and held < want.n then
+          local steps, got = goals.starter_takes(e, F.home or e.position, {{want.item, want.n - held}})
+          for _, s in ipairs(steps) do takes[#takes + 1] = s end
+          n = n + (got[want.item] or 0)
+        end
+        if n > 0 then
+          local visit = h.insert(ins, want.item, n)
+          visit.step.quality = want.quality
+          inserts[#inserts + 1] = visit
+        end
+      end
     end
     if #takes + #inserts > 0 then
-      for _, s in ipairs(inserts) do takes[#takes + 1] = s end
-      return job(goal, takes, "keeping the " .. goal.item .. " farm fuelled and seeded")
+      -- (The round carries it: a tower or arm whose way is sure death is left and said, the rest goes on.)
+      local visits = {}
+      for _, s in ipairs(takes) do visits[#visits + 1] = {pos = {x = s.x, y = s.y}, step = s} end
+      local action, why = h.round(rec, inserts, "keeping the " .. goal.item .. " farm fuelled and seeded", {takes = visits})
+      if action then action.info = {goal_id = goal.id, origin = goal.origin, label = "farm for " .. goal.item} end
+      return action, why
     end
     if #gather > 0 then
       local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " farm")
@@ -397,8 +423,9 @@ function P.init(M, shared)
     local t = F.site.tower
     -- Fuel and seeds held go into the tower (steps after placing it).
     local function primed(steps)
-      -- (A fuel only a hand machine of ours makes, Obsidiax's cubes: two stay with the engineer for that machine, which makes the rest.)
-      local give = F.fuel and math.min(FUEL_FILL, e.get_item_count(F.fuel) - (h.hand_made_static and h.hand_made_static(F.fuel) and 2 or 0)) or 0
+      -- (A fuel only a hand machine of ours makes, Obsidiax's cubes: kept for that machine, as a round keeps it.)
+      local give = F.fuel and feed.amount({item = F.fuel, world = true, fill = FUEL_FILL, fuel = 0, have = e.get_item_count(F.fuel),
+        kept = h.hand_made_static and h.hand_made_static(F.fuel)}) or 0
       if give > 0 then
         steps[#steps + 1] = {action = "insert", item = F.fuel, count = give, x = t.x, y = t.y}
       end

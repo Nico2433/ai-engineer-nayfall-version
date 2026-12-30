@@ -19,10 +19,18 @@ const PUT: &str = "tool('insert',{item='solar-panel',count=20,x=6.5,y=0.5})";
 const START: &str = "J.start(rec,'ghosts',{x=41,y=0,radius=8,drills_ready=true})";
 
 macro_rules! far_part {
-    ($chest:literal) => {
+    ($chest:expr) => {
         concat!(
             $chest,
             " for i=0,19 do s.create_entity{name='entity-ghost',inner_name='solar-panel',position={11.5+3*(i%5),10.5+3*math.floor(i/5)},force=f} end"
+        )
+    };
+    ($chest:expr, $part:literal) => {
+        concat!(
+            $chest,
+            " for i=0,19 do s.create_entity{name='entity-ghost',inner_name='",
+            $part,
+            "',position={11.5+3*(i%5),10.5+3*math.floor(i/5)},force=f} end"
         )
     };
 }
@@ -37,6 +45,27 @@ macro_rules! stood {
     };
 }
 const STOOD: &str = "J.start(rec,'ghosts',{x=11,y=0,radius=4,drills_ready=true})";
+
+// (What `c` holds of `item`: an order had it put there.)
+macro_rules! put_by_order {
+    ($item:literal) => {
+        concat!(
+            "rec.put_away={[c.unit_number]={chest=c,items={['",
+            $item,
+            "']=true}}} "
+        )
+    };
+}
+// (Forty iron chest ghosts, more plates than ore is dug by hand for, and iron ore near.)
+macro_rules! chests_planned {
+    ($kept:expr) => {
+        concat!(
+            "for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end ",
+            $kept,
+            "for i=0,39 do s.create_entity{name='entity-ghost',inner_name='iron-chest',position={11.5+2*(i%8),10.5+2*math.floor(i/8)},force=f} end"
+        )
+    };
+}
 
 const SCENES: &[Scene] = &[
     // (What an order put away is for a player's ghosts, to craft from too.)
@@ -154,6 +183,79 @@ const SCENES: &[Scene] = &[
             "at(118.5,0.5,'solar-panel')==10",
             "(function() f.recipes['solar-panel'].enabled=false return true end)()",
         ],
+    },
+    // (What the take leaves alone is not counted as had, anywhere it is asked.)
+    Scene {
+        name: "panels an order put away and the makings of as many near, ghosts it planned itself",
+        on: true,
+        setup: far_part!(concat!(
+            "f.recipes['solar-panel'].enabled=true local m=own(rec,chest(6.5,0.5,'steel-plate',25)) m.insert{name='electronic-circuit',count=75} m.insert{name='copper-plate',count=25} ",
+            "local c=own(rec,chest(8.5,0.5,'solar-panel',5)) ",
+            put_by_order!("solar-panel")
+        )),
+        act: OWN_GHOSTS,
+        meanwhile: "",
+        want: &[
+            "s.count_entities_filtered{name='solar-panel'}==5",
+            "at(8.5,0.5,'solar-panel')==5",
+            "(function() f.recipes['solar-panel'].enabled=false return true end)()",
+        ],
+    },
+    Scene {
+        name: "panels an order put in its build chest, ghosts it planned itself",
+        on: true,
+        setup: far_part!(concat!(
+            "local c=chest(8.5,0.5,'solar-panel',5) M.designate(rec,c,'build') ",
+            put_by_order!("solar-panel")
+        )),
+        act: OWN_GHOSTS,
+        meanwhile: "",
+        want: &["at(8.5,0.5,'solar-panel')==5"],
+    },
+    // (A chest of the force's production nothing fills by itself, filled by an order.)
+    Scene {
+        name: "panels an order put in a chest nothing fills, ghosts it planned itself",
+        on: true,
+        setup: far_part!(concat!(
+            "local c=chest(8.5,0.5,'solar-panel',120) put('burner-inserter',9.5,0.5,defines.direction.west) put('transport-belt',10.5,0.5) ",
+            put_by_order!("solar-panel")
+        )),
+        act: OWN_GHOSTS,
+        meanwhile: "",
+        want: &["s.count_entities_filtered{name='solar-panel'}==0"],
+    },
+    Scene {
+        name: "parts an arm takes on to a belt are not counted before the drills are decided",
+        on: true,
+        setup: chests_planned!(
+            "local c=own(rec,chest(8.5,0.5,'iron-chest',40)) put('burner-inserter',9.5,0.5,defines.direction.west) put('transport-belt',10.5,0.5) "
+        ),
+        act: "local ok,r=pcall(J.start,rec,'ghosts',{x=17,y=15,radius=20}) said=ok and '' or (type(r)=='table' and r.message or tostring(r))",
+        meanwhile: "if rec.starter and rec.starter.ores[1] then T.need=rec.starter.ores[1].need end",
+        want: &["T.need==320"],
+    },
+    // (An errand that picks its sources itself, as one round a belt line does: its own works pass by what an order put away.)
+    Scene {
+        name: "an errand of its own passes by what an order put away",
+        on: true,
+        setup: concat!(
+            "local c=chest(8.5,0.5,'solar-panel',120) put('burner-inserter',9.5,0.5,defines.direction.west) put('transport-belt',10.5,0.5) ",
+            put_by_order!("solar-panel")
+        ),
+        act: "J.start(rec,'supply',{item='solar-panel',count=20},{})",
+        meanwhile: "",
+        want: &["e.get_item_count('solar-panel')==0"],
+    },
+    Scene {
+        name: "an errand for an order takes what an order put away",
+        on: true,
+        setup: concat!(
+            "local c=chest(8.5,0.5,'solar-panel',120) put('burner-inserter',9.5,0.5,defines.direction.west) put('transport-belt',10.5,0.5) ",
+            put_by_order!("solar-panel")
+        ),
+        act: "J.start(rec,'supply',{item='solar-panel',count=20,by=rec.owner},{})",
+        meanwhile: "",
+        want: &["e.get_item_count('solar-panel')==20"],
     },
 ];
 

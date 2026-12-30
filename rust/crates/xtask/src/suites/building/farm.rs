@@ -56,3 +56,49 @@ pub(super) async fn farm_taken(server: &Server) -> R<String> {
     )
     .await
 }
+
+/// The FARM's tower, chest and arm standing, the tower the engineer's own.
+const STANDING: &str = "local tower = put('agricultural-tower', t.x, t.y) put('wooden-chest', 7.5, 0.5) \
+  mod('core.built').add(rec, tower) rec.built = rec.built or {} rec.built[tower.unit_number] = tower ";
+
+/// The tower short of seeds inside a big worm's reach: left, said once, and seeded once the worm is gone.
+pub(super) async fn farm_worm(server: &Server) -> R<String> {
+    lua(
+        server,
+        &format!(
+            "{FARM} {STANDING} put('inserter', 8.5, 0.5) e.teleport({{-40, 0}}) local calm_was = s.peaceful_mode s.peaceful_mode = false \
+             local worms = {{}} for i = -3, 3 do worms[#worms + 1] = s.create_entity{{name = 'behemoth-worm-turret', position = {{42, i * 6}}, force = 'enemy'}} end storage.kept_about = nil \
+             local function inserts() local a = decide(goal) local n = 0 for _, st in ipairs(a and a.args and a.args.steps or {{}}) do \
+               if st.action == 'insert' and st.x == t.x then n = n + 1 end end return n end \
+             local first = inserts() inserts() local said = 0 for _, l in ipairs(storage.chat_log[rec.id] or {{}}) do \
+               if l.text:find('leave the machines near', 1, true) then said = said + 1 end end \
+             for _, w in ipairs(worms) do w.destroy() end s.peaceful_mode = calm_was storage.kept_about = nil local after = inserts() storage.goals = {{}} \
+             rcon.print('inserts ' .. first .. ', said ' .. said .. ', after ' .. after)"
+        ),
+    )
+    .await
+}
+
+/// The farm's burner arm, out of fuel: the farm's coal from the pack, else from the starter chest, else the wood held; nothing into a
+/// slot that holds another fuel.
+pub(super) async fn farm_arm(server: &Server) -> R<String> {
+    lua(
+        server,
+        &format!(
+            "{FARM} {STANDING} local arm = put('burner-inserter', 8.5, 0.5) F.inserter, F.inserter_fuel = 'burner-inserter', 'coal' \
+             tower.get_inventory(defines.inventory.agricultural_tower_input).insert{{name = 'tree-seed', count = 10}} \
+             local function round(pack, chest) arm.get_fuel_inventory().clear() e.clear_items_inside() \
+               for n, c in pairs(pack) do e.insert{{name = n, count = c}} end \
+               if chest then local c = s.create_entity{{name = 'steel-chest', position = {{-4.5, 4.5}}, force = 'neutral'}} c.insert{{name = chest, count = 20}} end \
+             end \
+             local function said() local a = decide(goal) local out = {{}} for _, st in ipairs(a and a.args and a.args.steps or {{}}) do \
+               if st.action == 'take' then out[#out + 1] = 'take ' .. st.item elseif st.action == 'insert' and st.x == 8.5 then out[#out + 1] = st.item .. ' ' .. st.count end end \
+               for _, c in pairs(s.find_entities_filtered{{name = 'steel-chest', force = 'neutral'}}) do c.destroy() end \
+               return #out > 0 and table.concat(out, '+') or 'none' end \
+             local o = {{}} round({{coal = 10, wood = 10}}) o[1] = said() round({{wood = 10}}, 'coal') o[2] = said() round({{wood = 10}}) o[3] = said() \
+             round({{wood = 10}}) arm.get_fuel_inventory().insert{{name = 'wood', count = 1}} o[4] = said() storage.goals = {{}} \
+             rcon.print(table.concat(o, ', '))"
+        ),
+    )
+    .await
+}

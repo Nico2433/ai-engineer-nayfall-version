@@ -22,12 +22,12 @@ function P.init(M, shared)
   local MAX_CANDIDATES, MAX_TRIED, MAX_SITES, MAX_LINES = 1200, 300, 40, 5
 
   -- The tower's fuel is topped up to FUEL_FILL once under FUEL_LOW; seeds once under SEED_LOW, SEED_BATCH at most.
-  local FUEL_LOW, FUEL_FILL = 1, 5
+  local FUEL_LOW, FUEL_FILL = 1, util.PRIME_FUEL
 
   local SEED_LOW, SEED_BATCH = 2, 50
 
   -- A burner inserter's fuel, put in when it has none.
-  local INSERTER_FUEL = 5
+  local INSERTER_FUEL = util.PRIME_FUEL
 
   -- Seeds made by hand at a time, when the seed is makeable.
   local SEED_MAKE = 10

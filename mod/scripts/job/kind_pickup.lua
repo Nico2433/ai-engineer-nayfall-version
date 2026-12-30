@@ -18,6 +18,7 @@ local jobs_supply = require("scripts.job.jobs_supply")
 local smelter = require("scripts.core.smelter")
 local jobs_find = require("scripts.job.jobs_find")
 local by_type = require("scripts.core.built")
+local words = require("scripts.words.init")
 local entity_at = jobs_find.entity_at
 
 local P = {}
@@ -128,7 +129,7 @@ local kind_pickup = {
     -- (A chest or furnace mined whole brings what it holds along: by itself, only from where it may take.)
     if (containers.is_chest(job.target.type) or smelter.is(job.target)) and job.target.get_item_count() > 0 then
       local ok, reason = jobs_supply.may_take(rec, job.target, job.ordered and "asked" or "work")
-      if not ok then util.fail("The " .. job.name .. " at " .. geometry.short_text(job.target.position) .. " isn't picked up with what it holds: " .. reason) end
+      if not ok then util.fail("The " .. job.name .. " at " .. geometry.short_text(job.target.position) .. " isn't picked up with what it holds: " .. words.say(reason)) end
     end
     -- Picking up takes a second or two; one that never finishes would hold up everything else.
     job.since = job.since or game.tick

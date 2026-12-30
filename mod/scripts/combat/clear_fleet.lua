@@ -255,7 +255,7 @@ local function summary(job)
 end
 clear_walk.fleets.report = summary
 
-local function words(list)
+local function told(list)
   local parts = {}
   for _, s in ipairs(list) do
     parts[#parts + 1] = s.vehicle .. (s.destroyed and ": destroyed" or (": " .. s.health_lost .. " health lost, " .. s.ammo_used .. " ammo used")) ..
@@ -263,7 +263,7 @@ local function words(list)
   end
   return table.concat(parts, "; ")
 end
-clear_walk.fleets.words = function(job) return ". " .. words(summary(job)) end
+clear_walk.fleets.words = function(job) return ". " .. told(summary(job)) end
 
 -- The fight is over (`why`: nil when the nests are dead): all go home, then the job ends.
 local function head_home(job, why)
@@ -417,7 +417,7 @@ function M.start(rec, args, job)
   end
   local from = middle_of(members, function(m) return m.start end)
   local plan, no = fleet_plan(rec, job.groups[1], members, from)
-  for _, out in ipairs(plan and plan.dropped or {}) do left[#left + 1] = out end
+  for _, out in ipairs(plan and plan.dropped or {}) do left[#left + 1] = {vehicle = out.vehicle, why = words.say(out.why)} end
   if not plan then
     local why = {}
     for _, l in ipairs(left) do why[#why + 1] = l.vehicle .. ": " .. l.why end
