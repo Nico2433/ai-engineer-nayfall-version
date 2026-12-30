@@ -114,7 +114,7 @@ function P.tally_stops(rec, job)
     if s.action == "insert" then P.tally(rec, "", true, nil, true, stop_key(s.x, s.y)) end
   end
   for _, s in ipairs(job.skipped or {}) do
-    if s.action == "insert" and s.no ~= "none" and not s.unbrought then
+    if s.action == "insert" and s.no ~= "none" and not s.unbrought and not (s.walk and s.walk.code == "danger") then
       P.tally(rec, "putting " .. s.item .. " into the machine at " .. geometry.short_text(s), false, s.why, true, stop_key(s.x, s.y))
     end
   end

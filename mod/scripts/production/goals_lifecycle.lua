@@ -130,7 +130,7 @@ function P.init(M, shared)
     local short = code == "NO_INGREDIENT" and rec.unlock_short
     if not (short and short.tick == game.tick) then short = {} end
     M.blocked(goal, {{code = code, text = text, bill = short.bill,
-      nest = gun and {x = gun.x, y = gun.y, gun = true} or nest and {x = nest.at.x, y = nest.at.y, r = (nest.right_bottom.x - nest.left_top.x) / 2}}})
+      nest = gun and {x = gun.x, y = gun.y, gun = not gun.stands or nil, stands = gun.stands} or nest and {x = nest.at.x, y = nest.at.y, r = (nest.right_bottom.x - nest.left_top.x) / 2}}})
     -- (A search made again by itself that finds the same nothing isn't news.)
     local again = goal.wake and goal.wake.trying and goal.wake.code == code and goal.wake
     goal.wake = nil
@@ -494,7 +494,8 @@ function P.init(M, shared)
     end
     -- (Held for a gun that is gone: it goes on as it stands, nothing planned anew.)
     local held = goal.blockers and goal.blockers[1] and goal.blockers[1].nest
-    local clear = held and held.gun and not enemies.gun_at(rec.entity.surface, rec.entity.force, held)
+    local clear = held and (held.gun and not enemies.gun_at(rec.entity.surface, rec.entity.force, held)
+      or held.stands and not enemies.stands_at(rec.entity.surface, rec.entity.force, held))
     -- (Blocked for parts that can be had now: the plan they were billed by goes on, so what was asked for is enough; a new one could
     -- take one more. With part of it standing, always; with nothing standing, while its ground is free.)
     -- (What is still missing for what still has to go up, asked anew: the parts themselves, what they're made of, or some of each.)
@@ -515,6 +516,7 @@ function P.init(M, shared)
   local function nest_holds(rec, goal, n)
     local surface = game.surfaces[goal.surface]
     if n.gun then return surface ~= nil and enemies.gun_at(surface, rec.entity.force, n) end
+    if n.stands then return surface ~= nil and enemies.stands_at(surface, rec.entity.force, n) end
     local base = surface and enemies.enemy_bases(surface, n, 1, rec.entity.force)[1]
     if base and base.reach > n.r - 0.5 then return true end
     enemies.forget_ground()

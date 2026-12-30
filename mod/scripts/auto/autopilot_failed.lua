@@ -37,6 +37,38 @@ function P.over(goal, lost)
   if lost and goal.failed then goal.failed.idle = ROW - 1 else goal.failed = nil end
 end
 
+-- A goal's job refused or turned back for danger (`job.no`). What stands (`no.by`: a worm, turret or nest) counts as any trip
+-- that failed, so the other parts get their turn, and when the goal is given up on it is blocked till that is gone. What roams,
+-- and until then, the goal waits a while and says why, since the first of these in a row. `goals`: theirs; `fails`: the build
+-- order's counts.
+function P.left(goals, rec, fails, goal, job, why)
+  local by = job.no.by
+  if by then
+    local key = "goal:" .. goal.id
+    local over = P.trip(goal, job, false)
+    if over == nil then
+      fails[key] = (fails[key] or 0) + 1
+      over = fails[key] >= MAX
+    end
+    if over then
+      fails[key], goal.left_since = nil, nil
+      P.over(goal)
+      -- (A finished goal's missing parts: it still works, so it is only left till the next check.)
+      if goals.stood(goal) then goal.parts_checked = game.tick
+      else
+        goals.block(rec, goal, "ENEMY_NEAR", {code = "stands_holds", why = why, at = math.floor(by.x) .. "," .. math.floor(by.y)},
+          {x = by.x, y = by.y, stands = true})
+      end
+      return
+    end
+  end
+  goals.note_waiting(rec, goal, nil, why)
+  if goal.waiting then
+    goal.left_since = goal.left_since or game.tick
+    goal.waiting.since, goal.waiting.till = goal.left_since, game.tick + 600
+  end
+end
+
 -- `steps` with those that failed behind the rest, the fewest failures first, else in the plan's order.
 function P.last(goal, steps)
   local f = goal and goal.failed

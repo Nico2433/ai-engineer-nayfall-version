@@ -120,6 +120,13 @@ local function held(e, places)
   return #out > 0 and out or nil
 end
 
+-- (Neither where it has turned back a while ago.)
+local function way_free(rec, p)
+  local may = how_near.may(rec.entity, p, "work")
+  if not may.go then return false end
+  return how_near.rested(rec, p, may)
+end
+
 -- Whether it may go now to the lost part at `p`, there and on the way: `looked`, this pass's answers by chunk. A no is kept with its reason
 -- in the state's `no_way` till a look says yes ("stays": a nest or a worm is on it; "roams": what moves, or something on the way).
 local function may_go(rec, looked, p)
@@ -128,7 +135,11 @@ local function may_go(rec, looked, p)
     if looked.n >= LOOKS then return false end
     looked.n = looked.n + 1
     local there = danger.assess(e.surface, p, e.force)
-    local why = there.level == "deadly" and there.base and "stays" or not how_near.may(e, p, "work").go and "roams" or nil
+    local why = there.level == "deadly" and there.base and "stays" or nil
+    if not why then
+      local free, kept = way_free(rec, p)
+      why = not free and (kept and "stays" or "roams") or nil
+    end
     s.no_way = s.no_way or {}
     s.no_way[chunk] = why and {tick = game.tick, why = why}
     looked[chunk] = not why

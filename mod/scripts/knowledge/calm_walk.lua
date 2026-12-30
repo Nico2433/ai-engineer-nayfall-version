@@ -78,14 +78,52 @@ local function arms_of(e, had, proto)
   return best, all
 end
 
--- The walk of `e` from where it stands to `to`; `back`: and out again the way it came. `list`: the enemies about (calm reads them).
--- Units are met on the straight way; worms and turrets on `path`, when the points of the path walked are given. `had`: what
--- another body had on (carries), to say what this way would cost with that in place of its own. `stay`: seconds it works at
--- `to`, hurt by each worm and gun that reaches there.
--- Returns {damage, pool, units, crowd (of the units, those that hurt it), guns, nests, unknown, deadly, nearest = {name, away}, nest = {name, sends}}. Kind where the harm is known; one whose harm
--- can't be read is deadly alone where the way comes within its sight. What is on it already and is walked away from is met
--- (`units`, `guns`) and never refused.
-local function estimate(e, to, back, list, path, had, stay)
+-- What an enemy of this kind does to a body with these resistances: the same for each of them, so an estimate reads it once a kind.
+local function kind_of(f, resist)
+  local proto, type = f.prototype, f.type
+  local fixed = enemies.is_gun(type) and type ~= "character"
+  local ok, ap = pcall(gunproto.attack, proto)
+  local range = ok and ap and ap.range or 0
+  local bite = type ~= "character" and threat.bite(proto) or nil
+  local oks, moves = pcall(function() return proto.speed end)
+  return {proto = proto, type = type, fixed = fixed, range = range, bite = bite, notice = fixed and range + MARGIN or enemies.notice(proto),
+    speed = oks and moves and moves * 60 or 0, health = not fixed and proto.get_max_health() or 0,
+    dps = bite and not bite.unread and threat.unit_dps(proto, resist) or 0}
+end
+
+-- Of the path `points`: for each of `guns` that reaches it, by unit number, the first and the last point of the legs it reaches and the tiles.
+local function reached(points, guns)
+  local out, kinds, longest = {}, {}, 0.1
+  for i = 2, #points do longest = math.max(longest, geometry.distance(points[i - 1], points[i])) end
+  for _, f in ipairs(guns) do
+    local k = kinds[f.name] or kind_of(f, {})
+    kinds[f.name] = k
+    local at, first, last, tiles = f.position, nil, nil, 0
+    local i = 2
+    while i <= #points do
+      -- (A gun far off: the legs that can't come within its reach, none being longer than `longest`, are leapt over.)
+      local far = math.floor((geometry.distance(points[i - 1], at) - k.notice) / longest)
+      if far > 1 then i = i + far
+      else
+        local n = within(points[i - 1], points[i], at, k.notice)
+        if n then first, last, tiles = first or i, i, tiles + n end
+        i = i + 1
+      end
+    end
+    if first then out[f.unit_number] = {first = first, last = last, tiles = tiles} end
+  end
+  return out
+end
+
+-- The walk of `e` from where it stands to `to`; `back`: and out again the way it came. `list`: the enemies about (calm reads
+-- them). Units are met on the straight way; worms and turrets on `path`, when the points of the path walked are given (or a
+-- function that says the tiles of it one of them reaches). `had`: what another body had on (carries), to say what this way would
+-- cost with that in place of its own. `stay`: seconds it works at `to`, hurt by each worm and gun that reaches there. `after`:
+-- seconds what has caught it by the end of the way goes on biting it; `after.run`: it runs on for so long. Returns {damage, pool,
+-- units, crowd (of the units, those that hurt it), guns, nests, unknown, deadly, nearest = {name, away}, nest = {name, sends}}.
+-- Kind where the harm is known; one whose harm can't be read is deadly alone where the way comes within its sight. What is on it
+-- already and is walked away from is met (`units`, `guns`) and never refused.
+local function estimate(e, to, back, list, path, had, stay, after)
   local from = e.position
   local speed = math.max(e.character_running_speed * 60, 1)
   had = had or carries(e)
@@ -93,34 +131,39 @@ local function estimate(e, to, back, list, path, had, stay)
   local resist = worn and threat.resistances(worn) or {}
   local out = {units = 0, guns = 0, unknown = 0, nests = 0, deadly = false}
   local guns_damage, coming, health, longest, sample = 0, {}, 0, 0, nil
+  local run = type(after) == "table" and after.run
+  after = run or after
+  local kinds = {}
   for _, f in ipairs(list) do
-    local proto, fixed = f.prototype, enemies.is_gun(f.type) and f.type ~= "character"
-    local ok, ap = pcall(gunproto.attack, proto)
-    local range = ok and ap and ap.range or 0
-    local bite = f.type ~= "character" and threat.bite(proto) or nil
-    if f.type == "unit-spawner" then
-      if geometry.distance(to, f.position) <= AT_NEST then
+    local kind = kinds[f.name]
+    if not kind then kind = kind_of(f, resist) kinds[f.name] = kind end
+    local proto, fixed, range, bite, notice, theirs = kind.proto, kind.fixed, kind.range, kind.bite, kind.notice, kind.speed
+    local place = f.position
+    if kind.type == "unit-spawner" then
+      if geometry.distance(to, place) <= AT_NEST then
         out.nests = out.nests + 1
+        out.nests_at = out.nests_at or {}
+        out.nests_at[#out.nests_at + 1] = {x = place.x, y = place.y}
         local sent = enemies.spawned(proto, f.force.get_evolution_factor(f.surface))
         out.nest = out.nest or {name = f.name, sends = sent and sent.name}
       end
-    elseif fixed and not enemies.can_fire(f) then
+    elseif fixed and kind.type ~= "turret" and not enemies.can_fire(f) then
     else
-      local notice = fixed and range + MARGIN or enemies.notice(proto)
-      local tiles, begins, len = within(from, to, f.position, notice)
-      if fixed and path then tiles = along_path(path, f.position, notice) end
+      local tiles, begins, len
+      if not (fixed and path) then tiles, begins, len = within(from, to, place, notice)
+      elseif type(path) == "function" then tiles = path(f)
+      else tiles = along_path(path, place, notice) end
       -- (The place of one worm or turret that reaches the way, for who remembers what turned a trip back.)
-      if fixed and tiles then out.gun = out.gun or {x = f.position.x, y = f.position.y} end
-      local here = geometry.distance(from, f.position)
+      if fixed and tiles then out.gun = out.gun or {x = place.x, y = place.y} end
+      if fixed and geometry.distance(to, place) <= notice then out.there = true end
+      local here = geometry.distance(from, place)
       -- (Walked away from, met and never refused. A unit on it already, within its own reach or a second's run, hurts it whether it
       -- goes or stays: any way that ends farther from it. Anything else in sight: only a way no tile of which is nearer than here,
       -- leading off behind it or beside; one that goes by it isn't leaving, however far past it ends.)
-      local oks, moves = pcall(function() return proto.speed end)
-      local theirs = oks and moves and moves * 60 or 0
       local on = not (fixed or not bite or bite.unread) and here <= range + theirs
       -- (And one that comes back leaves nobody behind.)
-      local leaving = not back and here <= notice and (on and geometry.distance(to, f.position) > here
-        or not on and geometry.along(from, to, f.position) <= 0)
+      local leaving = not back and here <= notice and (on and geometry.distance(to, place) > here
+        or not on and geometry.along(from, to, place) <= 0)
       if not tiles then
       elseif fixed and (not bite or bite.unread) then
         out.guns = out.guns + 1 -- (its harm is its ammunition's: enemy guns have their own rule, core/enemies)
@@ -129,7 +172,7 @@ local function estimate(e, to, back, list, path, had, stay)
       elseif leaving then
         if fixed then out.guns = out.guns + 1 else out.units = out.units + 1 end
       else
-        local ends_in = geometry.distance(to, f.position) <= notice
+        local ends_in = geometry.distance(to, place) <= notice
         local seconds
         if not fixed and theirs > speed then
           -- (Faster than it: once on it, it stays on it to the end, out and back when it comes back: it doesn't give up what it sees.
@@ -137,31 +180,34 @@ local function estimate(e, to, back, list, path, had, stay)
           -- (One ahead, by where the way comes into its sight, runs at it as it runs at them; one beside or behind has to catch
           -- it up, or meets it on the way back.)
           local start = {x = from.x + (to.x - from.x) * (len > 0 and begins / len or 0), y = from.y + (to.y - from.y) * (len > 0 and begins / len or 0)}
-          local closing = geometry.along(start, to, f.position) > 0 and theirs + speed or theirs - speed
-          local caught = math.max(0, geometry.distance(f.position, start) - range) / closing
+          local closing = geometry.along(start, to, place) > 0 and theirs + speed or theirs - speed
+          local caught = math.max(0, geometry.distance(place, start) - range) / closing
           local turn = len / speed
-          if back and caught > turn then caught = math.min(caught, turn + math.max(0, geometry.distance(f.position, to) - theirs * turn - range) / (theirs + speed)) end
+          if back and caught > turn then caught = math.min(caught, turn + math.max(0, geometry.distance(place, to) - theirs * turn - range) / (theirs + speed)) end
           seconds = math.max(0, (back and 2 * len or len - begins) / speed - caught)
         else
-          local near = fixed and tiles or (within(from, to, f.position, range + 1) or 0)
+          local near = fixed and tiles or (within(from, to, place, range + 1) or 0)
           seconds = near / speed * (back and ends_in and 2 or 1) + (fixed and ends_in and stay or 0)
         end
         -- (Met, however briefly: that is a risky way. Hurt: only while there is time to.)
         do
           -- (The share is for those left behind: one that has the end of the way within its reach or a second's run isn't.)
-          local left = not fixed and theirs > speed and geometry.distance(to, f.position) > range + theirs
+          local left = not fixed and theirs > speed and geometry.distance(to, place) > range + theirs
           local keeps = left and 1 - speed / theirs or 1
-          local damage = threat.unit_dps(proto, resist) * seconds * keeps
-          local away = geometry.distance(to, f.position)
+          local damage = kind.dps * seconds * keeps
+          local away = geometry.distance(to, place)
           if not out.nearest or away < out.nearest.away then out.nearest = {name = f.name, away = away} end
           seconds = math.max(seconds, 0)
           longest = math.max(longest, seconds)
           if fixed then
             out.guns, guns_damage = out.guns + 1, guns_damage + damage
+            out.harm = out.harm or {}
+            out.harm[#out.harm + 1] = {x = place.x, y = place.y}
           else
             out.units, sample = out.units + 1, sample or proto
-            health = health + proto.get_max_health()
-            coming[#coming + 1] = {dps = threat.unit_dps(proto, resist) * keeps, seconds = seconds}
+            health = health + kind.health
+            -- (`whole`: at the end it stands, and the one that has caught it bites all the time; running on, for the share it gains.)
+            coming[#coming + 1] = {dps = kind.dps * keeps, seconds = seconds, whole = after and seconds > 0 and kind.dps * (not run and 1 or theirs > speed and 1 - speed / theirs or 0) or 0}
           end
         end
       end
@@ -175,10 +221,11 @@ local function estimate(e, to, back, list, path, had, stay)
   local units_damage = 0
   for _, c in ipairs(coming) do
     units_damage = units_damage + c.dps * (c.seconds * (1 - share) + math.min(c.seconds, killing / 2) * share)
+    if after then units_damage = units_damage + c.whole * (after * (1 - share) + math.min(after, math.max(0, killing / 2 - c.seconds)) * share) end
   end
-  out.damage, out.crowd = guns_damage + units_damage, #coming
+  out.damage, out.crowd, out.by_guns = guns_damage + units_damage, #coming, guns_damage
   out.pool = e.health + threat.shield_of(e) + threat.healing(e, longest)
   return out
 end
 
-return {estimate = estimate, carries = carries}
+return {estimate = estimate, carries = carries, reached = reached}

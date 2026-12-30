@@ -98,6 +98,7 @@ return {
   side_means_nothing = function(r, to, say) return say(r.because, to) .. "; side " .. r.side .. " only means something for a block on a bus" end,
 
   waited_for_nothing = function(r, to, say) return "it has waited ten minutes and nothing here gives it: " .. say(r.because, to) end,
+  stands_holds = function(r) return r.why .. ": it goes on by itself once what stands at " .. r.at .. " is gone" end,
   gun_holds_off = function(r) return r.gun .. ": it goes on by itself once that gun is gone" end,
   bring_parts = function(r, to, say) return say(r.because, to) .. "; bring ore, plates, or the parts themselves (" .. table.concat(r.parts, ", ") .. ")" end,
   surface_gone = function(r) return "SURFACE_GONE: " .. r.name .. " was removed, with everything on it" end,
