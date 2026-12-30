@@ -408,6 +408,41 @@ return {
   unlock_doing = function(r, to, say)
     return r.label .. ": waiting for " .. r.doing .. (r.because and ("; " .. say(r.because, to)) or "")
   end,
+  -- A farm (farm_run.lua), a storage chest (stash.lua), a line's or an outpost's site (cells_plan.lua).
+  farm_chest_no_carry = function(r)
+    return "the " .. r.item .. " farm's chest is filling and I have no room to carry any of it away"
+  end,
+  farm_chest_no_room = function(r)
+    return "the " .. r.item .. " farm's chest is filling with " .. r.holds .. ": no storage chest has room and there's no spot for another"
+  end,
+  chest_spot_search = function()
+    return "looking for a clear spot for a storage chest"
+  end,
+  waiting_tower = function(r)
+    return "waiting for the " .. r.tower
+  end,
+  tower_no_power = function(r)
+    return "the " .. r.tower .. " has no power"
+  end,
+  tower_gone = function(r)
+    return "the " .. r.tower .. " at " .. serpent.line(r.at) .. (r.replaced and " was replaced by another one; add the goal again to use it" or " is gone")
+  end,
+  -- (`how`: a sentence still. `left`: seeds the tower still has.)
+  out_of_seeds = function(r)
+    return "no more " .. r.seed .. ": " .. r.how .. (r.left and (" (the tower still has " .. r.left .. " to plant)") or "")
+  end,
+  farm_site_planning = function(r)
+    return "planning the " .. r.item .. " farm's site"
+  end,
+  line_planning = function(r)
+    return "planning the " .. r.item .. (r.belt and " belt line" or " line")
+  end,
+  fluid_line_planning = function(r)
+    return "planning the " .. r.item .. " fluid line"
+  end,
+  outpost_planning = function(r)
+    return "planning the " .. r.resource .. " outpost"
+  end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
       "inserter stack research would make it possible"

@@ -38,7 +38,7 @@ function P.init(M, shared)
   function M.find_site(rec, goal, h, C)
     local F, e = goal.farm, rec.entity
     local surface, force = e.surface, e.force
-    local doing = "planning the " .. goal.item .. " farm's site"
+    local doing = {code = "farm_site_planning", item = goal.item}
     if not util.turn(rec.id .. ":" .. tostring(goal.id) .. ":site", nil, util.budget_left() >= util.SEARCH_UNITS) then return nil, doing, true end
     util.take(util.SEARCH_UNITS)
     local proto = prototypes.entity[F.entity]

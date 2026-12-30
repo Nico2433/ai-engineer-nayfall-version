@@ -27,7 +27,7 @@ const SEEDS: &str = r#"put("electric-energy-interface", 0, 6) put("medium-electr
     local cells, H = mod('cells'), mod('autopilot_helpers').H
     for _ = 1, 2 do cells.decide(rec, mod('autopilot_survey').survey(rec), goal, H) end
     local said = 0 for _, ev in ipairs(storage.events) do if serpent.line(ev):find("seeds running out", 1, true) then said = said + 1 end end
-    assert(tostring(F.out_of_seeds):find("no more uranium-ore", 1, true), serpent.line({goal.status, goal.reason, F.out_of_seeds}))
+    assert(mod('words.init').say(F.out_of_seeds or ''):find("no more uranium-ore", 1, true), serpent.line({goal.status, goal.reason, F.out_of_seeds}))
     assert(said == 1, "said " .. said .. " times")
     assert(goal.status == "ACTIVE", "the farm doesn't go on: " .. goal.status)
     storage.goals = {}"#;
@@ -345,6 +345,17 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           {{code = "unlock_waits", label = "research"}, "research: waiting for research"},
           {{code = "unlock_waits", label = "lab", tech = "automation"}, "lab: waiting for automation"},
           {{code = "unlock_doing", label = "lab", doing = "steam-power (craft)", because = "no coal"}, "lab: waiting for steam-power (craft); no coal"},
+          {{code = "farm_chest_no_carry", item = "wood"}, "the wood farm's chest is filling and I have no room to carry any of it away"},
+          {{code = "farm_chest_no_room", item = "wood", holds = "seed"}, "the wood farm's chest is filling with seed: no storage chest has room and there's no spot for another"},
+          {{code = "chest_spot_search"}, "looking for a clear spot for a storage chest"},
+          {{code = "waiting_tower", tower = "tower"}, "waiting for the tower"},
+          {{code = "tower_no_power", tower = "tower"}, "the tower has no power"},
+          {{code = "tower_gone", tower = "tower", at = {x = 1.5, y = -2}}, "the tower at {x = 1.5, y = -2} is gone"},
+          {{code = "out_of_seeds", seed = "spore", how = "none can be had here yet", left = 2}, "no more spore: none can be had here yet (the tower still has 2 to plant)"},
+          {{code = "farm_site_planning", item = "wood"}, "planning the wood farm's site"},
+          {{code = "line_planning", item = "iron-plate", belt = true}, "planning the iron-plate belt line"},
+          {{code = "fluid_line_planning", item = "concrete"}, "planning the concrete fluid line"},
+          {{code = "outpost_planning", resource = "coal"}, "planning the coal outpost"},
           {{code = "wrong_side", heading = "east", left = "north", right = "south", want = "west"}, "the bus heads east, so a block stands north or south of it, not west. Ask again with one of those sides"},
           {{code = "no_join_end", to = {fluid = "light-oil", entity = "chemical-plant", at = {x = 1, y = 2}}}, "no free tile beside the light-oil net of the chemical-plant at {x = 1, y = 2} to join"},
           {{code = "row_room_taken", count = 2, machine = "chemical-plant"}, "the room for the row of 2 chemical-plant was taken by other goals each time it was planned"},

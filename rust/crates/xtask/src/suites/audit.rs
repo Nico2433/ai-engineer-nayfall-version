@@ -649,7 +649,7 @@ async fn built_farm(server: &Server) -> R<()> {
                     + (hand.valid_for_read and hand.name == 'stone' and hand.count or 0)
                   local g = storage.goals[0].list[1]
                   rcon.print(helpers.table_to_json({kept = kept, total = total, was = T.stone, wood = T.chest.get_item_count('wood'), harvested = g.farm.harvested,
-                    why = g.farm.chest_full, job = rec.job and rec.job.describe}))"#]
+                    why = g.farm.chest_full and mod('words.init').say(g.farm.chest_full), job = rec.job and rec.job.describe}))"#]
                 .concat(),
             )
             .await?;
