@@ -138,19 +138,19 @@ local function by_line(p, n) return {n * (M.PLACE_WORTH + (p.cost or 0)), n} end
 -- use = "cover": need {w, h (the rectangle), max_w, max_h, min_supply (what the layout was drawn for)}.
 -- use = "line": need {distance, from, to (the wire reach of what stands at each end)}.
 -- use = "outpost": both, the line ending at the chosen cover pole.
--- Returns {cover = facts?, line = facts?}, or nil and why. With one pole on the list, that pole.
+-- Returns {cover = facts?, line = facts?}, or nil: no pole to hand does it. With one pole on the list, that pole.
 function M.choose(list, use, need)
   local out = {}
   if use == "cover" or use == "outpost" then
     out.cover = best(list, function(p)
       return p.supply > 0 and p.supply >= (need.min_supply or 0) and p.w <= (need.max_w or math.huge) and p.h <= (need.max_h or math.huge)
     end, function(p) return M.cover_count(p, need.w, need.h) end, by_cover)
-    if not out.cover then return nil, "no electric pole to hand can power it" end
+    if not out.cover then return nil end
   end
   if use == "line" or use == "outpost" then
     local to = out.cover and out.cover.wire or need.to
     out.line = best(list, function() return true end, function(p) return M.line_count(p, need.distance, need.from, to) end, by_line)
-    if not out.line then return nil, "no electric pole to hand for the way there" end
+    if not out.line then return nil end
   end
   return out
 end

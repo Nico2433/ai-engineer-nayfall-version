@@ -229,9 +229,9 @@ end
 function M.leave_hub(rec, carrier, destination)
   local e, hub = rec.entity, carrier.hub
   local back = hub.surface.find_non_colliding_position("character", {x = hub.position.x + 4, y = hub.position.y + 4}, 10, 0.5)
-  if not back then return false, "there is no room beside the hub of " .. carrier.name end
+  if not back then return false, {code = "no_room_by_hub", platform = carrier.name} end
   local pod = hub.create_cargo_pod()
-  if not pod then return false, "the hub of " .. carrier.name .. " has no free cargo hatch right now" end
+  if not pod then return false, {code = "no_hatch", platform = carrier.name} end
   local function give_up(why)
     if pod.valid then pod.destroy() end
     return false, why

@@ -1,6 +1,7 @@
 -- Defense ammo upkeep: owned turrets and artillery kept loaded while the engineer is idle. (A reload that has to be given up is
 -- the reaction's: defense_reaction.watch_reloads.)
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local words = require("scripts.words.init")
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local base_supply = require("scripts.job.base_supply")
@@ -122,7 +123,7 @@ local SEAT_WAYS = 4 -- turrets whose way on foot is judged in one look from a ve
 -- `waits` low turrets it doesn't walk to now (0: none): said once, with the reason.
 local function say_waits(rec, waits, why, note)
   local d = rec.defense
-  if waits > 0 and not d.reload_waits then util.emit(rec.id, "defense_ammo_short", {turrets_low = waits, reason = why, note = note}) end
+  if waits > 0 and not d.reload_waits then util.emit(rec.id, "defense_ammo_short", {turrets_low = waits, reason = why and words.say(why), note = note}) end
   d.reload_waits = waits > 0 or nil
 end
 -- Of the low turrets, those a walk may be made to now; the others wait.

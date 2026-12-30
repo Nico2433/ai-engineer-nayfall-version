@@ -242,7 +242,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         counts
     );
     cmd(r###"T.CA.insert{name = "iron-plate", count = 50} B.forget(T.CA) rcon.print(1)"###).await?;
-    let rewired = warm(c,r###"local f, why = B.find(rec, "iron-plate", "normal", 10) if why then rcon.print(why) return end local v = s.create_entity{name = "inserter", position = {250.5, -7.5}, direction = 12, force = "player"} if math.floor(v.pickup_position.x) ~= 249 then v.destroy() v = s.create_entity{name = "inserter", position = {250.5, -7.5}, direction = 4, force = "player"} end e.teleport({248.5, -6.5}) local r, w = B.withdraw(rec, f, "iron-plate", "normal", 10) v.destroy() rcon.print(helpers.table_to_json({x = f.x, taken = r and r.taken or 0, why = w, left = T.CA.get_item_count("iron-plate")}))"###,50).await?;
+    let rewired = warm(c,r###"local f, why = B.find(rec, "iron-plate", "normal", 10) if why then rcon.print(why) return end local v = s.create_entity{name = "inserter", position = {250.5, -7.5}, direction = 12, force = "player"} if math.floor(v.pickup_position.x) ~= 249 then v.destroy() v = s.create_entity{name = "inserter", position = {250.5, -7.5}, direction = 4, force = "player"} end e.teleport({248.5, -6.5}) local r, w = B.withdraw(rec, f, "iron-plate", "normal", 10) v.destroy() rcon.print(helpers.table_to_json({x = f.x, taken = r and r.taken or 0, why = w and mod("words.init").say(w), left = T.CA.get_item_count("iron-plate")}))"###,50).await?;
     check!(
         "game/base",
         rewired
@@ -250,7 +250,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "{}",
         rewired.to_string()
     );
-    let switched = warm(c,r###"local f, why = B.find(rec, "iron-plate", "normal", 10) if why then rcon.print(why) return end settings.global["ai-engineer-use-force-production"] = {value = false} local r, w = B.withdraw(rec, f, "iron-plate", "normal", 10) settings.global["ai-engineer-use-force-production"] = {value = true} rcon.print(helpers.table_to_json({taken = r and r.taken or 0, why = w}))"###,50).await?;
+    let switched = warm(c,r###"local f, why = B.find(rec, "iron-plate", "normal", 10) if why then rcon.print(why) return end settings.global["ai-engineer-use-force-production"] = {value = false} local r, w = B.withdraw(rec, f, "iron-plate", "normal", 10) settings.global["ai-engineer-use-force-production"] = {value = true} rcon.print(helpers.table_to_json({taken = r and r.taken or 0, why = w and mod("words.init").say(w)}))"###,50).await?;
     check!(
         "game/base",
         switched["taken"] == 0,
