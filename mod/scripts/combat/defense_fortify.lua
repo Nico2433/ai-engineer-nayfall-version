@@ -710,17 +710,6 @@ function M.fortify(rec, args)
   started.automation = "Placed and loaded by hand by me; I top the turrets up from my inventory, chests or crafted magazines while idle. Nothing feeds them by belt."
   return started
 end
-jobs.on_defense_finished = function(rec, job)
-  local d = rec.defense or {}
-  rec.defense = d
-  -- The kit's restocking from chests: quiet; a failure waits a while.
-  if job.defense == "kit" then
-    if job.skipped and #job.skipped > 0 then d.kit_next = game.tick + 3600 end
-    return true
-  end
-  return false
-end
-
 ---------------------------------------------------------------------------
 -- Ammo upkeep: owned turrets and artillery are kept loaded when the engineer is idle
 

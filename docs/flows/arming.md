@@ -7,6 +7,7 @@
 | kind `door` | `looks`, `waits` |
 | kind `arm` | `arm` |
 | kind `equip` | `equip` |
+| kind `kit` | `refill` |
 | kind `made` | `make` |
 | kind `volley` | `volley` |
 | kind `arty` | `load`, `bring` |
@@ -61,7 +62,7 @@ flowchart TD
 | `making`, `dress`, `stand` | `combat/kit_fetch.lua` `at_hand`, `fetch_plan`; `combat/defense_status.lua` `arm_up`; `job/jobs_own_stock.lua` `collected` | `defense/armstand`, `defense/armwaiting` |
 | `equip` | `combat/defense_status.lua` `beside_vehicle`, `equip_all`; `combat/defense_equipment.lua` `layout`, `pack` | `defense/c79-ride`, `defense/grid` |
 | `more`, `make` | `combat/arm.lua` `more`, `unfed`, the job kind made | `defense/armmade`, `defense/armparts`, `defense/armfed` |
-| `back` | `combat/kit_stock.lua` `surplus`, `give_back` | `defense/c79-grid` |
+| `back` | `combat/kit_fetch.lua` `surplus`; `combat/kit_stock.lua` `give_back` | `defense/c79-grid` |
 | `done`, `goes` | `combat/arm.lua` `finished` | `tasks/chain` |
 
 Gun and ammo are chosen by what they do to the enemies near, read from the game's own numbers, so a mod's weapons count too (`knowledge/threat.lua`, `knowledge/arms.lua`).
@@ -75,8 +76,10 @@ flowchart TD
   over -->|yes| chest([Takes it to the kit chest]):::good
   over -->|no| left{Its pack left here before a trip?}:::ask
   left -->|yes| fetch([Fetches what it needs of it]):::good
-  left -->|no| wear[Puts on the best it holds]:::act
-  wear --> raw{"Do its own chests, given ones or the base, near, hold what the kit lacks, or its materials?"}:::ask
+  left -->|no| gear{"Nothing near, and do the gear chests or the base hold what arming would take?"}:::ask
+  gear -->|yes| refill([Goes for it, puts it on, puts back what it doesn't use]):::good
+  gear -->|no| wear[Puts on the best it holds]:::act
+  wear --> raw{"Do its own chests, given ones or the base, near, hold materials the kit lacks?"}:::ask
   raw -->|yes| restock([Fetches them]):::good
   raw -->|no| make{Can it craft a missing piece from what is spare?}:::ask
   make -->|yes| craft([Crafts a few]):::good
@@ -91,14 +94,17 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `idle` | `combat/kit_stock.lua` `tick`, `step_all` | `defense/kit-idle` |
-| `over`, `chest` | `combat/kit_stock.lua` `give_back_idle`, `hoard`, `stow` | `defense/c79-hoard` |
+| `over`, `chest` | `combat/kit_stock.lua` `give_back_idle`, `stow`; `combat/kit_fetch.lua` `hoard` | `defense/c79-hoard` |
 | `left`, `fetch` | `combat/kit_stock.lua` `fetch_left`; `crew/left_pack.lua` `here` | `travel-flight` |
+| `gear`, `refill` | `combat/own_trips.lua` `refill`; `combat/kit_fetch.lua` `fetch_plan`; the job kind kit | `defense/armalone` |
 | `wear` | `combat/defense_arm.lua` `arm`; `combat/wear.lua` `others`, `fill_ammo` | `defense/kit` |
 | `raw`, `restock` | `combat/kit_stock.lua` `restock`; `job/supply.lua` `take_steps` | `audit/kit_restock`, `far-stock/look` |
 | `make`, `craft` | `combat/kit_stock.lua` `deficits` | `defense/crafted`, `defense/kit-surplus` |
 | `rest` | `combat/kit_stock.lua` `signature`, `in_own_chests` | `defense/kit-idle` |
 
 One part of one engineer's kit is looked at each tick. Any job stops it.
+
+Stopped by its owner it goes to no chest, but for one trip: bitten and out of rounds, once for rounds (`combat/own_trips.lua` `go`, `defense/stoprounds`).
 
 ## Fortify
 

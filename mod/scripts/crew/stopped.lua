@@ -21,7 +21,7 @@ function M.hold(rec, by)
   rec.still = {by = was and RANK[was] > RANK[by] and was or by, went = went}
 end
 
--- One trip to its chest for rounds a Stop, when bitten without any (combat/rounds_trip). A look that found nothing to go for holds a
+-- One trip to its chest for rounds a Stop, when bitten without any (combat/own_trips). A look that found nothing to go for holds a
 -- while: it is asked at every bite, and costs a few ms (the while is what combat/sally weighs a place at).
 local LOOK_AGAIN = 300
 function M.may_trip(rec)

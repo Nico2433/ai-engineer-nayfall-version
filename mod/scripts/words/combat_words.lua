@@ -18,6 +18,17 @@ return {
   sally_busy = function(r) return (r.other and "it's another player's and " or "") .. "I'm busy" .. (r.doing and (": " .. r.doing) or "") end,
   sally_far = function(r) return "it's " .. r.tiles .. " tiles off and I go " .. r.most .. " at most" end,
   sally_following = function() return "I'm following someone who isn't near it" end,
+  -- What was seen on a way that isn't safe (knowledge/calm's figures: `nest` {name, sends}, `nearest` {name, away}).
+  way_seen = function(r)
+    local parts = {}
+    if r.units > 0 then parts[#parts + 1] = r.units .. " enemy units" end
+    if r.guns > 0 then parts[#parts + 1] = r.guns .. " worms or turrets" end
+    if r.nests > 0 then parts[#parts + 1] = r.nests .. " nests whose units aren't out yet" ..
+      (r.nest and (" (" .. r.nest.name .. (r.nest.sends and (", which sends " .. r.nest.sends) or "") .. ")") or "") end
+    if r.unknown > 0 then parts[#parts + 1] = r.unknown .. " enemies whose harm can't be read" end
+    local near = r.nearest and (", the nearest (" .. r.nearest.name .. ") " .. math.floor(r.nearest.away) .. " tiles from there") or ""
+    return table.concat(parts, " and ") .. near .. "; about " .. math.ceil(r.damage) .. " damage against its " .. math.floor(r.pool) .. " (seen now)"
+  end,
   artillery_not_placed = function(r, to, say) return "the artillery couldn't be placed, so nothing was fortified: " .. say(r.because, to) end,
   artillery_unfortified = function(r, to, say) return "the artillery stands at " .. serpent.line({x = r.at.x, y = r.at.y}) .. ", but no turrets or walls round it: " .. say(r.because, to) end,
 }
