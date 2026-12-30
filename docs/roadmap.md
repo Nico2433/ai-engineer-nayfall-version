@@ -106,6 +106,12 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 
 - **Neighbouring guarded places** each ask for the same nests' raid: in eight three-hour runs at minute 180, 48 turrets a world against 17 before, up to 52 at one base, and 4 × 6 turrets for one raid of 62. Try one raid shared by the places within a turret's reach of each other, judged by paired raids, not by the long runs ([measurements](plans/guard-turrets.md)).
 - **Guards, smaller gaps.** Say there is no turret when nothing leads to one; one radius for "this engineer's"; don't wait for a nearer engineer that can make none; keep a place's middle from moving off its turrets; put lasers and flame turrets back too; take in ordered rings on other planets; say "waits for plates" once; walk the places less (`places.due`, `list`); check that a siege's own turrets lost near home aren't put back beside the nest.
+- **A clear that fell back ends.** Fit again, it could take the next group; ask the owner first.
+- **Raids of 10 to 18.** A raid that size is still walked into by the guard (new behaviour; not replayed).
+- **A guard's pair on its way** isn't counted as spent, so a second place can be paid meanwhile (read in the code; no case).
+- **A way refused as dangerous ends a clear** without trying its other sides (`combat/clear_siege.lua`; read, not replayed).
+- **The siege's side on equal rounds.** One tile of the side asked for sends it to the far side, and the comment says otherwise (`combat/clear_siege_spot.lua`).
+- **A fight's word told twice:** as it turns, and in the report after.
 - **Fortify makes what it lacks.** Of the base's stock `fortify` takes turrets, rounds and walls that lie ready; walls it would have to make of the base's bricks are left out and named as missing (owner's save, 2026-12-28: 6,000 bricks in chests, no walls). Have it gather and craft them first, as a clear does (`plan_gather`).
 - **Cease-fire.** Check shelter when our guns won't fire, `fortify` and its advice, and a cease-fire set during a clear. Check hostile tanks and spidertrons with drivers or remotes as well as fixed guns.
 - **Other forces' guns.** Check arrival on uncharted ground and routes past 13 guns over 72 tiles. The short row in `defense/gpast` and `defense/gring` doesn't prove either.
@@ -136,6 +142,8 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 ## App
 
 - **Signed update** (blocked until publication). Try 0.2.79 → 0.2.80 and restart with the new file; see [release](release.md).
+- **With no app running,** an attack and a death are told by nobody.
+- **The window keeps 100 lines,** which autopilot fills in hours.
 - **Models.** Investigate a Responses API adapter. On a missing model, show what the server offers and suggest the closest name. Check configured context against what the server actually provides.
 - **Local models.** Compare [tools by request](plans/tool-groups.md) at 32K and 65K, and a 4,096-token reply reserve against 8,192 at 32K with thinking on. Trim hand layouts in the prompt only after an eval.
 - **Turn handling.** Check the one-job guard for a craft that needs a fetch, and a message waiting behind a silent [coding CLI](coding-clis.md). Check Stop against a live game and app together, including who stopped it, how and what is said without an app.
@@ -162,6 +170,7 @@ Places where the app and another part decide the same thing ([the rule](decision
 
 ## Speed
 
+- **A burner's level** is worked out three times a round (2 to 5 ms, `auto/autopilot_upkeep.lua`).
 - **`observe`: items waiting in machines' outputs.** `waiting_output` reads every furnace and assembler within 256 tiles each call: 17 ms of about 100 on a base with 719 of them in reach. The base's index holds those outputs, but up to a minute old, so it can't give the same answer; `craft` and `tools_action` read the same way.
 
 ## Tests
