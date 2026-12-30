@@ -49,7 +49,7 @@ flowchart TD
 | `near`, `there` | `job/jobs_walking.lua` `step_walk`, `walk_radius` | `game/walk` |
 | `robots` | `job/jobs_walking.lua` `wait_for_robots`, `request_path` | `game/robots` |
 | `path` | `job/jobs_walking.lua` `path_finished` | `game/walk`, `game/nested-walk` |
-| `worms` | `knowledge/danger.lua` `way_round` | `defense/wormwalk`, `defense/gring` |
+| `worms` | `knowledge/calm_round.lua` `way_round` | `defense/wormwalk`, `defense/gring` |
 | `guns` | `job/jobs_walking.lua` `refuse_guns`; `core/enemies.lua` `gun_over` | `defense/gunloop`, `defense/deadgun` |
 | `step`, `stuck` | `job/jobs_walking.lua` `step_walk` | `game/stuck` |
 | `shut` | `job/shut_in.lua` `start`; for a pocket over 8 tiles each way, up to 64, `far_look` over `core/walkable.lua` `tiles_run`, a share a tick | `tasks/shut-walls-named`, `tasks/shut-water`, `tasks/shore`, `building/ringplace`, `building/ringghost`, `building/ringwide`, `building/ringothers`, `building/ringopened`, `building/ringcar`, `building/ringbiters`, `building/ringtoowide`, `audit/shut_far`, `audit/shut_huge_wall` |
