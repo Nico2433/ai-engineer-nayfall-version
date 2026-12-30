@@ -532,7 +532,7 @@ local kind_ghosts = {
         end
         local takes = {}
         local _, _, looking = M.fetch_steps(rec, g.item, short(), takes,
-          {row = "build", by = not (job.goal or M.by_build_order(rec)) and rec.owner or nil, quality = g.quality, part = true})
+          {row = "build", by = not (job.goal or jobs_policy.by_build_order(rec)) and rec.owner or nil, quality = g.quality, part = true})
         local first = takes[1]
         if first and first.action == "take" then
           return go("take", {x = first.x, y = first.y, item = g.item, quality = g.quality, optional = true,
