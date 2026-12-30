@@ -44,8 +44,15 @@ end
 -- The farthest any worm or enemy gun ("guns"), any unit ("units") and any unit sees ("sight"), that a force hostile to `force` has anywhere reaches, AROUND with
 -- it, when that is past `least`; else `least`: how wide a look past a figure has to be, and only for those kinds. (Only what they
 -- have: one mod's gun of 224 tiles, which nobody but players builds, made every look five times as wide.)
+-- (Which kinds they have is asked of every kind each time: kept, as long as who is about is.)
 local reaching -- the kinds that reach anywhere, by class, the farthest first
+local KEPT = {guns = 600, units = 30, sight = 30}
+local read_far
 local function far(force, class, least)
+  return enemies.kept(force.index .. "," .. class .. "," .. least, KEPT[class], function() return read_far(force, class, least) end)
+end
+
+function read_far(force, class, least)
   if not reaching then
     reaching = {guns = {}, units = {}, sight = {}}
     for _, t in ipairs(ARMS) do
@@ -122,9 +129,10 @@ local function about(e, to, path)
       end
     end
   end
+  local somebody = enemies.somebody(e.surface, e.force)
   for i = 0, steps do
     local at = geometry.toward(from, to, d * i / steps)
-    if enemies.any_near(e.surface, e.force, at, band) then take(enemies.near(e.surface, e.force, at, band)) end
+    if somebody(at, band) and enemies.any_near(e.surface, e.force, at, band) then take(enemies.near(e.surface, e.force, at, band)) end
   end
   -- (And the guns that reach the path walked, where it leaves that way: guns alone are judged along it.)
   if path then
