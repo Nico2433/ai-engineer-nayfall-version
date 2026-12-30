@@ -108,7 +108,7 @@ async fn loading_failed(server: &Server, feed: &mut Feed) -> R<()> {
     let case = "defense/reading-loading";
     feed.poll().await?;
     let before = ends(feed);
-    modl(server, &format!("{} mod('jobs').on_defense_finished(r,{{defense='arty',describe='loading the gun'}},false,'the-true-reason') rcon.print(1)", stage(""))).await?;
+    modl(server, &format!("{} mod('jobs').kinds.arty.finished(r,{{defense='arty',describe='loading the gun'}},false,'the-true-reason') rcon.print(1)", stage(""))).await?;
     let ev = ended(server, feed, case, before, 10.0).await?;
     check!(
         case,

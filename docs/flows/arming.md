@@ -9,6 +9,8 @@
 | kind `equip` | `equip` |
 | kind `made` | `make` |
 | kind `volley` | `volley` |
+| kind `arty` | `load`, `bring` |
+| kind `fortify_fire` | `ring` |
 | kind `repair` | `mend` |
 
 `defense` with `status` only reads; with `stow` it puts its spare gear in the kit chest.
