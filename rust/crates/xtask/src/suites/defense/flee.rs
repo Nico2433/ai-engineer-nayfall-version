@@ -224,6 +224,14 @@ async fn ways(server: &Server) -> R<()> {
             "the turrets fell",
             "local t=turret(20,30) local j={} local a=ask(20,0,{{35,0}},j) t.get_inventory(defines.inventory.turret_ammo).clear() local b=ask(20,0,{{35,0}},j) row('turrets fell',a=='its loaded turrets' and b=='home',a..' then '..b) fresh()",
         ),
+        // (Backing off leans where a flight would go: not to turrets the far side of spitters.)
+        (
+            "kiting, a turret the far side of spitters",
+            "turret(60,0) e.teleport({20,0}) for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end local list={} \
+             for _,x in ipairs({27,35}) do list[#list+1]=s.create_entity{name='small-spitter',position={x,0},force='enemy'} end \
+             r.defense=r.defense or {} r.defense.refuge=nil mod('defense').kite(r,list) local at=r.defense.refuge.at \
+             row('kiting leans',at.x<20,at.x..' '..at.y) fresh()",
+        ),
         (
             "its own home",
             "r.auto.home={x=20,y=40} local w,at=ask(20,0,{{35,0}}) row('own home',w=='home' and at.y==40,w..' '..at.y) fresh()",
