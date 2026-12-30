@@ -109,19 +109,19 @@ local function head(block, spec, cols, w, h, width, first)
       for _, b in ipairs(n.bus) do need = need + b.rate end
       if need > 0 then
         if not inserters(block, spec, spine, {y, y + 1}, left and E or W, left and 1 or 2, need, take, take) then
-          return nil, "no inserter here reaches the input belt from the " .. (left and "left" or "right") .. " column"
+          return nil, {code = "column_no_reach", belt = "input", left = left or nil}
         end
         at.a_end = math.max(at.a_end, y + 1)
       end
       -- (A part's maker: it faces its machine, away from the belt it puts on.)
       if slot.put == "spine" then
         if not inserters(block, spec, spine, {y + h - 1, y + h - 2}, left and W or E, left and 2 or 1, n.rate, put, more) then
-          return nil, "no inserter here reaches the parts belt from the " .. (left and "left" or "right") .. " column"
+          return nil, {code = "column_no_reach", belt = "parts", left = left or nil}
         end
         at.c_start = math.min(at.c_start or math.huge, y + h - 2)
       elseif slot.put == "outer" then
         if not inserters(block, spec, left and 1 or width - 2, {y + h - 1, y + h - 2}, left and E or W, 1, n.rate, put, more) then
-          return nil, "no inserter puts " .. n.item .. " on the outer belt"
+          return nil, {code = "no_outer_arm", item = n.item}
         end
         at.d_start = math.min(at.d_start or math.huge, y + h - 2)
       end
@@ -134,7 +134,7 @@ local function head(block, spec, cols, w, h, width, first)
         for _, m in ipairs(n.made) do linked = linked or m == below end
         if linked then
           if not link(block, spec, x0, y + h, size.w, maker_above and N or S, maker_above and n.rate or below.rate) then
-            return nil, "no inserter to hand parts on"
+            return nil, {code = "no_handing_arm"}
           end
         end
       end
@@ -167,7 +167,7 @@ local function body(block, spec, final, count, top, w, h, inner, c_from)
         local reach = left and b or #inner + 1 - b
         local rows_of = reach == 1 and {row, other} or {other, row}
         if not inserters(block, spec, left and lx + w or rx - 1, rows_of, left and E or W, reach, need, take, #inner == 1 and take or nil) then
-          return nil, "no inserter takes the parts off the belt"
+          return nil, {code = "no_parts_arm"}
         end
         c_end = math.max(c_end, rows_of[1])
       end
@@ -178,7 +178,7 @@ local function body(block, spec, final, count, top, w, h, inner, c_from)
         local ahead = per * (n - 1)
         local put = function(f) return rates.put(f, spec.lane, ahead / f.stack) end
         if not inserters(block, spec, left and 1 or out_right, {row, other}, left and E or W, 1, per, put, put) then
-          return nil, "no inserter puts the product on its belt"
+          return nil, {code = "no_product_arm"}
         end
         out_top[side] = math.min(out_top[side] or math.huge, math.min(row, other))
       end
@@ -202,7 +202,7 @@ local function body(block, spec, final, count, top, w, h, inner, c_from)
       if rates.cheaper(got, out) then out = got end
     end
   end
-  if not out then return nil, "no inserter empties the product belt" end
+  if not out then return nil, {code = "no_emptying_arm"} end
   local fast, many = out.inserter, out.count
   for y = tail + 1, tail + many do
     belt(block, spec, 0, y, S)
@@ -373,8 +373,7 @@ local function draw(spec, arrangement, final, count, parts, apart)
   if #items > 2 or (off_bus[1] and #items + #off_bus > 2) then
     local made = {}
     for _, part in ipairs(parts) do made[#made + 1] = part.item end
-    return nil, "making its parts takes " .. table.concat(items, " and ") .. " from the bus, more than a block brings them: put " ..
-      columns.one_of(made) .. " on the bus"
+    return nil, {code = "parts_from_bus", items = items, made = made}
   end
   local function branch(item, x, into, row)
     for y = 1, row - 1 do belt(block, spec, x, y, S) end
@@ -421,8 +420,7 @@ function M.start(spec)
   local rate, short = rates.rate(spec.plan, spec.left, spec.rate, spec.upto)
   if not rate then
     search.done, search.short = true, short
-    search.why = short.limit == "machines" and string.format("one block makes %.2f/s at most: more machines than it takes", short.most)
-      or string.format("the lines leave %.2f/s at most: %s", short.most, short.limit)
+    search.why = short.limit == "machines" and {code = "block_most", most = short.most} or {code = "lines_most", most = short.most, limit = short.limit}
     short.lines = short.limit ~= "machines" -- (the bus's lines are what is short: planned again for what they give)
     return search
   end
@@ -438,7 +436,7 @@ function M.start(spec)
     end
     if spec.rate and search.asked > most then
       search.done, search.short = true, {limit = thin, most = most * per_final(spec)}
-      search.why = string.format("one lane of %s brings %.2f/s: the block gives %.2f/s at most", thin, spec.lane, search.short.most)
+      search.why = {code = "lane_most", item = thin, lane = spec.lane, most = search.short.most}
       return search
     end
     search.asked = math.min(search.asked, math.max(1, most))
@@ -461,7 +459,7 @@ end
 -- On to one final machine fewer, keeping why the first count failed. A rate that was asked for is built or refused.
 local function fewer(search, why)
   -- (At one machine what is still in the way is the reason, not what stopped a bigger block.)
-  if search.count == 1 and why == search.needs_stack then search.why = why end
+  if search.count == 1 and why.code == "arms_too_slow" then search.why = why end -- (`why`: a reason, or the check's sentence)
   -- (`why` is the first, biggest count's: what a refusal says. `last` is the next size up's: what a smaller block says.)
   search.why, search.last = search.why or why, why
   search.count, search.index, search.extra, search.dear = search.count - 1, 1, 0, nil
@@ -498,13 +496,10 @@ local function judge(search, work, got)
   if got.errors then return next_one(search, got.errors[1], work.all, work.shared) end
   if got.rate + 1e-6 < count * per then
     -- (Said to the player: no tile of the block, which means nothing to them.)
-    local what = got.limit.kind == "lane" and "a belt lane inside it" or got.limit.what
-    local why = string.format("%s holds it to %.2f/s", what, got.rate)
+    local why = {code = "held_to", kind = got.limit.kind, item = got.limit.item, rate = got.rate}
     -- (Down to one final machine and an inserter still short: said as what would make it possible.)
     if count == 1 and got.limit.kind == "inserter" then
-      why = "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
-        "inserter stack research would make it possible"
-      search.needs_stack = why
+      why = {code = "arms_too_slow"}
     end
     return next_one(search, why, work.all, work.shared)
   end

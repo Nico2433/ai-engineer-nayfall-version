@@ -142,7 +142,8 @@ local function round(rec, stops, describe, opts)
     if #steps >= steps_job.MAX then break end
     steps[#steps + 1] = step
   end
-  return {kind = "steps", args = {steps = steps, tolerant = puts or nil}, describe = describe}
+  -- (`collects`: a trip that brings things in, which build_ghosts counts as progress and no failed try.)
+  return {kind = "steps", args = {steps = steps, tolerant = puts or nil}, describe = describe, collects = opts.collects}
 end
 
 -- Whether digging `count` of `name` where a mine job would (jobs.nearest) is less effort than fetching what `src` gives.
@@ -232,14 +233,14 @@ local function get_coal(rec, w, amount, item)
       got = got + spare
     end
   end
-  if got >= math.min(amount, 10) then return round(rec, todo, "collecting " .. item .. " from the loops") end
+  if got >= math.min(amount, 10) then return round(rec, todo, "collecting " .. item .. " from the loops", {collects = true}) end
   if state(rec).base_done or rec.fuel_loops then
     local running = false
     for _, drill in ipairs(w.loop_drills) do
       if fuel(drill) > 0 then running = true; break end
     end
     if running then
-      if got > 0 then return round(rec, todo, "collecting " .. item .. " from the loops") end
+      if got > 0 then return round(rec, todo, "collecting " .. item .. " from the loops", {collects = true}) end
       return nil, "waiting for the " .. item .. " loops"
     end
   end

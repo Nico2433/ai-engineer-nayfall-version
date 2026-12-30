@@ -54,7 +54,7 @@ fn scenes() -> Vec<Scene> {
             "storage.base_supply=nil rec.own_view=nil T.n=mod('goals').outside.have(rec,'iron-plate')",
             &[
                 "T.n>0",
-                "T.n==mod('goals').outside.have(rec,'iron-plate') or 'was '..T.n..', now '..mod('goals').outside.have(rec,'iron-plate')..', base read '..tostring(B.ready(rec))..', in the pack '..e.get_item_count('iron-plate')",
+                "T.n==mod('goals').outside.have(rec,'iron-plate') or 'was '..T.n..', now '..mod('goals').outside.have(rec,'iron-plate')..', base read '..tostring(B.ready(rec))..', in the pack '..e.get_item_count('iron-plate')..', in the other pack '..Z.entity.get_item_count('iron-plate')..', in the chest '..s.find_entities_filtered{type='container',position={20.5,0.5},radius=1}[1].get_item_count('iron-plate')",
             ],
         ),
         Scene {

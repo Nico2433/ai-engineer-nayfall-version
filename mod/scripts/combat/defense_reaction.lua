@@ -7,6 +7,7 @@ local build_site = require("scripts.job.build_site")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
@@ -579,7 +580,7 @@ jobs.kinds.evade = {
       local nearest = nearest_of(e, attackers(hostile_near(e, 40)))
       if nearest then job.last_seen, job.from = game.tick, {x = nearest.position.x, y = nearest.position.y} end
       if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
-        route.stop(v)
+        motion.stop(v)
         return {survived = true, health = math.floor(e.health)}
       end
       job.orbit = job.orbit or {}
@@ -672,8 +673,8 @@ jobs.kinds.evade = {
         job.acc = (job.acc or 0) + job.frac
         if job.acc >= 1 then job.acc, direction = job.acc - 1, job.alt end
       end
-      e.walking_state = {walking = true, direction = direction}
-    else e.walking_state = {walking = false} end
+      motion.step(rec, direction)
+    else motion.step(rec, nil) end
     if job.escaping and job.move then engineer.aim(rec, {hold = true})
     elseif rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
     return nil

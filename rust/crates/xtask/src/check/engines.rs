@@ -57,7 +57,8 @@ pub(super) const ROWS: &[Row] = &[
     // A trip that feeds machines: the round's. What makes such a list beside it is counted, and may only shrink.
     ("feed-trip", r#"\baction\s*=\s*"insert""#, r#"{action="insert",item=i}"#, "auto/autopilot_actions", "a list of machines to feed is walked by the round (auto/autopilot_actions.round): give it the visits"),
     // The body.
-    ("walking", r"\.walking_state=[^=]*walking=true", "e.walking_state={walking=true}", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction combat/capsule", "walking is job/jobs_walking's; only a fight or a box it can't path out of steps by itself"),
+    ("walking", r"\.walking_state=[^=]", "e.walking_state={walking=true}", "crew/motion", "how a body moves is written by crew/motion: ask motion.step, job/jobs_walking for a walk, engineer.halt to stop"),
+    ("steps", r"\bmotion\.(?:step|along)\(", "motion.step(rec,d)", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction crew/engineer_body", "a walk is asked of job/jobs_walking (engineer.halt stops): only a fight or a box it can't path out of steps by itself"),
     ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "the trigger has one writer: ask engineer.aim"),
     ("gun-in-hand", r"\.selected_gun_index=[^=]", "e.selected_gun_index=i", "crew/engineer_reflex", "the gun in hand has one writer: ask engineer.aim"),
     ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/kit*", "what is loaded in a gun is the kit's: a fight tells it what it holds (kit.hold)"),
@@ -68,7 +69,8 @@ pub(super) const ROWS: &[Row] = &[
     ("gear-table", r"\bgear_decide\b", "require(x.gear_decide)", "combat/gear*", "the working-out is asked through combat/gear alone"),
     ("turret-ammo", r"\bfeed_turret\([^)]", "util.feed_turret(e,inv,a,n)", "combat/defense_upkeep", "a turret is loaded by the upkeep: tell it the turret, the rounds and the number (defense.load_turret)"),
     ("teleport", r"[.:]teleport\(", "e.teleport(spot)", "job/jobs_walking", "moving without walking is job/jobs_walking's"),
-    ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:](?:set_driver|set_passenger|add_autopilot_destination)\b", "v.set_driver(nil)", "combat/vehicle* crew/vehicle_route", "driving and boarding are the vehicle engine's (combat/vehicle*, crew/vehicle_route)"),
+    ("driving", r"\.(?:riding_state|autopilot_destination)=[^=]|[.:]add_autopilot_destination\b", "v.riding_state={}", "crew/motion", "how a vehicle moves is written by crew/motion: ask motion.pedals, stop, stopped, send or keep"),
+    ("seat", r"[.:](?:set_driver|set_passenger)\b", "v.set_driver(nil)", "crew/vehicle_route", "who sits where is crew/vehicle_route's: ask route.seat, or engineer.leave_vehicle"),
     ("evade", r#"\bkind="evade""#, r#"{kind="evade"}"#, "combat/defense_reaction", "getting out of a fight is the reaction's to start: ask it (defense.look, defense.fall_back)"),
     ("refuge", r"\bsafe_spot\(|\brefuge\((?:rec|e)\b", "job.safe=safe_spot(rec)", "knowledge/refuge", "where to run from what is on the engineer is knowledge/refuge's to say: ask refuge.of"),
     ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
@@ -238,7 +240,10 @@ pub(super) mod tests {
             ),
             ["walking", "walking"]
         );
-        assert!(counted("zz/x", "e.walking_state = {walking = false}").is_empty());
+        assert_eq!(
+            counted("zz/x", "e.walking_state = {walking = false}"),
+            ["walking"]
+        );
         for key in ["item", "item_name", "ore_item", "step.item"] {
             let line = format!("force.recipes[{key}]");
             assert_eq!(counted("zz/x", &line), ["item-recipe"], "{line}");

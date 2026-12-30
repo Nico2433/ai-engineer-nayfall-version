@@ -17,6 +17,7 @@ local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_edge = require("scripts.combat.clear_edge")
 local clear_scan = require("scripts.combat.clear_scan")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
@@ -228,11 +229,7 @@ function stages.leave(rec, job)
     end
   end
   cease(rec)
-  if v.type == "spider-vehicle" then route.stop(v)
-  elseif math.abs(v.speed) > 0.01 then
-    v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
-    return
-  end
+  if not motion.stopped(v) then return end
   if job.abandoned then
     job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = job.abandoned, health = math.floor(v.health)}
   elseif v.health < (job.full or v.health) * 0.4 then
@@ -362,7 +359,7 @@ function stages.hunt(rec, job)
     elseif nd > range - 2 and not job.holding then job.move = H.step_toward(e, nearest.position.x - e.position.x, nearest.position.y - e.position.y)
     else job.move = nil end
   end
-  if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
+  motion.step(rec, job.move)
   shoot(rec, job.biting and job.biting.valid and job.biting or nearest, e.position, range)
 end
 -- While it walks or waits: a roaming enemy coming (outside what the nests there send, which the plan counted) that it would not come

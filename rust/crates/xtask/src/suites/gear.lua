@@ -322,7 +322,7 @@ do
       e.get_inventory(defines.inventory.character_guns)[i].set_stack({name = g})
       e.get_inventory(defines.inventory.character_ammo)[i].set_stack({name = GREEN, count = 100})
     end
-    local pick = mod("defense").kit.engage({entity = e})
+    local pick = mod("engineer").engage({entity = e})
     return pick and pick.gun or "none"
   end
   local biter = s.create_entity{name = "small-biter", position = {6, 0}, force = "enemy"}

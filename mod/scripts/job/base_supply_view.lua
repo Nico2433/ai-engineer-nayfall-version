@@ -497,7 +497,8 @@ function M.far(rec, item, need, skip, among, apart, past)
       src = source(src.entity, entry)
       out[#out + 1], chests[#chests + 1] = src, src and src.entity
       if src and src.avail >= need then break end
-    elseif not refused and src.kind == "chest" then
+    -- (The kit chest isn't somebody's storage: who asks says what it is to them, supply.left.)
+    elseif not refused and src.kind == "chest" and not M.kit(rec, src.entity) then
       refused, why = src.entity, no
     end
   end
