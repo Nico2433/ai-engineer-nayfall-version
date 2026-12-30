@@ -4183,6 +4183,7 @@
     "may_trip": "function",
     "migrate": "function",
     "moved_on": "function",
+    "none_found": "function",
     "went": "function"
   },
   "storm": {
