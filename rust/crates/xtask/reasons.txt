@@ -3,7 +3,6 @@
 # Two more of obtain's sentence readers are under names the row doesn't know: job/base_supply_hand's NOT_GIVEN prefix
 # (with its `prep`) and job/kind_ghosts' "collecting " (with its `ghosts`).
 # A why that begins "stays:" is closed: it is counted by form, and says why it is no work to do.
-1 either job/kind_ghosts: words of a caught error, to words/ with job (2d)
 1 either net/bridge_app: a caught error's own shape (expected), not a reason; goes when errors carry reasons (2e)
 1 read production/block_parts: held: reads why.needs when acquire's reasons are codes
 1 read production/goals_lifecycle: a sentence read to decide: why-codes 1b
@@ -18,12 +17,10 @@
 2 said combat/clear_walk: held by another lane
 2 said job/base_supply_hand: held: may_take's sentences and their code map (M.code) are converted as one set
 1 said job/blueprint_place: stays: reply field (a short row of the answer), read by nobody
-2 said job/jobs_ghost_rules: held by getting: kind_ghosts joins it into a key
 1 said job/jobs_policy: stays: a label (who it is), beside the code
 4 said job/jobs_walking: held by way (its next piece turns them to codes)
 1 said job/kind_deconstruct: stays: reply field (the skipped list of the answer), read by nobody
 1 said job/kind_fetch_craft: stays: a note of the answer and a thrown message
-9 said job/kind_ghosts: held by getting
 2 said job/kind_mine: stays: a note of the answer and a thrown message, read by nobody
 1 said job/kind_pickup: stays: a thrown message
 1 said job/kind_place: stays: a note of the answer
