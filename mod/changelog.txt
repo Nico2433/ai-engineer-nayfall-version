@@ -51,7 +51,6 @@ Date: 26. 12. 2026
     - It puts the shotgun away for a target so far off that another gun it carries does more than the pellets that would land.
     - A hunt it turns down says what it expects to lose. If you insist, it goes, unless that would kill it.
     - A goal's belt line or machine column with something of yours on a spot builds the rest, then says what stands where, at once, instead of failing three times; it gathers nothing for that spot and moves nothing for a goal.
-    - A goal stopped by something on its spot goes on by itself once that is gone.
     - A farm with no harvest for ten minutes no longer holds back the plates everything else waits for.
     - A bus column short of something that isn't coming (fuel, room for a furnace) no longer keeps plates from the other machines while it waits.
     - Before a build it gets everything it takes in one go, what it moves aside included, instead of waiting for its crafts and then gathering again.
