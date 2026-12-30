@@ -29,6 +29,7 @@ local geometry = require("scripts.core.geometry")
 local site = require("scripts.knowledge.site")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable, ghost_foot = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable, jobs_ghost_rules.ghost_foot
 local SOURCES = 6 -- sources one errand for a part goes round
+local STOOD_WAIT = 10 * 60 -- somebody else standing on a ghost is waited for this long
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
 local GHOST_HANDOVER_TICKS = 120 -- how often a by-hand job asks whether robots can take the rest now
@@ -711,6 +712,16 @@ local kind_ghosts = {
         table.insert(job.todo, at, g)
         go_on()
       end
+      -- Looked at again after the rest; only when nothing but what waits is left does it rest between two looks.
+      local function wait_turn()
+        last()
+        for i = job.index, #job.todo do
+          local t = job.todo[i]
+          if not (t.under_since or t.stood_since or t.robots) then return nil end
+        end
+        job.retry_at = game.tick + GHOST_RETRY
+        return nil
+      end
       -- What stands on ground still to come (a tile's ghost under it) waits for it, two minutes at most; not for a tile this job has
       -- given up on.
       local under = there and there.no == "refused" and there.laying
@@ -720,16 +731,20 @@ local kind_ghosts = {
         if given_up or game.tick - g.under_since > GHOST_WAIT then
           return skip(g, "waits for the ground under it (" .. under.ghost_name .. "), which nobody has laid")
         end
-        last()
-        -- (Only when nothing else is left but what waits does it rest between two looks.)
-        for i = job.index, #job.todo do
-          if not (job.todo[i].under_since or job.todo[i].robots) then return nil end
-        end
-        job.retry_at = game.tick + GHOST_RETRY
-        return nil
+        return wait_turn()
       end
-      if g.again then return skip(g, there and there.no == "taken" and "in the way: " .. ground.said(there) or "something is in the way") end
-      -- (The landfill under it may come later in the list, or a player or a car stands there for a moment: tried once more.)
+      local taken = there and there.no == "taken"
+      local blocked = taken and "in the way: " .. ground.said(there)
+      -- Somebody else standing there (its own body steps out of the way by itself) is given a moment to walk off.
+      for _, t in ipairs(taken and there.things or {}) do
+        if t.entity.type == "character" and t.entity ~= e then
+          g.stood_since = g.stood_since or game.tick
+          if game.tick - g.stood_since > STOOD_WAIT then return skip(g, blocked) end
+          return wait_turn()
+        end
+      end
+      if g.again then return skip(g, blocked or "something is in the way") end
+      -- (The landfill under it may come later in the list, or a car passes: tried once more.)
       g.again = true
       return last()
     end
