@@ -59,7 +59,7 @@ async fn passes(server: &Server, ids: &[u32]) -> R<Vec<String>> {
 
 /// What the passes left when the three shared one function: the turrets first, mending next, the kit when both are done.
 const ONE: [&str; 8] = [
-    "steps/upkeep",
+    "upkeep/upkeep",
     "repair/repair",
     "repair/repair",
     "none",
@@ -69,7 +69,7 @@ const ONE: [&str; 8] = [
     "none",
 ];
 const TWO: [&str; 8] = [
-    "steps/upkeep\tsteps/upkeep",
+    "upkeep/upkeep\tupkeep/upkeep",
     "repair/repair\tnone",
     "repair/repair\tsteps/kit",
     "repair/repair\tnone",
