@@ -102,6 +102,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("waybeside") {
         session.server(options(), walker::beside).await?;
     }
+    if wanted("wayleg") {
+        session.server(options(), walker::leg).await?;
+    }
     if wanted("wayone") {
         session.server(options(), walker::one).await?;
     }
