@@ -180,9 +180,9 @@ local function collected(rec, job, target)
     end
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
-      -- (Arming's wait ends with enemies near, an order queued behind it or at the tick its list was planned to; it is said once: kind_steps.)
+      -- (Arming's wait ends with enemies near, a job or a queued order behind it, or at the tick its list was planned to; it is said once: kind_steps.)
       if job.watch and not job.no_wait then
-        job.no_wait = game.tick >= job.watch or M.queued(rec) or how_near.at(e, "chase", enemies.ROAMING_TYPES)
+        job.no_wait = game.tick >= job.watch or rec.job.then_job ~= nil or M.queued(rec) or how_near.at(e, "chase", enemies.ROAMING_TYPES)
       end
       if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then
         if job.watch and not job.says then -- (the steps job says it: an engine doesn't tell)

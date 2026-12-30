@@ -27,7 +27,11 @@ flowchart TD
   far -->|no| walk[Walks there]:::act
   ride --> take[Takes the gear]:::act
   walk --> take
-  take --> equip["Beside the vehicle, if there is one: puts on armor and guns, fits and loads both"]:::act
+  take --> making{Its own machine is making something it wants?}:::ask
+  making -->|no| equip
+  making -->|yes| dress[Puts on what it has]:::act
+  dress --> stand["Waits there, 60 s at most (less with something behind it, enemies near or a turret in need; a clear doesn't)"]:::act
+  stand --> equip["Beside the vehicle, if there is one: puts on armor and guns, fits and loads both"]:::act
   equip --> back[Puts back what it doesn't use]:::act
   wear --> done([Says what it wears and what is missing]):::good
   back --> done
@@ -47,6 +51,7 @@ flowchart TD
 | `wants` | `combat/kit_fetch.lua` `fetch_plan` | `defense/armchests`, `defense/kitchests` |
 | `far`, `ride` | `combat/defense_status.lua` `arm_up` | `defense/c79-ride` |
 | `walk`, `take` | `combat/defense_status.lua` `arm_up` | `defense/armchests` |
+| `making`, `dress`, `stand` | `combat/kit_fetch.lua` `at_hand`, `fetch_plan`; `combat/defense_status.lua` `arm_up`; `job/jobs_own_stock.lua` `collected` | `defense/armstand`, `defense/armwaiting` |
 | `equip` | `combat/defense_status.lua` `beside_vehicle`, `equip_all`; `combat/defense_equipment.lua` `layout`, `pack` | `defense/c79-ride`, `defense/grid` |
 | `back` | `combat/kit_stock.lua` `surplus`, `give_back` | `defense/c79-grid` |
 | `done`, `goes` | `combat/defense_fortify.lua` `on_defense_finished` | `tasks/chain` |
