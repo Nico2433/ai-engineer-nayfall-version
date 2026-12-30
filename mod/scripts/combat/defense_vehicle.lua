@@ -21,6 +21,19 @@ local categories_of = defense_ammo.categories_of
 local BLAST_MARGIN = arms.BLAST_MARGIN
 
 -- What observe says while it lasts.
+-- What a blast within `radius` of vehicle `v` would reach: a thing of ours; with `foes`, else "foes" for enemies that near; or nil.
+local function around(e, v, radius, foes)
+  return arms.own_near(e, v.position, radius, v) or (foes and enemies.any_near(e.surface, e.force, v.position, radius, enemies.ROAMING_TYPES) and "foes") or nil
+end
+-- "May vehicle `v`'s rockets fire here?": nil when they may, else what of ours a blast of `blast` would reach, near `v` or by the
+-- target `at`. `foes`: "foes" too when enemies stand so near that it would hurt `v` itself (its own aim, which shoots what is near).
+function M.rockets_reach(e, v, blast, at, foes)
+  if blast <= 0 then return nil end
+  local reach = blast + BLAST_MARGIN
+  -- (Ours before enemies: the target's side too.)
+  return around(e, v, reach + 6) or (at and arms.own_near(e, at, reach, v)) or (foes and around(e, v, reach + 6, true)) or nil
+end
+
 function M.attack_state(rec)
   local job = rec.job
   if job and job.kind == "evade" then return job.stance .. (job.to and (" toward " .. job.to) or "") end
@@ -180,14 +193,15 @@ function M.fill_vehicle(rec, v, enemies)
   end
   local note
   if v.type == "spider-vehicle" then
-    local unsafe = area_loaded > 0 and arms.own_near(e, v.position, area_loaded + BLAST_MARGIN + 6, v) ~= nil
+    local unsafe = M.rockets_reach(e, v, area_loaded, nil, true)
+    local hit = unsafe == "foes" and "the spidertron itself (enemies are right by it)" or "buildings of yours"
     if e.vehicle == v or (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) then
-      note = spider_aim.switch(rec, v, not unsafe) and (unsafe and "its own targeting is off while I use it: its rockets would reach buildings of yours"
+      note = spider_aim.switch(rec, v, not unsafe) and (unsafe and ("its own targeting is off while I use it: its rockets would reach " .. hit)
         or "its own targeting is on (the game aims and fires)") or nil
     else
       local okp, p = pcall(function() return v.vehicle_automatic_targeting_parameters end)
       note = okp and p and ("its own targeting is " .. (p.auto_target_without_gunner and "on" or "off") .. ", as you set it" ..
-        (unsafe and "; its rockets would reach buildings of yours" or "")) or nil
+        (unsafe and ("; its rockets would reach " .. hit) or "")) or nil
     end
   end
   return {guns = lines, note = note}
@@ -275,8 +289,7 @@ function M.tune_vehicle_ammo(rec, v, center)
   local function clear_of(r, pad)
     local key = r .. ":" .. pad
     if cache[key] == nil then
-      local radius = r + BLAST_MARGIN + pad
-      cache[key] = not enemies.any_near(e.surface, e.force, v.position, radius, enemies.ROAMING_TYPES) and arms.own_near(e, v.position, radius, v) == nil
+      cache[key] = around(e, v, r + BLAST_MARGIN + pad, true) == nil
     end
     return cache[key]
   end
@@ -320,8 +333,7 @@ function M.tune_vehicle_ammo(rec, v, center)
   if v.type == "spider-vehicle" then
     local widest = 0
     for i = 1, #inv do if inv[i].valid_for_read then widest = math.max(widest, (threat.blast(inv[i].name))) end end
-    local unsafe = widest > 0 and not clear_of(widest, 4)
-    spider_aim.switch(rec, v, not unsafe)
+    spider_aim.switch(rec, v, not M.rockets_reach(e, v, widest, nil, true))
   end
   if swapped > 0 then state.last = table.concat(notes, "; ") end
   return {swapped = swapped, notes = notes}

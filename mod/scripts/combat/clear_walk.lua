@@ -138,7 +138,6 @@ local function report(job, stopped)
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
       "; fortify (urgent) if more reach the base.") or "Shelling draws the biters that are left to the guns: none reached me.") or nil}
 end
--- A siege's turrets take any target again.
 -- It can't meet what comes: the clear is over, and the engineer gets away on top of it (`defense.fall_back`); back, it goes for the
 -- turrets (stages.over). Said at once: the report comes only then.
 local function fall_back(rec, job, why)

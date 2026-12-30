@@ -8,7 +8,6 @@ local util = require("scripts.core.util")
 local spider_aim = require("scripts.core.spider_aim")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
-local arms = require("scripts.knowledge.arms")
 local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
 local route = require("scripts.crew.vehicle_route")
@@ -54,13 +53,6 @@ end
 local function rounds(v)
   local inv = containers.ammo_of(v)
   return inv and inv.get_item_count() or 0
-end
-
--- Whether its area ammo would reach something of ours, standing where it is or firing at `at`.
-local function unsafe(e, m, at)
-  if (m.blast or 0) == 0 then return nil end
-  local reach = m.blast + arms.BLAST_MARGIN
-  return arms.own_near(e, m.vehicle.position, reach + 6, m.vehicle) or (at and arms.own_near(e, at, reach, m.vehicle))
 end
 
 -- Out of the fight for `why` (nil: it is over for all): sent back to where it came from, its targeting as its owner had it.
@@ -314,7 +306,7 @@ end
 function M.waiting(rec, job)
   local at = job.engaged and job.engaged.valid and job.engaged.position
   for _, m in ipairs(watch(rec, job) or {}) do
-    local near = unsafe(rec.entity, m, at or nil)
+    local near = defense.rockets_reach(rec.entity, m.vehicle, m.blast or 0, at or nil)
     if near then send_home(m, "its rockets would reach your " .. near.name) end
   end
 end
@@ -373,7 +365,7 @@ function stages.fleet(rec, job)
   end
   for _, m in ipairs(fighting) do
     local v = m.vehicle
-    local near = unsafe(e, m, engaged.position)
+    local near = defense.rockets_reach(e, m.vehicle, m.blast or 0, engaged.position)
     if near then
       send_home(m, "its rockets would reach your " .. near.name)
     else
