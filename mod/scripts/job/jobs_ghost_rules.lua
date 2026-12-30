@@ -96,10 +96,10 @@ local function unsafe_spot(rec, job, ghost)
   end)
   local why
   if ok then job.warning = job.warning or warning
-  elseif type(warning) == "table" and warning.expected then why = "too dangerous there (" .. (warning.walk and warning.walk.foe or "enemies") .. ")"
+  elseif type(warning) == "table" and warning.expected then why = {code = "ghost_unsafe", foe = warning.walk and warning.walk.foe or "enemies"}
   else
     util.unexpected("whether a ghost's place is safe", warning)
-    why = "I couldn't tell whether it is safe there"
+    why = {code = "ghost_unjudged"}
   end
   job.spots[key] = {why = why, till = game.tick + REASK}
   return why

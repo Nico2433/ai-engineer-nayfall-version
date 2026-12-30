@@ -18,7 +18,6 @@ job/craft_gather said: supply and far_note answer sentences
 job/jobs job.waiting: crafts.wait_text
 job/jobs_supply status: a status word
 job/kind_deconstruct s.why: the error's message, or a sentence
-job/kind_ghosts s.why: ground, safety and supply answer sentences
 job/kind_give job.why: make_steps says it
 job/kind_mine job.unreached.why: the error's message
 job/kind_mine out.why: the error's message
