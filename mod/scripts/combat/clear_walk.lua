@@ -350,13 +350,31 @@ local away = geometry.toward
 function flee_spot(rec)
   return ground(rec.entity, flight.back(rec.entity, nil, locate.home_or_spawn(rec)))
 end
--- Where a turret put down in a fight goes, near `ideal`: free, buildable (not a farm's ground, not frozen) and not burning. Where the
--- spot itself is in a cloud a dying unit left or on burning ground (the turret would stand in it the whole fight), the nearest
--- ground outside it: a few tiles to each side. nil: none.
+-- A turret of even size asked for at a tile's middle `p` is put half a tile off it, where the search for `p` never looked: a body
+-- there would be left inside it, unable to walk or to get a path. `p` where it covers none, else the first of the other places
+-- half a tile round `p` that covers none and takes it. nil: none does.
+local function off_bodies(e, name, p)
+  local proto = prototypes.entity[name]
+  local w, h = proto.tile_width, proto.tile_height
+  local x, y = geometry.snap(p.x, w), geometry.snap(p.y, h)
+  for i, o in ipairs({{0, 0}, {-1, 0}, {0, -1}, {-1, -1}}) do
+    local at = {x = x + (w % 2 == 0 and o[1] or 0), y = y + (h % 2 == 0 and o[2] or 0)}
+    if e.surface.count_entities_filtered{area = geometry.footprint(proto, at, 0, 0), type = "character", limit = 1} == 0 then
+      if i == 1 then return p end
+      if util.can_build(e.surface, e.force, name, at, 0) and H.burning(H.hazards_at(e.surface, at, 6), at, 2) == 0 then return at end
+    end
+  end
+end
+-- Where a turret put down in a fight goes, near `ideal`: free, buildable (not a farm's ground, not frozen), not burning and on no
+-- body. Where the spot itself is in a cloud a dying unit left or on burning ground (the turret would stand in it the whole fight),
+-- the nearest ground outside it: a few tiles to each side. nil: none.
 local function turret_spot(e, name, ideal)
   for _, o in ipairs({{0, 0}, {5, 0}, {-5, 0}, {0, 5}, {0, -5}, {7, 7}, {-7, 7}, {7, -7}, {-7, -7}}) do
     local p = e.surface.find_non_colliding_position(name, {x = ideal.x + o[1], y = ideal.y + o[2]}, 4, 0.5, true)
-    if p and util.can_build(e.surface, e.force, name, p, 0) and H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 then return p end
+    if p and util.can_build(e.surface, e.force, name, p, 0) and H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 then
+      local at = off_bodies(e, name, p)
+      if at then return at end
+    end
   end
 end
 -- (Whose ground isn't asked: the clear picks these turrets up again, and seconds matter in a fight.)
