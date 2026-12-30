@@ -260,7 +260,7 @@ function P.init(M, shared)
     -- (Paused over a part a player took out, and told to go on: it is wanted back.)
     if goal.status == "PAUSED_BY_OWNER" then parts.restore(goal) end
     goal.status, goal.paused_from, goal.reason, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil
-    goal.paused_by, goal.wake = nil, nil
+    goal.paused_by, goal.wake, goal.ground_taken = nil, nil, nil
     if goal.status == "ACTIVE" then runs_anew(goal) end
     M.touch(goal, id)
   end
@@ -501,7 +501,7 @@ function P.init(M, shared)
     for _, b in ipairs(gathers and goal.blockers or {}) do
       billed = billed or b.code == "NO_INGREDIENT" and b.bill ~= nil and M.can_have(rec, M.parts_left(rec, goal) or b.bill, gathers)
     end
-    if not (lit or clear or billed and (parts.stands(goal) or M.plan_fits(rec, goal)) or again and again(rec, goal, M)) then return false end
+    if not (lit or clear or M.ground_free(rec, goal) or billed and (parts.stands(goal) or M.plan_fits(rec, goal)) or again and again(rec, goal, M)) then return false end
     M.take_up(rec.id, goal)
     goal.awaits, goal.seen_outside = nil, nil
     goal.trace[#goal.trace + 1] = "taken up again: what it was blocked for is there"
@@ -604,7 +604,7 @@ function P.init(M, shared)
       if new.status == "BLOCKED" then
         new.status = "CANCELLED"
         M.touch(new, rec.id)
-        old.status, old.reason, old.blockers, old.ask_owner, old.awaits = "BLOCKED", new.reason, new.blockers, new.ask_owner, new.awaits
+        old.status, old.reason, old.blockers, old.ask_owner, old.awaits, old.ground_taken = "BLOCKED", new.reason, new.blockers, new.ask_owner, new.awaits
         old.outside, old.short_of = new.outside, new.short_of
         -- (An old version's plan is given up even so: what the new one waits for is what it is built of.)
         if stale then old.block, old.kit = new.block, new.kit end
