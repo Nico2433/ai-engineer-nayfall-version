@@ -1,6 +1,7 @@
 /// Where a local, parameter or loop variable has the name of a module the file requires and a field of that module is then
 /// used through it, inside its scope: (line, name, field). The module itself is out of reach there, so that's a nil value or
-/// worse when it runs. The same name used for something else (`proto`, `enemies`) is left alone. `modules`: (name as
+/// worse when it runs. The same name used for something else (`proto`, `enemies`) is left alone, except at the file's own
+/// level: declared again there, the name is told whether used or not (an empty field). `modules`: (name as
 /// required, text). A scope is read by indentation: it ends at the first line indented less, or at its own `end`.
 pub(super) fn hidden_modules(
     text: &str,
