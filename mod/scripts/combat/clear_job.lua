@@ -729,7 +729,7 @@ function M.tool(rec, args)
     local arming = defense.arm_up(rec, arm_args)
     -- (Enemies on it: arm_up fetched nothing - no trip to the chests with them behind - and started no arm job; `rec.job` may still be the
     -- old one (an evade, a follow): only an arm job waits for this one.)
-    if rec.job and rec.job.defense == "arm" then
+    if rec.job and jobs.arming(rec) == rec.job then
       job.kind = "clear"
       jobs.wait_behind(rec.job, job)
       return {started = job.describe .. " (arming from my chests first)", spawners = spawners, worms = worms, groups = #found,

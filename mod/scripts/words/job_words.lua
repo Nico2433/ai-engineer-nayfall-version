@@ -26,6 +26,9 @@ return {
     return r.plant .. " near home still growing, ready in " .. r.secs .. " s; call remind_me(seconds=" ..
       math.min(r.secs + 5, 600) .. ") and mine it then"
   end,
+  goals_recipe = function(r)
+    return "the " .. r.machine .. " makes " .. r.makes .. " for the goal of " .. r.item .. ": it isn't set to anything else while the goal has it"
+  end,
   not_a_building = function(r) return "'" .. r.name .. "' is not a building that can be placed" end,
   cant_place_here = function(r, to, say) return "can't be placed at " .. pos_text.short(r.at) .. ": " .. say(r.because, to) end,
   nothing_placed = function(r) return "the game placed nothing at " .. pos_text.short(r.at) end,
@@ -78,7 +81,7 @@ return {
   nothing_burns = function(r, to, say) return "nothing here burns in a " .. r.machine .. (r.because and (": it " .. say(r.because, to)) or "") end,
   no_hand_source = function(r) return "it needs " .. table.concat(r.missing, ", ") .. ", which can't be mined, smelted or hand-crafted here" end,
   -- `item`, `have`, `at` {name, x, y}: it lies there and isn't fetched.
-  death = function(r) return lies(r) .. "the way there is sure death" end,
+  death = function(r) return lies(r) .. "the way there may well kill me" end,
   put_away = function(r) return lies(r) .. "an order had it put there, so I leave it: take it from there first" end,
   kept = function(r) return lies(r) .. "that chest keeps it for a machine that uses it: take it from there first" end,
   -- Why a walk judged on the way turns back (knowledge/calm.turns): `seen`, what it saw (calm.seen).

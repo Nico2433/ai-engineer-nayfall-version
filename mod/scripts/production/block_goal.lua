@@ -50,7 +50,7 @@ goal_kinds.add("hung", {
   view = function(goal, d)
     d.fed = "from the bus's lines, by a block of machines hung beside it"
     d.now = goal.status == "ACTIVE" and goal.hung.doing or nil
-    d.warning, d.problem = goal.hung.warning, goal.hung.short
+    d.warning, d.problem = goal.hung.warning, goal.hung.short and words.say(goal.hung.short)
     d.side = goal.hung.stands and ("the block stands " .. goal.hung.stands .. " of the bus") or
       goal.hung.side and ("asked for " .. goal.hung.side .. " of the bus")
   end,
@@ -191,7 +191,7 @@ function M.refused(rec, goal, why, code)
   storage.bus_refused[key] = {on = decided_on(rec, {}), said = kind,
     till = code == "RATE_LIMIT" and game.tick + RATE_AGAIN or nil}
   goals.cancel(rec.id, goal)
-  goal.reason = "not hung from the bus: " .. why
+  goal.reason = words.say({code = "not_hung", because = why})
   -- (Asked again and answered the same: not said again.)
   if said ~= kind then news.tell(rec, goal.item .. " isn't hung from the bus (" .. why .. "): made the usual way.") end
 end
@@ -290,7 +290,7 @@ function M.try(rec, item, at, rate, recipe, side)
   if at then
     local bus = bus_read.read(e.surface, e.force, at)
     if not (bus and by(bus, at)) then
-      return nil, nil, "no bus within " .. NEAR .. " tiles of (" .. math.floor(at.x) .. "," .. math.floor(at.y) .. ")"
+      return nil, nil, {code = "no_bus_near", tiles = NEAR, x = math.floor(at.x), y = math.floor(at.y)}
     end
     if not base_supply.may_tap() and not pinged(rec, bus) then
       util.fail("Tapping that bus takes the base's production, which the map setting ai-engineer-use-force-production has off. " ..
@@ -300,7 +300,7 @@ function M.try(rec, item, at, rate, recipe, side)
     -- (Nobody pointed at a bus: none is tapped with the base's production off, and a standing goal isn't asked twice.)
     if has_goal(rec, item) or not base_supply.may_tap() then return nil end
     if not bus_find.possible(e.surface, e.force, where.home(rec)) then
-      return nil, nil, "no main bus within " .. bus_find.RADIUS .. " tiles of home"
+      return nil, nil, {code = "no_main_bus", tiles = bus_find.RADIUS}
     end
   end
   return create(rec, item, at, rate, "PLAYER", recipe, side), false
@@ -310,7 +310,7 @@ end
 function M.column(rec, goal, why, at)
   local list = goals.list(rec.id)
   local id, created, recipe = goal.id, goal.created, goal.hung and goal.hung.recipe
-  if goal.hung and goal.hung.side then why = why .. "; side " .. goal.hung.side .. " only means something for a block on a bus" end
+  if goal.hung and goal.hung.side then why = words.say({code = "side_means_nothing", because = why, side = goal.hung.side}) end
   goals.cancel(rec.id, goal)
   goal.hung = nil
   local ok, new, stood = pcall(goals.add, rec, goal.item, goal.rate > 0 and goal.rate or nil, "PLAYER", recipe)
@@ -322,7 +322,7 @@ function M.column(rec, goal, why, at)
   end
   -- (A goal that stood makes it already: that one stays as it is, and this one stays cancelled, naming it.)
   if stood then
-    goal.reason = "not hung from the bus: " .. why .. "; goal " .. new.id .. " makes it already"
+    goal.reason = words.say({code = "not_hung", because = why, made_by = new.id})
     goals.touch(goal, rec.id)
     local already = goal.item .. " isn't hung from the bus (" .. why .. "): goal " .. new.id .. " makes it already"
     news.tell(rec, already .. ".")

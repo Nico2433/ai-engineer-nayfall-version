@@ -120,11 +120,6 @@ function M.holding(machine)
     or machine.type == "furnace" and machine.get_recipe() ~= nil
 end
 
--- Whether `rec` may change `machine`'s recipe: none set, or its own. (Somebody else's, set by them, is left as it is.)
-function M.may_set(rec, machine)
-  return machine.get_recipe() == nil or (rec.built or {})[machine.unit_number] == machine
-end
-
 -- Why a machine's work won't go on by itself (someone has to see to it), or nil.
 function M.stalled(machine)
   if machine.frozen then return "is frozen (warm it)" end

@@ -710,58 +710,9 @@ function M.fortify(rec, args)
   started.automation = "Placed and loaded by hand by me; I top the turrets up from my inventory, chests or crafted magazines while idle. Nothing feeds them by belt."
   return started
 end
-jobs.on_defense_finished = function(rec, job, ok, result)
+jobs.on_defense_finished = function(rec, job)
   local d = rec.defense or {}
   rec.defense = d
-  -- The turrets round a gun are up (or were not): the volley it waited for starts, with how the hold went.
-  if job.defense == "fortify" and job.then_fire then
-    local fire = job.then_fire
-    local r = ok and jobs.defense_result(rec, job) or {}
-    fire.held = {turrets_loaded = r.turrets_loaded or 0, ammo_put_in = r.ammo_put_in, skipped = r.skipped_total, not_built = (not ok) and "the fortify job failed" or nil}
-    local why = M.start_volley(rec, fire, job)
-    if why then util.emit(rec.id, "job_failed", {job = job.describe, reason = why}) end
-    return true
-  end
-  if job.defense == "arty" then
-    local n = 0
-    for _, a in ipairs(M.artillery_of(rec.entity)) do n = n + ammo_count(a) end
-    local out = {shells_in_the_artillery = n}
-    -- (Placed and loaded by the tool's own plan: a volley of flares, which says how it ended as its own job.)
-    if ok and job.then_fire and job.then_fire.volley then
-      local why = M.start_volley(rec, job.then_fire, job)
-      if why then util.emit(rec.id, "job_failed", {job = job.describe, reason = why}) end
-      return true
-    end
-    -- (fortify's gun is up: the turrets and walls round it.)
-    if ok and job.then_fortify then
-      local round, why = job.then_fortify, nil
-      for _, s in ipairs(job.skipped or {}) do
-        if s.tag == "artillery" then why = "the artillery couldn't be placed, so nothing was fortified: " .. M.short(s.why) end
-      end
-      if not why then
-        local started, res = pcall(M.fortify_tool, rec, round)
-        if not started then util.unexpected("fortify", res) end
-        if not started then why = "the artillery stands at " .. serpent.line({x = round.x, y = round.y}) .. ", but no turrets or walls round it: " .. tostring(type(res) == "table" and res.message or res) end
-      end
-      if why then util.emit(rec.id, "job_failed", {job = job.describe, reason = why}) end
-      return true
-    end
-    if ok and job.then_fire then
-      local fired, res = pcall(M.artillery, rec, {mode = "fire", x = job.then_fire.x, y = job.then_fire.y, count = job.then_fire.count})
-      if not fired then util.unexpected("artillery", res) end
-      out.fired = fired and res or nil
-      out.not_fired = (not fired) and tostring(type(res) == "table" and res.message or res) or nil
-    end
-    util.emit(rec.id, ok and "job_done" or "job_failed", {job = job.describe, result = ok and out or nil, reason = (not ok) and result or nil})
-    return true
-  end
-  if job.defense == "upkeep" then
-    -- (A step that can't be done waits longer each time in a row, up to a minute: never the same walk every few seconds for ever.)
-    d.skips = job.skipped and #job.skipped > 0 and (d.skips or 0) + 1 or nil
-    if d.skips then d.next_upkeep = game.tick + math.min(600 * 2 ^ (d.skips - 1), 3600) end
-    jobs.go_on(rec, job.aside_upkeep)
-    return true
-  end
   -- The kit's restocking from chests: quiet; a failure waits a while.
   if job.defense == "kit" then
     if job.skipped and #job.skipped > 0 then d.kit_next = game.tick + 3600 end

@@ -26,6 +26,14 @@ const LOOK: &str = "local o = {at = {}} local g = storage.engineers[0] and mod('
       o.at[#o.at + 1] = {m.position.x, m.position.y} end \
     rcon.print(helpers.table_to_json(o))";
 
+/// A chest put on a spot the running job has yet to place a machine on; answers the machine.
+const BLOCK_A_SPOT: &str = "local j = storage.engineers[0].job \
+    for i = #(j and j.steps or {}), (j and j.index or 0) + 1, -1 do local s = j.steps[i] \
+      if s.action == 'place' and (s.item:find('furnace') or s.item:find('assembling')) and \
+        game.surfaces[1].create_entity{name = 'wooden-chest', position = {s.x, s.y}, force = 'player'} then \
+        rcon.print(s.item) return end end \
+    rcon.print('')";
+
 fn all_near(v: &Value, (x, y): (f64, f64)) -> bool {
     v["at"].as_array().is_some_and(|a| {
         !a.is_empty()
@@ -59,7 +67,7 @@ pub(super) async fn site(server: &Server) -> R<()> {
     let game = server.game("test-app");
     game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     check_eq!(CASE, modl(server, BASE).await?.trim(), "ok", "base");
-    server.lua("game.speed=30").await?;
+    server.lua("game.speed=1").await?;
     let added = tool(
         &game,
         "goal",
@@ -67,6 +75,35 @@ pub(super) async fn site(server: &Server) -> R<()> {
     )
     .await?;
     check_eq!(CASE, added["id"], json!("g1"), "the goal");
+    // Something is put where a machine of the column goes, while it goes up: the column moves, and the goal says why.
+    let mut blocked = String::new();
+    for _ in 0..200 {
+        blocked = modl(server, BLOCK_A_SPOT).await?.trim().to_string();
+        if !blocked.is_empty() {
+            break;
+        }
+        wait_ticks(server, 5).await?;
+    }
+    check!(CASE, !blocked.is_empty(), "a planned spot to block");
+    server.lua("game.speed=30").await?;
+    let mut said = String::new();
+    for _ in 0..120 {
+        said = modl(
+            server,
+            "rcon.print(table.concat(mod('goals').get(0, 'g1').trace, '\\n'))",
+        )
+        .await?;
+        if said.contains("they move elsewhere") {
+            break;
+        }
+        wait_ticks(server, 60).await?;
+    }
+    check!(
+        CASE,
+        said.contains("wooden-chest at (")
+            && said.contains(") is where the iron-gear-wheel machines go: they move elsewhere"),
+        "why the column moves: {said}"
+    );
     let v = built(server, FIRST).await?;
     check!(CASE, all_near(&v, FIRST), "built where asked: {v}");
 

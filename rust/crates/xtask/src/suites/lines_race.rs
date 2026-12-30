@@ -122,7 +122,7 @@ async fn body(server: &Server) -> R<()> {
     // The build order's own step: it isn't published, and is planned again.
     let published = mj(
         server,
-        "local s=rec.auto s.lines_replans=nil local a, why=ap.ore_lines(rec, ap.survey(rec), false) rcon.print(helpers.table_to_json({replans=s.lines_replans or 0, plan=s.ore_plan~=nil, work=s.lines_work~=nil, why=tostring(why)}))",
+        "local s=rec.auto s.lines_replans=nil local a, why=ap.ore_lines(rec, ap.survey(rec), false) rcon.print(helpers.table_to_json({replans=s.lines_replans or 0, plan=s.ore_plan~=nil, work=s.lines_work~=nil, why=tostring(why and mod('words.init').say(why))}))",
     )
     .await?;
     println!("ore_lines: {published}");

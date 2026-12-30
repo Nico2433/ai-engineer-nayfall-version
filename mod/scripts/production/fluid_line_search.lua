@@ -139,9 +139,9 @@ function P.init(M, shared)
       end
     end
     if missing then
-      S.stage, S.code, S.why = "fail", "NO_FLUID_SITE", "the " .. o.machine .. " has no output for " .. missing
+      S.stage, S.code, S.why = "fail", "NO_FLUID_SITE", {code = "line_no_output", machine = o.machine, fluid = missing}
     elseif made and not S.out_box then
-      S.stage, S.code, S.why = "fail", "NO_FLUID_SITE", "the " .. o.machine .. " has no output for " .. made
+      S.stage, S.code, S.why = "fail", "NO_FLUID_SITE", {code = "line_no_output", machine = o.machine, fluid = made}
     elseif o.join then
       -- (A merge: the line from a machine's output ends beside a pipe of the net that feeds the same input of the consumer, the
       -- end tiles chosen beforehand; the consumer is already placed.)
@@ -151,7 +151,7 @@ function P.init(M, shared)
       -- (A fluid resource: the wells are looked for, one radius a call, and one chosen; its pumpjack spots are the pump spots.)
       S.stage, S.fi = "field", 1
     elseif not S.box then
-      S.stage, S.code, S.why = "fail", "NO_FLUID_SITE", "the " .. o.machine .. " has no input for " .. o.fluid
+      S.stage, S.code, S.why = "fail", "NO_FLUID_SITE", {code = "line_no_input", machine = o.machine, fluid = o.fluid}
     elseif o.link_in then
       -- (A machine fed by the one before it: its pipe starts on the tile outside that machine's output port, the one place a route may start.)
       S.stage, S.spots, S.pi, S.ci, S.ai, S.tried = "sites", {{position = {x = o.link_in.from.x, y = o.link_in.from.y}, output = {x = o.link_in.tile.x, y = o.link_in.tile.y},
@@ -169,7 +169,7 @@ function P.init(M, shared)
   -- (Why machine spots and routes were turned down, counted for the failure's words: plain data in the search state.)
   local function rej(S, why) S.rej = S.rej or {}; S.rej[why] = (S.rej[why] or 0) + 1 end
 
-  local function rej_text(S)
+  local function turned_down(S)
     local names = {}
     for k in pairs(S.rej or {}) do names[#names + 1] = k end
     -- (The three commonest, by count then name: a short word for the diagnosis, not the whole tally.)
@@ -178,17 +178,19 @@ function P.init(M, shared)
       return a < b
     end)
     local out = {}
-    for k = 1, math.min(3, #names) do out[#out + 1] = S.rej[names[k]] .. " " .. names[k] end
-    return #out > 0 and (" [turned down: " .. table.concat(out, ", ") .. "]") or ""
+    for k = 1, math.min(3, #names) do out[#out + 1] = {n = S.rej[names[k]], what = names[k]} end
+    return out
   end
 
-  local function fail(S, code, why) S.stage, S.code, S.why = "fail", code, why .. rej_text(S) end
+  local function fail(S, code, why)
+    why.turned = turned_down(S)
+    S.stage, S.code, S.why = "fail", code, why
+  end
 
-  local function cold_text(surface, extra) return site.cold(surface) and extra or "" end
   -- (`S.no_shore`: fewer machines wouldn't help, so fluid_line_place offers none.)
   local function no_shore(S, o, surface)
     S.no_shore = true
-    fail(S, "NO_FLUID_SITE", "no shore of " .. (o.fluid or "any fluid") .. " near home where a " .. o.pump .. " can be placed" .. cold_text(surface, " and stays warm"))
+    fail(S, "NO_FLUID_SITE", {code = "line_no_shore", fluid = o.fluid, pump = o.pump, cold = site.cold(surface)})
   end
 
   -- (The memoed checks; `can` and `warm` keys name the part, spot and direction.)
@@ -770,7 +772,6 @@ function P.init(M, shared)
   shared.bound_box = bound_box
   shared.can_build = can_build
   shared.cand_at = cand_at
-  shared.cold_text = cold_text
   shared.fail = fail
   shared.find_inputs = find_inputs
   shared.find_out_parts = find_out_parts
