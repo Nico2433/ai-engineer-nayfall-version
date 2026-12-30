@@ -8,6 +8,7 @@ local parts = require("scripts.knowledge.parts")
 local jobs = require("scripts.job.jobs")
 local guards = require("scripts.combat.guards")
 local built = require("scripts.core.built")
+local spider_aim = require("scripts.core.spider_aim")
 
 -- A player removed a ghost: what of the engineer's would have stood there stays out.
 local function ghost_taken(ghost, player_index)
@@ -76,6 +77,9 @@ guard.on(defines.events.script_raised_destroy, function(event)
 end)
 -- A pump or an underground end turned toward a tank changes what is connected to it.
 guard.on({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
+local spiders = {{filter = "type", type = "spider-vehicle"}}
+guard.on(defines.events.on_pre_player_mined_item, function(event) spider_aim.leaves(event.entity) end, spiders)
+guard.on(defines.events.on_robot_pre_mined, function(event) spider_aim.leaves(event.entity) end, spiders)
 guard.on({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   util.stir(event.entity)
   ghost_taken(event.entity, event.player_index)

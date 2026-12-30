@@ -111,6 +111,8 @@ async fn cases(server: &Server, clients: &mut Vec<Client>) -> R<()> {
     hotkey(server, ann).await?;
     step(server, ann, "mine and rebuild a part, rotate")?;
     world(server, ann, id).await?;
+    step(server, ann, "a spidertron mined with its aim off")?;
+    mined_spider(server, ann, id).await?;
     step(server, ann, "camera, leave, join")?;
     leave_and_join(server, clients).await?;
     step(server, &clients[0], "death")?;
@@ -633,6 +635,38 @@ async fn world(server: &Server, ann: &mut Client, id: i64) -> R<()> {
 
 /// Opens the window with the shortcut bar's "AI" button, or closes it with its X: real clicks, at where they are on a new player's
 /// screen. (Not the hotkey: the game's own prototype explorer is on the same keys and opens with it.)
+/// A player mines a spidertron an engineer has switched off: placed again from that item, its targeting is as its owner had it.
+async fn mined_spider(server: &Server, ann: &Client, id: i64) -> R<()> {
+    place(server, ann, 0.0, 0.0).await?;
+    modl(
+        server,
+        &format!(
+            "local r = storage.engineers[{id}] local v = r.entity.surface.create_entity{{name = 'spidertron', position = {{-3, -6}}, force = 'player'}} \
+             v.vehicle_automatic_targeting_parameters = {{auto_target_with_gunner = true, auto_target_without_gunner = true}} \
+             v.set_driver(r.entity) mod('spider_aim').switch(r, v, false) rcon.print(1)"
+        ),
+    )
+    .await?;
+    // (Out of the seat in the tick it is mined: the engineer's clock hasn't put the setting back yet.)
+    let got = server
+        .lua(&format!(
+            "local s, player = game.surfaces[1], game.get_player({}) local v = s.find_entities_filtered{{name = 'spidertron'}}[1] \
+             v.set_driver(nil) if not player.mine_entity(v, true) then rcon.print('not mined, '..tostring(v.minable)) return end \
+             local pack = player.get_main_inventory() \
+             local n = s.create_entity{{name = 'spidertron', position = {{-3, -6}}, force = 'player', item = pack.find_item_stack('spidertron')}} \
+             local p = n.vehicle_automatic_targeting_parameters rcon.print(tostring(p.auto_target_with_gunner)..' '..tostring(p.auto_target_without_gunner)) \
+             n.destroy() pack.remove{{name = 'spidertron', count = 1}}",
+            ann.index
+        ))
+        .await?;
+    check!(
+        "players/mined-spider",
+        got.trim() == "true true",
+        "mined with its aim off, it is placed with the owner's setting: {got}"
+    );
+    Ok(())
+}
+
 async fn toggle_window(server: &Server, client: &mut Client, open: bool) -> R<()> {
     let (x, y) = if open { SHORTCUT } else { CLOSE };
     client.click(x, y, 1, 0.1).await?;
