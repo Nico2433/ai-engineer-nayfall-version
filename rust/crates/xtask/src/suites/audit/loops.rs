@@ -21,7 +21,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           local w = ap.survey(rec)
           local state, action, why = place.stage(rec, w, {label = 'ore lines', places = places, row = 'try', as_stands = true})
           assert(state == 'wait' and not action, 'it goes on to build a plan with two parts on one tile')
-          assert(tostring(why):find('two parts on one spot'), tostring(why))
+          assert(mod('words.init').say(why):find('two parts on one spot'), serpent.line(why))
           st.ore_plan = {done = false, surface = s.name, places = places, parts = {}}
           local _, said = lines.ore_lines(rec, w)
           assert(not st.ore_plan and said and said.code == 'ore_lines_planning', 'the plan is kept: ' .. serpent.line(said))
@@ -30,7 +30,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           st.lines_work = {done = true, steps = 1, plan = {places = places, parts = {}}}
           lines.ore_lines(rec, w)
           assert(not st.ore_plan and st.skipped.ore_lines and st.lines_retry_at > game.tick, 'the doubled layout is taken')
-          assert(tostring(st.lines_why):find('two parts on one spot'), tostring(st.lines_why))
+          assert(mod('words.init').say(st.lines_why):find('two parts on one spot'), serpent.line(st.lines_why))
           -- (A side belt or column that came out so is given up like one that can't be built.)
           st.ore_plan = {done = true, surface = s.name, layout = {x0 = 0, y0 = 0, n_iron = 2, n_copper = 2}, fields = {}, parts = {}}
           st.growing = {kind = 'column', ore = 'iron-ore', places = places, describe = 'adding two furnaces'}

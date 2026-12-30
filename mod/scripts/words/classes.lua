@@ -8,7 +8,7 @@ local CLASSES = {
   searching = {codes = {recycler_planning = true, sorter_planning = true, unlock_shore = true, chest_spot_search = true, farm_site_planning = true,
     line_planning = true, fluid_line_planning = true, outpost_planning = true, column_beside_search = true, column_supply_search = true,
     column_search = true, coal_belt_planning = true, ore_lines_planning = true, steam_shore_search = true,
-    lab_spot_search = true, electric_spot_search = true, radar_spot_search = true}, phrases = {"looking for a clear spot", "looking through the base for "}},
+    lab_spot_search = true, electric_spot_search = true, radar_spot_search = true, base_unread = true}, phrases = {"looking for a clear spot", "looking through the base for "}},
   -- Nothing here will give it however long it is waited for.
   permanent = {codes = {}, phrases = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}},
   -- What it needs is made of itself.
@@ -47,6 +47,18 @@ function M.mentions(why, text)
     end
   end
   return false
+end
+
+-- Whether two reasons say the same: two sentences, or two tables with the same code and facts.
+function M.same(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+  for k, v in pairs(a) do
+    if not M.same(v, b[k]) then return false end
+  end
+  for k in pairs(b) do
+    if a[k] == nil then return false end
+  end
+  return true
 end
 
 -- The same wait or refusal whatever the counts in it: "12 more iron-plate", then "11 more".

@@ -74,11 +74,12 @@ local function share(e, i, fluid, temperature)
 end
 
 -- The net of pipe `pipe`: {id, fluid, temperature, made, taken (units a second), unknown (the name of something on it whose draw
--- can't be told, a pump out of it for one)}; nil when it carries nothing now.
-function M.read(pipe)
+-- can't be told, a pump out of it for one)}; nil when it carries nothing now, or (`only`) another fluid than that: asked first,
+-- since what stands along a net takes long to read.
+function M.read(pipe, only)
   local id = pipe.get_fluid_segment_id(1)
   local held = id and pipe.get_fluid_segment_fluid(1)
-  if not held or held.amount <= 0 then return nil end
+  if not held or held.amount <= 0 or only and held.name ~= only then return nil end
   local net = {id = id, fluid = held.name, temperature = held.temperature, made = 0, taken = 0}
   local b = pipe.get_fluid_segment_extent_bounding_box(1)
   local area = geometry.grow(b, 3)
@@ -142,7 +143,7 @@ function M.nets(surface, force, fluid, near, radius)
     local id = pipe.get_fluid_segment_id(1)
     if id then
       if by[id] == nil then
-        local net = M.read(pipe)
+        local net = M.read(pipe, fluid)
         by[id] = net and net.fluid == fluid and net or false
         if by[id] then by[id].pipes = {}; out[#out + 1] = by[id] end
       end

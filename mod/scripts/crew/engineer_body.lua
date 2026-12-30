@@ -261,7 +261,7 @@ function M.safe_respawn_spot(surface, force, spawn)
   local best, best_m, why
   for _, t in ipairs(arms.defenders(surface, force, spawn, 120)) do
     local m = margin(t.position)
-    if m >= 0 and (not best_m or m > best_m) then best, best_m, why = t.position, m, "beside its turret" end
+    if m >= 0 and (not best_m or m > best_m) then best, best_m, why = t.position, m, {code = "respawn_turret"} end
   end
   if best then return best, why, best_m end
   local fallback, fallback_m = spawn, here
@@ -271,13 +271,13 @@ function M.safe_respawn_spot(surface, force, spawn)
       local p = {x = spawn.x + radius * math.cos(a), y = spawn.y + radius * math.sin(a)}
       local m = margin(p)
       if surface.can_place_entity{name = "character", position = p} then
-        if m >= 0 and (not best_m or m > best_m) then best, best_m, why = p, m, "away from them" end
+        if m >= 0 and (not best_m or m > best_m) then best, best_m, why = p, m, {code = "respawn_away"} end
         if m > fallback_m then fallback, fallback_m = p, m end
       end
     end
     if best then return best, why, best_m end
   end
-  return fallback, fallback ~= spawn and "as far from them as there is room" or nil, fallback_m
+  return fallback, fallback ~= spawn and {code = "respawn_room"} or nil, fallback_m
 end
 
 function M.respawn(player, rec)
@@ -295,7 +295,7 @@ function M.respawn(player, rec)
   if not entity then return nil, none end
   local out = embody(rec, entity)
   rec.died_on = nil -- (used: the next loss says its own place)
-  rec.respawn_note = why and ("Came back " .. why .. " at " .. geometry.short_text(rec.entity.position) ..
+  rec.respawn_note = why and ("Came back " .. words.say(why) .. " at " .. geometry.short_text(rec.entity.position) ..
     ", not at the starting area: enemies are near it.") or nil
   return out
 end

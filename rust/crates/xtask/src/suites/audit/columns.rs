@@ -231,7 +231,7 @@ const CROSSING: &str = r#"fresh(30) e.teleport({0, 20})
     x, y = x or 0.5, y or 8.5
     if name then assert(s.create_entity{name = name, position = {x, y}, direction = turned * 4, force = f}, label) end
     local why = ore.lines_clash(rec, {removable = {}, plan = {places = {{item, {position = {x = x, y = y}, direction = dir}}}, parts = {}, chests = {}}})
-    if (why ~= nil) ~= (stale == true) then bad[#bad + 1] = label .. ': ' .. tostring(why) end
+    if (why ~= nil) ~= (stale == true) then bad[#bad + 1] = label .. ': ' .. tostring(mod('words.init').made(why)) end
   end
   assert(#bad == 0, table.concat(bad, '; '))
   fresh(30)"#;

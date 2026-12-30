@@ -147,7 +147,7 @@ local function lacking(rec, item, n, back)
   local to_hand, can_gather = M.to_hand(rec)
   local avail, short = {[item] = 0}, {}
   for name, k in pairs(back or {}) do avail[name] = avail[name] or rec.entity.get_item_count(name) + k end
-  for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name) return to_hand(name, name ~= item) end, can_gather)) do
+  for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name) return to_hand(name) end, can_gather)) do
     short[#short + 1] = x[1] == item and "" or (x[2] .. " more " .. x[1])
   end
   if #short > 0 then return table.concat(short, ", ") end
@@ -155,13 +155,12 @@ end
 
 -- The raw things a whole bill ({[item] = n}) takes that neither the pack, those chests nor this surface gives, in one go
 -- ("12 wood, coal"): for saying it before a build starts. Nil when nothing. `more(name)`: how many are on their way besides,
--- counted at every level (goals.can_have: what the engineer's machines hold or are making). `made_of`: what `bill` names is wanted to make
--- something of, so counted as jobs.to_hand counts a material.
-function M.bill_lacks(rec, bill, more, made_of)
+-- counted at every level (goals.can_have: what the engineer's machines hold or are making).
+function M.bill_lacks(rec, bill, more)
   local want, short = {}, {}
   local to_hand, can_gather = M.to_hand(rec)
   for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
-  local function there(name) return to_hand(name, made_of or bill[name] == nil) + (more and more(name) or 0) end
+  local function there(name) return to_hand(name) + (more and more(name) or 0) end
   for _, x in ipairs(ungiven(rec, want, {}, there, can_gather)) do short[#short + 1] = x[2] .. " " .. x[1] end
   if #short > 0 then return table.concat(short, ", ") end
 end

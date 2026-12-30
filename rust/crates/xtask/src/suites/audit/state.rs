@@ -153,7 +153,7 @@ pub(super) async fn state(server: &Server) -> R<()> {
         local function no() mod('core.util').fail("no on purpose") end
         rec.auto = {{lines_work = {{stage = "fields", i = 1, steps = 0, lines = setmetatable({{}}, {{__index = no}})}}}}
         mod('auto.autopilot').lines_step(rec)
-        local lines = rec.auto.lines_work.why
+        local lines = mod('words.init').say(rec.auto.lines_work.why)
         rec.auto = nil
         local nest = s.create_entity{{name = "biter-spawner", position = {{45, 45}}, force = "enemy"}}
         local job = setmetatable({{all = {{}}}}, {{__index = function(_, k) if k == "vehicle_only" then no() end end}})

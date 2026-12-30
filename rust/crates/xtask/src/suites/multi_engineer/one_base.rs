@@ -464,7 +464,7 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
             "local mine = {site = {x = 500, y = 500}, chests = {{x = 507.5, y = 500}, {x = 507.5, y = 512}}, box = {left_top = {x = 500, y = 500}, right_bottom = {x = 506, y = 512}}, places = {}, done = true} ",
             "local c2 = bus.area(bus.geometry(mine, true)) out.before = tostring(ap.lines_clash(a, {plan = mine})) ",
             "table.insert(storage.goals[12].list, {id = 'g99', item = 'race', surface = 'nauvis', status = 'PAUSED', origin = 'PLAYER', block = {area = {left_top = {x = c2.right_bottom.x - 3, y = c2.left_top.y + 2}, right_bottom = {x = c2.right_bottom.x - 1, y = c2.left_top.y + 4}}}}) ",
-            "out.corridor_only = tostring(ap.lines_clash(a, {plan = mine})) table.remove(storage.goals[12].list) rcon.print(helpers.table_to_json(out))",
+            "out.corridor_only = tostring(mod('words.init').made(ap.lines_clash(a, {plan = mine}))) table.remove(storage.goals[12].list) rcon.print(helpers.table_to_json(out))",
         ),
     )
     .await?;
@@ -493,7 +493,7 @@ pub(super) async fn first(server: &Server, save: &std::path::Path) -> R<(Value, 
                 "local ap, cells = mod('autopilot'), mod('cells') local a, b = storage.engineers[11], storage.engineers[12] ",
                 "local plan = {site = {x = 300, y = 300}, chests = {{x = 307.5, y = 300}, {x = 307.5, y = 312}}, box = {left_top = {x = 300, y = 300}, right_bottom = {x = 306, y = 312}}, places = {}, done = true} ",
                 "b.auto.ore_plan = {site = plan.site, chests = plan.chests, done = true, box = plan.box} ",
-                "rcon.print(helpers.table_to_json({valid = b.entity.valid, areas = #mod('claims').others(a, false), clash = tostring(ap.lines_clash(a, {plan = plan}))}))",
+                "rcon.print(helpers.table_to_json({valid = b.entity.valid, areas = #mod('claims').others(a, false), clash = tostring(mod('words.init').made(ap.lines_clash(a, {plan = plan})))}))",
             ),
         )
         .await

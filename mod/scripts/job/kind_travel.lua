@@ -5,6 +5,7 @@
 -- pad of the force there, else to the force's spawn of that planet. It never flies a ship by itself: a ship that isn't going there is said
 -- so. `fly` sends the ONE ship its owner named as the engineer's (memory action ship) with a temporary schedule stop, and puts back what it
 -- changed. By script, and said so where it matters: leaving the hub (crew/ship.lua `leave_hub`) and a planet's surface made on first landing.
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local memory = require("scripts.crew.memory")
 local left_pack = require("scripts.crew.left_pack")
@@ -145,7 +146,7 @@ local kind_travel = {
         local why, several
         target, why, several = ship.find(rec, args.to)
         if not target then
-          util.fail((several and why or ("No planet or ship called '" .. args.to .. "'. Planets: " .. ship.planets_text() .. ". Ships: " .. ship.list_text(rec))))
+          util.fail((several and words.say(why) or ("No planet or ship called '" .. args.to .. "'. Planets: " .. ship.planets_text() .. ". Ships: " .. ship.list_text(rec))))
         end
       end
     end

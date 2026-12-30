@@ -14,7 +14,7 @@ D.ROWS = {
   any = {own = true, given = true, force = true, far = true, calm = true}, -- what an order lacks, asked again
   order = {own = true, given = true, force = true, far = "part", waits = true, calm = true, kit = "last", lists = false}, -- give, insert, place
   order_big = {own = true, given = true, force = true, beside = true, kit = "last", lists = false}, -- the same, a big order that drills should make
-  own_parts = {own = true}, -- a goal's parts, out of its own buildings
+  own_parts = {own = true, own_far = true, calm = true}, -- a goal's parts, out of its own buildings, past the view too where the walk is worth it
   far = {force = true, far = true, put_away = "left", calm = true}, -- the same past what it holds and was given, before it digs
   can_gather = {far = true, put_away = "left", calm = true}, -- whether those can be had
   before_drills = {far = true, again = "any", calm = true}, -- what an order lacks, before drills go up for it
@@ -29,7 +29,7 @@ D.ROWS = {
   craft_order = {own = true, given = "anywhere", force = true, far = true, calm = true, kit = "last", waits = true, says = true},
   build = {own = true, given = true, force = true, far = true, keeps = "left", belts = "left", put_away = "left", calm = true}, -- its own works' parts
   build_order = {own = true, given = true, force = true, far = true, keeps = "left", belts = "left", put_away = "left", calm = true}, -- a player's ghosts
-  feed = {own = true, given = true, force = true, far = true, calm = true}, -- its goals' labs and machines
+  feed = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true}, -- its goals' labs and machines
   feed_order = {own = true, given = true, force = true, far = "part", least = 20, keeps = "left", calm = true}, -- a player's standing order (keep-fed)
   fuel = {own = true, given = true, force = true, far = "part", least = 20, keeps = "left", put_away = "left", calm = true}, -- keep-fed's fuel
   -- a mend's repair pack, the artillery's shells, a vehicle's fuel and rounds
@@ -87,14 +87,14 @@ end
 function D.decide(ask, facts)
   local row, need, list, seen, aside, theirs = D.row(ask.row, ask.by), ask.need, {}, {}, nil, nil
   local passed -- (the first that isn't worth the walk, or brings only a part where that won't do)
-  local farther = row.far and ask.quality == "normal" and not ask.near -- (`near`: this once, no farther: the long way's way 2)
+  local farther = (row.far or row.own_far) and ask.quality == "normal" and not ask.near -- (`near`: this once, no farther: the long way's way 2)
   local function add(p)
     local n = p.n - (row.keeps == "left" and p.keeps or 0)
     -- (The first that is left for what it holds, its own or the given ones before the force's, so who asked can say where it is.)
     if p.n > 0 and (n <= 0 or row.put_away == "left" and p.put_away) then
       if p.whose ~= "force" then aside = aside or p else theirs = theirs or p end
     end
-    if seen[p.unit] or n <= 0 or not (p.far and row.far or not p.far and row[p.whose]) or row.put_away == "left" and p.put_away then return end
+    if seen[p.unit] or n <= 0 or not (p.far and (row.far or row.own_far and p.whose == "own") or not p.far and row[p.whose]) or row.put_away == "left" and p.put_away then return end
     -- (The force's came weighed: base_supply's holders and far.)
     -- (`made`: a hand makes it now, so it counts for what it is and not for a stack, the force's far places too.)
     local anywhere = row.given == "anywhere" and p.whose == "given"
@@ -171,7 +171,7 @@ function D.decide(ask, facts)
     -- (No round brings it all: a row that goes for a part goes for the one that brings most; a count goes for what far ones bring besides.)
     local brings = 0
     for _, p in ipairs(round) do brings = brings + (p.far and p.avail or 0) end
-    if not all and not ask.most and (row.far ~= "part" or brings < (row.least or 0)) then
+    if not all and not ask.most and not row.own_far and (row.far ~= "part" or brings < (row.least or 0)) then
       passed = passed or list[near + 1]
       break
     end

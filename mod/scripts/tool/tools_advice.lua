@@ -238,7 +238,7 @@ local function pack_goal_note(rec, item)
     if ok then why = nil break end
     why = why or not_here
   end
-  if why then return item .. " can't be made on " .. imports.planet_name(e.surface) .. " (" .. why .. "): no goal here makes it." end
+  if why then return item .. " can't be made on " .. imports.planet_name(e.surface) .. " (" .. words.say(why) .. "): no goal here makes it." end
   local text = "To automate " .. item .. ", call goal with item " .. item .. ": it researches and builds what it needs itself"
   -- (The sorting cell and what leads to it are red science's alone, and only where scrap and lightning are: goals_create.)
   local rctx = item == "automation-science-pack" and reach.context(e.force, e.surface, locate.home(rec), {fluids = true})

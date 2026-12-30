@@ -15,6 +15,7 @@ local ap_helpers = require("scripts.auto.autopilot_helpers")
 local ap_decide = require("scripts.auto.autopilot_decide")
 local by_type = require("scripts.core.built")
 local reach = require("scripts.knowledge.reach")
+local made_here = require("scripts.knowledge.made_here")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local block_goal = require("scripts.production.block_goal")
 local state = ap_core.state
@@ -99,8 +100,10 @@ local function unmade(rec, w, tech)
   for _, i in ipairs(tech.research_unit_ingredients) do
     local pack = i.name
     local goal = M.goal_making(rec, pack)
-    local there = e.get_item_count(pack) > 0 or #cells.holding(rec, pack) > 0 or (goal and goal.status ~= "BLOCKED")
+    local there = cells.stock(rec, pack) > 0 or (goal and goal.status ~= "BLOCKED")
       or (pack == "automation-science-pack" and next(w.red_labs or {}) ~= nil)
+      -- (Machines here make it, or that isn't known yet.)
+      or made_here.of(e.surface, e.force, pack) ~= false
     if not (there or core_labs.holding(e.surface, e.force, pack)) then return pack end
   end
 end
@@ -241,7 +244,7 @@ function P.carry_out(rec, w, intent)
   local s, force = state(rec), rec.entity.force
   local tech = intent.tech and force.technologies[intent.tech]
   if intent.kind == "trigger" then
-    if not tech or tech.researched then return nil, intent.tech .. " is researched" end
+    if not tech or tech.researched then return nil, {code = "tech_researched", tech = intent.tech} end
     local action, why, code = M.unlock.advance(rec, w, tech, H)
     if action then return action end
     return nil, why, code and why or nil, code
@@ -251,8 +254,8 @@ function P.carry_out(rec, w, intent)
     for _, g in ipairs(goals.here(rec)) do
       if g.item == intent.pack and g.owner_cancelled and g.status == "CANCELLED"
           and not M.goal_making(rec, intent.pack) then
-        return nil, nil, "you cancelled the goal for " .. intent.pack .. ": say so if you want it again", "CANCELLED", nil,
-          "say if you want the goal for " .. intent.pack .. " again (you cancelled it)"
+        return nil, nil, {code = "you_cancelled", pack = intent.pack}, "CANCELLED", nil,
+          {code = "say_if_again", pack = intent.pack}
       end
     end
     -- Through the goal ledger: the owner's goal for the pack is reused (never replanned, unpaused or
@@ -263,7 +266,7 @@ function P.carry_out(rec, w, intent)
     s.replanned = s.replanned or {}
     if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
       local hold = pollution.hold(rec, M.search_center(rec))
-      if hold then return nil, pollution.HOLDING .. hold end
+      if hold then return nil, {code = "holding_back", because = hold} end
       local rate = intent.rate or M.autonomous_rate(rec, w, tech, intent.pack)
       local hung = block_goal.by_itself.auto(rec, intent.pack, rate, M.STALL_TICKS)
       if not hung and not goals.planned(rec, intent.pack, rate) then return nil, {code = "planning_pack", item = intent.pack} end
@@ -272,7 +275,7 @@ function P.carry_out(rec, w, intent)
       local ok, added = true, hung
       if not hung then ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS") end
       if not ok then util.unexpected("goal " .. intent.pack, added) end
-      if not ok then return nil, nil, "can't plan " .. intent.pack .. ": " .. tostring(type(added) == "table" and added.message or added), "CANT" end
+      if not ok then return nil, nil, {code = "cant_plan", pack = intent.pack, error = tostring(type(added) == "table" and added.message or added)}, "CANT" end
       goal = added
       if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(rate) .. ") for " .. intent.tech .. ".") end
     end
@@ -280,33 +283,33 @@ function P.carry_out(rec, w, intent)
       return nil, {code = "automating_pack", item = intent.pack, goal = goal.id, status = goal.status:lower()}
     end
     if goal.origin == "PLAYER" then
-      return nil, nil, "your goal for " .. intent.pack .. " is " .. goal.status:lower() .. "; left as it is", "CANT", nil,
-        goal.status:find("^PAUSED") and ("resume the goal for " .. intent.pack .. " (it is paused)") or nil
+      return nil, nil, {code = "your_goal_left", pack = intent.pack, status = goal.status:lower()}, "CANT", nil,
+        goal.status:find("^PAUSED") and {code = "resume_paused", pack = intent.pack} or nil
     end
     -- (Blocked on something from another planet: the owner is asked, with the goal's item, count and source.)
     local a = goal.ask_owner
     if a and goals.blocked_by(goal, "NEEDS_IMPORT") then
-      return nil, nil, intent.pack .. " can't be automated yet: " .. tostring(goal.reason), "NEEDS_IMPORT",
+      return nil, nil, {code = "cant_automate", pack = intent.pack, last = tostring(goal.reason)}, "NEEDS_IMPORT",
         {items = prototypes.item[a.item] and {a.item} or {}, fluids = not prototypes.item[a.item] and {a.item} or nil,
           count = a.count, planets = a.planets, what = intent.pack .. " (goal " .. goal.id .. ")"}
     end
-    return nil, nil, intent.pack .. " can't be automated yet: " .. tostring(goal.reason), "CANT"
+    return nil, nil, {code = "cant_automate", pack = intent.pack, last = tostring(goal.reason)}, "CANT"
   elseif intent.kind == "research" then
-    if not tech or tech.researched then return nil, intent.tech .. " is researched" end
+    if not tech or tech.researched then return nil, {code = "tech_researched", tech = intent.tech} end
     -- The technology first, then a lab that takes all its packs; the force's research is never reordered: another under way
     -- (the owner's) has the labs filled for it (cells.in_lab), unless nothing here makes what it takes.
     local current = force.current_research
     if current and current.name ~= tech.name then
       local pack = unmade(rec, w, current)
       if pack then
-        local why = current.name .. " is being researched and nothing here makes its " .. pack
+        local why = {code = "under_way", tech = current.name, pack = pack}
         if s.under_way_told ~= current.name then
           s.under_way_told = current.name
-          tell(rec, why .. ": I carry on with the rest.")
+          tell(rec, words.say(why) .. ": I carry on with the rest.")
         end
         -- (One keep-busy queued is taken out by itself; anyone else's stands until they move it.)
         return nil, nil, why, "UNDER_WAY", nil, not (rec.own_research or {})[current.name]
-          and ("take " .. current.name .. " off the research queue (nothing here makes its " .. pack .. ")") or nil
+          and {code = "unqueue", tech = current.name, pack = pack} or nil
       end
       tech = current
     end
@@ -320,13 +323,13 @@ function P.carry_out(rec, w, intent)
     return action, why
   elseif intent.kind == "import" then
     -- (Item names kept as they are for the delivery check; fluids apart, only said.)
-    local items, fluids, said = {}, {}, {}
+    local items, fluids = {}, {}
     for _, n in ipairs(intent.needs or {}) do
-      if n:sub(1, 2) == "f:" then fluids[#fluids + 1] = n:sub(3); said[#said + 1] = n:sub(3) .. " (fluid)"
-      else items[#items + 1] = n; said[#said + 1] = n end
+      if n:sub(1, 2) == "f:" then fluids[#fluids + 1] = n:sub(3)
+      else items[#items + 1] = n end
     end
-    local why = intent.tech .. " needs " .. table.concat(said, ", ") .. " from another planet"
-    for _, n in ipairs(items) do why = why .. goals.outside.far_note(rec, n) end
+    local why = {code = "needs_planet", tech = intent.tech, needs = intent.needs or {}, notes = {}}
+    for _, n in ipairs(items) do why.notes[#why.notes + 1] = goals.outside.far_note(rec, n) end
     if tech and tech.prototype.research_trigger then
       -- (Once what it needs is held, the trigger is tried: hand-crafting takes from the inventory.)
       local held = true
@@ -343,7 +346,7 @@ function P.carry_out(rec, w, intent)
     -- bring (item, count, source).
     for _, i in ipairs(tech and tech.research_unit_ingredients or {}) do
       local g = M.goal_making(rec, i.name)
-      if not (g and goals.running(g)) then
+      if not (g and goals.running(g)) and made_here.of(rec.entity.surface, rec.entity.force, i.name) == false then
         -- (One figure for every technology waiting on an import: they want the same pack, and none of them can be researched yet.)
         return M.carry_out(rec, w, {kind = "automate", key = intent.key, pack = i.name, tech = intent.tech, text = intent.text,
           rate = M.GENERAL_RATE})
@@ -501,7 +504,7 @@ function P.to_pursue(rec, intent)
     for _, i in ipairs(current.research_unit_ingredients) do
       local key = "automate:" .. i.name
       local given_up = ((storage.milestones[rec.id] or {}).skip or {})[key]
-      if not given_up and not M.goal_making(rec, i.name) then
+      if not given_up and not M.goal_making(rec, i.name) and made_here.of(rec.entity.surface, rec.entity.force, i.name) == false then
         add({kind = "automate", key = key, pack = i.name, tech = current.name, text = "automate " .. i.name .. " -> " .. current.name})
         break
       end
@@ -535,7 +538,7 @@ function P.pursue(rec, w, r, intent, goal_why)
   r.ordinal = M.milestones.ordinal(goals.here(rec), e.surface.name)
   r.next_check = intent.ready_at
   local act, why, give_up, code, ask, owner = M.carry_out(rec, w, intent)
-  give_up = give_up and words.say(give_up) -- (kept by milestones and said: as words from here)
+  give_up, owner = give_up and words.say(give_up), owner and words.say(owner) -- (kept by milestones and said: as words from here)
   local held = act and pollution.held(rec, act)
   if held then act, why = nil, held end
   r.progress = M.progress_of(rec, intent)
