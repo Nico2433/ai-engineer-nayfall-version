@@ -318,7 +318,7 @@ Date: 26. 12. 2026
     - A turret destroyed in a siege is no longer rebuilt shooting only worms and nests.
     - Riding beside a driver (only another mod can seat it so) and told to go on foot, it gets out itself instead of throwing the driver out.
     - Running to its turrets, a worm on the way no longer turns it back and forth: it goes round it.
-    - A siege no longer puts a turret down on top of the engineer, who then couldn't move and ended the clear with "No path to".
+    - What it puts down at once (turrets, siege walls, lightning rods, a removed engineer's chest) no longer lands on top of someone, who then couldn't move: a siege could end with "No path to".
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

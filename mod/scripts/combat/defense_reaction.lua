@@ -369,13 +369,16 @@ local function drop_turrets(rec, toward, taken_back)
     local item, proto = carried_turret(e)
     if not item then break end
     local base = toward and math.atan2(toward.y - e.position.y, toward.x - e.position.x) or 0
+    local function facing(p) return toward and util.facing(proto, toward.x - p.x, toward.y - p.y) or nil end
     local function search(avoid)
+      local function fine(p) return not (avoid and avoid(proto, p)) and burning(hazards_at(e.surface, p, 6), p, 2) == 0 end
       for _, r in ipairs({2.5, 3.5, 4.5}) do
         for k = 0, 7 do
           local a = base + (k % 2 == 0 and 1 or -1) * math.ceil(k / 2) * math.pi / 4
           local p = {x = math.floor(e.position.x + r * math.cos(a) + 0.5), y = math.floor(e.position.y + r * math.sin(a) + 0.5)}
-          if not (avoid and avoid(proto, p)) and util.can_build(e.surface, e.force, proto.name, p, 0) and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then
-            return p
+          if fine(p) and util.can_build(e.surface, e.force, proto.name, p, 0) then
+            local at = util.off_bodies(e.surface, e.force, proto.name, p, facing, fine)
+            if at then return at end
           end
         end
       end
@@ -388,7 +391,7 @@ local function drop_turrets(rec, toward, taken_back)
     local ammo
     if ctx then ctx.holder = util.for_turrets(e); ammo = arms.pick(ctx) end
     local turret = build_site.place(rec, {name = proto.name, position = spot, force = e.force,
-      direction = toward and util.facing(proto, toward.x - spot.x, toward.y - spot.y) or nil}, {item = item})
+      direction = facing(spot)}, {item = item})
     if not turret then break end
     if on_claims then claims.say_taken(rec, proto.name, spot) end
     -- (From the pack first, else out of its own gun's slot, where a character keeps inserted magazines: less the gun's part.)
