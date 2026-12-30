@@ -13,6 +13,7 @@ local ledger = require("scripts.knowledge.goals_ledger")
 local copies = require("scripts.core.copy")
 local enemies = require("scripts.core.enemies")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
+local by_type = require("scripts.core.built")
 
 local M = {}
 local overlaps = geometry.overlaps
@@ -99,7 +100,7 @@ local function in_use(owner, kind, spot, surface)
   for _, p in ipairs(spot.parts or {}) do
     local x = parts.stands_at(surface, force, p.name, p, nil, 0.3)
     local unit = x and x.unit_number
-    if unit and (owner.built or {})[unit] == x and not parts.of_other_goal(unit) then return true end
+    if unit and by_type.own(owner, unit) and not parts.of_other_goal(unit) then return true end
   end
   return false
 end
