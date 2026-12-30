@@ -11,6 +11,7 @@ local ground = require("scripts.job.ground")
 local drills = require("scripts.core.drills")
 local rates = require("scripts.core.rates")
 local smelter = require("scripts.core.smelter")
+local feed = require("scripts.job.feed")
 local sources = require("scripts.knowledge.sources")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -254,7 +255,7 @@ local function furnace_steps(rec, smelts, steps, exclude)
       for _, s in ipairs(smelts) do energy = energy + s.runs * s.recipe.energy / #furnaces end
       local needed = energy / f.proto.get_crafting_speed() * rates.burner_watts(f.proto)
       local n = math.ceil((needed - f.stored) / prototypes.item[fuel].fuel_value)
-      local out = n > 0 and f.entity and smelter.fuel_out(f.entity, fuel)
+      local out = n > 0 and f.entity and feed.fuel_out(f.entity, fuel)
       if out then
         -- (Another fuel in its slot, too little of it: taken back, or ours doesn't go in.)
         steps[#steps + 1] = out

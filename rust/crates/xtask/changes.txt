@@ -12,7 +12,7 @@
 3 filters production/farm_layout: filters the arms of the farm it builds
 3 filters production/salvage_sort: filters the arms of the sorting cell at every look
 3 insert core/grid: gives back to the pack what it took out of a grid or a stack
-1 insert core/smelter: feeds a furnace itself
+1 insert job/feed: what a change of recipe takes out of a furnace
 2 insert crew/engineer_body: the starting gun and ammo of a new engineer
 1 insert crew/engineer_kit: the starting kit
 1 insert knowledge/parts: hands back to a rebuilt part what it held
@@ -20,7 +20,7 @@
 1 spider-aim combat/clear_fleet: a fleet switches its spidertrons itself (mend L5)
 1 spider-aim combat/defense_vehicle: the defense switches its own vehicle itself (mend L5)
 1 spill compat/lignumis: drops what its own swap couldn't carry over
-1 spill core/smelter: drops what neither the furnace nor the pack takes
+1 spill job/feed: drops what neither the furnace nor the pack takes
 1 spill crew/roster: drops a removed engineer's things by the chest
 1 spill knowledge/parts: drops what a rebuilt part no longer takes
 1 splitter production/block_parts: sets the side as it builds

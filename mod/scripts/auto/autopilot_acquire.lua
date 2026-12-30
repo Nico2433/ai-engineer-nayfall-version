@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local facade = require("scripts.job.jobs_shared").facade
 local smelter = require("scripts.core.smelter")
+local feed = require("scripts.job.feed")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local crafts_queue = require("scripts.crew.crafts")
@@ -146,7 +147,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
         {action = "insert", item = fuel_item, count = 5, x = x, y = y},
         {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
       }
-      local out = smelter.fuel_out(f, fuel_item)
+      local out = feed.fuel_out(f, fuel_item)
       if out then table.insert(steps, 1, out) end
       return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, args = {steps = steps}}
     end

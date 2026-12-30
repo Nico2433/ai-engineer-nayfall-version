@@ -6,6 +6,7 @@ local handcraft = require("scripts.core.handcraft")
 local crafts_queue = require("scripts.crew.crafts")
 local jobs = require("scripts.job.jobs")
 local smelter = require("scripts.core.smelter")
+local feed = require("scripts.job.feed")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
 local power = require("scripts.knowledge.power")
@@ -514,7 +515,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   if not spot then return nil, "there's no " .. (by_recipe and "warm " or "") .. "room near home for a " .. machine .. " to smelt " .. plate end
   local add_fuel = math.max(0, (by_recipe and 2 or 5) - (furnace and fuel(furnace) or 0))
   -- (Too little of another fuel in its slot: taken back, or ours doesn't go in.)
-  local fuel_out = furnace and add_fuel > 0 and smelter.fuel_out(furnace, fuel_item)
+  local fuel_out = furnace and add_fuel > 0 and feed.fuel_out(furnace, fuel_item)
   if fuel_out then add_fuel = by_recipe and 2 or 5 end
   local list = {{ore, count}}
   if add_fuel > 0 then list[#list + 1] = {fuel_item, add_fuel} end
