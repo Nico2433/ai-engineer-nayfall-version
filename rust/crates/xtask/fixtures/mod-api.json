@@ -3148,6 +3148,7 @@
     "marked_in": "function",
     "may_break": "function",
     "may_leave": "function",
+    "migrate_lists": "function",
     "named_hold": "function",
     "nearest": "function",
     "network_makes": "function",
@@ -4538,6 +4539,7 @@
     "yield": "function"
   },
   "spider_aim": {
+    "at_work": "function",
     "leaves": "function",
     "owners": "function",
     "put_back": "function",
