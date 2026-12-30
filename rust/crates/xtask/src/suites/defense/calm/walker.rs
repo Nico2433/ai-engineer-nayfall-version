@@ -1,0 +1,136 @@
+//! Way 4: the walker judges every walk, along its path (`CASE=waytake,wayinsert,waylake,wayagain`).
+use super::*;
+
+const ME: &str = "local r for _,id in ipairs(mod('util').engineer_order()) do r=r or storage.engineers[id] end local e=r.entity local s=e.surface ";
+
+/// The engineer at (0, 0), real time, and an enemy from the start far off: who is hostile is kept.
+async fn set(server: &Server) -> R<Feed> {
+    let feed = stage(server, "small-biter", 1, -60, 80).await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    Ok(feed)
+}
+
+/// Where the body is, along the way east.
+async fn at_x(server: &Server) -> R<f64> {
+    let said = modl(server, "rcon.print(storage.engineers[0].entity.position.x)").await?;
+    Ok(said.trim().parse().unwrap_or(f64::NAN))
+}
+
+/// Waits for a job to fail and says what was said (empty: none did).
+async fn failed(server: &Server, feed: &mut Feed, ticks: u64) -> R<String> {
+    for _ in 0..ticks / 30 {
+        wait_ticks(server, 30).await?;
+        feed.poll().await?;
+        if let Some(e) = feed.of("job_failed").last() {
+            return Ok(e["data"].to_string());
+        }
+    }
+    Ok(String::new())
+}
+
+/// Biters at the chest after it set out: a take of the mod's own turns back. (An ordered one is judged already, by `set_out`.)
+pub(super) async fn take(server: &Server) -> R<()> {
+    let case = "defense/waytake";
+    let mut feed = set(server).await?;
+    chest(server, 80, "{'firearm-magazine',100}").await?;
+    modl(server, &format!(
+        "{ME}mod('jobs').start(r,'take',{{x=80,y=0,item='firearm-magazine',count=10}}) r.job.auto={{what='taking magazines'}} rcon.print(1)"
+    ))
+    .await?;
+    wait_ticks(server, 45).await?;
+    foes(server, "behemoth-biter", 20, 74, 0).await?;
+    let said = failed(server, &mut feed, 900).await?;
+    let x = at_x(server).await?;
+    check!(
+        case,
+        said.contains("Turned back") && x < 40.0,
+        "it turns back from them: {said} (at {x})"
+    );
+    Ok(())
+}
+
+/// An ordered insert with sure death at the machine isn't begun.
+pub(super) async fn insert(server: &Server) -> R<()> {
+    let case = "defense/wayinsert";
+    let mut feed = set(server).await?;
+    modl(server, &format!(
+        "{ME}s.create_entity{{name='steel-furnace',position={{80,0}},force=e.force}} e.insert{{name='iron-ore',count=10}} rcon.print(1)"
+    ))
+    .await?;
+    foes(server, "behemoth-biter", 20, 74, 4).await?;
+    let order = feed
+        .game
+        .tool(
+            "insert",
+            json!({"x": 80, "y": 0, "item": "iron-ore", "count": 10}),
+        )
+        .await?;
+    let said = if order.ok {
+        failed(server, &mut feed, 600).await?
+    } else {
+        order.error
+    };
+    let x = at_x(server).await?;
+    check!(
+        case,
+        said.contains("sure death") && x < 10.0,
+        "it isn't begun: {said} (at {x})"
+    );
+    Ok(())
+}
+
+/// Water sends the path where a worm reaches it, far from the straight way: an ordered walk there isn't begun.
+pub(super) async fn lake(server: &Server) -> R<()> {
+    let case = "defense/waylake";
+    let mut feed = set(server).await?;
+    modl(server, &format!(
+        "{ME}s.request_to_generate_chunks({{32,48}},6) s.force_generate_chunk_requests() local t={{}} \
+         for x=-32,96 do for y=-48,112 do t[#t+1]={{name=(x>=28 and x<32 and y<30) and 'water' or 'grass-1',position={{x,y}}}} end end s.set_tiles(t) \
+         for _,o in pairs(s.find_entities_filtered{{area={{{{-32,-48}},{{97,113}}}}}}) do if o~=e and o.valid and o.force.name~='enemy' then o.destroy() end end \
+         e.force.chart(s,{{{{-32,-48}},{{96,112}}}}) for _,x in ipairs({{22,38}}) do s.create_entity{{name='behemoth-worm-turret',position={{x,64}},force='enemy'}} end \
+         mod('core.enemies').settled(s,{{x=30,y=64}}) rcon.print(1)"
+    ))
+    .await?;
+    let order = feed.game.tool("walk_to", json!({"x": 60, "y": 0})).await?;
+    let said = if order.ok {
+        failed(server, &mut feed, 900).await?
+    } else {
+        order.error
+    };
+    let x = at_x(server).await?;
+    check!(
+        case,
+        said.contains("sure death") && x < 10.0,
+        "the path is judged, not the straight way: {said} (at {x})"
+    );
+    Ok(())
+}
+
+/// Its own walk turns back from a raid and leaves the spot; the raid gone, it goes there again at once.
+pub(super) async fn again(server: &Server) -> R<()> {
+    let case = "defense/wayagain";
+    let mut feed = set(server).await?;
+    modl(server, &format!(
+        "{ME}mod('jobs').start(r,'walk',{{x=80,y=0}}) r.job.auto={{what='walking there'}} rcon.print(1)"
+    ))
+    .await?;
+    wait_ticks(server, 45).await?;
+    foes(server, "behemoth-biter", 20, 74, 0).await?;
+    let said = failed(server, &mut feed, 900).await?;
+    const ASK: &str =
+        "local ok=pcall(mod('job.jobs_walking').check_spot,r,{x=80,y=0}) rcon.print(tostring(ok))";
+    let with = modl(server, &format!("{ME}{ASK}")).await?;
+    modl(
+        server,
+        "for _,u in pairs(storage.foes) do u.destroy() end storage.foes={} rcon.print(1)",
+    )
+    .await?;
+    wait_ticks(server, 60).await?;
+    let gone = modl(server, &format!("{ME}{ASK}")).await?;
+    check!(
+        case,
+        said.contains("Turned back") && with.trim() == "false" && gone.trim() == "true",
+        "turned, left, and gone to again once they're gone: {said}; with them {with}, gone {gone}"
+    );
+    Ok(())
+}

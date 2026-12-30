@@ -1,6 +1,7 @@
 //! Whether enemies are near enough to matter (knowledge/calm): each enemy counts by its own reach, a mod's too.
 use super::*;
 
+mod walker;
 mod way;
 
 mod sum;
@@ -73,6 +74,18 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("wayorder") {
         session.server(options(), way::order_past).await?;
+    }
+    if wanted("waytake") {
+        session.server(options(), walker::take).await?;
+    }
+    if wanted("wayinsert") {
+        session.server(options(), walker::insert).await?;
+    }
+    if wanted("waylake") {
+        session.server(options(), walker::lake).await?;
+    }
+    if wanted("wayagain") {
+        session.server(options(), walker::again).await?;
     }
     if wanted("wayblock") {
         session.server(options(), way::block_waits).await?;
