@@ -93,6 +93,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         rec.deciding_goal = goal
         local state, a, why = mod('autopilot_place').stage(rec, {}, {label = "x", places = places, row = 'try', as_stands = true})
         rec.deciding_goal = nil storage.goals = {}
+        why = why and mod('words.init').say(why)
         assert(state == "wait" and not a and why and why:find("robots"), "placed by hand too: " .. serpent.line({state, a, why}))"#,
     )
     .await?;

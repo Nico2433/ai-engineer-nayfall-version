@@ -1,4 +1,5 @@
 -- The [Memory] index the model reads every turn (a part of memory.lua): a short line each, the standing orders in full, what is on another planet apart.
+local words = require("scripts.words.init")
 local geometry = require("scripts.core.geometry")
 local at = geometry.short_text
 local M = {}
@@ -25,7 +26,7 @@ function M.render(m, rec, hooks)
   for _, e in ipairs(m.entries) do
     if e.kind == "order" then
       local line = "- #" .. e.id .. " " .. (e.by and ("by " .. e.by .. ": ") or "") .. e.text .. (e.pending and
-        (" (replacing " .. (e.pending.label or e.pending.name) .. (e.pending.missing and (": " .. e.pending.missing) or "") .. ")") or "")
+        (" (replacing " .. (e.pending.label or e.pending.name) .. (e.pending.missing and (": " .. words.say(e.pending.missing)) or "") .. ")") or "")
       if not e.by then orders[#orders + 1] = line elseif followed(rec, e) then guest_orders[#guest_orders + 1] = line end
     elseif not e.by or followed(rec, e) then
       notes[#notes + 1] = "- #" .. e.id .. " " .. (e.by and ("by " .. e.by .. ": ") or "") .. e.text

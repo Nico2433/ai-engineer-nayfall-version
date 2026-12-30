@@ -146,7 +146,7 @@ pub(super) fn two_in() -> (String, Vec<(String, String)>) {
 pub(super) async fn unfed(server: &Server) -> R<()> {
     stage(server).await?;
     modj(server, "local f = game.forces.player for _, n in ipairs({'steel-processing', 'automation-2'}) do f.technologies[n].researched = true end \
-        settings.global['ai-engineer-use-force-production'] = {value = true} \
+        settings.global['ai-engineer-use-force-production'] = {value = true} storage.engineers[storage.who].adopted = true \
         game.surfaces[1].create_entity{name = 'iron-ore', position = {-30.5, 30.5}, amount = 1000} \
         game.surfaces[1].create_entity{name = 'coal', position = {-33.5, 30.5}, amount = 1000} \
         game.surfaces[1].create_entity{name = 'copper-ore', position = {-36.5, 30.5}, amount = 1000} \

@@ -3,6 +3,7 @@
 
 local util = require("scripts.core.util")
 local gui = require("scripts.ui.gui")
+local words = require("scripts.words.init")
 local marks = require("scripts.crew.marks")
 local containers = require("scripts.core.containers")
 local CHEST_TYPES = containers.CHEST_TYPES
@@ -23,6 +24,7 @@ end
 -- `reason`: what it is told once for, until nothing is short any more (`short`: it goes on with a part of it); false: it passes by itself.
 function P.keep_note(rec, order, why, reason, short)
   local k = order.keep
+  why = why and words.say(why)
   if not (why or short) then k.reason = nil end
   if k.missing == why then return end
   local told = reason == false or reason ~= nil and k.reason == reason

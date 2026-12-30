@@ -245,6 +245,7 @@ To add a job kind:
 | `knowledge/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out (what that does to a goal: `production/goals_parts.lua`) |
 | `knowledge/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
 | `knowledge/index.lua` | What a force has on a surface, by product and item: the on-demand reading behind searches |
+| `knowledge/made_here.lua` | Whether the force's machines here make an item, so a pack isn't asked to be automated again |
 | `knowledge/danger.lua` | How dangerous a spot is |
 | `knowledge/calm.lua` | How near an enemy has to be to matter, by what is to be done there |
 | `knowledge/calm_walk.lua` | What a walk on foot would cost, by what it has on and what is seen (a part of calm) |
@@ -375,6 +376,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_routes.lua` | Build order or goals by planet; milestone work while imports wait, explicit cancellations versus replans |
 | `auto/autopilot_survey.lua` | What it has built, by role |
 | `auto/autopilot_acquire.lua` | Getting what a step needs |
+| `auto/autopilot_from_base.lua` | The getting's turn at the force's production |
 | `auto/autopilot_sources.lua` | Where to get it |
 | `auto/autopilot_hand.lua` | Making it by hand as the last resort |
 | `auto/autopilot_actions.lua` | The jobs it starts; the round, the one way a list of machines is walked, and whether a stop may be gone to |

@@ -354,9 +354,13 @@ function P.where(rec, ask)
           end
         end
       end
-      local far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm", not row.force)
-      refused = no
-      for _, p in ipairs(forces(far, true)) do out[#out + 1] = p end
+      -- (`own_far`: its own alone, the force's aren't looked for.)
+      local far, why, no
+      if row.far then
+        far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm", not row.force)
+        refused = no
+        for _, p in ipairs(forces(far, true)) do out[#out + 1] = p end
+      end
       return out, why
     end})
   -- (Its own and the given ones that it leaves before what the force's hand refuses.)
@@ -706,5 +710,6 @@ end
 local M = P -- (`check` follows a part installed on `M`)
 require("scripts.job.supply_count")(M, {given_places = given_places, inventory_of = inventory_of, by_item = by_item, skipped = skipped,
   being_made = being_made, add_made = add_made})
+base_supply.have = M.have -- (research_own asks it: this file loads it on the way, so it may not require this one)
 
 return P

@@ -24,6 +24,7 @@ defines = {inventory = {character_armor = 1, character_guns = 2, character_ammo 
 prototypes = {item = {mags = {magazine_size = 10}, rockets = {magazine_size = 1}}}
 package.path = "mod/?.lua;" .. package.path
 local match = require("scripts.combat.match")
+local words = require("scripts.words.init")
 
 local function body(facts)
   local e = {health = facts.health or 250, shield = facts.shield or 0, vehicle = facts.vehicle, position = {x = 0, y = 0},
@@ -53,6 +54,7 @@ local function with(a, b)
 end
 local function row(name, facts, units, how, meets, said, crowd)
   local got, why, too_much = match.meets(body(facts), units, how)
+  why = why and words.say(why)
   local ok = got == meets and (not said or (why or ""):find(said, 1, true) ~= nil) and (not crowd or #too_much == crowd)
   if not ok then
     failed = failed + 1

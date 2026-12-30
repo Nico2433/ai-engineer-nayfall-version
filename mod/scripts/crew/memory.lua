@@ -4,6 +4,8 @@
 -- `M.text` to the model at every turn; the `memory` tool edits it.
 -- Upkeep: a chest or vehicle that no longer exists is dropped with a note; a place follows the goal it stands
 -- at; an owner's place whose goal or ore is gone is only flagged; notes expire, and the oldest give way.
+local classes = require("scripts.words.classes")
+local words = require("scripts.words.init")
 local names = require("scripts.core.names")
 local route = require("scripts.crew.vehicle_route")
 local util = require("scripts.core.util")
@@ -286,7 +288,7 @@ local function check_place(rec, p)
       for _, other in ipairs(ledger.list(rec.id)) do
         if other.item == link.item and other.surface == p.surface and other.status ~= "CANCELLED" and ledger.site(other) then goal = other end
       end
-      if goal then link.goal = goal.id elseif not built_up(rec, p) then why = "the " .. link.item .. " production there was cancelled" end
+      if goal then link.goal = goal.id elseif not built_up(rec, p) then why = {code = "place_cancelled", item = link.item} end
     end
     local site = site_of(goal)
     if site and util.distance(site, link.site) > MOVED then
@@ -297,14 +299,13 @@ local function check_place(rec, p)
     end
   else
     local surface = game.surfaces[p.surface]
-    if not surface then why = "that surface is gone"
-    elseif surface.count_entities_filtered{name = link.ore, position = {p.x, p.y}, radius = 2 * LINK_ORE, limit = 1} == 0 then
-      why = "the " .. link.ore .. " there is mined out"
+    if not surface then why = {code = "surface_missing"}
+    elseif surface.count_entities_filtered{name = link.ore, position = {p.x, p.y}, radius = 2 * LINK_ORE, limit = 1} == 0 then why = {code = "mined_out", ore = link.ore}
     end
   end
-  if p.gone == why then return false end
+  if classes.same(p.gone, why) then return false end
   p.gone = why
-  if why then gui.log(rec.id, rec.name or "Engineer", "The place \"" .. p.name .. "\" is no longer valid: " .. why .. ".") end
+  if why then gui.log(rec.id, rec.name or "Engineer", "The place \"" .. p.name .. "\" is no longer valid: " .. words.say(why) .. ".") end
   return true
 end
 
@@ -316,8 +317,8 @@ function M.forget_missing()
     for _, p in ipairs(m and m.places or {}) do
       local ore = p.link and p.link.ore
       if ore and not prototypes.entity[ore] then
-        p.link, p.gone = nil, "there is no " .. ore .. " in this game any more"
-        gui.log(id, rec.name or "Engineer", "The place \"" .. p.name .. "\" is no longer valid: " .. p.gone .. ".")
+        p.link, p.gone = nil, {code = "ore_unknown", ore = ore}
+        gui.log(id, rec.name or "Engineer", "The place \"" .. p.name .. "\" is no longer valid: " .. words.say(p.gone) .. ".")
         changed(rec)
       end
     end
@@ -643,9 +644,9 @@ end
 
 -- What a replacement waits for, told to the owner when it changes.
 function M.missing(rec, order, why)
-  if order.pending.missing == why then return end
+  if classes.same(order.pending.missing, why) then return end
   order.pending.missing = why
-  if why then gui.log(rec.id, rec.name or "Engineer", "I can't replace your " .. (order.pending.label or order.pending.name) .. " yet: " .. why) end
+  if why then gui.log(rec.id, rec.name or "Engineer", "I can't replace your " .. (order.pending.label or order.pending.name) .. " yet: " .. words.say(why)) end
   changed(rec)
 end
 
@@ -715,7 +716,7 @@ function M.list(rec)
     out.vehicles[#out.vehicles + 1] = {id = v.id, name = v.label, by = v.by, vehicle = v.entity_name, position = util.pos(v.entity.position), surface = v.entity.surface.name}
   end
   for _, p in ipairs(m.places) do
-    out.places[#out.places + 1] = {id = p.id, name = p.name, by = p.by, position = util.pos(p), surface = p.surface, invalid = p.gone, not_to_take_from = p.no}
+    out.places[#out.places + 1] = {id = p.id, name = p.name, by = p.by, position = util.pos(p), surface = p.surface, invalid = p.gone and words.say(p.gone), not_to_take_from = p.no}
   end
   for _, e in ipairs(m.entries) do
     local to = e.kind == "order" and out.orders or out.notes
@@ -768,7 +769,7 @@ function M.get(rec, name, id)
     if p.id == id or (key and key_of(p.name) == key) then
       local link = p.link
       local goal = link and link.goal and ledger.get(rec.id, link.goal)
-      return {name = p.name, by = p.by, position = util.pos(p), surface = p.surface, invalid = p.gone,
+      return {name = p.name, by = p.by, position = util.pos(p), surface = p.surface, invalid = p.gone and words.say(p.gone),
         goal = goal and {id = goal.id, item = goal.item, status = goal.status} or nil, ore = link and link.ore or nil}
     end
   end

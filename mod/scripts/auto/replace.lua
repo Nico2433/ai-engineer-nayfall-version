@@ -75,7 +75,7 @@ local function step(rec)
   local item = item_for(rec, order)
   if not item then
     order.pending.retry = game.tick + 3600
-    return memory.missing(rec, order, "nothing places " .. order.pending.name)
+    return memory.missing(rec, order, {code = "nothing_places", name = order.pending.name})
   end
   local action, why
   if e.get_item_count(item) > 0 then
@@ -87,7 +87,7 @@ local function step(rec)
       function(p) return not claimed(proto, p) end)
     if not spot then
       order.pending.retry = game.tick + 3600
-      return memory.missing(rec, order, "no free spot for the " .. proto.name .. " near me")
+      return memory.missing(rec, order, {code = "no_spot_near_me", name = proto.name})
     end
     action = {kind = "place", args = {item = item, x = spot.x, y = spot.y}}
   else

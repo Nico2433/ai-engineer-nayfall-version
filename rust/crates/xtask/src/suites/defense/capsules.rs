@@ -173,7 +173,7 @@ pub(super) async fn capsules(server: &Server) -> R<()> {
     let choose = |only: &str, resist: &str| {
         format!(
             "{CAP}local only='{only}' for _,i in ipairs({{'poison-capsule','slowdown-capsule','destroyer-capsule','grenade'}}) do e.remove_item{{name=i,count=100}} end e.insert{{name=only,count=5}} \
-             local c,why=C.choose(r,storage.units,{resist}) rcon.print(helpers.table_to_json({{item=c and c.cap.name or false,why=why or false}}))"
+             local c,why=C.choose(r,storage.units,{resist}) rcon.print(helpers.table_to_json({{item=c and c.cap.name or false,why=why and mod('words.init').say(why) or false}}))"
         )
     };
     // Poison: gets through, then skipped against a target resisting it fully.
@@ -250,7 +250,7 @@ pub(super) async fn capsules(server: &Server) -> R<()> {
     );
     let thrown = server
         .mod_lua(&format!(
-            "{CAP}local c,why=C.choose(r,storage.units) local ok=c and C.throw(r,c) local o={{}} for _,u in ipairs(storage.units) do o[#o+1]=string.format('%.1f,%.1f',u.position.x,u.position.y) end rcon.print(tostring(ok)..' '..tostring(why)..' '..serpent.line(c and c.point)..' units '..table.concat(o,' '))"
+            "{CAP}local c,why=C.choose(r,storage.units) local ok=c and C.throw(r,c) local o={{}} for _,u in ipairs(storage.units) do o[#o+1]=string.format('%.1f,%.1f',u.position.x,u.position.y) end rcon.print(tostring(ok)..' '..tostring(why and mod('words.init').say(why))..' '..serpent.line(c and c.point)..' units '..table.concat(o,' '))"
         ))
         .await?;
     println!("capsules throw: {thrown}");

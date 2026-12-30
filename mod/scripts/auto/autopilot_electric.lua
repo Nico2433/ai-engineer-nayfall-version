@@ -103,7 +103,7 @@ local function epair_build(rec, w, plan, label, out)
   if plan.chest then places[#places + 1] = {CHEST, {position = plan.chest}}
   else places[#places + 1] = {FURNACE, {position = plan.furnace}} end
   local fuel = plan.furnace and goals.carried_fuel(prototypes.entity[FURNACE], rec.entity, state(rec).home, 5)
-  if plan.furnace and not fuel then return nil, label .. ": nothing that burns in a furnace can be had here" end
+  if plan.furnace and not fuel then return nil, {code = "no_furnace_fuel", label = label} end
   local after = {}
   if plan.furnace then after[1] = {action = "insert", item = fuel, count = 5, x = plan.furnace.x, y = plan.furnace.y} end
   for _, step in ipairs(out or {}) do after[#after + 1] = step end
