@@ -582,15 +582,16 @@ local kind_ghosts = {
         return nil
       end
       local stock = stocked(rec)
-      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have) or nil
-      -- (Its own works go far only for all that is short: where the row has just turned the far stock down, no smaller figure is
-      -- asked for, which the getter would walk there to fill.)
-      if why and (by or not (no and no.code == "far")) then
+      -- (Its own works go far only for all that is short: where the row has just turned the far stock of it down, none of that
+      -- counts, and the figure is what is made of what lies near.)
+      local unreached = not by and no and no.code == "far" or nil
+      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, unreached) or nil
+      if why then
         -- (Not all of them: as many as what there is makes, then the rest is told by what is short.)
         local low, high = 0, want - have - 1
         while low < high do
           local mid = math.ceil((low + high) / 2)
-          if ghost_unobtainable(rec, g.item, mid) then high = mid - 1 else low = mid end
+          if ghost_unobtainable(rec, g.item, mid, unreached) then high = mid - 1 else low = mid end
         end
         if low >= per - have then want, why = have + low, nil end
       end

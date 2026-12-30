@@ -99,6 +99,21 @@ const SCENES: &[Scene] = &[
         meanwhile: "",
         want: &["at(118.5,0.5,'solar-panel')==10"],
     },
+    // (Stock far off never makes it build less: what is made of the near stock is built, the far chest stays.)
+    Scene {
+        name: "panels far off and the makings of as many near, ghosts it planned itself",
+        on: true,
+        setup: far_part!(
+            "f.recipes['solar-panel'].enabled=true local m=own(rec,chest(6.5,0.5,'steel-plate',25)) m.insert{name='electronic-circuit',count=75} m.insert{name='copper-plate',count=25} fed(118.5,0.5,'solar-panel',10)"
+        ),
+        act: OWN_GHOSTS,
+        meanwhile: "",
+        want: &[
+            "s.count_entities_filtered{name='solar-panel'}==5",
+            "at(118.5,0.5,'solar-panel')==10",
+            "(function() f.recipes['solar-panel'].enabled=false return true end)()",
+        ],
+    },
 ];
 
 pub(super) async fn cases(server: &Server) -> R<()> {
