@@ -261,7 +261,7 @@ function P.init(M, shared)
     if goal.status == "PAUSED_BY_OWNER" then parts.restore(goal) end
     goal.bill = not goal.blockers and goal.bill or nil for _, b in ipairs(goal.blockers or {}) do goal.bill = goal.bill or b.bill end -- (crafts_spoken)
     goal.status, goal.paused_from, goal.reason, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil
-    goal.paused_by, goal.wake, goal.ground_taken = nil, nil, nil
+    goal.paused_by, goal.wake, goal.ground_taken, goal.ground = nil, nil, nil, nil
     if goal.status == "ACTIVE" then runs_anew(goal) end
     M.touch(goal, id)
   end

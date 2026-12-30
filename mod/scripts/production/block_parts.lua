@@ -4,9 +4,12 @@ local supply = require("scripts.job.supply")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
+local calm = require("scripts.knowledge.calm")
+local words = require("scripts.words.init")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local parts = require("scripts.knowledge.parts")
+local ledger = require("scripts.knowledge.goals_ledger")
 local bus_read = require("scripts.production.bus_read")
 local base_supply = require("scripts.job.base_supply")
 
@@ -180,6 +183,25 @@ local function ghost_of(b, rec, goal, t)
   return ghost
 end
 
+-- jobs' place (jobs.on_placed): a part a block's job puts down is its goal's at once, so that one taken back while the job
+-- goes on is known. (Dressed here too: once bound it isn't missing, which is where it was.)
+function P.placed(rec, entity)
+  local id = rec.job and rec.job.block
+  local b = id and storage.blocks and storage.blocks.list[id]
+  local goal = b and b.goal_id and ledger.get(rec.id, b.goal_id)
+  if not goal then return end
+  local at = parts.key(entity.position)
+  for _, list in ipairs({b.todo or {}, b.tap_parts or {}}) do
+    for _, t in ipairs(list) do
+      if parts.key(t.position) == at and prototypes.entity[t.name].type == entity.type then
+        dress(entity, t)
+        parts.bind(b.engineer, goal, entity)
+        return
+      end
+    end
+  end
+end
+
 -- Each of b.todo is the goal's part as it stands, so that one lost while the rest goes up is known.
 local function bind_built(b, rec, goal)
   for k, g in ipairs(b.ghosts) do
@@ -243,6 +265,16 @@ function P.build(b, rec)
     if b.left_at and #left < b.left_at then b.tries = 0 end
     if b.tried and game.tick - b.tried < RETRY then return end
     if b.tries >= TRIES then
+      -- (Nothing was built for the enemies there or on the way: tried on as long as they are, and said once.)
+      local way = calm.may(rec.entity, left[1].position, "work", {stay = 1, back = true})
+      if not way.go then
+        local why = {code = "block_enemies", because = calm.sight(way.v)}
+        if not b.told_way then gui.note(rec.id, words.say{code = "block_waits_enemies", goal = b.goal, because = why}) end
+        b.told_way, b.tries = true, 0
+        doing(b, words.say{code = "block_doing_waits", because = why})
+      end
+    end
+    if b.tries >= TRIES then
       local what, lack, getting = P.lacking(b, rec, left)
       -- (Still being got, smelted by hand say: not a failed try. Not for ever.)
       if getting then
@@ -284,7 +316,7 @@ function P.build(b, rec)
     b.tries, b.tried, b.left_at = 0, nil, nil
     return
   end
-  b.ghosts, b.ghost_t, b.tries, b.tried, b.job_error = nil, nil, 0, nil, nil
+  b.ghosts, b.ghost_t, b.tries, b.tried, b.job_error, b.told_way = nil, nil, 0, nil, nil, nil
   b.phase = "taps"
 end
 

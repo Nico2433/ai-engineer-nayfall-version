@@ -38,7 +38,7 @@ end
 M.outruns = outruns
 
 local BESIDE = 12 -- tiles: at home, this near they are on it; a turret this near covers it
-local FAR = 250
+local FAR = calm.FAR
 M.FAR = FAR
 local PLACE = 30 -- tiles: turrets this near stand in one place
 -- Whether they are between the body and `at`: more than half of them are ahead on that way and nearer to the body than it is.
@@ -276,5 +276,18 @@ function M.behind(e, turret, x, y)
     if standable(e, p) then free = p break end
   end
   return {x = mx, y = my, dx = dx, dy = dy, at = free}
+end
+local ABOUT = 50 -- tiles: who a walk that turns back goes behind the turrets from
+-- Where a walk that turns back goes: behind the turrets a flight would take (`of`), else `from`, the way it came. Without `from`
+-- (a clear that flees: it has no way it came), where a flight goes: `home` if nobody is between, else open ground.
+function M.back(e, from, home)
+  local list = enemies.near(e.surface, e.force, e.position, ABOUT)
+  local to = M.of(e, list, {home = home or from, look = true})
+  local turret = to.turret
+  if not turret then return from or to.at end
+  local x, y = 0, 0
+  for _, en in ipairs(list) do x, y = x + en.position.x, y + en.position.y end
+  local b = #list > 0 and M.behind(e, turret, x / #list, y / #list)
+  return b and b.at or turret.position
 end
 return M

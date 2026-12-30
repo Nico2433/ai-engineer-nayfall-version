@@ -440,32 +440,30 @@ end
 -- Once the starting base is up: the rest of the science units (three times the red science, with a lab
 -- each to use it).
 local function more_science(rec, w)
-  local s, e = state(rec), rec.entity
+  local s = state(rec)
   -- (Not once the ore lines are planned: the main bus's red science, fed by belt, takes over.)
   if s.skipped.more_science or s.ore_plan or (s.fails.more_science or 0) >= MAX_FAILS or not w.count.science_gears or #w.labs == 0 then return nil end
   local spot = science_plan(rec, w)
-  -- Planned again (twice at most) when it was one unit (three may fit by now, around what's built) or
-  -- something has since taken one of its spots.
-  local stale = spot and spot.units <= 1
-  for _, pl in ipairs(spot and not stale and spot.places or {}) do
-    local name, at = prototypes.item[pl[1]].place_result.name, pl[2]
-    if not (ledger.stands_at(e.surface, e.force, name, at.position) or can_place(e.surface, e.force, name, at.position, at.direction or NORTH)) then
-      stale = true
-      break
-    end
-  end
-  if stale and (s.science_replans or 0) < 2 then
-    s.science_replans = (s.science_replans or 0) + 1
+  -- One unit only: three may fit by now, around what's built. Looked for twice at most.
+  s.replans = s.replans or {}
+  if spot and spot.units <= 1 and (s.replans.science_room or 0) < 2 then
+    s.replans.science_room = (s.replans.science_room or 0) + 1
     s.science_spot = nil
     plan_changed(rec)
     spot = science_plan(rec, w)
   end
   if not spot or spot.units <= 1 or (w.count.science_units or 0) >= spot.units then return nil end
-  local how, steps, partial = ap_place.stage(rec, w, {label = "more red science", places = spot.places, works = s.works, row = "try", as_stands = true})
+  local how, steps, partial = ap_place.stage(rec, w, {label = "more red science", places = spot.places, works = s.works, row = "plan", key = "more_science"})
   if how == "wait" then return steps, partial end
   if how == "done" then
     s.skipped.more_science = true
     return nil
+  end
+  -- (Something stands on one of its spots: planned again, around it.)
+  if how == "taken" then
+    s.science_spot = nil
+    plan_changed(rec)
+    return nil, {code = "plan_again", what = "red science", why = steps}, partial
   end
   return {kind = "steps", args = {steps = steps}, describe = "adding red science assemblers and labs (three times the science)",
     fix = "more_science", partial = partial}

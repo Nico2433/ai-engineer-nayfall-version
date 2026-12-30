@@ -244,11 +244,17 @@ function M.arm(rec, args)
   -- are survival, as turret ammo is, and stay.)
   local by = args.surplus and not how_near.at(rec.entity, "gear") and "kit" or nil
   local function make(name, n)
+    local coming = 0
     if args.surplus then
       -- (What is under way counts. The gun's own part comes before what a goal saves, too.)
       n = crafts.pending(rec, name) and 0 or surplus_ok(rec, name) and crafts.spare(rec, name, n) or crafts.gun_short(rec, name)
+    else
+      -- (What is on order already counts, whoever asked for it: asked twice, a piece is made once. Said as being crafted.)
+      coming = math.min(crafts.queued(rec, name), n)
+      n = n - coming
     end
-    return n > 0 and craft(rec, name, n, args.quiet, by) or 0
+    if n <= 0 then return coming end
+    return coming + craft(rec, name, n, args.quiet, by)
   end
   local read = not args.unread
   local make_ammo = make -- (the kit's own pass takes no plates a goal is saving for its gun's magazines either; `make` is shadowed below)
@@ -274,14 +280,14 @@ function M.arm(rec, args)
         return a < b
       end)
     end
-    if can[1] then to_make[#to_make + 1] = {names = can, n = n} end
+    if can[1] then to_make[#to_make + 1] = {names = can, n = n} return to_make[#to_make] end
   end
   local function lacks_rounds(cats)
     local rounds = {}
     for _, a in ipairs(arms.ammo_list()) do
       if cats[a.category] and not threat.hits_area(a.name) then rounds[#rounds + 1] = a.name end
     end
-    lacks(rounds, 10, function(a) return ammo_value(a, enemies) end)
+    return lacks(rounds, 10, function(a) return ammo_value(a, enemies) end)
   end
   local notes = {}
   local at, why_there = M.arm_target(rec, args)
@@ -340,8 +346,9 @@ function M.arm(rec, args)
     local try = prototypes.item["submachine-gun"] and "submachine-gun" or want[1]
     if try then
       missing[#missing + 1] = "gun: " .. why_not(e, try)
-      lacks({try}, 1)
-      lacks_rounds(categories_of(gunproto.attack(prototypes.item[try])))
+      -- (Its rounds only with it: fetched for a gun that can't be had, they were taken for nothing, and again on the second round.)
+      local rounds = lacks({try}, 1) and lacks_rounds(categories_of(gunproto.attack(prototypes.item[try])))
+      if rounds then rounds.with = try end
     end
   end
 

@@ -76,6 +76,21 @@ const FUEL: &str = "local was = storage.was local c = storage.c \
     local once = told() - was for _, m in ipairs(storage.m) do m.get_fuel_inventory().insert{name = 'coal', count = 40} end round() \
     for _, m in ipairs(storage.m) do m.get_fuel_inventory().clear() end empty() round() \
     local _, last = told() rcon.print(helpers.table_to_json{once = once, again = told() - was, last = last})";
+/// Coal in a chest with an arm into the first of three furnaces the order is for; that one is full, the others empty. A tree stands by.
+const ARM_FUEL: &str = "storage.was = told() storage.m = {} for i, x in ipairs({-4, 1, 6}) do storage.m[i] = own('stone-furnace', x, 4) end \
+    storage.c = own('steel-chest', -4.5, 1.5) storage.c.insert{name = 'coal', count = 1000} arm(-4.5) storage.m[1].get_fuel_inventory().insert{name = 'coal', count = 20} \
+    s.create_entity{name = 'tree-01', position = {-10, 4}} mod('memory').add(rec, 'order', 'keep fed', nil, nil, nil, {what = 'fuel', x = 0, y = 0, r = 12}) \
+    rcon.print(1)";
+/// The same with no coal to be dug (no deposit, no rock): the arm feeds a furnace outside the order, so the coal stays; the wood is chopped.
+const WOOD: &str = "storage.was = told() storage.m = {} for i, x in ipairs({-4, 1}) do storage.m[i] = own('stone-furnace', x, 4) end \
+    storage.c = own('steel-chest', 20.5, 1.5) storage.c.insert{name = 'coal', count = 30} arm(20.5) own('stone-furnace', 21, 4).get_fuel_inventory().insert{name = 'coal', count = 20} \
+    for y = 0, 8, 2 do s.create_entity{name = 'tree-01', position = {-10, y}} end for _, r in ipairs(s.find_entities_filtered{type = {'resource', 'simple-entity'}}) do r.destroy() end storage.fuel_items = nil mod('memory').add(rec, 'order', 'keep fed', nil, nil, nil, {what = 'fuel', x = 0, y = 0, r = 12}) \
+    rcon.print(1)";
+/// What the order's own rounds have done by now: what is left in the chest, what burns in the two cold furnaces, and whether it told.
+const FUELLED: &str = "local o = {chest = storage.c.get_item_count('coal'), told = told() - storage.was, fuel = {}} for i = 1, 2 do \
+    local m = storage.m[i + (#storage.m - 2)] local x = m.get_fuel_inventory().get_contents()[1] \
+    o.fuel[i] = x and x.name or m.burner.currently_burning and m.burner.currently_burning.name.name or 'none' end \
+    rcon.print(helpers.table_to_json(o))";
 
 async fn run(server: &Server, code: &str) -> R<String> {
     modl(server, &format!("{PRELUDE}{HELP}{code}")).await
@@ -107,6 +122,23 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             full.0,
             "{whose} chest with an arm into one of the order's labs fills all three: {}",
             full.1
+        );
+    }
+
+    for (name, set) in [("arm", ARM_FUEL), ("wood", WOOD)] {
+        case(server, &format!("{START}{set}")).await?;
+        wait_ticks(server, 1800).await?;
+        let v = modj(server, &format!("{PRELUDE}{HELP}{FUELLED}")).await?;
+        println!("  fuel order, {name}: {v}");
+        // (The arm takes a few itself: what the engineer fetched is far more.)
+        let fetched = int(&v["chest"]) != if name == "arm" { 1000 } else { 30 };
+        let burns = if name == "arm" { "coal" } else { "wood" };
+        check!(
+            T,
+            v["told"] == 0
+                && fetched == (name == "arm")
+                && v["fuel"] == serde_json::json!([burns, burns]),
+            "{name}: coal the chest's arm feeds to the order's own furnace is fetched; with it kept for another, the wood that is the world's fuel is chopped: {v}"
         );
     }
 

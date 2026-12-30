@@ -264,7 +264,7 @@ function P.carry_out(rec, w, intent)
     if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
       local hold = pollution.hold(rec, M.search_center(rec))
       if hold then return nil, pollution.HOLDING .. hold end
-      local rate = M.autonomous_rate(rec, w, tech, intent.pack)
+      local rate = intent.rate or M.autonomous_rate(rec, w, tech, intent.pack)
       local hung = block_goal.by_itself.auto(rec, intent.pack, rate, M.STALL_TICKS)
       if not hung and not goals.planned(rec, intent.pack, rate) then return nil, {code = "planning_pack", item = intent.pack} end
       s.replanned[intent.pack] = rev
@@ -344,7 +344,9 @@ function P.carry_out(rec, w, intent)
     for _, i in ipairs(tech and tech.research_unit_ingredients or {}) do
       local g = M.goal_making(rec, i.name)
       if not (g and goals.running(g)) then
-        return M.carry_out(rec, w, {kind = "automate", key = intent.key, pack = i.name, tech = intent.tech, text = intent.text})
+        -- (One figure for every technology waiting on an import: they want the same pack, and none of them can be researched yet.)
+        return M.carry_out(rec, w, {kind = "automate", key = intent.key, pack = i.name, tech = intent.tech, text = intent.text,
+          rate = M.GENERAL_RATE})
       end
     end
     return nil, nil, why, "NEEDS_IMPORT", {items = items, fluids = fluids, what = intent.tech}

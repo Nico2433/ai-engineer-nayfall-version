@@ -1,6 +1,8 @@
 //! Whether enemies are near enough to matter (knowledge/calm): each enemy counts by its own reach, a mod's too.
 use super::*;
 
+mod way;
+
 mod sum;
 
 /// The cases of this file that were asked for.
@@ -55,7 +57,25 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(options(), unread).await?;
     }
     if wanted("calmghost") {
-        session.server(options(), ghost).await?;
+        session.server(options(), way::ghost).await?;
+    }
+    if wanted("wayedge") {
+        session.server(options(), way::edge).await?;
+    }
+    if wanted("waybehind") {
+        session.server(options(), way::behind_them).await?;
+    }
+    if wanted("waycrowd") {
+        session.server(options(), way::crowd).await?;
+    }
+    if wanted("waylost") {
+        session.server(options(), way::lost_behind).await?;
+    }
+    if wanted("wayorder") {
+        session.server(options(), way::order_past).await?;
+    }
+    if wanted("wayblock") {
+        session.server(options(), way::block_waits).await?;
     }
     if wanted("calmcloser") {
         session.server(options(), closer).await?;
@@ -77,10 +97,52 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         o.fixture_mods = vec![short_lived_corpses()];
         session.server(o, last_call).await?;
     }
+    if wanted("wayback") {
+        session.server(options(), back_unguarded).await?;
+    }
     if wanted("calmpack") {
         session.server(options(), pack_left).await?;
     }
     sum::cases(session, options).await?;
+    Ok(())
+}
+
+/// A walk that turns back the way it came has no turret to hold its fire for: one loaded 300 tiles off doesn't count.
+async fn back_unguarded(server: &Server) -> R<()> {
+    let case = "defense/wayback";
+    let feed = stage(server, "behemoth-worm-turret", 1, -20, 300).await?;
+    const ME: &str = "local r for _,id in ipairs(mod('util').engineer_order()) do r=r or storage.engineers[id] end local e=r.entity local s=e.surface ";
+    modl(server, &format!(
+        "{ME}s.request_to_generate_chunks({{0,0}},10) s.force_generate_chunk_requests() local t=s.create_entity{{name='gun-turret',position={{-300,0}},force=e.force}} t.insert{{name='firearm-magazine',count=20}} rcon.print(1)"
+    ))
+    .await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let went = feed.game.tool("walk_to", json!({"x": 100, "y": 0})).await?;
+    check!(case, went.ok, "nothing is near the way yet: {}", went.error);
+    wait_ticks(server, 45).await?;
+    foes(server, "behemoth-worm-turret", 1, 80, 0).await?;
+    // (A script's worm is seen late where the ground was last found empty: told, as an expansion's is. And the body hurt: that is sure death.)
+    modl(
+        server,
+        &format!("{ME}mod('core.enemies').settled(s,{{x=80,y=0}}) e.health=100 rcon.print(1)"),
+    )
+    .await?;
+    let mut got = String::new();
+    for _ in 0..40 {
+        wait_ticks(server, 5).await?;
+        got = modl(server, &format!(
+            "{ME}local t=r.job and r.job.turned rcon.print(t and ('turned '..tostring(t.turrets)..' '..tostring(t.x<20)) or ('not turned: '..tostring(r.job and r.job.kind)))"
+        ))
+        .await?;
+        if got.starts_with("turned") {
+            break;
+        }
+    }
+    check!(
+        case,
+        got.trim() == "turned nil true",
+        "turned back, holding fire for no turret: {got}"
+    );
     Ok(())
 }
 
@@ -436,36 +498,6 @@ async fn unread(server: &Server) -> R<()> {
         case,
         far["warning"].is_null(),
         "ones out of sight of the way are no matter: {far}"
-    );
-    Ok(())
-}
-
-/// A ghost within a worm's reach isn't built, though the middle of its chunk is out of it.
-async fn ghost(server: &Server) -> R<()> {
-    let case = "defense/calmghost";
-    let mut feed = stage(server, "big-worm-turret", 1, -22, -5).await?;
-    modl(server, &format!(
-        "local e={E} e.insert{{name='wooden-chest',count=1}} e.surface.create_entity{{name='entity-ghost',inner_name='wooden-chest',position={{1.5,1.5}},force=e.force}} rcon.print(1)"
-    ))
-    .await?;
-    let _ = feed
-        .game
-        .tool(
-            "build_ghosts",
-            json!({"x": 1, "y": 1, "radius": 4, "by_hand": true}),
-        )
-        .await?;
-    wait_ticks(server, 600).await?;
-    feed.poll().await?;
-    let built = num(
-        server,
-        "rcon.print(game.surfaces[1].count_entities_filtered{name='wooden-chest'})",
-    )
-    .await?;
-    check!(
-        case,
-        built == 0.0,
-        "nothing is built under the worm's reach: {built}"
     );
     Ok(())
 }

@@ -20,6 +20,7 @@ local jobs = require("scripts.job.jobs")
 local places = require("scripts.knowledge.guard_places")
 local guards = require("scripts.combat.guards")
 local COLLECT_AT = ap_core.COLLECT_AT
+local LEAVING_FILL = 5 -- fuel a drill or furnace about to be picked up is brought, when it is all but out
 local CARRY_MAX = ap_core.CARRY_MAX
 local COAL_RESERVE = ap_core.COAL_RESERVE
 local state = ap_core.state
@@ -126,8 +127,10 @@ end
 -- either (some codes have no sentence of their own).
 local function by_row(rec, w, item, want)
   if not w.by then return nil end
-  local steps = {}
-  local left, n, looking, _, _, no = supply.take_steps(rec, item, want, steps, {row = "fuel", by = w.by, part = true})
+  -- (A chest keeps nothing for the arm into a machine the fuel is for.)
+  local steps, feeds = {}, {}
+  for _, b in ipairs(w.burners) do feeds[b.unit_number] = true end
+  local left, n, looking, _, _, no = supply.take_steps(rec, item, want, steps, {row = "fuel", by = w.by, part = true, feeds = feeds})
   -- (A part, or a base still being read: not yet "nothing is short", so what was said of it stays said.)
   w.part = w.part or looking or left > 0
   if n > 0 then return (round(rec, {}, "fetching " .. item .. " for fuel (standing order)", {first = steps})) end
@@ -150,7 +153,13 @@ local function maintenance(rec, w, refuel_only, own_only)
   local rings, levels = w.rings or {}, {}
   local function level_of(b)
     local k = b.unit_number
-    if levels[k] == nil then levels[k] = feed.level(b, rings) or false end
+    if levels[k] == nil then
+      local level = feed.level(b, rings)
+      local leaving = level and M.leaving(rec, w, b)
+      -- (A pair the ore lines are taking out isn't filled: what is put in comes back with the pick-up, the walk doesn't.)
+      if leaving == "soon" then level.refuel, level.top, level.fill = level.low, level.low, LEAVING_FILL end
+      levels[k] = leaving ~= "gone" and level or false
+    end
     return levels[k] or nil
   end
   local urgent = false

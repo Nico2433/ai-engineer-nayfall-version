@@ -184,7 +184,9 @@ local function collected(rec, job, target)
       if job.watch and not job.no_wait then
         job.no_wait = game.tick >= job.watch or rec.job.then_job ~= nil or M.queued(rec) or how_near.at(e, "chase", enemies.ROAMING_TYPES)
       end
-      if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then
+      -- (The power gone altogether: arming doesn't stand there for it, nor come back.)
+      local dead = job.watch and smelter.pace(m) <= 0
+      if not job.no_wait and not dead and keep_waiting(rec, job, m, job.item, share) then
         if job.watch and not job.says then -- (the steps job says it: an engine doesn't tell)
           job.says = true
           job.describe = "waiting at the " .. m.name .. " at " .. geometry.short_text(m.position) .. " for " .. need .. " " .. job.item
@@ -205,7 +207,7 @@ local function collected(rec, job, target)
       local cause = short and not lacks and smelter.cause(m)
       if job.no_recipe then job.stopped = job.no_recipe
       elseif lacks or cause then job.stopped = "the " .. m.name .. " at " .. geometry.short_text(m.position) .. (lacks and (": " .. lacks) or (" " .. cause)) end
-      if not job.no_wait and not job.no_recipe and target > e.get_item_count(job.item) and (making(m, job.item) or fed_by_drill(m, job.item)) then
+      if not job.no_wait and not dead and not job.no_recipe and target > e.get_item_count(job.item) and (making(m, job.item) or fed_by_drill(m, job.item)) then
         job.again = job.again or {}
         job.again[#job.again + 1] = m
       end
@@ -224,7 +226,7 @@ local kind_collect = {
   start = function(rec, args)
     local held = rec.entity.get_item_count(args.quality and {name = args.item, quality = args.quality} or args.item)
     -- (`from`: a source supply.lua chose, that one and no other: what it doesn't bring, kind_steps asks for again.)
-    local list = args.from and {} or M.machines_with(rec, args.item, args.exclude, args.count)
+    local list = args.from and {} or M.machines_with(rec, args.item, args.exclude, args.count, args.watch ~= nil)
     -- (`no_kit`: an order that isn't the owner's. `watch`: at a machine and nowhere else: what chests give of it is planned by its row, and what
     -- they keep stays.)
     for i = (args.no_kit or args.watch) and #list or 0, 1, -1 do
@@ -244,6 +246,7 @@ local kind_collect = {
     -- (A job begun before the two ways of collecting became one didn't keep what was held.)
     out.collected = math.max(0, rec.entity.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item) - (job.held or job.count - job.wanted))
     out.item, out.from_base, out.taken = job.item, out.taken, nil
+    out.stopped = job.watch and job.stopped or nil -- (why arming's wait brought less: its short line says it)
     out.note = short_note(out.collected, job.wanted, job.item, job.stopped or "that's all the base had")
     return out
   end,

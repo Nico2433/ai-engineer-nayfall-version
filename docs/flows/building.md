@@ -182,6 +182,38 @@ Left out are: a take that found the machine empty, a machine that another force'
 
 A list looks again eight times at most, and waits up to ten seconds while the base is still being looked through. When a fetch only brought less and nothing more is found, the list goes on, and the step that then lacks the item says how much came.
 
+## A goal's next trip
+
+Every goal and keep-busy job that puts up a plan of places asks one stage for the next trip.
+
+```mermaid
+flowchart TD
+  plan([A plan of places]):::start --> left{"What is missing, and not taken out by a player?"}:::ask
+  left -->|nothing| done([Done]):::good
+  left -->|some| ground{"Is something that stays on one of the next spots?"}:::ask
+  ground -->|yes| taken([The plan is made anew, or the goal says what stands there]):::bad
+  ground -->|no| got{All of the trip's parts at hand?}:::ask
+  got -->|no| get[Gets them in one go]:::act
+  got -->|yes| trip([A list of 20 steps at most]):::good
+  classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
+  classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
+  classDef act fill:#eeeeee,stroke:#777777,color:#111
+  classDef good fill:#cdeccd,stroke:#2e8b2e,color:#111
+  classDef bad fill:#f8cfcf,stroke:#c03a3a,color:#111
+```
+
+| Box | Code | Case |
+|---|---|---|
+| `plan`, `left`, `done` | `auto/autopilot_place.lua` `stage`, `missing` | `building/stagerows` |
+| `ground`, `taken` | `auto/autopilot_place.lua` `taken`; `production/goals_shared.lua` `ground_words`; `production/cells_places.lua` `plan_places` | `building/takennest`, `building/farmtaken` |
+| `got`, `get`, `trip` | `auto/autopilot_place.lua` `stage` | `building/stagerows` |
+
+A goal's plan keeps its spots from orders, a farm's tower included (`building/goalspot`, `building/farmspot`). A goal that stood goes on with its other parts and says once what stands on a spot (`building/linestood`).
+
+Open, and the owner's to decide: a finished column with something on a lost part's spot stops and offers to move, unlike every other kind. Whether it should instead go on with its other machines isn't settled; today it stops.
+
+A part that a bus block's job puts down is the goal's at once, so one picked up while the job goes on stays picked up (`building/blocktaken`).
+
 ## Taking down
 
 ```mermaid

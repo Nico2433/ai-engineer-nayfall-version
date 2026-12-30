@@ -24,7 +24,7 @@
 3 said auto/autopilot_layout: sentences returned, to words/ with its folder (why-codes 2b)
 1 said auto/autopilot_ore_growth: a reason still in words (why-codes 2c)
 12 said auto/autopilot_ore_lines: a reason still in words (why-codes 2c)
-4 said auto/autopilot_place: a reason still in words (why-codes 2c)
+3 said auto/autopilot_place: a reason still in words (why-codes 2c)
 11 said auto/autopilot_routes: a reason still in words (why-codes 2c)
 2 said auto/autopilot_steam: a reason still in words (why-codes 2c)
 1 said combat/capsule: a reason still in words (why-codes 2c)
@@ -74,7 +74,6 @@
 1 said job/shut_in: a reason still in words (why-codes 2c)
 1 said job/supply: held by getting
 1 said job/tasks: a reason still in words (why-codes 2c)
-3 said knowledge/calm: a reason still in words (why-codes 2c)
 1 said knowledge/refuge: a reason still in words (why-codes 2c)
 1 said production/block_goal: stays: the words of a tell, read by nobody
 2 said production/block_plan: stays: a note's words, read by nobody
