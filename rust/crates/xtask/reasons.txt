@@ -80,7 +80,6 @@
 2 said production/block_plan: stays: a note's words, read by nobody
 1 said production/bus_meter: stays: a field of what a meter reports, read by nobody
 4 said production/cells_feed: sentences returned, to words/ with its folder (why-codes 2a)
-1 said production/cells_labs: held by the words lane
 1 said production/goals_create: stays: a piece of a blocker's text, beside its code
 2 said production/goals_index: stays: reply field, read by nobody
 3 said production/goals_shared: stays: a plan's notes, words at once

@@ -314,7 +314,8 @@ return {
     return "waiting: " .. r.tech .. " is being researched"
   end,
   researching = function(r)
-    return "researching " .. r.tech .. (r.percent and (" (" .. r.percent .. "%)") or "")
+    return "researching " .. r.tech .. (r.percent and (" (" .. r.percent .. "%)") or "") .. (r.base and " in the base's labs" or "") ..
+      (r.label and (" " .. r.label) or "") .. (r.awaited and (": waiting for the " .. r.awaited .. " the base brings to its labs") or "")
   end,
   base_unread = function(r) return "looking through the base for " .. r.item end,
   waiting_power_lab = function(r) return "waiting for the " .. r.power .. " to power the lab" end,

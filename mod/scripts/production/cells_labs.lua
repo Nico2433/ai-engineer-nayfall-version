@@ -568,7 +568,7 @@ function P.init(M, shared)
       local grown = M.grow_lab(rec, w, tech, h)
       if grown then return grown end
     end
-    local progress = "researching " .. tech.name .. (based and " in the base's labs" or "") .. (label and (" " .. label) or "")
+    local progress = {code = "researching", tech = tech.name, base = based and true or nil, label = label}
     -- Red science comes from the build order's science assembler, when there is one; other packs from the
     -- chests other goals fill, else by hand. Every lab of the group is filled.
     local labs = {lab}
@@ -619,7 +619,8 @@ function P.init(M, shared)
       local action, waiting, busy = h.get_items(rec, w, list, "science packs for " .. tech.name)
       if busy then return action, waiting end
     end
-    return nil, awaited and (progress .. ": waiting for the " .. awaited .. " the base brings to its labs") or progress
+    progress.awaited = awaited
+    return nil, progress
   end
 
   ---------------------------------------------------------------------------
