@@ -443,6 +443,9 @@ return {
   outpost_planning = function(r)
     return "planning the " .. r.resource .. " outpost"
   end,
+  outpost_fuel = function(r)
+    return "gathering " .. r.fuel .. " for the " .. r.item .. " outpost's fuel chests"
+  end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
       "inserter stack research would make it possible"

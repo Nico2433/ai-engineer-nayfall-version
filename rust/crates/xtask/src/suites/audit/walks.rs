@@ -356,6 +356,7 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           {{code = "line_planning", item = "iron-plate", belt = true}, "planning the iron-plate belt line"},
           {{code = "fluid_line_planning", item = "concrete"}, "planning the concrete fluid line"},
           {{code = "outpost_planning", resource = "coal"}, "planning the coal outpost"},
+          {{code = "outpost_fuel", fuel = "coal", item = "iron-ore"}, "gathering coal for the iron-ore outpost's fuel chests"},
           {{code = "wrong_side", heading = "east", left = "north", right = "south", want = "west"}, "the bus heads east, so a block stands north or south of it, not west. Ask again with one of those sides"},
           {{code = "no_join_end", to = {fluid = "light-oil", entity = "chemical-plant", at = {x = 1, y = 2}}}, "no free tile beside the light-oil net of the chemical-plant at {x = 1, y = 2} to join"},
           {{code = "row_room_taken", count = 2, machine = "chemical-plant"}, "the room for the row of 2 chemical-plant was taken by other goals each time it was planned"},

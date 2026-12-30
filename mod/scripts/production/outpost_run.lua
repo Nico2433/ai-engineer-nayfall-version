@@ -286,7 +286,7 @@ function P.init(M, shared)
       if busy then return action, waiting end
     end
     local held = e.get_item_count(fuel)
-    if held == 0 then return nil, "gathering " .. fuel .. " for the " .. goal.item .. " outpost's fuel chests" end
+    if held == 0 then return nil, {code = "outpost_fuel", fuel = fuel, item = goal.item} end
     local steps = {}
     for _, x in ipairs(chests) do
       local n = math.min(x[2], held)

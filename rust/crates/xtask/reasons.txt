@@ -53,4 +53,3 @@
 2 said production/cells_labs: sentences returned, to words/ with its folder (why-codes 2a)
 15 said production/cells_search: sentences returned, to words/ with its folder (why-codes 2a)
 5 said production/lines: sentences returned, to words/ with its folder (why-codes 2a)
-1 said production/outpost_run: sentences returned, to words/ with its folder (why-codes 2a)
