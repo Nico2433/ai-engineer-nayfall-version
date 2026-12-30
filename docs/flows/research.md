@@ -75,7 +75,7 @@ flowchart TD
 | `build`, `put` | `production/unlock.lua` `build`, `build_site` | `planets/trigger-exec` |
 | `other`, `blocked` | `production/cells_labs.lua` `research` | `audit/research_other` |
 
-When the parts of the craft can't be had, the goal is blocked naming all of them, and goes on by itself once they can (`goals_lifecycle.lua`, `block_bill`). The game counts what a character mines. Crafts and script-placed buildings are counted by `crew/triggers.lua`.
+When the parts of the craft can't be had, the goal is blocked naming all of them, and goes on by itself once they can (`production/goals_lifecycle.lua`, `block_bill`). The game counts what a character mines. Crafts and script-placed buildings are counted by `crew/triggers.lua`.
 
 ## Filling labs
 
