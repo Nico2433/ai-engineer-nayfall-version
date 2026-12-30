@@ -181,7 +181,8 @@ function M.arm_up(rec, args)
     if more then
       local started = jobs.start(rec, "arm", {steps = more, tolerant = true, defense = "arm", describe = "arming myself: fetching and making what I lack"})
       for k, v in pairs(started) do result[k] = v end
-      result.note = "I'm fetching and making what I lack, then I equip it; job_done says what's equipped and what is missing. " .. (result.note or "")
+      result.note = "I'm fetching and making what I lack, then I equip it; job_done says what's equipped and what is missing. " ..
+        (result.note or ""):gsub("Crafting started; call defense arm again when crafting_done arrives to equip it%. ", "")
       return result
     end
     -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).

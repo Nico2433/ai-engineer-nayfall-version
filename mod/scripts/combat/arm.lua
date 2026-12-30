@@ -89,7 +89,7 @@ function M.more(rec, step, report, to_make)
   if gun then
     local got = get(rounds, math.min(shared.kit.targets(rec).ammo, 10))
     if got then names[#names + 1] = got
-    else say(rounds[1] .. ": none to fetch or make for the " .. gun .. ", the one gun I hold that hits what is next to me") end
+    else say(table.concat(rounds, " or ") .. ": none to fetch or make for the " .. gun .. ", the one gun I hold that hits what is next to me") end
   end
   if step.args.tell and not waiting then
     for _, c in ipairs(report.crafting or {}) do names[#names + 1] = c:match("^%S+") end
