@@ -17,7 +17,7 @@ local items_of_type = defense_ammo.items_of_type
 local why_not = defense_ammo.why_not
 
 local REPAIR_RANGE, REPAIR_LONGEST = 2.5, 5 * 3600
--- The damaged buildings to see to are on their places' lists (combat/guard_places), struck off as they are mended or gone, so whatever a
+-- The damaged buildings to see to are on their places' lists (knowledge/guard_places), struck off as they are mended or gone, so whatever a
 -- repair job's end leaves undone (failed, called off, the engineer dead) is still there, for whoever is free first.
 local function repair_pack(e)
   for _, name in ipairs(items_of_type("repair-tool")) do

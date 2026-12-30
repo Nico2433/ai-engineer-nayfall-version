@@ -156,7 +156,7 @@ ops.tool = function(req)
   return {result = tools.run(id, req.name, req.args)}
 end
 
--- The whole tool catalog (schemas and job/cheat flags), built once when the mod loads, so it's the same every call.
+-- The whole tool catalog (schemas, job and cheat flags), built once when the mod loads, so it's the same every call.
 -- The world profile (world.lua) of the surface the app's engineer is on, around its home (else the
 -- engineer, else the spawn), or for tests around `position` on `surface`: the profile, `brief` (static
 -- facts) and `status` (dynamic facts).
