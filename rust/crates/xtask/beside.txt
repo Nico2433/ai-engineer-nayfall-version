@@ -6,7 +6,7 @@
 1 danger-ground combat/reload_safety: the spot beside a turret it stands to load from
 1 danger-ground combat/vehicle: the place a vehicle is driven to
 3 danger-ground combat/vehicle_remote: the way of a vehicle sent by remote
-2 danger-ground job/jobs_walking: a spot its own job goes to (check_spot, for calm once obtain has its go) and whether a nest holds a spot
+1 danger-ground job/jobs_walking: whether a nest holds a spot
 1 danger-ground job/kind_travel: where a pod lands
 1 danger-ground job/travel_ride: where a pod lands
 4 enemy-near combat/clear_job: the clear's own distances: what is left, what to hunt, where to start
@@ -22,3 +22,8 @@
 1 order-waits auto/autopilot_decide: keep-busy weighs what waits as it decides
 1 order-waits tool/tools: a tool refused while an order is held
 1 whose-built auto/autopilot_acquire: open: the obtain lane holds the file
+1 range-margin combat/clear_scan: how far out it stands to take a worm (way 5)
+1 range-margin combat/clear_siege: a spot a worm reaches is no stand (way 5)
+1 range-margin combat/clear_siege_spot: a siege's support turret is taken by its own reach (way 5)
+1 range-margin combat/clear_stages: the ground it stands on while a clear waits (way 5)
+3 range-margin combat/clear_walk: the circles a clear walks round (way 5)

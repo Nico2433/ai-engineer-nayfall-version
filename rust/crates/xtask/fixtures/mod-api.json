@@ -118,6 +118,7 @@
     "lab_unpowered": "function",
     "lines_no_ore": "function",
     "lines_no_spare_power": "function",
+    "looking_through": "function",
     "no_boiler_fuel": "function",
     "no_boiler_inserter_room": "function",
     "no_coal_poles": "function",
@@ -881,6 +882,11 @@
     "init": "function",
     "taps": "function"
   },
+  "block_wait_words": {
+    "block_doing_waits": "function",
+    "block_enemies": "function",
+    "block_waits_enemies": "function"
+  },
   "block_watch": {
     "EVERY": "number",
     "GOOD": "number",
@@ -1098,6 +1104,7 @@
     "unlisted": "function"
   },
   "calm": {
+    "FAR": "number",
     "at": "function",
     "changed": "function",
     "chase": "number",
@@ -1107,14 +1114,15 @@
     "ghosts": "number",
     "give_back": "number",
     "gun_at": "function",
+    "help": "function",
     "may": "function",
     "mine": "number",
     "outrun": "function",
-    "refuge": "function",
     "replace": "number",
     "seen": "function",
     "shelter": "number",
     "short_of": "function",
+    "sight": "function",
     "stand": "number",
     "stuck": "number",
     "take": "number",
@@ -1404,6 +1412,8 @@
     "walk": "function"
   },
   "combat_words": {
+    "artillery_not_placed": "function",
+    "artillery_unfortified": "function",
     "enemies_at_turret": "function",
     "errands_off": "function",
     "harm_unread": "function",
@@ -1418,6 +1428,7 @@
     "unread_ammo": "function",
     "unread_body": "function",
     "unread_feet": "function",
+    "way_seen": "function",
     "would_hit": "function",
     "would_hit_me": "function"
   },
@@ -1640,6 +1651,7 @@
     "tune_vehicle_ammo": "function",
     "turret_ctx": "function",
     "turrets_to_hold": "function",
+    "upkeep_tried": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1838,6 +1850,7 @@
     "tune_vehicle_ammo": "function",
     "turret_ctx": "function",
     "turrets_to_hold": "function",
+    "upkeep_tried": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1923,6 +1936,7 @@
     "tune_vehicle_ammo": "function",
     "turret_ctx": "function",
     "turrets_to_hold": "function",
+    "upkeep_tried": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -3602,6 +3616,15 @@
     "vehicle_items_at_hand": "function",
     "warm": "function"
   },
+  "knowledge_words": {
+    "order_death": "function",
+    "trip_died": "function",
+    "trip_units": "function",
+    "turned_death": "function",
+    "turned_hostiles": "function",
+    "turned_reaches": "function",
+    "way_help": "function"
+  },
   "labs": {
     "at": "function",
     "count": "function",
@@ -4448,6 +4471,7 @@
   "refuge": {
     "FAR": "number",
     "RANGED": "number",
+    "back": "function",
     "behind": "function",
     "by": "function",
     "of": "function",
@@ -4942,6 +4966,9 @@
     "died": "function",
     "off": "function",
     "set": "function"
+  },
+  "turret_lists": {
+    "<module>": "boolean"
   },
   "turret_need": {
     "SIEGE_FRONT": "number",
