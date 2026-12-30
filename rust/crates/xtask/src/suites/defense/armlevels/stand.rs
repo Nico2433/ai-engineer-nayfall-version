@@ -126,12 +126,13 @@ async fn behind(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()
 
 /// Two turrets far off, nearly dry, with biters at them: it goes to them and doesn't stand out its wait.
 async fn raided(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    // (Magazines for its gun and both turrets are held; what it stands and waits for is the better kind.)
     stage(
         server,
         feed,
-        "{{'firearm-magazine',40}}",
+        "{{'firearm-magazine',200}}",
         GUN,
-        "firearm-magazine",
+        "piercing-rounds-magazine",
         true,
     )
     .await?;
