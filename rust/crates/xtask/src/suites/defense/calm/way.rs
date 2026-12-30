@@ -79,10 +79,28 @@ pub(super) async fn ghost(server: &Server) -> R<()> {
         .map_or(String::new(), |e| e["data"].to_string());
     let said = format!("{:?} {} {done}", went.result, went.error);
     let built = num(server, CHESTS).await?;
+    // (A second's stay and a ghost a 1/64: a big worm doesn't make 30 death.)
     check!(
         case,
-        built == 0.0 && said.contains("too dangerous there (big-worm-turret)"),
-        "30 ghosts are death, and the worm is named ({told}): {built} {said}"
+        built == 30.0,
+        "30 ghosts under a big worm are built ({told}): {built} {said}"
+    );
+
+    let death = scene(30).replace("big-worm-turret", "behemoth-worm-turret");
+    let told = modl(server, &format!("{death}{TOLD}")).await?;
+    let went = feed.game.tool("build_ghosts", build.clone()).await?;
+    wait_ticks(server, 420).await?;
+    feed.poll().await?;
+    let done = feed
+        .of("job_done")
+        .last()
+        .map_or(String::new(), |e| e["data"].to_string());
+    let said = format!("{:?} {} {done}", went.result, went.error);
+    let built = num(server, CHESTS).await?;
+    check!(
+        case,
+        built == 0.0 && said.contains("too dangerous there (behemoth-worm-turret)"),
+        "under a behemoth they are death, and the worm is named ({told}): {built} {said}"
     );
 
     const WORK: &str = "local ok,why=pcall(mod('jobs').start,r,'ghosts',{x=36,y=2,radius=5,by_hand=true}) rcon.print(ok and 'started' or tostring(why))";

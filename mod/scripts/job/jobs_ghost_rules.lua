@@ -68,6 +68,9 @@ end
 -- at its own place, and a refusal holds for REASK: enemies come and go. An order is told once of a risky way (`job.warning`).
 local REASK = 60 * 60
 local NEAR_FOR = 600
+-- Seconds it is at a cell of 8 tiles with the items in the pack: it builds a ghost a tick, the rest is the steps between them (played on
+-- foot: 8 ghosts 38 ticks, 16 of 2 tiles 59, 64 walls 117).
+local STOP, A_GHOST = 1, 1 / 64
 local function unsafe_spot(rec, job, ghost)
   local e, p = rec.entity, ghost.position
   local chunk = geometry.chunk_key(p)
@@ -85,8 +88,7 @@ local function unsafe_spot(rec, job, ghost)
   local key = geometry.tile_key(cell)
   local seen = job.spots[key]
   if seen and game.tick < seen.till then return seen.why end
-  -- (A second a ghost: a pole is one, forty ghosts under a worm are death.)
-  local stay = e.surface.count_entities_filtered{area = {{cell.x - 4, cell.y - 4}, {cell.x + 4, cell.y + 4}}, type = "entity-ghost"}
+  local stay = STOP + A_GHOST * e.surface.count_entities_filtered{area = {{cell.x - 4, cell.y - 4}, {cell.x + 4, cell.y + 4}}, type = "entity-ghost"}
   local ok, warning = pcall(function()
     -- (In and out again: whoever builds leaves.)
     if job.set_out then return select(2, check_safe(rec, cell, nil, stay, true)) end
