@@ -219,3 +219,45 @@ pub(super) async fn again(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     modl(server, CLEAR).await?;
     Ok(())
 }
+
+/// An assembler between crafts with some ready: those are taken and the next one is waited for. `CASE=armsome`.
+pub(super) async fn some(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    modl(
+        server,
+        &PLANT
+            .replace("RECIPE", "firearm-magazine")
+            .replace("POWER", "5000"),
+    )
+    .await?;
+    modl(server, "local s=game.surfaces[1] local i=assert(s.create_entity{name='inserter',position={6.5,0.5},direction=defines.direction.west,force='player'}) \
+        i.disabled_by_script=true assert(i.held_stack.set_stack{name='iron-plate',count=1}) storage.brings_arm=i \
+        assert(storage.brings_at.get_output_inventory().insert{name='firearm-magazine',count=3}==3) \
+        storage.engineers[0].entity.get_inventory(defines.inventory.character_guns)[1].set_stack{name='submachine-gun'} rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    wait_ticks(server, 300).await?;
+    let waiting = modl(server, "local r=storage.engineers[0] rcon.print(tostring(mod('jobs').arming(r)~=nil)..' '..(r.job and r.job.current and r.job.current.describe or '-')..' '..r.entity.get_item_count('firearm-magazine'))").await?;
+    modl(server, "storage.brings_arm.held_stack.clear() assert(storage.brings_at.insert{name='iron-plate',count=4}==4) rcon.print(1)").await?;
+    settled(server).await?;
+    let got = modl(
+        server,
+        "rcon.print(storage.engineers[0].entity.get_item_count('firearm-magazine'))",
+    )
+    .await?;
+    println!(
+        "read\tarmsome\twaiting {}, magazines {} | {}",
+        waiting.trim(),
+        got.trim(),
+        answer["fetching"]
+    );
+    if got.trim() != "4" {
+        bad.push(format!(
+            "armsome: {} then {} | {answer}",
+            waiting.trim(),
+            got.trim()
+        ));
+    }
+    modl(server, CLEAR).await?;
+    Ok(())
+}
