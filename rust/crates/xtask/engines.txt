@@ -108,7 +108,7 @@
 1 turret-ammo core/inventory: the move itself, from the pack or the gun; who and how many is the caller's
 1 turret-ammo job/kind_insert: puts in what an insert step says
 1 where-from auto/autopilot: the starter asks whether drills should bring it: goes with how it is had, step 4
-11 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
+4 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
 1 where-from auto/autopilot_from_base: the getting's turn at the base, moved out of autopilot_acquire: goes with its lines
 2 where-from auto/autopilot_actions: its own works' stock from farther off: goes in step 6
 1 where-from auto/autopilot_hand: the first fuel and machine for smelting by hand: goes in step 8
@@ -176,7 +176,7 @@
 3 fuel-choice knowledge/fuel: what stands in where the world has nothing to burn: a fact of the world
 3 fuel-choice core/proto: the choice by energy itself, which FEED, a vehicle, a grid and the kit ask
 2 fuel-choice knowledge/reach: the best held of what burns in a burner, which FEED and a plan ask
-3 raw-count auto/autopilot_acquire: defines to_hand, its own count, with the index added while unread; every asker of it is a line here
+2 raw-count auto/autopilot_acquire: defines to_hand, its own count, with the index added while unread; every asker of it is a line here
 1 raw-count auto/autopilot_upkeep: coal for a round, with what the index holds added while unread
 1 raw-count auto/replace: the best vehicle, to_hand's count
 5 raw-count job/jobs_ghost_rules: what a bill lacks: to_hand's count, the index's while unread

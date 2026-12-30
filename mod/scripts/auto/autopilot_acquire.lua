@@ -10,13 +10,11 @@ local sorted = require("scripts.core.sorted")
 local crafts_queue = require("scripts.crew.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
-local supply_given = require("scripts.job.supply_given")
 local supply = require("scripts.job.supply")
+local supply_goal_chests = require("scripts.job.supply_goal_chests")
 local chest_spare = require("scripts.job.chest_spare")
-local choice = require("scripts.knowledge.supply_choice")
 local put_away = require("scripts.core.put_away")
 local base_supply = require("scripts.job.base_supply")
-local stash = require("scripts.production.stash")
 local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
@@ -437,83 +435,11 @@ local function acquire(rec, w, raw)
   end
 end
 
--- The chests a build takes from, in order, the goals whose harvest chests are among them, what it waits for, and which were
--- given to the engineer (by unit number): those are taken from for what its parts are made of too, not only for the parts.
-local function item_sources(rec, opts, wanted)
-  local e = rec.entity
-  local farm_of, listed, given = {}, {}, {}
-  -- The owner's designated chests first (memory.lua: what it builds with, then spare storage), then its own, then every
-  -- other chest it was given (supply_given: a remembered place's, a ping's). The two roles are named for the order, and
-  -- because supply_given leaves out one that stands in the kit's row.
-  local sources = {}
-  -- (A farm's harvest chest that isn't for this: not as one of its own buildings either.)
-  local withheld = {}
-  local stored = stash.chests(rec, state(rec))
-  for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stored, supply_given.list(rec)}) do
-    for _, c in ipairs(list) do
-      if not (list == stored and M.base.barred(rec, c)) and not listed[c.unit_number] then listed[c.unit_number] = true; given[c.unit_number] = true; sources[#sources + 1] = c end
-    end
-  end
-  for _, goal in ipairs(goals.here(rec)) do
-    for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
-      local chest = out.chest and util.standing_type(e.surface, e.force, containers.CHEST_TYPES, out.chest, 0.5)
-      if chest and not M.base.barred(rec, chest) then sources[#sources + 1] = chest end
-    end
-    -- (A farm's harvest chest, farm.lua: a source, or withheld where this isn't for it, then not as an own building either.)
-    local farm = goal.farm and goal.farm.site
-    local chest = farm and util.standing_type(e.surface, e.force, containers.CHEST_TYPES, farm.chest, 0.5)
-    if chest and ((opts and opts.no_harvest) or M.seed_pending(rec)) then
-      withheld[chest.unit_number] = true
-    elseif chest and not M.base.barred(rec, chest) then
-      sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal
-    end
-  end
-  -- (What this goal counts on another goal for: from that goal's chests.)
-  local wait
-  if opts and opts.counted then
-    local chests
-    chests, wait = goals.counted_chests(rec, opts.counted, wanted)
-    for _, c in ipairs(chests) do
-      if not listed[c.unit_number] then listed[c.unit_number] = true; sources[#sources + 1] = c end
-    end
-  end
-  return sources, farm_of, wait, given, withheld
-end
-
--- How many of `item` its own building `m` has for a part (supply's row `own_parts`): none of one its work leaves alone or an
--- order had it put in (for its own work: `by`, a player whose order it is, takes that too), else what is past what it keeps for
--- what it feeds. The taking's (get_items) and the count's (to_hand).
-local function own_gives(rec, spare, m, item, by)
-  if base_supply.barred(rec, m) or not by and put_away.holds(rec, m, item) then return 0 end
-  return spare(m, item, true)
-end
-
--- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and buildings and,
--- with its setting on, the force's production (by the index until it has been looked through: supply.by_index). And, as a second
--- answer, P.can_gather of `rec`, for who asks both (the bills). The same for a part and for what one is made of: get_items fetches both.
+-- How many of an item a build can have without crafting or gathering, past what's held: supply's row `build` (`by`: the player
+-- whose order it is), which get_items takes by. And, as a second answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec, by)
-  local sources, _, _, given, withheld = item_sources(rec)
-  local skip, spare = {}, chest_spare.counter(rec)
-  for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
-  -- (An own building is counted once, as its own: never among the force's, as in the taking.)
-  local apart = setmetatable({}, {__index = function(_, unit) return skip[unit] or by_type.own(rec, unit) end})
-  -- (Its own buildings that aren't among those, asked as get_items asks them next.)
-  local others, look = {}, {}
-  for _, set in ipairs({skip, withheld}) do
-    for unit in pairs(set) do others[unit] = true end
-  end
-  return function(item)
-    local n = 0
-    for _, chest in ipairs(sources) do
-      local have = spare(chest, item, given[chest.unit_number], true)
-      if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
-    end
-    for _, src in ipairs(supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines) do
-      n = n + math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item, by)))
-    end
-    -- (And the force's production as far as the view reads, landing pads wherever; by the index until looked through. Not its far chests.)
-    return n + M.base.available(rec, item, "normal", apart) + supply.by_index(rec, item, "normal", apart)
-  end, function(item, n, left) return M.can_gather(rec, item, n, left) end
+  local of = supply.have(rec, "build", {by = by})
+  return function(item) return (of(item)) end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
 
@@ -546,106 +472,66 @@ end
 
 -- Past this many of one ingredient, more chests aren't counted: each one looked at is checked for what it feeds.
 local PLENTY = 1000
-local OWN_LOOKS = 4 -- times its own buildings are asked for one item in one decision (supply_choice.lua says which)
 
 -- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
 -- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
 -- instead of being hand-crafted or mined.
--- `opts.no_harvest`: not from farms' harvest chests (the owner's goal products; build_ghosts).
 local function get_items(rec, w, list, label, opts)
   local e = rec.entity
   local todo, taking = {}, {}
-  local sources, farm_of, wait, given, withheld = item_sources(rec, opts, list)
-  local spare, trips, planned = chest_spare.counter(rec), {}, {}
-  -- What `chest` still has for this trip, and putting `n` of it on the trip. What's on `list` is a part.
-  local parts = {}
-  for _, item in ipairs(list) do parts[item[1]] = true end
-  local function left(chest, name)
-    return spare(chest, name, given[chest.unit_number], parts[name]) - (planned[chest.unit_number .. name] or 0)
+  local of_goals, farm_of = supply_goal_chests.chests(rec)
+  -- (What this goal counts on another goal for: that goal's chests are among its own; here only whether to wait for them.)
+  local wait
+  if opts and opts.counted then
+    local counted
+    counted, wait = goals.counted_chests(rec, opts.counted, list)
+    -- (Nothing is kept back in them either.)
+    for _, chest in ipairs(counted) do of_goals[chest.unit_number] = of_goals[chest.unit_number] or "open" end
   end
-  local function fetch(chest, name, n)
-    local key = chest.unit_number .. name
-    if not planned[key] then trips[#trips + 1] = {chest = chest, item = name, key = key} end
+  local spare, trips, planned = chest_spare.counter(rec), {}, {}
+  put_away.prune(rec)
+  -- Where `name` is had: supply's row `build`, as the count (to_hand) has it. Not the furnaces the sweep empties (acquire,
+  -- below: one way for one thing).
+  local look, swept = {goal_chests = of_goals}, {}
+  for _, furnace in ipairs(w.furnaces or {}) do swept[furnace.unit_number] = true end -- (a caller's own `w` may lack the lists)
+  local function places(name, need, most)
+    return supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = swept, most = most, look = look}).lines
+  end
+  local function free(line, name) return math.max(0, line.avail - (planned[line.unit .. name] or 0)) end
+  local function fetch(line, name, n)
+    local key = line.unit .. name
+    if not planned[key] then trips[#trips + 1] = {line = line, item = name, key = key} end
     planned[key] = (planned[key] or 0) + n
     taking[name] = (taking[name] or 0) + n
+    -- (What a farm's chest gave to the machines: counted on its goal.)
+    local fg = farm_of[line.unit]
+    if fg then fg.farm.carried = (fg.farm.carried or 0) + n end
   end
-  -- What `chest` would give of `name` on this trip, one far off only what is worth the walk.
-  local function gives(chest, name)
-    local n = left(chest, name)
-    return n > 0 and M.base.going(rec, chest, name, n, n) and n or 0
-  end
-  -- Puts up to `n` of `name` on the trip out of `from`, the chests supply_choice.lua says; each(chest, count) for every one. How many.
-  local function bring(name, n, from, each)
-    local cands, got = {}, 0
-    for _, chest in ipairs(from) do
-      local have, p = gives(chest, name), chest.position
-      if have > 0 then cands[#cands + 1] = {chest = chest, unit = chest.unit_number, avail = have, x = p.x, y = p.y, lag = 0} end
-    end
-    for _, c in ipairs((choice.pick(cands, n, e.position))) do
-      local k = math.min(c.avail, n - got)
-      if k > 0 then
-        fetch(c.chest, name, k)
-        if each then each(c.chest, k) end
-        got = got + k
-      end
-    end
-    return got
-  end
+  local parts = {}
+  for _, item in ipairs(list) do parts[item[1]] = true end
   for _, item in ipairs(list) do
     local n = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
-    if n > 0 then
-      bring(item[1], n, sources, function(chest, k)
-        -- (What a farm's chest gave to the machines: counted on its goal.)
-        local fg = farm_of[chest.unit_number]
-        if fg then fg.farm.carried = (fg.farm.carried or 0) + k end
-      end)
-    end
-  end
-  -- Then what its own buildings hold, as an order's takes ask (supply's tier 1), each keeping what it feeds, a belt or a loader
-  -- too. Not its furnaces the sweep empties (acquire, below: one way for one thing), nor what an order had it put in a chest.
-  for _, chest in ipairs(sources) do withheld[chest.unit_number] = true end
-  for _, furnace in ipairs(w.furnaces or {}) do withheld[furnace.unit_number] = true end -- (a caller's own `w` may lack the lists)
-  put_away.prune(rec)
-  local function own_left(m, name) return math.max(0, own_gives(rec, spare, m, name, opts and opts.by) - (planned[m.unit_number .. name] or 0)) end
-  local function own_lines(name)
-    return supply.where(rec, {item = name, need = math.huge, row = "own_parts", exclude = withheld, most = true}).lines
-  end
-  local function own_stops(name, n, exclude) return supply.plan(rec, name, "normal", n, {row = "own_parts", exclude = exclude}) end
-  for _, item in ipairs(list) do
-    local used = {}
-    for unit in pairs(withheld) do used[unit] = true end
-    -- (Once more when what those keep for what they feed leaves it short.)
-    for _ = 1, OWN_LOOKS do
-      local n = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
-      local stops = n > 0 and own_stops(item[1], n, used) or {}
-      if not stops[1] then break end
-      for _, src in ipairs(stops) do
-        used[src.unit] = true
-        local m = src.entity
-        local have = math.min(n, src.avail, own_gives(rec, spare, m, item[1], opts and opts.by) - (planned[m.unit_number .. item[1]] or 0))
-        -- (A craft on the spot beats a walk that brings less than it costs.)
-        local far = util.distance(m.position, e.position)
-        if have > 0 and far > base_supply.FAR_TILES * have then
-          -- (From what is held, and what lies ready nearer: the sweep's, and the given chests'. All that is still short of the whole list
-          -- must come out of those, the rest of this item too: the same plates don't make two things.)
-          local want = {}
-          for _, x in ipairs(list) do want[#want + 1] = {x[1], x[2] - (taking[x[1]] or 0)} end
-          local made = handcraft.expand(e, want, {avail = {}, stock = function(name)
-            local sum = swept_ready(rec, w, spare, name, far)
-            for _, chest in ipairs(sources) do
-              if given[chest.unit_number] and util.distance(chest.position, e.position) < far then sum = sum + math.max(0, left(chest, name)) end
-            end
-            for _, src in ipairs(own_lines(name)) do
-              if util.distance(src.entity.position, e.position) < far then sum = sum + math.min(src.avail, own_left(src.entity, name)) end
-            end
-            return sum
-          end})
-          if not next(made.raw) and not made.unknown then have = 0 end
-        end
-        if have > 0 then
-          fetch(m, item[1], have)
-          n = n - have
-        end
+    for _, line in ipairs(n > 0 and places(item[1], n + (taking[item[1]] or 0)) or {}) do
+      local have = math.min(n, free(line, item[1]))
+      -- (A craft on the spot beats a walk to its own building that brings less than it costs.)
+      local far = util.distance(line.entity.position, e.position)
+      if have > 0 and line.whose == "own" and far > base_supply.FAR_TILES * have then
+        -- (From what is held, and what lies ready nearer. All that is still short of the whole list must come out of those, the
+        -- rest of this item too: the same plates don't make two things.)
+        local want = {}
+        for _, x in ipairs(list) do want[#want + 1] = {x[1], x[2] - (taking[x[1]] or 0)} end
+        local made = handcraft.expand(e, want, {avail = {}, stock = function(name)
+          local sum = swept_ready(rec, w, spare, name, far)
+          for _, other in ipairs(places(name, PLENTY, true)) do
+            if util.distance(other.entity.position, e.position) < far then sum = sum + free(other, name) end
+          end
+          return sum
+        end})
+        if not next(made.raw) and not made.unknown then have = 0 end
+      end
+      if have > 0 then
+        fetch(line, item[1], have)
+        n = n - have
       end
     end
   end
@@ -655,44 +541,34 @@ local function get_items(rec, w, list, label, opts)
     for _, t in ipairs(trips) do sum = sum + planned[t.key] end
     if sum < opts.least then trips, taking, planned = {}, {}, {} end
   end
-  -- What the rest is made of, from the given chests and then its own buildings, the highest level first (steel, then the plates it's smelted from, then
+  -- What the rest is made of, from the same places, the highest level first (steel, then the plates it's smelted from, then
   -- their ore). Only when something is missing: what the pack can make, it makes.
   local rest = {}
   for _, item in ipairs(list) do rest[#rest + 1] = {item[1], item[2] - (taking[item[1]] or 0)} end
   -- (The bill is walked up to five times below, nothing changing what is held before the last: the walks share their answers.)
-  local look = handcraft.looks(e)
-  local short = look(handcraft.expand, e, rest)
+  local looks = handcraft.looks(e)
+  local short = looks(handcraft.expand, e, rest)
   if next(short.raw) and not short.unknown then
-    local shown = {}
-    for _, chest in ipairs(sources) do if given[chest.unit_number] then shown[#shown + 1] = chest end end
     -- (What is listed comes out of its own buildings above or not at all: the walk there was weighed there.)
-    local function own_too(name) return not parts[name] end
+    local function may(line, name) return not (parts[name] and line.whose == "own") end
     local function stock(name, n)
-      if n then
-        local got = bring(name, n, shown)
-        for _, src in ipairs(own_too(name) and got < n and own_stops(name, n - got, withheld) or {}) do
-          local k = math.min(n - got, src.avail, own_left(src.entity, name))
-          if k > 0 then
-            fetch(src.entity, name, k)
-            got = got + k
-          end
+      local sum, got = 0, taking[name] or 0
+      for _, line in ipairs(places(name, n and n + got or PLENTY, not n)) do
+        local k = may(line, name) and free(line, name) or 0
+        if n then
+          k = math.min(k, n - sum)
+          if k > 0 then fetch(line, name, k) end
         end
-        return got
+        sum = sum + k
       end
-      local sum = 0
-      for _, chest in ipairs(shown) do
-        if sum >= PLENTY then break end
-        sum = sum + gives(chest, name)
-      end
-      for _, src in ipairs(own_too(name) and sum < PLENTY and own_lines(name) or {}) do sum = sum + math.min(src.avail, own_left(src.entity, name)) end
       return sum
     end
     local want, avail = rest, {}
     for _ = 1, 3 do
-      local raw = look(handcraft.expand, e, want, {stock = stock, avail = avail}).raw
+      local raw = looks(handcraft.expand, e, want, {stock = stock, avail = avail}).raw
       want = {}
       for _, name in ipairs(sorted.keys(raw)) do
-        local recipe = look(M.smelt_recipe, rec, name, 0, true)
+        local recipe = looks(M.smelt_recipe, rec, name, 0, true)
         if recipe then
           want[#want + 1] = {handcraft.ore_for(recipe, name, raw[name])}
         end
@@ -701,9 +577,15 @@ local function get_items(rec, w, list, label, opts)
     end
   end
   for _, t in ipairs(trips) do
-    local visit = take(t.chest, t.item, planned[t.key])
-    visit.step.upto = supply.upto(rec, t.chest, t.item)
-    todo[#todo + 1] = visit
+    local line, n = t.line, planned[t.key]
+    if line.whose == "force" then
+      local more = {exclude = {}, row = "build", by = opts and opts.by}
+      todo[#todo + 1] = {pos = line.entity.position, step = supply.step(rec, line, t.item, n, more)}
+    else
+      local visit = take(line.entity, t.item, n)
+      visit.step.upto = supply.upto(rec, line.entity, t.item)
+      todo[#todo + 1] = visit
+    end
   end
   if #todo > 0 then
     local job, left = round(rec, todo, "taking what's needed from its chests and buildings")
@@ -716,14 +598,14 @@ local function get_items(rec, w, list, label, opts)
     for _, item in ipairs(list) do have = have + e.get_item_count(item[1]) end
     if still_coming(rec, "counted:" .. label, have) then return nil, label .. ": " .. wait, true end
   end
-  local raw, crafts, unknown = look(plan_crafts, rec.entity, list)
+  local raw, crafts, unknown = looks(plan_crafts, rec.entity, list)
   -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
   if unknown then return nil, label .. ": seeing what can be had here", true end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
   -- (Its own before the base's: what the sweep has all of isn't looked for there.)
   local function own(name) return swept_ready(rec, w, spare, name, math.huge) end
-  local from, looking = look(M.from_base, rec, list, raw, own)
+  local from, looking = looks(M.from_base, rec, list, raw, own)
   if from then
     from.describe = label .. ": " .. from.describe
     return from, nil, true

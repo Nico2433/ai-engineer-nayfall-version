@@ -4,7 +4,7 @@
 3 read auto/autopilot: a site search and planning only while unfinished; the news says whether it is done
 4 read auto/autopilot_decide: an unfinished goal with nothing built or no block, and the words once it is planned
 7 read auto/autopilot_routes: only a goal without a block is planned again; said or counted only if planning went through
-1 read auto/autopilot_sources: a farm seed goal not placed yet
+1 read job/supply_goal_chests: a farm seed goal not placed yet
 1 read crew/crafts_spoken: whose are the pack's things: blocked (its blocker's bill) or taken up and not yet building (g.bill), the exact state; goals would knot
 4 read knowledge/milestones: the goal runs; goals.running would knot (goals_farms requires this file)
 3 read production/block_goal: what an unfinished goal is doing, and the words once it is planned

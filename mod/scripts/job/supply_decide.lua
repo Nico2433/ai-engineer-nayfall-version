@@ -27,7 +27,7 @@ D.ROWS = {
   -- a craft somebody asked for: a given chest at any distance, what a chest keeps for what it feeds taken and the machine named (`says`),
   -- its own machine that is making a part waited at, the kit chest last
   craft_order = {own = true, given = "anywhere", force = true, far = true, calm = true, kit = "last", waits = true, says = true},
-  build = {own = true, given = true, force = true, far = true, keeps = "left", belts = "left", put_away = "left", calm = true}, -- its own works' parts
+  build = {own = true, given = true, force = true, far = true, own_far = true, keeps = "left", belts = "left", put_away = "left", calm = true}, -- its own works' parts
   build_order = {own = true, given = true, force = true, far = "part", keeps = "left", belts = "left", calm = true}, -- a player's ghosts
   feed = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true}, -- its goals' labs and machines
   feed_order = {own = true, given = true, force = true, far = "part", least = 20, keeps = "left", calm = true}, -- a player's standing order (keep-fed)
@@ -171,7 +171,10 @@ function D.decide(ask, facts)
     -- (No round brings it all: a row that goes for a part goes for the one that brings most; a count goes for what far ones bring besides.)
     local brings = 0
     for _, p in ipairs(round) do brings = brings + (p.far and p.avail or 0) end
-    if not all and not ask.most and not row.own_far and (row.far ~= "part" or brings < (row.least or 0)) then
+    -- (A part of it is gone for where all that lies far is its own.)
+    local own_part = row.own_far and brings > 0
+    for _, p in ipairs(round) do own_part = own_part and (not p.far or p.whose == "own") end
+    if not all and not ask.most and not own_part and (row.far ~= "part" or brings < (row.least or 0)) then
       passed = passed or list[near + 1]
       break
     end

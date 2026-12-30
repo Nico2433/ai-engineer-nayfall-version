@@ -2863,6 +2863,7 @@
     "has_loops": "function",
     "here": "function",
     "in_farm_area": "function",
+    "is_supply": "function",
     "list": "function",
     "loop_tower": "function",
     "owners": "function",
@@ -4973,6 +4974,12 @@
     "better": "function",
     "holdings": "function",
     "list": "function"
+  },
+  "supply_goal_chests": {
+    "SEED_HOLD": "number",
+    "SEED_LIMIT": "number",
+    "chests": "function",
+    "seed_pending": "function"
   },
   "supply_goals": {
     "release": "function",

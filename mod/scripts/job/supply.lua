@@ -15,6 +15,7 @@ local containers = require("scripts.core.containers")
 local goals_ledger = require("scripts.knowledge.goals_ledger")
 local base_supply = require("scripts.job.base_supply")
 local supply_given = require("scripts.job.supply_given")
+local supply_goal_chests = require("scripts.job.supply_goal_chests")
 local by_type = require("scripts.core.built")
 local jobs_supply = require("scripts.job.jobs_supply")
 local working_stock = require("scripts.job.working_stock")
@@ -285,8 +286,19 @@ function P.where(rec, ask)
     look.own = look.own or by_item(jobs_own_stock.own_sources(rec), {})
   end
 
+  local goal_chests = look and look.goal_chests or supply_goal_chests.chests(rec)
+  if look then look.goal_chests = goal_chests end
+  -- (A chest its owner marked to build from or store in is taken from, in the kit's row too.)
+  local function kit(m) return base_supply.kit(rec, m) and not memory.role_of(rec, m) end
+
   -- (What `m`, its own or given, has by now.)
   local function stands(whose, m, far)
+    local goal = goal_chests[m.unit_number]
+    if type(goal) == "table" then
+      if not on and goal.item == item then return nil end
+      goal = goal.open and "open" or nil
+    end
+    if goal == "held" then return nil end
     local n = holding(m, id)
     -- (`siblings`: marked for another engineer since the own list was made.)
     if n <= 0 or goals_ledger.fuel_chest(m) or whose == "own" and jobs_supply.siblings(rec, m) then return nil end
@@ -294,7 +306,7 @@ function P.where(rec, ask)
     -- (`belts`: also what an arm or a loader takes to where it can't be told, a belt: out of its own chests, and what parts are made of out of any.)
     local told = not (row.belts == "left" and (ask.made_of or whose == "own" and not memory.role_of(rec, m)))
     return {entity = m, unit = m.unit_number, x = p.x, y = p.y, n = n, whose = whose, far = far, lag = choice.LAG[whose == "own" and 1 or 2],
-      keeps = spare and containers.is_chest(m.type) and n - spare(m, item, true, told, quality) or 0,
+      keeps = goal ~= "open" and spare and containers.is_chest(m.type) and n - spare(m, item, true, told, quality) or 0,
       put_away = row.put_away == "left" and put_away.holds(rec, m, item)}
   end
   -- (The force's, weighed and past their floors already. One of them whose own machine needs the item gives none of it. Of a snapshot: one gone since gives nothing.)
@@ -315,7 +327,7 @@ function P.where(rec, ask)
     end
   end
   for _, m in ipairs(row.own and (look and (look.own[item] or {}) or own) or {}) do
-    if m.valid and not skip[m.unit_number] and not base_supply.kit(rec, m) then near[#near + 1] = stands("own", m) end
+    if m.valid and not skip[m.unit_number] and not kit(m) then near[#near + 1] = stands("own", m) end
   end
   for _, m in ipairs(own) do skip[m.unit_number] = true end
   for _, m in ipairs(row.given and given or {}) do
