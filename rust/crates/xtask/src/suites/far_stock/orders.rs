@@ -32,6 +32,7 @@ enum By {
 enum Takes {
     Nothing,
     Some,
+    Just(i64),
 }
 
 struct Order {
@@ -120,13 +121,13 @@ fn orders() -> Vec<Order> {
             Some,
         ),
         // (Its kit is off: with the setting on, restocking that by itself takes the player's plates. Told to arm, it makes what it
-        // lacks, and its parts come from the base as a craft's do.)
+        // lacks, and its parts come from the base as a craft's do: the light armor's 40 plates, and no rounds for a gun it can't have.)
         order(
             "arm",
             "rec.defense={kit_on=false}",
             Tool("defense", json!({"action": "arm"})),
             Nothing,
-            Some,
+            Just(40),
         ),
         order(
             "arm, from the kit chest",
@@ -243,10 +244,10 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             order.name
         );
         for (what, took, want) in [("off", off, order.off), ("on", on, order.on)] {
-            let got = if took == 0 {
-                Takes::Nothing
-            } else {
-                Takes::Some
+            let got = match want {
+                _ if took == 0 => Takes::Nothing,
+                Takes::Just(_) => Takes::Just(took),
+                _ => Takes::Some,
             };
             if got != want {
                 wrong.push(format!(

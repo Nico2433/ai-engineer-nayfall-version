@@ -136,7 +136,14 @@ function M.more(rec, step, report, to_make)
     elseif ordered[1] then
       say(table.concat(ordered, ", ") .. " made after what I'm crafting now, about " .. math.ceil(queued / 3600) .. " minutes")
     end
-    for _, l in ipairs(to_make or {}) do get(l.names, l.n) end
+    -- (`with`: of use only beside that one.)
+    local had = {}
+    for _, l in ipairs(to_make or {}) do
+      if not l.with or had[l.with] then
+        local got = get(l.names, l.n)
+        if got then had[got] = true end
+      end
+    end
   end
   local making = false
   for _, name in ipairs(names) do making = making or crafts.pending(rec, name) end
