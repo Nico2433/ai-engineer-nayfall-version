@@ -616,6 +616,8 @@ pub(super) async fn alone(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     }
     // A gear chest a long walk off is no reason to set out, and the kit does what it did: it puts on what it holds.
     reset(server, feed).await?;
+    // (`reset` calls the `stop` tool: a Stop would keep it home whatever lay where.)
+    modl(server, "storage.engineers[0].still=nil rcon.print(1)").await?;
     chest(server, "lv", 300.5, 0.5, items).await?;
     role(server, 300.5, 0.5, "kit").await?;
     give(server, "{{'light-armor',1}}").await?;
