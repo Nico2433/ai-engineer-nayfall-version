@@ -15,6 +15,7 @@ local marks = require("scripts.crew.marks")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_machines = require("scripts.job.jobs_machines")
+local words = require("scripts.words.init")
 local takeable = jobs_machines.takeable
 local function over(job, m) return math.max(0, takeable(m, job.item) - job.floor) end
 
@@ -131,7 +132,7 @@ local function take_near(rec, job)
     local ready = over(job, m)
     if ready > 0 and e.can_reach_entity(m) then
       local n, why = base_supply.take_out(rec, m, job.item, math.min(ready, job.count and (job.count - job.got) or ready), nil, job.as)
-      if n == 0 then return why or "your inventory is full" end
+      if n == 0 then return why and words.say(why) or "your inventory is full" end
       job.got, job.progress_at = job.got + n, game.tick
       job.visited[m.unit_number] = true
       if job.round then job.round[m.unit_number] = true end

@@ -9,27 +9,15 @@ local standing = require("scripts.core.standing")
 local ledger = require("scripts.knowledge.goals_ledger")
 local shared = require("scripts.job.jobs_shared")
 local by_type = require("scripts.core.built")
-
-local ANOTHERS, KIT, RESERVED = "it is another engineer's", "the kit chest is kept for arming", "a goal reserves it"
-local NOT_FED = "it is somebody's storage: nothing fills or empties it"
-local FEEDS, KEPT = "it feeds a turret or a burner with it", "the rest stays for what draws on it"
-local TOLD_NO = "you were told not to take from it"
-local NOT_GIVEN, FUEL = "it is neither the engineer's own nor given to it", "it holds a belt line's fuel"
-
-local HANDS_OFF, GONE, SURFACE = "it is for its owner to load and empty", "it is gone", "it is on another surface"
-local OTHER_FORCE = "it is another force's"
--- Each sentence of the hand as a code (a `no`'s: words are made of those, never read back).
-local CODES = {[ANOTHERS] = "anothers", [KIT] = "kit", [RESERVED] = "reserved", [NOT_FED] = "storage", [FEEDS] = "feeds", [KEPT] = "kept",
-  [TOLD_NO] = "told_no", [FUEL] = "fuel", [HANDS_OFF] = "hands_off", [GONE] = "gone", [SURFACE] = "off_surface", [OTHER_FORCE] = "other_force"}
+local words = require("scripts.words.init")
 
 return function(M, H)
-  H.NOT_FED, H.KEPT = NOT_FED, KEPT
-  -- The code of `why`, one of may_take's or a stay's; nil for none.
+  -- The hand's reasons are codes `take_*`; the short code of one of may_take's or a stay's (a `no`'s), nil for none.
   function M.code(why)
     if why == nil then return nil end
-    return CODES[why] or why == NOT_GIVEN .. ", and " .. M.OFF_SAID and "not_given" or "none"
+    return why.code:sub(6) -- (every one of them starts with it)
   end
-  M.KIT = KIT
+  M.KIT = {code = "take_kit"}
   -- Whether `m` is one of the engineer's own buildings.
   function M.owned(rec, m)
     return m.unit_number ~= nil and by_type.own(rec, m.unit_number)
@@ -120,14 +108,14 @@ return function(M, H)
 
   -- Whether an entry of the scan isn't for this engineer to find, and why: another's, or its own kit chest; so is the belt tile that waits for one.
   function H.not_for(rec, entry)
-    if entry.entity.valid and memory.told_no(rec, entry.entity) then return true, TOLD_NO end
+    if entry.entity.valid and memory.told_no(rec, entry.entity) then return true, {code = "take_told_no"} end
     if entry.kind == "pad" then return false end
     local chest = entry.kind == "chest"
-    if anothers(rec, entry.unit, chest) then return true, ANOTHERS end
-    if chest and kit(rec, entry.unit) then return true, KIT end
+    if anothers(rec, entry.unit, chest) then return true, {code = "take_anothers"} end
+    if chest and kit(rec, entry.unit) then return true, {code = "take_kit"} end
     local into = entry.chest and entry.chest.valid and entry.chest.unit_number
-    if into and anothers(rec, into, true) then return true, ANOTHERS end
-    return into and kit(rec, into) or false, KIT
+    if into and anothers(rec, into, true) then return true, {code = "take_anothers"} end
+    return into and kit(rec, into) or false, {code = "take_kit"}
   end
 
   -- Whether `m` is the engineer's own or a chest given to it (jobs_chests: remembered, or shown for this request).
@@ -145,27 +133,27 @@ return function(M, H)
   -- Third result: what it is as a source, when it may as one of the force's production.
   function M.may_take(rec, m, as, look, item)
     local e = rec.entity
-    if not (m and m.valid) then return nil, GONE end
-    if m.surface ~= e.surface then return nil, SURFACE end
+    if not (m and m.valid) then return nil, {code = "take_gone"} end
+    if m.surface ~= e.surface then return nil, {code = "take_off_surface"} end
     if m.force ~= e.force then
       -- (The map's own containers: a wreck's, a crash site's.)
       if as and m.force.name == "neutral" and containers.is_chest(m.type) then return true end
-      return nil, OTHER_FORCE
+      return nil, {code = "take_other_force"}
     end
     if as == "asked" then return true end
     local role = memory.role_of(rec, m)
-    if containers.hands_off(m) and not role then return nil, HANDS_OFF end
-    if as ~= "gear" and rec.job and rec.job.auto and M.kit(rec, m) then return nil, KIT end
+    if containers.hands_off(m) and not role then return nil, {code = "take_hands_off"} end
+    if as ~= "gear" and rec.job and rec.job.auto and M.kit(rec, m) then return nil, {code = "take_kit"} end
     if role then return true end
     if M.owned(rec, m) and not M.siblings(rec, m) then
       if as then return true end
-      if ledger.fuel_chest(m) then return nil, FUEL end
-      if not containers.is_chest(m.type) and M.reserved(m, reserving(m, look)) and not shared.facade.given(rec, m, look) then return nil, RESERVED end
+      if ledger.fuel_chest(m) then return nil, {code = "take_fuel"} end
+      if not containers.is_chest(m.type) and M.reserved(m, reserving(m, look)) and not shared.facade.given(rec, m, look) then return nil, {code = "take_reserved"} end
       return true
     end
     if shared.facade.given(rec, m, look) then return true end
-    if M.siblings(rec, m) then return nil, ANOTHERS end
-    if not M.on() then return nil, NOT_GIVEN .. ", and " .. M.OFF_SAID end
+    if M.siblings(rec, m) then return nil, {code = "take_anothers"} end
+    if not M.on() then return nil, {code = "take_not_given"} end
     local entry, why = H.source(rec, m, nil, look, item)
     return entry ~= nil or nil, why, entry
   end
@@ -174,8 +162,8 @@ return function(M, H)
   -- settled, nobody is asked for it. And whether `rec` may take from `m`.
   function M.stays(rec, m, item, have, look)
     local ok, why, entry = M.may_take(rec, m, nil, look, item)
-    if why == FEEDS then return have, FEEDS, ok end
-    return entry and entry.drawn and math.min(have, H.keep(entry, item, have)) or nil, KEPT, ok
+    if why and why.code == "take_feeds" then return have, why, ok end
+    return entry and entry.drawn and math.min(have, H.keep(entry, item, have)) or nil, {code = "take_kept"}, ok
   end
 
   -- Whether `m` is a place it may take from at any time: its own, given for good (a role, a remembered place) or the force's production with the
@@ -189,19 +177,20 @@ return function(M, H)
   -- not, and what would let it (nil: nothing), for who says the second once for many; then the code of why not, and whether the map setting
   -- would allow it.
   function M.left_alone(rec, m, look, item)
-    local ok, why = M.may_take(rec, m, nil, look, item)
+    local ok, reason = M.may_take(rec, m, nil, look, item)
     if ok then return nil end
-    local code = M.code(why)
+    local code, why = M.code(reason), nil
     local off, setting = code == "not_given", nil
     -- (A landing pad, a wagon: no ping gives it, but it may be taken from at its spot when asked.)
     local ping, way = shared.facade.pingable(m), nil
     if off or not ping then
-      why = ping and "not mine to take" or "not mine to take unasked"
+      why = words.say({code = "not_mine_to_take", ping = ping})
       setting = off and H.source(rec, m, nil, look, item) and true or nil
       way = (ping and "ping it" or "call take at its x, y") ..
         (setting and ", or turn on \"Take from the force's production\" in the map settings" or "")
-    elseif why == ANOTHERS or why == RESERVED or why == NOT_FED then
-      way = "ping it if I may"
+    else
+      why = words.say(reason)
+      if code == "anothers" or code == "reserved" or code == "storage" then way = "ping it if I may" end
     end
     return why .. (way and ": " .. way or ""), why, way, code, setting
   end
@@ -210,15 +199,15 @@ return function(M, H)
   -- question about production: the look over the surface (M.far), the errand beside it (M.withdraw) and may_take ask it. Its own and what
   -- it was given it takes by the hand above, never as production. `drill`: the one that fills a belt taken from; `item`: what would be taken.
   function H.source(rec, m, drill, look, item)
-    if ledger.fuel_chest(m) then return nil, FUEL end
-    if containers.hands_off(m) then return nil, HANDS_OFF end
-    if m.type ~= "cargo-landing-pad" and M.siblings(rec, m) then return nil, ANOTHERS end
+    if ledger.fuel_chest(m) then return nil, {code = "take_fuel"} end
+    if containers.hands_off(m) then return nil, {code = "take_hands_off"} end
+    if m.type ~= "cargo-landing-pad" and M.siblings(rec, m) then return nil, {code = "take_anothers"} end
     local entry = H.classify(drill or m)
-    if not entry then return nil, NOT_FED end
+    if not entry then return nil, {code = "take_storage"} end
     local no, why = H.not_for(rec, entry)
     if no then return nil, why end
-    if H.entry_reserved(entry, reserving(m, look), true) then return nil, RESERVED end
-    if item and H.feeds(entry, item) then return nil, FEEDS end
+    if H.entry_reserved(entry, reserving(m, look), true) then return nil, {code = "take_reserved"} end
+    if item and H.feeds(entry, item) then return nil, {code = "take_feeds"} end
     return entry
   end
 
@@ -252,7 +241,7 @@ return function(M, H)
       for unit, no in pairs(rec.refused or {}) do if no.entity.valid then kept[unit] = no end end
       if m.valid and m.unit_number then kept[m.unit_number] = {entity = m, as = as, item = item} end
       rec.refused = kept
-      util.unexpected("taking " .. item .. " from the " .. (m.valid and (m.name .. " at " .. geometry.short_text(m.position)) or "building"), why)
+      util.unexpected("taking " .. item .. " from the " .. (m.valid and (m.name .. " at " .. geometry.short_text(m.position)) or "building"), words.say(why))
       return 0, why
     end
     local drawn, key, have = entry and entry.drawn, H.item_key(item, quality), nil
@@ -260,7 +249,7 @@ return function(M, H)
       quality = quality or "normal"
       have = m.get_item_count{name = item, quality = quality}
       count = math.min(count, have - H.keep(entry, key, have))
-      if count <= 0 then return 0, KEPT end
+      if count <= 0 then return 0, {code = "take_kept"} end
     end
     storage.own_rev = (storage.own_rev or 0) + 1 -- (what the own tier's kept answers say is out of date)
     local moved = util.move_from(m, rec.entity.get_main_inventory(), item, quality, count)
