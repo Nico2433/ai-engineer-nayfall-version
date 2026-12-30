@@ -34,20 +34,21 @@ async fn past_worms(server: &Server) -> R<()> {
            u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.by_damage}} end rcon.print(1)"
     ))
     .await?;
-    // (Every 5 ticks: how near the turrets and the worms it has been, and how often where it makes for has changed.)
-    server
-        .lua(&format!(
-            "storage.ran={{near=999,worm=999,changes=0}} script.on_nth_tick(5,function() local e={E} local p=storage.ran if not (e and e.valid) then return end \
-             p.near=math.min(p.near,((e.position.x-90)^2+(e.position.y-2)^2)^0.5) for _,w in pairs(e.surface.find_entities_filtered{{type='turret',force='enemy'}}) do \
-             p.worm=math.min(p.worm,((e.position.x-w.position.x)^2+(e.position.y-w.position.y)^2)^0.5) end \
-             local j=storage.engineers[0].job local to=j and j.to if to and p.to and to~=p.to then p.changes=p.changes+1 end p.to=to or p.to end) rcon.print(1)"
-        ))
-        .await?;
-    let look = "local e=storage.engineers[0].entity local p=storage.ran rcon.print(math.floor(p.near)..' '..math.floor(p.worm)..' '..p.changes..' '..tostring(p.near<=12 or not (e and e.valid)))";
+    // (At every poll: how near the turrets and the worms it has been, and how often where it makes for has changed.)
+    modl(
+        server,
+        "storage.ran={near=999,worm=999,changes=0} rcon.print(1)",
+    )
+    .await?;
+    let look = "local r=storage.engineers[0] local e=r.entity local p=storage.ran if e and e.valid then \
+        p.near=math.min(p.near,((e.position.x-90)^2+(e.position.y-2)^2)^0.5) for _,w in pairs(e.surface.find_entities_filtered{type='turret',force='enemy'}) do \
+        p.worm=math.min(p.worm,((e.position.x-w.position.x)^2+(e.position.y-w.position.y)^2)^0.5) end \
+        local to=r.job and r.job.to if to and p.to and to~=p.to then p.changes=p.changes+1 end p.to=to or p.to end \
+        rcon.print(math.floor(p.near)..' '..math.floor(p.worm)..' '..p.changes..' '..tostring(p.near<=12 or not (e and e.valid)))";
     let mut got = String::new();
     server
         .until("it gets to its turrets or dies", 60.0, async || {
-            got = server.lua(look).await?.trim().to_string();
+            got = modl(server, look).await?.trim().to_string();
             Ok(got.ends_with("true").then_some(()))
         })
         .await?;
