@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 /// code out. May only shrink, but for a code given by a branch that was under way (obtain's `no` and `wait`).
 const BESIDE: &[&str] = &[
     "danger",
+    "far",
     "game",
     "gun",
     "hung",

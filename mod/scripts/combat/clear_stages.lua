@@ -79,6 +79,25 @@ local function gather(rec, job, lacks)
   return making
 end
 
+-- The plan for `group`; or nil, why there is none, what is fetched for one, why that can't be, and whether it is still looked for. Rounds of one kind that are
+-- too few and not to be had don't end it: the arming brings what there is of several kinds, so the next best is judged too.
+local function judge(rec, job, group)
+  job.without = nil -- (judged anew: what wasn't to be had then may be now)
+  local plan, why, lacks = choose(rec, job, group)
+  if plan then return plan end
+  local making, no, looking = gather(rec, job, lacks)
+  local first = no
+  while no and lacks.rounds do
+    job.without = job.without or {}
+    job.without[lacks.rounds] = true
+    local other, _, less = choose(rec, job, group)
+    if other or not less then return other, why, nil, first, nil, lacks end
+    lacks = less
+    making, no, looking = gather(rec, job, lacks)
+  end
+  return nil, why, making, first, looking, lacks
+end
+
 -- A siege carries what the kit's plan has the gun carry (`clear_job`'s sizer: rounds with margin) when the hand makes the difference
 -- in little time; the warning is then of what it sets off with.
 local QUICK = 60 -- seconds of crafting
@@ -108,10 +127,9 @@ function stages.pick(rec, job)
     job.since, job.current, job.hunt_from = game.tick, nil, job.site or rec.entity.position
     return
   end
-  local plan, why, lacks = choose(rec, job, group)
+  -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
+  local plan, why, making, no, looking, lacks = judge(rec, job, group)
   if not plan then
-    -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
-    local making, no, looking = gather(rec, job, lacks)
     if making or looking then return end
     -- (What keeps it from going for them is often what is left of the round just fought: shot first, then judged again.)
     if lacks and not no and (job.swept or 0) < MAKES and defense.kit.chased(rec) then
@@ -529,4 +547,4 @@ end
 ---------------------------------------------------------------------------
 -- Siege stages
 
-return {load_up = load_up, aim = aim, cease = cease, gather = gather, hurt = hurt, shoot = shoot}
+return {load_up = load_up, aim = aim, cease = cease, judge = judge, hurt = hurt, shoot = shoot}

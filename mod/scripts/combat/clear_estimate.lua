@@ -77,7 +77,8 @@ local function lacking(e, short, item, need, have, turrets)
   short.missing = (short.missing or 0) + need - have
   return ", " .. (need - have) .. " " .. item .. " (" .. need .. " wanted, " .. have .. " held or makeable from the pack)"
 end
-local function turret_plan(rec, group)
+-- `without`: kinds of rounds that were found too few and not to be had (clear_stages.judge): the next best is taken.
+local function turret_plan(rec, group, without)
   local e = rec.entity
   local held = function(n) return util.turret_spare(e, n) end
   local expect = expect_of(e, group, true)
@@ -88,7 +89,7 @@ local function turret_plan(rec, group)
   -- (Ammo by what it does against the enemies expected, as the turret was chosen: ten held, else hand-craftable, else any held, else researched.)
   -- (The kind is chosen by all that is held, the gun's part too; how many there are for turrets is counted without it.)
   local ammo = arms.supply{e = e, cats = cats, force = e.force, ap = gunproto.attack(proto), enemies = expect.enemies, turret = proto.name,
-    full = 10, recipe = true}
+    full = 10, recipe = true, filter = without and function(n) return not without[n] end or nil}
   if not ammo then return nil, "no ammo for " .. turret .. " can be made yet" end
   local ap = gunproto.attack(proto)
   -- Out-ranged by a worm, trade damage for reach when an ammo held reaches past it: the range an ammo gives is the turret's times its
@@ -137,7 +138,7 @@ local function turret_plan(rec, group)
   if turrets < n or rounds < magazines then
     local short = {}
     local why = lacking(e, short, turret, n, turrets) .. lacking(e, short, ammo, magazines, rounds, true)
-    short.way, short.said = turret .. " turrets", "short " .. why:sub(3)
+    short.way, short.said, short.rounds = turret .. " turrets", "short " .. why:sub(3), rounds < magazines and ammo or nil
     return nil, short.said, short
   end
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
@@ -640,7 +641,7 @@ local function choose(rec, job, group)
   local blocked = route_threat(rec, group[1].position)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
   why[#why + 1] = job.artillery_why or "no loaded artillery in range"
-  local plan, no, lacks, ban_said = turret_plan(rec, group)
+  local plan, no, lacks, ban_said = turret_plan(rec, group, job.without)
   local turret_no = no
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
   -- takes a crowd of turrets; the estimate of both goes with the plan.

@@ -44,6 +44,49 @@ fn scenes() -> Vec<Scene> {
             &["T.lack=='18 iron-plate' or tostring(T.lack)"],
         ),
         scene(
+            "better rounds: no walk for fewer than a turret is handed",
+            true,
+            "local t=own(rec,put('gun-turret',4,-4)) t.insert{name='firearm-magazine',count=10} f.recipes['piercing-rounds-magazine'].enabled=true rec.defense={kit_on=false,next_better=math.huge} own(rec,chest(-120,0,'piercing-rounds-magazine',3))",
+            "rec.defense.next_better=nil mod('ammo_upgrade').upgrade(rec,e,{s.find_entity('gun-turret',{4,-4})})",
+            &["e.get_item_count('piercing-rounds-magazine')==0"],
+        ),
+        scene(
+            "better rounds from farther off than a turret is walked to are brought back to it",
+            true,
+            "local t=own(rec,put('gun-turret',4,-4)) t.insert{name='firearm-magazine',count=10} f.recipes['piercing-rounds-magazine'].enabled=true rec.defense={kit_on=false,next_better=math.huge} own(rec,chest(-120,0,'piercing-rounds-magazine',20))",
+            "rec.defense.next_better=nil mod('ammo_upgrade').upgrade(rec,e,{s.find_entity('gun-turret',{4,-4})})",
+            &[
+                "e.position.x>-10 or e.position.x",
+                "e.get_item_count('piercing-rounds-magazine')+s.find_entity('gun-turret',{4,-4}).get_item_count('piercing-rounds-magazine')==20",
+            ],
+        ),
+        scene(
+            "better rounds in a kit chest: not where the way there is sure death, and that is the reason",
+            true,
+            "s.peaceful_mode=false for i=-3,3 do s.create_entity{name='behemoth-worm-turret',position={-60,i*7},force='enemy'} end M.designate(rec,chest(-110,0,'piercing-rounds-magazine',100),'kit')",
+            "local steps={} T.no=select(6,S.take_steps(rec,'piercing-rounds-magazine',60,steps,{row='rounds'})) T.steps=#steps T.no=T.no and T.no.code for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end s.peaceful_mode=true",
+            &["T.steps==0 or T.steps", "T.no=='death' or T.no"],
+        ),
+        scene(
+            "what a clear can't make names the chest it leaves",
+            true,
+            "e.insert{name='copper-plate',count=100} e.insert{name='iron-gear-wheel',count=100} f.recipes['gun-turret'].enabled=true mod('put_away').mark(rec,own(rec,chest(-10,0,'iron-plate',300)),'iron-plate')",
+            "T.told=select(4,J.plan_gather(rec,{{'gun-turret',6}},false,'gear')) or 'nothing'",
+            &[
+                "T.told:find('300 iron-plate in the steel-chest at (-9.5,0.5)',1,true)~=nil or T.told",
+            ],
+        ),
+        scene(
+            "what a clear makes isn't smelted from ore an order put away",
+            true,
+            "e.insert{name='copper-plate',count=100} e.insert{name='iron-gear-wheel',count=100} e.insert{name='stone-furnace',count=1} e.insert{name='coal',count=20} f.recipes['gun-turret'].enabled=true mod('put_away').mark(rec,own(rec,chest(-10,0,'iron-ore',300)),'iron-ore')",
+            "local steps,_,_,told=J.plan_gather(rec,{{'gun-turret',6}},false,'gear') T.steps=steps and #steps or 0 T.told=told or 'nothing'",
+            &[
+                "T.steps==0 or T.steps",
+                "T.told:find('300 iron-ore in the steel-chest at (-9.5,0.5)',1,true)~=nil or T.told",
+            ],
+        ),
+        scene(
             "the count says what a take brings, every row and every place",
             true,
             "own(rec,chest(10,0,'iron-plate',5)) chest(-10,0,'iron-plate',7) ping(-10,0) fed(20.5,8.5,'iron-plate',100) fed(120.5,0.5,'iron-plate',100) rec.memory={entries={},places={},vehicles={},next=9,chests={{entity=chest(0,12,'iron-plate',9),role='kit'}}}",

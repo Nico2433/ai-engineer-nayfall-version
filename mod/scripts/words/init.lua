@@ -24,4 +24,10 @@ function M.say(reason, to)
   return bare and reason or reason.words or "no reason given"
 end
 
+-- The same for a reason that may be nil or have no template yet: nil then, and the caller says what it said before.
+function M.made(reason)
+  local template = reason and templates[reason.code]
+  return template and template(reason) or nil
+end
+
 return M

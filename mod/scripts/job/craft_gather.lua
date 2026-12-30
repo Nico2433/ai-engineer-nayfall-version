@@ -6,6 +6,7 @@
 local sorted = require("scripts.core.sorted")
 local crafts = require("scripts.crew.crafts")
 local supply = require("scripts.job.supply")
+local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local making = require("scripts.job.jobs_making")
 local jobs = require("scripts.job.jobs")
@@ -25,14 +26,14 @@ local function bring(rec, list, steps, anyway, by, row)
   -- (The takes of `n` of an item, onto `to`: what is left, how many come, whether the base is still being looked through, why one was refused.)
   local function ask(item, n, to, told)
     local before = #to
-    local left, got, looking, why, stops = supply.take_steps(rec, item, n, to, {anyway = anyway, row = row or "craft", part = true, by = by})
+    local left, got, looking, why, stops, no = supply.take_steps(rec, item, n, to, {anyway = anyway, row = row or "craft", part = true, by = by})
     if stops then told[#told + 1] = item .. " from " .. stops .. " far chests." end
     local kit = 0
     for i = before + 1, #to do
       if to[i].from_kit then kit = kit + to[i].count end
     end
     if kit > 0 then told[#told + 1] = kit .. " " .. item .. " from the kit chest." end
-    return left, got, looking, why
+    return left, got, looking, why or words.made(no)
   end
   local function lacking(item, n)
     if n > 0 and not plain.raw[item] then wants[item] = (wants[item] or 0) + n end
@@ -61,7 +62,15 @@ local function bring(rec, list, steps, anyway, by, row)
     local from = left > 0 and not looking and making.smelted_from(rec, item)
     if from then
       local ore, ore_n, runs = handcraft.ore_for(from.prototype, item, left)
-      if making.in_store(rec, ore) - (ore_used[ore] or 0) >= ore_n then
+      -- (A caller's `row` holds for the ore too: what may not be taken isn't smelted. The furnace is then fed from the pack.)
+      local free, takes = making.in_store(rec, ore) - (ore_used[ore] or 0), {}
+      if row then
+        local lacks = ore_n - math.max(e.get_item_count(ore) - (ore_used[ore] or 0), 0)
+        local still, _, _, no = ask(ore, math.max(lacks, 0), takes, said)
+        free, why = ore_n - still, why or no
+      end
+      if free >= ore_n then
+        for _, step in ipairs(takes) do steps[#steps + 1] = step end
         ore_used[ore] = (ore_used[ore] or 0) + ore_n
         smelts[#smelts + 1] = {recipe = from, plate = item, count = left, runs = runs}
         left = 0
