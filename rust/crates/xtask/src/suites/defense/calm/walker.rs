@@ -310,3 +310,60 @@ pub(super) async fn one(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// An order whose only chest lies past three behemoth worms: on the leg round one of them, the others that reach the leg turn it.
+pub(super) async fn leg(server: &Server) -> R<()> {
+    let case = "defense/wayleg";
+    let mut feed = set(server).await?;
+    modl(server, &format!(
+        "{ME}s.request_to_generate_chunks({{0,0}},6) s.force_generate_chunk_requests() e.force.chart(s,{{{{-180,-180}},{{180,180}}}}) \
+         s.create_entity{{name='iron-chest',position={{4,4}},force=e.force}} local m=s.create_entity{{name='iron-chest',position={{150,0}},force=e.force}} \
+         m.insert{{name='steel-plate',count=200}} mod('core.built').add(r,m) e.destructible=true e.health=250 \
+         for _,p in ipairs({{{{100,14}},{{92,-16}},{{110,-8}}}}) do local w=s.create_entity{{name='behemoth-worm-turret',position=p,force='enemy'}} \
+         mod('core.enemies').settled(s,w.position,w) end rcon.print(1)"
+    ))
+    .await?;
+    let ask = json!({"x": 4.5, "y": 4.5, "item": "steel-plate", "count": 60});
+    feed.game.tool("insert", ask.clone()).await?;
+    feed.game
+        .tool(
+            "memory",
+            json!({"action": "place", "name": "steel-plate", "x": 150.5, "y": 0.5}),
+        )
+        .await?;
+    let order = feed.game.tool("insert", ask).await?;
+    let replied = if order.ok { String::new() } else { order.error };
+    for _ in 0..170 {
+        wait_ticks(server, 30).await?;
+        feed.poll().await?;
+        let busy = modl(
+            server,
+            "local r=storage.engineers[0] rcon.print(r and r.entity.valid and r.job and 1 or 0)",
+        )
+        .await?;
+        if busy.trim() == "0" {
+            break;
+        }
+    }
+    let ended = feed
+        .of("job_failed")
+        .iter()
+        .chain(feed.of("job_done").iter())
+        .map(|x| x["data"].to_string())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let body = modl(server, "local r=storage.engineers[0] local e=r and r.entity rcon.print(e and e.valid and math.floor(e.health)..' at '..math.floor(e.position.x) or 'dead')").await?;
+    println!("wayleg: reply {replied}; ended {ended}; body {body}");
+    check!(
+        case,
+        feed.of("engineer_died").is_empty()
+            && body
+                .split_whitespace()
+                .next()
+                .and_then(|h| h.parse::<u32>().ok())
+                .is_some_and(|h| h >= 200)
+            && format!("{replied}{ended}").contains("sure death"),
+        "it keeps its health (200 of 250) and is told why: {replied} {ended} ({body})"
+    );
+    Ok(())
+}

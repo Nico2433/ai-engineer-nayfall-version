@@ -564,7 +564,6 @@ local function ahead(e, walk, path)
   for _, f in ipairs(enemies.near(e.surface, e.force, e.position, NEAR_BODY, enemies.ROAMING_TYPES)) do
     if attacks(f) then list[#list + 1] = f end
   end
-  if walk.by then return list[1] and list or nil end
   local kept = M.guns_along(e, walk, path)
   local now = (walk.index or 1) + 1 -- (of the points, whose first is where it stood)
   for _, f in ipairs(kept.list) do
@@ -605,6 +604,12 @@ function M.turns(e, to, who, back, own, path, first, on)
       list = list and list[1] and list
       local more = list and after(e, on)
       level, v = judged(e, to, false, list, points, nil, nil, more == ALONE and more or nil)
+      -- (On a leg round one worm or turret, the others that reach the leg itself: what comes after it is looked at from its end.)
+      local kept = on.by and level ~= "death" and M.guns_along(e, on, path)
+      if kept and kept.list[1] then
+        local l, w = judged(e, on.by, false, kept.list, thinned(kept.points))
+        if l == "death" then level, v = l, w end
+      end
     else
       local list, tiles = ahead(e, on, path)
       if not list then return nil end
@@ -614,7 +619,7 @@ function M.turns(e, to, who, back, own, path, first, on)
     end
     -- (The mod's own work: what worms and turrets do to it counts from half of what it can take, no rounds of its own stop them, and a body
     -- hit flees and comes by again. The way round them has been tried by now. An order goes unless it is sure death.)
-    if who == "work" and level ~= "safe" and (v.by_guns or 0) > GUNS_MOST * v.pool then level = "death" end
+    if who == "work" and not on.by and level ~= "safe" and (v.by_guns or 0) > GUNS_MOST * v.pool then level = "death" end
     if level == "death" then
       if first then return nil, {code = "not_gone_death", because = M.sight(v), stays = stays(v)} end
       return nil, {code = "turned_death", because = M.sight(v), stays = stays(v)}
