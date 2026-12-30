@@ -25,6 +25,15 @@ function M.holds(rec, chest, item)
   return at ~= nil and at.items[item] == true and not M.filled_by_itself(chest)
 end
 
+-- The chests, by unit number, whose `item` is to be left there: what a search for a source passes by.
+function M.units(rec, item)
+  local out = {}
+  for unit, at in pairs(rec.put_away or {}) do -- (into a set: the order is no decision)
+    if at.chest.valid and M.holds(rec, at.chest, item) then out[unit] = true end
+  end
+  return out
+end
+
 -- Forgets an item once its chest holds none of it, or is gone.
 function M.prune(rec)
   for unit, at in pairs(rec.put_away or {}) do -- (only removals: the order is no decision)
