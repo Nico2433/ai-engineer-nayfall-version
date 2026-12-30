@@ -146,7 +146,8 @@ local function fortify_siege(rec, job)
   local sup = plan.support
   if sup then
     for i = 1, sup.n do
-      if e.get_item_count(sup.item) == 0 then break end
+      -- (Turret and rounds together or neither: a trip cut short may have brought only the one.)
+      if e.get_item_count(sup.item) == 0 or util.turret_spare(e, sup.ammo) == 0 then break end
       -- (Asked again here: the position moves up as the nests fall.)
       local spot = support_spot(e, sup, job.group, first, job.stand, i)
       if spot then

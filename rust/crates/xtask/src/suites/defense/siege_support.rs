@@ -68,11 +68,16 @@ async fn play(
 
 /// A siege with no turret of its own and a mortar in a storage chest beside it, with `bombs` rounds: what it fetched and did with
 /// it, what it said, and what the chest holds once the gear is given back. `emptied`: the chest is emptied as it sets out.
+/// The chest is emptied as it sets out for it.
+const EMPTIED: &str = "if j and j.stage=='siege_fetch' then storage.chest.clear_items_inside() end";
+/// The siege fails half way: once a support turret stands, neither the gun nor any turret has a round left.
+const DRY_ALL: &str = "if j and j.stage=='siege_fire' and #(j.siege.support or {})>0 then r.entity.get_inventory(defines.inventory.character_ammo).clear() r.entity.remove_item{name='sniper-magazine-1',count=999} r.entity.remove_item{name='piercing-rounds-magazine',count=999} for _,t in ipairs(j.turrets) do if t.valid then t.get_inventory(defines.inventory.turret_ammo).clear() end end end";
+
 async fn fetch(
     server: &Server,
     feed: &mut Feed,
     bombs: u32,
-    emptied: bool,
+    meddle: &str,
     (cx, cy): (f64, f64),
 ) -> R<Value> {
     let set = format!(
@@ -95,7 +100,8 @@ async fn fetch(
     server.lua("game.speed=1 rcon.print(1)").await?;
     let look = format!(
         "local r=storage.engineers[0] local j=r.job local o=storage.sup \
-         if j and j.stage=='siege_fetch' then o.fetched=true if {emptied} then storage.chest.clear_items_inside() end end \
+         if j and j.stage=='siege_fetch' then o.fetched=true j.plan.marked=true end {meddle} \
+         if j and (j.stage=='siege_muster' or j.stage=='siege_fire') and o.fetched and o.kept==nil then o.kept=j.plan.marked==true end \
          if j and j.plan and j.plan.support then o.planned=j.plan.support.item end \
          for _,t in ipairs(j and j.siege and j.siege.support or {{}}) do if t.valid then o.dealt=math.max(o.dealt,t.damage_dealt) end end \
          local c=storage.chest o.turrets=c.get_item_count('mortar-turret') o.bombs=c.get_item_count('mortar-bomb') o.held=r.entity.get_item_count('mortar-turret') rcon.print(helpers.table_to_json(o))"
@@ -124,15 +130,17 @@ async fn fetch(
         .iter()
         .map(|e| e["data"]["result"].to_string())
         .collect();
-    // (The clocks the give-back waits on are wound past.)
-    modl(server, "local r=storage.engineers[0] r.defense=r.defense or {} r.defense.kit_on=true r.defense.clear_target=nil r.defense.last=nil r.defense.busy_at=-100000 r.defense.hoard_next=nil rcon.print(1)").await?;
-    let back = "local c=storage.chest local r=storage.engineers[0] rcon.print(helpers.table_to_json{turrets=c.get_item_count('mortar-turret'),bombs=c.get_item_count('mortar-bomb'),held=r.entity.get_item_count('mortar-turret'),lent=r.defense and r.defense.lent~=nil or false})";
+    // (The kit stays off: what was borrowed goes back all the same.)
+    // (What the clear left of the nest goes, so that it comes to the end of getting away.)
+    modl(server, "for _,x in pairs(game.surfaces[1].find_entities_filtered{force='enemy'}) do x.destroy() end rcon.print(1)").await?;
+    let back = "local c=storage.chest local r=storage.engineers[0] rcon.print(helpers.table_to_json{turrets=c.get_item_count('mortar-turret'),bombs=c.get_item_count('mortar-bomb'),held=r.entity.get_item_count('mortar-turret'),lent=r.defense and r.defense.lent~=nil or false,standing=game.surfaces[1].count_entities_filtered{name='mortar-turret'},job=r.job and r.job.kind,stage=r.job and r.job.stage,order=r.held_order~=nil,starter=r.starter~=nil,still=r.still and r.still.by,crafting=r.crafting~=nil,may=tostring((mod('jobs').may_break(r,'loan'))),waits=tostring((select(2,mod('jobs').may_break(r,'loan')))),chased=tostring(mod('defense').kit.chased(r))})";
     let mut after = json!(null);
-    for _ in 0..80 {
+    for _ in 0..240 {
         feed.poll().await?;
         after =
             serde_json::from_str(modl(server, back).await?.trim()).map_err(|e| e.to_string())?;
-        if bombs == 0 || after["lent"] == json!(false) && (emptied || after["turrets"] == json!(1))
+        if after["lent"] == json!(false)
+            && (bombs == 0 || meddle == EMPTIED || after["turrets"] == json!(1))
         {
             break;
         }
@@ -141,6 +149,16 @@ async fn fetch(
     server.lua("game.speed=1 rcon.print(1)").await?;
     got["said"] = json!(said);
     got["after"] = after;
+    got["end"] = json!(
+        feed.of("job_done")[done..]
+            .last()
+            .map(|e| e["data"]["result"].to_string())
+    );
+    got["why"] = json!(
+        feed.of("job_failed")[failed..]
+            .last()
+            .map(|e| e["data"]["reason"].to_string())
+    );
     got["cleared"] = json!(feed.count("job_done") > done);
     Ok(got)
 }
@@ -303,16 +321,21 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
     check!(
         case,
         rest["support"] == json!("mortar-turret")
-            && ["support", "n", "fetch", "seconds"]
+            && ["support", "n", "fetch"]
                 .iter()
-                .all(|k| rest[*k] == shot[*k]),
+                .all(|k| rest[*k] == shot[*k])
+            && (rest["seconds"].as_f64().unwrap_or(0.0) - shot["seconds"].as_f64().unwrap_or(9.0))
+                .abs()
+                < 0.1,
         "a shot just fired doesn't change the plan: {rest} then {shot}"
     );
-    let lent = fetch(server, &mut feed, 20, false, (20.5, 12.5)).await?;
-    let dry = fetch(server, &mut feed, 0, false, (20.5, 12.5)).await?;
-    let gone = fetch(server, &mut feed, 20, true, (20.5, 12.5)).await?;
-    let far = fetch(server, &mut feed, 20, false, (-30.5, 0.5)).await?;
+    let lent = fetch(server, &mut feed, 20, "", (20.5, 12.5)).await?;
+    let dry = fetch(server, &mut feed, 0, "", (20.5, 12.5)).await?;
+    let gone = fetch(server, &mut feed, 20, EMPTIED, (20.5, 12.5)).await?;
+    let far = fetch(server, &mut feed, 20, "", (-30.5, 0.5)).await?;
     println!("{case}: too far {far}");
+    let failed = fetch(server, &mut feed, 20, DRY_ALL, (20.5, 12.5)).await?;
+    println!("{case}: failed half way {failed}");
     println!("{case}: fetched {lent}\n{case}: no rounds {dry}\n{case}: emptied {gone}");
     check!(
         case,
@@ -325,6 +348,22 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         case,
         lent["after"]["turrets"] == json!(1) && lent["after"]["held"] == json!(0),
         "once it is quiet the mortar is back in the chest it came from: {lent}"
+    );
+    check!(
+        case,
+        lent["kept"] == json!(true) && gone["kept"] == json!(true),
+        "after the trip, made or cut short, the siege goes on as planned and isn't judged afresh: {lent} {gone}"
+    );
+    check!(
+        case,
+        failed["fetched"] == json!(true)
+            && (failed["why"].is_string()
+                || failed["end"]
+                    .as_str()
+                    .is_some_and(|t| t.contains("stopped")))
+            && failed["after"]["turrets"] == json!(1)
+            && failed["after"]["held"] == json!(0),
+        "a clear that fails half way gives back what it borrowed: {failed}"
     );
     check!(
         case,

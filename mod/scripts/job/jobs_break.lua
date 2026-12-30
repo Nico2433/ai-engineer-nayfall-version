@@ -99,6 +99,8 @@ local TAKES = {
   better_ammo = function(rec) return idle(rec) and not crafts.busy(rec) and "free" or nil end,
   repairs = function(rec) return hands(rec) and not stopped.holds(rec, "mending") and "free" or nil end,
   kit = function(rec) return hands(rec) and not (kit_off(rec) or locate.aboard(rec)) and "free" or nil end,
+  -- (What a job borrowed goes back whether the kit is on or off.)
+  loan = function(rec) return hands(rec) and not locate.aboard(rec) and "free" or nil end,
   -- (A pass under way, or gear to put back: it may be crafting for it.)
   kit_pass = function(rec) return idle(rec) and not (rec.entity.vehicle or kit_off(rec) or locate.aboard(rec)) and "free" or nil end,
 }
@@ -112,7 +114,7 @@ local ORDER = {
 }
 -- How many of ORDER go before each.
 local BEHIND = {corpse = 0, queue = 1, block = 1, replace = 2, keep_fed = 3, keep_busy = 3, guard = 4, refill = 4,
-  pack = 5, better_ammo = 5, repairs = 5, kit = 5, kit_pass = 5}
+  pack = 5, better_ammo = 5, repairs = 5, kit = 5, kit_pass = 5, loan = 5}
 
 -- Whether `why` may have the engineer now, and what becomes of the job it is at: "free" (it is at nothing), "keep" (the job is set aside and
 -- goes on after), "drop" (it is decided again); nil: it may not. `other` (sally): the thing bitten is another player's, so only when idle.

@@ -252,7 +252,7 @@ function M.stow(rec, args)
   local said = {}; for i, st in ipairs(steps) do if i <= 6 then said[#said + 1] = st.item .. " x" .. st.count end end
   local into = why[1]
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = args.kit and "kit" or nil,
-    describe = (args.kit and "putting the gear beyond my loadout back in " or "storing what I don't need in ") .. into .. " at " ..
+    describe = (first and "putting back what I borrowed, into " or args.kit and "putting the gear beyond my loadout back in " or "storing what I don't need in ") .. into .. " at " ..
       serpent.line(util.pos({x = steps[1].x, y = steps[1].y})) ..
       (args.kit and (": " .. table.concat(said, ", ") .. (#steps > 6 and (" and " .. (#steps - 6) .. " more kinds") or "")) or "")})
   started.into = into
@@ -568,7 +568,6 @@ end
 local function give_back_idle(rec, e, d)
   if game.tick < give_back_due(d) or stopped.holds(rec, "kit") or how_near.at(e, "give_back") then return false end
   d.hoard_next, d.hoard_looked = game.tick + 1800, game.tick
-  if d.lent and M.give_back_lent(rec, e, d) then return true end
   local items = M.hoard(rec)
   if #items == 0 then return false end
   local kits = memory.chests(rec, "kit")
@@ -763,6 +762,7 @@ end
 function M.tick(rec, e)
   local d = rec.defense or {}
   rec.defense = d
+  if d.lent and M.return_lent(rec, e, d) then return end -- (a job's loan, not the kit's: whatever the setting)
   if d.kit_on == false then return end
   if swap_back(rec, e) then return end
   -- On once there is something to defend with (a turret item held or its recipe enabled), a rod to be had where lightning
