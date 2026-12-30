@@ -43,6 +43,7 @@ goals.patch_way = M.way
 goal_kinds.add("outpost", {
   resource = function(goal) return goal.outpost.resource, goal.outpost.seed_from end,
   stays = true, unsupplied = true, tells_fed = true, measures_itself = true, not_again = true,
+  places = function(rec, goal) return goal.outpost.places end,
   drop = function(goal)
     local O = goal.outpost
     O.search, O.slist, O.sj, O.sbest, O.sd = nil, nil, nil, nil, nil

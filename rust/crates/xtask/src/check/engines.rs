@@ -78,6 +78,8 @@ pub(super) const ROWS: &[Row] = &[
     // Building and taking down.
     ("ground", r"\bgeometry\.in_the_way\(|\bgoals\.reservation\(", "goals.reservation(rec,s,box)", "job/ground", "what keeps a building from a spot is GROUND's to say: ask ground.at"),
     ("put-down", r"\bshut_in\.stand\(|\bnext_in_the_way\(|\bbuild_site\.place\(", "shut_in.stand(e,box)", "job/put_down", "who walks to a spot, clears it, steps out of the way and builds is job/put_down: hand it the part. build_site.place puts up at once, within reach, for what has no time for that"),
+    // (Not seen: a plan's parts got by get_items or gather beside the stage, whose lists look like any other.)
+    ("stage", r"=\s*(?:\w+\.)*clear_way\(", "s=f.clear_way(rec,s,p)", "auto/autopilot_place", "a plan's trip (cleared, got, placed) is the stage's: ask h.stage"),
     ("create", r"\bcreate_entity\b", "s.create_entity{}", "job/build_site", "a building is put down by job/build_site, with every hook a player's build has"),
     ("can-place", r"\bcan_place_entity\b", "s.can_place_entity{}", "core/util", "ask util.can_build"),
     ("set-recipe", r"[.:]set_recipe\b", "m.set_recipe(r)", "core/proto core/smelter", "set a recipe through core/proto's set_recipe"),

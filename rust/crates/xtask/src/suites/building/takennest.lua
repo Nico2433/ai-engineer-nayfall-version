@@ -12,7 +12,7 @@ mod('core.enemies').forget_ground() -- (what was kept of the ground from before 
 for x = 27, 34 do for n, ore in pairs({'iron-ore', 'copper-ore'}) do s.create_entity{name = ore, position = {x + 0.5, 3.5 + n}, amount = 100} end end
 local function said(goal) return tostring(goal.reason):find('enemy', 1, true) and 'nest' or 'ground' end
 local marked = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER')
-G.ground_taken(rec, marked, 'a stone-wall at (1, 1) stands where the line\'s transport-belt goes')
+G.ground_taken(rec, marked, {label = 'line', more = 0, {thing = 'stone-wall', x = 1, y = 1, item = 'transport-belt'}})
 local plain = G.add(rec, 'copper-cable', 30, 'PLAYER')
 G.block(rec, plain, 'NO_PLACEMENT', 'there is no room')
 local out = 'taken: ' .. said(marked) .. '; no room: ' .. said(plain)

@@ -224,7 +224,7 @@ local kind_collect = {
   start = function(rec, args)
     local held = rec.entity.get_item_count(args.quality and {name = args.item, quality = args.quality} or args.item)
     -- (`from`: a source supply.lua chose, that one and no other: what it doesn't bring, kind_steps asks for again.)
-    local list = args.from and {} or M.machines_with(rec, args.item, args.exclude, args.count)
+    local list = args.from and {} or M.machines_with(rec, args.item, args.exclude, args.count, args.watch ~= nil)
     -- (`no_kit`: an order that isn't the owner's. `watch`: at a machine and nowhere else: what chests give of it is planned by its row, and what
     -- they keep stays.)
     for i = (args.no_kit or args.watch) and #list or 0, 1, -1 do
