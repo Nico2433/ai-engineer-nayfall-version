@@ -52,4 +52,38 @@ return {
   end,
   artillery_not_placed = function(r, to, say) return "the artillery couldn't be placed, so nothing was fortified: " .. say(r.because, to) end,
   artillery_unfortified = function(r, to, say) return "the artillery stands at " .. serpent.line({x = r.at.x, y = r.at.y}) .. ", but no turrets or walls round it: " .. say(r.because, to) end,
+  grid_roboport_idle = function() return "a roboport with no construction robots to charge stays out" end,
+  grid_left_out = function() return "the grid's plan left it out" end,
+  -- `more`: what of them lies where it isn't fetched from, or "".
+  artillery_no_shells = function(r) return "no artillery shells in the pack or anywhere I may take them from" .. r.more end,
+  layout_asked = function(r) return "asked for: " .. r.shape end,
+  layout_behind = function(r) return "the enemies come from one side and " .. r.percent .. "% of the ground behind is water or cliff: a line across their way" end,
+  layout_flanks = function(r) return "water or cliff closes both flanks (" .. r.left .. "% and " .. r.right .. "%): a chokepoint, a line across it" end,
+  layout_base = function(r) return r.buildings .. " buildings of the base fill about " .. r.w .. "x" .. r.h .. " tiles: a square round the area" end,
+  layout_no_base = function() return "round a point, the enemies' side first (no ground to build a line on, no base area to close in)" end,
+  layout_no_direction = function() return "round a point: no enemy direction is known" end,
+  layout_joins = function(r) return "joins the " .. r.shape .. " of size " .. r.radius .. " that stands here" end,
+  wall_claimed = function() return "that ground is planned for a goal or a building" end,
+  wall_blocked = function(r) return "a " .. r.name .. " at " .. r.at .. " keeps a wall off and units walk over it; no way round within " .. r.tiles .. " tiles" end,
+  wall_ground = function() return "the ground there can't take a wall" end,
+  fortify_no_wall = function(r, to, say) return "no wall left to put there (" .. say(r.because, to) .. ")" end,
+  fortify_turret_there = function() return "a turret of this plan stands there" end,
+  fortify_open_flood = function() return "open: the flood fill got through here" end,
+  spacing_apart = function(r) return "the turrets stand " .. r.apart .. " tiles apart, a splash (radius " .. r.splash .. ") covers one" end,
+  spacing_close = function(r) return "the turrets stand " .. r.apart .. " tiles apart; a splash of radius " .. r.splash .. " would want " .. r.wanted ..
+    ", but a wider ring was measured to lose turrets to spitters (the turrets stop covering each other), so the ring stays at the radius asked" end,
+  spacing_no_splash = function() return "tight: the enemies expected have no splash (melee or single-target)" end,
+  -- `power`: the turret that needs a pole with power.
+  fortify_no_spot = function(r) return "no free spot within " .. r.tiles .. " tiles of the " .. r.shape .. (r.off_planned and ", off planned ground" or "") ..
+    (r.power and (" where a pole with power reaches (" .. r.power .. " needs power)") or "") end,
+  vehicle_direct_kept = function(r) return r.keep .. " of " .. r.of .. " " .. r.vehicle .. " guns stay on " .. r.ammo ..
+    (r.scattered and (" (the group is scattered: " .. r.scattered .. " per blast)") or " for what comes close") end,
+  vehicle_not_dense = function(r) return "the group is not dense (" .. r.dense .. " per blast of " .. r.ammo .. ")" end,
+  vehicle_blast_near = function(r) return "something is within " .. r.radius .. " + " .. r.margin .. " of the " .. r.vehicle .. " (enemies, my buildings or a player)" end,
+  upkeep_uncraftable = function() return "ammo for them can't be crafted from what I carry" end,
+  remote_unknown_name = function() return "I know of none by that name here" end,
+  remote_way_deadly = function(r) return "its way there is too dangerous (" .. r.danger .. ")" end,
+  remote_only_spidertrons = function() return "only spidertrons can be sent together" end,
+  remote_no_spidertron = function() return "there is no spidertron of yours here" end,
+  remote_gone = function() return "it is gone" end,
 }

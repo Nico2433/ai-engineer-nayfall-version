@@ -397,6 +397,7 @@ function M.start(rec, args, job)
   local locked = remote.locked(e.force)
   if locked then util.fail("A player has the spidertron remote free once " .. locked .. " is researched; it isn't, so no remote exists to send them with") end
   local chosen, left = remote.gather(rec, args)
+  for _, l in ipairs(left) do l.why = words.say(l.why) end
   local ready = {}
   for _, v in ipairs(chosen) do
     local why = remote.refusal(rec, v)

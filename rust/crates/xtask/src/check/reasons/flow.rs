@@ -4,6 +4,7 @@
 //! variable that receives it may only be handed on, stored, asked `.code`, or given to `words.say` and `words.wrap`. So
 //! may any field called `why`, `reason` or `waiting`.
 //!
+//! A function handed to a call that runs it (`RUNNERS`: `pcall`, `util.during`) answers through that call.
 //! Not seen: a reason kept under another field name and read in another file, and one handed in as a parameter.
 
 use crate::lua_fields::{Kind, Token, tokens};
@@ -302,6 +303,39 @@ impl Known {
     }
 }
 
+/// Calls that run a function handed to them and give back what it answers: (name, the function's place among the
+/// arguments, how many places its answers move down: behind an `ok`).
+const RUNNERS: [(&str, usize, usize); 8] = [
+    ("during", 3, 0),
+    ("scanning", 0, 0),
+    ("nested", 1, 0),
+    ("pcall", 0, 1),
+    ("xpcall", 0, 1),
+    ("try", 0, 1),
+    ("again", 1, 1),
+    ("as", 2, 1),
+];
+
+/// Where `callee` is one of them and a function stands at that place, what comes out of the call.
+fn handed(file: &File, known: &Known, callee: &str, args: &[(usize, usize)]) -> Option<Gives> {
+    let last = callee.rsplit(['.', ':']).next()?;
+    let &(_, at, down) = RUNNERS.iter().find(|r| r.0 == last)?;
+    let &(a, b) = args.get(at)?;
+    let t = &file.t;
+    let of = if is(t, a, "function") {
+        let inside = file.functions.iter().filter(|f| f.from > a && f.from < b);
+        gives(file, known, inside.min_by_key(|f| f.from)?)
+    } else if name_at(t, a).is_some() && chain_end(t, a) == b {
+        known.of(file, &text(t, a, b))
+    } else {
+        return None;
+    };
+    Some(Gives {
+        reasons: of.reasons.iter().map(|p| p + down).collect(),
+        params: BTreeSet::new(),
+    })
+}
+
 /// Whether `more` added something to `to`.
 fn grown(to: &mut Gives, more: &Gives) -> bool {
     let before = to.clone();
@@ -378,7 +412,8 @@ fn values(file: &File, known: &Known, tainted: &BTreeSet<String>, from: usize, t
                 }
                 continue;
             }
-            let gives = known.of(file, &callee);
+            let gives =
+                handed(file, known, &callee, &args).unwrap_or_else(|| known.of(file, &callee));
             let passed = gives
                 .params
                 .iter()
