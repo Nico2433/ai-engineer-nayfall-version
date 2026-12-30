@@ -360,7 +360,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           power.pole_load = pole_load
           for _, m in ipairs(made) do if m.valid then m.destroy() end end st.home, st.lab_spot, st.lab_look = nil, nil, nil
           rcon.print("after " .. looks .. " looks: " .. tostring(why))
-          assert(final and why:find("no room"), "it never ends") assert(looks > 12, "looked at whole")
+          assert(final and why and mod('words.init').say(why):find("no room"), "it never ends") assert(looks > 12, "looked at whole")
           assert(at and at.x > 22 and at.x < 27 and at.y > 15 and at.y < 20, "the one place with room: " .. serpent.line(at))
         end"#,
     )

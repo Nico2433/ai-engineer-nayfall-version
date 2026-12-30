@@ -1,0 +1,56 @@
+-- What a reason is, for those who act on it: the one place that lists which codes are of a class, and that compares reasons.
+-- A reason is a table ({code, facts, because}) or, from a giver that still says it in words, a sentence: that one is told
+-- by its phrase. A phrase goes when its last giver gives a code.
+local M = {}
+
+local CLASSES = {
+  -- A search it asked for still goes on: the wait isn't stretched.
+  searching = {codes = {recycler_planning = true, sorter_planning = true, unlock_shore = true, chest_spot_search = true, farm_site_planning = true,
+    line_planning = true, fluid_line_planning = true, outpost_planning = true}, phrases = {"planning the ", "looking for a clear spot", "looking for a shore", "looking through the base for "}},
+  -- Nothing here will give it however long it is waited for.
+  permanent = {codes = {}, phrases = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}},
+  -- What it needs is made of itself.
+  cycle = {codes = {}, phrases = {"%(cycle%)"}},
+  -- Built and being measured: no wait.
+  checking = {codes = {line_checking = true, output_checking = true, outpost_checking = true}, phrases = {}},
+}
+
+-- Whether `why`, or a reason or fact within it, is of `class`.
+function M.is(why, class)
+  local of = CLASSES[class]
+  if type(why) == "string" then
+    for _, phrase in ipairs(of.phrases) do
+      if why:find(phrase) then return true end
+    end
+  elseif type(why) == "table" then
+    if of.codes[why.code] then return true end
+    for _, v in pairs(why) do
+      if M.is(v, class) then return true end
+    end
+  end
+  return false
+end
+
+-- Whether `why` names `text` (an item, say), in a fact or in a sentence.
+function M.mentions(why, text)
+  if type(why) == "string" then return why:find(text, 1, true) ~= nil end
+  if type(why) == "table" then
+    for _, v in pairs(why) do
+      if M.mentions(v, text) then return true end
+    end
+  end
+  return false
+end
+
+-- The same wait or refusal whatever the counts in it: "12 more iron-plate", then "11 more".
+function M.kind(why)
+  if type(why) == "number" then return "#" end
+  if type(why) ~= "table" then return (tostring(why):gsub("%d+", "#")) end
+  local keys = {}
+  for k in pairs(why) do keys[#keys + 1] = k end
+  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+  for i, k in ipairs(keys) do keys[i] = tostring(k) .. "=" .. M.kind(why[k]) end
+  return "{" .. table.concat(keys, ",") .. "}"
+end
+
+return M

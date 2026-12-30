@@ -1,5 +1,6 @@
 -- Which route keep-busy takes (vanilla build order or general goals) and the general route: route, goal_making, autonomous rates, reconcile_science (goal science), carry_out, general, settle.
 
+local words = require("scripts.words.init")
 local base_supply = require("scripts.job.base_supply")
 local util = require("scripts.core.util")
 local core_labs = require("scripts.core.labs")
@@ -532,6 +533,7 @@ function P.pursue(rec, w, r, intent, goal_why)
   r.ordinal = M.milestones.ordinal(goals.here(rec), e.surface.name)
   r.next_check = intent.ready_at
   local act, why, give_up, code, ask, owner = M.carry_out(rec, w, intent)
+  give_up = give_up and words.say(give_up) -- (kept by milestones and said: as words from here)
   local held = act and pollution.held(rec, act)
   if held then act, why = nil, held end
   r.progress = M.progress_of(rec, intent)
@@ -554,11 +556,11 @@ function P.pursue(rec, w, r, intent, goal_why)
     return nil, {state = "needs_owner", say = step}
   end
   if not give_up then
-    local say = M.milestones.text(intent, game.tick) .. ((why or goal_why) and (": " .. (why or goal_why)) or "")
+    local say = M.milestones.text(intent, game.tick) .. ((why or goal_why) and (": " .. words.say(why or goal_why)) or "")
     if stalled(rec, intent) then
       state(rec).stall[intent.key] = nil
-      if M.milestones.skip_for(rec, intent.key, "nothing to do for it for a while: " .. (why or goal_why or "waiting")) then
-        tell(rec, "Setting " .. intent.text .. " aside for now: " .. (why or goal_why or "waiting") .. ".")
+      if M.milestones.skip_for(rec, intent.key, "nothing to do for it for a while: " .. words.say(why or goal_why or "waiting")) then
+        tell(rec, "Setting " .. intent.text .. " aside for now: " .. words.say(why or goal_why or "waiting") .. ".")
       end
       return nil
     end

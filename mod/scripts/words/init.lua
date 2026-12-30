@@ -30,4 +30,17 @@ function M.made(reason)
   return template and template(reason) or nil
 end
 
+-- `wrapper` (a reason) said of `why`, its `because`: data when `why` is data, else the sentence at once.
+function M.wrap(why, wrapper)
+  wrapper.because = why
+  if type(why) == "string" then return M.say(wrapper) end
+  return wrapper
+end
+
+-- A wait without its "waiting for ": a sentence here, data as it is.
+function M.waited(why)
+  if type(why) == "string" then return (why:gsub("^waiting for ", "")) end
+  return why
+end
+
 return M
