@@ -428,7 +428,7 @@ pub fn check() -> R<()> {
     let mut bad = layers(&tree, &list("layers.txt")?);
     bad.extend(hooks(&tree, &list("hooks.txt")?));
     bad.extend(starts(&tree, &list("starts.txt")?));
-    for name in ["layers.txt"] {
+    for name in ["layers.txt", "hooks.txt"] {
         bad.extend(crate::kept::reasonless(name, &list(name)?));
     }
     if !bad.is_empty() {
