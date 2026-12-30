@@ -458,7 +458,7 @@ async fn guard_first(server: &Server) -> R<()> {
     );
     // An order waiting for its coal drill and chest: one electric drill filling a chest is what it asked for.
     let starter = mj(server, "local a = storage.engineers[11] a.starter = {ores = {{ore = 'coal', kind = 'chest', target = 1}}, order = {kind = 'insert', args = {item = 'coal', count = 1, x = 0, y = 0}}, since = game.tick} \
-        local _, why = mod('autopilot').starter(a, {count = {}, mine_drills = 1}) local out = {over = a.starter == nil, why = why} a.starter = nil mod('jobs').cancel(a) rcon.print(helpers.table_to_json(out))").await?;
+        local _, why = mod('autopilot').starter(a, {count = {}, mine_drills = 1}) local out = {over = a.starter == nil, why = why and mod('words.init').say(why)} a.starter = nil mod('jobs').cancel(a) rcon.print(helpers.table_to_json(out))").await?;
     check_eq!(
         "multi/starter",
         starter,
