@@ -252,7 +252,7 @@ function M.of(e, foes, about)
     if util.distance(e.position, home) <= 6 then
       for _, en in ipairs(all) do caught = caught or util.distance(e.position, en.position) <= BESIDE end
     end
-    local why = caught and "on it" or between(e, home, all) and "between" or nil
+    local why = caught and "on_it" or between(e, home, all) and "between" or nil
     if not why then return {kind = "home", at = home, no = no} end
     no.home = why
   end

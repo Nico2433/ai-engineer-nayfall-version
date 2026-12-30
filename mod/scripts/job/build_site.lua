@@ -142,7 +142,7 @@ function M.create(e, spec, item, opts)
     if revived then
       spec.item = nil
       -- (A mod may have taken it as it was revived.)
-      if not revived.valid then return nil, nil, "a mod on this map took it away as soon as I built it" end
+      if not revived.valid then return nil, nil, {code = "mod_took_it"} end
       return revived, used
     end
   end
@@ -159,7 +159,7 @@ function M.create(e, spec, item, opts)
       for _, was in ipairs(lay) do before = before or was == o end
       if not before then taken = o.destroy() end
     end
-    return nil, nil, taken and "a mod on this map took it away as soon as I built it" or nil
+    return nil, nil, taken and {code = "mod_took_it"} or nil
   end
   -- (What lay under it goes to the pack, as under a player's build; a full pack leaves it.)
   for _, o in ipairs(lying(e.surface, {area = placed.bounding_box})) do e.mine_entity(o, false) end

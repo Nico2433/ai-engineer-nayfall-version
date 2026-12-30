@@ -81,4 +81,24 @@ return {
   death = function(r) return lies(r) .. "the way there is sure death" end,
   put_away = function(r) return lies(r) .. "an order had it put there, so I leave it: take it from there first" end,
   kept = function(r) return lies(r) .. "that chest keeps it for a machine that uses it: take it from there first" end,
+  -- Somebody's owner who can't be reached (jobs_policy.person): said after who it is.
+  person_disconnected = function() return "isn't connected" end,
+  person_absent = function() return "isn't here (not in the game, or on another surface)" end,
+  -- Why nothing is smelted (jobs_making.furnace_steps).
+  no_furnace_room = function() return "there's no room nearby for a furnace" end,
+  no_furnace = function() return "there's no furnace to smelt in: none stands free nearby, it holds none that burns fuel and can't make one now" end,
+  -- `short`: each {need, item, held}.
+  lacking = function(r)
+    local parts = {}
+    for _, s in ipairs(r.short) do parts[#parts + 1] = s.need .. " more " .. s.item .. " (you hold " .. s.held .. ")" end
+    return table.concat(parts, " and ")
+  end,
+  -- `max`: the most that is mined by hand.
+  by_hand = function(r) return ". There is no chest or machine of the base with that many for you, and it is more than is mined by hand (over " .. r.max .. ")" end,
+  -- An order that lacks ore. `drills`: how many a big order gets; none: they were built for it already, or nobody wants them.
+  lacks_ore = function(r, to, say)
+    return "it lacks " .. say({code = "lacking", short = r.short}, to) .. say({code = "by_hand", max = r.max}, to) ..
+      (r.drills and ("; a big order gets at least " .. r.drills .. " drills") or "; no more drills are built for it")
+  end,
+  mod_took_it = function() return "a mod on this map took it away as soon as I built it" end,
 }
