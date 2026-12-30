@@ -393,16 +393,16 @@ function M.goals_of(unit)
   return out
 end
 
--- Whether `rec` may set `machine` to `recipe`: never to another than a goal has for it there, its own machine or not; else
--- when none is set, or the machine is its own (somebody else's, set by them, is left as it is). With a no for a goal's sake,
--- that recipe too.
+-- Whether `rec` may set `machine` to `recipe`. A goal's machine keeps the recipe it is set to, the engineer's own too; with
+-- none set, the one the goal has noted for it (a part taken or lost), if any: a no for that says the recipe too. Else when none
+-- is set, or the machine is its own (somebody else's, set by them, is left as it is).
 function M.may_set(rec, machine, recipe)
-  local unit = machine.unit_number
+  local unit, current = machine.unit_number, machine.get_recipe()
   for _, x in ipairs(live(storage.parts and storage.parts.units[unit])) do
-    local planned = x[2].recipe
-    if x[2].unit == unit and not x[1].goal.works and planned and planned ~= recipe then return false, planned end
+    local kept = x[2].unit == unit and not x[1].goal.works and (current and current.name or x[2].recipe)
+    if kept and kept ~= recipe then return false, kept end
   end
-  return machine.get_recipe() == nil or by_type.own(rec, unit)
+  return current == nil or by_type.own(rec, unit)
 end
 
 -- Whether any of `goal`'s parts stands.

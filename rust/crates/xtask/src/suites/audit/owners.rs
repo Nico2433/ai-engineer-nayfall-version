@@ -55,27 +55,27 @@ pub(super) async fn block_bonus(server: &Server) -> R<()> {
     .await
 }
 
-/// A goal's machine isn't set to another recipe than the goal's for an `insert` that names one: neither by the job's own
-/// change nor by the feeding before it. The recipe the goal's part has is taken.
+/// A goal's machine isn't set to another recipe than the one it has for an `insert` that names one: neither by the job's own
+/// change nor by the feeding before it. The same recipe is taken, and a machine with none yet and none noted is set.
 pub(super) async fn goal_recipe(server: &Server) -> R<()> {
     case(
         server,
         "goal_recipe",
         r#"mod('jobs').stop(rec) e.clear_items_inside() e.teleport({30.5, 27.5}) e.insert{name = 'copper-plate', count = 20}
-        local m = put('assembling-machine-1', 30.5, 30.5) m.set_recipe('iron-gear-wheel') mod('built').add(rec, m)
+        local m = put('assembling-machine-1', 30.5, 30.5) mod('built').add(rec, m)
         local goal = {id = 'g7', item = 'iron-gear-wheel', status = 'ACTIVE', surface = s.name, tasks = {}, trace = {}, made = 0, block = {outputs = {}}}
         storage.goals = {[rec.id] = {next = 8, list = {goal}}} mod('parts').bind(rec.id, goal, m)
+        local none = mod('parts').may_set(rec, m, 'copper-cable')
+        m.set_recipe('iron-gear-wheel')
+        local same = mod('parts').may_set(rec, m, 'iron-gear-wheel')
         pcall(mod('jobs').start, rec, 'insert', {x = 30.5, y = 30.5, item = 'copper-plate', count = 4, recipe = 'copper-cable'}, {})
         local started = m.get_recipe().name mod('jobs').stop(rec)
         local why = mod('feed').ready(rec, m, 'copper-plate', 'copper-cable')
         local fed = m.get_recipe().name
-        goal.parts['30,30'].recipe = 'copper-cable'
-        local own = mod('feed').ready(rec, m, 'copper-plate', 'copper-cable')
-        local after = m.get_recipe().name
         storage.goals, storage.parts = {}, nil m.destroy()
         assert(started == 'iron-gear-wheel', "the insert set a goal's machine to " .. started)
         assert(fed == 'iron-gear-wheel' and why and why:find('for a goal'), "feeding set it to " .. fed .. ", said " .. tostring(why))
-        assert(own == nil and after == 'copper-cable', "the goal's own recipe: " .. after .. ", said " .. tostring(own))"#,
+        assert(none == true and same == true, "no recipe yet: " .. tostring(none) .. ", the same: " .. tostring(same))"#,
     )
     .await
 }
