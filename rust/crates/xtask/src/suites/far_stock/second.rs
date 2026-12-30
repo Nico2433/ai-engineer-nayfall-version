@@ -16,6 +16,19 @@ const SCENES: &[Scene] = &[
             "(T.last or T.t)-T.t<200",
         ],
     },
+    // (The ghosts are upgraded and built by others before it gets there: their buildings stand, nothing was taken away.)
+    Scene {
+        name: "a ghost built as what can take its place was not removed",
+        on: false,
+        setup: "e.insert{name='transport-belt',count=8} for x=40,47 do s.create_entity{name='entity-ghost',inner_name='transport-belt',position={x+0.5,0.5},force=f} end",
+        act: "J.start(rec,'ghosts',{x=44,y=0,radius=8,drills_ready=true})",
+        meanwhile: "if not T.built and rec.job and rec.job.kind=='ghosts' and rec.job.index>0 then T.built=true for _,g in ipairs(s.find_entities_filtered{type='entity-ghost'}) do local p=g.position g.destroy() put('fast-transport-belt',p.x,p.y) end end",
+        want: &[
+            "T.built==true",
+            "said:find('removed_before',1,true)==nil",
+            "said:find('built_by_others',1,true)~=nil",
+        ],
+    },
 ];
 
 pub(super) async fn cases(server: &Server) -> R<()> {
