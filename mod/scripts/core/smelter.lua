@@ -130,6 +130,14 @@ function M.stalled(machine)
   end
 end
 
+-- The share of its full speed `machine`'s power allows now: what its network gives of what is asked of it. 1: it runs on no network;
+-- 0: it is on none, or on one that gives nothing.
+function M.pace(machine)
+  if not machine.prototype.electric_energy_source_prototype then return 1 end
+  local sub = machine.electric_network
+  return sub and sub.parent_network.flow_last_tick.consumption_satisfaction or 0
+end
+
 -- When a machine is no longer producing, THE one rule: nothing finished for M.patience(it) ticks - two of its crafts, at
 -- least 30 s (a burner drill's ore comes every 4 s, and the first takes a moment). Longer only where said why (job/feed.LIMIT).
 local PATIENCE = 30 * 60
