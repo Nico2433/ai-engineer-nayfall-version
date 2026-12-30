@@ -11,7 +11,7 @@ local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
 local catalog = require("scripts.core.catalog")
-local jobs_supply = require("scripts.job.jobs_supply")
+local base_supply = require("scripts.job.base_supply")
 
 local P = {}
 
@@ -192,7 +192,7 @@ local function came_short(rec, job, why)
   job.tried = job.tried or {}
   for unit in pairs(step.more.exclude) do job.tried[unit] = true end -- (into a set: the order is no decision)
   job.tried[step.expect_unit or step.from.unit] = true
-  job.again = {item = step.item, short = short, opts = step.more, since = game.tick, why = why and text_of(why),
+  job.again = {item = step.item, short = short, opts = step.more, why = why and text_of(why),
     describe = job.current and job.current.describe}
   return true
 end
@@ -211,7 +211,7 @@ local function ask_again(rec, job)
   while later() do n, last = n + later().count, last + 1 end
   local fresh, left, looking, _ = {}, n, nil, nil
   local opts = again.opts or again -- (a job of an older save kept its max_tier alone)
-  local long = game.tick - again.since > jobs_supply.SUPPLY_SCAN_TICKS
+  local long = base_supply.look_over(rec)
   if (job.asks or 0) < ASKS then
     left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), by = opts.by, made_of = opts.made_of, feeds = opts.feeds, quality = opts.quality, anyway = long, part = true})
   end

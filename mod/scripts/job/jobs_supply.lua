@@ -21,7 +21,7 @@ local SUPPLY_RADIUS = base_supply.WALK
 -- Using the base (base_supply.lua, with its map setting on). Every acquisition goes: what's held, then the
 -- engineer's own buildings (`rec.built`: these it may wait on, like an order's drill-fed starter chest),
 -- then the force's production (an errand, never waiting), then recipes, imports or drills for the rest.
-local SUPPLY_TRIPS, SUPPLY_SCAN_TICKS = 10, 600
+local SUPPLY_TRIPS = 10
 
 -- An errand bringing the engineer's count of `item` up to `target`, one source a trip (the nearest that
 -- covers what's still short, else the fullest), looking again after each, never waiting at a machine.
@@ -57,15 +57,12 @@ local function supply_done(rec, job, ph)
     if ph.one then return true end
     local src, status = base_supply.find(rec, ph.item, ph.quality, need, ph.skip)
     if status == "scanning" then
-      -- (Each look gets SUPPLY_SCAN_TICKS from when its scan started.)
-      ph.scan_from = ph.scan_from or game.tick
-      if game.tick - ph.scan_from > SUPPLY_SCAN_TICKS then
+      if base_supply.look_over(rec) then
         ph.changed = "the base was still being looked through"
         return true
       end
       return false
     end
-    ph.scan_from = nil
     if not src then
       ph.wait_from = ph.wait_from or game.tick
       if game.tick - ph.wait_from >= (ph.wait or 0) then return true end
@@ -142,7 +139,6 @@ local kind_supply = {
 }
 
 P.SUPPLY_RADIUS = SUPPLY_RADIUS
-P.SUPPLY_SCAN_TICKS = SUPPLY_SCAN_TICKS
 P.owned, P.siblings = base_supply.owned, base_supply.siblings
 P.may_take, P.take_out, P.take_off, P.kit, P.barred = base_supply.may_take, base_supply.take_out, base_supply.take_off, base_supply.kit, base_supply.barred
 P.supply_done = supply_done
