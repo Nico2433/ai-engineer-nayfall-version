@@ -2,13 +2,13 @@
 local rates = require("scripts.core.rates")
 local drills = require("scripts.core.drills")
 local smelter = require("scripts.core.smelter")
-local core_proto = require("scripts.core.proto")
 local containers = require("scripts.core.containers")
 local jobs_find = require("scripts.job.jobs_find")
 local feeders = require("scripts.core.feeders")
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local base_supply = require("scripts.job.base_supply")
+local feed = require("scripts.job.feed")
 local smelts_into = jobs_find.smelts_into
 
 local P = {}
@@ -149,7 +149,7 @@ local function unset(rec, machine, item)
   for _, ore in ipairs(coming(machine)) do
     local name = smelter.recipe_for(machine.force, machine.prototype, ore)
     if name and makes(machine.force.recipes[name], item) then
-      if base_supply.its_own(rec, machine) and core_proto.set_recipe(machine, name) then return nil end
+      if base_supply.its_own(rec, machine) and feed.change_recipe(rec.entity, machine, name) then return nil end
       return "the " .. machine.name .. " at " .. geometry.short_text(machine.position) .. " has no recipe set: set it, or ping it"
     end
   end
