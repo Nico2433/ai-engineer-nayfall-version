@@ -171,8 +171,8 @@ function M.plan(ctx, shape, rw, layers, gate)
       if not bridged then
         for j = 0, len - 1 do
           local q, ent = loop[i + j], ents[i + j]
-          result.open[#result.open + 1] = {x = q.x, y = q.y, why = ent == "claimed" and "that ground is planned for a goal or a building" or ent and ("a " .. ent.name .. " at " .. serpent.line(util.pos(ent.position)) ..
-            " keeps a wall off and units walk over it; no way round within " .. MAX_DETOUR .. " tiles") or "the ground there can't take a wall"}
+          result.open[#result.open + 1] = {x = q.x, y = q.y, why = ent == "claimed" and {code = "wall_claimed"} or ent and {code = "wall_blocked", name = ent.name,
+            at = serpent.line(util.pos(ent.position)), tiles = MAX_DETOUR} or {code = "wall_ground"}}
         end
       end
       i = i + len

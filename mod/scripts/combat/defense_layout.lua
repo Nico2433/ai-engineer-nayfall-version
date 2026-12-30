@@ -173,23 +173,23 @@ end
 -- than the ring, else a ring. Returns the name, the reason, and for a square the half-side it needs.
 function M.choose(surface, force, center, radius, theta, wanted, max_radius)
   if wanted == "ring" or wanted == "square" or wanted == "line" then
-    return wanted, "asked for: " .. wanted, nil
+    return wanted, {code = "layout_asked", shape = wanted}, nil
   end
   if theta then
     local t = M.terrain(surface, center, theta, radius)
     if t.back >= 0.6 then
-      return "line", string.format("the enemies come from one side and %d%% of the ground behind is water or cliff: a line across their way", math.floor(t.back * 100)), nil
+      return "line", {code = "layout_behind", percent = math.floor(t.back * 100)}, nil
     end
     if t.left >= 0.4 and t.right >= 0.4 then
-      return "line", string.format("water or cliff closes both flanks (%d%% and %d%%): a chokepoint, a line across it", math.floor(t.left * 100), math.floor(t.right * 100)), nil
+      return "line", {code = "layout_flanks", left = math.floor(t.left * 100), right = math.floor(t.right * 100)}, nil
     end
   end
   local n, box = M.base_area(surface, force, center, radius * 2.5)
   if n >= 8 and box and box.w >= 1.4 * radius and box.h >= 1.4 * radius and box.w <= 2.5 * box.h and box.h <= 2.5 * box.w then
     local half = math.min(math.max(radius, math.ceil(math.max(box.w, box.h) / 2) + 4), max_radius or 40)
-    return "square", string.format("%d buildings of the base fill about %dx%d tiles: a square round the area", n, math.floor(box.w), math.floor(box.h)), half
+    return "square", {code = "layout_base", buildings = n, w = math.floor(box.w), h = math.floor(box.h)}, half
   end
-  return "ring", theta and "round a point, the enemies' side first (no ground to build a line on, no base area to close in)" or "round a point: no enemy direction is known", nil
+  return "ring", theta and {code = "layout_no_base"} or {code = "layout_no_direction"}, nil
 end
 
 return M
