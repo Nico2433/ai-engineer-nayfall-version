@@ -546,8 +546,8 @@ function P.init(M, shared)
       end
       goal.moving = true
       goals.touch(goal, rec.id)
-      goal.trace[#goal.trace + 1] = why .. ": they move elsewhere"
-      h.tell(rec, "A " .. why .. ", so they move elsewhere.")
+      goal.trace[#goal.trace + 1] = words.say(why) .. ": they move elsewhere"
+      h.tell(rec, "A " .. words.say(why) .. ", so they move elsewhere.")
     end
     local parts = {}
     for _, pl in ipairs(places) do
