@@ -18,6 +18,18 @@ macro_rules! panels {
 const PUT: &str = "tool('insert',{item='solar-panel',count=20,x=6.5,y=0.5})";
 const START: &str = "J.start(rec,'ghosts',{x=41,y=0,radius=8,drills_ready=true})";
 
+macro_rules! far_part {
+    ($chest:literal) => {
+        concat!(
+            $chest,
+            " for i=0,19 do s.create_entity{name='entity-ghost',inner_name='solar-panel',position={11.5+3*(i%5),10.5+3*math.floor(i/5)},force=f} end"
+        )
+    };
+}
+const GHOSTS: &str = "J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=true})";
+const OWN_GHOSTS: &str =
+    "J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=true}) rec.job.auto={}";
+
 const SCENES: &[Scene] = &[
     Scene {
         name: "the walk to a ghost isn't counted as getting its part",
@@ -60,12 +72,32 @@ const SCENES: &[Scene] = &[
         on: false,
         setup: panels!(),
         act: PUT,
-        meanwhile: "if not T.started and rec.job==nil and at(6.5,0.5,'solar-panel')==20 then T.started=true J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=true}) rec.job.auto=true T.job=rec.job end",
+        meanwhile: "if not T.started and rec.job==nil and at(6.5,0.5,'solar-panel')==20 then T.started=true J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=true}) rec.job.auto={} T.job=rec.job end",
         want: &[
             "T.started==true",
             "at(6.5,0.5,'solar-panel')==20",
             "helpers.table_to_json(T.job.skipped):find('an order',1,true)~=nil",
         ],
+    },
+    // (A part of them lying far off, in a chest of the force's production: a player's ghosts walk there, for what the chest has to spare; its own don't.)
+    Scene {
+        name: "half the panels far off, the player's ghosts",
+        on: true,
+        setup: far_part!("fed(118.5,0.5,'solar-panel',10)"),
+        act: GHOSTS,
+        meanwhile: "",
+        want: &[
+            "s.count_entities_filtered{name='solar-panel'}==5",
+            "at(118.5,0.5,'solar-panel')==5",
+        ],
+    },
+    Scene {
+        name: "half the panels far off, ghosts it planned itself",
+        on: true,
+        setup: far_part!("fed(118.5,0.5,'solar-panel',10)"),
+        act: OWN_GHOSTS,
+        meanwhile: "",
+        want: &["at(118.5,0.5,'solar-panel')==10"],
     },
 ];
 
