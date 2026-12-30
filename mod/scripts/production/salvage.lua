@@ -10,6 +10,7 @@
 local research_own = require("scripts.production.research_own")
 local labs = require("scripts.core.labs")
 local techs = require("scripts.knowledge.tech")
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local smelter = require("scripts.core.smelter")
 local crafts = require("scripts.crew.crafts")
@@ -96,24 +97,24 @@ local function get(c)
   local rec, h, todo = c.rec, c.h, c.todo
   local e = rec.entity
   if todo.stuck then return nil end
-  if crafts.busy(rec) and (todo.salvage or #todo.crafts > 0) then return nil, "hand-crafting for the recycler" end
+  if crafts.busy(rec) and (todo.salvage or #todo.crafts > 0) then return nil, {code = "recycler_crafting"} end
   if todo.salvage then
     local from = todo.salvage.ingredients[1].name
     local short = M.BATCH - e.get_item_count(from)
     if short > 0 then return h.mine_near(rec, from, short) end
     h.craft(rec, todo.salvage.name, M.BATCH)
-    return nil, "hand-recycling " .. from
+    return nil, {code = "hand_recycling", item = from}
   end
   if todo.mine then return h.mine_near(rec, todo.mine[1], todo.mine[2]) end
   if todo.smelt then
     local action, why = h.get_items(rec, c.w, {{todo.smelt[1], e.get_item_count(todo.smelt[1]) + todo.smelt[2]}}, "recycler")
     if action or why then return action, why end
-    return nil, "getting " .. todo.smelt[1]
+    return nil, {code = "getting_item", item = todo.smelt[1]}
   end
   if todo.leaf then return false end
   if #todo.crafts > 0 then
     for _, x in ipairs(todo.crafts) do h.craft(rec, x[1], x[2]) end
-    return nil, "hand-crafting for the recycler"
+    return nil, {code = "recycler_crafting"}
   end
   return false
 end
@@ -190,7 +191,7 @@ local function clash(parts, at)
     local box = geometry.box(x - proto.tile_width / 2, y - proto.tile_height / 2, x + proto.tile_width / 2, y + proto.tile_height / 2)
     for _, other in ipairs(boxes) do
       -- (A margin: a 2-wide building on a tile's centre only reaches half into the next.)
-      if geometry.overlaps(box, other.box, 0.1) then return "the " .. p.entity .. " and the " .. other.entity .. " don't fit side by side in this plan" end
+      if geometry.overlaps(box, other.box, 0.1) then return {code = "parts_clash", a = p.entity, b = other.entity} end
     end
     boxes[#boxes + 1] = {box = box, entity = p.entity}
   end
@@ -293,7 +294,7 @@ local function build(c, step, lab)
   step = with_pole(rec, step)
   local parts = {pole = part(step.pole), machine = part(step.machine), power = part(step.power),
     accumulator = part(step.accumulator), lab = part(lab or "lab"), chest = part(step.chest)}
-  if not (parts.pole and parts.machine and parts.power) then return nil, nil, "there's no pole, recycler or power source to set up", "NO_PLACEMENT" end
+  if not (parts.pole and parts.machine and parts.power) then return nil, nil, {code = "recycler_no_parts"}, "NO_PLACEMENT" end
   local planned = {}
   for _, key in ipairs({"pole", "power", "machine", "chest", "accumulator", "lab"}) do
     if parts[key] and (key ~= "lab" or lab) then planned[#planned + 1] = {key = key, entity = parts[key].entity} end
@@ -301,8 +302,8 @@ local function build(c, step, lab)
   local why_not = clash(planned, function(p) return AT[p.key][1], AT[p.key][2] end)
   if why_not then return nil, nil, why_not, "NO_PLACEMENT" end
   local tile, looking = find_site(c, parts)
-  if looking then return nil, nil, "planning the recycler's site" end
-  if not tile then return nil, nil, "no room near home for the recycler, its pole and its power", "NO_PLACEMENT" end
+  if looking then return nil, nil, {code = "recycler_planning"} end
+  if not tile then return nil, nil, {code = "recycler_no_room"}, "NO_PLACEMENT" end
   -- (The site's ground, held from here on for every other search: production/claims.lua.)
   tile.box, tile.parts = geometry.box(tile.x - 2, tile.y - 4, tile.x + 3, tile.y + 4), {}
   for _, key in ipairs({"pole", "power", "machine", "chest", "accumulator", "lab"}) do
@@ -346,8 +347,8 @@ local function build(c, step, lab)
   local s = h.state(rec)
   local counter = holder(rec, s)
   if #places == 0 then counter.site_tries = nil return tile end
-  if todo.leaf then return nil, nil, "a part of the recycler's site needs " .. todo.leaf.item .. ", which only a recycler gives here", "NO_MATERIAL" end
-  if (counter.site_tries or 0) >= M.TRIES then return nil, nil, "the recycler's site couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
+  if todo.leaf then return nil, nil, {code = "recycler_part_leaf", item = todo.leaf.item}, "NO_MATERIAL" end
+  if (counter.site_tries or 0) >= M.TRIES then return nil, nil, {code = "recycler_tries", tries = M.TRIES}, "NO_PLACEMENT" end
   local action, why = get(c)
   if action ~= false then return nil, action, why end
   local how, steps, why = h.stage(rec, c.w, {label = "recycler", places = places, row = "try", as_stands = true})
@@ -389,14 +390,14 @@ local function recycle(c, leaf)
   end
   if busy then
     local stuck = smelter.stalled(r)
-    if stuck then return nil, "waiting: the " .. step.machine .. " holds a craft and " .. stuck end
-    return nil, r.energy > 0 and ("recycling " .. step.from .. " for " .. leaf.item)
-      or ("waiting for the " .. step.power .. " to power the " .. step.machine)
+    if stuck then return nil, {code = "holds_craft", machine = step.machine, stuck = stuck} end
+    return nil, r.energy > 0 and {code = "recycling_for", from = step.from, item = leaf.item}
+      or {code = "waiting_power_machine", power = step.power, machine = step.machine}
   end
   local count = math.min(math.ceil(leaf.n / math.max(step.yield, 0.001)), M.FEED)
   new_todo(c)
   walk(c, step.from, count, 0)
-  if c.todo.leaf then return nil, "waiting: " .. step.from .. " itself only comes out of a recycler" end
+  if c.todo.leaf then return nil, {code = "only_recycler", item = step.from} end
   action, why = get(c)
   if action ~= false then return answer(action, why) end
   return h.round(rec, {h.insert(r, step.from, math.min(count, e.get_item_count(step.from)))}, "feeding " .. step.from .. " to the recycler")
@@ -445,7 +446,7 @@ local function prerequisite(c, goal, goals)
     -- (A trigger the executor does: mine the vault, craft what hand-recycled scrap, mining and crafting give.)
     local code
     a, why, code = h.unlock_advance(rec, c.w, tech, h)
-    if code and not a then goals.block(rec, goal, "NEEDS_RECYCLER", "I can't do " .. tech.name .. " by myself here: " .. tostring(why)) end
+    if code and not a then goals.block(rec, goal, "NEEDS_RECYCLER", "I can't do " .. tech.name .. " by myself here: " .. words.say(why)) end
   end
   if trigger and trigger.type ~= "craft-item" then
     by_executor()
@@ -457,7 +458,7 @@ local function prerequisite(c, goal, goals)
     local cant, code
     a, why, cant, code = M.advance(rec, c.w, {tech = tech.name, recycle = step or {}}, h, h.unlock_advance)
     if code and not trigger then
-      goals.block(rec, goal, code, "I can't do " .. tech.name .. " by myself here: " .. cant)
+      goals.block(rec, goal, code, "I can't do " .. tech.name .. " by myself here: " .. words.say(cant))
     elseif not a and not why then
       if trigger then by_executor() else
         goals.block(rec, goal, "NEEDS_RECYCLER", "I can't do " .. tech.name .. " by myself here (" .. tostring(want) .. " needs a recycler step I can't run)")
@@ -467,7 +468,7 @@ local function prerequisite(c, goal, goals)
   end
   if not a and goal.status ~= "ACTIVE" then return nil end
   if a then a.describe = label .. tostring(a.describe or "working") return a end
-  return nil, label .. tostring(why or "waiting")
+  return nil, words.wrap(why or "waiting", {code = "tech_step", goal = goal.id, tech = tech.name})
 end
 
 -- A recycle goal's next job (cells' decide_goal): the recycler site with the goal's chest built, the recycler
@@ -532,7 +533,7 @@ function M.advance(rec, w, intent, h, unlock)
   end
   -- A small lab technology: its packs made by hand and put into a lab on the recycler's pole.
   if tech.research_unit_count > M.HAND_UNITS then return nil end
-  if crafts.busy(rec) then return nil, "hand-crafting for the lab" end
+  if crafts.busy(rec) then return nil, {code = "lab_crafting"} end
   -- (A copy: the intent is in storage. A lab runs for minutes, so the accumulator is got first.)
   local step = {}
   for k, v in pairs(intent.recycle) do step[k] = v end
@@ -560,7 +561,7 @@ function M.advance(rec, w, intent, h, unlock)
   local lab = util.standing_type(e.surface, nil, "lab", at(tile, "lab"), 0.3)
   if not lab or (rec.built or {})[lab.unit_number] ~= lab then return nil end
   research_own.queue(rec, e.force.technologies[tech.name])
-  if e.force.current_research and e.force.current_research.name ~= tech.name then return nil, "waiting: " .. e.force.current_research.name .. " is being researched" end
+  if e.force.current_research and e.force.current_research.name ~= tech.name then return nil, {code = "being_researched", tech = e.force.current_research.name} end
   local left = math.ceil(tech.research_unit_count * (1 - (e.force.current_research and e.force.research_progress or 0)))
   local steps, list = {}, {}
   for _, i in ipairs(tech.research_unit_ingredients) do
@@ -573,7 +574,7 @@ function M.advance(rec, w, intent, h, unlock)
     if not held then return a, waiting end
   end
   if #steps > 0 then return h.round(rec, steps, "putting science into the lab") end
-  return nil, lab.energy > 0 and ("researching " .. tech.name) or ("waiting for the " .. intent.recycle.power .. " to power the lab")
+  return nil, lab.energy > 0 and {code = "researching", tech = tech.name} or {code = "waiting_power_lab", power = intent.recycle.power}
 end
 
 -- (Kept in the ledger from when it has its place: something of it stands there.)
@@ -621,7 +622,7 @@ goal_kinds.add("recycle", {
         and ("by a sorting cell: a scrap drill drops into the input chest, recyclers and filtered inserters sort it into gears and " .. sorts ..
           "; nothing is carried by hand (the engineer only empties the overflow chests), all of it on lightning power")
         or ("by a sorting cell: the engineer brings scrap by hand into its chest, recyclers and filtered inserters sort it into gears and " .. sorts ..
-          "; the scrap is not an automated feed" .. (R.drill_wait and (" (" .. R.drill_wait .. ")") or
+          "; the scrap is not an automated feed" .. (R.drill_wait and (" (" .. words.say(R.drill_wait) .. ")") or
             (R.expect_drill and "" or " (no scrap drill: electric-mining-drill isn't available here yet, or no scrap patch is near; a cell built after it is, on a patch's edge, gets one)"))))
       or ("by hand-fed recycling (the engineer feeds " .. R.from .. " into its " .. R.machine .. " and carries the " .. goal.item ..
       " to a " .. R.chest .. "); not an automated line")

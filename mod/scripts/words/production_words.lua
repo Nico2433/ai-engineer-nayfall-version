@@ -257,6 +257,97 @@ return {
   outpost_checking = function(r)
     return "checking the " .. r.item .. " outpost's output"
   end,
+  -- The hand-fed recycler's site (salvage.lua).
+  parts_clash = function(r)
+    return "the " .. r.a .. " and the " .. r.b .. " don't fit side by side in this plan"
+  end,
+  recycler_no_parts = function()
+    return "there's no pole, recycler or power source to set up"
+  end,
+  recycler_planning = function()
+    return "planning the recycler's site"
+  end,
+  recycler_no_room = function()
+    return "no room near home for the recycler, its pole and its power"
+  end,
+  recycler_part_leaf = function(r)
+    return "a part of the recycler's site needs " .. r.item .. ", which only a recycler gives here"
+  end,
+  recycler_tries = function(r)
+    return "the recycler's site couldn't be placed after " .. r.tries .. " tries"
+  end,
+  recycler_crafting = function()
+    return "hand-crafting for the recycler"
+  end,
+  hand_recycling = function(r)
+    return "hand-recycling " .. r.item
+  end,
+  getting_item = function(r)
+    return "getting " .. r.item
+  end,
+  -- (`stuck`: a sentence still.)
+  holds_craft = function(r)
+    return "waiting: the " .. r.machine .. " holds a craft and " .. r.stuck
+  end,
+  recycling_for = function(r)
+    return "recycling " .. r.from .. " for " .. r.item
+  end,
+  waiting_power_machine = function(r)
+    return "waiting for the " .. r.power .. " to power the " .. r.machine
+  end,
+  only_recycler = function(r)
+    return "waiting: " .. r.item .. " itself only comes out of a recycler"
+  end,
+  tech_step = function(r, to, say)
+    return "(" .. r.goal .. ", needs " .. r.tech .. ") " .. say(r.because, to)
+  end,
+  lab_crafting = function()
+    return "hand-crafting for the lab"
+  end,
+  being_researched = function(r)
+    return "waiting: " .. r.tech .. " is being researched"
+  end,
+  researching = function(r)
+    return "researching " .. r.tech
+  end,
+  waiting_power_lab = function(r)
+    return "waiting for the " .. r.power .. " to power the lab"
+  end,
+  -- The sorting cell (salvage_sort.lua). `made`: its plates go into an assembler.
+  sorter_no_parts = function()
+    return "there's no pole or power source for the sorting cell"
+  end,
+  sorter_planning = function()
+    return "planning the sorting cell"
+  end,
+  sorter_no_room = function()
+    return "no room near home for the sorting cell"
+  end,
+  sorter_tries = function(r)
+    return "the sorting cell couldn't be placed after " .. r.tries .. " tries"
+  end,
+  drill_wait = function(r)
+    return "the scrap drill needs " .. r.item .. ", which only a recycler gives here (or nothing does): scrap stays hand-carried until the engineer holds the drill"
+  end,
+  sorter_cant_get = function(r)
+    return "waiting: can't get " .. r.item .. " for the sorting cell"
+  end,
+  sorter_overflow_full = function()
+    return "the sorting cell's overflow chest is full and I can't carry more"
+  end,
+  sorting_by_drill = function(r)
+    return "sorting: " .. r.scrap .. " scrap in the chest (a drill mines it, no hand-carrying), " .. r.gears .. " gears and " .. r.plates .. " " .. r.item ..
+      (r.made and " made so far" or " so far")
+  end,
+  sorting_waiting = function(r)
+    return "sorting: " .. r.scrap .. " scrap waiting, " .. r.gears .. " gears and " .. r.plates .. " " .. r.item .. (r.made and " made so far" or " so far")
+  end,
+  scrap_chest_out = function()
+    return "waiting: the sorting cell's scrap chest was taken out; to have it back, resume the goal"
+  end,
+  no_scrap_near = function()
+    return "waiting: no scrap within reach to feed the sorting cell"
+  end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
       "inserter stack research would make it possible"
