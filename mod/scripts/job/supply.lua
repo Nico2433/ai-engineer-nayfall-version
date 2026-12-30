@@ -301,6 +301,7 @@ function P.where(rec, ask)
   local function forces(places, far)
     for _, p in ipairs(places) do
       p.whose, p.far, p.n = "force", far, p.entity.valid and p.avail or 0
+      p.put_away = row.put_away == "left" and p.n > 0 and put_away.holds(rec, p.entity, item)
       p.keeps = spare and p.n > 0 and containers.is_chest(p.entity.type) and spare(p.entity, item, true, true, quality) <= 0 and p.n or 0
     end
     return places
