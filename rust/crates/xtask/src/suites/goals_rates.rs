@@ -218,7 +218,7 @@ async fn body(server: &Server) -> R<()> {
              local asked local h = {smelt_recipe = function() return nil end, search_center = function() return {x = 200000, y = 200000} end, \
                get_items = function() asked = true return nil, 'getting', true end, craft = function() asked = true end, gathers = mod('autopilot').H.gathers} \
              local t = e.force.technologies['automation-science-pack'] t.researched = false for _, r in ipairs({'lab', 'electronic-circuit', 'copper-cable', 'transport-belt', 'iron-gear-wheel'}) do e.force.recipes[r].enabled = true end \
-             local _, why, code = mod('unlock').advance(rec, {}, t, h) rec.auto.home = home rcon.print(tostring(code) .. ' ' .. tostring(asked) .. ' ' .. tostring(why))",
+             local _, why, code = mod('unlock').advance(rec, {}, t, h) rec.auto.home = home rcon.print(tostring(code) .. ' ' .. tostring(asked) .. ' ' .. tostring(why and mod('words.init').say(why)))",
         )
         .await?;
     check!(
