@@ -179,7 +179,7 @@ local function start(rec, args)
       if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
       local why = core_proto.recipe_refusal(target.prototype, recipe, target.surface)
       if why then util.fail(why) end
-      if not core_proto.set_recipe(target, args.recipe) then util.fail("The " .. target.name .. " can't be set to " .. args.recipe) end
+      if not smelter.change_recipe(rec.entity, target, args.recipe) then util.fail("The " .. target.name .. " can't be set to " .. args.recipe) end
     end
   end
   -- (`gun_part`, a turret's load by the engineer's own doing (tag "ammo"): its own gun keeps its magazines.)

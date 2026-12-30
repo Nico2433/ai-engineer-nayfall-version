@@ -68,10 +68,11 @@ function M.recipe_refusal(p, recipe, surface)
 end
 
 -- Sets `machine` to `recipe`: whether it has it now, read back from the machine (set_recipe raises nothing for one it can't take).
+-- Second, what that took out of it (modules the new one doesn't allow), the caller's to keep: core/smelter.lua `change_recipe`.
 function M.set_recipe(machine, recipe)
-  local ok = pcall(machine.set_recipe, recipe)
+  local ok, out = pcall(machine.set_recipe, recipe)
   local now = ok and machine.get_recipe()
-  return now ~= nil and now ~= false and now.name == recipe
+  return now ~= nil and now ~= false and now.name == recipe, ok and out or nil
 end
 
 -- Whether item prototype `item` burns in `categories` (a burner's fuel_categories: a set by name).

@@ -111,6 +111,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - Setting a machine's recipe to hand-feed it destroyed modules the new recipe didn't allow; they go to its pack now.
     - What it has written in the chat window (its corpse, gear it can't put away) isn't said again by the AI, and its corpse lines follow your language (English, Spanish).
     - A wall lost doesn't count as a fight going badly; your base is told of apart from the engineer itself. When it stands still waiting for what it asked of you, it says so, and what it asks reaches the game chat while its window is shut.
     - It speaks once when a fight starts and once more if it goes badly, not at every bite, and says how a bad one ended.
