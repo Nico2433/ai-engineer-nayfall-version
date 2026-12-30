@@ -294,11 +294,11 @@ function D.roles(facts)
   end
   -- Every gun weighed and what it came to (the arm says it: why a gun in a chest wasn't taken is read from here, not guessed).
   local considered = {}
-  local function weighed(p, why) considered[#considered + 1] = {gun = p.name, ammo = p.ammo, dps = math.floor(p.dps + 0.5), range = p.range, enough = p.enough, kept = why} end
+  local function weighed(p, role) considered[#considered + 1] = {gun = p.name, ammo = p.ammo, dps = math.floor(p.dps + 0.5), range = p.range, enough = p.enough, kept = role} end
   for _, p in ipairs(plains) do
-    local why = (p == general and "general") or (priority and p.name == priority.name and "priority") or (backup and p.name == backup.name and "backup")
+    local role = (p == general and "general") or (priority and p.name == priority.name and "priority") or (backup and p.name == backup.name and "backup")
       or (p == spare and "spare") or "left out"
-    weighed(p, why)
+    weighed(p, role)
   end
   if area then weighed(area, "area") end
   table.sort(considered, function(a, b) if a.dps ~= b.dps then return a.dps > b.dps end return a.gun < b.gun end)

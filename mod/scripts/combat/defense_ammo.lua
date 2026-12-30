@@ -95,10 +95,10 @@ local function can_craft(e, name)
 end
 -- Whether making `name` now takes only what is spare: nothing is saved up for a goal, the turrets aren't short of ammo (ammo first),
 -- and what is held and nobody else's (crafts.spare) covers two of it (so the last set of materials stays for whatever needs it).
-local function surplus_ok(rec, name)
+local function surplus_ok(rec, name, way)
   if defense.plates_for_rounds(rec) then return false end
   if jobs.saving_plates and jobs.saving_plates(rec) then return false end
-  return crafts.spare(rec, name, 2) == 2
+  return crafts.spare(rec, name, 2, way) == 2
 end
 -- Orders hand-crafting (crew/crafts.lua). `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
 local function craft(rec, name, count, quiet, by)

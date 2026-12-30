@@ -554,7 +554,9 @@ function M.set_aside(id, requests, tick)
     if not requests[key] then
       if v.owner then
         if not said[v.owner] then said[v.owner] = true; waits[#waits + 1] = v.owner end
-      elseif v.cant or v.sticky then cant[#cant + 1] = v.why
+      elseif v.cant or v.sticky then
+        -- (Several steps set aside for one reason: said once.)
+        if not said[v.why] then said[v.why] = true; cant[#cant + 1] = v.why end
       else again[#again + 1] = (key:gsub(":", " ", 1)) end
     end
   end

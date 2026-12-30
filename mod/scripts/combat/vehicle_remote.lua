@@ -6,6 +6,7 @@
 -- not character") and its guns don't fire by themselves, so nothing is attacked by remote; trains stay out.
 -- A part of vehicle.lua.
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local locate = require("scripts.core.where")
 local sorted = require("scripts.core.sorted")
 local danger = require("scripts.knowledge.danger")
@@ -146,7 +147,7 @@ function M.gather(rec, args)
         if v.entity_label and v.entity_label:lower() == key then consider(v, true) found = true end
       end
     end
-    if not found then left[#left + 1] = {vehicle = name, why = "I know of none by that name here"} end
+    if not found then left[#left + 1] = {vehicle = name, why = {code = "remote_unknown_name"}} end
   end
   if args.selected then
     local asker = util.asking(rec)
@@ -182,18 +183,19 @@ function M.start_group(rec, args, target)
     local why = M.refusal(rec, v)
     if not why then
       local a = danger.assess_route(v.surface, v.position, target, v.force, true)
-      if a.level == "deadly" then why = "its way there is too dangerous (" .. danger.describe(a) .. ")" end
+      if a.level == "deadly" then why = {code = "remote_way_deadly", danger = danger.describe(a)} end
     end
     if why then left[#left + 1] = {vehicle = v.entity_label or route.name(v), at = util.pos(v.position), why = why}
     else ready[#ready + 1] = v end
   end
+  for _, l in ipairs(left) do l.why = words.say(l.why) end
   if #ready == 0 then
     -- (`all` with no spidertron to look at leaves nothing out, so there is no reason of one vehicle's to give.)
-    local why = reasons(left)
-    if why == "" then
-      why = args.vehicle and args.vehicle ~= "spidertron" and "only spidertrons can be sent together" or "there is no spidertron of yours here"
+    local each = reasons(left)
+    if each == "" then
+      each = words.say(args.vehicle and args.vehicle ~= "spidertron" and {code = "remote_only_spidertrons"} or {code = "remote_no_spidertron"})
     end
-    util.fail("None can be sent. " .. why)
+    util.fail("None can be sent. " .. each)
   end
   local names = {}
   for _, v in ipairs(memory.given(rec)) do names[v.entity.unit_number] = v.label end
@@ -212,7 +214,7 @@ function M.tick_group(rec, job)
   for _, m in ipairs(job.members) do
     if not m.ended then
       if not m.vehicle.valid then
-        m.ended, m.why = true, "it is gone"
+        m.ended, m.why = true, {code = "remote_gone"}
       else
         local ok, result = pcall(M.tick, rec, m, m.vehicle)
         if not ok then util.unexpected("remote vehicle", result) end
@@ -229,7 +231,7 @@ function M.tick_group(rec, job)
   if going then return nil end
   local arrived, not_arrived = {}, {}
   for _, m in ipairs(job.members) do
-    if m.why then not_arrived[#not_arrived + 1] = {vehicle = m.name, why = m.why}
+    if m.why then not_arrived[#not_arrived + 1] = {vehicle = m.name, why = words.say(m.why)}
     else arrived[#arrived + 1] = {vehicle = m.name, position = util.pos(m.vehicle.position)} end
   end
   if #arrived == 0 then util.fail("None arrived. " .. reasons(not_arrived)) end

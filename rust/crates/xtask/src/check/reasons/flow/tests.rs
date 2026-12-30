@@ -100,3 +100,36 @@ end
 "#;
     assert_eq!(found(&[("user", user)]), [(12, "said".to_string())]);
 }
+
+/// What a function handed to a wrapper answers with comes back out of the wrapper (`acquire`'s wait came this way, from a
+/// drill's build under `util.during`, and was joined to words).
+#[test]
+fn a_reason_from_a_function_handed_to_a_wrapper_is_followed() {
+    let user = r#"local util = require("scripts.core.util")
+local lines = require("scripts.production.lines")
+local function build(rec)
+  return nil, {code = "no_room"}
+end
+local function outlet(rec)
+  local action, why = util.during(rec, "planning", true, build, rec)
+  return action, why
+end
+local function f(O)
+  local _, why = outlet(O)
+  log("needs: " .. why)
+  local _, a = site.scanning(build, O)
+  log(a .. ".")
+  local ok, _, b = pcall(lines.pick_belt, O)
+  log(b .. ".")
+  local _, c = M.nested(O, function() return nil, {code = "x"} end)
+  log(c .. ".")
+  local _, _, d = xpcall(build, note, O)
+  log(d .. ".")
+  local ok2, e = pcall(build, O)
+  log(tostring(ok2) .. e)
+end
+"#;
+    let named = found(&[("lines", LINES), ("user", user)]);
+    let lines: Vec<usize> = named.iter().map(|x| x.0).collect();
+    assert_eq!(lines, [12, 14, 16, 18, 20], "{named:?}");
+}

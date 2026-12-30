@@ -90,6 +90,35 @@ async fn played(server: &Server) -> R<()> {
         }
     }
     check!(case, wrong.is_empty(), "{}", wrong.join("; "));
+    same_after_a_shot(server, case).await
+}
+
+/// A standing worm that outranges the gun is walked up to: the walk is still to come, so a shot just fired (which slows the
+/// legs for a moment) changes nothing in what is said of the fight.
+async fn same_after_a_shot(server: &Server, case: &str) -> R<()> {
+    let ask = "local r=storage.engineers[0] local _,why=mod('match').meets(r,storage.worm,'together') \
+        rcon.print(helpers.table_to_json{speed=r.entity.character_running_speed,why=why or {}})";
+    say(server, &format!("{STAGE} set('heavy-armor','submachine-gun','piercing-rounds-magazine') storage.worm=crowd({{{{'medium-worm-turret',1,45}}}},true) rcon.print(1)")).await?;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let rest: Value = serde_json::from_str(&say(server, ask).await?).map_err(|e| e.to_string())?;
+    say(server, "local e=storage.engineers[0].entity local t=e.surface.create_entity{name='small-worm-turret',position={-14,0},force='enemy'} \
+        storage.dummy=t e.shooting_state={state=defines.shooting.shooting_enemies,position=t.position} rcon.print(1)").await?;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let shot: Value = serde_json::from_str(
+        &say(server, &format!("storage.dummy.destroy() storage.engineers[0].entity.shooting_state={{state=defines.shooting.not_shooting}} {ask}")).await?,
+    )
+    .map_err(|e| e.to_string())?;
+    println!("{case}: a worm, at rest {rest}, just after a shot {shot}");
+    check!(
+        case,
+        shot["speed"].as_f64() < rest["speed"].as_f64(),
+        "the scene's shot slows the legs: {rest} then {shot}"
+    );
+    check!(
+        case,
+        rest["why"] == shot["why"] && rest["why"]["code"].is_string(),
+        "a walk still to come is the same after a shot: {rest} then {shot}"
+    );
     Ok(())
 }
 

@@ -1,6 +1,7 @@
 -- Getting what a step needs: craft, queue the crafting, and get_items (held, made by hand, mined, taken from chests).
 
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local facade = require("scripts.job.jobs_shared").facade
 local smelter = require("scripts.core.smelter")
 local feed = require("scripts.job.feed")
@@ -733,6 +734,7 @@ local function get_items(rec, w, list, label, opts)
   end
   if next(raw) then
     local action, why, wait_code = acquire(rec, w, raw)
+    why = why and words.say(why) -- (joined to words below, until this file's reasons are codes)
     if action then action.describe = label .. ": " .. action.describe end
     local unmade = rec.unmade
     if why and unmade and unmade.tick == game.tick and why:find(unmade.text, 1, true) then

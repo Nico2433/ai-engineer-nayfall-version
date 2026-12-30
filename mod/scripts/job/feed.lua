@@ -133,8 +133,9 @@ end
 --   kept(machine, name)  only a hand machine of ours makes it, and this is none
 -- The `ask` of one that shares nothing with a round: what is held of the world's fuel, looked for round `center`.
 function M.asked(rec, world, center)
+  local way = crafts.on_the_way(rec)
   return {world = world, spare = {[world] = rec.entity.get_item_count(world)}, quality = {},
-    free = function(name) return crafts.free(rec, name, "kit") end, center = function() return center end}
+    free = function(name) return crafts.free(rec, name, "kit", way) end, center = function() return center end}
 end
 
 local function spare(ask, e, name, filter)

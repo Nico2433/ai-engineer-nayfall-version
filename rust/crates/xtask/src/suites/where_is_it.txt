@@ -19,7 +19,6 @@ ghosts	ground	not
 ghosts	own belt	not
 ghosts	own machine, making it	not
 ghosts	own car	told
-ghosts	own chest an order filled	not
 ghosts	own chest feeding a machine that uses it	silent
 ghosts	kit chest	silent
 parts	hand queue	not
@@ -74,11 +73,9 @@ goal parts	own car	not
 blueprint bill	ground	not
 blueprint bill	own belt	not
 blueprint bill	own car	not
-blueprint bill	own chest an order filled	not
 ghosts counted	ground	not
 ghosts counted	own belt	not
 ghosts counted	own car	not
-ghosts counted	own chest an order filled	not
 planning	ground	not
 planning	own belt	not
 planning	own car	not
