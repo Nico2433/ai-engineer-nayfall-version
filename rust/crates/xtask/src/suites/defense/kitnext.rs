@@ -287,23 +287,11 @@ pub(super) async fn craft_sources(server: &Server) -> R<()> {
         done.contains("40 wood from the kit chest"),
         "the owner's craft takes from the kit chest and says so: {done}"
     );
-    // The 60 left are short of 40 chests: refused, nothing is taken, and nothing is said to have been.
-    // (The first ask may only start a look through the base: its job is waited out and it is asked again.)
-    let mut refused = craft_done(server, &mut feed, 40).await?;
-    if refused.contains("looking through") {
-        refused = craft_done(server, &mut feed, 40).await?;
-    }
-    println!("refused: {refused}");
-    check!(
-        case,
-        refused.contains("enough to be had") && !refused.contains("from the kit chest"),
-        "a refused craft doesn't say it took from the kit chest: {refused}"
-    );
     // Two fed chests a hundred tiles off, neither holding enough alone.
     modl(
         server,
         &format!(
-            "storage.kit_chest.destroy() storage.base_supply=nil local r=storage.engineers[0] r.own_view=nil r.memory=nil local e={E} e.clear_items_inside() local s=e.surface \
+            "storage.kit_chest.destroy() local r=storage.engineers[0] r.memory=nil local e={E} e.clear_items_inside() local s=e.surface \
              storage.far={{}} for i,y in ipairs({{0.5,12.5}}) do s.create_entity{{name='transport-belt',position={{98.5,y}},force='player'}} \
              s.create_entity{{name='burner-inserter',position={{99.5,y}},direction=defines.direction.west,force='player'}} \
              local c=s.create_entity{{name='steel-chest',position={{100.5,y}},force='player'}} c.insert{{name='wood',count=150}} storage.far[i]=c end rcon.print(1)"
@@ -335,6 +323,28 @@ pub(super) async fn craft_sources(server: &Server) -> R<()> {
         case,
         done.contains("-100") && done.contains("nothing fills or empties it"),
         "the refusal names the chest and why: {done}"
+    );
+    // (Last: it leaves the base looked through.) A kit chest short of the wood: refused, nothing is taken, and nothing is said to
+    // have been.
+    modl(
+        server,
+        &format!(
+            "local r=storage.engineers[0] local e={E} e.clear_items_inside() for _,c in ipairs(e.surface.find_entities_filtered{{name='steel-chest'}}) do c.destroy() end \
+             r.memory=nil local c=e.surface.create_entity{{name='steel-chest',position={{4.5,0.5}},force='player'}} c.insert{{name='wood',count=60}} \
+             mod('memory').designate(r,c,'kit',{{name='materials'}}) rcon.print(1)"
+        ),
+    )
+    .await?;
+    // (The first ask may only start a look through the base: its job is waited out and it is asked again.)
+    let mut refused = craft_done(server, &mut feed, 40).await?;
+    if refused.contains("looking through") {
+        refused = craft_done(server, &mut feed, 40).await?;
+    }
+    println!("refused: {refused}");
+    check!(
+        case,
+        refused.contains("enough to be had") && !refused.contains("from the kit chest"),
+        "a refused craft doesn't say it took from the kit chest: {refused}"
     );
     Ok(())
 }
