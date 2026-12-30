@@ -2,6 +2,7 @@
 -- and the sums it stands on. It reads, and changes nothing. A sally, a hunt and an order ask "apart" (the units of a whole radius
 -- don't come at once: crowd by crowd); what is already coming at it is asked "together".
 local arms = require("scripts.knowledge.arms")
+local motion = require("scripts.crew.motion")
 local geometry = require("scripts.core.geometry")
 local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
@@ -90,8 +91,6 @@ end
 -- zone of its rounds before it is down. nil and the enemy's name: the gun can't hurt it.
 local function expected(e, gun, units)
   local kinds, line = {}, {}
-  -- (On foot to what stands: its own pace.)
-  local pace = math.max(e.character_running_speed * 60, 1)
   for i, u in ipairs(units) do
     local k = kinds[u.name]
     if k == nil then
@@ -118,7 +117,7 @@ local function expected(e, gun, units)
     if u.lost and t > u.lost then return math.huge, t end
     if k.speed == 0 then
       -- (Walked into from its range to the gun's, then shot from there; its range is from its edge, three tiles more.)
-      local walk = math.max(0, k.range - gun.reach + 1) / pace
+      local walk = motion.walk_seconds(e, math.max(0, k.range - gun.reach + 1)) -- (on foot to what stands)
       total = total + k.dps * (walk + (k.range + 3 >= math.min(u.d, gun.reach - 1) and u.kill or 0))
     else total = total + k.dps * math.max(0, t - u.at) end
     total = total + k.death / 2
