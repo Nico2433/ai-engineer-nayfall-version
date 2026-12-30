@@ -551,7 +551,6 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         "armfull",
         "armrole",
         "armpays",
-        "armwaiting",
         "kitmade",
         "armmade",
         "armtwo",
@@ -564,6 +563,23 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         let mut o = StartOptions::port(ports::DEFENSE_ARMCHESTS);
         o.space_age = true;
         session.server(o, levels).await?;
+    }
+    // (Its own world: it is saved in the middle of the wait and loaded again.)
+    if wanted("armwaiting") {
+        let mut o = StartOptions::port(ports::DEFENSE_ARMCHESTS);
+        o.space_age = true;
+        let save = crate::suites::util::OwnSave::new("armwaiting-save")?;
+        session
+            .server(o.clone(), async |server: &Server| {
+                let mut feed = Feed::new(server.game("defense-levels"));
+                start(server, &mut feed).await?;
+                reset(server, &mut feed).await?;
+                read::hand::waits(server).await?;
+                server.keep_save(&save).await
+            })
+            .await?;
+        o.save = Some(save.to_path_buf());
+        session.server(o, read::hand::loaded).await?;
     }
     read::tables(session).await
 }

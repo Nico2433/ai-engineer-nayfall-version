@@ -167,10 +167,14 @@ pub(super) async fn pays(server: &Server, feed: &mut Feed, bad: &mut Vec<String>
     Ok(())
 }
 
-/// Its own assembler is making the magazines: its upkeep takes without waiting there; an order waits, says where and for what, and an
-/// enemy near ends the wait.
-pub(super) async fn waiting(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
-    reset(server, feed).await?;
+/// The wait, what it says and how often it has said it.
+const SEEN: &str = "local r=storage.engineers[0] local c=r.job and r.job.current local n=0 \
+    for _,l in ipairs(storage.chat_log[r.id] or {}) do if l.text:find('^I\'m waiting') then n=n+1 end end \
+    rcon.print((c and c.collect and not c.no_wait and c.said and c.describe or 'not waiting')..' / told '..n)";
+
+/// Its own assembler is making the magazines: its upkeep takes without waiting there; an order waits and says where and for what.
+/// Left waiting, for `loaded`.
+pub(in super::super) async fn waits(server: &Server) -> R<()> {
     modl(
         server,
         "local r=storage.engineers[0] local e=r.entity local x,y=e.position.x,e.position.y \
@@ -187,28 +191,33 @@ pub(super) async fn waiting(server: &Server, feed: &mut Feed, bad: &mut Vec<Stri
          local own=waits(false) local order,steps=waits(true) mod('jobs').start(r,'steps',{steps=steps}) rcon.print(own..' '..order)",
     )
     .await?;
-    const SEEN: &str = "local r=storage.engineers[0] local c=r.job and r.job.current rcon.print(c and c.collect and not c.no_wait and c.said and c.describe or 'not waiting')";
     wait_ticks(server, 60).await?;
     let waiting = modl(server, SEEN).await?;
-    modl(server, "local e=storage.engineers[0].entity assert(e.surface.create_entity{name='small-biter',position={e.position.x+25,e.position.y},force='enemy'})").await?;
+    println!("read\tarmwaiting\t{} | {}", plans.trim(), waiting.trim());
+    check!(
+        "defense/armwaiting",
+        plans.trim() == "0 1"
+            && waiting.starts_with("waiting at the assembling-machine-1")
+            && waiting.trim().ends_with("/ told 1"),
+        "upkeep doesn't wait, an order does and says so: {plans} | {waiting}"
+    );
+    Ok(())
+}
+
+/// The save of that, loaded: it waits on, has not said it again, and an enemy near still ends it.
+pub(in super::super) async fn loaded(server: &Server) -> R<()> {
+    wait_ticks(server, 120).await?;
+    let on = modl(server, SEEN).await?;
+    modl(server, "local e=storage.engineers[0].entity assert(e.surface.create_entity{name='small-biter',position={e.position.x+25,e.position.y},force='enemy'}) rcon.print(1)").await?;
     wait_ticks(server, 10).await?;
     let after = modl(server, SEEN).await?;
-    println!(
-        "read\tarmwaiting\t{} | {} | {}",
-        plans.trim(),
-        waiting.trim(),
-        after.trim()
+    println!("read\tarmwaiting\tloaded: {} | {}", on.trim(), after.trim());
+    check!(
+        "defense/armwaiting",
+        on.starts_with("waiting at the assembling-machine-1")
+            && on.trim().ends_with("/ told 1")
+            && after.trim() == "not waiting / told 1",
+        "the wait goes on after a load, told once, and still ends: {on} | {after}"
     );
-    if plans.trim() != "0 1"
-        || !waiting.starts_with("waiting at the assembling-machine-1")
-        || after.trim() != "not waiting"
-    {
-        bad.push(format!(
-            "armwaiting: {} | {} | {}",
-            plans.trim(),
-            waiting.trim(),
-            after.trim()
-        ));
-    }
     Ok(())
 }
