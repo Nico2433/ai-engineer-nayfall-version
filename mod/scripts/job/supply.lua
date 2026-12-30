@@ -101,14 +101,14 @@ end
 
 -- How many of `item` the force's chests past what the view reads would give a take of `need`: the getting goes to them.
 -- `trip` ({found = {}, from = places}): where the counted ones stand is added to `found`; one near a place of `from` counts too,
--- the getter passing there for the rest of the bill.
-function P.beyond(rec, item, need, skip, trip)
+-- the getter passing there for the rest of the bill. `walks`: what is near doesn't cover it, so the getter does go to them.
+function P.beyond(rec, item, need, skip, trip, walks)
   local n = 0
   -- (Its own key: a count reads all of them, a take stops at the first that has enough.)
   for _, src in ipairs(base_supply.far(rec, item, math.huge, skip, chests_with, "|bill", true)) do
     local at = src.entity.position
     local goes = base_supply.going(rec, src.entity, item, need, src.avail) ~= nil
-    if goes and trip then trip.found[#trip.found + 1] = at end
+    if goes and walks and trip then trip.found[#trip.found + 1] = at end
     for _, p in ipairs(trip and not goes and trip.from or {}) do goes = goes or util.distance(p, at) <= base_supply.WALK end
     if goes then n = n + src.avail end
   end

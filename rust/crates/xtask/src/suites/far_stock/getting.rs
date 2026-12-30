@@ -118,6 +118,16 @@ fn scenes() -> Vec<Scene> {
                 "T.lack=='20 iron-plate' or tostring(T.lack)",
             ],
         ),
+        scene(
+            "a far chest of what lies near too is no walk: what is by it alone is left, and the bill says so",
+            "storage.base_supply=nil storage.standing=nil fed(-10.5,-10.5,'iron-gear-wheel',100) fed(-150.5,-0.5,'iron-gear-wheel',500) fed(-150.5,8.5,'copper-plate',20)",
+            asks!("{{'iron-gear-wheel',5},{'copper-plate',20}}"),
+            &[
+                "T.lack=='20 copper-plate' or tostring(T.lack)",
+                "e.get_item_count('iron-gear-wheel')>=5",
+                "e.get_item_count('copper-plate')==0",
+            ],
+        ),
     ]
 }
 
