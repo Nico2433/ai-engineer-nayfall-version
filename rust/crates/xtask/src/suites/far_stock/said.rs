@@ -464,6 +464,17 @@ fn scenes() -> Vec<Scene> {
             "",
             &["at(12.5,8.5)==40", "e.get_item_count('iron-chest')==0"],
         ),
+        scene(
+            "belts out of view are counted, the nearest named",
+            false,
+            "for _,x in ipairs({10,60,61,80}) do s.create_entity{name='transport-belt',position={x+0.5,0.5},force=f} end",
+            "",
+            "",
+            &[
+                "(function() local r=mod('tools').run(rec.id,'observe',{}) for _,k in ipairs((r.result or r).buildings_further_away or {}) do \
+                if k.name=='transport-belt' then return k.count==3 and k.nearest.x==60.5 end end return false end)()",
+            ],
+        ),
         // (A craft waiting in the queue keeps its plates: the same asked again fetches its own.)
         scene(
             "the same craft asked again while the first waits",
