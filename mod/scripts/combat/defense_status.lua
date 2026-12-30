@@ -45,6 +45,12 @@ local function robots_count(rec)
   return n
 end
 
+-- What observe says while an evade lasts.
+function M.attack_state(rec)
+  local job = rec.job
+  if job and job.kind == "evade" then return job.stance .. (job.to and (" toward " .. job.to) or "") end
+end
+
 function M.status(rec)
   local e = rec.entity
   local turrets = owned(rec, arms.DEFENDER_SET)
@@ -105,7 +111,7 @@ local function equip_all(rec, args)
   local items = M.kit.vehicle_items_at_hand and M.kit.vehicle_items_at_hand(rec) or {}
   result.vehicle_items = #items > 0 and items or nil
   -- A vehicle's gun that could fire area ammo nothing at hand holds: said, with what it would do more.
-  local v = M.arm_vehicle and M.arm_vehicle(rec, args.vehicle)
+  local v = M.arm_vehicle and M.arm_vehicle(rec, args.vehicle, args.chosen)
   result.area_ammo = v and M.area_gap(rec, v, nil) or nil
   -- (`args.tell`: the model's own `arm`; it reads every container, so no other caller asks.)
   result.better = args.tell and M.better(rec, args) or nil
@@ -120,6 +126,10 @@ local function say_left(report, wants)
 end
 local LOOKING = "the base round here is still being looked through: call arm again in a moment for what it may hold"
 local RIDE_MIN = 60 -- tiles: farther than this to the chests and a vehicle by it, it rides
+-- The step that gets what one entry of the fetch plan asks for.
+local function take(w)
+  return w.step or {action = "take", item = w.item, count = w.count, x = w.x, y = w.y, tag = "arm", expect_unit = w.unit}
+end
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
 -- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
 function M.arm_up(rec, args)
@@ -208,7 +218,7 @@ function M.arm_up(rec, args)
     steps[#steps + 1] = st
   end
   for _, w in ipairs(wants) do
-    steps[#steps + 1] = w.step or {action = "take", item = w.item, count = w.count, x = w.x, y = w.y, tag = "arm", expect_unit = w.unit}
+    steps[#steps + 1] = take(w)
     before[w.item] = main.get_item_count(w.item)
     listed[#listed + 1] = w.item .. " x" .. w.count
   end
@@ -270,10 +280,35 @@ local function lacking(job, wants)
   end
   return out[1] and out or nil
 end
+-- A clear that waits says which vehicle it would fight from, with what has just been fetched (its kind's `vehicle`): that one is armed.
+-- With a grid the fetch plan didn't know of, what it takes is fetched first: true then, its steps and another equip step on the list.
+local function for_the_waiting(rec, sub)
+  local step, job = sub.step, rec.job
+  if sub.asked or step.args.chosen then return false end
+  sub.asked = true
+  local after = job.then_job
+  local kind = after and jobs.kinds[after.kind]
+  local v = kind and kind.vehicle and kind.vehicle(rec, after)
+  if not v then return false end
+  step.args.chosen = v
+  local had = step.wants.vehicle
+  if not v.grid or (had and had.entity == v) or M.kit.chased(rec) or not jobs.may_leave(rec) then return false end
+  step.vehicle = v
+  local more = M.kit.fetch_plan(rec, nil, step.args.vehicle, nil, nil, v)
+  if not more[1] then return false end
+  for _, w in ipairs(more) do job.steps[#job.steps + 1] = take(w) end
+  -- (The last equip step answers for both trips: what came short, and what goes back where it came from.)
+  for i, w in ipairs(step.wants) do table.insert(more, i, w) end
+  for name in pairs(step.wants.feeds or {}) do more.feeds[name] = true end
+  more.left_better, more.no_room = step.wants.left_better, more.no_room or step.wants.no_room
+  job.steps[#job.steps + 1] = {action = "equip", tag = "arm", args = step.args, wants = more, before = {}, vehicle = v}
+  return true
+end
 jobs.kinds.equip = {
   start = function(_, step) return {step = step, describe = "equipping"} end,
   tick = function(rec, sub)
     local step, job = sub.step, rec.job
+    if for_the_waiting(rec, sub) then return {equipped = true} end
     if not beside_vehicle(rec, sub) then return nil end
     -- (Equipping, then the report and what goes back in the next tick: together they took 100 ms in a big base.)
     if not sub.report then
