@@ -187,6 +187,13 @@ pub(super) async fn stop_rounds(server: &Server) -> R<()> {
     )
     .await?;
     wait_ticks(server, 600).await?;
+    // (Asked alone first: `ask` needs a body, and a dead engineer would end the case in a Lua error.)
+    let body = modj(server, "local e=storage.engineers[0].entity rcon.print(helpers.table_to_json({died=not (e and e.valid)}))").await?;
+    check!(
+        "defense/stoprounds",
+        body["died"] == false,
+        "no trip to a sure death: it went and died on the way: {body}"
+    );
     let deadly = ask(server, now).await?;
     read(case, "bitten with sure death round the chest", &deadly);
     check!(
