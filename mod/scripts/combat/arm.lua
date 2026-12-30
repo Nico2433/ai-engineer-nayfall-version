@@ -2,7 +2,7 @@
 -- kind, with its own end. `defense = "arm"` stays on the job: it is what the others ask of it.
 -- After equipping, what it still lacks is fetched and made the way `craft` does it, and equipped once more (`M.more`). That is waited for
 -- on an order to arm; with another job waiting behind the arming, only the rounds of a gun that hits what is next to it are. Such a wait
--- ends with enemies near, and as any job: a flight goes over it, a new order replaces it. A rescue arms with what it holds.
+-- ends with enemies near, after BOUND at the latest, and as any job: a flight goes over it, a new order replaces it. A rescue arms with what it holds.
 local util = require("scripts.core.util")
 local job_chain = require("scripts.core.job_chain")
 local handcraft = require("scripts.core.handcraft")
@@ -18,13 +18,15 @@ local M = {}
 
 local LONG = 2 * 60 * 60 -- ticks of hand work: what takes more isn't begun by itself
 local ROUNDS = 2 -- times it fetches and makes: the second for what the first one's gun or armor turns out to want
+local BOUND = 3 * 60 * 60 -- ticks all the fetching and making of one arming may take, whatever it stands behind
 
 local function chased(rec) return shared.kit.chased(rec) end
 
-local function hand_ticks(e, name, n)
+-- Ticks of hand work in `crafts`, {recipe, count} each.
+local function hand_ticks(e, crafted)
   local ticks = 0
-  for _, c in ipairs(handcraft.expand(e, {{name, n}}).crafts) do ticks = ticks + prototypes.recipe[c[1]].energy * c[2] * 60 end
-  return ticks / (1 + e.force.manual_crafting_speed_modifier + e.character_crafting_speed_modifier)
+  for _, c in ipairs(crafted) do ticks = ticks + prototypes.recipe[c[1]].energy * c[2] * 60 end
+  return ticks / handcraft.speed(e)
 end
 
 -- Whether `ammo` in `gun` hits what is next to it.
@@ -65,34 +67,63 @@ function M.more(rec, step, report, to_make)
     report.missing = report.missing or {}
     report.missing[#report.missing + 1] = text
   end
-  -- Fetched or made, `n` of the first of `of` that can be had: its steps go on the list. Returns its name.
+  -- (The two minutes count what the hands have queued already, and what this arming has planned.)
+  local queued, planned = crafts.hand_seconds(rec) * 60, 0
+  local function after(what, ticks)
+    return what .. " would be made after what I'm crafting now, about " .. math.ceil(ticks / 3600) .. " minutes: ask me again then"
+  end
+  -- Fetched or made, `n` of the first of `of` that can be had: its steps go on the list. Returns its name; second, whether what kept it
+  -- from it has been said.
   local function get(of, n)
     local long, why
     for _, name in ipairs(of) do
-      if crafts.pending(rec, name) then return name end
-      local ticks = hand_ticks(e, name, n)
-      if ticks > LONG then
-        long = long or (name .. " could be made, about " .. math.ceil(ticks / 3600) .. " minutes: ask me to craft it")
+      if crafts.pending(rec, name) then
+        if queued <= LONG then return name end
+        long = long or after(name, queued)
       else
-        local plan, _, _, told = jobs.plan_gather(rec, {{name, e.get_item_count(name) + n}}, true)
-        if plan then
-          for _, s in ipairs(plan) do steps[#steps + 1] = s end
-          return name
+        local ticks = hand_ticks(e, handcraft.expand(e, {{name, n}}).crafts)
+        if ticks > LONG then
+          long = long or (name .. " could be made, about " .. math.ceil(ticks / 3600) .. " minutes: ask me to craft it")
+        else
+          local list = {{name, e.get_item_count(name) + n}}
+          local plan, _, _, told = jobs.plan_gather(rec, list, true, nil, true) -- (held: nothing is reserved yet)
+          if plan then
+            local crafted = {}
+            for _, s in ipairs(plan) do
+              if s.action == "craft" then crafted[#crafted + 1] = {s.recipe, s.count} end
+            end
+            local made = hand_ticks(e, crafted)
+            if made > 0 and queued + planned + made > LONG and queued + planned > 0 then
+              long = long or after(name, queued + planned + made)
+            else
+              for _, s in ipairs(jobs.plan_gather(rec, list, true) or {}) do steps[#steps + 1] = s end
+              planned = planned + made
+              return name
+            end
+          else
+            why = why or told and (name .. ": " .. told)
+          end
         end
-        why = why or told and (name .. ": " .. told)
       end
     end
     if long then say(long) end
     if why then say(why) end
+    return nil, long ~= nil
   end
   local gun, rounds = unfed(e)
   if gun then
-    local got = get(rounds, math.min(shared.kit.targets(rec).ammo, 10))
+    local got, said = get(rounds, math.min(shared.kit.targets(rec).ammo, 10))
     if got then names[#names + 1] = got
-    else say(table.concat(rounds, " or ") .. ": none to fetch or make for the " .. gun .. ", the one gun I hold that hits what is next to me") end
+    elseif not said then say(table.concat(rounds, " or ") .. ": none to fetch or make for the " .. gun .. ", the one gun I hold that hits what is next to me") end
   end
   if step.args.tell and not waiting then
-    for _, c in ipairs(report.crafting or {}) do names[#names + 1] = c:match("^%S+") end
+    local ordered = {}
+    for _, c in ipairs(report.crafting or {}) do ordered[#ordered + 1] = c:match("^%S+") end
+    if queued <= LONG then
+      for _, name in ipairs(ordered) do names[#names + 1] = name end
+    elseif ordered[1] then
+      say(table.concat(ordered, ", ") .. " made after what I'm crafting now, about " .. math.ceil(queued / 3600) .. " minutes")
+    end
     for _, l in ipairs(to_make or {}) do get(l.names, l.n) end
   end
   local making = false
@@ -134,10 +165,11 @@ end
 jobs.kinds.arm = {
   start = jobs.kinds.steps.start,
   tick = function(rec, job)
-    -- (Enemies near: what was still to be fetched or made is left, and it equips what there is. What is in the hands' queue goes on.)
+    -- (Enemies near, or too long at it: what was still to be fetched or made is left, and it equips what there is. What is in the hands' queue goes on.)
     for i = job.index + 1, #job.steps do
       if job.steps[i].round then
-        if chased(rec) then -- (what is under way too)
+        job.making_since = job.making_since or game.tick
+        if chased(rec) or game.tick - job.making_since > BOUND then -- (what is under way too)
           jobs.stop_moving(job.current or {})
           job.current, job.index = nil, i - 1
           engineer.halt(rec)

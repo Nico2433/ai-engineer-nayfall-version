@@ -283,6 +283,40 @@ pub(super) async fn parts(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     if !slots.contains("submachine-gun(firearm-magazine)") {
         bad.push(format!("armparts: {slots} | {answer}"));
     }
+    // A gun whose rounds take a fluid: said, nothing fetched or made for it by hand.
+    reset(server, feed).await?;
+    modl(server, "storage.engineers[0].entity.get_inventory(defines.inventory.character_guns)[1].set_stack{name='flamethrower'} rcon.print(1)").await?;
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let slots = settled(server).await?;
+    println!("read\tarmparts\tfluid: {slots} | {}", answer["missing"]);
+    if !slots.contains("flamethrower(empty)")
+        || !answer["missing"].to_string().contains("flamethrower-ammo")
+    {
+        bad.push(format!("armparts fluid: {slots} | {answer}"));
+    }
+    // A queue far longer than the two minutes: nothing is waited for behind it.
+    reset(server, feed).await?;
+    give(server, "{{'iron-plate',4000},{'copper-plate',5}}").await?;
+    modl(server, "local r=storage.engineers[0] assert(r.entity.begin_crafting{recipe='iron-gear-wheel',count=1500}>0) rcon.print(1)").await?;
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let arming = modl(
+        server,
+        "rcon.print(tostring(mod('jobs').arming(storage.engineers[0])~=nil))",
+    )
+    .await?;
+    println!(
+        "read\tarmparts\tqueued: arming {} | {}",
+        arming.trim(),
+        answer["missing"]
+    );
+    modl(server, "local e=storage.engineers[0].entity while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000000} end rcon.print(1)").await?;
+    if arming.trim() != "false"
+        || !answer["missing"]
+            .to_string()
+            .contains("after what I'm crafting now")
+    {
+        bad.push(format!("armparts queued: arming {arming} | {answer}"));
+    }
     Ok(())
 }
 

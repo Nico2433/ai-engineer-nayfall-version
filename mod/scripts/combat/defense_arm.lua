@@ -263,8 +263,9 @@ function M.arm(rec, args)
   local function lacks(names, n, value)
     local can = {}
     for _, name in ipairs(names) do
+      -- (By hand: a recipe with a fluid is a machine's.)
       local r = handcraft.named(e, name)
-      if r and r.enabled then can[#can + 1] = name end
+      if r and handcraft.can(e, r) then can[#can + 1] = name end
     end
     if value then
       table.sort(can, function(a, b)
