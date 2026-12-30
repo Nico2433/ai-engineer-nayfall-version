@@ -57,7 +57,7 @@
 1 first-product knowledge/ways: `manufactured` wants a main maker or items brought in; uranium's qualifies by its items
 1 first-product production/block_facts: handcraft.product first; the first only for a recipe of fluids alone
 1 first-product production/goals_balance: every product is a fluid the plan holds; the first only labels the entry
-2 first-product production/goals_farms: a plant's mined products, not a recipe's
+2 first-product production/goals_farms: stays, because these are a plant's mined products, not a recipe's main product
 1 first-product production/goals_rank: asks that there is one product only
 1 first-product knowledge/index: main_product tells the recipe's own product from what comes beside it
 2 first-product production/outpost_search: a resource's mined products; several are refused by name
@@ -128,11 +128,11 @@
 1 where-from job/kind_steps: an older step asks again when it got less: goes as its callers move, from step 2
 1 where-from job/kind_take: another chest to name when a take is short; the take itself names its place
 1 where-from job/kind_travel: lists the chests it may leave things in: it fetches nothing
-3 where-from production/cells_build: a fluid line's fuel and input from supply chests: go in step 8
+3 where-from production/cells_build: stays, because these are named chests, not a search: the starter chests for a line's fuel, its suppliers' output chests for input
 4 where-from production/cells_feed: what a goal's machines are fed from: goes in step 8
 5 where-from production/farm_run: stays, because starter chests are the map's own, which the supply row lists none of: a farm's seed, fuel and parts from them
 1 where-from production/goals_capabilities: whether there is coal to plan with: goes in step 9
-2 where-from production/goals_farms: defines starter_takes over take_from: goes in step 8
+2 where-from production/goals_farms: stays, because it is starter_takes itself: the starter chests are the map's own, which the supply row lists none of
 4 where-from production/outside: what planning counts and watches: goes in step 9
 2 gear-choice auto/autopilot_defend: theirs: a turret's rounds, stays
 1 gear-choice combat/ammo_upgrade: theirs: a turret's rounds, stays
@@ -163,10 +163,10 @@
 3 feed-trip combat/defense_upkeep: the turrets' rounds, the upkeep's, stays
 3 feed-trip combat/kit_stock: what arming puts into chests, arming's
 2 feed-trip job/jobs_making: smelting for a give or an insert, obtain's
-4 feed-trip production/cells_build: a fluid line's own lists: its fuel and input, feeding's step 3 and obtain's 8
+4 feed-trip production/cells_build: stays, because none is a round of standing machines: chests stocked, a new machine's first fill, output carried to its chest
 1 feed-trip production/cells_labs: a burner lab's first fuel, building's
-4 feed-trip production/farm_run: a farm's own trip, goes to the round with obtain's step 8
-1 feed-trip production/outpost_run: an outpost's fuel, in its own trip, goes to the round with obtain's step 8
+4 feed-trip production/farm_run: stays, because none is a round of standing machines: fuel chests stocked, a surplus stored, a new tower primed
+1 feed-trip production/outpost_run: stays, because it stocks an outpost's fuel chests, not machines
 1 feed-trip production/stash: puts away into storage chests, feeds nothing, stays
 3 fuel-choice production/goals_capabilities: the fuel a plan counts on for a burner not yet built, building's
 2 fuel-choice auto/autopilot_steam: what a plan carries to a boiler it puts up, building's
@@ -219,7 +219,7 @@
 1 so-far job/kind_steps: a list on its way waits while it looks, then goes on with what shows
 1 raw-count job/supply_given: what is left of a better quality: it says only what there is, as far as looked through
 1 fuel-choice knowledge/world_facts: what the worlds burn: a fact of the world
-1 fuel-choice production/goals_farms: what a farm's seed loop can burn, the farm's own
+1 fuel-choice production/goals_farms: stays, because it asks what a farm's own seed loop can burn, not what a machine is given
 2 fuel-choice production/goals_fixture: the fuel a plan counts on, building's
 1 fuel-choice production/outside: what may be brought from another planet: planning's
 1 count production/cells_feed: part: a lab is filled from what shows, the next trip brings the rest
