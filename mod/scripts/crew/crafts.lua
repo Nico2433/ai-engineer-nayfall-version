@@ -173,7 +173,7 @@ end
 -- Whether the order a craft gave way to is still at its work: an item of a give or insert on the way, or a job that builds with it.
 local function still_wanted(rec)
   local job = rec.job
-  return next(on_the_way(rec)) ~= nil or job ~= nil and (job.kind == "place" or job.kind == "ghosts") and not job.auto
+  return next(on_the_way(rec, true)) ~= nil or job ~= nil and (job.kind == "place" or job.kind == "ghosts") and not job.auto
 end
 
 -- What gave way goes back in the queue once that order is through with its hands.

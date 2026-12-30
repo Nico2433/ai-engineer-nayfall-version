@@ -309,19 +309,50 @@ function M.for_builds(gather)
   end
 end
 
--- What the job in hand has still to put in or hand over, {[item] = n}: not spare from when it is carried or made until it is in.
--- (An automatic craft that waited behind an insert's own gears took them the moment they were made.)
-local function on_the_way(rec)
-  local out, job = {}, rec.job
-  local function add(kind, item, n)
-    if (kind == "insert" or kind == "give") and type(item) == "string" and n and n > 0 then out[item] = (out[item] or 0) + n end
+-- What a trip takes its parts out of.
+local HOLDS = {"assembling-machine", "furnace", "rocket-silo", "container", "logistic-container", "linked-container", "infinity-container"}
+
+-- What a take still ahead can bring now, {[item] = n}: what its machine or chest holds of the item named, or all it has made. (Off a
+-- belt nothing is counted on.)
+local function brings(e, step, target)
+  if not (target and target.valid) then
+    target = step.x and util.standing_type(e.surface, e.force, HOLDS, {x = step.x, y = step.y}, 0.1)
+    if target and step.expect_unit and target.unit_number ~= step.expect_unit then target = nil end
+  end
+  if not target or target.type == "transport-belt" then return {} end
+  if step.item then
+    local held = target.get_item_count({name = step.item, quality = step.quality or "normal"})
+    return {[step.item] = math.min(step.count or held, held)}
+  end
+  local out, inv = {}, target.get_output_inventory() or target.get_inventory(defines.inventory.chest)
+  for _, stack in ipairs(inv and inv.get_contents() or {}) do out[stack.name] = (out[stack.name] or 0) + stack.count end
+  return out
+end
+
+-- What the job in hand has still to put in or hand over out of the pack, {[item] = n}: not spare from when it is carried or made until
+-- it is in. (An automatic craft that waited behind an insert's own gears took them the moment they were made.) What a take ahead of an
+-- insert brings for it is not: counted as if it were, a goal's queued craft was refused its turn with all it takes in the pack.
+-- (`all`: every insert still ahead, wherever it is to come from.)
+local function on_the_way(rec, all)
+  local out, got, job = {}, {}, rec.job
+  local function add(kind, step, n)
+    if kind == "take" then
+      for name, k in pairs(all and {} or brings(rec.entity, step, step.target)) do got[name] = (got[name] or 0) + k end
+      return
+    end
+    local item = step.item
+    if (kind == "insert" or kind == "give") and type(item) == "string" and n and n > 0 then
+      local used = math.min(got[item] or 0, n)
+      if used > 0 then got[item] = got[item] - used end
+      if n > used then out[item] = (out[item] or 0) + n - used end
+    end
   end
   if job and job.steps then
     local now = job.current
-    if now then add(now.kind, now.item, (now.count or 0) - (now.done or 0)) end
-    for i = job.index + 1, #job.steps do add(job.steps[i].action, job.steps[i].item, job.steps[i].count) end
+    if now then add(now.kind, now, (now.count or 0) - (now.done or 0)) end
+    for i = job.index + 1, #job.steps do add(job.steps[i].action, job.steps[i], job.steps[i].count) end
   elseif job then
-    add(job.kind, job.item, (job.count or 0) - (job.done or 0))
+    add(job.kind, job, (job.count or 0) - (job.done or 0))
   end
   return out
 end
