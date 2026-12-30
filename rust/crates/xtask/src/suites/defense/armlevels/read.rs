@@ -428,6 +428,13 @@ async fn waits(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()>
         "read\tarmwaits\tchests_looked_at {}\tfetching {}\tmine {}\tchest {}",
         answer["chests_looked_at"], answer["fetching"], after["mine"], after["chest"]
     );
+    if !answer["chests_looked_at"].is_null()
+        || !answer["not_fetched"]
+            .as_str()
+            .is_some_and(|s| s.contains("waits while I refuel"))
+    {
+        bad.push(format!("armwaits: {answer}"));
+    }
     modl(
         server,
         "mod('jobs').take_back(storage.engineers[0]) rcon.print(1)",
@@ -467,9 +474,9 @@ async fn urgent(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()
 }
 
 /// No gun, the parts for one in the pack, the kit off: where the made gun ends up.
-async fn made(server: &Server, feed: &mut Feed) -> R<()> {
+async fn made(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     reset(server, feed).await?;
-    give(server, "{{'iron-plate',30},{'copper-plate',5}}").await?;
+    give(server, "{{'iron-plate',80},{'copper-plate',5}}").await?;
     let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
     server.lua("game.speed=5 rcon.print(1)").await?;
     let empty = server
@@ -492,6 +499,9 @@ async fn made(server: &Server, feed: &mut Feed) -> R<()> {
         empty.is_ok(),
         slots.trim()
     );
+    if !slots.contains("submachine-gun(firearm-magazine)") {
+        bad.push(format!("armmade: {} | {}", slots.trim(), answer["note"]));
+    }
     Ok(())
 }
 
@@ -622,7 +632,10 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         hand::made_once(server, feed, bad).await?;
     }
     if wanted("armmade") {
-        made(server, feed).await?;
+        made(server, feed, bad).await?;
+    }
+    if wanted("armparts") {
+        hand::parts(server, feed, bad).await?;
     }
     if wanted("armtwo") {
         two(server, feed, bad).await?;

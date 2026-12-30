@@ -21,7 +21,7 @@ local STEP_KINDS = {}
 for _, action in ipairs(catalog.STEP_ACTIONS) do STEP_KINDS[action] = KIND_NAMES[action] or action end
 M.STEP_ACTIONS = STEP_KINDS
 -- "craft" and "collect" come from give's and insert's plans (make_steps), "ride" and "equip" from arm's.
-local OWN_STEPS = {craft = true, collect = true, equip = true, ride = true}
+local OWN_STEPS = {craft = true, collect = true, equip = true, ride = true, made = true}
 
 local STEP_TICKS = crafts.PATIENCE -- a step that got nowhere for this long is stuck somewhere: end it, saying where
 

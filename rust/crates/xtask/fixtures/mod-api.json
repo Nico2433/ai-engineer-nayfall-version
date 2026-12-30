@@ -25,7 +25,8 @@
     "upgrade": "function"
   },
   "arm": {
-    "migrate": "function"
+    "migrate": "function",
+    "more": "function"
   },
   "arm_better": {
     "<module>": "boolean"

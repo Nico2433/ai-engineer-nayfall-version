@@ -264,3 +264,102 @@ pub(super) async fn stray(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     }
     Ok(())
 }
+
+/// No gun and nothing in the pack; the plates lie in its chest: they are fetched, and the gun and its rounds made and worn.
+pub(super) async fn parts(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    chest(
+        server,
+        "lv",
+        10.5,
+        0.5,
+        "{{'iron-plate',80},{'copper-plate',5}}",
+    )
+    .await?;
+    role(server, 10.5, 0.5, "kit").await?;
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let slots = settled(server).await?;
+    println!("read\tarmparts\t{slots} | {}", answer["note"]);
+    if !slots.contains("submachine-gun(firearm-magazine)") {
+        bad.push(format!("armparts: {slots} | {answer}"));
+    }
+    Ok(())
+}
+
+/// The slots once it has no arming left and nothing in its hands' queue.
+async fn settled(server: &Server) -> R<String> {
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    let _ = server
+        .until("the arming done", 40.0, async || {
+            let busy = modl(server, "local r=storage.engineers[0] rcon.print(tostring(mod('jobs').arming(r)~=nil or r.entity.crafting_queue_size>0))").await?;
+            Ok((busy.trim() == "false").then_some(()))
+        })
+        .await;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    Ok(modl(server, SLOTS).await?.trim().to_string())
+}
+
+/// A gun that can't hit what is within 6 tiles, as a mod's rifle may.
+pub(in super::super) fn long_rifle() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"long-rifle-fixture","version":"0.0.1","title":"a rifle with a dead zone","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local gun = table.deepcopy(data.raw.gun["submachine-gun"])
+gun.name, gun.attack_parameters.min_range = "aie-long-rifle", 6
+data:extend{gun}
+"#;
+    (
+        "long-rifle-fixture".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data.lua".to_string(), data.to_string()),
+        ],
+    )
+}
+
+/// The long rifle in the first slot, a shotgun with no shells beside it, and "arm yourself": the shells are fetched, or made, before it
+/// is ready; with neither it says which it lacks; with enemies coming it doesn't stand there making them.
+pub(in super::super) async fn fed(server: &Server, feed: &mut Feed) -> R<()> {
+    const SCENE: &str = "local e=storage.engineers[0].entity local g,a=e.get_inventory(defines.inventory.character_guns),e.get_inventory(defines.inventory.character_ammo) \
+        g[1].set_stack{name='aie-long-rifle'} a[1].set_stack{name='firearm-magazine',count=100} g[2].set_stack{name='shotgun'} rcon.print(1)";
+    const PLATES: &str = "{{'iron-plate',60},{'copper-plate',60}}";
+    let mut bad = Vec::new();
+    for scene in ["chest", "plates", "none", "coming"] {
+        reset(server, feed).await?;
+        modl(server, SCENE).await?;
+        match scene {
+            "chest" => {
+                chest(server, "lv", 10.5, 0.5, "{{'shotgun-shell',40}}").await?;
+                role(server, 10.5, 0.5, "kit").await?;
+            }
+            "plates" | "coming" => give(server, PLATES).await?,
+            _ => {}
+        }
+        let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+        if scene == "coming" {
+            wait_ticks(server, 60).await?;
+            modl(server, "local e=storage.engineers[0].entity assert(e.surface.create_entity{name='small-biter',position={e.position.x+25,e.position.y},force='enemy'}) rcon.print(1)").await?;
+            wait_ticks(server, 30).await?;
+            let arming = modl(
+                server,
+                "rcon.print(tostring(mod('jobs').arming(storage.engineers[0])~=nil))",
+            )
+            .await?;
+            println!("read\tarmfed\tcoming: still arming {}", arming.trim());
+            if arming.trim() != "false" {
+                bad.push("coming: still arming with a biter near".to_string());
+            }
+            continue;
+        }
+        let slots = settled(server).await?;
+        println!("read\tarmfed\t{scene}: {slots} | {}", answer["missing"]);
+        let right = if scene == "none" {
+            answer["missing"].to_string().contains("shotgun-shell")
+        } else {
+            slots.contains("shotgun(shotgun-shell)")
+        };
+        if !right {
+            bad.push(format!("{scene}: {slots} | {answer}"));
+        }
+    }
+    check!("defense/armfed", bad.is_empty(), "{}", bad.join("; "));
+    Ok(())
+}

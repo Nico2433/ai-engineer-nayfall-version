@@ -57,7 +57,12 @@ local SPARED = {
 local function idle(rec) return not (rec.job or rec.starter or rec.held_order) end
 -- Whether it may walk off for something of its own in front of what is asked of it: not over an order that waits (for its drills, or
 -- for a refuelling trip). Whether something is on it is calm's to say.
-function M.may_leave(rec) return not (rec.starter or rec.held_order) end
+-- Second result of a no: what waits.
+function M.may_leave(rec)
+  if rec.starter then return false, "an order of yours waits for its drills" end
+  if rec.held_order then return false, "an order of yours waits while I refuel for it" end
+  return true
+end
 -- And free to walk off and work: on foot, nothing being crafted.
 local function hands(rec) return idle(rec) and not rec.entity.vehicle and not crafts.busy(rec) end
 local function talking(rec)

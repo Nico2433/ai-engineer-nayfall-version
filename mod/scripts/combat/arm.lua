@@ -1,10 +1,109 @@
 -- The job kind `arm`: the list of an arming (what it fetches, then the equip step; a clear's own craft before it arms), run by the steps
 -- kind, with its own end. `defense = "arm"` stays on the job: it is what the others ask of it.
+-- After equipping, what it still lacks is fetched and made the way `craft` does it, and equipped once more (`M.more`). That is waited for
+-- on an order to arm; with another job waiting behind the arming, only the rounds of a gun that hits what is next to it are. Such a wait
+-- ends with enemies near, and as any job: a flight goes over it, a new order replaces it. A rescue arms with what it holds.
 local util = require("scripts.core.util")
-local jobs = require("scripts.job.jobs")
 local job_chain = require("scripts.core.job_chain")
+local handcraft = require("scripts.core.handcraft")
+local gunproto = require("scripts.core.gun_proto")
+local crafts = require("scripts.crew.crafts")
+local engineer = require("scripts.crew.engineer")
+local threat = require("scripts.knowledge.threat")
+local arms = require("scripts.knowledge.arms")
+local shared = require("scripts.combat.defense_shared")
+local jobs = require("scripts.job.jobs")
 
 local M = {}
+
+local LONG = 2 * 60 * 60 -- ticks of hand work: what takes more isn't begun by itself
+
+local function chased(rec) return shared.kit.chased(rec) end
+
+local function hand_ticks(e, name, n)
+  local ticks = 0
+  for _, c in ipairs(handcraft.expand(e, {{name, n}}).crafts) do ticks = ticks + prototypes.recipe[c[1]].energy * c[2] * 60 end
+  return ticks / (1 + e.force.manual_crafting_speed_modifier + e.character_crafting_speed_modifier)
+end
+
+-- Whether `ammo` in `gun` hits what is next to it.
+local function close(e, gun, ammo)
+  return threat.shot_stats(e.force, gunproto.attack(prototypes.item[gun]), ammo).dead == nil
+end
+
+-- The gun it holds that would hit what is next to it and has no rounds, where the gun in its first slot can't: that gun and the rounds
+-- to try, best made first; nil when there is no such need.
+local function unfed(e)
+  local guns, ammo, main = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), e.get_main_inventory()
+  local first = guns[1].valid_for_read and guns[1].name
+  if not (first and ammo[1].valid_for_read) or close(e, first, ammo[1].name) then return nil end
+  for _, g in ipairs(arms.hand_guns()) do
+    if g ~= first and (guns.get_item_count(g) > 0 or main.get_item_count(g) > 0) then
+      local cats, rounds, fed = arms.categories(gunproto.attack(prototypes.item[g])), {}, false
+      for _, a in ipairs(arms.ammo_list()) do
+        if cats[a.category] and not threat.hits_area(a.name) and close(e, g, a.name) then
+          fed = fed or e.get_item_count(a.name) > 0
+          rounds[#rounds + 1] = a.name
+        end
+      end
+      if fed then return nil end
+      if rounds[1] then return g, rounds end
+    end
+  end
+end
+
+-- The steps that follow an equip step (`step`: its args and wants) when something can still be had, else nil. What can't is said in
+-- `report.missing`.
+function M.more(rec, step, report, to_make)
+  local e, job = rec.entity, rec.job
+  if chased(rec) or not jobs.may_leave(rec) then return nil end
+  local waiting = job and job.defense == "arm" and job.then_job
+  local steps, names = {}, {}
+  local function say(text)
+    report.missing = report.missing or {}
+    report.missing[#report.missing + 1] = text
+  end
+  -- Fetched or made, `n` of `name`: true once its steps are on the list.
+  local function get(name, n)
+    local ticks = hand_ticks(e, name, n)
+    if ticks > LONG then
+      say(name .. " could be made, about " .. math.ceil(ticks / 3600) .. " minutes: ask me to craft it")
+      return false
+    end
+    local plan = jobs.plan_gather(rec, {{name, e.get_item_count(name) + n}}, true)
+    for _, s in ipairs(plan or {}) do steps[#steps + 1] = s end
+    return plan ~= nil
+  end
+  local gun, rounds = unfed(e)
+  if gun then
+    local got = false
+    for _, a in ipairs(rounds) do
+      got = got or crafts.pending(rec, a) and true or get(a, shared.kit.targets(rec).ammo)
+      if got then names[#names + 1] = a break end
+    end
+    if not got then say(rounds[1] .. ": none to fetch or make for the " .. gun .. ", the one gun I hold that hits what is next to me") end
+  end
+  if step.args.tell and not waiting then
+    for _, c in ipairs(report.crafting or {}) do names[#names + 1] = c:match("^%S+") end
+    for _, l in ipairs(to_make or {}) do
+      if not crafts.pending(rec, l[1]) then get(l[1], l[2]) end
+    end
+  end
+  if not (steps[1] or names[1] and crafts.pending(rec, names[1])) then return nil end
+  if names[1] then steps[#steps + 1] = {action = "made", tag = "arm", names = names} end
+  steps[#steps + 1] = {action = "equip", tag = "arm", last = true, args = step.args, wants = step.wants, before = {}}
+  return steps
+end
+
+jobs.kinds.made = {
+  start = function(_, step) return {step = step, describe = "making " .. table.concat(step.names, ", ")} end,
+  tick = function(rec, sub)
+    for _, name in ipairs(sub.step.names) do
+      if crafts.pending(rec, name) then return nil end
+    end
+    return {made = true}
+  end,
+}
 
 -- Every end of it, done or not. True when it said all there is to say.
 local function finished(rec, job, ok, result)
@@ -24,7 +123,24 @@ local function finished(rec, job, ok, result)
   return job.then_job.kind == "clear"
 end
 
-jobs.kinds.arm = {start = jobs.kinds.steps.start, tick = jobs.kinds.steps.tick, finished = finished}
+jobs.kinds.arm = {
+  start = jobs.kinds.steps.start,
+  tick = function(rec, job)
+    -- (Enemies near: what was still to be fetched or made is left, and it equips what there is. What is in the hands' queue goes on.)
+    for i = job.index, #job.steps do
+      if job.steps[i].last then
+        if i > job.index + 1 and chased(rec) then
+          jobs.stop_moving(job.current or {})
+          job.current, job.index = nil, i - 1
+          engineer.halt(rec)
+        end
+        break
+      end
+    end
+    return jobs.kinds.steps.tick(rec, job)
+  end,
+  finished = finished,
+}
 
 -- The lists that have a job kind of their own, by their tag. A save from before holds them as plain lists of steps.
 local OWN_KIND = {arm = true}
