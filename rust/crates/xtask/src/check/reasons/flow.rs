@@ -81,11 +81,11 @@ fn name_at(t: &[Token], i: usize) -> Option<&str> {
 /// The token after the `end` (or `until`) that closes what opens at `i`.
 fn block_end(t: &[Token], i: usize) -> usize {
     let mut depth = 0;
-    for k in i..t.len() {
-        if t[k].kind != Kind::Name {
+    for (k, token) in t.iter().enumerate().skip(i) {
+        if token.kind != Kind::Name {
             continue;
         }
-        match t[k].text.as_str() {
+        match token.text.as_str() {
             "function" | "if" | "do" | "repeat" => depth += 1,
             "end" | "until" => {
                 depth -= 1;
@@ -102,11 +102,11 @@ fn block_end(t: &[Token], i: usize) -> usize {
 /// The bracket that closes the one at `i`.
 fn closing(t: &[Token], i: usize) -> usize {
     let mut depth = 0;
-    for k in i..t.len() {
-        if t[k].kind == Kind::Str {
+    for (k, token) in t.iter().enumerate().skip(i) {
+        if token.kind == Kind::Str {
             continue;
         }
-        match t[k].text.as_str() {
+        match token.text.as_str() {
             "(" | "{" | "[" => depth += 1,
             ")" | "}" | "]" => {
                 depth -= 1;
