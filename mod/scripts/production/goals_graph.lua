@@ -1,6 +1,7 @@
 -- Recipe graph of a goal: how an item is made or supplied (resolve, suppliers, co-product balancing).
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local words = require("scripts.words.init")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
@@ -342,7 +343,8 @@ function P.init(M, shared)
       balance_coproducts(ctx, item, rate, research, seen, blockers)
     end
     -- (Preferred to picking it up only when it can be run here to its end: more stages than are linked can't, either.)
-    local stuck = top.instead and (blockers[1] and blockers[1].text or M.too_many_stages(ctx.made_order, ctx.made))
+    local many = top.instead and M.too_many_stages(ctx.made_order, ctx.made)
+    local stuck = top.instead and (blockers[1] and blockers[1].text or (many and words.say(many)))
     if stuck then
       local tried = {recipe = top.recipe, text = stuck}
       top = copies.shallow(top.instead)
@@ -393,7 +395,7 @@ function P.init(M, shared)
         (top.source and top.source.kind == "pump" and " is pumped, not made" or " is mined, not made")) ..
         -- (A fluid can't be given or carried: no give/insert hint.)
         (kind == "fluid" and ", so it can't be a goal" or
-          ", so it can't be a goal" .. (why_not and (" (and no mine_patch: " .. why_not .. ")") or "") ..
+          ", so it can't be a goal" .. (why_not and (" (and no mine_patch: " .. words.say(why_not) .. ")") or "") ..
           ". For some now, call give (or insert) with it and its count: that builds drills for it if it needs them")}
     end
     local recipes = {}

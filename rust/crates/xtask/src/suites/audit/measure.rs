@@ -26,11 +26,11 @@ const JUDGE: &str = r#"local P, M = mod('parts'), storage.measure local goal = M
       goal.status, goal.parts_paused, goal.reason = 'ACTIVE', nil, nil
       goal.parts_out, goal.parts_news = {tick = game.tick - 100000, at = goal.made}, nil
       table.insert(storage.parts.watch, {owner = 0, goal = goal})
-      P.tick()
+      mod('goals').parts_watch()
       assert((goal.status ~= 'ACTIVE') == want, what .. ': ' .. goal.status .. ' ' .. tostring(goal.reason))
       for i = #storage.parts.watch, 1, -1 do if storage.parts.watch[i].goal == goal then table.remove(storage.parts.watch, i) end end
     end
-    local function take(x) P.taken(x.unit_number, nil, x) x.destroy() goal.status = 'ACTIVE' end"#;
+    local function take(x) P.taken(x.unit_number, nil, x) x.destroy() goal.status, goal.parts_taken = 'ACTIVE', nil end"#;
 
 async fn step(server: &Server, name: &str, code: &str) -> R<()> {
     case(server, name, code).await?;

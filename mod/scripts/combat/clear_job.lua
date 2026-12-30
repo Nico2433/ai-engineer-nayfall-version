@@ -229,11 +229,7 @@ function stages.leave(rec, job)
     end
   end
   cease(rec)
-  if v.type == "spider-vehicle" then route.stop(v)
-  elseif math.abs(v.speed) > 0.01 then
-    v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
-    return
-  end
+  if not motion.stopped(v) then return end
   if job.abandoned then
     job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = job.abandoned, health = math.floor(v.health)}
   elseif v.health < (job.full or v.health) * 0.4 then

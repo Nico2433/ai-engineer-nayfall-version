@@ -95,7 +95,7 @@ function P.from_drills(rec, w, item, count)
       got = got + n
     end
   end
-  if got > 0 then return round(rec, todo, "collecting " .. item .. " from the drills' chests and furnaces") end
+  if got > 0 then return round(rec, todo, "collecting " .. item .. " from the drills' chests and furnaces", {collects = true}) end
 end
 
 -- A drill of its own on the world's fuel patch (Lignumis's peat), into a chest, once the engineer runs a few burner machines on it: built primed

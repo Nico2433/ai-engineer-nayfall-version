@@ -179,7 +179,7 @@ function P.init(M, shared)
     -- (Nor while a drill lacks power or fuel: then too little arriving isn't the taken part's doing.)
     if out > 0 and rate and not reason and goal.status == "ACTIVE" and rate < VERIFY_SHARE * O.expect_s
         and s[1].tick - (O.whole_since or game.tick) >= settle(O) then
-      goal_parts.give_up(rec.id, goal, "without what was taken out only " .. util.rate_text(rate * 60) .. " of the " ..
+      goals.give_up_over_parts(rec.id, goal, "without what was taken out only " .. util.rate_text(rate * 60) .. " of the " ..
         util.rate_text(O.expect_s * 60) .. " " .. O.product .. " arrives")
       return
     end

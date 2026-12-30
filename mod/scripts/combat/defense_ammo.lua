@@ -125,13 +125,13 @@ end
 function defense.supply_takes(rec, a, item, need, steps, tag, quality)
   local last = steps[#steps]
   if not a.round then choice.route(a.lines, last and (last.from or last.x and last) or rec.entity.position) end
-  -- (A take that falls short is asked again; of another quality than normal there is nothing to ask again by.)
-  local more = not quality and {exclude = {}, row = "supplies"} or nil
+  -- (A take that falls short is asked again, at its quality.)
+  local more = {exclude = {}, row = "supplies", quality = quality}
   for _, line in ipairs(a.lines) do
     local n = math.min(line.avail, need)
     if n > 0 then
-      local step = supply.step(rec, line, item, n, more)
-      step.quality, step.tag, step.bundle = quality, tag, #steps + 1
+      local step = supply.step(rec, line, item, n, more, quality)
+      step.tag, step.bundle = tag, #steps + 1
       steps[#steps + 1], need = step, need - n
     end
   end

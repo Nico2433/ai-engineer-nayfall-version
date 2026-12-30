@@ -401,7 +401,7 @@ local function long_gun(rec, need, enemies_expected)
   end
   if best and best.range >= need then return best end
   local stock = {get_item_count = function(name)
-    local source = supply.find(rec, name, "normal", 1, {row = "any"})
+    local source = supply.find(rec, name, "normal", 1, {row = "gear"}) -- (the row clear_stages.gather takes by)
     return e.get_item_count(name) + (source and source.avail or 0)
   end}
   for _, w in ipairs(without) do

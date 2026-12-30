@@ -80,7 +80,7 @@ M.SLOTS = {
     run("on_tick keep_fed", keep_fed.tick, replace.unsafe)
   end},
   {period = 120, offset = 20, run = respawn},
-  {period = 60, offset = 15, run = function() run("on_tick parts", parts.tick) end},
+  {period = 60, offset = 15, run = function() run("on_tick parts", parts.free_arms) run("on_tick goal parts", goals.parts_watch) end},
   {period = 600, offset = 25, run = function() run("on_tick mined_out", mined_out.tick, goals) end},
   {period = defense.UPKEEP_TICKS, offset = 5, run = upkeep},
 }

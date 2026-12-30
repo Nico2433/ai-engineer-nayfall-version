@@ -49,9 +49,13 @@ fn scenes() -> Vec<Scene> {
         ),
         scene(
             "planning: what a chest holds is there before the base is read",
-            "fed(20.5,0.5,'iron-plate',300) fed(-20.5,0.5,'transport-belt',50)",
+            // (Both engineers' own errands held: plates one fetched while this counts are in its pack, for rounds of its own.)
+            "fed(20.5,0.5,'iron-plate',300) fed(-20.5,0.5,'transport-belt',50) for _,r in ipairs({rec,Z}) do r.defense.next_better=game.tick+36000 mod('stopped').hold(r,'player') end",
             "storage.base_supply=nil rec.own_view=nil T.n=mod('goals').outside.have(rec,'iron-plate')",
-            &["T.n>0", "T.n==mod('goals').outside.have(rec,'iron-plate')"],
+            &[
+                "T.n>0",
+                "T.n==mod('goals').outside.have(rec,'iron-plate') or 'was '..T.n..', now '..mod('goals').outside.have(rec,'iron-plate')..', base read '..tostring(B.ready(rec))..', in the pack '..e.get_item_count('iron-plate')..', in the other pack '..Z.entity.get_item_count('iron-plate')..', in the chest '..s.find_entities_filtered{type='container',position={20.5,0.5},radius=1}[1].get_item_count('iron-plate')",
+            ],
         ),
         Scene {
             name: "a guest's clear stays a guest's when the owner speaks during the look",

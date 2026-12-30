@@ -176,11 +176,13 @@ end
 -- A fetch planned by supply.lua (`more`) that failed, or brought less than it was for (its chest gone, emptied, upgraded or no longer allowed by
 -- the time it got there): `job.again` {item, short, opts (its plan's `more`), since, why (a failure's), describe}.
 local ASKS = 8 -- times one list looks again
+-- What a step counts: the item, at its quality when it names one.
+local function id_of(step) return step.quality and {name = step.item, quality = step.quality} or step.item end
 local function came_short(rec, job, why)
   local step = job.steps[job.index]
   if not step.more then return false end
-  local short = step.count - (rec.entity.get_item_count(step.item) - (job.had or 0))
-  if short <= 0 or not why and rec.entity.get_main_inventory().get_insertable_count(step.item) == 0 then return false end
+  local short = step.count - (rec.entity.get_item_count(id_of(step)) - (job.had or 0))
+  if short <= 0 or not why and rec.entity.get_main_inventory().get_insertable_count(id_of(step)) == 0 then return false end
   job.tried = job.tried or {}
   for unit in pairs(step.more.exclude) do job.tried[unit] = true end -- (into a set: the order is no decision)
   job.tried[step.expect_unit or step.from.unit] = true
@@ -199,13 +201,13 @@ M.row_of = row_of -- (for the `obtain` suite)
 -- the new ones. "wait" while the base is being looked through, true when the list goes on with them, false when they can't bring it all.
 local function ask_again(rec, job)
   local again, n, last = job.again, job.again.short, job.index
-  local function later() local s = job.steps[last + 1] return s and s.more and s.item == again.item and s end
+  local function later() local s = job.steps[last + 1] return s and s.more and s.item == again.item and s.quality == again.opts.quality and s end
   while later() do n, last = n + later().count, last + 1 end
   local fresh, left, looking, _ = {}, n, nil, nil
   local opts = again.opts or again -- (a job of an older save kept its max_tier alone)
   local long = game.tick - again.since > jobs_supply.SUPPLY_SCAN_TICKS
   if (job.asks or 0) < ASKS then
-    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), by = opts.by, made_of = opts.made_of, anyway = long, part = true})
+    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), by = opts.by, made_of = opts.made_of, quality = opts.quality, anyway = long, part = true})
   end
   if looking and not long then return "wait" end
   job.again = nil
@@ -291,7 +293,7 @@ local kind_steps = {
       end
       job.waiting = nil
       job.index = job.index + 1
-      job.had = step.more and e.get_item_count(step.item) or nil
+      job.had = step.more and e.get_item_count(id_of(step)) or nil
       -- (What the list has still to place of it is fetched in one trip.)
       if kind == "place" then
         step.ahead = 0
@@ -351,7 +353,7 @@ local kind_steps = {
         local done = job.steps[job.index]
         if done.leaves and done.action == "take" then
           job.emptied = job.emptied or {}
-          chest_spare.emptied(job.emptied, job.current.target, done.item)
+          chest_spare.emptied(job.emptied, job.current.target, done.item, done.quality)
         end
         brought_little(job, result)
         came_short(rec, job)

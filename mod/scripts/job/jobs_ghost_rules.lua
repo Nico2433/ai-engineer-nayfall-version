@@ -106,27 +106,38 @@ local function ghost_refusal(rec, job, ghost, grounded)
 end
 
 -- How many of each item an expansion left free for a smelt (jobs.can_gather): the pack's rest (`avail`), and the chests'
--- less what it took of them (`used`).
+-- less what it took of them (`used`). With `n`: a smelt takes so many, and the bill's next has the rest.
 local function free(rec, to_hand, avail, used)
-  return function(name)
-    return (avail[name] or rec.entity.get_item_count(name)) + to_hand(name) - (used[name] or 0)
+  local gone = {}
+  return function(name, n)
+    if n then gone[name] = (gone[name] or 0) + n return end
+    return (avail[name] or rec.entity.get_item_count(name)) + to_hand(name) - (used[name] or 0) - (gone[name] or 0)
   end
 end
 
--- What making `n` more of `item` lacks that neither the pack, the chests it takes from (jobs.to_hand) nor this surface has,
--- in words. `ctx.counted`: `n` is already past what those chests hold of the item itself. Nil when nothing.
-local function lacking(rec, item, n, ctx, back)
-  local to_hand, can_gather = M.to_hand(rec)
-  local avail = {[item] = 0}
-  for name, k in pairs(back or {}) do avail[name] = avail[name] or rec.entity.get_item_count(name) + k end
-  local x = handcraft.expand(rec.entity, {{item, n}}, {depth = 9, avail = avail, stock = function(name, used)
+-- What `want` ({{item, n}, ...}) takes past the pack (`avail`) and what `there(name)` says is to be had, of raw things nothing here gives:
+-- {{name, n}, ...}.
+local function ungiven(rec, want, avail, there, can_gather)
+  local x = handcraft.expand(rec.entity, want, {depth = 9, avail = avail, stock = function(name, used)
     if used then return end
-    return (ctx.counted and name == item) and 0 or to_hand(name)
+    return there(name)
   end})
-  local left = free(rec, to_hand, avail, x.used)
-  local short = {}
+  local left, out = free(rec, there, avail, x.used), {}
   for _, name in ipairs(sorted.keys(x.raw)) do
-    if not can_gather(name, math.ceil(x.raw[name]), left) then short[#short + 1] = name == item and "" or (math.ceil(x.raw[name]) .. " more " .. name) end
+    local n = math.ceil(x.raw[name])
+    if not can_gather(name, n, left) then out[#out + 1] = {name, n} end
+  end
+  return out
+end
+
+-- What making `n` more of `item` lacks that neither the pack, the chests it takes from (jobs.to_hand) nor this surface has,
+-- in words. Nil when nothing.
+local function lacking(rec, item, n, back)
+  local to_hand, can_gather = M.to_hand(rec)
+  local avail, short = {[item] = 0}, {}
+  for name, k in pairs(back or {}) do avail[name] = avail[name] or rec.entity.get_item_count(name) + k end
+  for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name) return to_hand(name, name ~= item) end, can_gather)) do
+    short[#short + 1] = x[1] == item and "" or (x[2] .. " more " .. x[1])
   end
   if #short > 0 then return table.concat(short, ", ") end
 end
@@ -135,35 +146,23 @@ end
 -- ("12 wood, coal"): for saying it before a build starts. Nil when nothing. `more(name)`: how many are on their way besides,
 -- counted at every level (goals.can_have: what the engineer's machines hold or are making).
 function M.bill_lacks(rec, bill, more)
-  local e, want = rec.entity, {}
+  local want, short = {}, {}
   local to_hand, can_gather = M.to_hand(rec)
-  if more then
-    local there = to_hand
-    to_hand = function(name) return there(name) + more(name) end
-  end
   for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
-  local avail = {}
-  local x = handcraft.expand(e, want, {depth = 9, avail = avail, stock = function(name, used)
-    if used then return end
-    return to_hand(name)
-  end})
-  local left = free(rec, to_hand, avail, x.used)
-  local short = {}
-  for _, name in ipairs(sorted.keys(x.raw)) do
-    if not can_gather(name, math.ceil(x.raw[name]), left) then short[#short + 1] = math.ceil(x.raw[name]) .. " " .. name end
-  end
+  local function there(name) return to_hand(name, bill[name] == nil) + (more and more(name) or 0) end
+  for _, x in ipairs(ungiven(rec, want, {}, there, can_gather)) do short[#short + 1] = x[2] .. " " .. x[1] end
   if #short > 0 then return table.concat(short, ", ") end
 end
 
 -- `n` of `item` (normal quality) can't be had here: why (an import names who can bring it), else nil.
-local function ghost_unobtainable(rec, item, n, ctx)
+local function ghost_unobtainable(rec, item, n)
   local note = M.import_note and M.import_note(rec, item, n)
   if note then return note end
   -- (Nothing is judged before the force's production has been looked at: it reads as empty until then.)
   if not supply.look_over(rec) then return nil end
-  local short = lacking(rec, item, n, ctx)
+  local short = lacking(rec, item, n)
   if not short then return nil end
-  if not by_build_order(rec) and crafts.give_way(rec, function(back) return not lacking(rec, item, n, ctx, back) end) then return nil end
+  if not by_build_order(rec) and crafts.give_way(rec, function(back) return not lacking(rec, item, n, back) end) then return nil end
   return "no " .. item .. " to be had here (not makeable or found near home" .. (short ~= "" and ("; " .. short .. " needed") or "") .. ")"
 end
 

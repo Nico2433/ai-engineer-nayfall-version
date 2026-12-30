@@ -32,8 +32,10 @@ fn hits(file: &str, line: &str) -> Vec<&'static str> {
     if file.starts_with("words/") {
         return vec![];
     }
-    static SAID: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r#"\breturn (?:nil|false), *""#).unwrap());
+    // (One small word is a code already: a sentence has a space, a capital or a mark.)
+    static SAID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"\breturn (?:nil|false), *"[^"]*[^"a-z_]"#).unwrap()
+    });
     // (`result` too: a caught error's words. Compared with a string only if that has a space: the rest are codes.)
     static READ: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(&format!(
@@ -47,6 +49,11 @@ fn hits(file: &str, line: &str) -> Vec<&'static str> {
         ))
         .unwrap()
     });
+    // (A blocker's code with its reason as data beside it says nothing.)
+    static BESIDE_DATA: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"\breturn (?:nil|false), *"[A-Z_]+", *\{"#).unwrap()
+    });
+    let line = &*BESIDE_DATA.replace_all(line, "return {");
     [("said", &SAID), ("read", &READ), ("either", &EITHER)]
         .into_iter()
         .flat_map(|(what, re)| re.find_iter(line).map(move |_| what))
@@ -133,6 +140,9 @@ mod tests {
     #[test]
     fn a_sentence_returned_read_or_taken_either_way_is_counted() {
         assert_eq!(told(r#"if x then return nil, "no room" end"#), ["said"]);
+        assert!(told(r#"return nil, "claimed""#).is_empty());
+        assert!(told(r#"return nil, "NO_ROOM", {code = "x"}"#).is_empty());
+        assert_eq!(told(r#"return nil, "NO_ROOM", "no " .. x"#), ["said"]);
         for read in [
             r#"if why:find("yet") then end"#,
             r#"local t = goal.reason:gsub("a", "b")"#,

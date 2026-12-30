@@ -11,6 +11,7 @@
 --  taps = {{line, kind = "splitter"|"dive", x0, x1, side = "left"|"right" (splitters)}},   standing on a line, anyone's
 --  clear = {left = {{x0, x1, depth}}, right = {...}},   free rows beside the outer lines, along the extent (FREE at most)
 --  excluded = {{y, why}}}
+local words = require("scripts.words.init")
 local frame = require("scripts.core.frame")
 local geometry = require("scripts.core.geometry")
 local sorted = require("scripts.core.sorted")
@@ -302,15 +303,14 @@ local function read_dir(surface, force, at, dir)
   -- (The origin is the frame's corner of the tile `at` is in, so that tile is (0, 0) whichever way the bus heads.)
   bus.o = frame.at(bus.m, bus.o, M.tile_of(bus, at))
   local found, grid, under, dives = rows(surface, force, bus)
-  local WANTED = "a bus is two belts or more side by side, going the same way, at most " .. GAP .. " free tiles apart, each " .. MIN_RUN .. " tiles or longer"
-  if #found < 2 then return nil, "one belt alone isn't a bus: " .. WANTED end
+  if #found < 2 then return nil, {code = "bus_one_belt", gap = GAP, run = MIN_RUN} end
   local fed = feeds(surface, force, bus, found)
   local kept, out = {}, {}
   for _, l in ipairs(found) do
-    if fed[l.y] then out[#out + 1] = {y = l.y, why = "machines' inserters along it (a machines' feed)"}
+    if fed[l.y] then out[#out + 1] = {y = l.y, why = {code = "belt_feeds_machines"}}
     else
       look(grid, l)
-      if l.mixed then out[#out + 1] = {y = l.y, why = "more than one item on a lane"}
+      if l.mixed then out[#out + 1] = {y = l.y, why = {code = "belt_mixed"}}
       else kept[#kept + 1] = l end
     end
   end
@@ -331,9 +331,9 @@ local function read_dir(surface, force, at, dir)
     local left = {}
     for _, x in ipairs(out) do
       local p = M.center(bus, 0, x.y)
-      left[#left + 1] = "the belt by (" .. math.floor(p.x) .. "," .. math.floor(p.y) .. ") has " .. x.why
+      left[#left + 1] = {x = math.floor(p.x), y = math.floor(p.y), because = x.why}
     end
-    return nil, (left[1] and ("I don't count these as bus lines: " .. table.concat(left, "; ") .. ". ") or "I find no bus here: ") .. WANTED
+    return nil, {code = "bus_no_lines", left = left, gap = GAP, run = MIN_RUN}
   end
   bus.lines, bus.excluded = {}, out
   for n = best[1], best[2] do bus.lines[#bus.lines + 1] = kept[n] end
@@ -369,17 +369,19 @@ function M.describe(bus)
     table.concat(parts, ", ")
   for _, x in ipairs(bus.excluded or {}) do
     local p = M.center(bus, bus.extent.from, x.y)
-    out = out .. "; not counted: the belt by (" .. math.floor(p.x) .. "," .. math.floor(p.y) .. "), " .. x.why
+    out = out .. "; not counted: the belt by (" .. math.floor(p.x) .. "," .. math.floor(p.y) .. "), " .. words.say(x.why)
   end
   return out
 end
 
--- " coal isn't on the bus here: ..." for each item of `further` that `wanted` (a sentence naming items) asks for.
-function M.further_text(bus, wanted)
+-- " coal isn't on the bus here: ..." for each item of `further` that `why` (block_plan's bus_lacks) names.
+function M.further_text(bus, why)
+  local wanted = {[why.item] = true}
+  for _, x in ipairs(why.lacks) do wanted[x.name] = true; if x.of then wanted[x.of] = true end end
   local out = ""
   for _, item in ipairs(sorted.keys(bus.further or {})) do
     local n = bus.further[item]
-    if wanted:find(item, 1, true) then
+    if wanted[item] then
       out = out .. " " .. item .. " isn't on the bus here, but it is " .. math.abs(n) .. " tiles further " ..
         COMPASS[(bus.dir + (n > 0 and 0 or 2)) % 4 + 1] .. ": ping there."
     end
@@ -387,15 +389,14 @@ function M.further_text(bus, wanted)
   return out
 end
 
--- The bus near `at` for `force`, or nil and why there is none. Of the directions of the belts there, the one with most belt
+-- The bus near `at` for `force`, or nil and why (a reason) there is none. Of the directions of the belts there, the one with most belt
 -- in its lines wins (then the lowest).
 function M.read(surface, force, at)
   local near = surface.find_entities_filtered{type = BELTS, force = force, position = at, radius = NEAR}
   if not near[1] then
     local ghost = surface.find_entities_filtered{type = "entity-ghost", ghost_type = BELTS, force = force, position = at,
       radius = NEAR, limit = 1}[1]
-    return nil, ghost and "only ghost belts there: a bus is read from built belts. Build them, or ping where it is built" or
-      "no belt within " .. NEAR .. " tiles"
+    return nil, ghost and {code = "bus_ghosts"} or {code = "no_belt_near", tiles = NEAR}
   end
   local dirs = {}
   for _, e in ipairs(near) do dirs[e.direction / 4] = true end
