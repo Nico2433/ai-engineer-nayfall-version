@@ -512,19 +512,18 @@ end
 -- (the caller looks again).
 function M.withdraw(rec, src, item, quality, need)
   quality = quality or "normal"
-  if not M.on() then return nil, "using the force's production was turned off in the map settings" end
+  if not M.on() then return nil, {code = "production_off"} end
   local ent, e = src.entity, rec.entity
-  if not (ent and ent.valid and ent.unit_number == src.unit) then return nil, "the source is gone" end
-  if ent.force ~= e.force or ent.surface ~= e.surface then return nil, "the source changed hands" end
+  if not (ent and ent.valid and ent.unit_number == src.unit) then return nil, {code = "source_gone"} end
+  if ent.force ~= e.force or ent.surface ~= e.surface then return nil, {code = "source_changed_hands"} end
   local drill = src.entry and src.entry.drill
-  if drill and not drill.valid then return nil, "the drill that filled the belt is gone" end
+  if drill and not drill.valid then return nil, {code = "drill_gone"} end
   local entry, why = shared.source(rec, ent, drill, nil, item)
-  local which = "the " .. ent.name .. " at " .. serpent.line(util.pos(ent.position))
   if entry and entry.kind ~= src.kind or why == shared.NOT_FED then
     M.forget(ent)
-    return nil, which .. " isn't production output any more"
+    return nil, {code = "not_output_now", name = ent.name, at = util.pos(ent.position)}
   end
-  if not entry then return nil, "I may not take from " .. which .. ": " .. why end
+  if not entry then return nil, {code = "may_not_take", name = ent.name, at = util.pos(ent.position), because = why} end
   local have = stock(entry, item, quality)
   -- (The cached entry's snapshot follows what's really there, so later decisions don't count it again.)
   local cached = src.entry and src.entry.stock
@@ -538,8 +537,8 @@ function M.withdraw(rec, src, item, quality, need)
   local id = {name = item, quality = quality}
   if main then want = math.min(want, main.get_insertable_count(id)) end
   if want <= 0 then
-    if have > floor then return nil, "no room in the inventory for " .. item end
-    return nil, entry.drawn and have .. " " .. item .. " left there: " .. shared.KEPT or "only " .. have .. " " .. item .. " left there"
+    if have > floor then return nil, {code = "no_room_for", item = item} end
+    return nil, entry.drawn and {code = "drawn_down", n = have, item = item} or {code = "only_left", n = have, item = item}
   end
   -- (The source's own stacks, each item's state kept; what doesn't fit stays.)
   local kept = shared.draw(rec, entry, item, quality, want)
