@@ -113,7 +113,6 @@
 2 where-from auto/autopilot_actions: its own works' stock from farther off: goes in step 6
 1 where-from auto/autopilot_hand: the first fuel and machine for smelting by hand: goes in step 8
 1 where-from auto/autopilot_keep: keeping labs fed: goes in step 5
-1 where-from auto/autopilot_routes: whether it holds an import already: goes in step 9
 2 where-from auto/autopilot_upkeep: whether there is coal for a round (goes in step 6), and keep-fed's fuel taken by its row
 1 where-from combat/ammo_upgrade: better rounds: goes in step 5
 4 where-from combat/clear_estimate: what a clear's estimate and its siege count: go in steps 5 and 9

@@ -287,6 +287,7 @@ async fn body(server: &Server) -> R<()> {
     owners::research_first(server).await?;
     owners::chance_told(server).await?;
     second::upgraded_fuel_chest(server).await?;
+    second::pad_import(server).await?;
     waits::starved_maker(server).await?;
     waits::spare_maker(server).await?;
     waits::set_aside(server).await?;
