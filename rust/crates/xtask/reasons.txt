@@ -84,7 +84,7 @@
 1 said production/cells_labs: held by the words lane
 1 said production/goals_create: stays: a piece of a blocker's text, beside its code
 2 said production/goals_index: stays: reply field, read by nobody
-9 said production/goals_shared: stays: a plan's notes, words at once
+3 said production/goals_shared: stays: a plan's notes, words at once
 1 said production/goals_view: stays: reply field, read by nobody
 3 said production/group_read: stays: the group check's answer, read by nobody
 1 said production/outpost_run: stays: a prefix taken off a sentence, no reason made
