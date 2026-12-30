@@ -143,11 +143,12 @@ end
 
 -- What making `n` more of `item` lacks that neither the pack, the chests it takes from (jobs.to_hand) nor this surface has,
 -- in words. Nil when nothing.
-local function lacking(rec, item, n, back)
+local function lacking(rec, item, n, back, unreached)
   local to_hand, can_gather = M.to_hand(rec)
   local avail, short = {[item] = 0}, {}
   for name, k in pairs(back or {}) do avail[name] = avail[name] or rec.entity.get_item_count(name) + k end
-  for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name) return to_hand(name) end, can_gather)) do
+  for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name) return unreached and name == item and 0 or to_hand(name) end,
+    function(name, ...) return not (unreached and name == item) and can_gather(name, ...) end)) do
     short[#short + 1] = x[1] == item and "" or (x[2] .. " more " .. x[1])
   end
   if #short > 0 then return table.concat(short, ", ") end
@@ -166,14 +167,14 @@ function M.bill_lacks(rec, bill, more)
 end
 
 -- `n` of `item` (normal quality) can't be had here: why (an import names who can bring it), else nil.
-local function ghost_unobtainable(rec, item, n)
+local function ghost_unobtainable(rec, item, n, unreached)
   local note = M.import_note and M.import_note(rec, item, n)
   if note then return note end
   -- (Nothing is judged before the force's production has been looked at: it reads as empty until then.)
   if not supply.look_over(rec) then return nil end
-  local short = lacking(rec, item, n)
+  local short = lacking(rec, item, n, nil, unreached)
   if not short then return nil end
-  if not by_build_order(rec) and crafts.give_way(rec, function(back) return not lacking(rec, item, n, back) end) then return nil end
+  if not by_build_order(rec) and crafts.give_way(rec, function(back) return not lacking(rec, item, n, back, unreached) end) then return nil end
   return "no " .. item .. " to be had here (not makeable or found near home" .. (short ~= "" and ("; " .. short .. " needed") or "") .. ")"
 end
 

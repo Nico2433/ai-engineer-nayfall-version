@@ -19,6 +19,7 @@ local build_site = require("scripts.job.build_site")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local supply = require("scripts.job.supply")
 local stocked = jobs_own_stock.stocked
+local words = require("scripts.words.init")
 local jobs_making = require("scripts.job.jobs_making")
 local drill_fed, raw_for, raw_source, supplied, wait_for_drills = jobs_making.drill_fed, jobs_making.raw_for, jobs_making.raw_source, jobs_making.supplied, jobs_making.wait_for_drills
 local in_store = jobs_making.in_store
@@ -437,6 +438,11 @@ local kind_ghosts = {
       job.skipped[#job.skipped + 1] = {name = g.name, why = why}
       go_on()
     end
+    -- Why a kind found wanting isn't had, with what was left of it for the order that put it away.
+    local function wanting(key)
+      local why, aside = job.cant[key], job.left_aside and job.left_aside[key]
+      return why and aside and (why .. ". " .. aside) or why
+    end
     -- The next ghost to work on, checking (and skipping) a few a tick.
     local g
     local checks = 0
@@ -455,10 +461,10 @@ local kind_ghosts = {
       elseif not g.checked then
         local why = ghost_refusal(rec, job, g.ghost) or unsafe_spot(rec, job, g.ghost)
         -- (A kind already found wanting is skipped with the one reason.)
-        why = why or job.cant[g.item .. "/" .. g.quality]
+        why = why or wanting(g.item .. "/" .. g.quality)
         if why then skip(g, why); g = nil else g.checked = true end
       elseif job.cant[g.item .. "/" .. g.quality] then
-        skip(g, job.cant[g.item .. "/" .. g.quality]); g = nil
+        skip(g, wanting(g.item .. "/" .. g.quality)); g = nil
       else
         -- (Reservations are asked live: a goal may have been planned there since the check.)
         local reserved = M.ghost_reserved(rec, g.ghost, job.goal)
@@ -513,45 +519,6 @@ local kind_ghosts = {
       local ok, waits = pcall(crafts.awaits, rec, job)
       if not ok then util.unexpected("ghosts: crafting", waits) job.cant[key] = waits.message or tostring(waits) end
       if not ok or waits then return nil end
-      -- Another quality can't be made here: it is taken where the supply engine says (row `build`, by whose order it is), for the
-      -- ghosts near ahead too: from a building it has or was given, else by an errand to the force's production.
-      if g.quality ~= "normal" then
-        local id = {name = g.item, quality = g.quality}
-        local function short()
-          local want = per
-          for i = job.index + 1, math.min(#job.todo, job.index + 200) do
-            local o = job.todo[i]
-            if o.item == g.item and o.quality == g.quality then want = want + o.per end
-          end
-          return math.min(want - e.get_item_count(id), prototypes.item[g.item].stack_size)
-        end
-        local function go(kind, args)
-          local sub = kinds[kind].start(rec, args)
-          sub.kind = kind
-          job.making, job.making_since, job.walk = sub, game.tick, nil
-        end
-        local takes = {}
-        local _, _, looking = M.fetch_steps(rec, g.item, short(), takes,
-          {row = "build", by = not (job.goal or jobs_policy.by_build_order(rec)) and rec.owner or nil, quality = g.quality, part = true})
-        local first = takes[1]
-        if first and first.action == "take" then
-          return go("take", {x = first.x, y = first.y, item = g.item, quality = g.quality, optional = true,
-            count = first.count, tag = "ghosts", expect_unit = first.expect_unit})
-        end
-        if not first and looking then
-          engineer.halt(rec)
-          return nil
-        end
-        if first and (job.tries[key] or 0) < GHOST_TRIES then
-          -- (An errand that brings something is no failed try, as for any other part.)
-          job.tries[key] = (job.tries[key] or 0) + 1
-          job.before = {}
-          for _, c in ipairs(e.get_main_inventory().get_contents()) do job.before[c.name .. "/" .. c.quality] = c.count end
-          return go("supply", {item = g.item, quality = g.quality, count = short(), ghost = g.ghost, from = first.from})
-        end
-        job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
-        return nil
-      end
       -- Enough for the rest of this item's buildable ghosts (a stack at most), so a belt line isn't crafted one by one.
       -- Resume at the next entry, even through long runs of unrelated items. This count is an estimate,
       -- never permission to build: each future ghost gets its own live check when its turn comes.
@@ -567,7 +534,7 @@ local kind_ghosts = {
         end
         local o = job.todo[scan.cursor]
         scan.cursor, checks = scan.cursor + 1, checks + 1
-        if o.item == g.item and o.quality == "normal" and not (o.robots and not g.robots) and o.ghost.valid and not (ghost_refusal(rec, job, o.ghost) or unsafe_spot(rec, job, o.ghost)) then
+        if o.item == g.item and o.quality == g.quality and not (o.robots and not g.robots) and o.ghost.valid and not (ghost_refusal(rec, job, o.ghost) or unsafe_spot(rec, job, o.ghost)) then
           scan.want = scan.want + o.per
         end
       end
@@ -580,19 +547,56 @@ local kind_ghosts = {
       if not supply.look_over(rec) then return nil end
       local refusal = ghost_refusal(rec, job, ghost) or unsafe_spot(rec, job, ghost)
       if refusal then return skip(g, refusal) end
+      -- What lies about is taken where the supply engine says (row `build`, by whose order it is: what an order put away is for a
+      -- player's ghosts, not for its own): from a building it has or was given, else by an errand to the force's production.
+      local takes = {}
+      local by = not (job.goal or jobs_policy.by_build_order(rec)) and rec.owner or nil
+      local _, _, looking, _, _, no = M.fetch_steps(rec, g.item, want - have, takes,
+        {row = "build", by = by, quality = g.quality, part = true})
+      local first = takes[1]
+      if not first and looking then
+        engineer.halt(rec)
+        return nil
+      end
+      if first and (job.tries[key] or 0) < GHOST_TRIES then
+        local kind, args = "supply", {item = g.item, quality = g.quality, count = want - have, ghost = g.ghost, from = first.from, plates = {}}
+        if first.action == "take" then
+          kind, args = "take", {x = first.x, y = first.y, item = g.item, quality = g.quality, optional = true, count = first.count,
+            upto = first.upto, tag = "ghosts", expect_unit = first.expect_unit}
+        end
+        local sub = kinds[kind].start(rec, args)
+        sub.kind = kind
+        job.making, job.making_since, job.walk, job.waiting_since = sub, game.tick, nil, nil
+        -- (A trip that brings something is no failed try.)
+        job.tries[key] = (job.tries[key] or 0) + 1
+        job.before = {}
+        for _, c in ipairs(e.get_main_inventory().get_contents()) do job.before[c.name .. "/" .. c.quality] = c.count end
+        return nil
+      end
+      -- (Left for the order that put it there: said with why it isn't had.)
+      job.left_aside = job.left_aside or {}
+      job.left_aside[key] = no and no.code == "put_away" and words.made(no) or nil
+      -- Another quality can't be made here.
+      if g.quality ~= "normal" then
+        job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
+        return nil
+      end
       local stock = stocked(rec)
-      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have) or nil
+      -- (Its own works go far only for all that is short: where the row has just turned the far stock of it down, none of that
+      -- counts, and the figure is what is made of what lies near.)
+      local unreached = not by and no and no.code == "far" or nil
+      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, unreached) or nil
       if why then
         -- (Not all of them: as many as what there is makes, then the rest is told by what is short.)
         local low, high = 0, want - have - 1
         while low < high do
           local mid = math.ceil((low + high) / 2)
-          if ghost_unobtainable(rec, g.item, mid) then high = mid - 1 else low = mid end
+          if ghost_unobtainable(rec, g.item, mid, unreached) then high = mid - 1 else low = mid end
         end
         if low >= per - have then want, why = have + low, nil end
       end
       if why then
-        job.cant[key] = why .. (M.far_note and M.far_note(rec, g.item, want - have) or "")
+        job.cant[key] = why .. (not job.left_aside[key] and M.far_note and M.far_note(rec, g.item, want - have) or "")
         return nil
       end
       -- Plates aren't fetched while a goal saves them up to build with (cells' saving_plates), unless what's
