@@ -16,6 +16,9 @@ local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
+local crafts = require("scripts.crew.crafts")
+local stopped = require("scripts.crew.stopped")
+local engineer = require("scripts.crew.engineer")
 require("scripts.crew.triggers")
 require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
@@ -604,6 +607,17 @@ function M.reset(rec, on)
   -- (Off Nauvis the next milestone is chosen afresh, what was given up on and asked for tried again: an
   -- explicit retry.)
   M.milestones.forget(rec.id, true)
+end
+
+-- Keep-busy of engineer `id` on or off (the chat's window and its line are bridge_chat.switch_busy's).
+function M.switch(id, on)
+  storage.keep_busy = storage.keep_busy or {}
+  storage.keep_busy[id] = on or nil
+  local rec = engineer.rec(id) -- (dead too: what a stop held is let go by switching on)
+  if rec then
+    if on then stopped.let_go(rec); crafts.resume(rec) end
+    M.reset(rec, on)
+  end
 end
 
 -- For the app's poll: whether the build order or a goal still has work to do (so the AI isn't woken to pick some).

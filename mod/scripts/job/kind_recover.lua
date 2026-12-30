@@ -8,6 +8,7 @@ local deaths = require("scripts.crew.deaths")
 local jobs_walking = require("scripts.job.jobs_walking")
 local how_near = require("scripts.knowledge.calm")
 local stopped = require("scripts.crew.stopped")
+local gui = require("scripts.ui.gui")
 local approach = jobs_walking.approach
 
 local P = {}
@@ -128,6 +129,28 @@ local function next_corpse(rec, job)
 end
 
 local kind_recover = {
+  -- A trip started by the mod (quiet) ending: told in the window and, without waking the AI, to the app. One that was ordered
+  -- ends as every job does.
+  finished = function(rec, job, ok, result)
+    if not job.quiet then return end
+    if ok and result.needs_room then
+      gui.tell(rec, result.needs_room)
+      if result.recovered > 0 then util.emit(rec.id, "corpse_recovered", {recovered = result.recovered, note = result.needs_room, told_owner = true})
+      else util.emit(rec.id, "corpse_failed", {reason = result.needs_room, told_owner = true}) end
+    elseif ok then
+      gui.tell(rec, {"ai-engineer-chat.corpse-got", result.recovered})
+      util.emit(rec.id, "corpse_recovered", {recovered = result.recovered, told_owner = true})
+    else
+      local c = job.corpse and deaths.find(rec, job.corpse)
+      if c then
+        local gun = job.turned and job.turned.gun or job.no and job.no.code == "gun" and job.no.by
+        c.next_check, c.warned, c.gun = game.tick + deaths.RECHECK, true, gun and {x = gun.x, y = gun.y} or nil
+      end
+      gui.tell(rec, {"ai-engineer-chat.corpse-missed", tostring(result)})
+      util.emit(rec.id, "corpse_failed", {reason = result, told_owner = true})
+    end
+    return true
+  end,
   start = function(rec, args)
     if not args.quiet then stopped.asked(rec, "corpse") end -- (asked for: what a stop held is let go)
     local e = rec.entity

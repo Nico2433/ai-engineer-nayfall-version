@@ -528,7 +528,6 @@ local function end_job(rec, job, ok, result)
     elseif job.task and M.on_task_finished then M.on_task_finished(rec, job, ok, result) end
     return
   end
-  if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end
   if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
   util.emit(rec.id, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil,
