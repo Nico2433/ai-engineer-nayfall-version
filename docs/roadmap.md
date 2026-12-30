@@ -162,7 +162,7 @@ Places where the app and another part decide the same thing ([the rule](decision
 
 ## Speed
 
-- **`observe`: items waiting in machines' outputs.** `waiting_output` reads every furnace and assembler within 256 tiles each call: 17 ms of about 100 on a base with 773 machines and chests there. The base's index holds those outputs, but up to a minute old, so it can't give the same answer; `craft` and `tools_action` read the same way.
+- **`observe`: items waiting in machines' outputs.** `waiting_output` reads every furnace and assembler within 256 tiles each call: 17 ms of about 100 on a base with 719 of them in reach. The base's index holds those outputs, but up to a minute old, so it can't give the same answer; `craft` and `tools_action` read the same way.
 
 ## Tests
 
