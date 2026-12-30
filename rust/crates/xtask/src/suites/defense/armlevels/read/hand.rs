@@ -614,5 +614,25 @@ pub(super) async fn alone(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     if again["chest"] != after["chest"] || again["mine"] != after["mine"] {
         bad.push(format!("armalone again: {after} then {again}"));
     }
+    // A gear chest a long walk off is no reason to set out, and the kit does what it did: it puts on what it holds.
+    reset(server, feed).await?;
+    chest(server, "lv", 300.5, 0.5, items).await?;
+    role(server, 300.5, 0.5, "kit").await?;
+    give(server, "{{'light-armor',1}}").await?;
+    set_kit(server, true).await?;
+    let (far, worn) = pass(2 * 3600).await?;
+    set_kit(server, false).await?;
+    let at = modl(server, "local p=storage.engineers[0].entity.position rcon.print(math.floor(math.abs(p.x)+math.abs(p.y)))").await?;
+    println!(
+        "read\tarmalone\tfar: chest {} worn {worn} tiles from where it stood {}",
+        far["chest"],
+        at.trim()
+    );
+    if n(&far, "chest", "firearm-magazine") != 500.0
+        || worn != "light-armor"
+        || at.trim().parse::<f64>().unwrap_or(999.0) > 30.0
+    {
+        bad.push(format!("armalone far: {far} {worn} {at}"));
+    }
     Ok(())
 }

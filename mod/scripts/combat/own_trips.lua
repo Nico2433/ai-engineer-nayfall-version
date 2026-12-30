@@ -50,13 +50,13 @@ local function takes(e, wants, keep, how)
 end
 
 -- Whether it set out. Before anything is made: a new set out of spare plates with a full gear chest near by was what it did. What is
--- fetched is what arming fetches, without a vehicle's and without what a fight would want on top, and what isn't worn goes back.
+-- fetched is what arming fetches from near by, without a vehicle's and without what a fight would want on top, and what isn't worn goes
+-- back.
 function kit.refill(rec, e)
   if stopped.holds(rec, "kit") or kit.chased(rec) then return false end
   local wants = kit.fetch_plan(rec, nil, false)
   local steps = takes(e, wants, function() return true end)
-  -- (Still looking and nothing in sight: the pass ends here, so nothing is made meanwhile.)
-  if not steps[1] then return wants.looking and true or false end
+  if not steps[1] then return false end
   steps[#steps + 1] = {action = "equip", tag = "kit", args = {surplus = true, quiet = true, unread = true}, wants = wants, before = {}}
   jobs.start(rec, "kit", {steps = steps, tolerant = true, defense = "kit", describe = "getting my gear from my chests"})
   return true

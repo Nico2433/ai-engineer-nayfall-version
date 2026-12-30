@@ -450,6 +450,8 @@ local function restock(rec, k)
     supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear_near"})
     for i = n + 1, #steps do steps[i].tag, steps[i].bundle = "kit", i end
   end
+  -- (The base not read yet and the stock short: nothing is made, since what it would be made for may lie there.)
+  for _, x in ipairs(deficits(k)) do if RESTOCKED[x.key] and not supply.look_over(rec) then return true end end
   for _, l in ipairs(k.leaves) do add(l) end
   if unread then return true end
   if #steps == 0 then return false end

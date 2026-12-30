@@ -8,6 +8,8 @@ local jobs = require("scripts.job.jobs")
 local containers = require("scripts.core.containers")
 local by_type = require("scripts.core.built")
 local jobs_chests = require("scripts.job.jobs_chests")
+local jobs_supply = require("scripts.job.jobs_supply")
+local util = require("scripts.core.util")
 local supply = require("scripts.job.supply")
 local supply_given = require("scripts.job.supply_given")
 local threat = require("scripts.knowledge.threat")
@@ -47,10 +49,14 @@ M.chests_near = chests_near
 -- looked through.
 -- `part`: for who may not wait for the look: what shows so far (`looking`: not all is read). `waits`: for an order, which may wait at
 -- its own machine that is making a thing: counted, and taken so.
-function M.at_hand(rec, part, waits)
-  local chests, opts = chests_near(rec), {row = "gear", exclude = {}, waits = waits}
+-- `near`: only what lies within supply's reach of where it stands, the gear chests too: a long walk is an order's.
+function M.at_hand(rec, part, waits, near)
+  local chests, opts = chests_near(rec), {row = near and "gear_near" or "gear", exclude = {}, waits = waits, near = near}
   local has = supply.gear_has(rec)
   for _, c in ipairs(chests) do opts.exclude[c.unit_number] = true end
+  for i = near and #chests or 0, 1, -1 do
+    if util.distance(chests[i].position, rec.entity.position) > jobs_supply.SUPPLY_RADIUS then table.remove(chests, i) end
+  end
   local stock, names, looking
   if part then
     local some
@@ -105,7 +111,8 @@ end
 function M.fetch_plan(rec, more, named, from, away)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local hand = not from and M.at_hand(rec, false, true) or nil
+  local standing = named == false -- (the kit's own refill: near only, waited for nowhere)
+  local hand = not from and M.at_hand(rec, standing, not standing, standing) or nil
   local chests = from or hand.chests
   local total = {}
   for _, s in ipairs((supply_given.holdings(chests))) do
