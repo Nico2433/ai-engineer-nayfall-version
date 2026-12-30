@@ -1,6 +1,5 @@
 # Places that asked a job for its kind or its tag by name when the rule came (check/breaks.rs): <file> <name>, a line each. It may only shrink.
 # Each line says after a `#` why it may stay ("open": not mended yet).
-mod/scripts/combat/clear_job.lua arm # open: the arming lane holds the file
 mod/scripts/combat/defense_attack.lua clear # reads the clear's own targets, to tell its fight's bites from an attack; no cut
 mod/scripts/combat/defense_fortify.lua kit # open: the clearing lane holds the file
 mod/scripts/combat/defense_result.lua arm # the result of a finished job, not of a running one
