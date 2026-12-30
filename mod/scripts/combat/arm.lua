@@ -137,7 +137,7 @@ jobs.kinds.arm = {
     -- (Enemies near: what was still to be fetched or made is left, and it equips what there is. What is in the hands' queue goes on.)
     for i = job.index + 1, #job.steps do
       if job.steps[i].round then
-        if i > job.index + 1 and chased(rec) then
+        if chased(rec) then -- (what is under way too)
           jobs.stop_moving(job.current or {})
           job.current, job.index = nil, i - 1
           engineer.halt(rec)

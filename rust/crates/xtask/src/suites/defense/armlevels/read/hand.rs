@@ -299,12 +299,21 @@ async fn settled(server: &Server) -> R<String> {
     Ok(modl(server, SLOTS).await?.trim().to_string())
 }
 
-/// A gun that can't hit what is within 6 tiles, as a mod's rifle may.
+/// A rifle whose rounds fly past what is near, as a mod's may (suite gear's fixture has the same kind of round).
 pub(in super::super) fn long_rifle() -> (String, Vec<(String, String)>) {
-    let info = r#"{"name":"long-rifle-fixture","version":"0.0.1","title":"a rifle with a dead zone","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
-    let data = r#"local gun = table.deepcopy(data.raw.gun["submachine-gun"])
-gun.name, gun.attack_parameters.min_range = "aie-long-rifle", 6
-data:extend{gun}
+    let info = r#"{"name":"long-rifle-fixture","version":"0.0.1","title":"a rifle whose rounds fly past","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local category = table.deepcopy(data.raw["ammo-category"].rocket)
+category.name = "aie-long"
+local past = table.deepcopy(data.raw.projectile["shotgun-pellet"])
+past.name, past.collision_box, past.acceleration, past.hit_at_collision_position = "aie-past", {{-0.5, -1}, {0.5, 1}}, -0.018, nil
+past.action = {type = "direct", action_delivery = {type = "instant", target_effects = {{type = "damage", damage = {amount = 10, type = "physical"}}}}}
+local rounds = table.deepcopy(data.raw.ammo["firearm-magazine"])
+rounds.name, rounds.ammo_category = "aie-long-magazine", "aie-long"
+rounds.ammo_type = {target_type = "direction", action = {type = "direct",
+  action_delivery = {type = "projectile", projectile = "aie-past", starting_speed = 1, max_range = 40}}}
+local gun = table.deepcopy(data.raw.gun["submachine-gun"])
+gun.name, gun.attack_parameters.ammo_category, gun.attack_parameters.ammo_categories = "aie-long-rifle", "aie-long", nil
+data:extend{category, past, rounds, gun}
 "#;
     (
         "long-rifle-fixture".to_string(),
@@ -319,7 +328,7 @@ data:extend{gun}
 /// is ready; with neither it says which it lacks; with enemies coming it doesn't stand there making them.
 pub(in super::super) async fn fed(server: &Server, feed: &mut Feed) -> R<()> {
     const SCENE: &str = "local e=storage.engineers[0].entity local g,a=e.get_inventory(defines.inventory.character_guns),e.get_inventory(defines.inventory.character_ammo) \
-        g[1].set_stack{name='aie-long-rifle'} a[1].set_stack{name='firearm-magazine',count=100} g[2].set_stack{name='shotgun'} rcon.print(1)";
+        g[1].set_stack{name='aie-long-rifle'} a[1].set_stack{name='aie-long-magazine',count=100} g[2].set_stack{name='shotgun'} rcon.print(1)";
     const PLATES: &str = "{{'iron-plate',60},{'copper-plate',60}}";
     let mut bad = Vec::new();
     for scene in ["chest", "plates", "none", "coming"] {
