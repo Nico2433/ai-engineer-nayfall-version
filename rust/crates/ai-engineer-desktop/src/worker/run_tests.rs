@@ -94,7 +94,9 @@ impl Rig {
         seen.iter().filter(|u| like(u)).count()
     }
 
+    /// What came so far is left aside, read or not: `told` then waits for one that comes after.
     pub(super) fn forget(&self) {
+        self.updates.try_iter().for_each(drop);
         self.seen.borrow_mut().clear();
     }
 
@@ -173,14 +175,25 @@ async fn start_after_stop_plays_on_with_one_agent_and_a_late_stop_wins_over_a_st
         .await;
     tokio::time::sleep(Duration::from_millis(1500)).await;
     rig.game.with(|g| assert_eq!(g.asked("say").len(), 1));
+    // (Each Stop is waited for by its own `Stopped`: an earlier one's would have the polls counted while the run still plays.)
+    rig.forget();
     rig.act(Action::Stop);
+    rig.told("stopped", |u| matches!(u, Update::Stopped)).await;
     rig.forget();
     rig.act(Action::Start);
     rig.act(Action::Stop);
-    rig.told("stopped", |u| matches!(u, Update::Stopped)).await;
+    rig.told("stopped again", |u| matches!(u, Update::Stopped))
+        .await;
+    // (A poll written just before Stop may not be read yet: the count is taken once the game read all of both runs.)
+    rig.game
+        .until("both runs' connections closed", |g| g.closed == 2)
+        .await;
     let polls = rig.game.with(|g| g.asked("poll").len());
     tokio::time::sleep(Duration::from_millis(1500)).await;
-    rig.game.with(|g| assert_eq!(g.asked("poll").len(), polls));
+    rig.game.with(|g| {
+        assert_eq!(g.asked("poll").len(), polls);
+        assert_eq!(g.logins, 2, "the Start that Stop overtook connected");
+    });
 }
 
 #[tokio::test]
