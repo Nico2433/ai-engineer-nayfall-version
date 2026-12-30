@@ -98,7 +98,9 @@ function M.more(rec, step, report, to_make)
         else
           if d.said_long then d.said_long[name] = nil end
           local list = {{name, e.get_item_count(name) + n}}
-          local plan, _, _, told = jobs.plan_gather(rec, list, true, nil, true) -- (held: nothing is reserved yet)
+          -- (By the gear's row, not a craft's: what a chest keeps for what it feeds or an order put away stays. Held: nothing
+          -- is reserved yet.)
+          local plan, _, _, told = jobs.plan_gather(rec, list, true, "gear", true)
           if plan then
             local crafted = {}
             for _, s in ipairs(plan) do
@@ -108,7 +110,7 @@ function M.more(rec, step, report, to_make)
             if made > 0 and queued + planned + made > LONG and queued + planned > 0 then
               long = long or after(name, queued + planned + made)
             else
-              for _, s in ipairs(jobs.plan_gather(rec, list, true) or {}) do steps[#steps + 1] = s end
+              for _, s in ipairs(jobs.plan_gather(rec, list, true, "gear") or {}) do steps[#steps + 1] = s end
               planned = planned + made
               return name
             end
