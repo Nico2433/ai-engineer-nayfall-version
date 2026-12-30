@@ -64,6 +64,8 @@ const TRIP_BRINGS: &str = "held({['iron-gear-wheel'] = 1, ['electronic-circuit']
     made.insert{name = 'iron-gear-wheel', count = 3} \
     assert(not order({gear, take}), 'the gear to go in before the take was spent') \
     assert(not order({take, gear, plate}), 'the plate to go in, which nothing brings, was spent') \
+    local ten = give('iron-gear-wheel', 10) \
+    assert(not order({some, some, ten}) and not order({take, take, ten}) and not order({some, take, ten}), 'two takes from one machine counted what it holds twice') \
     assert(order({take, gear}, {kind = 'take', target = from}), 'refused, though the trip is picking its gears up') \
     undo() held({['iron-gear-wheel'] = 1, ['electronic-circuit'] = 1, ['iron-plate'] = 1}) \
     assert(order({some, gear}), 'refused, though the trip picks its gears up itself') \
