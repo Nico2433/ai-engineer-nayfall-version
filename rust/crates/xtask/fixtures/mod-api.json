@@ -127,6 +127,7 @@
     "engines_not_mine": "function",
     "failed_too_often": "function",
     "farm_seeds_wanted": "function",
+    "fuel_spoiling": "function",
     "furnace_no_coal": "function",
     "got_nowhere": "function",
     "growing_wait": "function",
@@ -3872,6 +3873,7 @@
     "add": "function",
     "forget_missing": "function",
     "here": "function",
+    "others": "function",
     "taken": "function",
     "text": "function",
     "where": "function"
