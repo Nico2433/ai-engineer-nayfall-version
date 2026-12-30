@@ -480,16 +480,17 @@ local function item_sources(rec, opts, wanted)
 end
 
 -- How many of `item` its own building `m` has for a part (supply's row `own_parts`): none of one its work leaves alone or an
--- order had it put in, else what is past what it keeps for what it feeds. The taking's (get_items) and the count's (to_hand).
-local function own_gives(rec, spare, m, item)
-  if base_supply.barred(rec, m) or put_away.holds(rec, m, item) then return 0 end
+-- order had it put in (for its own work: `by`, a player whose order it is, takes that too), else what is past what it keeps for
+-- what it feeds. The taking's (get_items) and the count's (to_hand).
+local function own_gives(rec, spare, m, item, by)
+  if base_supply.barred(rec, m) or not by and put_away.holds(rec, m, item) then return 0 end
   return spare(m, item, true)
 end
 
 -- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and buildings and,
 -- with its setting on, the force's production (by the index until it has been looked through: supply.by_index). And, as a second
 -- answer, P.can_gather of `rec`, for who asks both (the bills). The same for a part and for what one is made of: get_items fetches both.
-function P.to_hand(rec)
+function P.to_hand(rec, by)
   local sources, _, _, given, withheld = item_sources(rec)
   local skip, spare = {}, chest_spare.counter(rec)
   for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
@@ -507,7 +508,7 @@ function P.to_hand(rec)
       if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
     end
     for _, src in ipairs(supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines) do
-      n = n + math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item)))
+      n = n + math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item, by)))
     end
     -- (And the force's production as far as the view reads, landing pads wherever; by the index until looked through. Not its far chests.)
     return n + M.base.available(rec, item, "normal", apart) + supply.by_index(rec, item, "normal", apart)
@@ -604,7 +605,7 @@ local function get_items(rec, w, list, label, opts)
   for _, chest in ipairs(sources) do withheld[chest.unit_number] = true end
   for _, furnace in ipairs(w.furnaces or {}) do withheld[furnace.unit_number] = true end -- (a caller's own `w` may lack the lists)
   put_away.prune(rec)
-  local function own_left(m, name) return math.max(0, own_gives(rec, spare, m, name) - (planned[m.unit_number .. name] or 0)) end
+  local function own_left(m, name) return math.max(0, own_gives(rec, spare, m, name, opts and opts.by) - (planned[m.unit_number .. name] or 0)) end
   local function own_lines(name)
     return supply.where(rec, {item = name, need = math.huge, row = "own_parts", exclude = withheld, most = true}).lines
   end
@@ -620,7 +621,7 @@ local function get_items(rec, w, list, label, opts)
       for _, src in ipairs(stops) do
         used[src.unit] = true
         local m = src.entity
-        local have = math.min(n, src.avail, own_gives(rec, spare, m, item[1]) - (planned[m.unit_number .. item[1]] or 0))
+        local have = math.min(n, src.avail, own_gives(rec, spare, m, item[1], opts and opts.by) - (planned[m.unit_number .. item[1]] or 0))
         -- (A craft on the spot beats a walk that brings less than it costs.)
         local far = util.distance(m.position, e.position)
         if have > 0 and far > base_supply.FAR_TILES * have then

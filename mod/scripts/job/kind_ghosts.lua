@@ -79,6 +79,11 @@ end
 
 local function spot(name, p) return name .. "@" .. math.floor(p.x) .. "," .. math.floor(p.y) end
 
+-- The player whose order the ghosts are built by; nil: the engineer's own work.
+local function orderer(rec, job)
+  return not (job.goal or jobs_policy.by_build_order(rec)) and rec.owner or nil
+end
+
 -- Construction robots built `name` at `position` (events_build): a ghost job under way on that surface remembers it was theirs.
 function M.note_robot_build(surface_index, name, position)
   for _, rec in pairs(storage.engineers or {}) do
@@ -513,7 +518,7 @@ local kind_ghosts = {
       local craft = crafts.now_id(rec)
       if g.quality == "normal" and crafts.busy(rec) and (craft ~= job.way_craft or game.tick - (job.way_since or -60) >= 60) then
         job.way_craft, job.way_since = craft, game.tick
-        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack))
+        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack), nil, orderer(rec, job))
       end
       -- (Crafting it, or something it needs.)
       local ok, waits = pcall(crafts.awaits, rec, job)
@@ -550,7 +555,7 @@ local kind_ghosts = {
       -- What lies about is taken where the supply engine says (row `build`, by whose order it is: what an order put away is for a
       -- player's ghosts, not for its own): from a building it has or was given, else by an errand to the force's production.
       local takes = {}
-      local by = not (job.goal or jobs_policy.by_build_order(rec)) and rec.owner or nil
+      local by = orderer(rec, job)
       local _, _, looking, _, _, no = M.fetch_steps(rec, g.item, want - have, takes,
         {row = "build", by = by, quality = g.quality, part = true})
       local first = takes[1]
@@ -585,13 +590,13 @@ local kind_ghosts = {
       -- (Its own works go far only for all that is short: where the row has just turned the far stock of it down, none of that
       -- counts, and the figure is what is made of what lies near.)
       local unreached = not by and no and no.code == "far" or nil
-      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, unreached) or nil
+      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, unreached, by) or nil
       if why then
         -- (Not all of them: as many as what there is makes, then the rest is told by what is short.)
         local low, high = 0, want - have - 1
         while low < high do
           local mid = math.ceil((low + high) / 2)
-          if ghost_unobtainable(rec, g.item, mid, unreached) then high = mid - 1 else low = mid end
+          if ghost_unobtainable(rec, g.item, mid, unreached, by) then high = mid - 1 else low = mid end
         end
         if low >= per - have then want, why = have + low, nil end
       end
@@ -633,7 +638,7 @@ local kind_ghosts = {
         job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries" .. (short[1] and (": it still takes " .. table.concat(short, ", ")) or "")
         return nil
       end
-      local ok, action, waiting = pcall(M.get_items, rec, {{g.item, want}}, "ghosts")
+      local ok, action, waiting = pcall(M.get_items, rec, {{g.item, want}}, "ghosts", by)
       if not ok then util.unexpected("ghosts: getting items", action) end
       if not ok then
         job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(action) == "table" and action.message or tostring(action))
