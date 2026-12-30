@@ -1,4 +1,4 @@
-//! Where the mod's own walks and ghosts may go: `CASE=calmghost,wayedge,waybehind`.
+//! Where the mod's own walks, trips and ghosts may go: `CASE=calmghost,wayedge,waybehind,waycrowd`.
 use super::*;
 
 /// A ghost under a worm's reach goes by who asks, like any way: the player's order unless it is sure death, the risk said; so
@@ -151,6 +151,31 @@ pub(super) async fn behind_them(server: &Server) -> R<()> {
         case,
         said.contains("too dangerous"),
         "the way counts, not only its end: {said}"
+    );
+    Ok(())
+}
+
+const ME: &str = "local r for _,id in ipairs(mod('util').engineer_order()) do r=r or storage.engineers[id] end local e=r.entity local s=e.surface ";
+
+/// Its own work doesn't go among ten biters that would hurt it, though the count lets an armed body; a sally does.
+pub(super) async fn crowd(server: &Server) -> R<()> {
+    let case = "defense/waycrowd";
+    stage(server, "small-biter", 12, 40, 0).await?;
+    const ASK: &str = "local c=mod('knowledge.calm') local m,w=c.may(e,{x=40,y=0},'work'),c.may(e,{x=40,y=0},'work',{wins=true}) rcon.print(tostring(m.go)..' '..tostring(w.go))";
+    let twelve = modl(
+        server,
+        &format!("{ME}e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} e.get_inventory(defines.inventory.character_guns).insert{{name='submachine-gun'}} e.get_inventory(defines.inventory.character_ammo).insert{{name='piercing-rounds-magazine',count=100}} {ASK}"),
+    )
+    .await?;
+    let nine = modl(
+        server,
+        &format!("{ME}for i=1,3 do table.remove(storage.foes).destroy() end {ASK}"),
+    )
+    .await?;
+    check!(
+        case,
+        twelve.trim() == "false true" && nine.trim() == "true true",
+        "work, a sally: among twelve {twelve}, among nine {nine}"
     );
     Ok(())
 }

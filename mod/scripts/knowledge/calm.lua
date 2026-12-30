@@ -199,6 +199,9 @@ end
 
 -- Three quarters of what it can take: an order is told it may well die there, the mod's own work doesn't set out.
 local MUCH = 0.75
+-- And so many units at once it doesn't go among, whatever the count says, which is the kindest there is: played, half of those let go among ten
+-- and more died in the middle of a game, and nearly all late in one.
+local CROWD = 10
 
 -- The warning of an order that goes by a risky way. From three quarters of what it can take, it says it may well die there, and
 -- what would help: nothing asks and nothing is refused.
@@ -319,7 +322,7 @@ local function ordered(e, to, short, stay, back)
 end
 
 -- May the body go to `to`? By `who` asks: "order" (a player's or the model's: unless it is sure death, told when risky; `short`:
--- as far as isn't), "work" (the mod's own on the way of its job: below MUCH of what it can take and never by a nest; `back`), "trip" (one that can wait: its
+-- as far as isn't), "work" (the mod's own on the way of its job: below MUCH of what it can take, never by a nest nor among a CROWD, but `wins`: weighed up to meet them; `back`), "trip" (one that can wait: its
 -- corpse, its left pack; only a safe way, `asked`: ordered, any way but sure death; `died`: what a trip that ended so was judged
 -- by). The answer: `go`, `code` (what speaks against it: "death", "risky", "near", "died"; "risky" is nothing against work), `by`
 -- (where an order goes), `words`, `v` (the figures); "nest": the end is by one. `stay` (order, work): seconds it works there;
@@ -338,7 +341,8 @@ function M.may(e, to, who, about_way)
   assert(who == "work", "calm: no such asker: " .. tostring(who))
   local level, v = walk(e, to, o.back, nil, nil, o.stay)
   local nest = (v.nests or 0) > 0
-  return {go = level == "safe" or not nest and level ~= "death" and v.damage < MUCH * v.pool,
+  local crowd = not o.wins and (v.crowd or 0) >= CROWD
+  return {go = level == "safe" or not (nest or crowd) and level ~= "death" and v.damage < MUCH * v.pool,
     code = level == "death" and "death" or nest and "nest" or level ~= "safe" and level or nil, v = v}
 end
 

@@ -82,7 +82,7 @@ end
 -- Units are met on the straight way; worms and turrets on `path`, when the points of the path walked are given. `had`: what
 -- another body had on (carries), to say what this way would cost with that in place of its own. `stay`: seconds it works at
 -- `to`, hurt by each worm and gun that reaches there.
--- Returns {damage, pool, units, guns, nests, unknown, deadly, nearest = {name, away}, nest = {name, sends}}. Kind where the harm is known; one whose harm
+-- Returns {damage, pool, units, crowd (of the units, those that hurt it), guns, nests, unknown, deadly, nearest = {name, away}, nest = {name, sends}}. Kind where the harm is known; one whose harm
 -- can't be read is deadly alone where the way comes within its sight. What is on it already and is walked away from is met
 -- (`units`, `guns`) and never refused.
 local function estimate(e, to, back, list, path, had, stay)
@@ -176,7 +176,7 @@ local function estimate(e, to, back, list, path, had, stay)
   for _, c in ipairs(coming) do
     units_damage = units_damage + c.dps * (c.seconds * (1 - share) + math.min(c.seconds, killing / 2) * share)
   end
-  out.damage = guns_damage + units_damage
+  out.damage, out.crowd = guns_damage + units_damage, #coming
   out.pool = e.health + threat.shield_of(e) + threat.healing(e, longest)
   return out
 end
