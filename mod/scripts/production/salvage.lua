@@ -78,7 +78,7 @@ local function walk(c, item, n, depth)
       walk(c, smelt.ingredients[1].name, smelt.ingredients[1].amount * short, at + 1)
       -- (The furnace hand smelting uses, autopilot's: the engineer's own stone furnace wherever that one crafts it.)
       local furnace = c.h.hand_machine(c.rec, smelt.prototype)
-      if furnace and e.surface.count_entities_filtered{name = furnace, force = e.force, position = c.h.search_center(c.rec), radius = 64, limit = 1} == 0 then
+      if furnace and not util.standing(e.surface, e.force, furnace, c.h.search_center(c.rec), 64) then
         walk(c, prototypes.entity[furnace].items_to_place_this[1].name, 1, at + 1)
       end
       todo.smelt = todo.smelt or {name, short}
@@ -326,8 +326,7 @@ local function build(c, step, lab)
       return poles.supplier(e.surface, e.force, body) ~= nil
     end
     if near[key] then
-      return e.surface.count_entities_filtered{position = at(tile, "machine"), radius = 5, force = e.force,
-        type = prototypes.entity[parts[key].entity].type, limit = 1} > 0
+      return util.standing_type(e.surface, e.force, prototypes.entity[parts[key].entity].type, at(tile, "machine"), 5) ~= nil
     end
     return false
   end
@@ -542,7 +541,7 @@ function M.advance(rec, w, intent, h, unlock)
   local tile, action, why, code = build(c, step)
   if code then return nil, nil, why, code end
   if not tile then return answer(action, why) end
-  if step.accumulator and e.surface.count_entities_filtered{type = "accumulator", position = at(tile, "accumulator"), radius = 0.3, limit = 1} == 0 then
+  if step.accumulator and not util.standing_type(e.surface, nil, "accumulator", at(tile, "accumulator"), 0.3) then
     local a, waiting, held = hold(c, {{step.accumulator, 1}})
     if a or waiting then return a, waiting end
     if held then
@@ -551,7 +550,7 @@ function M.advance(rec, w, intent, h, unlock)
       if not tile then return answer(action, why) end
     end
   end
-  if e.surface.count_entities_filtered{type = "lab", position = at(tile, "lab"), radius = 0.3, limit = 1} == 0 then
+  if not util.standing_type(e.surface, nil, "lab", at(tile, "lab"), 0.3) then
     local a, waiting, held = hold(c, {{"lab", 1}})
     if not held then return a, waiting end
     tile, action, why, code = build(c, step, "lab")

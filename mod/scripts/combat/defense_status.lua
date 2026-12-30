@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
+local arm_job = require("scripts.combat.arm")
 local marks = require("scripts.crew.marks")
 local memory = require("scripts.crew.memory")
 local M = require("scripts.combat.defense_shared")
@@ -17,6 +18,7 @@ local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
 local gear = require("scripts.combat.gear")
 local look = require("scripts.job.look")
+local words = require("scripts.words.init")
 local AMMO_LOW = defense_ammo.AMMO_LOW
 local ammo_count = defense_ammo.ammo_count
 local owned = defense_ammo.owned
@@ -85,6 +87,8 @@ end
 -- arm with everything in hand: the best armor, its grid, and a gun of each role with ammo (kit.lua's roles).
 local function equip_all(rec, args)
   local result = M.arm(rec, args)
+  local to_make = result.to_make
+  result.to_make = nil -- (not part of the answer)
   local e = rec.entity
   local made, by = M.kit.make_gun(rec, e, not args.surplus and args or nil)
   if made and not args.surplus then
@@ -92,7 +96,7 @@ local function equip_all(rec, args)
     result.crafting[#result.crafting + 1] = made
   end
   -- (`args.unread`: the caller takes nothing back, so none of the report is worked out.)
-  if args.unread then return {} end
+  if args.unread then return {}, to_make end
   local roles = {}
   for _, s in ipairs(M.kit.slot_roles(e)) do
     roles[#roles + 1] = {role = s.role, gun = s.gun, ammo = s.ammo and (s.ammo .. " x" .. s.count) or unloaded_text(e, s.gun)}
@@ -111,7 +115,7 @@ local function equip_all(rec, args)
   result.area_ammo = v and M.area_gap(rec, v, nil) or nil
   -- (`args.tell`: the model's own `arm`; it reads every container, so no other caller asks.)
   result.better = args.tell and M.better(rec, args) or nil
-  return result
+  return result, to_make
 end
 -- What the chests keep of a better quality; and what the pack had no room for, first among what is missing.
 local function say_left(report, wants)
@@ -129,11 +133,11 @@ function M.arm_up(rec, args)
   -- walk to a vehicle would lead them there): no fetch, swap, give-back, ride or vehicle trip - straight to equipping with what is carried.
   local chased = M.kit.chased(rec)
   if args.held_only or chased then
-    local result = equip_all(rec, args)
+    local result = equip_all(rec, args) -- (a flight or a rescue: nothing is waited for)
     if chased and not args.held_only then result.not_fetched = "enemies within 40 tiles: no trip to the chests with them behind" end
     return result
   end
-  local free = jobs.may_leave(rec) -- (no: nothing is fetched)
+  local free, waits_for = jobs.may_leave(rec) -- (no: nothing is fetched)
   -- (Nothing is called missing while the base is still being looked through. A clear judges its fight again by itself: clear_stages.judge.)
   local waiting = free and not args.more and look.wait(rec, "arm", args, "arm", "looking over the base for what to arm myself with",
     "Then I take what it has for me and equip it; job_done says what's equipped and what is missing. Nothing is missing until then.")
@@ -173,8 +177,21 @@ function M.arm_up(rec, args)
   -- (The one it rides stands by the chests by then: no trip back to where it was.)
   local trip = vehicle and vehicle.entity ~= ride and util.distance(ends_at, vehicle) > defense_equipment.REACH
   if #wants == 0 and #swap == 0 and not spare and not trip then
-    local result = equip_all(rec, args)
+    local result, to_make = equip_all(rec, args)
     say_left(result, wants)
+    if not free then
+      result.not_fetched = words.say(waits_for) .. ": nothing is fetched or made over it, I arm with what I hold"
+      return result
+    end
+    -- (What it can fetch the parts for and make, or is making, is waited for: the arming becomes a job.)
+    local more = not args.unread and arm_job.more(rec, {args = args, wants = wants}, result, to_make)
+    if more then
+      local started = arm_job.start(rec, more)
+      for k, v in pairs(started) do result[k] = v end
+      result.note = "I'm fetching and making what I lack, then I equip it; job_done says what's equipped and what is missing. " ..
+        (result.note or ""):gsub("Crafting started; call defense arm again when crafting_done arrives to equip it%. ", "")
+      return result
+    end
     -- Nothing taken: said where it looked, when the owner pointed at places (a ping with no chest of theirs there is no source).
     local looked = {}
     local spots = marks.current(rec.id)
@@ -268,10 +285,17 @@ jobs.kinds.equip = {
     if not sub.report then
       local quick = copies.shallow(step.args)
       quick.tell = nil
-      sub.report = equip_all(rec, quick)
+      sub.report, sub.to_make = equip_all(rec, quick)
       return nil
     end
     local report = sub.report
+    -- (What is still lacking is fetched and made, or waited for, and equipped by another of these at the end.)
+    local more = arm_job.more(rec, step, report, sub.to_make)
+    if more then
+      job.arm_report = report -- (what there is to say should it be cut short)
+      for _, s in ipairs(more) do job.steps[#job.steps + 1] = s end
+      return {equipped = true}
+    end
     report.better = step.args.tell and M.better(rec, step.args) or nil
     -- (On what is equipped: a clear that waited passes that on, and nothing else of this report.)
     if report.equipped and job.got then report.equipped.short = lacking(job, step.wants) end

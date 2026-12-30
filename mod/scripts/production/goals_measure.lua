@@ -266,7 +266,7 @@ function P.init(M, shared)
       list[i] = {code = b.code, bring = b.bring, way = b.way, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest}
       if not b.silent then texts[#texts + 1] = b.code .. ": " .. b.text end
     end
-    goal.status, goal.reason, goal.blockers = "BLOCKED", table.concat(texts, "; "), list
+    goal.status, goal.reason, goal.blockers, goal.bill = "BLOCKED", table.concat(texts, "; "), list, nil
   end
 
   function M.blocked_by(goal, code)

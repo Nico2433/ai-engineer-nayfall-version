@@ -1,21 +1,20 @@
 # Writes of a `storage` key outside its owner that stand already (kept.rs): <times> <key> <file under mod/scripts>. It may only shrink.
-2 [] ui/gui_state
-1 apps net/bridge_test_ops
-3 base_supply job/base_supply_scan
-4 chat_guest ui/gui_window
-1 chat_hover ui/gui_window
-1 chat_log ui/gui_state
-2 chat_scroll ui/gui_state
-1 drill_ore core/built
-1 engineer_order crew/engineer_body
-1 events crew/engineer_migrate
-1 events net/bridge_chat
-1 fuel_for production/goals_graph
-2 jobs_from events/events_boot
-1 models net/bridge_app
-1 models net/bridge_test_ops
-1 next_engineer crew/engineer_migrate
-1 pairing net/bridge_test_ops
-1 schema events/events_boot
-1 seq net/bridge_ops
-2 session net/bridge_ops
+# Each line says after a `#` why it may stay ("open": not mended yet).
+2 [] ui/gui_state # one setter for the chat footer's switches, its key given by the caller
+1 apps net/bridge_test_ops # a test operation: pairs an app for a scene
+3 base_supply job/base_supply_scan # a part of job/base_supply: the look round its chests
+4 chat_guest ui/gui_window # the window records whom it shows; ui can't require crew
+1 chat_hover ui/gui_window # closing the window forgets the hover; gui_chat requires it, not the other way
+1 chat_log ui/gui_state # the log's store; gui_chat requires this file, not the other way
+2 chat_scroll ui/gui_state # asks for a scroll next tick; gui_chat requires this file, not the other way
+1 drill_ore core/built # a gone drill's entry goes with it; core can't require auto
+1 engineer_order crew/engineer_body # drops the owner's cache when an engineer is added
+1 events crew/engineer_migrate # a migration of an older save
+1 events net/bridge_chat # adds the speaker to the message it has just queued
+1 fuel_for production/goals_graph # an eval forgets what it asked of the map, with sources.forget_all
+2 jobs_from events/events_boot # the warm-up begins where a game or a changed set of mods does
+1 models net/bridge_app # a released app's models go with it; bridge_models requires this file
+1 models net/bridge_test_ops # a test operation: pairs an app for a scene
+1 next_engineer crew/engineer_migrate # a migration of an older save
+1 pairing net/bridge_test_ops # a test operation: takes a pairing code for a scene
+1 schema events/events_boot # a new game is born at the current schema

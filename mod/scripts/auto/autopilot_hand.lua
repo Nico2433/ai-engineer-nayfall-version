@@ -455,8 +455,12 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   if not M.minable_near(rec, ore) and #goals.farms_of(rec, ore) > 0 then
     local avail = crafts_queue.free(rec, ore) + goals.farm_stock(rec, ore)
     if avail < per then
+      -- (Plates to come while the farms give: ten minutes without a harvest and nobody's are held back for them.)
+      local reaped = 0
+      for _, farm in ipairs(goals.farms_of(rec, ore)) do reaped = reaped + (farm.farm.harvested or 0) end
+      local coming = ap_acquire.still_coming(rec, "harvest:" .. ore, reaped, 36000)
       return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)",
-        {code = "smelting", item = plate}
+        coming and {code = "smelting", item = plate} or nil
     end
     count = math.min(count, math.floor(avail / per) * per)
   end

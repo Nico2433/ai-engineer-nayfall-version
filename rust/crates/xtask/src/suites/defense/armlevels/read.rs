@@ -428,6 +428,13 @@ async fn waits(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()>
         "read\tarmwaits\tchests_looked_at {}\tfetching {}\tmine {}\tchest {}",
         answer["chests_looked_at"], answer["fetching"], after["mine"], after["chest"]
     );
+    if !answer["chests_looked_at"].is_null()
+        || !answer["not_fetched"]
+            .as_str()
+            .is_some_and(|s| s.contains("waits while I refuel"))
+    {
+        bad.push(format!("armwaits: {answer}"));
+    }
     modl(
         server,
         "mod('jobs').take_back(storage.engineers[0]) rcon.print(1)",
@@ -463,35 +470,6 @@ async fn urgent(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()
         bad.push(format!("armurgent: {}", slots.trim()));
     }
     feed.game.tool("stop", json!({})).await?;
-    Ok(())
-}
-
-/// No gun, the parts for one in the pack, the kit off: where the made gun ends up.
-async fn made(server: &Server, feed: &mut Feed) -> R<()> {
-    reset(server, feed).await?;
-    give(server, "{{'iron-plate',30},{'copper-plate',5}}").await?;
-    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
-    server.lua("game.speed=5 rcon.print(1)").await?;
-    let empty = server
-        .until("armmade: the craft done", 60.0, async || {
-            let n = num(server, &format!("rcon.print({E}.crafting_queue_size)")).await?;
-            Ok((n == 0.0).then_some(()))
-        })
-        .await;
-    wait_ticks(server, 600).await?;
-    server.lua("game.speed=1 rcon.print(1)").await?;
-    let slots = modl(server, SLOTS).await?;
-    let packed = num(
-        server,
-        &format!("rcon.print({E}.get_main_inventory().get_item_count('submachine-gun'))"),
-    )
-    .await?;
-    println!(
-        "read\tarmmade\tnote {}\tqueue_empty {}\tslots {}\tgun_in_pack {packed}",
-        answer["note"],
-        empty.is_ok(),
-        slots.trim()
-    );
     Ok(())
 }
 
@@ -596,7 +574,7 @@ async fn alone(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
-/// The eleven scenes, run with the other cases of `armlevels`.
+/// The scenes, run with the other cases of `armlevels`.
 pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     if wanted("armwaits") {
         waits(server, feed, bad).await?;
@@ -616,6 +594,7 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     if wanted("armpays") {
         hand::pays(server, feed, bad).await?;
     }
+    hand::beside(server, feed, bad).await?;
     if wanted("armstray") {
         hand::stray(server, feed, bad).await?;
     }
@@ -623,7 +602,10 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         hand::made_once(server, feed, bad).await?;
     }
     if wanted("armmade") {
-        made(server, feed).await?;
+        hand::made(server, feed, bad).await?;
+    }
+    if wanted("armparts") {
+        hand::parts(server, feed, bad).await?;
     }
     if wanted("armtwo") {
         two(server, feed, bad).await?;

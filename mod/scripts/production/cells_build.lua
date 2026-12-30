@@ -30,7 +30,7 @@ function P.init(M, shared)
   -- A goal's part has something on its spot that stays there: the answer `build` gives up with. (Marked, so that goals.block blames no nest.)
   local function ground_taken(goal, why)
     goal.ground_taken = game.tick
-    return nil, why .. ": clear it, then resume goal " .. goal.id, true
+    return nil, why .. goals.clear_it(goal), true
   end
 
   local CHEST = shared.CHEST

@@ -172,7 +172,7 @@ end
 local function external_take(rec, args, where)
   local why
   -- (While it arms, and for five minutes after.)
-  local d, arming = rec.defense, chain.find(rec, function(job) return job.defense == "arm" end)
+  local d, arming = rec.defense, jobs.arming(rec)
   local armed = arming and (arming.begun or game.tick) or d and d.arm_done and game.tick - d.arm_done < 5 * 3600 and d.arm_done
   if args.all then
     if args.item ~= nil or args.count ~= nil then why = "all=true takes everything: leave out item and count"

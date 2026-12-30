@@ -504,6 +504,7 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           {{code = "order_started_built", order = "mine"}, "started the mine it was building for"},
           {{code = "radar_spot_search"}, "looking for a clear spot for a radar"},
           {{code = "growth_no_spare_power"}, "growing the smelting area: waiting for spare power"},
+          {{code = "no_belt_for_mine", drill = "d", because = "x"}, "no belt available (a lower rate won't help): x; by hand instead: place (item d, on the patch, output = \"chest\"), one drill and chest, not an outpost: you keep it fueled or powered, no rate promised"},
           {{code = "wrong_side", heading = "east", left = "north", right = "south", want = "west"}, "the bus heads east, so a block stands north or south of it, not west. Ask again with one of those sides"},
           {{code = "no_join_end", to = {fluid = "light-oil", entity = "chemical-plant", at = {x = 1, y = 2}}}, "no free tile beside the light-oil net of the chemical-plant at {x = 1, y = 2} to join"},
           {{code = "row_room_taken", count = 2, machine = "chemical-plant"}, "the room for the row of 2 chemical-plant was taken by other goals each time it was planned"},
