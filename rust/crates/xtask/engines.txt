@@ -162,6 +162,7 @@
 1 gear-choice combat/kit_fetch: theirs: a turret's rounds, stays
 3 gear-choice combat/kit_stock: theirs: a turret's rounds, stays
 1 gear-choice combat/vehicle: theirs: a vehicle's rounds, stays
+1 gear-choice crew/shot: which loaded gun fires at this target now is the shot's (gear says what is worn), asked of the common figure, arms.gun_value: stays
 2 gear-choice crew/gear_swap: whether what a craft takes off is the worse gun: goes in step 3
 4 feed-trip auto/autopilot_acquire: plates smelted by hand, obtain's
 6 feed-trip auto/autopilot_build: a build's first fuel, building's
