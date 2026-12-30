@@ -56,10 +56,10 @@ end
 -- The steps that follow an equip step (`step`: its args and wants) when something can still be had, else nil. What can't is said in
 -- `report.missing`.
 function M.more(rec, step, report, to_make)
-  local e, job = rec.entity, rec.job
+  local e, arming = rec.entity, jobs.arming(rec)
   local round = step.round or 0
   if round >= ROUNDS or chased(rec) or not jobs.may_leave(rec) then return nil end
-  local waiting = job and job.defense == "arm" and job.then_job
+  local waiting = arming and arming.then_job
   local steps, names = {}, {}
   local function say(text)
     report.missing = report.missing or {}
