@@ -209,6 +209,21 @@ local PING_CHEST_RADIUS = marks.CHEST_RADIUS
 -- PING_CHEST_RADIUS of the spot), at most GROUP_MAX of them and GROUP_REACH tiles from where it starts.
 M.GROUP_MAX, M.GROUP_REACH = 64, 16
 
+-- Whether (x, y) is on a building or chest with an inventory the engineer could take from, or on a belt.
+function M.exact(e, x, y)
+  local found = e.surface.find_entities_filtered{area = {{x - 0.35, y - 0.35}, {x + 0.35, y + 0.35}}}
+  for _, c in ipairs(found) do
+    if c.type == "transport-belt" or ((c.force == e.force or c.force.name == "neutral") and c.type ~= "character"
+        and c.type ~= "resource" and c.get_max_inventory_index() > 0) then return true end
+  end
+  return false
+end
+
+-- The chests of `force` within `radius` of `position`.
+function M.round(surface, force, position, radius)
+  return surface.find_entities_filtered{type = containers.CHEST_TYPES, force = force, position = position, radius = radius}
+end
+
 local CONTAINER_TYPES = containers.CHEST_TYPES
 
 -- The containers of `seed`'s force touching `seed`, and those touching them (core/group.lua with no gap).
