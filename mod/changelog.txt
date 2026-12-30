@@ -118,6 +118,7 @@ Date: 26. 12. 2026
     - A guard turret put up again where a better-quality one was lost takes a better one, if the engineer holds it.
     - Putting gear away is reported as that, not as turrets loaded.
     - Stopped, attacked and out of ammo, the engineer goes once to a chest of yours or its own near by for more, then stays stopped.
+    - With a mod that gives an ore two smelting recipes, a furnace is now counted as making what it is really set to.
     - A mining outpost short of power or fuel is no longer paused in your name for a drill you took out.
     - Bitten, it runs to its turrets without slowing down to shoot, and stands behind them.
     - "Keep it fed" now fuels burner labs, and leaves drills that fuel each other alone until they have all run out, then gives one coal.
@@ -298,6 +299,7 @@ Date: 26. 12. 2026
     - Arming says what of a better quality it left in the chests.
     - Walled in while it runs from its own atomic rocket, it stands there instead of the job failing with an error.
     - Riding beside a driver (only another mod can seat it so) and told to go on foot, it gets out itself instead of throwing the driver out.
+    - Running to its turrets, a worm on the way no longer turns it back and forth: it goes round it.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

@@ -13,6 +13,7 @@ Data decides, words only tell (docs/architecture.md).
 | File | What it does |
 |---|---|
 | `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
+| `words/classes.lua` | Which codes (or phrases) are of a class (searching, permanent, cycle, checking), and reasons compared |
 | `words/combat_words.lua` | The templates of combat/'s codes, and of what of a unit's harm can't be read |
 | `words/core_words.lua` | The templates of core/'s codes |
 | `words/crew_words.lua` | The templates of crew/'s codes |
@@ -57,10 +58,11 @@ Data decides, words only tell (docs/architecture.md).
 | `core/steps.lua` | How many steps one `steps` job takes, and cutting a longer list |
 | `core/rates.lua` | How fast things work, with the productivity that applies: what a drill or a well gives, what a craft gives with productivity, burner fuel, rounding machines up |
 | `core/status.lua` | What a machine's status means, for sums over machines (`kind`) |
-| `core/spider_aim.lua` | A spidertron's targeting while engineers switch it: the owner's setting, put back by the last holder |
+| `core/spider_aim.lua` | A spidertron's targeting while engineers switch it: switched here, and the owner's setting put back by the last holder; its own clock entry gives it back |
+| `core/turret_filter.lua` | What a turret shoots first: a siege's target filters, put on and taken off |
 | `core/gun_proto.lua` | A prototype's attack_parameters and vehicle guns, read once per load (the game builds them anew at every read) |
 | `core/lightning.lua` | Where and when lightning strikes, the rods held, whether a long walk waits for dawn |
-| `core/smelter.lua` | Recognizes furnaces, indexes what they smelt, sets recipes for those that need one, and is the one rule for whether a furnace or recycler can be fed now (`ready`, `holding`) |
+| `core/smelter.lua` | Recognizes furnaces, indexes what they smelt, sets recipes for those that need one, and says how long its work takes and why it stopped (`patience`, `stalled`, `holding`) |
 | `core/staged.lua` | Once-per-load prototype tables built a slice a call |
 | `core/built.lua` | The engineer's own buildings (`rec.built`, every planet's) and their groups by surface and type (`rec.built_index`): the one place that writes both. Readers get those of the surface the engineer stands on; `everywhere` gives all |
 | `core/sorted.lua` | Tables in a fixed order |
@@ -74,7 +76,7 @@ Data decides, words only tell (docs/architecture.md).
 |---|---|
 | `crew/engineer.lua` | Facade: the engineer is a character entity owned by a player |
 | `crew/engineer_body.lua` | Identity, spawn, respawn, saved body color, labels, leaving a vehicle; the hand that mines |
-| `crew/motion.lua` | How a body moves: every step is written here (where to is chosen by who asks) |
+| `crew/motion.lua` | How a body and its vehicles move: every step, pedal and spidertron's way is written here, and every path asked (where to is chosen by who asks) |
 | `crew/engineer_care.lua` | When unarmored, chooses held armor before hand-craftable armor from the prototypes; fish and healing |
 | `crew/engineer_kit.lua` | The starting kit, by planet |
 | `crew/engineer_migrate.lua` | Old saves: engineers get ids, and a home that is another planet's becomes one of its own planet |
@@ -135,7 +137,7 @@ To add a job kind:
 | `job/jobs_supply.lua` | Trips to take from the base's production |
 | `job/look.lua` | The wait in front of an order that needs the base counted (arm, fortify, clear) |
 | `combat/door.lua` | The job it waits in: then the call runs as made, by who made it |
-| `job/feed.lua` | FEED: what a machine of ours takes by hand (`may`, `wants`, `put`); reads the game, asks `job/feed_decide` |
+| `job/feed.lua` | FEED: what a machine of ours takes by hand (`may`, `wants`, `put`) and whether a furnace or recycler can be fed now (`ready`, `fuel_out`); reads the game, asks `job/feed_decide` |
 | `job/feed_decide.lua` | FEED's working out from facts; reads nothing of the game |
 | `job/obtain.lua` | An order's fetch (give, insert, place): walks what supply says, an action a line |
 | `job/working_stock.lua` | How many of a raw material it keeps on it, by its prototype: what it fills up to at a source it went to anyway, and past what `production/stash.lua` puts away |
@@ -239,6 +241,7 @@ To add a job kind:
 | `knowledge/danger.lua` | How dangerous a spot is |
 | `knowledge/calm.lua` | How near an enemy has to be to matter, by what is to be done there |
 | `knowledge/calm_walk.lua` | What a walk on foot would cost, by what it has on and what is seen (a part of calm) |
+| `knowledge/calm_round.lua` | The way round worms and others' guns a path goes into (a part of calm) |
 | `knowledge/refuge.lua` | Where to run from what is on the engineer: turrets, home or open ground |
 | `knowledge/faster.lua` | Whether a unit outruns the engineer |
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |

@@ -112,7 +112,7 @@ Files are relative to [mod/scripts](../mod/scripts/codemap.md) or the crate's `s
 | Leaves what a walk to is sure death, whatever it came to feed, and says so | Feeding | `auto/autopilot_actions.lua` | `keep-fed`: a lab among spitters | tested |
 | Avoids interrupting a storage trip to fetch fuel | Refuelling | `auto/autopilot_upkeep.lua` | `audit/refuel` | tested |
 | Requires confirmation to mine someone else's ordinary chest | `pick_up` with `force` | `job/kind_pickup.lua` | `defense/c79-pickup`: refused with take and `force: true` as the ways out, the chest left standing; mined with `force: true` | tested |
-| Returns input from its stalled recycler; reports a dry furnace | Machine feeding | `core/smelter.lua` | `planets/busy-machines`: aged wait, gears returned | tested |
+| Returns input from its stalled recycler; reports a dry furnace | Machine feeding | `job/feed.lua` | `planets/busy-machines`: aged wait, gears returned | tested |
 
 ## Power
 

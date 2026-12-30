@@ -4,6 +4,7 @@ local access = require("scripts.core.access")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
+local crafts = require("scripts.crew.crafts")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
 local base_supply = require("scripts.job.base_supply")
@@ -145,5 +146,15 @@ P.supply_done = supply_done
 P.supply_errand = supply_errand
 P.supply_report = supply_report
 P.kind_supply = kind_supply
+
+-- What an order took out of a building was taken on purpose: not put back into the guns or counted as spare for a while.
+function P.took_on_purpose(rec, items)
+  rec.defense = rec.defense or {}
+  rec.defense.taken = rec.defense.taken or {}
+  for _, t in ipairs(items) do
+    rec.defense.taken[t.name] = game.tick
+    crafts.took(rec, {[t.name] = t.count})
+  end
+end
 
 return P

@@ -110,14 +110,22 @@ pub(super) async fn cancel_theirs(server: &Server) -> R<()> {
     let id = ask(server, CASES[0].goal, 0.0).await?;
     wait(server, "done", |s| s["phase"] == json!("done")).await?;
     modj(server, "local b = mod('block_build').get(storage.block) local s = game.surfaces[1] \
-        storage.engineers[storage.who].entity.get_main_inventory().remove{name = 'assembling-machine-1', count = 1000} \
+        game.forces.player.recipes['assembling-machine-1'].enabled = false storage.engineers[storage.who].entity.remove_item{name = 'assembling-machine-1', count = 1000} \
+        for _, c in pairs(s.find_entities_filtered{type = {'container', 'logistic-container'}}) do c.remove_item{name = 'assembling-machine-1', count = 1000} end \
         local n = 0 for _, t in ipairs(b.todo) do if t.recipe and n < 3 then n = n + 1 local m = s.find_entity(t.name, t.position) local name, at, dir, force = m.name, m.position, m.direction, m.force m.die() \
         if n == 1 then for _, g in pairs(s.find_entities_filtered{type = 'entity-ghost', position = at}) do g.destroy() end \
         storage.mine = s.create_entity{name = 'entity-ghost', inner_name = name, position = at, direction = dir, force = force} end end end rcon.print('{}')").await?;
-    // (Past the mend's look, which finds the player's ghost on one of the spots.)
+    // (Past the mend's look, which finds the player's ghost on one of the spots. No machine can be had meanwhile, neither held
+    // nor crafted: with one the mend builds that ghost, as it should, and there is no ghost left for the cancel to spare.)
     later(server, 1500).await?;
+    let seen = modj(server, "local b = mod('block_build').get(storage.block) rcon.print(helpers.table_to_json({theirs = b.theirs and b.theirs[storage.mine.unit_number] or false}))").await?;
+    check!(
+        T,
+        seen == json!({"theirs": true}),
+        "the mend saw the player's ghost: {seen}"
+    );
     goal(server, json!({"action": "cancel", "id": id})).await?;
-    let got = modj(server, "rcon.print(helpers.table_to_json({mine = storage.mine.valid, ghosts = #game.surfaces[1].find_entities_filtered{type = 'entity-ghost'}}))").await?;
+    let got = modj(server, "game.forces.player.recipes['assembling-machine-1'].enabled = true rcon.print(helpers.table_to_json({mine = storage.mine.valid, ghosts = #game.surfaces[1].find_entities_filtered{type = 'entity-ghost'}}))").await?;
     check!(
         T,
         got == json!({"mine": true, "ghosts": 1}),

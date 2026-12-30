@@ -577,9 +577,9 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
         "local rec = eng(900, 0, 0, 0) local G, E, U = mod('knowledge.guard_places'), mod('combat.guards'), mod('combat.defense') \
          for _, n in pairs({'firearm-magazine', 'iron-plate', 'copper-plate'}) do rec.entity.remove_item{name = n, count = 10000} end \
          own(rec, 2, 0) G.cloud(s.index, f.index, 900, {{x = 20, y = 0, near = true}}, {}) local p = G.at(s.index, f.index, {x = 20, y = 0}) \
-         local before = E.covered(rec, p) U.upkeep_turn(rec) U.upkeep_turn(rec) \
+         local before = E.covered(rec, p) mod('jobs').upkeep_turn(rec, U.try_upkeep) mod('jobs').upkeep_turn(rec, U.try_upkeep) \
          local dry, told = E.covered(rec, p), lines(900, \"are empty and I can't make magazines\") \
-         rec.entity.insert{name = 'firearm-magazine', count = 50} U.upkeep_turn(rec) says({before, dry, told, E.covered(rec, p)})",
+         rec.entity.insert{name = 'firearm-magazine', count = 50} mod('jobs').upkeep_turn(rec, U.try_upkeep) says({before, dry, told, E.covered(rec, p)})",
     )
     .await?;
     row(

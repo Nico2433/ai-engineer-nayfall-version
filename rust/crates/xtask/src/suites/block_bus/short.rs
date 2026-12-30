@@ -64,6 +64,12 @@ pub(super) async fn none(server: &Server) -> R<()> {
         said.contains("With assembling-machine-1: there is no steel-plate"),
         "the goal says why: {said}"
     );
+    // (The tier's note is a whole sentence and more follows it: one full stop between the two.)
+    check!(
+        T,
+        said.contains("copper-plate") && !said.contains(".. "),
+        "one full stop between sentences: {said}"
+    );
     Ok(())
 }
 

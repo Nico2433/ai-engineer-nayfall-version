@@ -295,19 +295,9 @@ function M.keep_busy(id)
   return (storage.keep_busy or {})[id] == true
 end
 
-local function set_busy(id, on)
-  storage.keep_busy = storage.keep_busy or {}
-  storage.keep_busy[id] = on or nil
-  local rec = engineer.rec(id) -- (dead too: what a stop held is let go by switching on)
-  if rec then
-    if on then let_go(rec) end
-    autopilot.reset(rec, on)
-  end
-end
-
 -- Autopilot of engineer `id` on or off, its owner's window following.
 function M.switch_busy(id, on)
-  set_busy(id, on)
+  autopilot.switch(id, on)
   local owner = locate.owner_player(storage.engineers[id])
   if owner and util.owned_selected(owner.index) == id then gui.set_keep_busy(owner, on) end
   gui.log(id, "AI Engineer", on and {"ai-engineer-chat.autopilot-on"} or {"ai-engineer-chat.autopilot-off"})
@@ -320,6 +310,6 @@ function M.set_keep_busy(player, on, id)
   M.switch_busy(id, on)
 end
 
-M.set_busy = set_busy
+M.set_busy = autopilot.switch -- (without the window and the line: test ops and suites)
 
 return M

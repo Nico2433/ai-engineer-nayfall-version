@@ -18,7 +18,7 @@ pub(super) const ROWS: &[Row] = &[
     ("mining", "mining_state selected update_selected_entity", "e.selected=target", "crew/engineer_body", "the hand that mines is engineer.mine's (without a target it stops)"),
     ("spider-aim", "vehicle_automatic_targeting_parameters", "v.vehicle_automatic_targeting_parameters=was", "core/spider_aim", "a vehicle's own targeting is core/spider_aim's to set and put back"),
     ("artillery-auto", "artillery_auto_targeting", "a.artillery_auto_targeting=false", "combat/defense_artillery", "whether a gun fires by itself is combat/defense_artillery's"),
-    ("turret-targets", "set_priority_target ignore_unprioritised_targets", "t.set_priority_target(1,nil)", "combat/defense_vehicle", "what a turret shoots first is combat/defense_vehicle's (set_target_filter)"),
+    ("turret-targets", "set_priority_target ignore_unprioritised_targets", "t.set_priority_target(1,nil)", "core/turret_filter", "what a turret shoots first is core/turret_filter's (set)"),
     ("gunner", "driver_is_gunner driving", "v.driver_is_gunner=true", "crew/vehicle_route", "who drives and who shoots from a seat is crew/vehicle_route's"),
     ("filters", "use_filters inserter_filter_mode inserter_stack_size_override set_filter", "entity.use_filters=true", "", "no engine sets filters yet: don't add another place"),
     ("chest-bar", "set_bar", "i.set_bar(2)", "", "no engine sets a chest's bar yet: don't add another place"),

@@ -1,5 +1,5 @@
 //! An engine does its own matter and nothing more (a part of `check`, docs/architecture.md rule 9): a file that owns a row of
-//! engines.rs or changes.rs, or is Knowledge, doesn't tell, start or end a job, or order a craft; Knowledge doesn't pause or
+//! engines.rs or changes.rs, or is Knowledge or one of the kit's files (`combat/kit*`), doesn't tell, start or end a job, or order a craft; Knowledge doesn't pause or
 //! judge a goal either. Left out: `core/ ui/ tool/ events/ net/ compat/`, and the owners that are procedures or the queue
 //! itself (`job/jobs*`, `job/tasks`, `auto/autopilot*`, `combat/clear*`). What stands is in `one_matter.txt`, which may only
 //! shrink (counted.rs).
@@ -37,7 +37,9 @@ fn left_out(owner: &str) -> bool {
 }
 
 fn looked_at(file: &str) -> bool {
+    // (The kit's files are looked at whoever owns a row: what was found in them is kept, though their row went to another file.)
     file.starts_with("knowledge/")
+        || file.starts_with("combat/kit")
         || super::engines::ROWS
             .iter()
             .chain(super::changes::ROWS)
@@ -109,6 +111,7 @@ mod tests {
         }
         for file in [
             "job/jobs_walking",
+            "combat/wear",
             "combat/kit_stock",
             "crew/engineer_body",
             "knowledge/parts",

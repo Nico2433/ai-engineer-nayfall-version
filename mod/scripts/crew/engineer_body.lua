@@ -357,7 +357,7 @@ end
 function M.may_get_out(rec, to)
   local v = rec.entity.vehicle
   if not v then return true end
-  return rec.stay_in ~= v and v.speed == 0 and not route.companion(v, rec.entity) and (not to or calm.walk(rec.entity, to) == "safe")
+  return rec.stay_in ~= v and v.speed == 0 and not route.companion(v, rec.entity) and (not to or calm.way(rec.entity, to) == "safe")
 end
 
 -- Gets the engineer out of the vehicle it is in, if any (a walking job starts on foot).

@@ -80,7 +80,8 @@ local function had(rec, force)
   local e = rec and rec.entity
   if not (e and e.valid) then return nil end
   return can_have.context(force, e.surface, e.position),
-    function(name) return not jobs.bill_lacks(rec, {[name] = 1}) end
+    function(name) return not jobs.bill_lacks(rec, {[name] = 1}) end,
+    function(name) return not jobs.bill_lacks(rec, {[name] = 1}, nil, true) end -- (the same as a material of something)
 end
 
 -- The pole and chest of a block nobody named them for: the goals' (goals.cell_kit).
@@ -407,10 +408,10 @@ function phases.plan(b, rec)
   local pole = prototypes.entity[b.names.pole]
   -- (The force's production reads as empty until it has been looked at.)
   if not supply.look_over(rec) then return end
-  local ctx, has = had(rec, e.force)
+  local ctx, has, has_stuff = had(rec, e.force)
   local tier = goals.part_tier(e.force, ctx, has, has)
   local found
-  found, b.tier_note = block_plan.had(b.found, e.force, e.surface, tier)
+  found, b.tier_note = block_plan.had(b.found, e.force, e.surface, tier, goals.part_tier(e.force, ctx, has_stuff, has_stuff))
   local spec, why = block_plan.spec{item = b.goal, bus = b.left, force = e.force, surface = e.surface, center = b.mark,
     belt = b.names.belt, rate = b.rate, upto = b.lowered and b.lowered.asked, found = found, can = function(name) return tier(name) == 0 end,
     pole = poles.facts(pole, "normal")}
@@ -493,6 +494,8 @@ function phases.shape(b, rec)
   b.shape = nil
   local said = {}
   for _, text in ipairs({less or false, b.tier_note or false, block_words.warning(b) or false}) do if text then said[#said + 1] = text end end
+  -- (A part that is a whole sentence already has its full stop: the joining gives the one between two.)
+  for i = 1, #said - 1 do said[i] = (said[i]:gsub("%.$", "")) end
   b.warning = said[1] and table.concat(said, ". ") or nil
   local goal = goal_of(b)
   if goal and goal.hung then

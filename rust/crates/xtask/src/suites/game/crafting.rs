@@ -242,12 +242,12 @@ order("iron-gear-wheel", 2, "request") order("iron-gear-wheel", 400, "autopilot"
     Ok(())
 }
 
-/// Armor doesn't wait for a long craft: self-care's craft goes first.
+/// Armor doesn't wait for a long craft where its plates are spare: self-care's craft goes first, and the order loses none of its own.
 async fn armor_during_a_long_craft(c: &Ctx<'_>) -> R<()> {
     let case = "game/crafting-care";
     run_lua(
         c,
-        r#"reset({["iron-plate"] = 1040}) order("iron-gear-wheel", 520, "request", true)
+        r#"reset({["iron-plate"] = 1080}) order("iron-gear-wheel", 520, "request", true)
 e.get_inventory(defines.inventory.character_armor).clear() out()"#,
     )
     .await?;
@@ -260,8 +260,8 @@ e.get_inventory(defines.inventory.character_armor).clear() out()"#,
     let s = until(c, "the armor worn", |s| s["armor"] != json!("") && idle(s)).await?;
     check!(
         case,
-        s["armor"] == json!("light-armor") && s["gears"] == json!(500),
-        "armor worn, the gears the plates left: {s}"
+        s["armor"] == json!("light-armor") && s["gears"] == json!(520),
+        "armor worn, every gear asked for made: {s}"
     );
     Ok(())
 }

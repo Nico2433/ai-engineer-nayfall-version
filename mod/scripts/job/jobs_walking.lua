@@ -10,6 +10,7 @@ local shut_in = require("scripts.job.shut_in")
 local gui = require("scripts.ui.gui")
 local locate = require("scripts.core.where")
 local how_near = require("scripts.knowledge.calm")
+local calm_round = require("scripts.knowledge.calm_round")
 local arms = require("scripts.knowledge.arms")
 local engineer = require("scripts.crew.engineer")
 local motion = require("scripts.crew.motion")
@@ -143,10 +144,9 @@ local function path_start(e)
   return p
 end
 
-local function request_path(rec, walk)
+local function walk_path(rec, walk)
   local e = rec.entity
   local proto = prototypes.entity.character
-  walk.path, walk.index = nil, 1
   -- Armor that gives flight (a mech armor, with charge in its grid): a script character in it walks over water, cliffs and buildings
   -- (tested: across a lake, where it stops at the shore without), so the route is planned with the flying collision mask.
   local mask, flying = proto.collision_mask, false
@@ -159,10 +159,8 @@ local function request_path(rec, walk)
       mask, flying = proto.flying_collision_mask, true
     end
   end
-  walk.request = e.surface.request_path{bounding_box = proto.collision_box, collision_mask = mask,
-    start = flying and e.position or path_start(e), goal = walk.by or walk.goal or walk.target, force = e.force, radius = walk.by and 3 or math.max(walk.radius - 0.5, 0.5),
-    entity_to_ignore = e, can_open_gates = true, pathfind_flags = {cache = false}}
-  storage.path_requests[walk.request] = rec
+  motion.ask(rec, walk, {bounding_box = proto.collision_box, collision_mask = mask, start = flying and e.position or path_start(e),
+    goal = walk.by or walk.goal or walk.target, radius = walk.by and 3 or math.max(walk.radius - 0.5, 0.5), entity_to_ignore = e})
 end
 
 -- The walk of `job` waiting for path `id`, at whatever depth: the walking job may be a steps job's current step, what a
@@ -177,8 +175,7 @@ local function walk_waiting(job, id)
 end
 
 function M.path_finished(event)
-  local rec = storage.path_requests[event.id]
-  storage.path_requests[event.id] = nil
+  local rec = motion.answered(event.id)
   local walk = rec and walk_waiting(rec.job, event.id)
   if not walk then return end
   walk.request = nil
@@ -284,7 +281,7 @@ local function step_walk(rec, walk, job)
   end
   if not walk.path then
     motion.step(rec, nil)
-    if not walk.request and game.tick >= (walk.retry_at or 0) and not (job and not job.urgent and wait_for_robots(rec, job, walk.target)) then request_path(rec, walk) end
+    if not walk.request and game.tick >= (walk.retry_at or 0) and not (job and not job.urgent and wait_for_robots(rec, job, walk.target)) then walk_path(rec, walk) end
     return nil
   end
   if walk.by and util.distance(e.position, walk.by) <= 4 then
@@ -301,7 +298,7 @@ local function step_walk(rec, walk, job)
         rest = {}
         for i = walk.index, #walk.path do rest[#rest + 1] = walk.path[i] end
       end
-      local by = danger.way_round(e.surface, e.force, rest, e.position, walk.by or walk.goal or walk.target)
+      local by = calm_round.way_round(e.surface, e.force, rest, e.position, walk.by or walk.goal or walk.target)
       if by then
         walk.by, walk.path, walk.detours = e.surface.find_non_colliding_position("character", by, 8, 0.5) or by, nil, (walk.detours or 0) + 1
         return nil
@@ -410,13 +407,14 @@ local function check_spot(rec, position)
   end
 end
 
--- An order to go to `position` (knowledge/calm.ordered): where it goes and the warning; raises when it is sure death. What the
+-- An order to go to `position` (knowledge/calm.may, an order): where it goes and the warning; raises when it is sure death. What the
 -- player or the model asks for is one; what a job of the mod needs on the way isn't (check_spot).
 local function check_safe(rec, position, short)
   -- (Short of its own corpse is of no use: that order is refused, with what does go in for it.)
   local c = deaths.at(rec, position, CORPSE_NEAR, rec.entity.surface)
   local near = c and c.entity.surface == rec.entity.surface
-  local spot, line = how_near.ordered(rec.entity, position, short and not near)
+  local may = how_near.may(rec.entity, position, "order", {short = short and not near})
+  local spot, line = may.by, may.words
   if spot then
     local bare = how_near.outrun(rec.entity, position)
     return spot, bare and (line and (line .. ". " .. bare) or bare) or line

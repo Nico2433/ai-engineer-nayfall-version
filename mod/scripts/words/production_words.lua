@@ -240,6 +240,212 @@ return {
   bigger_block = function(r, to, say)
     return "a bigger one: " .. say(r.because, to)
   end,
+  -- A wait with what else is so: `no_farm` and `cycle` are sentences still.
+  no_farm_yet = function(r, to, say)
+    return say(r.because, to) .. " (no farm can be added yet: " .. r.no_farm .. ")"
+  end,
+  and_cycle = function(r, to, say)
+    return say(r.because, to) .. "; " .. r.cycle
+  end,
+  -- Built, and looked at before it counts.
+  line_checking = function(r)
+    return "checking the " .. r.item .. " fluid line" .. (r.before_put_back and " before putting a part back" or "")
+  end,
+  output_checking = function(r)
+    return "checking the " .. r.item .. " output"
+  end,
+  outpost_checking = function(r)
+    return "checking the " .. r.item .. " outpost's output"
+  end,
+  -- The hand-fed recycler's site (salvage.lua).
+  parts_clash = function(r)
+    return "the " .. r.a .. " and the " .. r.b .. " don't fit side by side in this plan"
+  end,
+  recycler_no_parts = function()
+    return "there's no pole, recycler or power source to set up"
+  end,
+  recycler_planning = function()
+    return "planning the recycler's site"
+  end,
+  recycler_no_room = function()
+    return "no room near home for the recycler, its pole and its power"
+  end,
+  recycler_part_leaf = function(r)
+    return "a part of the recycler's site needs " .. r.item .. ", which only a recycler gives here"
+  end,
+  recycler_tries = function(r)
+    return "the recycler's site couldn't be placed after " .. r.tries .. " tries"
+  end,
+  recycler_crafting = function()
+    return "hand-crafting for the recycler"
+  end,
+  hand_recycling = function(r)
+    return "hand-recycling " .. r.item
+  end,
+  getting_item = function(r)
+    return "getting " .. r.item
+  end,
+  -- (`stuck`: a sentence still.)
+  holds_craft = function(r)
+    return "waiting: the " .. r.machine .. " holds a craft and " .. r.stuck
+  end,
+  recycling_for = function(r)
+    return "recycling " .. r.from .. " for " .. r.item
+  end,
+  waiting_power_machine = function(r)
+    return "waiting for the " .. r.power .. " to power the " .. r.machine
+  end,
+  only_recycler = function(r)
+    return "waiting: " .. r.item .. " itself only comes out of a recycler"
+  end,
+  tech_step = function(r, to, say)
+    return "(" .. r.goal .. ", needs " .. r.tech .. ") " .. say(r.because, to)
+  end,
+  lab_crafting = function()
+    return "hand-crafting for the lab"
+  end,
+  being_researched = function(r)
+    return "waiting: " .. r.tech .. " is being researched"
+  end,
+  researching = function(r)
+    return "researching " .. r.tech
+  end,
+  waiting_power_lab = function(r)
+    return "waiting for the " .. r.power .. " to power the lab"
+  end,
+  -- The sorting cell (salvage_sort.lua). `made`: its plates go into an assembler.
+  sorter_no_parts = function()
+    return "there's no pole or power source for the sorting cell"
+  end,
+  sorter_planning = function()
+    return "planning the sorting cell"
+  end,
+  sorter_no_room = function()
+    return "no room near home for the sorting cell"
+  end,
+  sorter_tries = function(r)
+    return "the sorting cell couldn't be placed after " .. r.tries .. " tries"
+  end,
+  drill_wait = function(r)
+    return "the scrap drill needs " .. r.item .. ", which only a recycler gives here (or nothing does): scrap stays hand-carried until the engineer holds the drill"
+  end,
+  sorter_cant_get = function(r)
+    return "waiting: can't get " .. r.item .. " for the sorting cell"
+  end,
+  sorter_overflow_full = function()
+    return "the sorting cell's overflow chest is full and I can't carry more"
+  end,
+  sorting_by_drill = function(r)
+    return "sorting: " .. r.scrap .. " scrap in the chest (a drill mines it, no hand-carrying), " .. r.gears .. " gears and " .. r.plates .. " " .. r.item ..
+      (r.made and " made so far" or " so far")
+  end,
+  sorting_waiting = function(r)
+    return "sorting: " .. r.scrap .. " scrap waiting, " .. r.gears .. " gears and " .. r.plates .. " " .. r.item .. (r.made and " made so far" or " so far")
+  end,
+  scrap_chest_out = function()
+    return "waiting: the sorting cell's scrap chest was taken out; to have it back, resume the goal"
+  end,
+  no_scrap_near = function()
+    return "waiting: no scrap within reach to feed the sorting cell"
+  end,
+  -- A technology unlocked by doing (unlock.lua). `doing`, `trigger`, `no_farm`: sentences still.
+  trigger_no_hand_mine = function(r)
+    return (r.entity or "it") .. " can't be mined by hand (" .. r.tech .. ")"
+  end,
+  unlock_growing = function(r)
+    return r.plant .. " near home still growing, ready in " .. r.secs .. " s (to unlock " .. r.tech .. ")"
+  end,
+  unlock_none_near = function(r)
+    return "no " .. table.concat(r.names, " or ") .. " within " .. r.reach .. " tiles of home (to unlock " .. r.tech .. ")"
+  end,
+  unlock_farm_grows = function(r)
+    return "the farm " .. r.farm .. " is growing " .. r.plant .. " for the " .. r.item .. " that " .. r.tech .. " asks for"
+  end,
+  unlock_no_farm = function(r)
+    return "no recipe the engineer can hand-craft makes " .. r.item .. " yet (" .. r.tech .. "): " .. r.plant ..
+      " has no source left and no farm can be added: " .. r.no_farm
+  end,
+  unlock_smelted_short = function(r)
+    return r.item .. " for " .. r.tech .. " is smelted from " .. r.ore .. ", which can't be had here now: bring " .. r.count .. " " .. r.ore ..
+      " (plates don't count)"
+  end,
+  unlock_no_recipe = function(r)
+    return "no recipe the engineer can hand-craft makes " .. r.item .. " yet (" .. r.tech .. ")"
+  end,
+  unlock_crafting = function(r)
+    return "crafting " .. (r.count and r.count .. " " or "") .. r.item .. " to unlock " .. r.tech
+  end,
+  unlock_needs_fluid = function(r)
+    return r.recipe .. " needs " .. r.fluid .. ", which isn't hand-crafted (" .. r.tech .. ")"
+  end,
+  unlock_cant_have = function(r)
+    local wanted = {}
+    for i, x in ipairs(r.wanted) do wanted[i] = x.count .. " " .. x.item end
+    return r.recipe .. " needs " .. table.concat(wanted, ", ") .. ", which can't be had here now (" .. r.tech ..
+      "): bring them, or what they're made of"
+  end,
+  unlock_unplaceable = function(r)
+    return r.entity .. " can't be placed (" .. r.tech .. ")"
+  end,
+  unlock_shore = function(r)
+    return "looking for a shore to build " .. r.entity .. " on (" .. r.tech .. ")"
+  end,
+  unlock_no_site = function(r)
+    return "nowhere legal near home to build " .. r.entity .. " (" .. r.tech .. ")"
+  end,
+  unlock_stands = function(r)
+    return r.entity .. " already stands at the spot for " .. r.tech .. "; looking for another"
+  end,
+  lab_researched = function(r)
+    return r.tech .. " is researched in a lab"
+  end,
+  trigger_not_mine = function(r)
+    return r.tech .. " unlocks when you " .. r.trigger .. ", which the engineer doesn't do by itself"
+  end,
+  unlock_waits = function(r)
+    return r.label .. ": waiting for " .. (r.tech or "research")
+  end,
+  unlock_doing = function(r, to, say)
+    return r.label .. ": waiting for " .. r.doing .. (r.because and ("; " .. say(r.because, to)) or "")
+  end,
+  -- A farm (farm_run.lua), a storage chest (stash.lua), a line's or an outpost's site (cells_plan.lua).
+  farm_chest_no_carry = function(r)
+    return "the " .. r.item .. " farm's chest is filling and I have no room to carry any of it away"
+  end,
+  farm_chest_no_room = function(r)
+    return "the " .. r.item .. " farm's chest is filling with " .. r.holds .. ": no storage chest has room and there's no spot for another"
+  end,
+  chest_spot_search = function()
+    return "looking for a clear spot for a storage chest"
+  end,
+  waiting_tower = function(r)
+    return "waiting for the " .. r.tower
+  end,
+  tower_no_power = function(r)
+    return "the " .. r.tower .. " has no power"
+  end,
+  tower_gone = function(r)
+    return "the " .. r.tower .. " at " .. serpent.line(r.at) .. (r.replaced and " was replaced by another one; add the goal again to use it" or " is gone")
+  end,
+  -- (`how`: a sentence still. `left`: seeds the tower still has.)
+  out_of_seeds = function(r)
+    return "no more " .. r.seed .. ": " .. r.how .. (r.left and (" (the tower still has " .. r.left .. " to plant)") or "")
+  end,
+  farm_site_planning = function(r)
+    return "planning the " .. r.item .. " farm's site"
+  end,
+  line_planning = function(r)
+    return "planning the " .. r.item .. (r.belt and " belt line" or " line")
+  end,
+  fluid_line_planning = function(r)
+    return "planning the " .. r.item .. " fluid line"
+  end,
+  outpost_planning = function(r)
+    return "planning the " .. r.resource .. " outpost"
+  end,
+  outpost_fuel = function(r)
+    return "gathering " .. r.fuel .. " for the " .. r.item .. " outpost's fuel chests"
+  end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
       "inserter stack research would make it possible"

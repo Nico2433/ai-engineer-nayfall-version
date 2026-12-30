@@ -271,7 +271,8 @@ function M.arm(rec, args)
   -- made of, and a gun made for them would then be worn by nobody.)
   local wanted
   local function wants() wanted = wanted or wear.wanted(e, enemies) return wanted end
-  if wear.unworn(e) then wants() end
+  local spare = wear.unworn(e)
+  if spare then wants() end
   engineer.aim(rec, {slot = 1})
   -- A better gun that can be crafted now.
   -- (A gun already in any slot counts as had: the standing kit keeps three.)
@@ -286,6 +287,7 @@ function M.arm(rec, args)
   if swapping and swapping.product and crafts.pending(rec, swapping.product) then crafting[#crafting + 1] = swapping.product end
   -- (Only one it would wear is made, and none it holds already: see wear.wanted.)
   local function would_wear(g)
+    if not wear.fed(e, g) then return false end
     for _, w in ipairs(wants()) do if w.name == g then return true end end
     return false
   end
@@ -368,7 +370,7 @@ function M.arm(rec, args)
   end
 
   -- The other slots, by the same plan; and the ammo of every slot.
-  wear.others(rec, e, M.kit.targets(rec).ammo, enemies, plan, wants)
+  wear.others(rec, e, M.kit.targets(rec).ammo, enemies, plan, spare and wants or nil)
 
   -- Armor: the one taking the most off what the enemies deal (their damage types and amounts), a better one crafted when makeable.
   local worn = armor[1]

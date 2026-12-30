@@ -42,7 +42,7 @@ local function switch(m, on)
   local v = m.vehicle
   if m.was == nil then m.was = spider_aim.owners(v, m) end
   if m.on ~= on then
-    v.vehicle_automatic_targeting_parameters = {auto_target_without_gunner = on, auto_target_with_gunner = on}
+    spider_aim.set(v, on)
     m.on = on
   end
 end

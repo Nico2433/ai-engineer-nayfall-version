@@ -27,7 +27,7 @@ Settled in Words, each with its owner: what an event carries (`core/event_queue`
 Settled in Doing:
 
 - From an item down to its ore, stock counted (pn P14-15): the sum is `handcraft.ore_for`; what is in store and what has to be mined is `jobs_making.raw_source` (`give`, ghosts and, with `furnace_steps`, `craft`). The build order keeps its own pick of smelting recipe (hand-fed machines), with the same sum.
-- A machine that stopped (pn clocks a-c): `core/smelter` - `patience` (two crafts, at least 30 s), `LIMIT` (5 min, only where ore is taken back out and for a whole line), `cause`. `util.DIG_TICKS` and `util.RETRY_TICKS` are the one number each; `autopilot_steam` still writes its own five minutes (its lane's).
+- A machine that stopped (pn clocks a-c): `core/smelter` - `patience` (two crafts, at least 30 s), `cause`; `job/feed` - `LIMIT` (5 min, only where ore is taken back out and for a whole line). `util.DIG_TICKS` and `util.RETRY_TICKS` are the one number each; `autopilot_steam` still writes its own five minutes (its lane's).
 - Waiting for the look at the base (pn P21): `jobs_own_stock.base_ready(rec, since)`. A cleanup: the sites differed by a tick.
 - Free for work (pn P20): one engine since 0.2.80, `jobs.may_break` (`job/jobs_break.lua`), asked by the claimant's name; `check` refuses a test of its own (row `free`).
 - Which chests may be named (st A4, A7, A9): `jobs_chests.may_name` for a search that only names one (`supply.stocked`, the line's chest hint); `allowed_chests` without an item when the quality matters; takes in order are `containers.take_from`. `combat/arm_better.stored` still has its own filter (combat lane); `from_drills`, `get_coal` and the autopilot's fetch differ on purpose.

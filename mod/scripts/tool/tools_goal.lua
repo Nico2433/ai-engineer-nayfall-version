@@ -130,10 +130,9 @@ tools.goal = function(rec, args)
   if not goal then util.fail("No goal " .. tostring(args.id) .. "; status lists them") end
   -- (A goal paused while blocked is blocked again, and resumed as one.)
   if action == "resume" and goal.paused_from == "BLOCKED" then goals.come_back(rec.id, goal) end
-  if action == "pause" and (goals.running(goal) or goal.status == "BLOCKED") then
+  -- (One the autopilot paused becomes the player's: the switch doesn't take it up again.)
+  if action == "pause" and (goals.running(goal) or goal.status == "BLOCKED" or goal.status == "PAUSED" and goal.paused_by == "autopilot") then
     goals.pause(rec.id, goal)
-  elseif action == "pause" and goal.status == "PAUSED" and goal.paused_by == "autopilot" then
-    goal.paused_by = "player" -- (the switch doesn't take it up again)
   elseif action == "resume" and (goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER") then
     -- (PAUSED_BY_OWNER, a goal a part was taken out of: only an explicit resume, or asking again, puts it back.)
     goals.asked_again(rec.id, goal)

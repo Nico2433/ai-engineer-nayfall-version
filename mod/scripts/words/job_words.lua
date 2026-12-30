@@ -2,6 +2,8 @@
 local pos_text = require("scripts.words.pos_text")
 
 local function building(r) return "the " .. r.name .. " at " .. serpent.line(r.at) end
+-- Where the engine's `no` (job/supply.lua) says `item` lies.
+local function lies(r) return r.have .. " " .. r.item .. " in the " .. r.at.name .. string.format(" at (%g,%g): ", r.at.x, r.at.y) end
 
 return {
   -- `plant`, `secs`: mining, with only plants near home that are still growing.
@@ -60,4 +62,8 @@ return {
   -- `because`: what the fuel would take (goals.fuel_ask's words).
   nothing_burns = function(r, to, say) return "nothing here burns in a " .. r.machine .. (r.because and (": it " .. say(r.because, to)) or "") end,
   no_hand_source = function(r) return "it needs " .. table.concat(r.missing, ", ") .. ", which can't be mined, smelted or hand-crafted here" end,
+  -- `item`, `have`, `at` {name, x, y}: it lies there and isn't fetched.
+  death = function(r) return lies(r) .. "the way there is sure death" end,
+  put_away = function(r) return lies(r) .. "an order had it put there, so I leave it: take it from there first" end,
+  kept = function(r) return lies(r) .. "that chest keeps it for a machine that uses it: take it from there first" end,
 }
