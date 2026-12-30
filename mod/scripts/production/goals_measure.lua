@@ -288,7 +288,7 @@ function P.init(M, shared)
   -- (`goal.held_back`): that it is this, when a machine is full with nothing of its own to explain it or waits for a fluid the line makes.
   function M.stopped_by(goal, code, why, F)
     if not (goal.held_back and (code == "OUTPUT_FULL" and F.held_up or code == "FLUID_STARVED" and F.feed)) then return why end
-    return goal.held_back .. " (" .. why .. ")"
+    return {code = "line_held_back", held = goal.held_back, because = why}
   end
 
   -- What a fluid line's diagnosis found, kept on the goal: what is acted on (`fluid_diag`) and what is told (`fluid_problem`), always of
@@ -296,7 +296,7 @@ function P.init(M, shared)
   function M.keep_verdict(goal, code, why, structural, slot)
     goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, slot = slot, tick = game.tick} or nil
     local placed = goal.block and goal.block.placed
-    goal.fluid_problem = placed and code and (code .. ": " .. M.stopped_by(goal, code, why, fluid_line.slots(goal, true)[slot or 1].block.fluid)) or nil
+    goal.fluid_problem = placed and code and {code = "line_problem", diag = code, because = M.stopped_by(goal, code, why, fluid_line.slots(goal, true)[slot or 1].block.fluid)} or nil
   end
 
   -- How often a finished goal with nothing to do is looked at. What is built, taken out or dies clears `evaluated`
@@ -411,8 +411,8 @@ function P.init(M, shared)
           -- Why it's slow: the machines are out of power or fuel.
           t.reason, t.detail = nil, nil
           if built and rate and rate < VERIFY_SHARE * goal.rate and goal.fluid_problem then
-            -- (A fluid line says what stops it: its diagnosis's code, the words beside it.)
-            t.reason, t.detail = goal.fluid_problem:match("^([%u_]+): (.*)$")
+            -- (A fluid line says what stops it: its diagnosis's code, the reason beside it.)
+            t.reason, t.detail = goal.fluid_problem.diag, goal.fluid_problem.because
           elseif built and rate and rate < VERIFY_SHARE * goal.rate then
             for _, m in ipairs(goal_machines(rec, goal, goal.recipe, own, recipe_of)) do
               local st = m.status

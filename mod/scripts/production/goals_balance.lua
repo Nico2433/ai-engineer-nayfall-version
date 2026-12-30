@@ -366,7 +366,7 @@ function P.init(shared)
     if share and share < 1e-6 then no_outlet(names[1]) return end
     if share then
       local beside, piled = "nothing takes all the " .. table.concat(names, " and ") .. " made beside it", table.concat(piles, " and ")
-      ctx.short = {rate = goal_rate * share, stopped = beside .. (piles[1] and (", and there is no room for more " .. piled) or ""), text = "gives " .. util.rate_text_down(goal_rate * share) .. " of the " .. util.rate_text(goal_rate) ..
+      ctx.short = {rate = goal_rate * share, stopped = {code = "byproduct_stuck", names = names, piles = piles}, text = "gives " .. util.rate_text_down(goal_rate * share) .. " of the " .. util.rate_text(goal_rate) ..
         " asked: " .. beside .. (piles[1] and (", and it stops once there is no room for more " .. piled) or "")}
     else
       for c, e in ipairs(cols) do

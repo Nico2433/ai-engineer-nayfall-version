@@ -97,7 +97,7 @@ local function craft(rec, w, tech, trigger, h)
       local origin = goals.any_player_goal(rec) and "PLAYER" or "AUTONOMOUS"
       local fg, why = goals.ensure_farm(rec, ing, 30, origin)
       if fg then return nil, {code = "unlock_farm_grows", farm = fg.id, plant = ing, item = item, tech = tech.name} end
-      if why then return nil, {code = "unlock_no_farm", item = item, tech = tech.name, plant = ing, no_farm = tostring(why):sub(1, 200)}, "NO_RECIPE" end
+      if why then return nil, {code = "unlock_no_farm", item = item, tech = tech.name, plant = ing, no_farm = words.say(why):sub(1, 200)}, "NO_RECIPE" end
     end
   end
   if short then
