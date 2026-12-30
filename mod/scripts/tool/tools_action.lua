@@ -261,7 +261,8 @@ end
 -- a raw one (autopilot's to_hand: both its own).
 jobs.to_hand = function(rec, by) return autopilot.to_hand(rec, by) end
 
-jobs.get_items = function(rec, list, label, by) -- (`by`: the player whose order the work is; nil: its own)
+-- (`by`: whose order what is got is for; nil: the engineer's own work.)
+jobs.get_items = function(rec, list, label, by)
   autopilot.live_here(rec)
   return autopilot.nested(rec, function()
     return autopilot.H.get_items(rec, autopilot.survey(rec), list, label, {no_harvest = true, by = by})

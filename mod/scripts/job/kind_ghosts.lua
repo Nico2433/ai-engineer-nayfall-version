@@ -28,7 +28,6 @@ local ground = require("scripts.job.ground")
 local geometry = require("scripts.core.geometry")
 local site = require("scripts.knowledge.site")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable, ghost_foot = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable, jobs_ghost_rules.ghost_foot
-local SOURCES = 6 -- sources one errand for a part goes round
 local STOOD_WAIT = 10 * 60 -- somebody else standing on a ghost is waited for this long
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
@@ -80,9 +79,9 @@ end
 
 local function spot(name, p) return name .. "@" .. math.floor(p.x) .. "," .. math.floor(p.y) end
 
--- The player whose order the ghosts are built by; nil: the engineer's own work.
-local function orderer(rec, job)
-  return not (job.goal or jobs_policy.by_build_order(rec)) and rec.owner or nil
+-- The player whose order the ghosts are built by; nil: the engineer's own work (`goal`: a goal's, else a build order's).
+local function orderer(rec, goal)
+  return not (goal or jobs_policy.by_build_order(rec)) and rec.owner or nil
 end
 
 -- Construction robots built `name` at `position` (events_build): a ghost job under way on that surface remembers it was theirs.
@@ -200,11 +199,25 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
     if need[item] <= 0 then need[item] = nil end
   end
   local starter, asks, kinds_short, first = {}, {}, {}, {}
+  -- (What of the ghosts' own parts the take brings is had; nothing else of them is counted: it may leave what lies there.)
+  local parts, by = {}, orderer(rec, keep and keep.goal)
+  for _, item in ipairs(sorted.keys(need)) do
+    parts[item] = true
+    local left = M.fetch_steps(rec, item, need[item], nil, {row = "build", by = by, part = true})
+    need[item] = left > 0 and left or nil
+  end
+  local function had()
+    local stock = stocked(rec)
+    return function(name, used)
+      if not parts[name] then return stock(name, used) end
+      if not used then return 0 end
+    end
+  end
   for _, item in ipairs(sorted.keys(need)) do kinds_short[#kinds_short + 1] = need[item] .. " " .. item end
   local what = table.concat(kinds_short, ", ", 1, math.min(#kinds_short, 4)) .. (#kinds_short > 4 and ", ..." or "")
   -- (What the engineer's own buildings, the chests given to it and the force's production hold of the ghosts'
   -- items and their intermediates is counted first: no drills for what's stocked.)
-  local patch, other = patch_raw(rec, need, stocked(rec))
+  local patch, other = patch_raw(rec, need, had())
   -- (What the base has or makes comes before drills: supply says. Returns what it said when it is none of these.)
   local function base_first(made, n)
     local how, more = base_supply.before_drills(rec, made, n, first, nil, what)
@@ -356,8 +369,8 @@ local kind_ghosts = {
     if none or not args.drills_ready then
       local keep = args.only and {only = args.only, blueprint = args.blueprint, goal = args.goal} or nil
       -- (With base_supply's setting on, the force's production is looked through before drills are
-      -- ordered: while that's still being scanned, the check waits for it in the job's first ticks.)
-      if not base_supply.ready(rec) then
+      -- ordered: while the take, which it asks, would still wait, the check waits for it in the job's first ticks.)
+      if not supply.look_over(rec) then
         job.preflight = {x = center.x, y = center.y, radius = radius, name = args.name, keep = keep, none = none}
       else
         lack_words(job, M.ghost_preflight(rec, list, center, radius, args.name, keep, none))
@@ -519,7 +532,7 @@ local kind_ghosts = {
       local craft = crafts.now_id(rec)
       if g.quality == "normal" and crafts.busy(rec) and (craft ~= job.way_craft or game.tick - (job.way_since or -60) >= 60) then
         job.way_craft, job.way_since = craft, game.tick
-        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack), nil, orderer(rec, job))
+        ghost_unobtainable(rec, g.item, per - e.get_item_count(stack), nil, orderer(rec, job.goal))
       end
       -- (Crafting it, or something it needs.)
       local ok, waits = pcall(crafts.awaits, rec, job)
@@ -556,7 +569,7 @@ local kind_ghosts = {
       -- What lies about is taken where the supply engine says (row `build`, by whose order it is: what an order put away is for a
       -- player's ghosts, not for its own): from a building it has or was given, else by an errand to the force's production.
       local takes = {}
-      local by = orderer(rec, job)
+      local by = orderer(rec, job.goal)
       local _, _, looking, _, _, no = M.fetch_steps(rec, g.item, want - have, takes,
         {row = "build", by = by, quality = g.quality, part = true})
       local first = takes[1]
@@ -565,7 +578,8 @@ local kind_ghosts = {
         return nil
       end
       if first and (job.tries[key] or 0) < GHOST_TRIES then
-        local kind, args = "supply", {item = g.item, quality = g.quality, count = want - have, ghost = g.ghost, from = first.from, plates = {}}
+        -- (To the source the take names and no other: the next one is the take's to say again.)
+        local kind, args = "supply", {item = g.item, quality = g.quality, count = want - have, ghost = g.ghost, from = first.from, one = first.from ~= nil, plates = {}}
         if first.action == "take" then
           kind, args = "take", {x = first.x, y = first.y, item = g.item, quality = g.quality, optional = true, count = first.count,
             upto = first.upto, tag = "ghosts", expect_unit = first.expect_unit}
@@ -587,11 +601,10 @@ local kind_ghosts = {
         job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
         return nil
       end
-      local stock = stocked(rec)
-      -- (Its own works go far only for all that is short: where the row has just turned the far stock of it down, none of that
-      -- counts, and the figure is what is made of what lies near.)
-      local unreached = not by and no and no.code == "far" or nil
-      local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have, unreached, by) or nil
+      -- (What of the part itself is to be had is the take's to say: where it brought none, none of it counts, unless its own
+      -- machines are making it.)
+      local unreached = not first and not supplied(rec, g.item) or nil
+      local why = ghost_unobtainable(rec, g.item, want - have, unreached, by)
       if why then
         -- (Not all of them: as many as what there is makes, then the rest is told by what is short.)
         local low, high = 0, want - have - 1
@@ -623,7 +636,7 @@ local kind_ghosts = {
       end
       if job.cant[key] then return nil end
       if M.saving_plates and M.saving_plates(rec) then
-        for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, stock)) do
+        for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, stocked(rec))) do
           if o.plate then
             job.retry_at = game.tick + GHOST_RETRY
             job.waiting_since = job.waiting_since or game.tick
@@ -661,8 +674,7 @@ local kind_ghosts = {
       -- saves them (checked again on arrival).
       if action and action.kind == "supply" then
         action.args.ghost, action.args.plates = g.ghost, plates
-        -- (One errand round the sources, not a walk there and back for what one of them holds.)
-        if action.args.all then action.args.count, action.args.trips = action.args.all, SOURCES end
+        action.args.one = action.args.from ~= nil
       end
       if action then
         local started, sub = pcall(kinds[action.kind].start, rec, action.args)

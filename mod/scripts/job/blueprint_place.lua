@@ -10,6 +10,7 @@ local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local by_build_order = require("scripts.job.jobs_policy").by_build_order
 local source = require("scripts.job.blueprint_source")
 local ground = require("scripts.job.ground")
+local words = require("scripts.words.init")
 
 local M = {}
 
@@ -271,7 +272,7 @@ local function why_blocked(rec, entry, info, position, direction)
     for i = 1, math.min(#blockers, BLOCKERS_SHOWN) do
       local b = blockers[i]
       b.blocked_by = ground.said(ground.at(rec, {name = b.entity, position = b.at, direction = b.dir}, "blueprint")) -- (only the ones shown are looked up)
-      shown[i] = b.entity .. " at " .. geometry.short_text(b.at) .. " (" .. b.blocked_by .. ")"
+      shown[i] = b.entity .. " at " .. geometry.short_text(b.at) .. " (" .. words.say(b.blocked_by) .. ")"
     end
     return "doesn't fit there: " .. #blockers .. " of its " .. #expected .. " entities can't be placed: " .. table.concat(shown, "; ") ..
       (#blockers > #shown and ("; and " .. (#blockers - #shown) .. " more") or ""), blockers
