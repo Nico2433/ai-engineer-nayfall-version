@@ -47,7 +47,7 @@ end
 
 -- `job` fetches `ask.need` more of `ask.item` than it holds now: tick it (O.tick) until it says it is over.
 function O.start(rec, job, ask)
-  job.obtain = {by = by(rec), item = ask.item, target = rec.entity.get_item_count(ask.item) + ask.need, exclude = ask.exclude, row = row(rec, ask),
+  job.obtain = {by = by(rec), item = ask.item, target = rec.entity.get_item_count(ask.item) + ask.need, exclude = ask.exclude, row = ask.row or row(rec, ask),
     since = game.tick, out = set(ask.exclude), visited = set(ask.exclude), been = set(ask.exclude), asks = 0, trips = 0, taken = 0, base_taken = 0, receipts = {},
     chests = {}, emptied = {}, kits = {}}
 end

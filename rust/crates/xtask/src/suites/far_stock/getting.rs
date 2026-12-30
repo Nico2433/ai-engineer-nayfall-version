@@ -43,6 +43,34 @@ fn scenes() -> Vec<Scene> {
         want,
     };
     vec![
+        // (What a goal its owner asked for makes: the engineer's to build with only where the force's production is to be taken.)
+        Scene {
+            name: "what an asked goal makes stays in its chest with the force's production off",
+            on: false,
+            setup: concat!(
+                "own(rec,chest(10.5,0.5,'inserter',5)) ",
+                "storage.goals={[rec.id]={list={{id='g1',item='inserter',origin='PLAYER',status='PAUSED',surface=s.name,block={outputs={{chest={x=10.5,y=0.5}}}}}}}}"
+            ),
+            act: "T.have=J.have(rec,'build')('inserter')",
+            meanwhile: "",
+            want: &["T.have==0 or T.have"],
+        },
+        // (What a farm counts as there before it asks for it (`outside.have`: row `build`), the getting brings.)
+        scene(
+            "a part counted in a force chest past the view is brought",
+            "f.recipes['inserter'].enabled=false fed(80.5,0.5,'inserter',10)",
+            asks!("{{'inserter',2}}"),
+            &["J.have(rec,'build')('inserter')>0 or 'not counted'", HAS],
+        ),
+        scene(
+            "a part only in a farm's harvest chest is got for a list",
+            concat!(
+                "f.recipes['inserter'].enabled=false own(rec,chest(10.5,0.5,'inserter',5)) ",
+                "storage.goals={[rec.id]={list={{id='g1',item='wood',status='ACTIVE',surface=s.name,farm={tower='agricultural-tower',inserter='inserter',chest='steel-chest',seed='tree-seed',harvested=0,site={chest={x=10.5,y=0.5},tower={x=40,y=40},inserter={x=40,y=38}}}}}}}"
+            ),
+            asks!("{{'inserter',1}}"),
+            &[HAS],
+        ),
         scene(
             "11 #8: gears in two own chests, the plates given make only some of the rest",
             concat!(

@@ -51,6 +51,16 @@ is("as fuel, a slot holding another", said({type = "boiler", item = "wood", fuel
 is("as fuel, the slot answers before the drill's rule", said({type = "mining-drill", item = "wood", fuel = true, as_fuel = true, world = "coal", slot = false}), "slot")
 is("as fuel, no furnace is asked what is made of it", said({type = "furnace", item = "wood", fuel = true, as_fuel = true, slot = true}), "yes")
 
+-- (A first fuel for one batch: ten plates in a stone furnace on coal, fifty on wood, and a poor fuel.)
+is("ten plates on coal", tostring(D.batch(10, 3.2, 90000, 4000000)), "1")
+is("fifty on wood", tostring(D.batch(50, 3.2, 90000, 2000000)), "8")
+is("and on a poor fuel", tostring(D.batch(50, 3.2, 90000, 250000)), "20")
+
+-- (A farm's empty tower, a fuel only a hand machine makes: it is lit however few are left, and the reserve stays.)
+local got = {}
+for have = 0, 8 do got[#got + 1] = D.amount({item = "cube", world = true, fill = 5, fuel = 0, have = have, kept = true}) end
+is("a kept fuel into an empty tower, 0 to 8 left", table.concat(got, " "), "0 1 1 1 1 1 1 2 3")
+
 -- 3. No count given.
 local function wants(type, slot, held) return tostring(D.wants({type = type, slot = slot, held = held})) end
 is("a drill with no count", wants("mining-drill", true, 3), "7")

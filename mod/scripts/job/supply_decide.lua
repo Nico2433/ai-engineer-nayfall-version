@@ -171,7 +171,10 @@ function D.decide(ask, facts)
     -- (No round brings it all: a row that goes for a part goes for the one that brings most; a count goes for what far ones bring besides.)
     local brings = 0
     for _, p in ipairs(round) do brings = brings + (p.far and p.avail or 0) end
-    if not all and not ask.most and not row.own_far and (row.far ~= "part" or brings < (row.least or 0)) then
+    -- (Who says `own_part` goes for a part of it too, where all that lies far is its own: get_items.)
+    local own_part = (row.own_far or ask.own_part) and brings > 0
+    for _, p in ipairs(round) do own_part = own_part and (not p.far or p.whose == "own") end
+    if not all and not ask.most and not own_part and (row.far ~= "part" or brings < (row.least or 0)) then
       passed = passed or list[near + 1]
       break
     end
