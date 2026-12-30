@@ -686,11 +686,8 @@ pub(super) async fn brings(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         i.disabled_by_script=true assert(i.held_stack.set_stack{name='iron-plate',count=1}) storage.brings_arm=i \
         storage.engineers[0].entity.get_inventory(defines.inventory.character_guns)[1].set_stack{name='submachine-gun'} rcon.print(1)").await?;
     wait_ticks(server, 60).await?;
-    let drop = modl(
-        server,
-        "rcon.print(tostring(storage.brings_arm.drop_target==storage.brings_at))",
-    )
-    .await?;
+    // (A still arm has no `drop_target`: the mod finds what feeds a machine by where its arms put down.)
+    let drop = modl(server, "local m=storage.brings_at local fed=false for _,a in ipairs((mod('feeders').giving(m,m.force))) do fed=fed or a==storage.brings_arm end rcon.print(tostring(fed))").await?;
     let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
     wait_ticks(server, 180).await?;
     let waiting = modl(
