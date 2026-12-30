@@ -36,6 +36,7 @@ M.safe_respawn_spot = body.safe_respawn_spot
 M.respawn = body.respawn
 M.respawn_dead = body.respawn_dead
 M.halt = body.halt
+M.mine = body.mine
 M.leave_vehicle = body.leave_vehicle
 M.may_get_out = body.may_get_out
 M.give_kit = kit.give_kit

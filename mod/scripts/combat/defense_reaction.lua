@@ -7,6 +7,7 @@ local build_site = require("scripts.job.build_site")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
@@ -672,8 +673,8 @@ jobs.kinds.evade = {
         job.acc = (job.acc or 0) + job.frac
         if job.acc >= 1 then job.acc, direction = job.acc - 1, job.alt end
       end
-      e.walking_state = {walking = true, direction = direction}
-    else e.walking_state = {walking = false} end
+      motion.step(rec, direction)
+    else motion.step(rec, nil) end
     if job.escaping and job.move then engineer.aim(rec, {hold = true})
     elseif rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
     return nil

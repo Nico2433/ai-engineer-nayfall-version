@@ -234,3 +234,4 @@
 1 fuel-choice production/goals_farms: what a farm's seed loop can burn, the farm's own
 2 fuel-choice production/goals_fixture: the fuel a plan counts on, building's
 1 fuel-choice production/outside: what may be brought from another planet: planning's
+1 walking ui/director: parks the owner's own character while they watch, not an engineer

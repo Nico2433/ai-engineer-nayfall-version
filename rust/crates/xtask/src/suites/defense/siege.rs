@@ -404,6 +404,25 @@ pub(super) async fn siege(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// A rocket, a launcher and the nest 150 tiles east; `exo`: legs to run with; `wall`: one of its own near the impact.
+fn rocket_scene(exo: bool, wall: bool) -> String {
+    format!(
+        "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+         for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+         game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+         e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='rocket-launcher'}} e.insert{{name='atomic-bomb',count=2}} e.character_running_speed_modifier={slow} \
+         e.get_inventory(defines.inventory.character_armor).insert{{name='power-armor'}} local g=e.get_inventory(defines.inventory.character_armor)[1].grid \
+         if {exo} then for i=1,4 do g.put{{name='exoskeleton-equipment'}} end for i=1,3 do g.put{{name='battery-equipment'}} end for _,q in ipairs(g.equipment) do q.energy=q.max_energy end end \
+         storage.nest={{}} for _,n in ipairs({{{{'biter-spawner',150,0}},{{'biter-spawner',156,6}},{{'biter-spawner',146,-7}},{{'biter-spawner',158,-4}},{{'medium-worm-turret',152,3}}}}) do \
+           storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end \
+         storage.pack={{}} for i=1,10 do local u=s.create_entity{{name='small-biter',position={{150+(i%4),26+(i%3)}},force='enemy'}} u.disabled_by_script=true storage.pack[#storage.pack+1]=u end \
+         if {wall} then s.create_entity{{name='stone-wall',position={{152,10}},force='player'}} end rcon.print(#storage.nest)",
+        exo = exo,
+        wall = wall,
+        slow = if exo { 2.0 } else { 0.0 }
+    )
+}
+
 /// The atomic rocket: a cluster nothing else here beats, a launcher and the rocket in the pack. With exoskeletons the engineer fires from
 /// the launcher's reach and runs the tick it fires (the blast landing behind it, unhurt); without, `clear` refuses and says how far short it
 /// falls; with a wall of its own near the impact it refuses; and the impact is put where the spawners are, not on the unit pack to the side.
@@ -421,25 +440,8 @@ pub(super) async fn atomic(server: &Server) -> R<()> {
         "mod('threat').ammo('atomic-bomb').own=70 rcon.print(1)",
     )
     .await?;
-    let setup = |exo: bool, wall: bool| {
-        format!(
-            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
-             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
-             game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
-             e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='rocket-launcher'}} e.insert{{name='atomic-bomb',count=2}} e.character_running_speed_modifier={slow} \
-             e.get_inventory(defines.inventory.character_armor).insert{{name='power-armor'}} local g=e.get_inventory(defines.inventory.character_armor)[1].grid \
-             if {exo} then for i=1,4 do g.put{{name='exoskeleton-equipment'}} end for i=1,3 do g.put{{name='battery-equipment'}} end for _,q in ipairs(g.equipment) do q.energy=q.max_energy end end \
-             storage.nest={{}} for _,n in ipairs({{{{'biter-spawner',150,0}},{{'biter-spawner',156,6}},{{'biter-spawner',146,-7}},{{'biter-spawner',158,-4}},{{'medium-worm-turret',152,3}}}}) do \
-               storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end \
-             storage.pack={{}} for i=1,10 do local u=s.create_entity{{name='small-biter',position={{150+(i%4),26+(i%3)}},force='enemy'}} u.disabled_by_script=true storage.pack[#storage.pack+1]=u end \
-             if {wall} then s.create_entity{{name='stone-wall',position={{152,10}},force='player'}} end rcon.print(#storage.nest)",
-            exo = exo,
-            wall = wall,
-            slow = if exo { 2.0 } else { 0.0 }
-        )
-    };
     // Without legs for it.
-    server.lua(&setup(false, false)).await?;
+    server.lua(&rocket_scene(false, false)).await?;
     let slow = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
     let probe = modl(server, &format!("local T=mod('threat') local e={E} local g=e.get_inventory(defines.inventory.character_guns) local n={{}} for i=1,#g do n[#n+1]=g[i].valid_for_read and g[i].name or '-' end local b,sp=T.blast('atomic-bomb') local a=T.ammo('atomic-bomb') rcon.print(table.concat(n,',')..' blast '..tostring(b)..' '..tostring(sp)..' own '..tostring(a.own)..' held '..e.get_item_count('atomic-bomb')..' launcher range '..prototypes.item['rocket-launcher'].attack_parameters.range..' mod '..tostring(a.range_mod)..' flight '..serpent.line(T.flight('atomic-bomb'))..' speed '..e.character_running_speed)")).await?;
     println!("atomic probe: {probe}");
@@ -454,7 +456,7 @@ pub(super) async fn atomic(server: &Server) -> R<()> {
         slow.error
     );
     // A wall of its own in the blast.
-    server.lua(&setup(true, true)).await?;
+    server.lua(&rocket_scene(true, true)).await?;
     let walled = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
     println!("atomic near own wall: {} {}", walled.result, walled.error);
     check!(
@@ -464,7 +466,7 @@ pub(super) async fn atomic(server: &Server) -> R<()> {
         walled.error
     );
     // The way it goes: fired and fled.
-    server.lua(&setup(true, false)).await?;
+    server.lua(&rocket_scene(true, false)).await?;
 
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     let started = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
@@ -507,7 +509,7 @@ pub(super) async fn atomic(server: &Server) -> R<()> {
         result["atomic"]
     );
     // The rocket in a chest of its own (not in the pack): fetched only because this plan was chosen.
-    server.lua(&setup(true, false)).await?;
+    server.lua(&rocket_scene(true, false)).await?;
     modl(server, &format!("local e={E} e.remove_item{{name='atomic-bomb',count=10}} local k=e.surface.create_entity{{name='steel-chest',position={{6.5,6.5}},force='player'}} k.insert{{name='atomic-bomb',count=1}} mod('memory').designate(storage.engineers[0],k,'kit') storage.bombchest=k rcon.print(1)")).await?;
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     let started = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
@@ -539,6 +541,68 @@ pub(super) async fn atomic(server: &Server) -> R<()> {
         result["atomic"]["used"] == json!(true) && result["atomic"]["fetched"].is_object(),
         "the rocket was fetched from the chest and fired: {}",
         result["atomic"]
+    );
+    Ok(())
+}
+
+// Walls all round it the tick it flees, stopped on the middle of its tile (two rings: the step is probed 1.6 tiles out, past one; off
+// the middle it finds a way between them). Records whether it walks then.
+const WALLED: &str = r#"local K = mod('jobs').kinds.clear local was = K.tick storage.walled = {looks = 0, walking = 0}
+ K.tick = function(rec, job) local r = was(rec, job) local e = rec.entity
+ if job.stage ~= 'atomic_flee' then for _, w in ipairs(storage.walls or {}) do if w.valid then w.destroy() end end storage.walls = nil
+ elseif not job.walled then job.walled, storage.walls = true, {} e.teleport({math.floor(e.position.x) + 0.5, math.floor(e.position.y) + 0.5}) e.walking_state = {walking = false}
+  for x = -2, 2 do for y = -2, 2 do if x ~= 0 or y ~= 0 then storage.walls[#storage.walls + 1] = e.surface.create_entity{name = 'stone-wall', position = {e.position.x + x, e.position.y + y}, force = e.force} end end end
+ elseif game.tick % 3 == 0 and game.tick - job.fired_tick < job.plan.flight_ticks + 30 then local w = storage.walled w.looks = w.looks + 1
+  if e.walking_state.walking then w.walking = w.walking + 1 end end
+ return r end rcon.print(1)"#;
+
+/// Walled in on the run from its own rocket, no step can be stood on: it stands, and the job goes on.
+pub(super) async fn rocket_walled(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-atomic"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    modl(
+        server,
+        "mod('threat').ammo('atomic-bomb').own=70 rcon.print(1)",
+    )
+    .await?;
+    server.lua(&rocket_scene(true, false)).await?;
+    modl(server, WALLED).await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+    check!(
+        "defense/rocketwalled",
+        started.ok,
+        "it starts: {}",
+        started.error
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the walled flight", 400.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    let looks = modl(
+        server,
+        "rcon.print(storage.walled.looks..' '..storage.walled.walking)",
+    )
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .get(failed)
+        .map(|e| e["data"].to_string());
+    println!("rocket walled: looks and walking {looks}, failed {why:?}");
+    check!(
+        "defense/rocketwalled",
+        why.is_none(),
+        "the job goes on: {why:?}"
+    );
+    check!(
+        "defense/rocketwalled",
+        looks.trim().ends_with(" 0") && !looks.trim().starts_with("0 "),
+        "it stands while nothing round it can be stood on (looks, walking): {looks}"
     );
     Ok(())
 }

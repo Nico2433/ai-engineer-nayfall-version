@@ -294,6 +294,7 @@ Date: 26. 12. 2026
     - What it says of things of a better quality in the base names the item and the quality apart, not as "item/quality".
     - Storing gear takes the pieces of a better quality too, instead of saying there are none or leaving them in silence.
     - Arming says what of a better quality it left in the chests.
+    - Walled in while it runs from its own atomic rocket, it stands there instead of the job failing with an error.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

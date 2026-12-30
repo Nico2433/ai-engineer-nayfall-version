@@ -127,7 +127,7 @@ local kind_mine = {
       local biter = not job.fleeing and how_near.foe(e.surface, e.force, e.position, "mine", ROAMING)
       if biter then
         job.fleeing, job.walk, job.target = util.pos(biter.position), nil, nil
-        e.mining_state = {mining = false}
+        engineer.mine(e)
       end
       if job.fleeing then
         if not approach(rec, job, job.home, 3) then return nil end
@@ -183,7 +183,7 @@ local kind_mine = {
       job.target, job.walk, job.stalled_since, job.mining_seen = target, nil, nil, nil
       -- Still "mining" the last target, the character can't select another (after a rock it never mines
       -- again): let go for a tick first.
-      e.mining_state = {mining = false}
+      engineer.mine(e)
       job.released = game.tick
       if not target then
         engineer.halt(rec)
@@ -229,11 +229,7 @@ local kind_mine = {
       engineer.halt(rec)
       util.fail("Inventory full after mining " .. progress)
     end
-    -- Select the target itself: selecting by position can pick an overlapping tree instead, and then
-    -- the character doesn't mine at all.
-    e.selected = target
-    if e.selected ~= target then e.update_selected_entity(target.position) end
-    e.mining_state = {mining = true, position = target.position}
+    engineer.mine(e, target)
     -- Give up on a target that isn't being mined (e.g. something in the way), and try another.
     local mining = e.character_mining_progress
     if not job.stalled_since or job.progress_seen ~= progress or (job.mining_seen or 0) < mining then
@@ -241,7 +237,7 @@ local kind_mine = {
     elseif game.tick - job.stalled_since > MINE_STALL_TICKS then
       job.skip[target.position.x .. "," .. target.position.y] = true
       job.target, job.walk, job.stalled_since = nil, nil, nil
-      e.mining_state = {mining = false}
+      engineer.mine(e)
     end
     return nil
   end,
