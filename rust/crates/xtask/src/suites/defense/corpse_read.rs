@@ -301,6 +301,19 @@ async fn three_ways(server: &Server) -> R<()> {
         )
         .await?;
         println!("table\tthreeways\t{name}\t{reaction}\t{trip}\t{clear}");
+        // (The clear flees to the turrets a flight would take, not 40 tiles away from whoever is near.)
+        if name == "turret 80" {
+            let x = clear
+                .trim_start_matches('(')
+                .split(',')
+                .next()
+                .unwrap_or("");
+            check!(
+                "defense/threeways",
+                x.parse::<i64>().is_ok_and(|x| x <= -70),
+                "a clear that flees goes to the turret 80 off: {clear}"
+            );
+        }
         // (Farther than 100 tiles is a refuge too.)
         if name == "turret 150" {
             let x = say(server, "rcon.print(math.floor(storage.trip_way))").await?;
