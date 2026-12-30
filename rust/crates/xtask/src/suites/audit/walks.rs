@@ -489,7 +489,8 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         rec.corpses = {{entity = corpse, position = {x = corpse.position.x, y = corpse.position.y}, surface = s.name, tick = game.tick, items = 0, gear = {}}}
         e.destructible = false
         mod('jobs').start(rec, "recover", {x = 55.5, y = 0.5})
-        s.create_entity{name = "big-worm-turret", position = {20, 16}, force = "enemy"}"#,
+        -- (Put down by a script after the trip asked who is about, which is kept for ten seconds.)
+        s.create_entity{name = "big-worm-turret", position = {20, 16}, force = "enemy"} storage.kept_about = nil"#,
         r#"assert(ended.kind == "job_failed" and tostring(ended.data.reason):find("Turned back", 1, true), serpent.line(ended))
         for _, x in pairs(s.find_entities_filtered{force = "enemy"}) do x.destroy() end
         rec.corpses = nil e.destructible = true s.peaceful_mode = true"#,
