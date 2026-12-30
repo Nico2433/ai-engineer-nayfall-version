@@ -3858,6 +3858,9 @@
     "placed": "function",
     "review": "function"
   },
+  "made_here": {
+    "of": "function"
+  },
   "mall_stock": {
     "keep": "function",
     "reserve": "function",
