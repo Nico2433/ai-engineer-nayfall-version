@@ -32,7 +32,7 @@ end
 -- own near, given near, the force's near, any of them far off, what a chest keeps, what an order put away.
 local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
   before_drills = "nnnyyy", gear = "yyyynn", gear_order = "yyyynn", gear_part = "yyyynn", gear_near = "yyynnn",
-  supplies = "yyyynn", rounds = "yyyynn", craft = "yyyyny", build = "yyyynn", build_order = "yyyynn", feed = "yyyyyy", craft_order = "yyyyyy", feed_order = "yyyyyy"}
+  supplies = "yyyynn", rounds = "yyyynn", craft = "yyyyny", build = "yyyynn", build_order = "yyyynn", feed = "yyyyyy", craft_order = "yyyyyy", feed_order = "yyyyny"}
 for name in pairs(D.ROWS) do if not TABLE[name] then out[#out + 1] = "the row " .. name .. " has no line here" end end -- (into a list of faults: the order is no matter)
 for name, cells in pairs(TABLE) do
   local function gives(near, f) return said(name, 5, near, f):find("^done") and "y" or "n" end
