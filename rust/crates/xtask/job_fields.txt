@@ -27,7 +27,7 @@ hold_gun flag crew/engineer_reflex
 fires flag crew/engineer_reflex
 siege table combat/clear_siege
 # The one trip for rounds after a Stop: a new Stop on its way, and the queue, ask.
-rounds_trip flag combat/rounds_trip
+rounds_trip flag combat/own_trips
 # Read by the engine of the jobs (job/jobs*.lua, core/job_chain.lua) for whatever it starts, cuts, resumes or ends.
 # (`aside` is written as `job[place]` by jobs.over, which is not seen.)
 describe text *

@@ -3404,6 +3404,7 @@
     "left_better": "function",
     "line": "function",
     "make_gun": "function",
+    "refill": "function",
     "remember_kit_chest": "function",
     "slot_roles": "function",
     "spare": "function",
@@ -3459,6 +3460,7 @@
     "left_better": "function",
     "line": "function",
     "make_gun": "function",
+    "refill": "function",
     "remember_kit_chest": "function",
     "slot_roles": "function",
     "spare": "function",
@@ -3495,6 +3497,7 @@
     "left_better": "function",
     "line": "function",
     "make_gun": "function",
+    "refill": "function",
     "remember_kit_chest": "function",
     "slot_roles": "function",
     "spare": "function",
@@ -3820,6 +3823,9 @@
     "planned": "function",
     "rate": "function",
     "watch": "function"
+  },
+  "own_trips": {
+    "go": "function"
   },
   "parts": {
     "QUIET": "number",
@@ -4355,9 +4361,6 @@
     "stranded": "function",
     "sweep": "function",
     "unassign": "function"
-  },
-  "rounds_trip": {
-    "go": "function"
   },
   "sally": {
     "coming": "function",

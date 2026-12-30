@@ -180,7 +180,7 @@ jobs.kinds.arm = {
 }
 
 -- The lists that have a job kind of their own, by their tag. A save from before holds them as plain lists of steps.
-local OWN_KIND = {arm = true}
+local OWN_KIND = {arm = true, kit = true}
 
 function M.migrate()
   for _, id in ipairs(util.engineer_order()) do

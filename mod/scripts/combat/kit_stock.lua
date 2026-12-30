@@ -251,7 +251,7 @@ function M.stow(rec, args)
   local said = {}
   for i, st in ipairs(steps) do if i <= 6 then said[#said + 1] = st.item .. " x" .. st.count end end
   local into = why[1]
-  local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = args.kit and "kit" or nil,
+  local started = jobs.start(rec, args.kit and "kit" or "steps", {steps = steps, tolerant = true, defense = args.kit and "kit" or nil,
     describe = (args.kit and "putting the gear beyond my loadout back in " or "storing what I don't need in ") .. into .. " at " ..
       serpent.line(util.pos({x = steps[1].x, y = steps[1].y})) ..
       (args.kit and (": " .. table.concat(said, ", ") .. (#steps > 6 and (" and " .. (#steps - 6) .. " more kinds") or "")) or "")})
@@ -318,7 +318,7 @@ local function swap_back(rec, e)
   end
   if #steps == 0 then return false end
   table.sort(steps, function(a, b) if a.action ~= b.action then return a.action == "insert" end return a.item < b.item end)
-  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "putting the kit away and taking the building items back"})
+  jobs.start(rec, "kit", {steps = steps, tolerant = true, defense = "kit", describe = "putting the kit away and taking the building items back"})
   rec.job.owed = {swapped = swapped}
   return true
 end
@@ -436,8 +436,8 @@ function M.summary(rec)
     healing = rec.healed and {item = rec.healed.item, restored = rec.healed.amount, seconds_ago = math.floor((game.tick - rec.healed.tick) / 60)} or nil,
     by = "carried and crafted by hand from spare materials; nothing here is automatic production"}
 end
--- Takes what the stock lacks, and the raw materials it is made of, from where supply finds them, quietly. (Not out of the gear chests: what
--- lies there is for arming; and nothing far off: a long walk is an order's.)
+-- Takes the raw materials the stock is made of from where supply finds them, quietly. (Not out of the gear chests: what lies there is for
+-- arming, `refill`; and nothing far off: a long walk is an order's.)
 local RESTOCKED = {rods = true, packs = true, turret = true, heals = true, capsules = true, turret_ammo = true} -- (robots go with a roboport, fitted by arm)
 local function restock(rec, k)
   if stopped.holds(rec, "kit") then return false end
@@ -450,12 +450,11 @@ local function restock(rec, k)
     supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear_near"})
     for i = n + 1, #steps do steps[i].tag, steps[i].bundle = "kit", i end
   end
-  for _, x in ipairs(deficits(k)) do if RESTOCKED[x.key] then add(x) end end
   for _, l in ipairs(k.leaves) do add(l) end
   if unread then return true end
   if #steps == 0 then return false end
   while #steps > 6 do table.remove(steps) end
-  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit"})
+  jobs.start(rec, "kit", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit"})
   return true
 end
 local LEFT_AGAIN = 3600 -- ticks before a pack whose chests couldn't be gone to is looked at again
@@ -485,7 +484,7 @@ function M.fetch_left(rec)
   left.fresh = next(unsafe) and #steps == 0 or nil
   left.next = left.fresh and game.tick + LEFT_AGAIN or nil
   if #steps == 0 then return false end
-  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "taking my gear back from the chests I left it in"})
+  jobs.start(rec, "kit", {steps = steps, tolerant = true, defense = "kit", describe = "taking my gear back from the chests I left it in"})
   return true
 end
 -- Back where it left its pack: that first, before keep-busy decides anything.
@@ -641,10 +640,7 @@ local function signature(rec, e, d)
   for _, role in ipairs({"kit", "storage", "build"}) do
     for _, c in ipairs(memory.chests(rec, role)) do
       parts[#parts + 1] = role .. c.unit_number
-      if d.hoard_told and role == "kit" then
-        local inv = c.get_inventory(defines.inventory.chest)
-        parts[#parts + 1] = inv and inv.count_empty_stacks() or 0
-      end
+      if role == "kit" then contents(parts, c.get_inventory(defines.inventory.chest)) end
     end
   end
   for _, entry in ipairs(rec.memory and rec.memory.entries or {}) do
@@ -684,6 +680,9 @@ local STAGES = {
   end,
   function(rec)
     return M.fetch_left(rec)
+  end,
+  function(rec, e)
+    return M.refill(rec, e) -- (own_trips)
   end,
   function(rec)
     defense.arm(rec, {surplus = true, quiet = true, unread = true})

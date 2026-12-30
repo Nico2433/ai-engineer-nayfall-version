@@ -545,34 +545,6 @@ async fn two(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     Ok(())
 }
 
-/// The kit on and nothing to do, a gun, ammo and armor 20 tiles away: two minutes later.
-async fn alone(server: &Server, feed: &mut Feed) -> R<()> {
-    reset(server, feed).await?;
-    chest(
-        server,
-        "lv",
-        20.5,
-        0.5,
-        "{{'submachine-gun',1},{'firearm-magazine',200},{'heavy-armor',1}}",
-    )
-    .await?;
-    role(server, 20.5, 0.5, "kit").await?;
-    set_kit(server, true).await?;
-    server.lua("game.speed=10 rcon.print(1)").await?;
-    wait_ticks(server, 2 * 3600).await?;
-    set_kit(server, false).await?;
-    server.lua("game.speed=1 rcon.print(1)").await?;
-    let after = stock(server).await?;
-    let worn = modl(server, "local a=storage.engineers[0].entity.get_inventory(defines.inventory.character_armor)[1] rcon.print(a.valid_for_read and a.name or 'none')").await?;
-    println!(
-        "read\tarmalone\tmine {}\tworn {}\tchest {}",
-        after["mine"],
-        worn.trim(),
-        after["chest"]
-    );
-    Ok(())
-}
-
 /// The scenes, run with the other cases of `armlevels`.
 pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     if wanted("armwaits") {
@@ -610,7 +582,7 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         two(server, feed, bad).await?;
     }
     if wanted("armalone") {
-        alone(server, feed).await?;
+        hand::alone(server, feed, bad).await?;
     }
     Ok(())
 }

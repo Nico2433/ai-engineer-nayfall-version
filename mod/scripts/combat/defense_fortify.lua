@@ -762,11 +762,6 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     jobs.go_on(rec, job.aside_upkeep)
     return true
   end
-  -- The kit's restocking from chests: quiet; a failure waits a while.
-  if job.defense == "kit" then
-    if job.skipped and #job.skipped > 0 then d.kit_next = game.tick + 3600 end
-    return true
-  end
   return false
 end
 
