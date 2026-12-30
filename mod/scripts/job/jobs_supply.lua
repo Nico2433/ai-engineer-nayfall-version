@@ -127,7 +127,7 @@ local kind_supply = {
     local target = rec.entity.get_item_count(args.item) + args.count
     if args.quality then target = rec.entity.get_item_count({name = args.item, quality = args.quality}) + args.count end
     return {supply = supply_errand(rec, args.item, target, {trips = args.trips, ghost = args.ghost, plates = args.plates, from = args.from,
-        quality = args.quality}),
+        quality = args.quality, one = args.one}),
       describe = "taking " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)
