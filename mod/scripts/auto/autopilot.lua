@@ -296,8 +296,8 @@ local function run(eid, rec, keep_busy)
   -- (Asked again now that the base is known: the first answer had nothing to look at.)
   s.route = M.route(rec)
   vanilla = s.route == "vanilla"
-  -- (The turrets' upkeep takes turns with keep-busy's own jobs: defense_upkeep.)
-  if keep_busy and defense.upkeep_turn(rec) then return end
+  -- (The turrets' upkeep takes turns with keep-busy's own jobs: job/jobs_break.)
+  if keep_busy and jobs.upkeep_turn(rec, defense.try_upkeep) then return end
   local w = survey(rec)
   s.stands = {surface = rec.entity.surface.name, force = rec.entity.force.name, count = w.count} -- (for the other engineers: build_order's shared)
   s.progress = vanilla and progress(rec, w) or nil
