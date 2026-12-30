@@ -12,6 +12,7 @@ local jobs = require("scripts.job.jobs_shared").facade
 return function(M, H)
 local given_places, inventory_of, refuse = H.given_places, H.inventory_of, M.refuse
 local by_item, skipped = H.by_item, H.skipped
+local being_made, add_made = H.being_made, H.add_made
 
 -- What stands where it would go for it, for who weighs one kind against another before it asks for any (the kit: which gun, whose ammo): a
 -- lookup `stock(item)` -> how many, each kind asked of M.plan when it is first looked up; what stands in any place at all (a set of names: only these
@@ -30,6 +31,7 @@ local function stock(rec, opts)
   for _, type in ipairs(containers.CHEST_TYPES) do
     for _, c in pairs(by_type.of(rec, type)) do see(c) end -- (its own far off too; `names` is a set: no order in it)
   end
+  add_made(rec, names)
   if base_supply.on() then
     -- (The force's chests anywhere: by the index's reading, a minute old at most. What lies in them now is M.plan's to read.)
     local around, held = base_supply.surplus(rec, ALL), index.get(e.surface, e.force)
@@ -50,7 +52,11 @@ local function stock(rec, opts)
       n = had(item, ALL, "gear_near")
       -- (Less than a stack near: what the places farther off bring of one, though it be less.)
       local stack = prototypes.item[item].stack_size
-      if n < stack then n = math.max(n, had(item, stack, "gear_part")) end
+      if n < stack then
+        n = math.max(n, had(item, stack, "gear_part"))
+        -- (And what its own machines are making of it: the take waits there for that.)
+        if n < stack then n = n + being_made(rec, item, stack - n) end
+      end
       known[item] = n
     end
     return n

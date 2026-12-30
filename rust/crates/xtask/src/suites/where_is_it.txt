@@ -37,7 +37,6 @@ fuel	own belt	dug
 fuel	own car	dug
 kit	ground	not
 kit	own belt	not
-kit	own machine, making it	not
 kit	own car	told
 find	ground	not
 find	landing pad, production off	not

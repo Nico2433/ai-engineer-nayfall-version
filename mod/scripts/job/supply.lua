@@ -126,6 +126,26 @@ local function own_makers(rec, item, exclude)
   return out
 end
 
+-- What its own machines that are making `item` can bring of it, `most` at most: what a row that waits at them counts besides what lies.
+local function being_made(rec, item, most)
+  local n = 0
+  for _, p in ipairs(own_makers(rec, item)) do
+    n = n + jobs_machines.brings(p.entity, item, most - n)
+    if n >= most then break end
+  end
+  return n
+end
+
+-- Adds to `names` (a set) what its own machines are set to make.
+local function add_made(rec, names)
+  for _, m in ipairs(jobs_own_stock.kept_view(rec).list) do
+    local recipe = m.valid and m.type == "assembling-machine" and m.get_recipe()
+    for _, p in ipairs(recipe and recipe.products or {}) do
+      if p.type == "item" then names[p.name] = true end
+    end
+  end
+end
+
 -- The chests given to it that hold some and the machines pinged for this order, after `have` (a set of units) and, with a `need`, those worth it.
 local function given_after(rec, item, exclude, have, need)
   local list = {}
@@ -562,11 +582,7 @@ function P.take_steps(rec, item, left, steps, opts)
   if kit == "last" and left > 0 then from_kit() end
   -- (Then its own machines that are making it are waited at, for what they can bring of it: a `collect` step, as an order's is.)
   if cell.waits and cell.lists ~= false and left > 0 and not opts.most and not quality then
-    local n = 0
-    for _, p in ipairs(own_makers(rec, item)) do
-      n = n + jobs_machines.brings(p.entity, item, left - n)
-      if n >= left then break end
-    end
+    local n = being_made(rec, item, left)
     if n > 0 then
       if steps then steps[#steps + 1] = {action = "collect", item = item, count = n, wait = true, no_kit = opts.by ~= rec.owner or nil} end
       left, fetched = left - n, fetched + n
@@ -665,6 +681,7 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
 end
 
 local M = P -- (`check` follows a part installed on `M`)
-require("scripts.job.supply_count")(M, {given_places = given_places, inventory_of = inventory_of, by_item = by_item, skipped = skipped})
+require("scripts.job.supply_count")(M, {given_places = given_places, inventory_of = inventory_of, by_item = by_item, skipped = skipped,
+  being_made = being_made, add_made = add_made})
 
 return P
