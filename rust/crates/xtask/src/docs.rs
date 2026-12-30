@@ -1,5 +1,6 @@
 //! The documents checked against the tree (a part of `check`): every module has its row in a codemap and every row its file, and no
-//! link or `docs/….md` mentioned in a document or a comment points nowhere. The pages of `docs/flows/` are `flows.rs`'s.
+//! link or `docs/….md` mentioned in a document or a comment points nowhere, nor a `folder/file` in a comment of the mod. The pages of
+//! `docs/flows/` are `flows.rs`'s.
 use crate::R;
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -44,6 +45,26 @@ fn plain(path: &Path) -> PathBuf {
             }
             Component::CurDir => {}
             c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The lines of a file of the mod whose comment names a `folder/file` that isn't among `lua` (its files, from `mod/scripts`).
+fn gone_modules(text: &str, lua: &BTreeSet<String>) -> Vec<(usize, String)> {
+    let named = crate::js_regex!(r"(?:^|[^\w/.-])(([a-z_]+)/[a-z0-9_]+)");
+    let mut out = vec![];
+    for (n, line) in text.lines().enumerate() {
+        let comment = line.split_once("--").map_or("", |(_, c)| c);
+        for c in named.captures_iter(comment) {
+            let (module, folder) = (&c[1], format!("{}/", &c[2]));
+            // (`job/jobs_*` is a family of files, not one.)
+            if !module.ends_with('_')
+                && lua.iter().any(|f| f.starts_with(&folder))
+                && !lua.contains(&format!("{module}.lua"))
+            {
+                out.push((n + 1, module.to_string()));
+            }
         }
     }
     out
@@ -104,6 +125,13 @@ pub fn problems(repo: &Path) -> R<Vec<String>> {
             continue;
         }
         let text = read(f)?;
+        if f.starts_with("mod/scripts/") && f.ends_with(".lua") {
+            for (n, module) in gone_modules(&text, &lua) {
+                bad.push(format!(
+                    "{f}:{n}: the comment names {module}, and there is no such file"
+                ));
+            }
+        }
         if md {
             let dir = Path::new(f).parent().unwrap_or(Path::new(""));
             for c in link.captures_iter(&text) {
@@ -155,6 +183,16 @@ mod tests {
                 "m: one.rs is listed and doesn't exist"
             ]
         );
+    }
+
+    #[test]
+    fn a_comment_naming_a_module_that_is_gone_is_told() {
+        let lua = ["job/jobs.lua", "job/kind_walk.lua"]
+            .map(String::from)
+            .into();
+        let text = "local a -- job/jobs and job/kind_* (job/jobs.lua), and/or walk\n\
+                    local s = \"job/gone\"\n-- it is job/gone's.\n";
+        assert_eq!(gone_modules(text, &lua), [(3, "job/gone".to_string())]);
     }
 
     #[test]
