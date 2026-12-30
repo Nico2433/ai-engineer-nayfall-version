@@ -93,9 +93,15 @@ local function heal_names()
   end
   return cache.heal
 end
-local function thrown_score(n, e)
+-- `read`: a table of the caller's for many kinds weighed in one go: what is round it is read once for them.
+local function thrown_score(n, e, read)
   local t = threat.capsule(n)
-  local sum = (t.robots and threat.robot_worth(t, e and threat.robot_context(e) or nil) or 0) + (t.sticker and 30 or 0)
+  local ctx
+  if t.robots and e then
+    ctx = read and read.robots or threat.robot_context(e)
+    if read then read.robots = ctx end
+  end
+  local sum = (t.robots and threat.robot_worth(t, ctx) or 0) + (t.sticker and 30 or 0)
   for _, h in ipairs(t.info.hits) do sum = sum + h.amount * h.count end
   for _, d in ipairs(t.info.dot) do sum = sum + d.amount * 5 end
   return sum

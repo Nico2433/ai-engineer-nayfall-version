@@ -390,13 +390,16 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(shooting == 0, "asked what can be crafted " .. shooting .. " times in ten seconds")
         assert(index == 1 and engaged == 1, "the loaded gun is in hand: " .. index .. ", " .. tostring(engaged))
         assert(asked == 0 and #list == 2 and list[1].role == "not weighed yet" and list[2].ammo == nil, serpent.line(list))
-        -- (And a status reads no enemies: the roles are those the arming wrote.)
+        -- (And the gun roles of a status read no enemies, being those the arming wrote; its stock lines read them once a radius.)
         local T = mod('knowledge/threat') local read, looks = T.enemies, 0
         T.enemies = function(...) looks = looks + 1 return read(...) end
         e.insert{name = "submachine-gun"}
+        local ok1, err = pcall(K.slot_roles, e)
+        local roles = looks
         local ok2, said = pcall(K.summary, rec)
         T.enemies = read e.clear_items_inside()
-        assert(ok2 and looks == 0, "enemies read " .. looks .. " times for a status: " .. tostring(said))"#,
+        assert(ok1 and roles == 0, "enemies read " .. roles .. " times for the gun roles: " .. tostring(err))
+        assert(ok2 and looks <= 2, "enemies read " .. looks .. " times for a status: " .. tostring(said))"#,
     )
     .await?;
 

@@ -337,7 +337,8 @@ local function read_stock(rec, e)
   local function entry(name, want) return {item = name, have = name and e.get_item_count(name) or 0, want = want} end
   k.packs = entry(pick(e, arms.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end), t.packs)
   k.heals = entry(pick(e, heal_names(), function(n) return threat.heal(n) end), t.heals)
-  k.capsules = entry(pick(e, usable_capsules(e), function(n) return thrown_score(n, e) end), t.capsules)
+  local read = {}
+  k.capsules = entry(pick(e, usable_capsules(e), function(n) return thrown_score(n, e, read) end), t.capsules)
   k.turret = entry(arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e), t.turrets)
   k.roboport = entry(pick(e, roboport_items(), roboport_score), 1)
   -- Where lightning strikes, a couple of rods to put up beside itself (storm.lua).
