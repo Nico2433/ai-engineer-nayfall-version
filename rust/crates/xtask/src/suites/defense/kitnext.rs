@@ -288,16 +288,15 @@ pub(super) async fn craft_sources(server: &Server) -> R<()> {
         "the owner's craft takes from the kit chest and says so: {done}"
     );
     // The 60 left are short of 40 chests: refused, nothing is taken, and nothing is said to have been.
-    let refused = tool(
-        &feed,
-        "craft",
-        json!({"recipe": "wooden-chest", "count": 40}),
-    )
-    .await?
-    .to_string();
+    // (The first ask may only start a look through the base: its job is waited out and it is asked again.)
+    let mut refused = craft_done(server, &mut feed, 40).await?;
+    if refused.contains("looking through") {
+        refused = craft_done(server, &mut feed, 40).await?;
+    }
+    println!("refused: {refused}");
     check!(
         case,
-        refused.contains("wood") && !refused.contains("from the kit chest"),
+        refused.contains("enough to be had") && !refused.contains("from the kit chest"),
         "a refused craft doesn't say it took from the kit chest: {refused}"
     );
     // Two fed chests a hundred tiles off, neither holding enough alone.
