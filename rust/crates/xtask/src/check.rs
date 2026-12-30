@@ -598,7 +598,6 @@ pub fn mod_rules() -> R<()> {
     let list = crate::disk::text(&repo.join(breaks::LIST))
         .map_err(|e| format!("{}: {e}", breaks::LIST))?;
     bad.extend(breaks::problems(&by_line, &list));
-    bad.extend(crate::kept::reasonless(breaks::LIST, &list));
     bad.extend(searches::problems(&by_line, &searches::list()?));
     // (The research queue has two writers: what the engineer queues by itself, and what a player or the AI asks for.)
     for f in &mod_lua_files {

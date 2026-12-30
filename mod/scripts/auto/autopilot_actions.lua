@@ -13,6 +13,7 @@ local base_supply = require("scripts.job.base_supply")
 local supply = require("scripts.job.supply")
 local sources = require("scripts.knowledge.sources")
 local jobs = require("scripts.job.jobs")
+local by_type = require("scripts.core.built")
 local fuel = ap_survey.fuel
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -221,7 +222,7 @@ local function get_coal(rec, w, amount, item)
   end
   -- The coal mine's chests first: electric drills fill them much faster than loops make spare coal.
   for _, chest in ipairs(item == "coal" and w.mine_chests or {}) do
-    local n = chest.valid and (rec.built or {})[chest.unit_number] and util.held(chest, "coal") or 0 -- (one a player put by its drill is theirs)
+    local n = chest.valid and by_type.own(rec, chest.unit_number) and util.held(chest, "coal") or 0 -- (one a player put by its drill is theirs)
     if n >= 10 and got < amount then
       todo[#todo + 1] = take(chest, "coal", math.min(n, amount - got + 50))
       got = got + n

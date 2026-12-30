@@ -457,7 +457,7 @@ function P.init(M, shared)
     end
     if not O.seed then
       local seed = seed_step(e.surface, O, enemies.ground(e.surface, e.force, O.seed_from, 320))
-      if seed == nil then return no("NO_PATCH", "no " .. O.resource .. " patch near " .. serpent.line(util.pos(O.seed_from))) end
+      if seed == nil then return no("NO_PATCH", {code = "no_patch_near", resource = O.resource, at = util.pos(O.seed_from)}) end
       O.seed = seed or nil
       return nil
     end
@@ -497,7 +497,7 @@ function P.init(M, shared)
       stage_scan(rec, goal, S)
       if S.stage == "flood" and not S.ore[key(O.seed.x, O.seed.y)] then
         O.search = nil
-        return no("NO_PATCH", "the " .. O.resource .. " at " .. serpent.line(O.seed) .. " is gone")
+        return no("NO_PATCH", {code = "patch_gone", resource = O.resource, at = O.seed})
       end
       return nil
     end
@@ -575,7 +575,6 @@ function P.init(M, shared)
       S.phase, S.stage, S.i, S.f, S.cands = 2, "rank", 1, 1, {}
       return nil
     end
-    local drills = O.whole and "drills" or (O.n .. " " .. O.drill.item .. "s")
     local why
     if S.line > 0 and S.tries == S.line + S.cold then
       -- Electric drills can't be powered: burner drills instead when they work out, else the blocker.
@@ -584,14 +583,12 @@ function P.init(M, shared)
       return no("NO_POWER_OR_FUEL", {code = "field_unpowered", resource = O.resource, because = reason})
     end
     if (S.best_n or 0) < O.n and not O.whole then
-      why = "only " .. (S.best_n or 0) .. " of the " .. O.n .. " " .. O.drill.item .. "s fit in a row or two shifted rows on the " .. O.resource ..
-        " patch at " .. serpent.line(O.seed) .. " (" .. S.size .. " tiles, drills keep off other resources and patches)"
+      why = {code = "field_row_short", best = S.best_n or 0, n = O.n, drill = O.drill.item, resource = O.resource, at = O.seed, size = S.size}
     else
-      why = "no room for " .. drills .. " with their belt and outlet on the " .. O.resource .. " patch at " .. serpent.line(O.seed) ..
-        " (" .. S.tries .. " layouts tried" .. (S.cold > 0 and ("; " .. S.cold .. " freeze here") or "") ..
-        (S.leaks > 0 and ("; " .. S.leaks .. " would be fed or drained by buildings beside them, e.g. " .. tostring(S.leak)) or "") .. ")"
+      why = {code = "field_no_room", whole = O.whole, n = O.n, drill = O.drill.item, resource = O.resource, at = O.seed, tries = S.tries, cold = S.cold,
+        leaks = S.leaks, leak = S.leaks > 0 and tostring(S.leak) or nil}
     end
-    return no("NO_ROOM", why .. layout.bounded(CORNERS, S.size, O.resource, "mine_patch again with x, y on a free part of it"))
+    return no("NO_ROOM", {code = "field_bounded", because = why, tried = CORNERS, total = S.size, resource = O.resource})
   end
 end
 

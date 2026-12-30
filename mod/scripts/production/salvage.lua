@@ -445,7 +445,7 @@ local function prerequisite(c, goal, goals)
     -- (A trigger the executor does: mine the vault, craft what hand-recycled scrap, mining and crafting give.)
     local code
     a, why, code = h.unlock_advance(rec, c.w, tech, h)
-    if code and not a then goals.block(rec, goal, "NEEDS_RECYCLER", "I can't do " .. tech.name .. " by myself here: " .. words.say(why)) end
+    if code and not a then goals.block(rec, goal, "NEEDS_RECYCLER", {code = "tech_beyond_me", tech = tech.name, because = why}) end
   end
   if trigger and trigger.type ~= "craft-item" then
     by_executor()
@@ -457,10 +457,10 @@ local function prerequisite(c, goal, goals)
     local cant, code
     a, why, cant, code = M.advance(rec, c.w, {tech = tech.name, recycle = step or {}}, h, h.unlock_advance)
     if code and not trigger then
-      goals.block(rec, goal, code, "I can't do " .. tech.name .. " by myself here: " .. words.say(cant))
+      goals.block(rec, goal, code, {code = "tech_beyond_me", tech = tech.name, because = cant})
     elseif not a and not why then
       if trigger then by_executor() else
-        goals.block(rec, goal, "NEEDS_RECYCLER", "I can't do " .. tech.name .. " by myself here (" .. tostring(want) .. " needs a recycler step I can't run)")
+        goals.block(rec, goal, "NEEDS_RECYCLER", {code = "tech_needs_recycling", tech = tech.name, want = tostring(want)})
       end
     end
     if not a and not why and goal.status ~= "ACTIVE" then return nil end
@@ -484,7 +484,7 @@ function M.goal_step(rec, w, goal, h, goals)
   local want = R.sci and "copper-plate" or goal.item
   local route = reach.recycle_for(c.ctx, want)
   if not (route and route.item == want) or route.blocker then
-    goals.block(rec, goal, "NEEDS_RECYCLER", want .. " no longer comes out of a recycler I can run here" .. (route and route.blocker and (": " .. route.blocker) or ""))
+    goals.block(rec, goal, "NEEDS_RECYCLER", {code = "recycler_route_gone", want = want, blocker = route and route.blocker})
     return nil
   end
   local step = copies.shallow(route)
@@ -558,7 +558,7 @@ function M.advance(rec, w, intent, h, unlock)
     if not tile then return answer(action, why) end
   end
   local lab = util.standing_type(e.surface, nil, "lab", at(tile, "lab"), 0.3)
-  if not lab or (rec.built or {})[lab.unit_number] ~= lab then return nil end
+  if not lab or not by_type.own(rec, lab.unit_number) then return nil end
   research_own.queue(rec, e.force.technologies[tech.name])
   if e.force.current_research and e.force.current_research.name ~= tech.name then return nil, {code = "being_researched", tech = e.force.current_research.name} end
   local left = math.ceil(tech.research_unit_count * (1 - (e.force.current_research and e.force.research_progress or 0)))

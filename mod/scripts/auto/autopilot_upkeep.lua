@@ -15,6 +15,8 @@ local ap_actions = require("scripts.auto.autopilot_actions")
 local by_type = require("scripts.core.built")
 local pollution = require("scripts.auto.pollution")
 local rebuild = require("scripts.auto.autopilot_rebuild")
+local words = require("scripts.words.init")
+local jobs = require("scripts.job.jobs")
 local places = require("scripts.knowledge.guard_places")
 local guards = require("scripts.combat.guards")
 local COLLECT_AT = ap_core.COLLECT_AT
@@ -119,6 +121,19 @@ local function fuelling(entity, item, count, level, rank)
   return visit
 end
 
+-- A keep-fed order's fuel (`w.by`: who gave it) is asked by its own row first: the job that fetches it, or nil when the row brings
+-- none, and the round gets it as it would its own. Why it brings none is kept in `w`: the order's words when the round gets nothing
+-- either (some codes have no sentence of their own).
+local function by_row(rec, w, item, want)
+  if not w.by then return nil end
+  local steps = {}
+  local _, n, looking, _, _, no = supply.take_steps(rec, item, want, steps, {row = "fuel", by = w.by, part = true})
+  if n > 0 then return (round(rec, {}, "fetching " .. item .. " for fuel (standing order)", {first = steps})) end
+  if looking then return nil end
+  w.short = words.made(no) or jobs.far_note and jobs.far_note(rec, item, want, true, true) or "no " .. item .. " left to take for the burners"
+  w.reason = item .. ":" .. (no and no.code or "none")
+end
+
 -- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
 local function maintenance(rec, w, refuel_only, own_only)
   local e = rec.entity
@@ -205,6 +220,8 @@ local function maintenance(rec, w, refuel_only, own_only)
     if #todo == 0 then
       for _, l in ipairs(low) do
         if l.other then
+          local fetch = by_row(rec, w, l.other, feed.OTHER_FILL - l.fuel)
+          if fetch then return fetch end
           local action, why = M.nested(rec, function()
             return M.get_items(rec, w, {{l.other, feed.OTHER_FILL - l.fuel}}, "fuel for the " .. l.entity.name)
           end, "fuel:" .. l.other)
@@ -226,6 +243,8 @@ local function maintenance(rec, w, refuel_only, own_only)
         or M.outlet_productive(rec, fuel_item)
       if reachable then state(rec).no_fuel_said = nil end
       local want = math.min(math.max(need, COAL_RESERVE), 50)
+      local fetch = by_row(rec, w, fuel_item, want)
+      if fetch then state(rec).no_fuel_said = nil return fetch end
       local action = M.nested(rec, function()
         return M.get_items(rec, w, {{fuel_item, e.get_item_count(fuel_item) + want}}, fuel_item .. " for fuel",
           {least = M.minable_near(rec, fuel_item) and math.min(want, 10) or 1})

@@ -1,6 +1,7 @@
 use super::*;
 
 mod read;
+mod stand;
 
 /// Every chest and enemy gone, the engineer at the middle with nothing, no job, no memory, the kit off.
 async fn reset(server: &Server, feed: &mut Feed) -> R<()> {
@@ -556,6 +557,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         "armorder",
         "armsecond",
         "armfluid",
+        "armstand",
         "kitmade",
         "armmade",
         "armtwo",
@@ -667,6 +669,9 @@ async fn levels(server: &Server) -> R<()> {
     }
     if wanted("armturrets") {
         turrets(server, &mut feed, &mut bad).await?;
+    }
+    if wanted("armstand") {
+        stand::scenes(server, &mut feed, &mut bad).await?;
     }
     if wanted("armroom") {
         room(server, &mut feed, &mut bad).await?;

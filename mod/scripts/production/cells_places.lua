@@ -35,6 +35,13 @@ function P.init(_, shared)
     return block_places(b, cell_tasks(goal))
   end
 
+  -- Whether something still stands where a goal that stood said it does (goals_shared: ground_words).
+  function goals.still_taken(rec, goal)
+    local places = {}
+    for i, x in ipairs(goal.ground.facts) do places[i] = {x.item, {position = {x = x.x, y = x.y}, direction = x.direction}} end
+    return in_the_way(rec, places) ~= nil
+  end
+
   -- Whether `goal` has a plan of places whose ground is still free.
   function goals.plan_fits(rec, goal)
     local places = plan_places(rec, goal)

@@ -7,6 +7,7 @@ local drills = require("scripts.core.drills")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
 local jobs_find = require("scripts.job.jobs_find")
+local by_type = require("scripts.core.built")
 local SMELTING = jobs_find.SMELTING
 
 local P = {}
@@ -208,7 +209,7 @@ local CONTAINERS = containers.CHEST_SET
 -- Whether `drill` is the engineer's own, on its surface, still standing: only those are looked into (util.drill_target can write a drop target),
 -- snapped to or reported.
 local function own_drill(rec, drill)
-  return drill.valid and drill.unit_number ~= nil and (rec.built or {})[drill.unit_number] == drill and drill.surface == rec.entity.surface
+  return drill.valid and drill.unit_number ~= nil and by_type.own(rec, drill.unit_number) and drill.surface == rec.entity.surface
 end
 
 -- For a container of `proto` asked for at `p` (the coordinates as asked, not on the grid): the tile of the closest of the engineer's own unfed drills'

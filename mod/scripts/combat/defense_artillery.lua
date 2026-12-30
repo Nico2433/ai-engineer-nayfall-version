@@ -141,7 +141,7 @@ local function shells_to_carry(rec, shell, needed, hold)
   return math.min(needed, (on_hand(rec, shell, needed)), e.get_item_count(shell) + room)
 end
 -- The guns that reach `target` (`guns`) topped up before they fire, when together they hold fewer shells than `needed`: a steps job takes shells
--- from the pack and the chests the owner gave (jobs.allowed_chests), puts them in, and then goes on with `fire` (on_defense_finished). Each gun
+-- from the pack and the chests the owner gave (jobs.allowed_chests), puts them in, and then goes on with `fire` (the `arty` kind's end). Each gun
 -- up to its share, at least SHELLS_EACH, as far as it takes them (its ammo inventory says, not the prototype). nil when nothing is to be loaded,
 -- and why when there are no shells to be had.
 local function load_artillery(rec, guns, needed, fire)
@@ -171,7 +171,7 @@ local function load_artillery(rec, guns, needed, fire)
     end
   end
   if #steps == 0 then return nil end
-  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arty", describe = "loading " .. given .. " " .. item .. " into " .. #want .. " artillery turret(s)"})
+  jobs.start(rec, "arty", {steps = steps, tolerant = true, defense = "arty", describe = "loading " .. given .. " " .. item .. " into " .. #want .. " artillery turret(s)"})
   rec.job.then_fire = fire
   return {loading = item, shells = given, into = #want}
 end
@@ -344,7 +344,7 @@ local function remember_shelled(rec, target, units, unit)
   rec.defense.shelled = {x = target.x, y = target.y, tick = game.tick, units = units, unit = unit}
 end
 -- `fortify` with `artillery` true (a fortified artillery at the place the owner names): one trip with a gun and shells, the gun goes up at the
--- place itself and is loaded, and then the turrets and walls close round it (on_defense_finished starts `args` as the fortify it is). One that
+-- place itself and is loaded, and then the turrets and walls close round it (the `arty` kind's end starts `args` as the fortify it is). One that
 -- stands there already is loaded and fortified. Nothing is fired: `clear` and `defense artillery` do that, with every gun in reach.
 local GUN_SLACK = 8
 function M.fortified_gun(rec, args)
@@ -394,7 +394,7 @@ function M.fortified_gun(rec, args)
   local nearest = geometry.nearest(targets, at)
   if nearest then round.sendable, round.sendable_unit = units_sendable(volley.group_of(e, nearest)) end
   if #steps == 0 then return M.fortify_tool(rec, round) end
-  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arty", describe = "setting up a fortified artillery at " .. serpent.line(util.pos(at))})
+  jobs.start(rec, "arty", {steps = steps, tolerant = true, defense = "arty", describe = "setting up a fortified artillery at " .. serpent.line(util.pos(at))})
   rec.job.then_fortify = round
   return {started = (there and "loading the artillery that stands at " or ("taking " .. turret_item .. " and placing it at ")) .. serpent.line(util.pos(at)) ..
       ", then the turrets and walls round it", shells_carried = carry, range = {manual = math.floor(manual)}, nests_and_worms_in_range = #targets,
@@ -442,7 +442,7 @@ local function plan_emplacement(rec, target, args)
   steps[#steps + 1] = {action = "place", item = turret_item, x = at.x, y = at.y, tag = "artillery"}
   if blind then steps[#steps + 1] = {action = "insert", item = shell, count = math.min(carry, SHELLS_EACH), x = at.x, y = at.y, tag = "shells", bundle = #steps + 1} end
   local distance = util.distance(at, target)
-  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arty",
+  jobs.start(rec, "arty", {steps = steps, tolerant = true, defense = "arty",
     describe = "setting up artillery at " .. serpent.line(util.pos(at)) .. " to fire at " .. serpent.line(util.pos(target))})
   rec.job.then_fire = fire
   return {started = "taking " .. turret_item .. " and " .. carry .. " " .. shell .. " in one trip, placing the gun at " .. serpent.line(util.pos(at)) ..
@@ -501,7 +501,7 @@ function M.start_volley(rec, fire, job)
     local ok, res = pcall(M.fortify, rec, {x = at.x, y = at.y, walls = true})
     if not ok then util.unexpected("artillery fortify", res) end
     if ok then
-      rec.job.then_fire = fire
+      rec.job.then_fire, rec.job.kind = fire, "fortify_fire"
       return nil
     end
     local why = tostring(type(res) == "table" and res.message or res)

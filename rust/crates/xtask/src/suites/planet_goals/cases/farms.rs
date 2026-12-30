@@ -112,7 +112,7 @@ pub(super) const FLUID_PROBE: &str = concat!(
     r#"if m then local ok, fr = pcall(function() return m.frozen end) o.frozen = ok and fr or false o.lava = m.get_fluid_count("lava") o.made = m.products_finished end "#,
     r#"for _, x in pairs(s.find_entities_filtered{area = goal.block.area, force = "player"}) do if x.type ~= "character" and not x.prototype.hidden and not M.FL.warm(s, x.name, x.position, 0) then o.cold_parts = o.cold_parts + 1 end end "#,
     r#"local t = goal.tasks[#goal.tasks - 1] o.built = t and t.status o.build_reason = t and t.reason "#,
-    r#"local code, why, st = M.FL.diagnose(rec, goal, true) local ok = not (code and st) o.connected = ok o.why = why end rcon.print(helpers.table_to_json(o))"#,
+    r#"local code, why, st = M.FL.diagnose(rec, goal, true) local ok = not (code and st) o.connected = ok o.why = why and mod('words.init').say(why) end rcon.print(helpers.table_to_json(o))"#,
 );
 
 pub(super) const FED_FARM: &str = r"^planted by a tower \([\w-]+(, not placed yet| at \{.*\})\); seeds: (finite \(\d+ [\w-]+ left(, about as many harvests)?\)|self-seeding)$";

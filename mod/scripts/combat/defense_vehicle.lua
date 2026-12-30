@@ -168,7 +168,7 @@ function M.fill_vehicle(rec, v, enemies)
   if v.type == "spider-vehicle" then
     local unsafe = M.rockets_reach(e, v, area_loaded, nil, true)
     local hit = unsafe == "foes" and "the spidertron itself (enemies are right by it)" or "buildings of yours"
-    if e.vehicle == v or (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) then
+    if spider_aim.at_work(rec, v) then
       note = spider_aim.switch(rec, v, not unsafe) and (unsafe and ("its own targeting is off while I use it: its rockets would reach " .. hit)
         or "its own targeting is on (the game aims and fires)") or nil
     else

@@ -2,11 +2,7 @@
 local rates = require("scripts.words.rate_text")
 local pos_text = require("scripts.words.pos_text")
 local bounded = require("scripts.words.bounded").bounded
-
-local function by_hand(drill)
-  return "; by hand instead: place (item " .. (drill or "a drill that mines it") .. ", on the patch, output = \"chest\"), " ..
-    "one drill and chest, not an outpost: you keep it fueled or powered, no rate promised"
-end
+local by_hand = require("scripts.words.by_hand")
 
 local function a_bus(r)
   return "a bus is two belts or more side by side, going the same way, at most " .. r.gap .. " free tiles apart, each " .. r.run .. " tiles or longer"
@@ -36,7 +32,6 @@ local function no_graph_for(r)
 end
 
 return {
-  no_belt_for_mine = function(r, to, say) return "no belt available (a lower rate won't help): " .. say(r.because, to) .. by_hand(r.drill) end,
   -- A recipe graph (goals_fluid.fluid_graph) in words: "stage 1 forge; links: stage 1 -fluid molten-> stage 2; ends in ...".
   graph = function(r)
     local g = r.graph
@@ -576,24 +571,7 @@ return {
   column_fewer = function(r)
     return "no room for all the " .. r.item .. " machines; looking for room for fewer"
   end,
-  -- A lab for a technology (cells_labs.lua). `out`: what ruled out each lab that takes the packs.
-  no_lab_takes = function(r, to, say)
-    local out = {}
-    for i, why in ipairs(r.out or {}) do out[i] = say(why, to) end
-    return "no lab the engineer can build takes " .. table.concat(r.packs, ", ") .. (#out > 0 and (" (" .. table.concat(out, "; ") .. ")") or "")
-  end,
-  lab_recipe_locked = function(r)
-    return r.name .. "'s recipe is locked"
-  end,
-  lab_unfit_here = function(r)
-    return r.name .. " doesn't work here"
-  end,
-  lab_needs_supply = function(r)
-    return r.name .. " needs a " .. r.kind .. " supply"
-  end,
-  lab_no_fuel = function(r)
-    return r.name .. " has no fuel here"
-  end,
+  -- A lab for a technology (cells_labs.lua).
   lab_none_of_base = function(r, to, say)
     return say(r.because, to) .. " (no lab of mine and none of the base's I may use" ..
       (r.off and ": using the force's production is off in the map settings" or "") .. ")"

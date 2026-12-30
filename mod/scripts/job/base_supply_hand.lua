@@ -32,7 +32,7 @@ return function(M, H)
   M.KIT = KIT
   -- Whether `m` is one of the engineer's own buildings.
   function M.owned(rec, m)
-    return m.unit_number ~= nil and (rec.built or {})[m.unit_number] == m
+    return m.unit_number ~= nil and by_type.own(rec, m.unit_number)
   end
 
   -- The chests a player marked for engineer `rec`: {roles = every one with a role in its memory, kit = the kit chests, row = those in a row
@@ -66,13 +66,12 @@ return function(M, H)
     return look.res
   end
 
-  local function built(rec, unit) return (rec.built or {})[unit] ~= nil end
 
   -- Whether the chest with number `unit` is kept for arming `rec`: a kit chest of its, or one in the row without another role of its, but for
   -- what it built there itself (its mall's and storage chests touch each other too).
   local function kit(rec, unit)
     local k = marked(rec)
-    return k.kit[unit] == true or k.row[unit] == true and not k.roles[unit] and not built(rec, unit)
+    return k.kit[unit] == true or k.row[unit] == true and not k.roles[unit] and not by_type.own(rec, unit)
   end
 
   -- Whether `m` is a kit chest of the engineer's, its row included: kept for arming. THE one answer.
@@ -84,14 +83,14 @@ return function(M, H)
   -- (marked for both, it is both's); then who built it; then the row of a kit chest it stands in.
   local function anothers(rec, unit, chest)
     if chest and marked(rec).roles[unit] then return false end
-    local mine, theirs, row = built(rec, unit), false, false
+    local mine, theirs, row = by_type.own(rec, unit), false, false
     if mine and not chest then return false end
     for _, id in ipairs(util.engineer_order()) do
       local other = storage.engineers[id]
       if other ~= rec then
         local k = chest and other.memory and marked(other)
         if k and k.roles[unit] then return true end
-        theirs, row = theirs or built(other, unit), row or k and kit(other, unit)
+        theirs, row = theirs or by_type.own(other, unit), row or k and kit(other, unit)
       end
     end
     return not mine and (theirs or row and not kit(rec, unit)) or false

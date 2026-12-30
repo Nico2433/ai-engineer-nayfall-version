@@ -265,11 +265,9 @@ function P.build(b, rec)
         end
       end
       if lack then
-        return blocked(b, "the block waits for " .. lack .. ", for " .. what .. ". What stands stays. I go on when it is there: bring it (to a chest you give me)", "NO_MATERIAL")
+        return blocked(b, {code = "block_waits_for", lack = lack, what = what}, "NO_MATERIAL")
       end
-      return blocked(b, #left .. " of the block's ghosts aren't built after " .. TRIES .. " tries: " .. what ..
-        " still to place" .. (b.job_error and (" (" .. b.job_error .. ")") or "") ..
-        ". What stands stays. Bring them (to a chest you give me) and resume this goal: it goes on from there")
+      return blocked(b, {code = "ghosts_unbuilt", n = #left, tries = TRIES, what = what, job = b.job_error})
     end
     b.tries, b.tried, b.left_at = b.tries + 1, game.tick, #left
     local at = left[1].position
@@ -288,8 +286,7 @@ function P.build(b, rec)
       local ghost = goal and parts.tier_at(goal, t.position) and ghost_of(b, rec, goal, t)
       if not ghost then
         local turned = util.standing(e.surface, e.force, t.name, t.position)
-        return blocked(b, "the " .. t.name .. " at " .. geometry.short_text(t.position) ..
-          (turned and " was turned: turn it back, or remove it, then resume this goal" or " isn't there: its ghost was taken away"))
+        return blocked(b, {code = "block_part_gone", name = t.name, at = t.position, turned = turned ~= nil and turned ~= false})
       end
       b.ghosts[#b.ghosts + 1] = ghost
       b.ghost_t[#b.ghosts] = i
@@ -389,13 +386,12 @@ function P.taps_parts(b, rec, plan)
     return false
   end
   local lack = table.concat(missing, ", ")
-  b.waiting = "the taps need " .. lack
+  b.waiting = {code = "taps_need", lack = lack}
   if not b.short or short < b.short then b.short, b.short_since = short, game.tick end
   if b.tried and game.tick - b.tried < PARTS_RETRY then return true end
   b.tried = game.tick
   if game.tick - b.short_since > PARTS_WAIT then
-    blocked(b, "the block stands, its taps into the bus need " .. lack .. " and I can't get them" ..
-      (b.job_error and (" (" .. b.job_error .. ")") or "") .. ". Bring them (to a chest you give me) and resume this goal: it goes on from there", "NO_MATERIAL")
+    blocked(b, {code = "taps_cant_get", lack = lack, job = b.job_error}, "NO_MATERIAL")
     return true
   end
   doing(b, "getting the parts to connect it to the bus: " .. lack)
