@@ -25,7 +25,9 @@
     "upgrade": "function"
   },
   "arm": {
-    "migrate": "function"
+    "migrate": "function",
+    "more": "function",
+    "start": "function"
   },
   "arm_better": {
     "<module>": "boolean"
@@ -1119,6 +1121,7 @@
     "would_help": "function"
   },
   "calm_round": {
+    "about": "function",
     "way_round": "function"
   },
   "calm_walk": {
@@ -1465,6 +1468,7 @@
     "give_way": "function",
     "give_way_for": "function",
     "gun_short": "function",
+    "hand_seconds": "function",
     "held": "function",
     "left": "function",
     "moving": "function",
@@ -1610,6 +1614,7 @@
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
+    "rockets_reach": "function",
     "run": "function",
     "sally": "table",
     "shell_blast": "function",
@@ -1807,6 +1812,7 @@
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
+    "rockets_reach": "function",
     "run": "function",
     "sally": "table",
     "shell_blast": "function",
@@ -1891,6 +1897,7 @@
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
+    "rockets_reach": "function",
     "run": "function",
     "sally": "table",
     "shell_blast": "function",
@@ -1967,6 +1974,7 @@
     "NEST_CLEARANCE": "number",
     "ROAMING_TYPES": "table",
     "any_near": "function",
+    "any_nest": "function",
     "attackers": "function",
     "base_near": "function",
     "can_fire": "function",
@@ -2428,6 +2436,7 @@
     "chest_at": "function",
     "chosen_recipes": "function",
     "claims_near": "function",
+    "clear_it": "function",
     "column_power": "function",
     "come_back": "function",
     "counted_chests": "function",
@@ -2463,6 +2472,7 @@
     "go_on": "function",
     "graph_summary": "function",
     "graph_text": "function",
+    "ground_free": "function",
     "ground_taken": "function",
     "had_here": "function",
     "hands_off": "function",
@@ -3020,7 +3030,8 @@
   "job_chain": {
     "find": "function",
     "jobs": "function",
-    "under": "function"
+    "under": "function",
+    "uses": "function"
   },
   "job_words": {
     "cant_place_here": "function",
@@ -3045,6 +3056,7 @@
     "nothing_burns": "function",
     "nothing_placed": "function",
     "only_left": "function",
+    "order_waits": "function",
     "players_own": "function",
     "production_off": "function",
     "put_away": "function",
@@ -3192,13 +3204,16 @@
   "jobs_break": {},
   "jobs_chests": {
     "container_at": "function",
+    "exact": "function",
     "kind_order_supply": "table",
     "may_name": "function",
     "named_hold": "function",
+    "round": "function",
     "take_from": "function"
   },
   "jobs_find": {
     "SMELTING": "table",
+    "belt_at": "function",
     "can_have": "function",
     "entity_at": "function",
     "smelts_into": "function",
@@ -4096,6 +4111,7 @@
     "mine_not_one_item": "function",
     "net_spares": "function",
     "net_unknown": "function",
+    "no_belt_for_mine": "function",
     "no_belt_near": "function",
     "no_drill_power": "function",
     "no_emptying_arm": "function",
@@ -4523,6 +4539,7 @@
     "yield": "function"
   },
   "spider_aim": {
+    "leaves": "function",
     "owners": "function",
     "put_back": "function",
     "restore": "function",
@@ -4793,6 +4810,7 @@
   },
   "turret_filter": {
     "clear": "function",
+    "died": "function",
     "off": "function",
     "set": "function"
   },
@@ -4892,6 +4910,7 @@
     "rate_text": "function",
     "rate_text_down": "function",
     "remote_driving": "function",
+    "room_near": "function",
     "say": "function",
     "settled": "function",
     "standing": "function",

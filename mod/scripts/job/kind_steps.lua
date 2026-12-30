@@ -21,7 +21,7 @@ local STEP_KINDS = {}
 for _, action in ipairs(catalog.STEP_ACTIONS) do STEP_KINDS[action] = KIND_NAMES[action] or action end
 M.STEP_ACTIONS = STEP_KINDS
 -- "craft" and "collect" come from give's and insert's plans (make_steps), "ride" and "equip" from arm's.
-local OWN_STEPS = {craft = true, collect = true, equip = true, ride = true}
+local OWN_STEPS = {craft = true, collect = true, equip = true, ride = true, made = true}
 
 local STEP_TICKS = crafts.PATIENCE -- a step that got nowhere for this long is stuck somewhere: end it, saying where
 
@@ -130,6 +130,12 @@ local function pass_over(rec, job)
   M.release(job.current)
   job.current = nil
   engineer.halt(rec)
+end
+
+-- Leaves what is under way, its walk stopped, and goes on at step `n`.
+local function go_to(rec, job, n)
+  pass_over(rec, job)
+  job.again, job.waiting, job.index = nil, nil, n - 1
 end
 
 -- A round (a list that only feeds and empties machines) keep-busy made goes on past a machine under another force's guns:
@@ -369,6 +375,7 @@ local kind_steps = {
   end,
 }
 
+kind_steps.go_to = go_to -- (also a kind of a list's own, such as an arming's)
 P.kind_steps = kind_steps
 
 return P

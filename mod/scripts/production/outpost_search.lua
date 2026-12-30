@@ -394,7 +394,7 @@ function P.init(M, shared)
           return "more"
         end
         -- (No belt at all keeps the code RATE_LIMIT, one of those the tool's description lists.)
-        if bcode == "NO_BELT" then bwhy = {code = "no_belt_for_mine", because = bwhy, drill = drill.item} end
+        if bcode == "NO_BELT" then bwhy = words.wrap(bwhy, {code = "no_belt_for_mine", drill = drill.item}) end
         return no("RATE_LIMIT", bwhy)
       end
       O.kit_belt = belt

@@ -103,7 +103,9 @@ return {
   end,
   line_problem = function(r, to, say) return r.diag .. ": " .. say(r.because, to) end,
   line_retry_later = function(r, to, say) return say(r.because, to) .. "; trying again later" end,
-  ground_taken_resume = function(r, to, say) return say(r.because, to) .. ": clear it, then resume goal " .. r.goal end,
+  ground_taken_resume = function(r, to, say)
+    return say(r.because, to) .. (r.stood and ": it goes back up once that is cleared" or ": clear it, then resume goal " .. r.goal)
+  end,
   machines_ground = function(r) return r.name .. " at " .. at(r.at) .. " is where the " .. r.item .. " machines go" end,
   machines_stay = function(r, to, say) return say(r.because, to) .. "; the finished machines stay: clear it, or goal resume with x, y to move them" end,
 

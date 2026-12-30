@@ -197,7 +197,7 @@ function P.init(M, shared)
   function M.add_farm_at(rec, item, at, rate, origin, asked)
     local e = rec.entity
     local surface = e.surface
-    local tower = surface.find_entities_filtered{type = "agricultural-tower", position = at, radius = 2}[1]
+    local tower = util.standing_type(surface, nil, "agricultural-tower", at, 2)
     local where = serpent.line(util.pos(at))
     if not tower then util.fail("No agricultural tower at " .. where .. " (observe or marks give positions)") end
     if not util.may_work(rec, tower) then

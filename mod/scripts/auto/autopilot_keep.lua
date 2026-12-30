@@ -13,6 +13,7 @@ local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_upkeep = require("scripts.auto.autopilot_upkeep")
 local sorted = require("scripts.core.sorted")
 local feed = require("scripts.job.feed")
+local feeders = require("scripts.core.feeders")
 local stopped = require("scripts.crew.stopped")
 local words = require("scripts.words.init")
 local LAB_LOW = ap_core.LAB_LOW
@@ -120,7 +121,8 @@ function P.action(rec)
     if not action and what ~= "labs" and #burners > 0 then
       -- (What a belt or a farm's arms feed is left to them, as autopilot does with its own: autopilot_survey.hand_fed.)
       local e, k = rec.entity, o.keep
-      local arms = e.surface.find_entities_filtered{type = "inserter", position = {k.x, k.y}, radius = k.r + 3, force = e.force}
+      local d = k.r + 3
+      local arms = feeders.around(e.surface, math.floor(k.x - d), math.floor(k.y - d), math.floor(k.x + d), math.floor(k.y + d), e.force)
       burners = ap_survey.hand_fed(rec, burners, arms, ap_survey.belt_boilers(arms))
       -- (The same fuel step autopilot runs for its own machines: engineer's stock, chests, the force's production, then mining.)
       -- (Drills that fuel each other are left alone, and get one coal once all are out, as keep-busy's. Not `loop_drills`: whose spare

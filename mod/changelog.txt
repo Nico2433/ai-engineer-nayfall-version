@@ -51,6 +51,8 @@ Date: 26. 12. 2026
     - It puts the shotgun away for a target so far off that another gun it carries does more than the pellets that would land.
     - A hunt it turns down says what it expects to lose. If you insist, it goes, unless that would kill it.
     - A goal's belt line or machine column with something of yours on a spot builds the rest, then says what stands where, at once, instead of failing three times; it gathers nothing for that spot and moves nothing for a goal.
+    - A farm with no harvest for ten minutes no longer holds back the plates everything else waits for.
+    - The combat kit no longer crafts with the plates and parts a waiting goal's whole bill is made of.
     - A bus column short of something that isn't coming (fuel, room for a furnace) no longer keeps plates from the other machines while it waits.
     - A siege now uses your mortars and other turrets that reach from near its position, even when your gun reaches farther, and they keep their ammo while it shoots.
     - Before a build it gets everything it takes in one go, what it moves aside included, instead of waiting for its crafts and then gathering again.
@@ -301,6 +303,9 @@ Date: 26. 12. 2026
     - Storing gear takes the pieces of a better quality too, instead of saying there are none or leaving them in silence.
     - Arming says what of a better quality it left in the chests.
     - Walled in while it runs from its own atomic rocket, it stands there instead of the job failing with an error.
+    - Told to arm with a flamethrower and no ammo for it, it arms the rest instead of failing with an error.
+    - A spidertron whose own targeting it switched off gets your setting back when it is done with it, also one mined or destroyed.
+    - A turret destroyed in a siege is no longer rebuilt shooting only worms and nests.
     - Riding beside a driver (only another mod can seat it so) and told to go on foot, it gets out itself instead of throwing the driver out.
     - Running to its turrets, a worm on the way no longer turns it back and forth: it goes round it.
   Compatibility:

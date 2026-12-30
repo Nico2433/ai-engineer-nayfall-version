@@ -336,6 +336,7 @@ pub(super) async fn words_said(server: &Server) -> R<()> {
           {{code = "line_problem", diag = "NO_POWER", because = {code = "line_unpowered", machine = "b"}}, "NO_POWER: the b has no power"},
           {{code = "line_retry_later", because = "a part is missing"}, "a part is missing; trying again later"},
           {{code = "ground_taken_resume", goal = "g1", because = "a chest stands there"}, "a chest stands there: clear it, then resume goal g1"},
+          {{code = "ground_taken_resume", goal = "g1", stood = true, because = "a chest stands there"}, "a chest stands there: it goes back up once that is cleared"},
           {{code = "machines_stay", because = {code = "machines_ground", name = "tree-01", at = {x = 1, y = 2}, item = "iron-plate"}}, "tree-01 at (1,2) is where the iron-plate machines go; the finished machines stay: clear it, or goal resume with x, y to move them"},
           {{code = "line_no_output", machine = "b", fluid = "water"}, "the b has no output for water"},
           {{code = "line_no_input", machine = "b", fluid = "water"}, "the b has no input for water"},
