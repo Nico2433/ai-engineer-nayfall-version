@@ -1927,6 +1927,7 @@
     "may_get_out": "function",
     "may_shoot": "function",
     "migrate": "function",
+    "mine": "function",
     "offers_cheats": "function",
     "owned": "function",
     "owner_of": "function",
@@ -1966,6 +1967,7 @@
     "lost_job": "function",
     "may_get_out": "function",
     "may_use": "function",
+    "mine": "function",
     "offers_cheats": "function",
     "owned": "function",
     "owner_of": "function",
@@ -2355,6 +2357,7 @@
     "fuel_item": "function",
     "game_graph": "function",
     "get": "function",
+    "give_up_over_parts": "function",
     "gives": "function",
     "go_on": "function",
     "graph_summary": "function",
@@ -2412,11 +2415,9 @@
     "part_taken": "function",
     "part_tier": "function",
     "parts_adopt": "function",
-    "parts_forget": "function",
     "parts_left": "function",
-    "parts_removed": "function",
-    "parts_restore": "function",
     "parts_restored": "function",
+    "parts_watch": "function",
     "pass_over": "function",
     "patch_way": "function",
     "pause": "function",
@@ -2522,6 +2523,9 @@
     "init": "function"
   },
   "goals_measure": {
+    "init": "function"
+  },
+  "goals_parts": {
     "init": "function"
   },
   "goals_planning": {
@@ -3085,6 +3089,7 @@
   "jobs_group": {},
   "jobs_machines": {
     "WAIT_TICKS": "number",
+    "brings": "function",
     "drill_gives": "function",
     "fed_by_drill": "function",
     "keep_waiting": "function",
@@ -3599,6 +3604,16 @@
     "report": "function",
     "tick": "function"
   },
+  "motion": {
+    "along": "function",
+    "keep": "function",
+    "pedals": "function",
+    "push": "function",
+    "send": "function",
+    "step": "function",
+    "stop": "function",
+    "stopped": "function"
+  },
   "names": {
     "clean": "function",
     "cut": "function",
@@ -3664,6 +3679,7 @@
     "watch": "function"
   },
   "parts": {
+    "QUIET": "number",
     "adopt_saved": "function",
     "adopt_works": "function",
     "bind": "function",
@@ -3681,9 +3697,8 @@
     "forget": "function",
     "forget_engineer": "function",
     "forget_surface": "function",
+    "free_arms": "function",
     "ghost_taken": "function",
-    "give_up": "function",
-    "goals": "table",
     "goals_of": "function",
     "key": "function",
     "lost": "function",
@@ -3705,7 +3720,6 @@
     "stands": "function",
     "stands_at": "function",
     "taken": "function",
-    "tick": "function",
     "tier_at": "function",
     "tile_key": "function",
     "turned": "function",
@@ -3895,6 +3909,7 @@
     "no_fluid_input": "function",
     "no_fluid_source": "function",
     "no_handing_arm": "function",
+    "no_join_end": "function",
     "no_outer_arm": "function",
     "no_parts_arm": "function",
     "no_patch_near_home": "function",
@@ -3914,7 +3929,9 @@
     "only_assembler": "function",
     "other_part_there": "function",
     "own_output": "function",
+    "pair_end_taken": "function",
     "pair_gone": "function",
+    "pair_lanes_overlap": "function",
     "part_removed": "function",
     "parts_from_bus": "function",
     "plan_no_lists": "function",
@@ -3924,6 +3941,7 @@
     "recipe_unresearched": "function",
     "row_from_wells": "function",
     "row_over": "function",
+    "row_room_taken": "function",
     "row_second_input": "function",
     "spot_taken": "function",
     "stage_forks": "function",
