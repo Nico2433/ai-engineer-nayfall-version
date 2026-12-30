@@ -42,7 +42,7 @@ flowchart TD
 | `far`, `again` | `job/supply.lua` `where`; `job/supply_decide.lua` `decide`; `job/base_supply_view.lua` `far` | `far-stock/trips`, `far-stock/chest` |
 | `part` | `job/supply.lua` `take_steps` | `far-stock/choice` |
 
-How far each place is decides, not whose it is; whose it is only decides between about equal ones. One of its own machines that an arm empties counts as 30 tiles farther off, unless a player pinged it: something else lives on what it makes (`far-stock/choice`). More than 100 tiles off, a place counts only when what it gives is worth the walk; a fight on, a hit just taken or a full pack change how many it takes there, not whether it goes (`far-stock/trips`).
+How far each place is decides, not whose it is; whose it is only decides between about equal ones. One of its own machines that an arm empties counts as 30 tiles farther off, unless a player pinged it: something else lives on what it makes (`far-stock/choice`). More than 100 tiles off, a place counts only when what it gives is worth the walk; a fight on, a hit just taken or a full pack change how many it takes there, not whether it goes (`far-stock/trips`). A row with `far = "part"` goes for part of what is short; `least` is how many the far places must bring then (`feed_order`: 20). `feeds` names the machines a taking is for: a chest keeps nothing back for them (`keep-fed`).
 
 A chest is "given" when a player pinged it or gave it a place in the engineer's memory. A machine a player pinged is given too, for that order, with what it has made. The base's production is a chest, a machine's output, a backed-up belt or a landing pad, never somebody's storage: a chest that nothing fills and nothing empties.
 

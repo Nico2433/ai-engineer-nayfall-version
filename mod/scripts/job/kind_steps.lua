@@ -207,7 +207,7 @@ local function ask_again(rec, job)
   local opts = again.opts or again -- (a job of an older save kept its max_tier alone)
   local long = game.tick - again.since > jobs_supply.SUPPLY_SCAN_TICKS
   if (job.asks or 0) < ASKS then
-    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), by = opts.by, made_of = opts.made_of, quality = opts.quality, anyway = long, part = true})
+    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), by = opts.by, made_of = opts.made_of, feeds = opts.feeds, quality = opts.quality, anyway = long, part = true})
   end
   if looking and not long then return "wait" end
   job.again = nil
