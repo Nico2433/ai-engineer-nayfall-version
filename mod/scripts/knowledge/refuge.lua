@@ -167,20 +167,32 @@ local function search(e, left, gone, all, slow)
   if left and #slow < #all then tries = {{all, 60}, {all, FAR}, tries[1], tries[2]} end
   for _, try in ipairs(tries) do
     local way, within = try[1], try[2]
-    local may = {}
+    local near = {}
     for i, t in ipairs(arms.defenders(e.surface, e.force, e.position, within)) do
       local d = util.distance(e.position, t.position)
-      if (d <= BESIDE and not left or not gone[t.unit_number]) and not barred(e, left, t, all, way) then
-        -- (Nearest by the way there: round a worm it is longer than it looks, and what chases has that much longer.)
-        may[#may + 1] = {t = t, d = #all > #all.walkers and length(e, t.position) or d, i = i}
-      end
+      if d <= BESIDE and not left or not gone[t.unit_number] then near[#near + 1] = {t = t, d = d, i = i} end
     end
-    table.sort(may, function(a, b) return a.d < b.d or a.d == b.d and a.i < b.i end)
+    local function before(a, b) return a.d < b.d or a.d == b.d and a.i < b.i end
+    table.sort(near, before)
     -- (Three places at most are judged, PLACE apart: the turrets of one share their way.)
-    local refused = {}
-    for _, c in ipairs(may) do
-      local near = geometry.nearest(refused, c.t.position)
-      if not near or util.distance(near.position, c.t.position) >= PLACE then
+    local refused, may, n = {}, {}, 1
+    while true do
+      -- (Nearest by the way there: round a worm it is longer than it looks, and what chases has that much longer. No way is
+      -- shorter than the straight line: one farther than that from the best way found isn't looked at.)
+      while near[n] and not (may[1] and before(may[1], near[n])) do
+        local c = near[n]
+        n = n + 1
+        if not barred(e, left, c.t, all, way) then
+          if #all > #all.walkers then c.d = length(e, c.t.position) end
+          local at = #may + 1
+          while at > 1 and before(c, may[at - 1]) do at = at - 1 end
+          table.insert(may, at, c)
+        end
+      end
+      local c = table.remove(may, 1)
+      if not c then break end
+      local other = geometry.nearest(refused, c.t.position)
+      if not other or util.distance(other.position, c.t.position) >= PLACE then
         if not deadly(e, c.t.position) then return c.t end
         refused[#refused + 1] = {position = c.t.position}
         if #refused >= 3 then break end
