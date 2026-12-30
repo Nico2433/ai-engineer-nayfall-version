@@ -128,7 +128,7 @@
 1 where-from job/kind_take: another chest to name when a take is short; the take itself names its place
 1 where-from job/kind_travel: lists the chests it may leave things in: it fetches nothing
 3 where-from production/cells_build: a fluid line's fuel and input from supply chests: go in step 8
-4 where-from production/cells_feed: what a goal's machines are fed from: goes in step 8
+2 where-from production/cells_feed: stays, because it lists its own chests and takes its labs' packs by supply, row feed; how much a chest gives is supply's (chest_has)
 4 where-from production/farm_run: a farm's seeds and fuel from starter chests: go in step 8
 1 where-from production/goals_capabilities: whether there is coal to plan with: goes in step 9
 2 where-from production/goals_farms: defines starter_takes over take_from: goes in step 8
