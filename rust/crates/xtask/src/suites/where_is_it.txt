@@ -99,3 +99,9 @@ labs there	landing pad, production on	not
 labs there	own car	not
 labs there	own chest an order filled	got
 labs there	own chest feeding a machine that uses it	got
+keep-fed fuel	ground	not
+keep-fed fuel	own belt	not
+keep-fed fuel	own chest 300 off	told
+keep-fed fuel	own car	told
+keep-fed fuel	kit chest	silent
+keep-fed fuel	given chest 300 off	not

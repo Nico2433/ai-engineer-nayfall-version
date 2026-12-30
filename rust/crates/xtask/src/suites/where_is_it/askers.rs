@@ -175,6 +175,15 @@ pub(super) const ASKERS: &[(&str, &str, &str, &str, &str, &str)] = &[
         "",
         "T.yes==true",
     ),
+    // (Last: it leaves nothing to dig, so that each of its cells says only where the order takes fuel from and what it says.)
+    (
+        "keep-fed fuel",
+        "coal",
+        "for _,x in pairs(s.find_entities_filtered{type={'resource','simple-entity','tree'}}) do x.destroy() end storage.fuel_items={[s.name]={fuel='coal',till=game.tick+1000000}} TGT=own(rec,put('stone-furnace',4.5,-4.5))",
+        "storage.chat_log[rec.id]={} T.order=M.add(rec,'order','keep the burners fed','',nil,nil,{what='fuel',x=4.5,y=-4.5,r=6}) T.again=function() rec.keep_at=0 local a=mod('autopilot_keep').action(rec) if a then J.start(rec,a.kind,a.args,{what=a.describe,essential=true,origin='PLAYER'}) end end T.again()",
+        "if e.crafting_queue_size>0 or rec.job~=nil or not T.from then T.from=game.tick end if rec.job==nil then if DONE() or game.tick-T.from>1200 then T.over=true else T.again() end end if T.over and SAID=='' then local t={} for _,l in ipairs(storage.chat_log[rec.id] or {}) do t[#t+1]=l.text end SAID=table.concat(t,' ') end",
+        "TGT.valid and TGT.get_fuel_inventory().get_item_count(IT)>0",
+    ),
 ];
 
 /// The cells that are right by more than the rule, and why.
