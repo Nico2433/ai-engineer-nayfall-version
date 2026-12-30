@@ -22,3 +22,8 @@
 1 order-waits auto/autopilot_decide: keep-busy weighs what waits as it decides
 1 order-waits tool/tools: a tool refused while an order is held
 1 whose-built auto/autopilot_acquire: open: the obtain lane holds the file
+1 range-margin combat/clear_scan: how far out it stands to take a worm (way 5)
+1 range-margin combat/clear_siege: a spot a worm reaches is no stand (way 5)
+1 range-margin combat/clear_siege_spot: a siege's support turret is taken by its own reach (way 5)
+1 range-margin combat/clear_stages: the ground it stands on while a clear waits (way 5)
+3 range-margin combat/clear_walk: the circles a clear walks round (way 5)
