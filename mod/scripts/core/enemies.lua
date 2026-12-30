@@ -401,8 +401,18 @@ end
 
 -- An expansion has put a nest or worm down at `position` (on_biter_base_built): what is kept of what stands in its square goes,
 -- and how far guns were to be looked for (it may reach farther than any did). What a script or an enemy player's turret puts
--- down is seen up to STOOD ticks late.
-function M.settled(surface, position)
+-- down is seen up to STOOD ticks late. `entity`: what it put down; a worm or turret is kept for the walks under way, whose own
+-- reading of them is a minute old at most (calm.guns_along).
+local NEWS = 2 * 60 * 60
+function M.settled(surface, position, entity)
+  if entity and (entity.type == "turret" or IS_FIXED[entity.type]) then
+    local news = {}
+    for _, new in ipairs(storage.new_guns or {}) do
+      if game.tick - new.tick < NEWS then news[#news + 1] = new end
+    end
+    news[#news + 1] = {tick = game.tick, entity = entity}
+    storage.new_guns = news
+  end
   local at = storage.kept_about and storage.kept_about.at
   if not at then return end
   local cx, cy = math.floor(position.x / SQUARE), math.floor(position.y / SQUARE)

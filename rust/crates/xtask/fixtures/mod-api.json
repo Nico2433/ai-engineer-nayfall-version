@@ -1117,6 +1117,7 @@
     "ghosts": "number",
     "give_back": "number",
     "gun_at": "function",
+    "guns_along": "function",
     "help": "function",
     "may": "function",
     "mine": "number",
@@ -1140,6 +1141,7 @@
   },
   "calm_round": {
     "about": "function",
+    "of": "function",
     "way_round": "function"
   },
   "calm_walk": {

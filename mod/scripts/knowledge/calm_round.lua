@@ -19,8 +19,13 @@ function M.about(surface, force, a, b, more)
   local hostile, out = enemies.forces(force), {}
   if #hostile == 0 then return out end
   local m = 64 + more
-  for _, gun in ipairs(surface.find_entities_filtered{area = {{math.min(a.x, b.x) - m, math.min(a.y, b.y) - m}, {math.max(a.x, b.x) + m, math.max(a.y, b.y) + m}}, force = hostile, type = GUNS}) do
-    out[#out + 1] = {gun = gun, worm = gun.type == "turret", position = gun.position, reach = danger.reach(gun)}
+  return M.of(surface.find_entities_filtered{area = {{math.min(a.x, b.x) - m, math.min(a.y, b.y) - m}, {math.max(a.x, b.x) + m, math.max(a.y, b.y) + m}}, force = hostile, type = GUNS})
+end
+-- The same of guns already read.
+function M.of(guns)
+  local out = {}
+  for _, gun in ipairs(guns) do
+    if gun.valid then out[#out + 1] = {gun = gun, worm = gun.type == "turret", position = gun.position, reach = danger.reach(gun)} end
   end
   return out
 end

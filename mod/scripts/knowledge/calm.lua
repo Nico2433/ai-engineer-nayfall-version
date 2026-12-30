@@ -111,22 +111,37 @@ function M.foe(surface, force, at, purpose, types, attacking)
   end
 end
 
--- The worms and turrets about the path through `points`, each once.
-local function guns_by(e, path)
-  local reach, since, list, seen = math.max(far(e.force, "guns", 0), AROUND), 0, {}, {}
-  local function read(at)
-    for _, f in ipairs(enemies.near(e.surface, e.force, at, reach * 1.12, GUNS)) do
-      if not seen[f.unit_number] then seen[f.unit_number], list[#list + 1] = true, f end
-    end
-  end
-  for i = 2, #path do
-    local a, b = path[i - 1], path[i]
+-- A reading of the worms and turrets about the path through `points`, not yet done: the circles that cover all within the
+-- farthest reach of it, and what they hold, each once.
+local function reading(e, points)
+  local reach, since, spots = math.max(far(e.force, "guns", 0), AROUND), 0, {}
+  for i = 2, #points do
+    local a, b = points[i - 1], points[i]
     local leg = geometry.distance(a, b)
-    for along = reach - since, leg, reach do read(geometry.toward(a, b, along)) end
+    for along = reach - since, leg, reach do spots[#spots + 1] = geometry.toward(a, b, along) end
     since = (since + leg) % reach
   end
-  read(path[#path])
-  return list
+  spots[#spots + 1] = points[#points]
+  return {tick = game.tick, points = points, spots = spots, radius = reach * 1.12, next_spot = 1, list = {}, seen = {}}
+end
+
+-- Reads `n` more of its circles; true once all are read.
+local function read(e, r, n)
+  local upto = math.min(#r.spots, r.next_spot + n - 1)
+  for i = r.next_spot, upto do
+    for _, f in ipairs(enemies.near(e.surface, e.force, r.spots[i], r.radius, GUNS)) do
+      if not r.seen[f.unit_number] then r.seen[f.unit_number], r.list[#r.list + 1] = true, f end
+    end
+  end
+  r.next_spot = upto + 1
+  return upto == #r.spots
+end
+
+-- The worms and turrets about the path through `points`, each once.
+local function guns_by(e, points)
+  local r = reading(e, points)
+  read(e, r, #r.spots)
+  return r.list
 end
 
 -- The forces that would attack `e`, as a set; nil: none would.
@@ -138,7 +153,7 @@ end
 
 -- The enemies about the way from where `e` stands to `to`, each once, of the forces that would attack it: read once for every
 -- question about that way. `path`: the points of the path walked there, when it is judged; those about it too. Nil: nobody.
-local function about(e, to, path)
+local function about(e, to, path, guns)
   local attackers = hostile(e)
   if not attackers then return nil end
   local from = e.position
@@ -150,7 +165,7 @@ local function about(e, to, path)
   local list, seen = {}, {}
   local function take(found)
     for _, f in ipairs(found) do
-      if not seen[f.unit_number] and attackers[f.force.name] then
+      if f.valid and not seen[f.unit_number] and attackers[f.force.name] then
         seen[f.unit_number], list[#list + 1] = true, f
       end
     end
@@ -161,7 +176,7 @@ local function about(e, to, path)
     if somebody(at, band) and enemies.any_near(e.surface, e.force, at, band) then take(enemies.near(e.surface, e.force, at, band)) end
   end
   -- (And the guns that reach the path walked, where it leaves that way: guns alone are judged along it.)
-  if path then take(guns_by(e, path)) end
+  if path then take(guns or guns_by(e, path)) end
   return list[1] and list or nil
 end
 
@@ -440,10 +455,38 @@ local function after(e, on)
   if not home.at then return ALONE, 1 end
   return {run = math.max(0, geometry.distance(e.position, home.at) - TURRET) / math.max(e.character_running_speed * 60, 1)}, BARE
 end
-local GUNS_KEPT = 600 -- ticks: worms and turrets stand, so those along a path are read once and again this often (as enemies.somebody keeps them)
+-- Worms and turrets stand: those along a path are read once, one an expansion puts down is added (enemies.settled keeps it), and
+-- all are read again after GUNS_KEPT, GUNS_PART circles a look, for what else was put down meanwhile.
+local GUNS_KEPT, GUNS_PART = 60 * 60, 2
+-- The reading for the walk's path, kept with it (`walk.guns`), with the tiles of the path each reaches (`reached`, calm_walk).
+-- `path(1)` gives the points of the path.
+function M.guns_along(e, walk, path)
+  local kept = walk.guns
+  if not (kept and kept.of == walk.path) then
+    kept = reading(e, path(1))
+    read(e, kept, #kept.spots)
+    kept.of, kept.reached, walk.guns = walk.path, way.reached(kept.points, kept.list), kept
+    return kept
+  end
+  local again = kept.again
+  if again then
+    if read(e, again, GUNS_PART) then
+      again.of, again.reached, walk.guns, kept = kept.of, way.reached(again.points, again.list), again, again
+    end
+  elseif game.tick - kept.tick >= GUNS_KEPT then
+    kept.again = reading(e, kept.points)
+  end
+  for _, new in ipairs(storage.new_guns or {}) do
+    local gun = new.entity
+    if new.tick >= kept.tick and gun.valid and gun.surface == e.surface and not kept.seen[gun.unit_number] then
+      kept.seen[gun.unit_number], kept.list[#kept.list + 1] = true, gun
+      kept.reached[gun.unit_number] = way.reached(kept.points, {gun})[gun.unit_number]
+    end
+  end
+  return kept
+end
 -- Who counts at a look on the way: the units near the body (those far along the way have moved on by the time it gets there), and the worms and
--- turrets that reach the path, but none while it is on a leg round them (`walk.by`). `walk` keeps those last, with where on the path each
--- reaches it. Nil: nobody. Second: the tiles of the path still ahead that one of them reaches, for estimate.
+-- turrets that reach the path, but none while it is on a leg round them (`walk.by`). Nil: nobody. Second: the tiles of the path still ahead that one of them reaches, for estimate.
 local function ahead(e, walk, path)
   local list, attackers = {}, nil
   local function attacks(f)
@@ -455,13 +498,7 @@ local function ahead(e, walk, path)
     if attacks(f) then list[#list + 1] = f end
   end
   if walk.by then return list[1] and list or nil end
-  local kept = walk.guns
-  if not (kept and kept.of == walk.path and game.tick - kept.tick < GUNS_KEPT) then
-    local points = path(1)
-    local guns = guns_by(e, points)
-    kept = {of = walk.path, tick = game.tick, list = guns, reached = way.reached(points, guns)}
-    walk.guns = kept
-  end
+  local kept = M.guns_along(e, walk, path)
   local now = (walk.index or 1) + 1 -- (of the points, whose first is where it stood)
   for _, f in ipairs(kept.list) do
     local r = f.valid and kept.reached[f.unit_number]
@@ -493,7 +530,8 @@ function M.turns(e, to, who, back, own, path, first, on)
     if first then
       -- (The whole way, whoever is on it. On a leg round a worm or turret none of those counts: it is going round.)
       local points = thinned(path())
-      local list = about(e, to, points)
+      -- (The reading the way round was looked for in, and the looks to come use.)
+      local list = about(e, to, points, on.by and {} or M.guns_along(e, on, path).list)
       for i = on.by and list and #list or 0, 1, -1 do if enemies.is_gun(list[i].type) then table.remove(list, i) end end
       list = list and list[1] and list
       local more = list and after(e, on)

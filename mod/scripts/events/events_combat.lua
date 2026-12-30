@@ -151,4 +151,4 @@ guard.on(defines.events.on_post_entity_died, function(event)
 end, died_filters)
 -- A group of the enemy's gathers at its nests and sets out: where its raid comes from.
 guard.on(defines.events.on_unit_group_finished_gathering, function(event) guards.gathered(event.group) end)
-guard.on(defines.events.on_biter_base_built, function(event) enemies.settled(event.entity.surface, event.entity.position) end)
+guard.on(defines.events.on_biter_base_built, function(event) enemies.settled(event.entity.surface, event.entity.position, event.entity) end)

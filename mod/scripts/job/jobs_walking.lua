@@ -313,7 +313,8 @@ local function step_walk(rec, walk, job)
         rest = {}
         for i = walk.index, #walk.path do rest[#rest + 1] = walk.path[i] end
       end
-      local by = calm_round.way_round(e.surface, e.force, rest, e.position, walk.by or walk.goal or walk.target)
+      local guns = how_near.guns_along(e, walk, function(from) return walked(e.position, walk, from) end).list
+      local by = calm_round.way_round(e.surface, e.force, rest, e.position, walk.by or walk.goal or walk.target, calm_round.of(guns))
       if by then
         walk.by, walk.path, walk.detours = e.surface.find_non_colliding_position("character", by, 8, 0.5) or by, nil, (walk.detours or 0) + 1
         return nil

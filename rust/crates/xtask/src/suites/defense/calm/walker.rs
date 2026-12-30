@@ -185,3 +185,41 @@ pub(super) async fn goal(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Worms an expansion puts down on the way are seen at the next look; others after a minute, by a second reading in parts.
+pub(super) async fn built(server: &Server) -> R<()> {
+    let case = "defense/waybuilt";
+    let mut feed = set(server).await?;
+    let said = modl(server, &format!(
+        "{ME}local c,w=mod('knowledge.calm'),{{path={{}}}} local function p() return {{{{x=0,y=0}},{{x=300,y=0}}}} end \
+         local had=#c.guns_along(e,w,p).list local worm=s.create_entity{{name='small-worm-turret',position={{200,5}},force='enemy'}} \
+         local same=#c.guns_along(e,w,p).list w.guns.tick=game.tick-3600 local n=0 repeat c.guns_along(e,w,p) n=n+1 until #w.guns.list>had or n>50 \
+         local read=#w.guns.list worm.destroy() rcon.print(had..' '..same..' '..read..' '..tostring(n>1 and n<=50))"
+    ))
+    .await?;
+    check_eq!(
+        case,
+        said.trim(),
+        "0 0 1 true",
+        "kept, then read again a part a look"
+    );
+    modl(
+        server,
+        &format!("{ME}mod('jobs').start(r,'walk',{{x=150,y=0}}) rcon.print(1)"),
+    )
+    .await?;
+    wait_ticks(server, 45).await?;
+    modl(server, &format!(
+        "{ME}for _,y in ipairs({{-6,6}}) do local w=s.create_entity{{name='behemoth-worm-turret',position={{95,y}},force='enemy'}} \
+         mod('core.enemies').settled(s,w.position,w) end rcon.print(1)"
+    ))
+    .await?;
+    let said = failed(server, &mut feed, 900).await?;
+    let x = at_x(server).await?;
+    check!(
+        case,
+        said.contains("sure death") && x < 60.0,
+        "it turns back: {said} (at {x})"
+    );
+    Ok(())
+}
