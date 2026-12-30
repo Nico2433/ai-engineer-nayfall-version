@@ -471,14 +471,6 @@ function M.vehicle_items_at_hand(rec)
   return out
 end
 
--- "Store what you don't need": everything in the pack that is combat gear it doesn't use now - spare guns, armor and grid equipment,
--- ammo no gun or turret it holds fires, capsules but the best kind, a remote with no equipment for it - goes into a chest in one job:
--- the owner's storage chest, else the chests at a ping (nearest), else the nearest container of its own. What is equipped, the kit's
--- stock (turrets, repair packs, healing, robots, walls, the best capsule, the best ammo its guns and turrets fire - the weaker kinds of
--- the same category go, whoever put them there: the owner's hand gives no exception) and every item that is no
--- combat gear (materials goals and building need) stay. Said: what went where.
--- The gear in the pack the plan doesn't keep: guns, armor and grid equipment, ammo nothing it holds fires, remotes with no equipment for
--- them, capsules but the best kind. {item, count} each. What is equipped, the kit's stock and the materials aren't in it.
 -- The best kind of thrown capsule the engineer holds (by thrown_score; kit_roles.pick over the held ones), or nil.
 function M.best_capsule(e)
   local held = {}
@@ -503,8 +495,9 @@ function M.vehicle_ammo(rec)
   end
   return out
 end
--- `holds` (and the standing loadout's own, asked here): how many of a thing the loadout is to hold in all. The one list of what is
--- wanted (`fetch_plan`) is also what says what is too much: nothing up to it goes back, so nothing is fetched again that was given back.
+-- "Store what you don't need", {item, count} each. Goes: guns, armor, grid equipment, ammo nothing it holds fires (the weaker kinds
+-- too, whoever put them there), remotes with no equipment, capsules but the best kind. Stays: what is equipped, the kit's stock, the
+-- materials. One list: `holds`, asked here for the standing loadout too, is never given back, so nothing is fetched again.
 local function surplus(rec, feeds, holds)
   local e = rec.entity
   local main = e.get_main_inventory()
