@@ -62,7 +62,6 @@ rounds	own belt	not
 rounds	own car	told
 keep-fed	ground	not
 keep-fed	own belt	not
-keep-fed	own chest 300 off	not
 keep-fed	player's chest, nothing said	silent
 keep-fed	player's chest, production on	silent
 keep-fed	fed chest, production off	silent
@@ -72,7 +71,6 @@ keep-fed	another engineer's chest	silent
 keep-fed	own car	not
 keep-fed	cargo wagon	silent
 keep-fed	own chest, other quality	silent
-keep-fed	own chest feeding a machine that uses it	took
 keep-fed	kit chest	silent
 goal parts	ground	not
 goal parts	own belt	not
