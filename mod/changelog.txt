@@ -298,6 +298,7 @@ Date: 26. 12. 2026
     - Storing gear takes the pieces of a better quality too, instead of saying there are none or leaving them in silence.
     - Arming says what of a better quality it left in the chests.
     - Walled in while it runs from its own atomic rocket, it stands there instead of the job failing with an error.
+    - Told to arm with a flamethrower and no ammo for it, it arms the rest instead of failing with an error.
     - Riding beside a driver (only another mod can seat it so) and told to go on foot, it gets out itself instead of throwing the driver out.
     - Running to its turrets, a worm on the way no longer turns it back and forth: it goes round it.
   Compatibility:

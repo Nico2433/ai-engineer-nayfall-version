@@ -203,12 +203,18 @@ end
 
 -- A gun the plan over what it holds or could make wants and that it lacks: `make(gun)` orders one and says whether it did. Returns
 -- the gun ordered and, when none was, that plan.
+-- `ordered`: beside the main gun an order has just paid for. Only a gun whose rounds are held (an arming makes those of slot 1 alone:
+-- any other stayed empty), and nothing out of what a player's waiting craft needs. The rest is the kit's, once nothing waits.
 function M.make_gun(rec, e, foes, make, ordered)
   local main = e.get_main_inventory()
   local want, r = M.wanted(e, foes)
+  local function may(w)
+    if not ordered then return not crafts.busy(rec) end
+    return not crafts.pending(rec, w.name) and e.get_item_count(w.ammo) > 0 and not crafts.ordered_away(rec, w.name, 1)
+  end
   for _, w in ipairs(want) do
     if e.get_inventory(defines.inventory.character_guns).get_item_count(w.name) == 0 and not main.find_item_stack(w.name)
-        and (ordered and not crafts.pending(rec, w.name) or not ordered and not crafts.busy(rec)) and make(w.name) then
+        and may(w) and make(w.name) then
       return w.name
     end
   end
