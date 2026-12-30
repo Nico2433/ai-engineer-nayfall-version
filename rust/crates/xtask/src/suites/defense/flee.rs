@@ -42,16 +42,17 @@ async fn past_worms(server: &Server) -> R<()> {
     .await
 }
 
-/// The same with a lake over the point it would go by: round the worms' other side (it stood on the shore and was bitten dead).
+/// The point by the worm's near side in a lake's lee, 11 tiles short of it: round its other side. (It came from the west, stopped
+/// at the shore and was bitten dead there: a play of the evaluator's, `shore|s|11 short`, lost 8 of 8.)
 async fn past_water(server: &Server) -> R<()> {
     worm_flight(
         server,
         "defense/fleewater",
-        "r.auto.home={x=-400,y=0} local wet={} for x=30,60 do for y=-45,-14 do wet[#wet+1]={name='water',position={x,y}} end end s.set_tiles(wet) \
-         for i=0,2 do local t=s.create_entity{name='gun-turret',position={110+3*i,0},force=e.force} t.insert{name='firearm-magazine',count=20} end \
+        "r.auto.home={x=0,y=0} local wet={} for x=34,74 do for y=-53,-27 do wet[#wet+1]={name='water',position={x,y}} end end s.set_tiles(wet) \\
+         for i=0,1 do local t=s.create_entity{name='gun-turret',position={110,5*i},force=e.force} t.insert{name='firearm-magazine',count=20} end \\
          s.create_entity{name='small-worm-turret',position={45,4},force='enemy'} ",
         3,
-        113,
+        110,
     )
     .await
 }
