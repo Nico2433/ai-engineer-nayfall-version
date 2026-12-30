@@ -62,35 +62,19 @@ function P.init(M, shared)
 
   -- A lab to build for `tech`: the vanilla lab on steam power when its recipe is enabled and it takes the
   -- packs (as before), else the first other lab by name that does (M.pick_lab). Nil, why and true when there's none.
-  -- The first lab prototype (by name, not the vanilla one) that takes `tech`'s packs, whose recipe is enabled, that works here and whose
-  -- energy the engineer can supply, read from its prototype: an electric one (it goes by a powered pole), a burner one that something
-  -- obtainable fuels (near home), a heat one (it needs a spot a heat source reaches: hand_spot looks for one), a void one (nothing).
-  -- Nil and why (the list of what ruled each out) when there's none.
+  -- The lab core/labs' lab_to_make names whose energy the engineer can supply too, read from its prototype: an electric one (it goes by a
+  -- powered pole), a burner one that something obtainable fuels (near home), a heat one (it needs a spot a heat source reaches: hand_spot
+  -- looks for one), a void one (nothing). Nil and why when there's none.
   function M.pick_lab(rec, tech, h)
     local e = rec.entity
-    local force, surface = e.force, e.surface
-    local names, why = {}, {}
-    for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
-    table.sort(names)
-    for _, name in ipairs(names) do
-      local proto = prototypes.entity[name]
-      if lab_takes(proto, tech) then
-        local item = proto.items_to_place_this and proto.items_to_place_this[1]
-        local r = item and handcraft.enabled_for(force, item.name)
-        local kind = util.energy_kind(proto)
-        if not (r ~= nil and r.enabled) then why[#why + 1] = name .. "'s recipe is locked"
-        elseif not reach.surface_ok(proto, surface) then why[#why + 1] = name .. " doesn't work here"
-        elseif kind ~= "electric" and kind ~= "burner" and kind ~= "heat" and kind ~= "void" then
-          why[#why + 1] = name .. " needs a " .. tostring(kind) .. " supply"
-        -- (Around the same center M.burner_lab asks about, so what's chosen here gets built there.)
-        elseif kind == "burner" and not reach.fuel_for(proto, surface, force, h.search_center(rec)) then why[#why + 1] = name .. " has no fuel here"
-        else return name end
-      end
-    end
-    local packs = {}
-    for _, i in ipairs(tech.research_unit_ingredients) do packs[#packs + 1] = i.name end
-    return nil, "no lab the engineer can build takes " .. table.concat(packs, ", ") ..
-      (#why > 0 and (" (" .. table.concat(why, "; ") .. ")") or "")
+    local name, why = core_labs.lab_to_make(e.force, e.surface, tech, function(name, proto)
+      local kind = util.energy_kind(proto)
+      if kind ~= "electric" and kind ~= "burner" and kind ~= "heat" and kind ~= "void" then return {name = name, supply = tostring(kind)} end
+      -- (Around the same center M.burner_lab asks about, so what's chosen here gets built there.)
+      if kind == "burner" and not reach.fuel_for(proto, e.surface, e.force, h.search_center(rec)) then return {name = name, no_fuel = true} end
+    end)
+    if why then why.built = true end
+    return name, why
   end
 
   local function new_lab(rec, w, tech, h, at, pole)

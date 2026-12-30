@@ -37,6 +37,6 @@
 5 said production/belt_line: sentences returned, to words/ with its folder (why-codes 2a)
 6 said production/cells_build: sentences returned, to words/ with its folder (why-codes 2a)
 4 said production/cells_feed: sentences returned, to words/ with its folder (why-codes 2a)
-2 said production/cells_labs: sentences returned, to words/ with its folder (why-codes 2a)
+1 said production/cells_labs: sentences returned, to words/ with its folder (why-codes 2a)
 15 said production/cells_search: sentences returned, to words/ with its folder (why-codes 2a)
 5 said production/lines: sentences returned, to words/ with its folder (why-codes 2a)

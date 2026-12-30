@@ -225,6 +225,7 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         for _, row in ipairs({
           {{code = "no_lab", packs = {"a", "b"}, labs = {{name = "lab", locked = true}, {name = "biolab"}}}, "no lab the engineer can make takes a, b (lab's recipe is locked; biolab doesn't work here)"},
           {{code = "no_lab", packs = {}, labs = {}}, "no lab the engineer can make takes its packs"},
+          {{code = "no_lab", built = true, packs = {"a"}, labs = {{name = "x", supply = "fluid"}, {name = "y", no_fuel = true}}}, "no lab the engineer can build takes a (x needs a fluid supply; y has no fuel here)"},
           {{code = "kept_quality", quality = "rare"}, "is of rare quality"},
           {{code = "kept_better", name = "inserter"}, "is better than a inserter"},
           {{code = "kept_other_kind", name = "pipe"}, "is another kind of thing than a pipe"},
