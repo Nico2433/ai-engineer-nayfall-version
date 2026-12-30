@@ -124,6 +124,7 @@
     "electric_spot_search": "function",
     "engines_not_mine": "function",
     "failed_too_often": "function",
+    "fuel_spoiling": "function",
     "furnace_no_coal": "function",
     "got_nowhere": "function",
     "growth_no_spare_power": "function",
