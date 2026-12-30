@@ -15,6 +15,7 @@ local ap_helpers = require("scripts.auto.autopilot_helpers")
 local ap_decide = require("scripts.auto.autopilot_decide")
 local by_type = require("scripts.core.built")
 local reach = require("scripts.knowledge.reach")
+local made_here = require("scripts.knowledge.made_here")
 local ap_steps = require("scripts.auto.autopilot_steps")
 local block_goal = require("scripts.production.block_goal")
 local state = ap_core.state
@@ -101,6 +102,8 @@ local function unmade(rec, w, tech)
     local goal = M.goal_making(rec, pack)
     local there = e.get_item_count(pack) > 0 or #cells.holding(rec, pack) > 0 or (goal and goal.status ~= "BLOCKED")
       or (pack == "automation-science-pack" and next(w.red_labs or {}) ~= nil)
+      -- (Machines here make it, or that isn't known yet.)
+      or made_here.of(e.surface, e.force, pack) ~= false
     if not (there or core_labs.holding(e.surface, e.force, pack)) then return pack end
   end
 end
@@ -343,7 +346,7 @@ function P.carry_out(rec, w, intent)
     -- bring (item, count, source).
     for _, i in ipairs(tech and tech.research_unit_ingredients or {}) do
       local g = M.goal_making(rec, i.name)
-      if not (g and goals.running(g)) then
+      if not (g and goals.running(g)) and made_here.of(rec.entity.surface, rec.entity.force, i.name) == false then
         -- (One figure for every technology waiting on an import: they want the same pack, and none of them can be researched yet.)
         return M.carry_out(rec, w, {kind = "automate", key = intent.key, pack = i.name, tech = intent.tech, text = intent.text,
           rate = M.GENERAL_RATE})
@@ -501,7 +504,7 @@ function P.to_pursue(rec, intent)
     for _, i in ipairs(current.research_unit_ingredients) do
       local key = "automate:" .. i.name
       local given_up = ((storage.milestones[rec.id] or {}).skip or {})[key]
-      if not given_up and not M.goal_making(rec, i.name) then
+      if not given_up and not M.goal_making(rec, i.name) and made_here.of(rec.entity.surface, rec.entity.force, i.name) == false then
         add({kind = "automate", key = key, pack = i.name, tech = current.name, text = "automate " .. i.name .. " -> " .. current.name})
         break
       end
