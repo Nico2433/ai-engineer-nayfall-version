@@ -656,11 +656,12 @@ pub(super) async fn brings(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         rcon.print(mod('jobs_machines').brings_by(m,'iron-gear-wheel',1000,game.tick+1200)..' '..m.products_finished..' '..string.format('%.2f',f.consumption_satisfaction))").await?;
     server.lua("game.speed=10 rcon.print(1)").await?;
     wait_ticks(server, 1200).await?;
-    let made = num(
+    let made = modl(
         server,
         "rcon.print(storage.brings_at.products_finished-storage.brings_made)",
     )
     .await?;
+    let made: f64 = made.trim().parse().unwrap_or(-1.0);
     server.lua("game.speed=1 rcon.print(1)").await?;
     let counted: f64 = read
         .split(' ')
