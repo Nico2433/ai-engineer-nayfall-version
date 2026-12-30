@@ -4060,6 +4060,7 @@
     "FAR": "number",
     "RANGED": "number",
     "behind": "function",
+    "by": "function",
     "of": "function",
     "outruns": "function",
     "range_of": "function",
