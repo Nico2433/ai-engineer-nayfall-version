@@ -24,7 +24,7 @@ function P.init(_, shared)
 
   -- The places of `goal`'s plan, as its kind says (goal_kinds), or nil.
   local function plan_places(rec, goal)
-    local own = goal_kinds.of(goal).places
+    local own = goal_kinds.answer(goal, "places")
     if own then return own(rec, goal) end
     return goal.block and block_places(goal.block, cell_tasks(goal)) or nil
   end

@@ -47,6 +47,13 @@ function M.of(goal)
   return PLAIN
 end
 
+-- The answer `name` of the first of `goal`'s kinds that has one, or nil: a goal may be of two (a mall with a fluid line).
+function M.answer(goal, name)
+  for _, kind in ipairs(ORDER) do
+    if goal[kind] and KINDS[kind][name] then return KINDS[kind][name] end
+  end
+end
+
 -- What stands of `goal` is left working by itself (the kind's `release`).
 function M.release(goal)
   local release = M.of(goal).release

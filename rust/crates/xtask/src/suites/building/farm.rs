@@ -46,7 +46,8 @@ pub(super) async fn farm_taken(server: &Server) -> R<String> {
     lua(
         server,
         &format!(
-            "{FARM} local wall = put('stone-wall', t.x - 0.5, t.y - 0.5) decide(goal) \
+            "{FARM} if not mod('goal_kinds').answer({{products = {{}}, fluid = {{}}}}, 'places') then rcon.print('a mall hides its fluid line') return end \
+             local wall = put('stone-wall', t.x - 0.5, t.y - 0.5) decide(goal) \
              if goal.status ~= 'BLOCKED' then rcon.print(goal.status) storage.goals = {{}} return end \
              local why = goal.reason wall.destroy() local again = G.take_again(rec, goal) if again then decide(goal) end \
              local up = s.count_entities_filtered{{name = 'agricultural-tower'}} storage.goals = {{}} \
