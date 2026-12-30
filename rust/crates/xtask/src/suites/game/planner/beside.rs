@@ -37,8 +37,8 @@ pub(super) async fn beside(c: &Ctx<'_>) -> R<()> {
         .mod_lua(
             "local G, g, out = mod('goals'), {held_back = 'nothing takes the chlorine'}, {} \
              for i, x in ipairs({{'OUTPUT_FULL', {held_up = true}}, {'FLUID_STARVED', {feed = {}}}, {'OUTPUT_FULL', {held_up = false}}, {'FLUID_STARVED', {}}, {'NO_POWER', {held_up = true, feed = {}}}}) do \
-               out[i] = G.stopped_by(g, x[1], 'it stands', x[2]) end \
-             out[6] = G.stopped_by({}, 'OUTPUT_FULL', 'it stands', {held_up = true}) rcon.print(table.concat(out, '|'))",
+               out[i] = mod('words.init').say(G.stopped_by(g, x[1], 'it stands', x[2])) end \
+             out[6] = mod('words.init').say(G.stopped_by({}, 'OUTPUT_FULL', 'it stands', {held_up = true})) rcon.print(table.concat(out, '|'))",
         )
         .await?;
     check_eq!(
