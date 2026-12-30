@@ -228,7 +228,9 @@ pub(super) async fn stray(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     let slots = modl(
         server,
         &format!(
-            "local r=storage.engineers[0] local e=r.entity e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count=5}} \
+            "local r=storage.engineers[0] local e=r.entity e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} \
+             local ammo=e.get_inventory(defines.inventory.character_ammo) ammo[1].set_stack{{name='firearm-magazine',count=50}} \
+             for i=2,3 do assert(ammo[i].set_stack{{name='firearm-magazine',count=5}}) end \
              local main=e.get_main_inventory() assert(main.insert{{name='rocket-launcher'}}==1) assert(main.insert{{name='rocket',count=20}}==20) \
              mod('defense').arm(r,{{quiet=true}}) {SLOTS}"
         ),
