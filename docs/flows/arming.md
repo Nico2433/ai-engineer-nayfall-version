@@ -10,6 +10,8 @@
 | kind `kit` | `refill` |
 | kind `made` | `make` |
 | kind `volley` | `volley` |
+| kind `arty` | `load`, `bring` |
+| kind `fortify_fire` | `ring` |
 | kind `repair` | `mend` |
 
 `defense` with `status` only reads; with `stow` it puts its spare gear in the kit chest.
@@ -30,7 +32,11 @@ flowchart TD
   far -->|no| walk[Walks there]:::act
   ride --> take[Takes the gear]:::act
   walk --> take
-  take --> equip["Beside the vehicle, if there is one: puts on armor and guns, fits and loads both"]:::act
+  take --> making{Its own machine is making something it wants?}:::ask
+  making -->|no| equip
+  making -->|yes| dress[Puts on what it has]:::act
+  dress --> stand["Waits there, 60 s at most (less with something behind it, enemies near or a turret in need; a clear doesn't)"]:::act
+  stand --> equip["Beside the vehicle, if there is one: puts on armor and guns, fits and loads both"]:::act
   equip --> more{"Told to arm and lacking what it can fetch parts for and make, or the gun that hits what is next to it has no rounds?"}:::ask
   more -->|yes| make[Fetches the parts, makes it and waits; enemies near end this]:::act
   make --> equip
@@ -53,9 +59,10 @@ flowchart TD
 | `wants` | `combat/kit_fetch.lua` `fetch_plan` | `defense/armchests`, `defense/kitchests` |
 | `far`, `ride` | `combat/defense_status.lua` `arm_up` | `defense/c79-ride` |
 | `walk`, `take` | `combat/defense_status.lua` `arm_up` | `defense/armchests` |
+| `making`, `dress`, `stand` | `combat/kit_fetch.lua` `at_hand`, `fetch_plan`; `combat/defense_status.lua` `arm_up`; `job/jobs_own_stock.lua` `collected` | `defense/armstand`, `defense/armwaiting` |
 | `equip` | `combat/defense_status.lua` `beside_vehicle`, `equip_all`; `combat/defense_equipment.lua` `layout`, `pack` | `defense/c79-ride`, `defense/grid` |
 | `more`, `make` | `combat/arm.lua` `more`, `unfed`, the job kind made | `defense/armmade`, `defense/armparts`, `defense/armfed` |
-| `back` | `combat/kit_stock.lua` `surplus`, `give_back` | `defense/c79-grid` |
+| `back` | `combat/kit_fetch.lua` `surplus`; `combat/kit_stock.lua` `give_back` | `defense/c79-grid` |
 | `done`, `goes` | `combat/arm.lua` `finished` | `tasks/chain` |
 
 Gun and ammo are chosen by what they do to the enemies near, read from the game's own numbers, so a mod's weapons count too (`knowledge/threat.lua`, `knowledge/arms.lua`).
@@ -87,9 +94,9 @@ flowchart TD
 | Box | Code | Case |
 |---|---|---|
 | `idle` | `combat/kit_stock.lua` `tick`, `step_all` | `defense/kit-idle` |
-| `over`, `chest` | `combat/kit_stock.lua` `give_back_idle`, `hoard`, `stow` | `defense/c79-hoard` |
+| `over`, `chest` | `combat/kit_stock.lua` `give_back_idle`, `stow`; `combat/kit_fetch.lua` `hoard` | `defense/c79-hoard` |
 | `left`, `fetch` | `combat/kit_stock.lua` `fetch_left`; `crew/left_pack.lua` `here` | `travel-flight` |
-| `gear`, `refill` | `combat/own_trips.lua` `refill`; `combat/kit_fetch.lua` `fetch_plan`; kind `kit` | `defense/armalone` |
+| `gear`, `refill` | `combat/own_trips.lua` `refill`; `combat/kit_fetch.lua` `fetch_plan`; the job kind kit | `defense/armalone` |
 | `wear` | `combat/defense_arm.lua` `arm`; `combat/wear.lua` `others`, `fill_ammo` | `defense/kit` |
 | `raw`, `restock` | `combat/kit_stock.lua` `restock`; `job/supply.lua` `take_steps` | `audit/kit_restock`, `far-stock/look` |
 | `make`, `craft` | `combat/kit_stock.lua` `deficits` | `defense/crafted`, `defense/kit-surplus` |

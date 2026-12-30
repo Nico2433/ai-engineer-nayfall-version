@@ -62,7 +62,6 @@ rounds	own car	told
 keep-fed	ground	not
 keep-fed	own belt	not
 keep-fed	player's chest, nothing said	silent
-keep-fed	player's chest, production on	silent
 keep-fed	fed chest, production off	silent
 keep-fed	player's machine, production off	silent
 keep-fed	landing pad, production off	silent

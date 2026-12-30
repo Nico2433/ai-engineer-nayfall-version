@@ -45,7 +45,7 @@ flowchart TD
 | `starter` | `job/jobs_making.lua` `wait_for_drills`; `auto/autopilot.lua` `start_order` | `order/waits-for-drills`, `order/long-order` |
 | `auto` | `auto/autopilot.lua` `finished` | `goals/stop`, `autopilot/steps` |
 | `block` | `production/block_parts.lua` `start_job` | `block-bus` |
-| `own` | `combat/defense_fortify.lua` `on_defense_finished`; `job/kind_recover.lua` `finished` | `defense/fortify`, `corpse/safe` |
+| `own` | `combat/defense_artillery.lua` `finished`; `job/kind_recover.lua` `finished` | `defense/fortify`, `corpse/safe` |
 | `task` | `job/tasks.lua` `on_task_finished` | `tasks/done` |
 | `event` | `core/event_queue.lua` `emit` | `game-agent/wake` |
 

@@ -217,7 +217,13 @@ function M.arm_up(rec, args)
     st.lends = "swapped"
     steps[#steps + 1] = st
   end
+  local dressed = false
   for _, w in ipairs(wants) do
+    -- (What it has by then goes on before it stands and waits for the rest: an attack or another order finds it armed.)
+    if w.step and w.step.wait and not dressed then
+      dressed = true
+      steps[#steps + 1] = {action = "equip", tag = "arm", first = true, args = {x = args.x, y = args.y}}
+    end
     steps[#steps + 1] = take(w)
     before[w.item] = main.get_item_count(w.item)
     listed[#listed + 1] = w.item .. " x" .. w.count
@@ -308,6 +314,10 @@ jobs.kinds.equip = {
   start = function(_, step) return {step = step, describe = "equipping"} end,
   tick = function(rec, sub)
     local step, job = sub.step, rec.job
+    if step.first then
+      M.arm(rec, {surplus = true, quiet = true, unread = true, x = step.args.x, y = step.args.y})
+      return {equipped = true}
+    end
     if for_the_waiting(rec, sub) then return {equipped = true} end
     if not beside_vehicle(rec, sub) then return nil end
     -- (Equipping, then the report and what goes back in the next tick: together they took 100 ms in a big base.)

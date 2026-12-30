@@ -26,7 +26,6 @@ local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
 local gunproto = require("scripts.core.gun_proto")
 local how_near = require("scripts.knowledge.calm")
-local gear = require("scripts.combat.gear")
 local stopped = require("scripts.crew.stopped")
 local make_gun = kit_roles.make_gun
 local heal_names = kit_roles.heal_names
@@ -561,6 +560,11 @@ local STAGES = {
     return true
   end,
 }
+-- A list of the kit's own had a step fail: the pass waits a while.
+function M.hold_off(rec)
+  if rec.defense then rec.defense.kit_next = game.tick + 3600 end
+end
+
 -- Runs the next part of the pass under way. Dropped when the engineer got something else to do in between (the next pass starts over).
 local function step(rec)
   local d = rec.defense

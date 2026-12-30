@@ -1,5 +1,3 @@
 # Who writes a field of `rec.defense` beside its one writer (kept.rs): <field> <file under mod/scripts>: <why>.
 # It may only shrink.
 fortify knowledge/guard_places: a migration marks an old ring as recorded; the order is combat/defense_fortify's: stays while old saves load
-next_upkeep combat/defense_fortify: it ends everybody's jobs and sets the upkeep's wait: each job gets its own end (the sieges' and feeding's designs)
-kit_next combat/defense_fortify: it ends everybody's jobs and sets the kit's wait: each job gets its own end (arming's design)

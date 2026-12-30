@@ -55,7 +55,10 @@ local function stock(rec, opts)
       if n < stack and not opts.near then -- (`near`: nothing farther than a walk near by is counted)
         n = math.max(n, had(item, stack, "gear"))
         -- (And what its own machines are making of it, for who waits there for that.)
-        if opts.waits and n < stack then n = n + being_made(rec, item, stack - n) end
+        if opts.waits and n < stack then
+          local k = being_made(rec, item, stack - n, opts.waits)
+          if k > 0 then opts.made[item], n = k, n + k end
+        end
       end
       known[item] = n
     end

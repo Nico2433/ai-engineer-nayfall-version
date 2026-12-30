@@ -222,16 +222,10 @@ pub(in super::super) async fn waits(server: &Server) -> R<()> {
 pub(in super::super) async fn loaded(server: &Server) -> R<()> {
     wait_ticks(server, 120).await?;
     let on = modl(server, SEEN).await?;
-    const KINDS: &str = "local r=storage.engineers[0] local j=r.job rcon.print(tostring(j and j.kind)..' '..tostring(j and j.then_job and j.then_job.kind))";
-    modl(server, "local r=storage.engineers[0] r.job.kind='steps' r.job.then_job={kind='steps',defense='arm',describe='an arming behind it',steps={}} r.defense.arm_done=nil mod('arm').migrate() rcon.print(1)").await?;
+    // (The second arming is there for the migration alone and goes in the same call: a job waiting behind an arming ends its wait.)
+    let kinds = modl(server, "local r=storage.engineers[0] r.job.kind='steps' r.job.then_job={kind='steps',defense='arm',describe='an arming behind it',steps={}} r.defense.arm_done=nil mod('arm').migrate() local k=tostring(r.job.kind)..' '..tostring(r.job.then_job.kind) r.job.then_job=nil rcon.print(k)").await?;
     wait_ticks(server, 60).await?;
-    let kinds = modl(server, KINDS).await?;
     let moved = modl(server, SEEN).await?;
-    modl(
-        server,
-        "storage.engineers[0].job.then_job=nil rcon.print(1)",
-    )
-    .await?;
     modl(server, "local e=storage.engineers[0].entity assert(e.surface.create_entity{name='small-biter',position={e.position.x+25,e.position.y},force='enemy'}) rcon.print(1)").await?;
     wait_ticks(server, 10).await?;
     let after = modl(server, SEEN).await?;

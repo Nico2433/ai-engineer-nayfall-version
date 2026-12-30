@@ -85,7 +85,7 @@ jobs.kinds.kit = {
         end
       end
     end
-    if job.skipped and #job.skipped > 0 and rec.defense then rec.defense.kit_next = game.tick + 3600 end
+    if job.skipped and #job.skipped > 0 then kit.hold_off(rec) end
     return true
   end,
 }
