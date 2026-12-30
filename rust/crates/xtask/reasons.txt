@@ -18,7 +18,6 @@
 14 said auto/autopilot_hand: held: its reasons reach autopilot_acquire, converted once getting is joined
 1 said auto/autopilot_keep: a reason still in words (why-codes 2c)
 3 said auto/autopilot_layout: sentences returned, to words/ with its folder (why-codes 2b)
-3 said auto/autopilot_place: held: II-4 (ground-rule) rewrote what is said of a part's spot; what is left of stage is words-mine's after it
 1 said auto/autopilot_routes: a reason still in words (why-codes 2c)
 1 said combat/capsule: a reason still in words (why-codes 2c)
 34 said combat/clear_estimate: held by another lane

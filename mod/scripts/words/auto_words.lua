@@ -104,6 +104,9 @@ return {
   layout_puts = function(r) return "the layout puts " .. r.twice end,
   -- `things`: what stands there, as positions; none: the ground itself.
   in_way_of = function(r) return (r.things or "terrain") .. " in the way of a " .. r.name .. " at " .. serpent.line(r.at) end,
+  got_nowhere = function(r) return r.label .. ": it got nowhere, left for a few minutes" end,
+  plan_puts = function(r) return "I can't build the " .. r.label .. ": its plan puts " .. r.twice end,
+  robots_putting = function(r) return r.label .. ": the base's robots are putting " .. r.n .. " back" end,
   plant_full = function() return "its room is full" end,
   -- Keep-busy's route (autopilot_routes), and what its owner has to do about it.
   tech_researched = function(r) return r.tech .. " is researched" end,
