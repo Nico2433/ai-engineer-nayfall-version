@@ -303,7 +303,7 @@ pub(super) async fn craft_sources(server: &Server) -> R<()> {
     modl(
         server,
         &format!(
-            "storage.kit_chest.destroy() local r=storage.engineers[0] r.memory=nil local e={E} e.clear_items_inside() local s=e.surface \
+            "storage.kit_chest.destroy() storage.base_supply=nil local r=storage.engineers[0] r.own_view=nil r.memory=nil local e={E} e.clear_items_inside() local s=e.surface \
              storage.far={{}} for i,y in ipairs({{0.5,12.5}}) do s.create_entity{{name='transport-belt',position={{98.5,y}},force='player'}} \
              s.create_entity{{name='burner-inserter',position={{99.5,y}},direction=defines.direction.west,force='player'}} \
              local c=s.create_entity{{name='steel-chest',position={{100.5,y}},force='player'}} c.insert{{name='wood',count=150}} storage.far[i]=c end rcon.print(1)"
