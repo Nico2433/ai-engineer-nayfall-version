@@ -382,11 +382,6 @@ function M.finished(rec, job, ok, result)
     s.status = job.describe .. ": waiting, " .. tostring(result)
     return
   end
-  -- Too dangerous to go now: not a failure, so nothing counts toward giving up; it is asked again the next pass.
-  if code == "danger" and not info.goal_id then
-    s.status = job.describe .. ": waiting, " .. tostring(result)
-    return
-  end
   -- Another force's gun over the spot or the way: a goal being built waits for it to be gone, a finished one leaves that
   -- machine out and stays finished, anything else is left a while at once.
   local guns = code == "gun" and job.no
