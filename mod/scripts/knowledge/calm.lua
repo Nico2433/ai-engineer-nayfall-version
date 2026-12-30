@@ -29,7 +29,7 @@ M.corpse = 50 -- (walking through) no trip to the corpse past this: a herd 40 of
 M.withdraw = 60 -- it leaves the fight: the widest a fight looks
 M.stand = 75 -- a turret is to stand: a behemoth worm's reach and what danger keeps beyond it, and the spot search round the place
 M.ghosts = 80 -- a chunk to build in is plainly clear: a behemoth worm's reach and half a chunk past it
-M.give_back = 80 -- the kit is given back to the chest: nothing is urgent about it, so only when all is quiet
+M.give_back = 80 -- a trip nothing is urgent about, so only when all is quiet: the kit given back, a siege's support fetched
 
 local STEP_BACK = 8 -- tiles between the spots tried short of a deadly one
 local AROUND = 8 -- tiles past an enemy's own reach: the engineer's next steps, not the enemy's

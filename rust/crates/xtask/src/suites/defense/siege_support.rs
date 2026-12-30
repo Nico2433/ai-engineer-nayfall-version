@@ -71,6 +71,8 @@ async fn play(
 /// The chest is emptied as it sets out for it.
 const EMPTIED: &str = "if j and j.stage=='siege_fetch' then storage.chest.clear_items_inside() end";
 /// The siege fails half way: once a support turret stands, neither the gun nor any turret has a round left.
+/// Biters about at the order, asleep 60 tiles off: past a fetch's `chase`, within what counts as not quiet.
+const PACK: &str = "for i=1,5 do s.create_entity{name='small-biter',position={-60,i*2},force='enemy'}.disabled_by_script=true end";
 const DRY_ALL: &str = "if j and j.stage=='siege_fire' and #(j.siege.support or {})>0 then r.entity.get_inventory(defines.inventory.character_ammo).clear() r.entity.remove_item{name='sniper-magazine-1',count=999} r.entity.remove_item{name='piercing-rounds-magazine',count=999} for _,t in ipairs(j.turrets) do if t.valid then t.get_inventory(defines.inventory.turret_ammo).clear() end end end";
 
 async fn fetch(
@@ -79,6 +81,7 @@ async fn fetch(
     bombs: u32,
     meddle: &str,
     (cx, cy): (f64, f64),
+    about: &str,
 ) -> R<Value> {
     let set = format!(
         "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.defense={{kit_on=false}} r.memory=nil \
@@ -91,7 +94,7 @@ async fn fetch(
          mod('memory').designate(r,c,'storage') storage.chest=c \
          for _,p in ipairs({{{{100,0}},{{104,10}}}}) do s.create_entity{{name='medium-worm-turret',position=p,force='enemy'}} end \
          for _,p in ipairs({{{{112,-4}},{{116,6}},{{118,-14}}}}) do s.create_entity{{name='biter-spawner',position=p,force='enemy'}} end \
-         storage.sup={{planned='none',dealt=0,fetched=false}} rcon.print(1)"
+         {about} storage.sup={{planned='none',dealt=0,fetched=false}} rcon.print(1)"
     );
     modl(server, &set).await?;
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
@@ -187,10 +190,13 @@ async fn rest_and_shot(server: &Server) -> R<(Value, Value, Value)> {
          storage.dummy=t e.shooting_state={state=defines.shooting.shooting_enemies,position=t.position} rcon.print(1)").await?;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let shot = modl(server, &format!("if storage.dummy.valid then storage.dummy.destroy() end storage.engineers[0].entity.shooting_state={{state=defines.shooting.not_shooting}} {ask}")).await?;
-    // Three more spawners make eight nests and worms, the largest nest the trip was measured to pay at; one more makes nine.
+    // A nest of nine nests and worms, with nothing about, and then with biters about.
     let mut grown = Vec::new();
-    for more in ["{{108,-10},{122,0},{110,16}}", "{{120,-8}}"] {
-        modl(server, &format!("local s=game.surfaces[1] for _,p in ipairs({more}) do table.insert(storage.nest,s.create_entity{{name='biter-spawner',position=p,force='enemy'}}) end rcon.print(#storage.nest)")).await?;
+    for more in [
+        "local s=game.surfaces[1] for _,p in ipairs({{108,-10},{122,0},{110,16},{120,-8}}) do table.insert(storage.nest,s.create_entity{name='biter-spawner',position=p,force='enemy'}) end rcon.print(#storage.nest)",
+        "local s=game.surfaces[1] for i=1,5 do s.create_entity{name='small-biter',position={-60,i*2},force='enemy'}.disabled_by_script=true end rcon.print(1)",
+    ] {
+        modl(server, more).await?;
         grown.push(
             serde_json::from_str::<Value>(modl(server, ask).await?.trim())
                 .map_err(|e| e.to_string())?,
@@ -329,7 +335,7 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         grown[0]["fetch"] == json!(true)
             && grown[1]["fetch"] == json!(false)
             && grown[1]["why"].is_null(),
-        "the trip is made for a nest of eight nests and worms and not for one of nine: {grown}"
+        "the trip is made for a nest of any size, and only when all is quiet: {grown}"
     );
     check!(
         case,
@@ -347,12 +353,13 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
                 < 0.1,
         "a shot just fired doesn't change the plan: {rest} then {shot}"
     );
-    let lent = fetch(server, &mut feed, 20, "", (20.5, 12.5)).await?;
-    let dry = fetch(server, &mut feed, 0, "", (20.5, 12.5)).await?;
-    let gone = fetch(server, &mut feed, 20, EMPTIED, (20.5, 12.5)).await?;
-    let far = fetch(server, &mut feed, 20, "", (-30.5, 0.5)).await?;
+    let lent = fetch(server, &mut feed, 20, "", (20.5, 12.5), "").await?;
+    let dry = fetch(server, &mut feed, 0, "", (20.5, 12.5), "").await?;
+    let gone = fetch(server, &mut feed, 20, EMPTIED, (20.5, 12.5), "").await?;
+    let far = fetch(server, &mut feed, 20, "", (-30.5, 0.5), "").await?;
     println!("{case}: too far {far}");
-    let failed = fetch(server, &mut feed, 20, DRY_ALL, (20.5, 12.5)).await?;
+    let failed = fetch(server, &mut feed, 20, DRY_ALL, (20.5, 12.5), "").await?;
+    let beset = fetch(server, &mut feed, 20, "", (20.5, 12.5), PACK).await?;
     println!("{case}: failed half way {failed}");
     println!("{case}: fetched {lent}\n{case}: no rounds {dry}\n{case}: emptied {gone}");
     check!(
@@ -376,6 +383,14 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         case,
         lent["turned"].as_f64().is_some_and(|t| t < 3.0),
         "after the trip the nest is come at from the side it was judged from, not from the chest's: {lent}"
+    );
+    println!("{case}: biters about {beset}");
+    check!(
+        case,
+        beset["fetched"] == json!(false)
+            && beset["turrets"] == json!(1)
+            && beset["cleared"] == json!(true),
+        "with biters about it makes no trip and lays the siege at once with what it has: {beset}"
     );
     check!(
         case,

@@ -7,6 +7,7 @@ local sorted = require("scripts.core.sorted")
 local arms = require("scripts.knowledge.arms")
 local threat = require("scripts.knowledge.threat")
 local calm = require("scripts.knowledge.calm")
+local enemies = require("scripts.core.enemies")
 local motion = require("scripts.crew.motion")
 local supply = require("scripts.job.supply")
 local clear_scan = require("scripts.combat.clear_scan")
@@ -68,11 +69,13 @@ end
 
 -- The seconds the way from where the engineer stands by `stops` to `stand` takes over going straight there, by calm's ways; nil: a
 -- way there is sure death.
+-- Nothing that would attack is about `at`: the trip for support is one nothing is urgent about (calm's "give_back").
+local function quiet(e, at) return not calm.foe(e.surface, e.force, at, "give_back", enemies.ROAMING_TYPES, true) end
 local function trip(e, stops, stand)
   local at, tiles = e.position, 0
   for _, to in ipairs(stops) do
     local verdict, way = calm.way(e, to, {from = at, tiles = true})
-    if verdict == "death" then return nil end
+    if verdict == "death" or not quiet(e, to) then return nil end
     at, tiles = to, tiles + way.tiles
   end
   local _, last = calm.way(e, stand, {from = at, tiles = true})
@@ -89,15 +92,12 @@ local function count(e, held, stock, spare, more, targets, seconds, cost)
   return n > 0 and n or nil
 end
 
--- The trip to the base for support is made for a nest no larger than this, in nests and worms: it was measured to pay there, and
--- at one of 32 the siege was set up less often after it.
-local FETCH_NEST = 8
 -- `ask`: group, front (the front turrets' entity), spot (the siege's: stand, first), gun {ammo, rate, mult}, seconds (without
 -- support), short (the gun's rounds may end short), fetch (it may go for them), by (whose order). Returns the support to lay ({item, proto, ammo, range,
 -- n, each, saves, fetch = {{item, count, place}...} or nil}) or nil, and what is to be said once about one that stays away.
 function M.support(rec, ask)
-  local may_go = ask.fetch and #ask.group <= FETCH_NEST
   local e, group, spot = rec.entity, ask.group, ask.spot
+  local may_go = ask.fetch and quiet(e, e.position)
   local best, note
   local turrets = kinds(ask.front)
   local unread = false -- (the base not read yet: nothing is said to be missing)
