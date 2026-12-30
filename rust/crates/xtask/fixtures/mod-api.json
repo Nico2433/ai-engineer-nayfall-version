@@ -1901,6 +1901,7 @@
     "off_nests": "function",
     "reach": "function",
     "sends": "function",
+    "settled": "function",
     "somebody": "function",
     "spared": "function",
     "spawned": "function",
