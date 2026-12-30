@@ -71,4 +71,7 @@ return {
   autopilot_here = function(r) return "Autopilot here: " .. (r.needs_owner and ("waiting for you to " .. r.reason) or r.reason) end,
   order_started = function(r) return "started the " .. r.order .. " with what the base has" end,
   order_started_built = function(r) return "started the " .. r.order .. " it was building for" end,
+  -- What a replacement waits for (replace.lua).
+  nothing_places = function(r) return "nothing places " .. r.name end,
+  no_spot_near_me = function(r) return "no free spot for the " .. r.name .. " near me" end,
 }

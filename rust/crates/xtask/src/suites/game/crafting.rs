@@ -316,8 +316,8 @@ rec.crafts.build.till = game.tick - 3 * 3600 gather(rec, nil, drill, "a") look("
 C.for_builds(function() return nil, nil, false end)(rec, nil, drill, "a") look("at_hand")
 reset({["iron-plate"] = 7, stone = 10}) gather(rec, nil, drill, "a")
 local inserter = {{"burner-inserter", 1}}
-out.second = select(2, gather(rec, nil, inserter, "b")):find("set aside to build burner-mining-drill", 1, true) ~= nil
-out.lone = select(2, gather(rec, nil, {{"iron-gear-wheel", 1}}, "c")):find("set aside", 1, true) ~= nil
+out.second = mod("words.init").say(select(2, gather(rec, nil, inserter, "b"))):find("set aside to build burner-mining-drill", 1, true) ~= nil
+out.lone = mod("words.init").say(select(2, gather(rec, nil, {{"iron-gear-wheel", 1}}, "c"))):find("set aside", 1, true) ~= nil
 out.holder = rec.crafts.build.key
 rec.crafts.build.till = game.tick - 3600 gather(rec, nil, inserter, "b") out.turn = rec.crafts.build.key
 reset({["iron-plate"] = 7, stone = 10})

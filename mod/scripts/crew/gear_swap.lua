@@ -1,6 +1,7 @@
 -- Gear it wears that a craft takes (its armor, a gun in its slot, a piece of the armor's grid): the one place that takes it off
 -- for the crafting and puts the new one on, or the old one back. The crafting queue calls it (crew/crafts.lua), and whoever
 -- says what can be made asks it: `arm`, its "better" list and `craft`. What it has taken off is in `rec.swap`.
+local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local how_near = require("scripts.knowledge.calm")
@@ -56,8 +57,8 @@ end
 -- Why it can't do without what it wears just now, or nil.
 function M.bad_moment(rec)
   local e = rec.entity
-  if e.is_flying then return "you're in the air" end
-  if how_near.at(e, "gear") then return "enemies are about" end
+  if e.is_flying then return {code = "in_the_air"} end
+  if how_near.at(e, "gear") then return {code = "enemies_about"} end
 end
 
 -- Whether the pack has room for what comes off: the armor, its grid's pieces, and the slots they gave.
@@ -98,7 +99,7 @@ function M.ask(rec, recipe, want, say)
     for _, name in ipairs(sorted.keys(other)) do
       if plan.raw[name] then
         return {n = 0, takes = {[name] = 1}, product = product,
-          why = "it is " .. other[name] .. " quality, and hand-crafting takes normal quality only"}
+          why = {code = "craft_needs_normal", quality = other[name]}}
       end
     end
     return nil
@@ -107,15 +108,15 @@ function M.ask(rec, recipe, want, say)
   if not next(takes) then return nil end
   local why
   if say == false then
-    why = "it is kept on as asked (worn=false)"
+    why = {code = "kept_on"}
   elseif say ~= true then
     for _, name in ipairs(sorted.keys(takes)) do
       if not better(e, product, name, on[name].kind) then
-        why = (product or recipe) .. " isn't better for you than what you wear; if your owner wants it used anyway, call craft with worn=true"
+        why = {code = "not_better", product = product or recipe}
       end
     end
   end
-  why = why or M.bad_moment(rec) or (not room(e, takes, on) and "your inventory has no room for what comes off") or nil
+  why = why or M.bad_moment(rec) or (not room(e, takes, on) and {code = "no_room_off"}) or nil
   local mid = {} -- (what is made on the way, in the order it is made)
   for _, c in ipairs(plan.crafts) do
     local made = handcraft.product(prototypes.recipe[c[1]])
@@ -131,7 +132,7 @@ local function named(takes)
 end
 
 -- "it takes the light-armor you wear", and with `a.why` why it isn't used.
-function M.said(a) return "it takes the " .. named(a.takes) .. " you wear" .. (a.why and (": " .. a.why) or "") end
+function M.said(a) return "it takes the " .. named(a.takes) .. " you wear" .. (a.why and (": " .. words.say(a.why)) or "") end
 
 -- Whether one craft of `recipe` can be had now, what it wears counted when it may be.
 function M.can(rec, recipe)

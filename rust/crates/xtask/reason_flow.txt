@@ -17,8 +17,6 @@ combat/defense_upkeep d.short.why: why_not of defense_ammo answers sentences
 combat/guards answer.why: the answers of guards are written there as sentences
 combat/vehicle_remote l.why: vehicle refusals are sentences
 core/util x.reason: an error's reason that has its message is read first
-crew/crafts s.why: a sentence, or gear.bad_moment's
-crew/gear_swap a.why: every writer in the file writes a sentence
 job/craft_gather said: supply and far_note answer sentences
 job/jobs job.waiting: crafts.wait_text
 job/jobs_supply status: a status word
