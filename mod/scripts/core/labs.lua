@@ -256,8 +256,9 @@ function M.makeable_labs(force, surface, tech)
 end
 
 -- The first lab (the vanilla one, then by name) the force can make here that takes `tech`'s packs: its recipe enabled and
--- its surface conditions met. Nil and why when there's none (the packs it would need, what locks each).
-function M.lab_to_make(force, surface, tech)
+-- its surface conditions met, and `rules_out(name, proto)`, when given, says nothing: else its fact for the reason. Nil and why
+-- when there's none (the packs it would need, what rules each out).
+function M.lab_to_make(force, surface, tech, rules_out)
   local why = {}
   for _, name in ipairs(lab_names()) do
     local proto = prototypes.entity[name]
@@ -265,7 +266,11 @@ function M.lab_to_make(force, surface, tech)
       local recipe, fits = lab_recipe(force, surface, proto)
       if not (recipe and recipe.enabled) then why[#why + 1] = {name = name, locked = true}
       elseif not fits then why[#why + 1] = {name = name}
-      else return name end
+      else
+        local no = rules_out and rules_out(name, proto)
+        if not no then return name end
+        why[#why + 1] = no
+      end
     end
   end
   local packs = {}

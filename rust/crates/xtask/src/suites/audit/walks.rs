@@ -225,6 +225,7 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         for _, row in ipairs({
           {{code = "no_lab", packs = {"a", "b"}, labs = {{name = "lab", locked = true}, {name = "biolab"}}}, "no lab the engineer can make takes a, b (lab's recipe is locked; biolab doesn't work here)"},
           {{code = "no_lab", packs = {}, labs = {}}, "no lab the engineer can make takes its packs"},
+          {{code = "no_lab", built = true, packs = {"a"}, labs = {{name = "x", supply = "fluid"}, {name = "y", no_fuel = true}}}, "no lab the engineer can build takes a (x needs a fluid supply; y has no fuel here)"},
           {{code = "kept_quality", quality = "rare"}, "is of rare quality"},
           {{code = "kept_better", name = "inserter"}, "is better than a inserter"},
           {{code = "kept_other_kind", name = "pipe"}, "is another kind of thing than a pipe"},
@@ -446,9 +447,7 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           {{code = "column_no_pole_way", size = 12}, "no way for poles to a clear 7x12 area near the power network (water, cliffs, buildings or ground others hold); name an open spot: goal resume with x, y"},
           {{code = "column_no_area_power", size = 12, site = true}, "there's no clear 7x12 area near the power network"},
           {{code = "column_fewer", item = "iron-plate"}, "no room for all the iron-plate machines; looking for room for fewer"},
-          {{code = "no_lab_takes", packs = {"a-pack", "b-pack"}, out = {{code = "lab_recipe_locked", name = "lab"}, {code = "lab_unfit_here", name = "lab2"}}},
-            "no lab the engineer can build takes a-pack, b-pack (lab's recipe is locked; lab2 doesn't work here)"},
-          {{code = "lab_none_of_base", off = true, because = {code = "no_lab_takes", packs = {"a-pack"}, out = {{code = "lab_needs_supply", name = "lab", kind = "fluid"}, {code = "lab_no_fuel", name = "lab2"}}}},
+          {{code = "lab_none_of_base", off = true, because = {code = "no_lab", built = true, packs = {"a-pack"}, labs = {{name = "lab", supply = "fluid"}, {name = "lab2", no_fuel = true}}}},
             "no lab the engineer can build takes a-pack (lab needs a fluid supply; lab2 has no fuel here) (no lab of mine and none of the base's I may use: using the force's production is off in the map settings)"},
           {{code = "researching", tech = "automation", percent = 40}, "researching automation (40%)"},
           {{code = "line_fuel_gathering", fuel = "coal", item = "iron-plate"}, "gathering coal for the iron-plate line's fuel chest"},
