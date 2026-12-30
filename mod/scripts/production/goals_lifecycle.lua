@@ -125,8 +125,9 @@ function P.init(M, shared)
     -- (Short of materials while the fuel that would give more of them depends on itself (autopilot.machine_fuel): that is the reason too.)
     local c = rec.fuel_cycle
     if c and game.tick - c.tick < 3600 and (code == "NO_INGREDIENT" or code == "NO_MATERIAL" or code == "NO_SOURCE" or code == "NO_RECIPE") and not text:find("(cycle)", 1, true) then
-      text = text .. "; " .. c.text
-      if brought then brought.tail = "; " .. c.text end
+      local tail = "; " .. c.text
+      text = select(2, M.stopped_text(code, text, tail))
+      if brought then brought.tail = tail end
     end
     goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
     local short = code == "NO_INGREDIENT" and rec.unlock_short

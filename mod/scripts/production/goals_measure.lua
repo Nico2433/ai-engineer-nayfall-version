@@ -266,7 +266,7 @@ function P.init(M, shared)
     M.one_ask(goal, blockers)
     for i, b in ipairs(blockers) do
       list[i] = {code = b.code, bring = b.bring, way = b.way, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest}
-      if not b.silent then texts[#texts + 1] = b.code .. ": " .. b.text end
+      if not b.silent then texts[#texts + 1] = M.stopped_text(b.code, b.text) end
     end
     goal.status, goal.reason, goal.blockers, goal.bill, goal.brought = "BLOCKED", table.concat(texts, "; "), list, nil, nil
   end
@@ -281,13 +281,18 @@ function P.init(M, shared)
     return short
   end
 
+  -- A stopped goal's reason as `goal.reason` has it: the code, why, and what is said after that. Second, without the code.
+  function M.stopped_text(code, why, tail)
+    local text = words.say(why) .. (tail or "")
+    return code .. ": " .. text, text
+  end
+
   -- Some of a stopped goal's bill brought: what it still says to bring is what is still short. Nobody is told again.
   function M.restate_bill(rec, goal, bill)
     local was, short = goal.brought, M.short_of(rec, bill) -- (kept by M.block; a goal from before has none: its sentence stays)
     local b = M.blocked_by(goal, "NO_INGREDIENT")
     if was and b and short[1] then
-      b.text = words.say({code = "bring_parts", because = was.because, parts = short}) .. (was.tail or "")
-      goal.reason = b.code .. ": " .. b.text
+      goal.reason, b.text = M.stopped_text(b.code, {code = "bring_parts", because = was.because, parts = short}, was.tail)
     end
   end
 

@@ -2798,6 +2798,7 @@
     "stood": "function",
     "stood_long": "function",
     "stopped_by": "function",
+    "stopped_text": "function",
     "summary": "function",
     "supplied_here": "function",
     "suppliers": "function",
