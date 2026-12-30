@@ -1,6 +1,6 @@
 # Upkeep: fuel, turrets, what was destroyed, storage, keep-fed orders
 
-Upkeep has no tool and no job kind of its own: each of these ends in a [list of steps](building.md). With autopilot off, turrets are still loaded, and machines are still fuelled while a player's goal, an order that waits or a keep-fed order needs them. Rebuilding and storage are autopilot's.
+Upkeep has no tool: each of these ends in a [list of steps](building.md), and only the turrets' list has a job kind of its own, for its end. With autopilot off, turrets are still loaded, and machines are still fuelled while a player's goal, an order that waits or a keep-fed order needs them. Rebuilding and storage are autopilot's.
 
 ## Fuel
 
@@ -43,6 +43,10 @@ A machine that a belt or an arm feeds is left to it. Two burner drills that feed
 ## Turrets
 
 Its own turrets and artillery are looked at whether autopilot is on or not.
+
+| Starts here | Box |
+|---|---|
+| kind `upkeep` | `load` |
 
 ```mermaid
 flowchart TD
@@ -189,3 +193,5 @@ flowchart TD
 | `fuel`, `refuel`, `rest` | `auto/autopilot_keep.lua` `action`; `auto/autopilot_upkeep.lua` `maintenance` | `keep-fed` |
 
 It works with autopilot on or off. One that keeps failing the same way is left for a while, and the next order gets its turn (`memory/keep-fails`). An order can be for the labs only or for the fuel only; then the other half isn't looked at.
+
+A chest with an arm into one of the order's labs keeps nothing back from them (`feeds`, `job/chest_spare.lua`). Packs lying farther off that are fewer than the labs are short of are walked for only when they come to 20 (`least`, the row `feed_order`).

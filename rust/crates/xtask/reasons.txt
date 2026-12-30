@@ -18,7 +18,7 @@
 14 said auto/autopilot_hand: held: its reasons reach autopilot_acquire, converted once getting is joined
 1 said auto/autopilot_keep: a reason still in words (why-codes 2c)
 3 said auto/autopilot_layout: sentences returned, to words/ with its folder (why-codes 2b)
-4 said auto/autopilot_place: held: II-4 (ground-rule) rewrites what is said of a part's spot; the rest after it is joined
+3 said auto/autopilot_place: held: II-4 (ground-rule) rewrote what is said of a part's spot; what is left of stage is words-mine's after it
 1 said auto/autopilot_routes: a reason still in words (why-codes 2c)
 1 said combat/capsule: a reason still in words (why-codes 2c)
 34 said combat/clear_estimate: held by another lane
@@ -30,7 +30,7 @@
 2 said combat/clear_walk: held by another lane
 1 said combat/defense_arm: held by another lane
 1 said combat/defense_artillery: sentences returned, to words/ with its folder (why-codes 2c)
-9 said combat/defense_fortify: a reason still in words (why-codes 2c)
+7 said combat/defense_fortify: a reason still in words (why-codes 2c)
 4 said combat/defense_layout: a reason still in words (why-codes 2c)
 1 said combat/defense_status: a reason still in words (why-codes 2c)
 1 said combat/defense_upkeep: a reason still in words (why-codes 2c)
@@ -58,36 +58,16 @@
 1 said job/shut_in: stays: the notes of the answer
 1 said job/supply: held by getting
 1 said job/tasks: stays: a queued task's failure text, only shown
-3 said knowledge/calm: held by way
-5 said production/block_build: a reason still in words (why-codes 2c)
-6 said production/block_goal: a reason still in words (why-codes 2c)
-5 said production/block_parts: a reason still in words (why-codes 2c)
-2 said production/block_plan: a reason still in words (why-codes 2c)
-1 said production/block_poles: a reason still in words (why-codes 2c)
-2 said production/block_site: a reason still in words (why-codes 2c)
-7 said production/block_taps: a reason still in words (why-codes 2c)
-1 said production/block_watch: a reason still in words (why-codes 2c)
-1 said production/bus_meter: a reason still in words (why-codes 2c)
-3 said production/cells_build: a reason still in words (why-codes 2c)
+1 said production/block_goal: stays: the words of a tell, read by nobody
+2 said production/block_plan: stays: a note's words, read by nobody
+1 said production/bus_meter: stays: a field of what a meter reports, read by nobody
 4 said production/cells_feed: sentences returned, to words/ with its folder (why-codes 2a)
 1 said production/cells_labs: held by the words lane
-2 said production/cells_upkeep: a reason still in words (why-codes 2c)
-4 said production/farm_loop: a reason still in words (why-codes 2c)
-35 said production/fluid_line_outlets: a reason still in words (why-codes 2c)
-1 said production/fluid_line_place: a reason still in words (why-codes 2c)
-3 said production/fluid_line_search: a reason still in words (why-codes 2c)
-1 said production/goals_create: a reason still in words (why-codes 2c)
-3 said production/goals_farms: a reason still in words (why-codes 2c)
-2 said production/goals_index: a reason still in words (why-codes 2c)
-5 said production/goals_lifecycle: a reason still in words (why-codes 2c)
-1 said production/goals_parts: a reason still in words (why-codes 2c)
-3 said production/goals_shared: a reason still in words (why-codes 2c)
-1 said production/goals_view: a reason still in words (why-codes 2c)
-3 said production/group_read: a reason still in words (why-codes 2c)
-1 said production/mined_out: a reason still in words (why-codes 2c)
-1 said production/outpost_run: a reason still in words (why-codes 2c)
-6 said production/outpost_search: a reason still in words (why-codes 2c)
-5 said production/outpost_site: a reason still in words (why-codes 2c)
-6 said production/outside: a reason still in words (why-codes 2c)
-4 said production/salvage: a reason still in words (why-codes 2c)
-2 said production/supply_goals: a reason still in words (why-codes 2c)
+1 said production/goals_create: stays: a piece of a blocker's text, beside its code
+2 said production/goals_index: stays: reply field, read by nobody
+3 said production/goals_shared: stays: a plan's notes, words at once
+1 said production/goals_view: stays: reply field, read by nobody
+3 said production/group_read: stays: the group check's answer, read by nobody
+1 said production/outpost_run: stays: a prefix taken off a sentence, no reason made
+6 said production/outside: stays: a note's and a status line's words, read by nobody
+1 said production/supply_goals: stays: the goal's status line, read by nobody

@@ -377,7 +377,7 @@ do
       if not anchor then
         local ore = jobs.nearest(surface, {l.ore}, s.home, nil, 256, bases)
         if not ore then
-          work.done, work.why = true, {code = "no_safe_ore", ore = l.ore}
+          work.done, work.why = true, {code = "no_safe_ore", ore = l.ore, reach = 256}
           return work
         end
         anchor = ore.position
@@ -422,7 +422,7 @@ do
     if not ok then util.unexpected("ore lines, " .. stage, err) end
     prof.stop()
     work.steps = work.steps + 1
-    if not ok then work.done, work.why = true, {code = "planning_failed", error = util.words(err)} end
+    if not ok then work.done, work.why = true, {code = "ore_planning_failed", error = util.words(err)} end
     log({"", "AI engineer: ore lines, ", stage, " step: ", prof})
   end
 

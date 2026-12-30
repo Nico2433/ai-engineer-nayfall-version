@@ -178,7 +178,7 @@ guard.interface("ai-engineer-vehicles", {on_entity_replaced = function(data)
   local seen = {}
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
-    if rec.built and rec.built[old.unit_number] then
+    if built.own(rec, old.unit_number) then
       built.remove(rec, old.unit_number)
       built.add(rec, new)
       rec.own_view = nil

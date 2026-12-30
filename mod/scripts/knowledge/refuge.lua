@@ -38,7 +38,7 @@ end
 M.outruns = outruns
 
 local BESIDE = 12 -- tiles: at home, this near they are on it; a turret this near covers it
-local FAR = 250
+local FAR = calm.FAR
 M.FAR = FAR
 local PLACE = 30 -- tiles: turrets this near stand in one place
 -- Whether they are between the body and `at`: more than half of them are ahead on that way and nearer to the body than it is.
@@ -137,17 +137,12 @@ local function round(e, at, seen)
   -- (What stands about is read once, as far as the farthest way goes; the legs before the one turned aside are clear, and stay so.)
   seen.about = seen.about or calm_round.about(e.surface, e.force, legs[1], legs[1], FAR + 64)
   local from = 1
-  -- (One turn more than ROUNDS: a way that still enters a reach then is no way round.)
-  for turn = 1, ROUNDS + 1 do
+  for _ = 1, ROUNDS do
     local found
     for i = from, #legs - 1 do
       local a, b = legs[i], legs[i + 1]
       local by, gun = calm_round.way_round(e.surface, e.force, nil, a, b, seen.about)
       if by then
-        if turn > ROUNDS then
-          seen.ways[key] = false
-          return nil
-        end
         table.insert(legs, i + 1, beside(e.surface, a, b, by, gun.position))
         found, from = true, i
         break
@@ -281,5 +276,16 @@ function M.behind(e, turret, x, y)
     if standable(e, p) then free = p break end
   end
   return {x = mx, y = my, dx = dx, dy = dy, at = free}
+end
+local ABOUT = 50 -- tiles: who a walk that turns back goes behind the turrets from
+-- Where a walk that turns back goes: behind the turrets a flight would take (`of`), else `from`, the way it came.
+function M.back(e, from)
+  local list = enemies.near(e.surface, e.force, e.position, ABOUT)
+  local turret = M.of(e, list, {home = from, look = true}).turret
+  if not turret then return from end
+  local x, y = 0, 0
+  for _, en in ipairs(list) do x, y = x + en.position.x, y + en.position.y end
+  local b = #list > 0 and M.behind(e, turret, x / #list, y / #list)
+  return b and b.at or turret.position
 end
 return M

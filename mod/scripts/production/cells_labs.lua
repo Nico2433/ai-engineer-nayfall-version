@@ -136,7 +136,7 @@ function P.init(M, shared)
     local reserved = base_supply.reservations(e.surface, true)
     local home, out, key = h.search_center(rec), {}, {}
     for _, lab in ipairs(core_labs.standing(e.surface, e.force)) do
-      if (rec.built or {})[lab.unit_number] ~= lab and lab_takes(lab.prototype, tech) and powered(lab)
+      if not by_type.own(rec, lab.unit_number) and lab_takes(lab.prototype, tech) and powered(lab)
           and not jobs_supply.siblings(rec, lab) and not base_supply.reserved(lab, reserved) then
         local passed = 0
         for _, ins in ipairs(feeders(lab)) do

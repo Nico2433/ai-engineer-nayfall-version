@@ -62,7 +62,6 @@ rounds	own car	told
 keep-fed	ground	not
 keep-fed	own belt	not
 keep-fed	player's chest, nothing said	silent
-keep-fed	player's chest, production on	silent
 keep-fed	fed chest, production off	silent
 keep-fed	player's machine, production off	silent
 keep-fed	landing pad, production off	silent
@@ -99,3 +98,9 @@ labs there	landing pad, production on	not
 labs there	own car	not
 labs there	own chest an order filled	got
 labs there	own chest feeding a machine that uses it	got
+keep-fed fuel	ground	not
+keep-fed fuel	own belt	not
+keep-fed fuel	own chest 300 off	told
+keep-fed fuel	own car	told
+keep-fed fuel	kit chest	silent
+keep-fed fuel	given chest 300 off	not

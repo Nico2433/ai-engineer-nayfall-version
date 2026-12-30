@@ -229,7 +229,7 @@ async fn fluid_upkeep(world: &World<'_>) -> R<String> {
         r#"for _, p in ipairs(F.pipes) do if s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1] then pipes = pipes + 1 end end "#,
         r#"local cubes = 0 for _, c in pairs(s.find_entities_filtered{name = "failed-engineer"}) do cubes = cubes + c.get_item_count("obsidiax-obsidian-cube") end "#,
         r#"rcon.print(helpers.table_to_json({made = m and m.products_finished or 0, pipes = pipes, total = #F.pipes, cubes = cubes, "#,
-        r#"problem = goal.fluid_problem or "", told = F.told or "", job = rec.job and rec.job.describe or "-"}))"#,
+        r#"problem = goal.fluid_problem and mod('words.init').say(goal.fluid_problem) or "", told = F.told or "", job = rec.job and rec.job.describe or "-"}))"#,
     ));
     let state = async || lua_json(world, &read).await;
     let whole = |st: &Value| st["pipes"] == st["total"];

@@ -15,14 +15,19 @@ Data decides, words only tell (docs/architecture.md).
 | `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
 | `words/classes.lua` | Which codes (or phrases) are of a class (searching, permanent, cycle, checking), and reasons compared |
 | `words/combat_words.lua` | The templates of combat/'s codes, and of what of a unit's harm can't be read |
+| `words/block_wait_words.lua` | The templates of a block waiting for enemies |
 | `words/core_words.lua` | The templates of core/'s codes |
 | `words/crew_words.lua` | The templates of crew/'s codes |
 | `words/job_words.lua` | The templates of job/'s codes |
+| `words/knowledge_words.lua` | The templates of knowledge/'s codes |
 | `words/pos_text.lua` | A position in words |
 | `words/rate_text.lua` | A rate in words, per second |
 | `words/bounded.lua` | What a bounded site search adds to its refusal (`core/layout` gives it on) |
 | `words/auto_words.lua` | The templates of auto/'s codes |
 | `words/production_words.lua` | The templates of production/'s codes |
+| `words/goal_words.lua` | The templates of why a goal is blocked or not as asked: blocks, outposts, farms |
+| `words/by_hand.lua` | How to mine by hand, offered where no outpost can be built |
+| `words/line_words.lua` | The templates of a fluid line's codes: its diagnosis and layout search |
 
 ## core: shared helpers, reached through `util`
 
@@ -429,6 +434,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_fortify.lua` | Building it |
 | `combat/defense_result.lua` | What a finished fortify or arm job reports |
 | `combat/defense_artillery.lua` | Places and loads artillery, checks the guard and orders fire |
+| `combat/turret_lists.lua` | The ends of the turrets' and the artillery's lists: the job kinds `upkeep`, `arty` and `fortify_fire` |
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
 | `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight; a building a vehicle of ours ran into is noted |
 | `combat/defense_reaction.lua` | What it does when attacked: the hits on it and its vehicle, and getting away |

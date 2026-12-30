@@ -71,7 +71,7 @@ function P.init(M, shared)
     if game.tick - goal.waiting.since >= M.WAIT_BLOCK_TICKS and not goal.lost then
       if classes.is(why, "permanent") then
         goal.waiting = nil
-        M.block(rec, goal, "NO_MATERIAL", "it has waited ten minutes and nothing here gives it: " .. words.say(why))
+        M.block(rec, goal, "NO_MATERIAL", {code = "waited_for_nothing", because = why})
       end
     end
   end
@@ -106,7 +106,7 @@ function P.init(M, shared)
 
   -- A goal whose job or block was refused for another force's gun (`guns`: MOVEMENT's no) waits for that gun to be gone.
   function M.block_on_guns(rec, goal, guns)
-    M.block(rec, goal, "ENEMY_NEAR", guns.words .. ": it goes on by itself once that gun is gone", guns.by)
+    M.block(rec, goal, "ENEMY_NEAR", {code = "gun_holds_off", gun = guns.words}, guns.by)
   end
 
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
@@ -261,7 +261,7 @@ function P.init(M, shared)
     if goal.status == "PAUSED_BY_OWNER" then parts.restore(goal) end
     goal.bill = not goal.blockers and goal.bill or nil for _, b in ipairs(goal.blockers or {}) do goal.bill = goal.bill or b.bill end -- (crafts_spoken)
     goal.status, goal.paused_from, goal.reason, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil
-    goal.paused_by, goal.wake, goal.ground_taken = nil, nil, nil
+    goal.paused_by, goal.wake, goal.ground_taken, goal.ground = nil, nil, nil, nil
     if goal.status == "ACTIVE" then runs_anew(goal) end
     M.touch(goal, id)
   end
@@ -479,7 +479,7 @@ function P.init(M, shared)
       if n > 0 then short[#short + 1] = n .. " " .. name end
     end
     rec.unlock_short = {bill = bill, tick = game.tick}
-    M.block(rec, goal, "NO_INGREDIENT", words.say(why) .. "; bring ore, plates, or the parts themselves (" .. table.concat(short, ", ") .. ")")
+    M.block(rec, goal, "NO_INGREDIENT", {code = "bring_parts", because = why, parts = short})
   end
 
   -- A blocked goal whose kind says it can go on as it stands (`again`: an empty farm with a seed to be had) is taken up. Whether it was.
@@ -682,8 +682,7 @@ function P.init(M, shared)
           let_go(goal)
           goal.gone = ended and goal.item or nil
           if goal.status ~= "CANCELLED" then
-            M.block(rec, goal, ended and "GONE" or "NOT_MADE", name .. " isn't in this game any more: the mod it came from was removed or changed" ..
-              (ended and "" or ". The goal is planned again without it"))
+            M.block(rec, goal, ended and "GONE" or "NOT_MADE", {code = "gone_from_game", name = name, replanned = not ended})
           end
           M.touch(goal, id)
           book.replan_at = 0
@@ -699,7 +698,7 @@ function P.init(M, shared)
         if goal.surface == name then
           let_go(goal)
           if goal.status ~= "CANCELLED" then
-            goal.reason = "SURFACE_GONE: " .. name .. " was removed, with everything on it"
+            goal.reason = words.say({code = "surface_gone", name = name})
             goal.trace[#goal.trace + 1] = "ended: " .. goal.reason
             goal.status = "CANCELLED"
           end

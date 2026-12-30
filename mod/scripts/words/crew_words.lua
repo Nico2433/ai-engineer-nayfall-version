@@ -41,7 +41,7 @@ return {
   set_aside = function(r) return r.label .. ": waiting, the " .. r.item .. " carried is set aside to build " .. r.task end,
   -- Why a remembered place is no longer what it was (memory).
   place_cancelled = function(r) return "the " .. r.item .. " production there was cancelled" end,
-  surface_gone = function() return "that surface is gone" end,
+  surface_missing = function() return "that surface is gone" end,
   mined_out = function(r) return "the " .. r.ore .. " there is mined out" end,
   ore_unknown = function(r) return "there is no " .. r.ore .. " in this game any more" end,
 }

@@ -200,10 +200,11 @@ async fn sent_again(server: &Server) -> R<()> {
     until(server, "it goes by itself, armed", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
     modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
     wait_ticks(server, 60).await?;
+    // (Before the new body: a way with nobody on it the mod sets out on by itself, and that trip's figures would be the last ones.)
+    sleepers(server, 28, 20).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     modl(server, ARMED).await?;
-    sleepers(server, 28, 20).await?;
     refused_as_died(&feed, "with the same gun").await?;
 
     // And with fish: what heals isn't a stronger body because the way got longer under fire.
@@ -214,10 +215,11 @@ async fn sent_again(server: &Server) -> R<()> {
     until(server, "it goes by itself, with fish", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
     modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
     wait_ticks(server, 60).await?;
+    // (Before the new body: a way with nobody on it the mod sets out on by itself, and that trip's figures would be the last ones.)
+    sleepers(server, 28, 20).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     modl(server, FISH).await?;
-    sleepers(server, 28, 20).await?;
     refused_as_died(&feed, "with the same fish").await?;
     Ok(())
 }
@@ -251,7 +253,7 @@ async fn clean(server: &Server, x: i32, armor: bool) -> R<()> {
 }
 
 /// Where each of the three answers sends it from (40, 0), three small biters 12 tiles east of it, home at the spawn (0, 0): the
-/// reaction's refuge (read off its job), a trip's (`calm.refuge`) and a clear that flees (read off its job). Tiles from where it
+/// reaction's refuge (read off its job), a trip's (`knowledge/refuge.back`) and a clear that flees (read off its job). Tiles from where it
 /// stands, east and south.
 async fn three_ways(server: &Server) -> R<()> {
     kitnext::world(server).await?;
@@ -278,7 +280,7 @@ async fn three_ways(server: &Server) -> R<()> {
         modl(server, &format!(
             "local r=storage.engineers[0] local e=r.entity local s=e.surface {setup}\
              for i=-1,1 do local u=s.create_entity{{name='small-biter',position={{52,i}},force='enemy'}} u.disabled_by_script=true end \
-             local C=mod('knowledge.calm') local p=C.refuge(e,{{x=0,y=0}}) \
+             local p=mod('knowledge.refuge').back(e,{{x=0,y=0}}) \
              storage.trip_way=p.x-e.position.x storage.trip_way_y=p.y-e.position.y \
              r.job={{kind='evade',defense='evade',started=game.tick,last_seen=game.tick,stance='retreating',keep='retreating'}} rcon.print(1)"
         ))
@@ -299,6 +301,15 @@ async fn three_ways(server: &Server) -> R<()> {
         )
         .await?;
         println!("table\tthreeways\t{name}\t{reaction}\t{trip}\t{clear}");
+        // (Farther than 100 tiles is a refuge too.)
+        if name == "turret 150" {
+            let x = say(server, "rcon.print(math.floor(storage.trip_way))").await?;
+            check!(
+                "defense/threeways",
+                x.trim().parse::<i64>().is_ok_and(|x| x <= -140),
+                "a trip that turns back goes to the turret 150 off: {x}"
+            );
+        }
     }
     Ok(())
 }

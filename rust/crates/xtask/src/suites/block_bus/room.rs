@@ -22,7 +22,7 @@ pub(super) async fn sited(server: &Server, id: &Value) -> R<Value> {
 const SPENT: &str = "local util = mod('util') local bs = mod('block_site') local b = mod('block_build').get(storage.block) \
     local rec = storage.engineers[storage.who] local t = game.tick + 100000 \
     local function run(s) local n = 0 repeat n = n + 1 t = t + 1 until bs.step(s, rec, t) or n > 2000 \
-      return {n = n, x0 = s.site and s.site.x0, side = s.site and s.site.side, refusal = s.refusal} end \
+      return {n = n, x0 = s.site and s.site.x0, side = s.site and s.site.side, refusal = s.refusal and mod('words.init').say(s.refusal)} end \
     local free, held = bs.start(b.bus, b.block, b.names, b.mark), bs.start(b.bus, b.block, b.names, b.mark) \
     local a = run(free) t = t + 1 util.take(1000, t) \
     local waited = bs.step(held, rec, t) == false and held.k == 1 and held.s == 1 and not held.trying \

@@ -189,7 +189,7 @@ function M.forget_missing()
           names = {pole = kit.pole, chest = kit.chest, belt = belt}, asked_belt = belt,
           phase = "blocked", started = game.tick, tries = 0}
         if goal.status ~= "BLOCKED" then
-          goals.block(rec, goal, "NOT_MADE", name .. " isn't in this game any more: the mod it came from was removed or changed. Resume to plan it anew")
+          goals.block(rec, goal, "NOT_MADE", {code = "gone_resume", name = name})
         end
       end
     end
@@ -226,7 +226,7 @@ function M.resume(goal)
   local b = goal.hung and store().list[goal.hung.block]
   if not b then return false end
   local from = b.from
-  b.tries, b.tried, b.why, b.job_error, b.resited, b.short, b.lacks, b.getting = 0, nil, nil, nil, nil, nil, nil, nil
+  b.tries, b.tried, b.told_way, b.why, b.job_error, b.resited, b.short, b.lacks, b.getting = 0, nil, nil, nil, nil, nil, nil, nil, nil
   b.rounds = nil
   if from == "taps" or from == "measure" then b.phase = from
   elseif b.todo then b.phase, b.made, b.ghosts = "ghosts", 0, {}
@@ -325,9 +325,8 @@ function phases.find(b, rec)
   end
   if found[2] then
     local each = {}
-    for _, f in ipairs(found) do each[#each + 1] = "one by " .. spot(f) .. " carrying " .. table.concat(f.items, ", ") end
-    return blocked(b, "there are " .. #found .. " main buses near home: " .. table.concat(each, "; ") ..
-      ". Ping the one to use, or give its x, y, and ask again", "WHICH_BUS")
+    for _, f in ipairs(found) do each[#each + 1] = {x = math.floor(f.x), y = math.floor(f.y), items = f.items} end
+    return blocked(b, {code = "which_main_bus", buses = each}, "WHICH_BUS")
   end
   b.mark, b.near = {x = found[1].x, y = found[1].y}, "the only main bus near home, by " .. spot(found[1])
   local goal = goal_of(b)
@@ -425,7 +424,7 @@ end
 function M.no_shape(b, rec, why, missing)
   why = words.say(why) -- (from here on only said)
   if missing and not b.auto and not b.near then
-    return blocked(b, why .. " Nothing was built: get it onto the bus and resume this goal (or ask again), or point at another bus.", "NOT_ON_BUS")
+    return blocked(b, {code = "bus_not_carried", because = why}, "NOT_ON_BUS")
   end
   if b.auto then
     if not M.next_bus(b) then blocked(b, why) end
@@ -586,7 +585,7 @@ function phases.ghosts(b, rec)
       for _, g in ipairs(b.ghosts) do
         if g.valid then g.destroy{raise_destroy = true} end
       end
-      if b.resited then return blocked(b, "something was built on the block's ground at " .. geometry.short_text(t.position), "NO_ROOM") end
+      if b.resited then return blocked(b, {code = "block_built_over", at = t.position}, "NO_ROOM") end
       b.resited, b.todo, b.ghosts = true, nil, nil
       if goal and goal.hung then goal.hung.boxes = {}; goals.touch(goal, rec.id) end
       b.siting = site_search(b)
@@ -599,7 +598,7 @@ function phases.ghosts(b, rec)
       for _, g in ipairs(b.ghosts) do
         if g.valid then g.destroy{raise_destroy = true} end
       end
-      return blocked(b, "the game placed no " .. t.name .. " at " .. geometry.short_text(t.position))
+      return blocked(b, {code = "block_not_placed", name = t.name, at = t.position})
     end
     if ghost then
       if t.recipe then ghost.set_recipe(t.recipe) end

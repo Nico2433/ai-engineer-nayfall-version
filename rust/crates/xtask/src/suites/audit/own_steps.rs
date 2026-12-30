@@ -162,7 +162,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(rec.starter, "a player's order gets its drills, as before: " .. serpent.line({ok, why, rec.job and rec.job.describe}))
         start("upkeep") assert(not rec.starter, "its own upkeep is taken for an order: " .. serpent.line(rec.starter))
         rec.job, rec.starter = nil, nil
-        pcall(J.start, rec, "steps", {steps = {{action = "insert", item = "coal", count = 12, x = -14, y = -14}}, tolerant = true, defense = "upkeep", describe = "upkeep"})
+        pcall(J.start, rec, "upkeep", {steps = {{action = "insert", item = "coal", count = 12, x = -14, y = -14}}, tolerant = true, defense = "upkeep", describe = "upkeep"})
         for _ = 1, 5 do if rec.job then pcall(mod('jobs').tick, rec) end end
         assert(not rec.starter, "a step of its own upkeep is taken for an order: " .. serpent.line(rec.starter))
         end) end)"#,

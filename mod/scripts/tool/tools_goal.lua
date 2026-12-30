@@ -17,6 +17,7 @@ local group_judge = require("scripts.production.group_judge")
 local tools = common.tools
 local number_arg = common.number_arg
 local advice = require("scripts.tool.tools_advice")
+local words = require("scripts.words.init")
 local plant_note = advice.plant_note
 local first_pack = advice.first_pack
 local pack_goal_note = advice.pack_goal_note
@@ -87,6 +88,7 @@ tools.goal = function(rec, args)
     goals.say_by_hand(d, goal, ore_plan and bus.geometry(ore_plan))
     d.already_planned = existing or nil
     if args.side and not goal.hung then d.side_ignored = "side only means something for a block on a bus; this goal isn't one" end
+    not_hung = not_hung and words.say(not_hung)
     if not_hung and not existing then goal.not_hung = not_hung end
     d.not_from_the_bus = not_hung or d.not_from_the_bus
     -- (Asked with no place for what is fed by hand already: nothing new starts, so the bus is mentioned.)

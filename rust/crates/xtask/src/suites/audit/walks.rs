@@ -33,7 +33,7 @@ const SEEDS: &str = r#"put("electric-energy-interface", 0, 6) put("medium-electr
     storage.goals = {}"#;
 
 /// A case that is one call: the ground cleared, then `code`.
-async fn at_once(server: &Server, name: &str, code: &str) -> R<()> {
+pub(super) async fn at_once(server: &Server, name: &str, code: &str) -> R<()> {
     case(server, name, &[CLEAR, code].concat()).await
 }
 

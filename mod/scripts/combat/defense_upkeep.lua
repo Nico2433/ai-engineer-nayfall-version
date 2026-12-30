@@ -62,7 +62,7 @@ local function claimed(rec, t)
   local told
   job_chain.find(rec, function(job)
     told = job.loads and job.loads[t.unit_number]
-    for _, step in ipairs(not told and job.kind == "steps" and job.steps or {}) do
+    for _, step in ipairs(not told and job.steps or {}) do
       if step.upto and step.x == t.position.x and step.y == t.position.y then told = {ammo = step.item, each = step.count} break end
     end
     return told
@@ -212,8 +212,8 @@ local function upkeep(rec, e)
           local give = math.min(l.fill - (swap and 0 or l.n), have)
           local steps = {}
           serve(steps, l, {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, swap = swap or nil, tag = "ammo"})
-          local started = jobs.kinds.steps.start(rec, {steps = steps, tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
-          started.kind, started.reload = "steps", {{t = l.t, ammo = name}}
+          local started = jobs.kinds.upkeep.start(rec, {steps = steps, tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
+          started.kind, started.reload = "upkeep", {{t = l.t, ammo = name}}
           jobs.over(rec, "aside-for-reload", started, "aside_upkeep")
           d.next_upkeep = game.tick + 300
           return
@@ -319,7 +319,7 @@ local function upkeep(rec, e)
     if stays then d.held = true return end -- (it holds rounds for them and stays where it is)
     -- (Past 20 steps the rest waits for the next round.)
     steps_job.cap(steps)
-    jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "loading ammo into " .. #low .. " turret(s)"})
+    jobs.start(rec, "upkeep", {steps = steps, tolerant = true, defense = "upkeep", describe = "loading ammo into " .. #low .. " turret(s)"})
     local reload = {}
     for _, l in ipairs(low) do reload[#reload + 1] = {t = l.t, ammo = l.ammo} end
     rec.job.reload = reload
@@ -355,7 +355,7 @@ local function upkeep(rec, e)
     local fetch, name = ammo_upgrade.fetch_rounds(rec, lacking, math.min(lacks, 20))
     if fetch then
       if stays then d.held = true return end
-      jobs.start(rec, "steps", {steps = fetch, tolerant = true, defense = "upkeep", describe = "fetching what it takes to make " .. name .. " for the turrets"})
+      jobs.start(rec, "upkeep", {steps = fetch, tolerant = true, defense = "upkeep", describe = "fetching what it takes to make " .. name .. " for the turrets"})
       d.short, d.next_upkeep = nil, game.tick + 300
       return
     end
@@ -380,6 +380,15 @@ local function upkeep(rec, e)
       note = "Bring or make ammo" .. (to_make and (" (" .. to_make .. ")") or "") .. " and I load the turrets again by myself."})
   end
 end
+-- A turrets' list ended, `skipped` its steps that couldn't be done: a step that can't be done waits longer each time in a row, up to a
+-- minute (never the same walk every few seconds for ever).
+function M.upkeep_tried(rec, skipped)
+  local d = rec.defense or {}
+  rec.defense = d
+  d.skips = skipped and #skipped > 0 and (d.skips or 0) + 1 or nil
+  if d.skips then d.next_upkeep = game.tick + math.min(600 * 2 ^ (d.skips - 1), 3600) end
+end
+
 -- Whether a gun of the engineer is empty with ammo for it in the pack - looked at again only after it has moved (where it stood area ammo was kept
 -- out beside own buildings, and nothing changes while it stays), or after a minute.
 function M.slots_to_fill(rec, e)

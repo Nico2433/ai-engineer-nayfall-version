@@ -1,6 +1,7 @@
 -- Building drills and their furnaces and chests (build) and putting back what was destroyed (repair).
 
 local danger = require("scripts.knowledge.danger")
+local how_near = require("scripts.knowledge.calm")
 local geometry = require("scripts.core.geometry")
 local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
@@ -139,7 +140,9 @@ end
 -- autopilot_rebuild puts back (the engineer walked into the raid that had just taken them).
 function P.put_back(rec, w, goal)
   local e, action = rec.entity, build(rec, w, goal)
-  if action and action.spot and danger.assess(e.surface, action.spot, e.force).level == "deadly" then
+  -- (Two questions: will it stand there - a nest or worm holds the ground - and may it go now.)
+  local a = action and action.spot and danger.assess(e.surface, action.spot, e.force)
+  if a and (a.level == "deadly" and a.base or not how_near.may(e, action.spot, "work").go) then
     return nil
   end
   return action

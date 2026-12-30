@@ -2,6 +2,7 @@
 
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
+local words = require("scripts.words.init")
 
 local M = {}
 
@@ -32,7 +33,7 @@ local function standing(rec, item, surface)
   return pending, last, n
 end
 
-local function words(name) return (name:gsub("-", " ")) end
+local function spaced(name) return (name:gsub("-", " ")) end
 
 -- A reason as a player reads it: no goal numbers, no codes, no advice meant for the model.
 local function plain(why)
@@ -92,7 +93,7 @@ local function raise(rec, goal, short, tell)
   if not ok then
     local why = type(g) == "table" and g.expected and g.message
     if not why then log("[ai-engineer] supply goal for " .. item .. ": " .. serpent.line(g)) end
-    rec.supply_tried[key].why = why or "planning it failed"
+    rec.supply_tried[key].why = why or {code = "planning_failed"}
     return head, "cannot", rec.supply_tried[key].why
   end
   if not g then return head, "building" end
@@ -120,15 +121,15 @@ function M.step(rec, goal, tell)
   local said = {}
   for _, short in ipairs(goals.supply_short(rec, goal)) do
     local head, state, what = raise(rec, goal, short, tell)
-    said[#said + 1] = head .. (state == "cannot" and ("; I can't make more: " .. tostring(what))
+    said[#said + 1] = head .. (state == "cannot" and ("; I can't make more: " .. words.say(what))
       or state == "hand" and "; brought by hand"
       or state == "grows" and "; the smelting columns grow for it"
       or ("; building " .. (what and (what .. " (" .. short.item .. ")") or "more of it") .. " first"))
     goal.supply_told = goal.supply_told or {}
     if (state == "building" or state == "cannot") and goal.supply_told[short.item] ~= state and built(goal) and game.tick - (goal.created or 0) >= TELL_AFTER then
       goal.supply_told[short.item] = state
-      tell(rec, "The " .. words(goal.item) .. " goal is short of " .. words(short.item) .. ": " .. a_minute(short.have) .. " of "
-        .. a_minute(short.need) .. " a minute. " .. (state == "cannot" and ("I can't make more: " .. plain(what) .. ".")
+      tell(rec, "The " .. spaced(goal.item) .. " goal is short of " .. spaced(short.item) .. ": " .. a_minute(short.have) .. " of "
+        .. a_minute(short.need) .. " a minute. " .. (state == "cannot" and ("I can't make more: " .. plain(words.say(what)) .. ".")
         or "I'm building a line for it first."))
     end
   end

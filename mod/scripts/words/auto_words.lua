@@ -4,6 +4,7 @@ local pos_text = require("scripts.words.pos_text")
 local function at_xy(p) return p.x .. "," .. p.y end
 
 return {
+  looking_through = function(r) return "looking through the base for " .. r.item end,
   -- A belt route (autopilot_belts.lua).
   belt_end_blocked = function(r) return "the belt's end at " .. at_xy(r) .. " is blocked" end,
   belt_start_blocked = function(r) return "the field's belt start at " .. at_xy(r) .. " is blocked" end,
@@ -82,7 +83,6 @@ return {
   keeps_failing = function(r) return "'" .. r.what .. "' keeps failing (" .. r.last .. "): left a while" end,
   nothing_left_to_do = function() return "nothing left it can build or research yet; keeping everything fueled" end,
   no_furnace_fuel = function(r) return r.label .. ": nothing that burns in a furnace can be had here" end,
-  resume_to_retry = function(r) return r.status .. "; to try again: resume goal " .. r.goal end,
   job_failed = function(r) return r.what .. " failed " .. r.n .. " times: " .. r.last end,
   -- An order whose drills can't be built: `lacks`, supply's words for each material; `last`, why the build gave up.
   drills_lack = function(r)
@@ -100,8 +100,7 @@ return {
   claimed_area = function() return "a goal's machines went where the smelting area goes while it was planned" end,
   claimed_bus = function() return "a goal's or another engineer's claim went where the main bus goes while it was planned" end,
   furnace_no_coal = function(r) return "coal doesn't burn in a " .. r.furnace .. ", and the lines' furnaces are fed coal" end,
-  no_safe_ore = function(r) return "there's no " .. r.ore .. " within 256 tiles that's safe from enemy nests" end,
-  planning_failed = function(r) return "planning failed: " .. r.error end,
+  ore_planning_failed = function(r) return "planning failed: " .. r.error end,
   layout_puts = function(r) return "the layout puts " .. r.twice end,
   -- `things`: what stands there, as positions; none: the ground itself.
   in_way_of = function(r) return (r.things or "terrain") .. " in the way of a " .. r.name .. " at " .. serpent.line(r.at) end,

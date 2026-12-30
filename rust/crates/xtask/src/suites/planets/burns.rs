@@ -73,7 +73,7 @@ pub(super) async fn check_coal_no_fuel(w: &World<'_>) -> R<String> {
     // The coal belt to the boiler, the coal mine for it and the ore lines (their furnaces fed coal) aren't built either.
     let rest = w
         .lua(&format!(
-            r#"{PRE}rec.auto.home = e.position local w = mod('autopilot').survey(rec) local _, belt = mod('autopilot_coal').coal_belt(rec, w)
+            r#"{PRE}rec.auto.home = e.position local w = mod('autopilot').survey(rec) local _, belt = mod('autopilot_coal').coal_belt(rec, w) belt = belt and mod('words.init').say(belt)
             f.recipes['electric-mining-drill'].enabled = true e.insert{{name = 'electric-mining-drill', count = 4}} e.insert{{name = 'wooden-chest', count = 4}} e.insert{{name = 'small-electric-pole', count = 4}}
             local b = s.create_entity{{name = 'boiler', position = s.find_non_colliding_position('boiler', e.position, 30, 1), force = f}} rec.built = rec.built or {{}} rec.built[b.unit_number] = b w.engine = b
             local a, why = mod('autopilot_steam').coal_mine(rec, w) local lines = mod('autopilot').lines_plan(rec, mod('autopilot').survey(rec))

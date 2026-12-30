@@ -567,12 +567,12 @@ pub(super) async fn vehicle_breaks(server: &Server, feed: &mut Feed) -> R<()> {
             .await
     };
 
-    let done = feed.count("job_done");
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     tool(feed, "drive", json!({"x": 30, "y": -40, "vehicle": "tank"})).await?;
     under_way(-30.0).await?;
     broken("{'pipe',-20.5,-60.5},{'stone-wall',-18.5,-60.5}").await?;
     feed.until(server, "the drive ending", 240.0, |f| {
-        f.count("job_done") > done || f.count("job_failed") > 0
+        f.count("job_done") > done || f.count("job_failed") > failed
     })
     .await?;
     let ev = feed.events.last().cloned().unwrap_or_default();

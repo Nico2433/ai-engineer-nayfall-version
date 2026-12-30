@@ -13,6 +13,7 @@ local site = require("scripts.knowledge.site")
 local salvage = require("scripts.production.salvage")
 local milestones = require("scripts.knowledge.milestones")
 local ledger = require("scripts.knowledge.goals_ledger")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -350,7 +351,7 @@ function P.init(M, shared)
     -- Nothing the lightning could power: said before anything is built.
     if most and most <= 0.01 then
       local goal, again = add_recycle(rec, book, key, rate, origin, route, kit, true, sci)
-      M.block(rec, goal, "RATE_LIMIT", item .. " off a sorting cell needs lightning power and with " .. how(acc) .. " it gives next to nothing")
+      M.block(rec, goal, "RATE_LIMIT", {code = "lightning_too_little", item = item, with = how(acc)})
       return goal, again
     end
     -- Asked for more than the lightning gives: built for what it gives (the goal's target, which its end measures against), and said.
@@ -585,7 +586,7 @@ function P.init(M, shared)
     -- (Its own, or one near home: each is tried in full.)
     local towers = {}
     for _, tower in ipairs(e.surface.find_entities_filtered{type = "agricultural-tower", force = e.force}) do
-      if (rec.built or {})[tower.unit_number] or util.distance(tower.position, home) <= sources.REACH then towers[#towers + 1] = tower end
+      if by_type.own(rec, tower.unit_number) or util.distance(tower.position, home) <= sources.REACH then towers[#towers + 1] = tower end
     end
     table.sort(towers, geometry.nearer(home))
     for _, tower in ipairs(towers) do
@@ -600,7 +601,7 @@ function P.init(M, shared)
     local g = M.game_graph(e.force, e.surface, home, M.fuel_at_hand(e, home))
     local farm, why = M.farm_plan(rec, g, item)
     if not farm then
-      rec.farm_why[item] = why or "no agricultural tower can be used here"
+      rec.farm_why[item] = why or {code = "no_tower_here"}
       return nil, rec.farm_why[item]
     end
     local ok, goal = pcall(M.add, rec, item, math.max(1, math.floor(rate or DEFAULT_RATE)), origin)
@@ -610,7 +611,7 @@ function P.init(M, shared)
       M.seed_with_farm(rec, goal, origin)
       return goal
     end
-    rec.farm_why[item] = ok and goal and not goal.reason and ("the goal for it (" .. goal.id .. ") isn't a farm") or util.words(goal)
+    rec.farm_why[item] = ok and goal and not goal.reason and {code = "goal_no_farm", goal = goal.id} or util.words(goal)
     return nil, rec.farm_why[item]
   end
 

@@ -89,37 +89,47 @@ function P.init(M, shared)
     return table.concat({item, recipe or "", e.surface.index, e.force.name, math.floor(home.x), math.floor(home.y)}, "|")
   end
 
-  local function job_of(rec, item, recipe)
+  -- A plan is kept per item and rate: which parts other goals can spare depends on the rate, and two askers at two rates
+  -- threw each other's answer away for as long as both asked. The second value is the key a new one gets.
+  local function job_of(rec, item, recipe, rate)
     local key = key_of(rec, item, recipe)
     for _, job in ipairs((storage.goal_plans or {})[rec.id] or {}) do
-      if job.key == key then return job end
+      if job.key == key and job.rate == rate then return job end
     end
     return nil, key
+  end
+
+  -- The finished plan M.add uses: its own rate's, else any of the item's (the choices hold at any rate).
+  local function done_of(rec, item, recipe, rate)
+    local own = job_of(rec, item, recipe, rate)
+    if own and own.done then return own end
+    local key = key_of(rec, item, recipe)
+    for _, job in ipairs((storage.goal_plans or {})[rec.id] or {}) do
+      if job.key == key and job.done then return job end
+    end
   end
 
   -- Whether the plan of a goal for `item` is there for M.add to use; when it isn't, it is looked for from now on (M.plan_step).
   function M.planned(rec, item, rate, recipe)
     rate = rate or DEFAULT_RATE
-    local job, key = job_of(rec, item, recipe)
+    local job, key = job_of(rec, item, recipe, rate)
     if not job then
       local e, home = rec.entity, locate.home(rec)
       job = M.new_job(e.force, e.surface, home)
-      job.key, job.item, job.recipe, job.at_hand = key, item, recipe, M.fuel_at_hand(e, home)
+      job.key, job.item, job.recipe, job.rate, job.at_hand = key, item, recipe, rate, M.fuel_at_hand(e, home)
       storage.goal_plans = storage.goal_plans or {}
       storage.goal_plans[rec.id] = storage.goal_plans[rec.id] or {}
       table.insert(storage.goal_plans[rec.id], job)
     end
     job.asked = game.tick
-    -- (The choices hold at any rate; which parts other goals can spare doesn't.)
-    if job.rate ~= rate then job.rate, job.done, job.asks = rate, nil, nil end
     return job.done ~= nil
   end
 
   -- M.add's graph `g` gets the choices of a plan that is there; what it was planned with as supplied, or nil. Once: whoever plans the
   -- item again asks the world again.
-  function M.take_choices(rec, g, item, recipe)
-    local job = job_of(rec, item, recipe)
-    if not (job and job.done) then return nil end
+  function M.take_choices(rec, g, item, recipe, rate)
+    local job = done_of(rec, item, recipe, rate or DEFAULT_RATE)
+    if not job then return nil end
     local list = storage.goal_plans[rec.id]
     for i = #list, 1, -1 do if list[i] == job then table.remove(list, i) end end
     g.choices, g.paths, g.unlocked, g.item_unlocks = job.choices, job.paths, job.unlocked, job.item_unlocks

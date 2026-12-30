@@ -661,7 +661,7 @@ async fn body(server: &Server) -> R<()> {
             "for _,n in ipairs({\"iron-plate\",\"iron-gear-wheel\",\"wood\",\"coal\"}) do ch.insert{name=n,count=50} end ",
             "local AP = mod('autopilot') ",
             "local rec=storage.engineers[0] rec.auto=rec.auto or {fails={},skip={},skipped={}} rec.crafts=nil rec.auto.hand_mined={stone=3} rec.auto.outlet_planning=nil rec.auto.outlet_fails=nil rec.auto.skipped={} ",
-            "local ok,res=pcall(function() local w=AP.survey(rec) w.count.coal_belt=nil local a,why=AP.recurring_outlet(rec,w,\"stone\",5) return a or why end) ",
+            "local ok,res=pcall(function() local w=AP.survey(rec) w.count.coal_belt=nil local a,why=AP.recurring_outlet(rec,w,\"stone\",5) return a or why and mod('words.init').say(why) end) ",
             "rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(res):sub(1,200) or \"\",kind=type(res)==\"table\" and (res.describe or res.kind) or \"nil\",planning=rec.auto.outlet_planning==true,looking=type(res)==\"string\" and res:find(\"looking through the base\")~=nil}))",
         ))
                 .await?;
