@@ -10,7 +10,6 @@
 1 read auto/autopilot_decide: obtain's: unmade.text, mended with its `getting`
 1 read production/block_goal: a sentence read to decide: why-codes 1b
 1 read production/block_parts: a sentence read to decide: why-codes 1b
-1 read production/cells_labs: a sentence read to decide: why-codes 1b
 1 read production/goals_lifecycle: a sentence read to decide: why-codes 1b
 3 read production/supply_goals: a sentence read to decide: why-codes 1b
 2 said auto/autopilot: sentences returned, to words/ with its folder (why-codes 2b)
@@ -46,6 +45,4 @@
 1 said job/jobs_policy: sentences returned, to words/ with its folder (why-codes 2d)
 2 said job/travel_ride: sentences returned, to words/ with its folder (why-codes 2d)
 2 said knowledge/poles: sentences returned, to words/ with its folder (why-codes 2e)
-5 said production/cells_build: sentences returned, to words/ with its folder (why-codes 2a)
 4 said production/cells_feed: sentences returned, to words/ with its folder (why-codes 2a)
-2 said production/cells_labs: sentences returned, to words/ with its folder (why-codes 2a)

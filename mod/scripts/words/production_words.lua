@@ -319,7 +319,7 @@ return {
     return "waiting: " .. r.tech .. " is being researched"
   end,
   researching = function(r)
-    return "researching " .. r.tech
+    return "researching " .. r.tech .. (r.percent and (" (" .. r.percent .. "%)") or "")
   end,
   waiting_power_lab = function(r)
     return "waiting for the " .. r.power .. " to power the lab"
@@ -575,6 +575,44 @@ return {
   end,
   column_fewer = function(r)
     return "no room for all the " .. r.item .. " machines; looking for room for fewer"
+  end,
+  -- A lab for a technology (cells_labs.lua). `out`: what ruled out each lab that takes the packs.
+  no_lab_takes = function(r, to, say)
+    local out = {}
+    for i, why in ipairs(r.out or {}) do out[i] = say(why, to) end
+    return "no lab the engineer can build takes " .. table.concat(r.packs, ", ") .. (#out > 0 and (" (" .. table.concat(out, "; ") .. ")") or "")
+  end,
+  lab_recipe_locked = function(r)
+    return r.name .. "'s recipe is locked"
+  end,
+  lab_unfit_here = function(r)
+    return r.name .. " doesn't work here"
+  end,
+  lab_needs_supply = function(r)
+    return r.name .. " needs a " .. r.kind .. " supply"
+  end,
+  lab_no_fuel = function(r)
+    return r.name .. " has no fuel here"
+  end,
+  lab_none_of_base = function(r, to, say)
+    return say(r.because, to) .. " (no lab of mine and none of the base's I may use" ..
+      (r.off and ": using the force's production is off in the map settings" or "") .. ")"
+  end,
+  -- A column's parts going up (cells_build.lua).
+  line_fuel_gathering = function(r)
+    return "gathering " .. r.fuel .. " for the " .. r.item .. " line's fuel chest"
+  end,
+  fluid_line_unbuilt = function(r, to, say)
+    return "the " .. r.item .. " fluid line: " .. say(r.because, to)
+  end,
+  machines_moving = function(r)
+    return "moving the " .. r.item .. " machines: looking for another site"
+  end,
+  machines_wiring = function(r)
+    return "wiring the " .. r.item .. " machines to the power network again"
+  end,
+  machines_no_power = function(r)
+    return "the machines for " .. r.item .. " have no power"
   end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..

@@ -115,7 +115,7 @@ function P.init(M, shared)
       if busy then return action, waiting end
     end
     local held = e.get_item_count(fuel)
-    if held == 0 then return nil, "gathering " .. fuel .. " for the " .. goal.item .. " line's fuel chest" end
+    if held == 0 then return nil, {code = "line_fuel_gathering", fuel = fuel, item = goal.item} end
     return {kind = "steps", describe = "filling the " .. goal.item .. " line's fuel chest",
       args = {steps = {{action = "insert", item = fuel, count = math.min(want, held), x = chest.position.x, y = chest.position.y}}}}
   end
@@ -197,7 +197,7 @@ function P.init(M, shared)
       local ok, why = fluid_line.built(rec, goal)
       -- (nil: the sweep it asks for goes on a slice a tick; the line is checked once it's done.)
       if ok == nil then return nil, {code = "line_checking", item = goal.item} end
-      if not ok then return nil, "the " .. goal.item .. " fluid line: " .. why end
+      if not ok then return nil, {code = "fluid_line_unbuilt", item = goal.item, because = why} end
       b.placed = true
       return nil
     end
@@ -562,7 +562,7 @@ function P.init(M, shared)
     end
     goal.block, goal.column_search, goal.moving = nil, nil, nil
     goals.touch(goal, rec.id)
-    return nil, "moving the " .. goal.item .. " machines: looking for another site"
+    return nil, {code = "machines_moving", item = goal.item}
   end
 
   local function build(rec, w, goal, h)
@@ -674,8 +674,8 @@ function P.init(M, shared)
       -- All placed: an electric cell without power means the column isn't on the network.
       local _, dark = goals.column_power(e.surface, b)
       if dark then
-        if M.relink(rec, h, b) then return nil, "wiring the " .. goal.item .. " machines to the power network again" end
-        return nil, "the machines for " .. goal.item .. " have no power", true, "INSUFFICIENT_POWER"
+        if M.relink(rec, h, b) then return nil, {code = "machines_wiring", item = goal.item} end
+        return nil, {code = "machines_no_power", item = goal.item}, true, "INSUFFICIENT_POWER"
       end
       b.placed = true
       if b.piped then b.piped.laid = true end
