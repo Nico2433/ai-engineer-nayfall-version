@@ -399,6 +399,21 @@ function M.somebody(surface, force)
   end
 end
 
+-- An expansion has put a nest or worm down at `position` (on_biter_base_built): what is kept of what stands in its square goes,
+-- and how far guns were to be looked for (it may reach farther than any did). What a script or an enemy player's turret puts
+-- down is seen up to STOOD ticks late.
+function M.settled(surface, position)
+  local at = storage.kept_about and storage.kept_about.at
+  if not at then return end
+  local cx, cy = math.floor(position.x / SQUARE), math.floor(position.y / SQUARE)
+  for _, force in pairs(game.forces) do
+    at[surface.index .. "|" .. force.index .. "|" .. cx .. "," .. cy .. ",s"] = nil
+  end
+  for key in pairs(at) do
+    if key:find("^0|%d+|guns|") then at[key] = nil end
+  end
+end
+
 local SIGHT = 30 -- how far a unit comes from when its prototype doesn't say
 -- How far off a unit takes notice of a body and comes: its sight, and no less than a step past its own range.
 function M.notice(proto)

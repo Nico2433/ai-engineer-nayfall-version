@@ -382,14 +382,34 @@ async fn kept(server: &Server) -> R<()> {
     )
     .await?;
     let gone = modl(server, &ask).await?;
+    // (One an expansion puts down is told of by the game: seen at once.)
+    foes(server, "medium-worm-turret", 1, 30, 4).await?;
+    modl(
+        server,
+        "script.get_event_handler(defines.events.on_biter_base_built){entity=storage.foes[1]} rcon.print(1)",
+    )
+    .await?;
+    let settled = modl(server, &ask).await?;
+    modl(
+        server,
+        "for _,u in pairs(storage.foes) do u.destroy() end storage.foes={} rcon.print(1)",
+    )
+    .await?;
+    wait_ticks(server, 620).await?;
+    let quiet = modl(server, &ask).await?;
     foes(server, "medium-worm-turret", 1, 30, 4).await?;
     wait_ticks(server, 620).await?;
     let worm = modl(server, &ask).await?;
-    let said = [before, units, gone, worm].map(|s| s.trim().to_string());
+    let said = [before, units, gone, settled, quiet, worm].map(|s| s.trim().to_string());
     check!(
         case,
-        said[0] == "safe" && said[1] != "safe" && said[2] == "safe" && said[3] != "safe",
-        "nobody, biters, gone, a worm: {said:?}"
+        said[0] == "safe"
+            && said[1] != "safe"
+            && said[2] == "safe"
+            && said[3] != "safe"
+            && said[4] == "safe"
+            && said[5] != "safe",
+        "nobody, biters, gone, an expansion's worm, gone, a script's worm: {said:?}"
     );
     Ok(())
 }

@@ -1,6 +1,7 @@
 -- Deaths and damage: our buildings, the engineer, vehicles, storms (split out of control.lua; one registration per event, in one file only: a later one replaces the earlier).
 local guard = require("scripts.core.guard")
 local containers = require("scripts.core.containers")
+local enemies = require("scripts.core.enemies")
 local kept = require("scripts.core.kept")
 local parts = require("scripts.knowledge.parts")
 local util = require("scripts.core.util")
@@ -146,3 +147,4 @@ guard.on(defines.events.on_post_entity_died, function(event)
 end, died_filters)
 -- A group of the enemy's gathers at its nests and sets out: where its raid comes from.
 guard.on(defines.events.on_unit_group_finished_gathering, function(event) guards.gathered(event.group) end)
+guard.on(defines.events.on_biter_base_built, function(event) enemies.settled(event.entity.surface, event.entity.position) end)
