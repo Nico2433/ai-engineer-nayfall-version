@@ -59,20 +59,22 @@ local function between(e, at, list)
   end
   return false
 end
--- Where they stand, read once a decision: all of them, those that walk, and those of these that don't catch it. (A worm or an
--- enemy's gun bars no turret by standing on the way: the way goes round it.)
+-- Where they stand, read once a decision: all of them, and those that don't catch it; each list's `walkers`, without the worms
+-- and enemy guns.
 local function spots(e, list)
-  local all, walking, slow, catches = {}, {}, {}, {}
+  local all, slow, catches = {walkers = {}}, {walkers = {}}, {}
+  local function add(to, at, walks)
+    to[#to + 1] = at
+    if walks then to.walkers[#to.walkers + 1] = at end
+  end
   for i, en in ipairs(list) do
     local name = en.name
     if catches[name] == nil then catches[name] = outruns(e, en) end
-    all[i] = {position = en.position}
-    if not enemies.is_gun(en.type) then
-      walking[#walking + 1] = all[i]
-      if not catches[name] then slow[#slow + 1] = all[i] end
-    end
+    local at, walks = {position = en.position}, not enemies.is_gun(en.type)
+    add(all, at, walks)
+    if not catches[name] then add(slow, at, walks) end
   end
-  return all, walking, slow
+  return all, slow
 end
 -- Whether the body has ground to stand on at `p`.
 local function standable(e, p)
@@ -136,18 +138,25 @@ local function deadly(e, at)
   return legs ~= nil and calm.way(e, at, {path = legs, bare = true}) == "death"
 end
 
+-- Whether those of `way` on the way to `at` bar it. Worms and guns alone don't, where there is a way round them; with none (it
+-- or the place inside one's reach) they do, or it ran through them.
+local function bars(e, at, way)
+  if not between(e, at, way) then return false end
+  return between(e, at, way.walkers) or round(e, at) == nil
+end
+
 -- Whether the turret `t` is no place to go now, and why, by those on the way to it (`way`: all of them, or only the slow).
 local function barred(e, left, t, all, way)
-  if not left then return util.distance(e.position, t.position) > BESIDE and between(e, t.position, way) and "between" or nil end
-  if between(e, t.position, way) then return "between" end
+  if not left then return util.distance(e.position, t.position) > BESIDE and bars(e, t.position, way) and "between" or nil end
+  if bars(e, t.position, way) then return "between" end
   local near = geometry.nearest(all, t.position)
   return near ~= nil and util.distance(t.position, near.position) < util.distance(e.position, near.position) and "on it" or nil
 end
 -- The nearest loaded turret that may be taken: within 60, then far off.
-local function search(e, left, gone, all, walking, slow)
+local function search(e, left, gone, all, slow)
   -- (Falling back, turrets with none of them on the way first: those that catch it come from the ones it leaves.)
   local tries = {{slow, 60}, {slow, FAR}}
-  if left and #slow < #walking then tries = {{walking, 60}, {walking, FAR}, tries[1], tries[2]} end
+  if left and #slow < #all then tries = {{all, 60}, {all, FAR}, tries[1], tries[2]} end
   for _, try in ipairs(tries) do
     local way, within = try[1], try[2]
     local may = {}
@@ -176,9 +185,9 @@ end
 -- open ground's). The answer: `kind` ("turrets", "home", "open"), `at`, `turret` (the one to keep, with "turrets"), `heading`
 -- (with "open"), `no` (what was refused now and why: `turret`, a code and which in `refused`; `home`).
 function M.of(e, foes, about)
-  local all, walking, slow = spots(e, foes)
+  local all, slow = spots(e, foes)
   local gone, left, turret, no = about.gone or {}, about.left, about.turret, {}
-  if about.look then turret = search(e, left, gone, all, walking, slow) end
+  if about.look then turret = search(e, left, gone, all, slow) end
   if turret then
     local why = barred(e, left, turret, all, slow)
     if not why then return {kind = "turrets", at = turret.position, turret = turret, no = no} end
