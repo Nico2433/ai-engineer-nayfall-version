@@ -537,15 +537,16 @@ local STAGES = {
   function(rec, e, d, run)
     local k = inventory(rec, e)
     if restock(rec, k) then return true end
+    local way = crafts.on_the_way(rec)
     for _, def in ipairs(deficits(k)) do
       local name = def.item
       local recipe = handcraft.enabled_for(e.force, name)
       -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
       -- (Rods keep it alive here: made as soon as they can be, the last set of materials too, but never of what is somebody else's.)
-      local may = def.key == "rods" or H.surplus_ok(rec, name)
+      local may = def.key == "rods" or H.surplus_ok(rec, name, way)
       if recipe and recipe.enabled and H.can_craft(e, name) and may then
         -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
-        local n = crafts.spare(rec, name, math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5)))
+        local n = crafts.spare(rec, name, math.max(1, math.min(def.want - def.have, handcraft.count(e, name) - (def.key == "rods" and 0 or 1), 5)), way)
         if n > 0 and H.craft(rec, name, n, true, "kit") > 0 then return true end
       end
     end

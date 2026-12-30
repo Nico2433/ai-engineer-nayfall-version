@@ -87,7 +87,8 @@ function P.init(M, shared)
     local mall = goal.item == "mall"
     -- (What is still to go up of a half-built goal isn't its machines': fed to them, the build would wait for parts it already had.)
     local keep = not b.placed and goals.parts_left(rec, goal) or {}
-    local function free(item) return math.max(0, crafts_queue.free(rec, item) - (keep[item] or 0)) end
+    local way = crafts_queue.on_the_way(rec)
+    local function free(item) return math.max(0, crafts_queue.free(rec, item, nil, way) - (keep[item] or 0)) end
     local machines, makes = {}, {}
     -- (Whether the goal's own product has come out of any of its machines yet: goal.item, or one of the
     -- mall's product recipes.)
@@ -113,7 +114,7 @@ function P.init(M, shared)
     local function room(c)
       local item = mall and finals[c.recipe.name] and handcraft.product(c.recipe)
       if not item then return math.huge end
-      local held = crafts_queue.free(rec, item) + output_count(c.entity, item)
+      local held = crafts_queue.free(rec, item, nil, way) + output_count(c.entity, item)
       for _, chest in ipairs(goals.output_chests(e, goal)) do held = held + chest.get_item_count(item) end
       return math.max(0, math.ceil((mall_stock.keep(rec, item) - held) / handcraft.makes(c.recipe, item)))
     end

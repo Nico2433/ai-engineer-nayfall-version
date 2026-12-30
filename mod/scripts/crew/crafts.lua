@@ -44,6 +44,7 @@ local within, tidy, live, let_go, on_the_way, spoken_for = spoken.within, spoken
 M.reserve, M.release, M.free, M.asked, M.for_builds = spoken.reserve, spoken.release, spoken.free, spoken.asked, spoken.for_builds
 M.waiting_uses, M.ordered_away = spoken.waiting_uses, spoken.ordered_away
 M.took, M.trip, M.spare, M.spoken_for, M.gun_short, M.feeds = spoken.took, spoken.trip, spoken.spare, spoken.spoken_for, spoken.gun_short, spoken.feeds
+M.on_the_way = on_the_way
 local TTL = 3 * 60 * 60 -- (a shortfall nobody read is let go after this)
 
 -- Whether an automatic kind may not craft this: crafting was stopped, or the batch's ingredients are set aside (for a request, or
