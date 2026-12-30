@@ -112,6 +112,7 @@ function P.init(M, shared)
   -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
   -- `text`: a reason, or its sentence. `gun`: {x, y} of another force's gun that a walk for it was refused for.
   function M.block(rec, goal, code, text, gun)
+    local brought = type(text) == "table" and text.code == "bring_parts" and {because = text.because} -- (for M.restate_bill)
     text = words.say(text) -- (a reason or the sentence itself: kept as words, for the goal's status)
     local nest, resource
     if SITELESS[code] and goal.ground_taken ~= game.tick then nest, resource = nest_in_the_way(rec, goal) end
@@ -125,12 +126,14 @@ function P.init(M, shared)
     local c = rec.fuel_cycle
     if c and game.tick - c.tick < 3600 and (code == "NO_INGREDIENT" or code == "NO_MATERIAL" or code == "NO_SOURCE" or code == "NO_RECIPE") and not text:find("(cycle)", 1, true) then
       text = text .. "; " .. c.text
+      if brought then brought.tail = "; " .. c.text end
     end
     goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
     local short = code == "NO_INGREDIENT" and rec.unlock_short
     if not (short and short.tick == game.tick) then short = {} end
     M.blocked(goal, {{code = code, text = text, bill = short.bill,
       nest = gun and {x = gun.x, y = gun.y, gun = true} or nest and {x = nest.at.x, y = nest.at.y, r = (nest.right_bottom.x - nest.left_top.x) / 2}}})
+    goal.brought = code == "NO_INGREDIENT" and brought or nil
     -- (A search made again by itself that finds the same nothing isn't news.)
     local again = goal.wake and goal.wake.trying and goal.wake.code == code and goal.wake
     goal.wake = nil
@@ -260,7 +263,7 @@ function P.init(M, shared)
     -- (Paused over a part a player took out, and told to go on: it is wanted back.)
     if goal.status == "PAUSED_BY_OWNER" then parts.restore(goal) end
     goal.bill = not goal.blockers and goal.bill or nil for _, b in ipairs(goal.blockers or {}) do goal.bill = goal.bill or b.bill end -- (crafts_spoken)
-    goal.status, goal.paused_from, goal.reason, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil
+    goal.status, goal.paused_from, goal.reason, goal.brought, goal.blockers, goal.evaluated = paused and goal.paused_from or "ACTIVE", nil, nil, nil, nil, nil
     goal.paused_by, goal.wake, goal.ground_taken, goal.ground = nil, nil, nil, nil
     if goal.status == "ACTIVE" then runs_anew(goal) end
     M.touch(goal, id)

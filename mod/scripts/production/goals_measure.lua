@@ -268,7 +268,7 @@ function P.init(M, shared)
       list[i] = {code = b.code, bring = b.bring, way = b.way, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest}
       if not b.silent then texts[#texts + 1] = b.code .. ": " .. b.text end
     end
-    goal.status, goal.reason, goal.blockers, goal.bill = "BLOCKED", table.concat(texts, "; "), list, nil
+    goal.status, goal.reason, goal.blockers, goal.bill, goal.brought = "BLOCKED", table.concat(texts, "; "), list, nil, nil
   end
 
   -- What of `bill` the pack doesn't hold, said as "4 inserter".
@@ -283,8 +283,10 @@ function P.init(M, shared)
 
   -- Some of a stopped goal's bill brought: what it still says to bring is what is still short. Nobody is told again.
   function M.restate_bill(rec, goal, bill)
-    local head, short = (goal.reason or ""):match("^(.*); bring ore, plates, or the parts themselves %b()$"), M.short_of(rec, bill)
-    if head and short[1] then goal.reason = words.say({code = "bring_parts", because = head, parts = short}) end
+    local was, short = goal.brought, M.short_of(rec, bill) -- (kept by M.block; a goal from before has none: its sentence stays)
+    if was and short[1] then
+      goal.reason = "NO_INGREDIENT: " .. words.say({code = "bring_parts", because = was.because, parts = short}) .. (was.tail or "")
+    end
   end
 
   function M.blocked_by(goal, code)
