@@ -157,7 +157,7 @@ pub(super) async fn check_fuel(name: &str, w: &World<'_>) -> R<String> {
         // Spoiling: what's already spoiling counts, across every precursor, so nothing more is gathered.
         let spoil = w
             .lua(&format!(
-                r##"{pre}local rec = storage.engineers[0] local e = rec.entity e.insert{{name = "nutrients", count = 2}} e.insert{{name = "yumako-mash", count = 2}} local a, why = A.obtain(rec, {{furnaces = {{}}}}, "spoilage", 3) e.remove_item{{name = "nutrients", count = 2}} e.remove_item{{name = "yumako-mash", count = 2}} rcon.print(tostring(a == nil) .. "|" .. tostring(why))"##
+                r##"{pre}local rec = storage.engineers[0] local e = rec.entity e.insert{{name = "nutrients", count = 2}} e.insert{{name = "yumako-mash", count = 2}} local a, why = A.obtain(rec, {{furnaces = {{}}}}, "spoilage", 3) e.remove_item{{name = "nutrients", count = 2}} e.remove_item{{name = "yumako-mash", count = 2}} rcon.print(tostring(a == nil) .. "|" .. tostring(mod('words.init').made(why)))"##
             ))
             .await?;
         check_eq!(

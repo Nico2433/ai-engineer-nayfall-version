@@ -109,6 +109,33 @@ return {
   robots_putting = function(r) return r.label .. ": the base's robots are putting " .. r.n .. " back" end,
   -- (pollution.HOLDING's words, which it puts before its own line too.)
   holding_back = function(r, to, say) return "holding back new drills and machines: " .. say(r.because, to) end,
+  -- A burner fed only what comes out of itself; `sitting`: where some stands in machines that are not the engineer's.
+  only_burns_itself = function(r)
+    local at = {}
+    for i, x in ipairs(r.sitting) do at[i] = x.count .. " in the " .. x.name .. " at " .. x.x .. "," .. x.y end
+    return "the " .. r.machine .. " burns only " .. r.burns .. " (nothing else it takes can be had here), and " .. r.burns ..
+      " comes out of smelting in the same " .. r.machine .. ": it needs " .. r.n .. " " .. r.burns .. " once, from your starter chest or your owner" ..
+      (#at > 0 and (" (" .. r.burns .. " sits in machines that aren't the engineer's own, left alone: " .. table.concat(at, ", ") .. ")") or "") .. " (cycle)"
+  end,
+  cant_be_placed = function(r) return r.name .. " can't be placed" end,
+  lab_needs_fuel = function(r) return r.name .. " needs fuel; none obtainable here" end,
+  no_room_near_home = function(r) return "there's no room near home for a " .. r.name end,
+  needs_itself = function(r) return "getting " .. r.key .. " needs " .. r.key .. " itself; waiting" end,
+  too_deep = function() return "can't work out how to get it" end,
+  farm_seeds_wanted = function(r) return "waiting for the goal making the " .. r.ore .. " farm's seeds to be built: the " .. r.ore .. " is kept for it" end,
+  harvest_wanted = function(r)
+    return "waiting for " .. r.ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)"
+  end,
+  nothing_fuels = function(r) return "nothing here fuels the " .. r.machine .. " to smelt " .. r.plate end,
+  machine_busy = function(r) return "waiting for the " .. r.machine .. " to finish the " .. r.name .. " it is smelting before it does " .. r.plate end,
+  no_room_to_smelt = function(r) return "there's no " .. (r.warm and "warm " or "") .. "room near home for a " .. r.machine .. " to smelt " .. r.plate end,
+  spoil_wait = function(r) return "waiting for " .. r.from .. " to spoil into " .. r.item end,
+  own_drill_wait = function(r) return "waiting for " .. r.item .. " from the drill" end,
+  growing_wait = function(r) return "waiting for " .. r.what .. " near home to grow (" .. r.secs .. " s)" end,
+  loops_wait = function(r) return "waiting for the " .. r.item .. " loops" end,
+  drill_spot_search = function(r) return "looking for a clear spot for a drill on " .. r.on end,
+  -- (`for_drill`: said to who only asked for the drill.)
+  no_free_spot = function(r) return "there's no free spot " .. (r.for_drill and "for a drill" or ("fully on " .. r.ore)) .. " near " .. serpent.line(r.at) end,
   plant_full = function() return "its room is full" end,
   -- Keep-busy's route (autopilot_routes), and what its owner has to do about it.
   tech_researched = function(r) return r.tech .. " is researched" end,

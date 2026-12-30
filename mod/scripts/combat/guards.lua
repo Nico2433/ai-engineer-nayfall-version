@@ -16,6 +16,7 @@
 -- materials, or its turrets stand empty with no magazines to be had or made, nothing is held for it (M.covered): the hold is there to
 -- put turrets first, not to stop what they are made of. Turrets nobody has loaded for ten minutes, whatever the reason, hold nothing
 -- and no other side's pairs wait on them. A side is waited for only by one who has it on their list.
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
@@ -545,6 +546,7 @@ function M.short(rec, p, what)
   p.short = game.tick
   if p.short_told or not awaits_first(rec, p) then return end
   p.short_told = true
+  what = words.say(what) -- (a reason or its sentence)
   news.tell(rec, "The turrets for " .. at(p) .. " wait for materials (" .. what:gsub("^turrets: ", "") .. "): I don't hold building back for them till they are to hand.")
 end
 function M.supplied(p) p.short, p.short_told, p.dry, p.dry_told = nil, nil, nil, nil end

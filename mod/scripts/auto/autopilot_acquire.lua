@@ -1,5 +1,7 @@
 -- Getting what a step needs: craft, queue the crafting, and get_items (held, made by hand, mined, taken from chests).
 
+local words = require("scripts.words.init")
+local classes = require("scripts.words.classes")
 local util = require("scripts.core.util")
 local facade = require("scripts.job.jobs_shared").facade
 local smelter = require("scripts.core.smelter")
@@ -734,12 +736,13 @@ local function get_items(rec, w, list, label, opts)
     local action, why, wait_code = acquire(rec, w, raw)
     if action then action.describe = label .. ": " .. action.describe end
     local unmade = rec.unmade
-    if why and unmade and unmade.tick == game.tick and why:find(unmade.text, 1, true) then
+    if why and unmade and unmade.tick == game.tick and classes.mentions(why, unmade.text) then
       unmade.bill = {}
       for _, item in ipairs(list) do unmade.bill[item[1]] = (unmade.bill[item[1]] or 0) + item[2] end
     end
     -- (No way to it, not a wait.)
     local starved = rec.starved
+    why = why and words.say(why) -- (joined to words below, until this file's reasons are codes)
     if why and (unmade and unmade.tick == game.tick or starved and starved.tick == game.tick) then why = why .. left_there(rec, list) end
     return action, why and (label .. ": " .. why) or nil, true, wait_code
   end

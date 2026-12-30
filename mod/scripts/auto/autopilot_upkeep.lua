@@ -236,7 +236,7 @@ local function maintenance(rec, w, refuel_only, own_only)
           end, "fuel:" .. l.other)
           if action then return action end
           -- (Nothing to be had: said on the goals whose machines wait for it, goals.note_waiting.)
-          rec.fuel_wait = {text = "no " .. l.other .. " for the " .. l.entity.name .. (why and (": " .. why) or ""), tick = game.tick}
+          rec.fuel_wait = {text = "no " .. l.other .. " for the " .. l.entity.name .. (why and (": " .. words.say(why)) or ""), tick = game.tick}
         end
       end
     end

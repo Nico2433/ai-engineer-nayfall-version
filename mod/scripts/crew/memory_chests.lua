@@ -1,6 +1,7 @@
 -- The standing keep-fed orders and the chests a point or place covers.
 -- Part of memory (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local gui = require("scripts.ui.gui")
 local marks = require("scripts.crew.marks")
@@ -23,6 +24,7 @@ end
 -- `reason`: what it is told once for, until nothing is short any more (`short`: it goes on with a part of it); false: it passes by itself.
 function P.keep_note(rec, order, why, reason, short)
   local k = order.keep
+  why = why and words.say(why) -- (a reason or its sentence; kept and told as words)
   if not (why or short) then k.reason = nil end
   if k.missing == why then return end
   local told = reason == false or reason ~= nil and k.reason == reason

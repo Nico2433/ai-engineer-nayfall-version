@@ -159,22 +159,23 @@ function P.reclaimable(rec, item)
   return best, most
 end
 
--- Where `item` sits in fuel slots of the force's machines that aren't the engineer's own (a player's, left alone): " (it sits in ...)" or "".
+-- Where `item` sits in fuel slots of the force's machines that aren't the engineer's own (a player's, left alone): up to three
+-- {count, name, x, y}.
 function P.fuel_sitting(rec, item)
   local e, out = rec.entity, {}
   for _, entity in ipairs(e.surface.find_entities_filtered{position = M.search_center(rec), radius = 200, force = e.force, type = fuel_types()}) do
     local fi = entity.get_fuel_inventory()
     if fi and fi.get_item_count(item) > 0 and not by_type.own(rec, entity.unit_number) then
-      out[#out + 1] = fi.get_item_count(item) .. " in the " .. entity.name .. " at " .. math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)
+      out[#out + 1] = {count = fi.get_item_count(item), name = entity.name, x = math.floor(entity.position.x), y = math.floor(entity.position.y)}
     end
     if #out >= 3 then break end
   end
-  return #out > 0 and (" (" .. item .. " sits in machines that aren't the engineer's own, left alone: " .. table.concat(out, ", ") .. ")") or ""
+  return out
 end
 
 -- The fuel `proto` (a hand-fed machine) is started with, that doesn't wait on the machine itself: one its burner takes
 -- that is held or in a starter chest, else one got another way (mined, or smelted in a machine other than this one: Obsidiax's cubes
--- come out of the foundry that burns them, so they never are). Nil and the text of the cycle when there's none (kept in `rec.fuel_cycle`).
+-- come out of the foundry that burns them, so they never are). Nil and the cycle's reason when there's none (kept in `rec.fuel_cycle`).
 -- Kept for the tick.
 function P.machine_fuel(rec, proto)
   local e = rec.entity
@@ -217,9 +218,7 @@ function P.machine_fuel(rec, proto)
   M.fuel_busy[key] = nil
   local why
   if not found and cyclic then
-    why = "the " .. proto.name .. " burns only " .. cyclic .. " (nothing else it takes can be had here), and " .. cyclic ..
-      " comes out of smelting in the same " .. proto.name .. ": it needs " .. M.FUEL_START .. " " .. cyclic ..
-      " once, from your starter chest or your owner" .. M.fuel_sitting(rec, cyclic) .. " (cycle)"
+    why = {code = "only_burns_itself", machine = proto.name, burns = cyclic, n = M.FUEL_START, sitting = M.fuel_sitting(rec, cyclic)}
     rec.fuel_cycle = {item = cyclic, text = why, tick = game.tick}
   end
   M.fuel_cache[key] = {found, why}
@@ -377,7 +376,7 @@ function P.burner_lab(rec, w, name)
   local s, e = state(rec), rec.entity
   local proto = prototypes.entity[name]
   local item = proto.items_to_place_this and proto.items_to_place_this[1]
-  if not item then return nil, name .. " can't be placed", true end
+  if not item then return nil, {code = "cant_be_placed", name = name}, true end
   -- (Only a burner lab needs fuel; a heat or void one is warmed or needs nothing: its spot is what matters, hand_spot.)
   local fuel_item
   if util.energy_kind(proto) == "burner" then
@@ -385,7 +384,7 @@ function P.burner_lab(rec, w, name)
     if not M.reach.burns(proto.burner_prototype, fuel_item) then
       fuel_item = M.reach.fuel_for(proto, e.surface, e.force, M.search_center(rec))
     end
-    if not fuel_item then return nil, name .. " needs fuel; none obtainable here", true end
+    if not fuel_item then return nil, {code = "lab_needs_fuel", name = name}, true end
   end
   -- (A lab standing on the spot counts only when it's the engineer's own: someone else's is left alone.)
   local spot = s.burner_lab
@@ -393,7 +392,7 @@ function P.burner_lab(rec, w, name)
   local own = there and by_type.own(rec, there.unit_number)
   if not (spot and spot.name == name and (own or (not there and can_place(e.surface, e.force, name, spot, NORTH)))) then
     local p = M.hand_spot(rec, name)
-    if not p then return nil, "there's no room near home for a " .. name, true end
+    if not p then return nil, {code = "no_room_near_home", name = name}, true end
     spot = {x = p.x, y = p.y, name = name}
     s.burner_lab = spot
   end
@@ -427,9 +426,9 @@ function P.nested(rec, fn, key)
   if key and s.nest_stack[key] then
     local c = rec.fuel_cycle
     -- (Said as a cycle only when it is the fuel's: the text of a real cycle carries "(cycle)" and may block the goal; this one only stops the nesting.)
-    return nil, (c and c.tick == game.tick and c.text) or ("getting " .. key .. " needs " .. key .. " itself; waiting"), true
+    return nil, (c and c.tick == game.tick and c.text) or {code = "needs_itself", key = key}, true
   end
-  if s.nest >= 4 then return nil, "can't work out how to get it", true end
+  if s.nest >= 4 then return nil, {code = "too_deep"}, true end
   s.nest = s.nest + 1
   if key then s.nest_stack[key] = true end
   local action, waiting, busy = fn()
@@ -450,7 +449,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   -- minutes. Nothing there yet: waited for, said.
   -- (Also the wild plants: the red-science goal smelted them all before the seed goal's line was up, and then nothing gave plates for it.)
   if #goals.farms_of(rec, ore) > 0 and M.seed_pending(rec) then
-    return nil, "waiting for the goal making the " .. ore .. " farm's seeds to be built: the " .. ore .. " is kept for it"
+    return nil, {code = "farm_seeds_wanted", ore = ore}
   end
   if not M.minable_near(rec, ore) and #goals.farms_of(rec, ore) > 0 then
     local avail = crafts_queue.free(rec, ore) + goals.farm_stock(rec, ore)
@@ -459,7 +458,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
       local reaped = 0
       for _, farm in ipairs(goals.farms_of(rec, ore)) do reaped = reaped + (farm.farm.harvested or 0) end
       local coming = ap_acquire.still_coming(rec, "harvest:" .. ore, reaped, 36000)
-      return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)",
+      return nil, {code = "harvest_wanted", ore = ore},
         coming and {code = "smelting", item = plate} or nil
     end
     count = math.min(count, math.floor(avail / per) * per)
@@ -478,7 +477,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   else
     fuel_item = goals.work_fuel(e, 5)
   end
-  if not fuel_item then return nil, cycle or ("nothing here fuels the " .. machine .. " to smelt " .. plate) end
+  if not fuel_item then return nil, cycle or {code = "nothing_fuels", machine = machine, plate = plate} end
   -- (Only the engineer's own machine at that spot: someone else may have built there since.)
   local function standing(at)
     local m = at and util.standing(e.surface, e.force, machine, at, 0.5)
@@ -511,12 +510,12 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   if by_recipe and not furnace then
     for name in pairs(s.hand_spots or {}) do
       if standing(s.hand_spots[name]) then
-        return nil, "waiting for the " .. machine .. " to finish the " .. name .. " it is smelting before it does " .. plate
+        return nil, {code = "machine_busy", machine = machine, name = name, plate = plate}
       end
     end
   end
   local spot = furnace and furnace.position or M.hand_spot(rec, machine)
-  if not spot then return nil, "there's no " .. (by_recipe and "warm " or "") .. "room near home for a " .. machine .. " to smelt " .. plate end
+  if not spot then return nil, {code = "no_room_to_smelt", warm = by_recipe and true or nil, machine = machine, plate = plate} end
   local add_fuel = math.max(0, (by_recipe and 2 or 5) - (furnace and fuel(furnace) or 0))
   -- (Too little of another fuel in its slot: taken back, or ours doesn't go in.)
   local fuel_out = furnace and add_fuel > 0 and feed.fuel_out(furnace, fuel_item)
@@ -577,14 +576,14 @@ function P.obtain(rec, w, item, count)
   local held, why = 0, nil
   for _, from in ipairs(M.reach.spoils_into(item)) do
     local n = e.get_item_count(from)
-    if n > 0 then held, why = held + n, why or ("waiting for " .. from .. " to spoil into " .. item) end
+    if n > 0 then held, why = held + n, why or {code = "spoil_wait", from = from, item = item} end
   end
   if held >= count then return nil, why end
   if M.minable_near(rec, item) then
     local from = M.from_drills(rec, w, item, count - held)
     if from then return from end
     -- (An owned drill into a chest that works makes it: waited for, never mined beside; a recurring ask gets one.)
-    if M.outlet_productive(rec, item) then return nil, "waiting for " .. item .. " from the drill" end
+    if M.outlet_productive(rec, item) then return nil, {code = "own_drill_wait", item = item} end
     local outlet, looking = M.recurring_outlet(rec, w, item)
     if outlet or looking then return outlet, looking end
     return M.mine_near(rec, item, count - held)
@@ -595,7 +594,7 @@ function P.obtain(rec, w, item, count)
       local action, waiting, busy = M.nested(rec, function()
         return get_items(rec, w, {{from, want}}, "getting " .. from .. " to spoil") end)
       if busy then return action, waiting end
-      return nil, "waiting for " .. from .. " to spoil into " .. item
+      return nil, {code = "spoil_wait", from = from, item = item}
     end
   end
   if held > 0 then return nil, why end
