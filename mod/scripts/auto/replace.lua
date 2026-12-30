@@ -81,11 +81,10 @@ local function step(rec)
   if e.get_item_count(item) > 0 then
     local proto = prototypes.item[item].place_result
     -- (Off planned ground: round the engineer, then further out each way.)
-    local claimed, spot = claims.claimed_in(rec, geometry.box_around(e.position, 48)), nil
-    for _, at in ipairs({{0, 0}, {12, 0}, {0, 12}, {-12, 0}, {0, -12}, {24, 24}, {-24, 24}, {24, -24}, {-24, -24}}) do
-      local p = e.surface.find_non_colliding_position(proto.name, {e.position.x + at[1], e.position.y + at[2]}, 8, 1)
-      if p and not claimed(proto, p) then spot = p break end
-    end
+    local claimed = claims.claimed_in(rec, geometry.box_around(e.position, 48))
+    local spot = util.room_near(e.surface, proto.name, e.position,
+      {{0, 0}, {12, 0}, {0, 12}, {-12, 0}, {0, -12}, {24, 24}, {-24, 24}, {24, -24}, {-24, -24}},
+      function(p) return not claimed(proto, p) end)
     if not spot then
       order.pending.retry = game.tick + 3600
       return memory.missing(rec, order, "no free spot for the " .. proto.name .. " near me")

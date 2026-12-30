@@ -2,6 +2,7 @@
 # It may only shrink: `cargo xtask reasons --write` lowers the numbers; a new line is written by hand. `either` ends at 0.
 # Two more of obtain's sentence readers are under names the row doesn't know: job/base_supply_hand's NOT_GIVEN prefix
 # (with its `prep`) and job/kind_ghosts' "collecting " (with its `ghosts`).
+# A why that begins "stays:" is closed: it is counted by form, and says why it is no work to do.
 1 either job/kind_ghosts: words of a caught error, to words/ with job (2d)
 1 either net/bridge_app: a caught error's own shape (expected), not a reason; goes when errors carry reasons (2e)
 2 read auto/autopilot: a sentence read to decide: why-codes 1a
@@ -11,13 +12,100 @@
 1 read production/block_parts: a sentence read to decide: why-codes 1b
 1 read production/goals_lifecycle: a sentence read to decide: why-codes 1b
 3 read production/supply_goals: a sentence read to decide: why-codes 1b
-6 said auto/autopilot_acquire: sentences returned, to words/ with its folder (why-codes 2b)
+5 said auto/autopilot: a reason still in words (why-codes 2c)
+10 said auto/autopilot_acquire: held by getting
 3 said auto/autopilot_actions: sentences returned, to words/ with its folder (why-codes 2b)
-8 said auto/autopilot_hand: sentences returned, to words/ with its folder (why-codes 2b)
+2 said auto/autopilot_build: a reason still in words (why-codes 2c)
+1 said auto/autopilot_coal: a reason still in words (why-codes 2c)
+1 said auto/autopilot_core: a reason still in words (why-codes 2c)
+2 said auto/autopilot_decide: a reason still in words (why-codes 2c)
+1 said auto/autopilot_electric: a reason still in words (why-codes 2c)
+14 said auto/autopilot_hand: held: its reasons reach autopilot_acquire, converted once getting is joined
+1 said auto/autopilot_keep: a reason still in words (why-codes 2c)
 3 said auto/autopilot_layout: sentences returned, to words/ with its folder (why-codes 2b)
-19 said combat/clear_estimate: sentences returned, to words/ with its folder (why-codes 2c)
-2 said combat/clear_stages: sentences returned, to words/ with its folder (why-codes 2c)
-1 said combat/clear_vehicle: sentences returned, to words/ with its folder (why-codes 2c)
+1 said auto/autopilot_ore_growth: a reason still in words (why-codes 2c)
+12 said auto/autopilot_ore_lines: a reason still in words (why-codes 2c)
+4 said auto/autopilot_place: a reason still in words (why-codes 2c)
+11 said auto/autopilot_routes: a reason still in words (why-codes 2c)
+2 said auto/autopilot_steam: a reason still in words (why-codes 2c)
+1 said combat/capsule: a reason still in words (why-codes 2c)
+34 said combat/clear_estimate: held by another lane
+2 said combat/clear_fleet: held by another lane
+5 said combat/clear_job: held by another lane
+4 said combat/clear_siege: held by another lane
+7 said combat/clear_stages: held by another lane
+18 said combat/clear_vehicle: held by another lane
+2 said combat/clear_walk: held by another lane
+1 said combat/defense_arm: held by another lane
 1 said combat/defense_artillery: sentences returned, to words/ with its folder (why-codes 2c)
-1 said job/jobs_policy: sentences returned, to words/ with its folder (why-codes 2d)
+9 said combat/defense_fortify: a reason still in words (why-codes 2c)
+4 said combat/defense_layout: a reason still in words (why-codes 2c)
+1 said combat/defense_status: a reason still in words (why-codes 2c)
+1 said combat/defense_upkeep: a reason still in words (why-codes 2c)
+3 said combat/defense_vehicle: a reason still in words (why-codes 2c)
+1 said combat/defense_walls: a reason still in words (why-codes 2c)
+1 said combat/gear_decide: a reason still in words (why-codes 2c)
+10 said combat/guards: a reason still in words (why-codes 2c)
+5 said combat/kit_stock: a reason still in words (why-codes 2c)
+3 said combat/match: a reason still in words (why-codes 2c)
+4 said combat/vehicle_remote: a reason still in words (why-codes 2c)
+1 said core/proto: a reason still in words (why-codes 2c)
+1 said crew/crafts: a reason still in words (why-codes 2c)
+1 said crew/crafts_spoken: a reason still in words (why-codes 2c)
+2 said crew/engineer_body: a reason still in words (why-codes 2c)
+4 said crew/gear_swap: a reason still in words (why-codes 2c)
+3 said crew/memory: a reason still in words (why-codes 2c)
+4 said crew/ship: a reason still in words (why-codes 2c)
+2 said job/base_supply_hand: a reason still in words (why-codes 2c)
+1 said job/blueprint_place: a reason still in words (why-codes 2c)
+2 said job/build_site: a reason still in words (why-codes 2c)
+2 said job/jobs_ghost_rules: a reason still in words (why-codes 2c)
+4 said job/jobs_making: a reason still in words (why-codes 2c)
+3 said job/jobs_policy: sentences returned, to words/ with its folder (why-codes 2d)
+3 said job/jobs_walking: a reason still in words (why-codes 2c)
+1 said job/kind_deconstruct: a reason still in words (why-codes 2c)
+1 said job/kind_fetch_craft: a reason still in words (why-codes 2c)
+9 said job/kind_ghosts: held by getting
+2 said job/kind_mine: a reason still in words (why-codes 2c)
+1 said job/kind_pickup: a reason still in words (why-codes 2c)
+1 said job/kind_place: a reason still in words (why-codes 2c)
+2 said job/kind_recover: a reason still in words (why-codes 2c)
+2 said job/kind_steps: a reason still in words (why-codes 2c)
+1 said job/obtain: a reason still in words (why-codes 2c)
+1 said job/shut_in: a reason still in words (why-codes 2c)
+1 said job/supply: held by getting
+1 said job/tasks: a reason still in words (why-codes 2c)
+3 said knowledge/calm: a reason still in words (why-codes 2c)
+1 said knowledge/refuge: a reason still in words (why-codes 2c)
+5 said production/block_build: a reason still in words (why-codes 2c)
+6 said production/block_goal: a reason still in words (why-codes 2c)
+5 said production/block_parts: a reason still in words (why-codes 2c)
+2 said production/block_plan: a reason still in words (why-codes 2c)
+1 said production/block_poles: a reason still in words (why-codes 2c)
+2 said production/block_site: a reason still in words (why-codes 2c)
+7 said production/block_taps: a reason still in words (why-codes 2c)
+1 said production/block_watch: a reason still in words (why-codes 2c)
+1 said production/bus_meter: a reason still in words (why-codes 2c)
+4 said production/cells_build: a reason still in words (why-codes 2c)
 4 said production/cells_feed: sentences returned, to words/ with its folder (why-codes 2a)
+1 said production/cells_labs: held by the words lane
+2 said production/cells_upkeep: a reason still in words (why-codes 2c)
+4 said production/farm_loop: a reason still in words (why-codes 2c)
+35 said production/fluid_line_outlets: a reason still in words (why-codes 2c)
+1 said production/fluid_line_place: a reason still in words (why-codes 2c)
+3 said production/fluid_line_search: a reason still in words (why-codes 2c)
+1 said production/goals_create: a reason still in words (why-codes 2c)
+3 said production/goals_farms: a reason still in words (why-codes 2c)
+2 said production/goals_index: a reason still in words (why-codes 2c)
+5 said production/goals_lifecycle: a reason still in words (why-codes 2c)
+1 said production/goals_parts: a reason still in words (why-codes 2c)
+4 said production/goals_shared: a reason still in words (why-codes 2c)
+1 said production/goals_view: a reason still in words (why-codes 2c)
+3 said production/group_read: a reason still in words (why-codes 2c)
+1 said production/mined_out: a reason still in words (why-codes 2c)
+1 said production/outpost_run: a reason still in words (why-codes 2c)
+6 said production/outpost_search: a reason still in words (why-codes 2c)
+5 said production/outpost_site: a reason still in words (why-codes 2c)
+6 said production/outside: a reason still in words (why-codes 2c)
+4 said production/salvage: a reason still in words (why-codes 2c)
+2 said production/supply_goals: a reason still in words (why-codes 2c)

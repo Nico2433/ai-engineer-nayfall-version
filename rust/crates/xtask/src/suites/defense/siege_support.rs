@@ -14,6 +14,7 @@ async fn play(
     guard: i32,
     wall: bool,
     cut: bool,
+    stuck: bool,
 ) -> R<Value> {
     let set = format!(
         "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.defense={{kit_on=false}} \
@@ -31,7 +32,7 @@ async fn play(
     modl(server, &set).await?;
     let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     tool(feed, "clear", json!({"x": 105, "y": 0})).await?;
-    modl(server, &format!("CUT={cut} storage.wall=storage.wall and storage.wall.valid and storage.wall or nil rcon.print(1)")).await?;
+    modl(server, &format!("CUT={cut} STUCK={stuck} storage.wall=storage.wall and storage.wall.valid and storage.wall or nil rcon.print(1)")).await?;
     server.lua("game.speed=2 rcon.print(1)").await?;
     let look = "local r=storage.engineers[0] local j=r.job local o=storage.sup \
         if j and j.plan and j.plan.support then o.planned=j.plan.support.item end \
@@ -39,6 +40,7 @@ async fn play(
           if j.stage=='siege_fire' and t.get_item_count('mortar-bomb')==0 then o.empty=o.empty+1 end \
           if not storage.wall or (storage.wall.valid and #t.surface.find_entities_filtered{name='biter-spawner',position=storage.wall.position,radius=8}>0) then \
             for _,p in pairs(t.priority_targets) do o.named[p.name]=true end end \
+          if STUCK then t.minable_flag=false o.stuck=t.position end \
           if CUT and j.stage=='siege_fire' and t.get_item_count('mortar-bomb')>0 then CUT=false mod('jobs').cancel(r) \
             o.cut={loaded=t.get_item_count('mortar-bomb'),only=t.ignore_unprioritised_targets} end \
           for _,x in pairs(t.surface.find_entities_filtered{force='enemy',type={'turret','unit-spawner'}}) do o.nearest=math.min(o.nearest,mod('util').distance(t.position,x.position)) end end end \
@@ -58,6 +60,9 @@ async fn play(
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }
     server.lua("game.speed=1 rcon.print(1)").await?;
+    if let Some(end) = feed.of("job_done").get(done) {
+        got["report"] = end["data"]["result"]["turrets_still_standing"].clone();
+    }
     Ok(got)
 }
 
@@ -79,15 +84,69 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         mod('clear_walk').stages.siege_approach(r,job) local t=job.siege.support and job.siege.support[1] \
         rcon.print(t and string.format('%.1f',40-t.position.x) or 'none')").await?;
     // 50 of a 63 rifle: under the gun's share, well within its own reach of the stand.
-    let far = play(server, &mut feed, "medium-worm-turret", 0, false, false).await?;
+    let far = play(
+        server,
+        &mut feed,
+        "medium-worm-turret",
+        0,
+        false,
+        false,
+        false,
+    )
+    .await?;
     // A big worm: the stand is near the mortar's 50, so it has to go ahead of the engineer.
-    let ahead = play(server, &mut feed, "big-worm-turret", 0, false, false).await?;
+    let ahead = play(server, &mut feed, "big-worm-turret", 0, false, false, false).await?;
     // The same where a mod takes away what is built within 50.
-    let guarded = play(server, &mut feed, "medium-worm-turret", 50, false, false).await?;
+    let guarded = play(
+        server,
+        &mut feed,
+        "medium-worm-turret",
+        50,
+        false,
+        false,
+        false,
+    )
+    .await?;
     // A wall of the player's beside a spawner: no spawner is named for the mortar, and the wall is whole.
-    let walled = play(server, &mut feed, "medium-worm-turret", 0, true, false).await?;
+    let walled = play(
+        server,
+        &mut feed,
+        "medium-worm-turret",
+        0,
+        true,
+        false,
+        false,
+    )
+    .await?;
     // Cancelled with the mortar down and loaded: it stands there, still told what alone to shoot.
-    let stopped = play(server, &mut feed, "medium-worm-turret", 0, false, true).await?;
+    let stopped = play(
+        server,
+        &mut feed,
+        "medium-worm-turret",
+        0,
+        false,
+        true,
+        false,
+    )
+    .await?;
+    // One it can't pick up (nothing may mine it): the order's report says where it stands.
+    let stuck = play(
+        server,
+        &mut feed,
+        "medium-worm-turret",
+        0,
+        false,
+        false,
+        true,
+    )
+    .await?;
+    check!(
+        case,
+        stuck["report"].as_array().is_some_and(|all| all
+            .iter()
+            .any(|p| p["x"] == stuck["stuck"]["x"] && p["y"] == stuck["stuck"]["y"])),
+        "a mortar left standing is named where it stands: {stuck}"
+    );
     println!("{case}: walled {walled}\n{case}: stopped {stopped}");
     println!(
         "{case}: laid {laid}\n{case}: far {far}\n{case}: ahead {ahead}\n{case}: guarded {guarded}"

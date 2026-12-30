@@ -43,6 +43,7 @@ end
 -- (what is built from the ghost would shoot only worms and nests for good).
 function M.died(turret)
   -- (Looked up in the sieges' own lists, not asked of the turret: an artillery turret has no such setting to read.)
+  -- (`filtered` only: a support turret with area ammo keeps its names for good, rebuilt as well as left standing: clear_siege.)
   if not turret.type:find("turret", 1, true) then return end
   for _, id in ipairs(util.engineer_order()) do
     for _, job in ipairs(chain.jobs(storage.engineers[id])) do
