@@ -188,7 +188,7 @@ pub(in super::super) async fn waits(server: &Server) -> R<()> {
         server,
         "local r=storage.engineers[0] local K=mod('defense').kit r.own_view=nil storage.armwaiting.get_output_inventory().clear() \
          local function waits(order) local steps={} K.take(r,K.at_hand(r,false,order),'firearm-magazine',20,steps,'x') local n=0 for _,t in ipairs(steps) do if t.action=='collect' then n=n+1 end end return n, steps end \
-         local own=waits(false) local order,steps=waits(true) mod('jobs').start(r,'steps',{steps=steps}) rcon.print(own..' '..order)",
+         local own=waits(false) local order,steps=waits(true) mod('jobs').start(r,'arm',{steps=steps,tolerant=true,defense='arm',describe='arming myself from my chests'}) rcon.print(own..' '..order)",
     )
     .await?;
     wait_ticks(server, 60).await?;
@@ -204,20 +204,42 @@ pub(in super::super) async fn waits(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// The save of that, loaded: it waits on, has not said it again, and an enemy near still ends it.
+/// The save of that, loaded: it waits on and has not said it again. Turned into what an older save holds, with another such arming
+/// standing behind it, the migration makes both armings of the new kind: it waits on, an enemy near ends it, and the kind\'s own end runs.
 pub(in super::super) async fn loaded(server: &Server) -> R<()> {
     wait_ticks(server, 120).await?;
     let on = modl(server, SEEN).await?;
+    const KINDS: &str = "local r=storage.engineers[0] local j=r.job rcon.print(tostring(j and j.kind)..' '..tostring(j and j.then_job and j.then_job.kind))";
+    modl(server, "local r=storage.engineers[0] r.job.kind='steps' r.job.then_job={kind='steps',defense='arm',describe='an arming behind it',steps={}} r.defense.arm_done=nil mod('arm').migrate() rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    let kinds = modl(server, KINDS).await?;
+    let moved = modl(server, SEEN).await?;
+    modl(
+        server,
+        "storage.engineers[0].job.then_job=nil rcon.print(1)",
+    )
+    .await?;
     modl(server, "local e=storage.engineers[0].entity assert(e.surface.create_entity{name='small-biter',position={e.position.x+25,e.position.y},force='enemy'}) rcon.print(1)").await?;
     wait_ticks(server, 10).await?;
     let after = modl(server, SEEN).await?;
-    println!("read\tarmwaiting\tloaded: {} | {}", on.trim(), after.trim());
+    let ended = modl(server, "local r=storage.engineers[0] rcon.print(tostring(r.job==nil)..' '..tostring(r.defense.arm_done~=nil))").await?;
+    println!(
+        "read\tarmwaiting\tloaded: {} | {} | {} | {} | ended {}",
+        on.trim(),
+        kinds.trim(),
+        moved.trim(),
+        after.trim(),
+        ended.trim()
+    );
     check!(
         "defense/armwaiting",
         on.starts_with("waiting at the assembling-machine-1")
             && on.trim().ends_with("/ told 1")
-            && after.trim() == "not waiting / told 1",
-        "the wait goes on after a load, told once, and still ends: {on} | {after}"
+            && kinds.trim() == "arm arm"
+            && moved.starts_with("waiting at the assembling-machine-1")
+            && after.trim() == "not waiting / told 1"
+            && ended.trim() == "true true",
+        "the wait goes on after a load and a migration, told once, and still ends by the arming's kind: {on} | {kinds} | {moved} | {after} | {ended}"
     );
     Ok(())
 }
