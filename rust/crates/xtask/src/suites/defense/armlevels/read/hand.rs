@@ -301,6 +301,14 @@ pub(super) async fn parts(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     {
         bad.push(format!("armparts fluid: {slots} | {answer}"));
     }
+    // What takes long by hand was named just now: asked again, it isn't.
+    let again = tool(feed, "defense", json!({"action": "arm"})).await?;
+    println!("read\tarmparts\tagain: {}", again["missing"]);
+    if !answer["missing"].to_string().contains("could be made")
+        || again["missing"].to_string().contains("could be made")
+    {
+        bad.push(format!("armparts again: {answer} then {again}"));
+    }
     // A queue far longer than the two minutes: nothing is waited for behind it.
     reset(server, feed).await?;
     give(server, "{{'iron-plate',4000},{'copper-plate',5}}").await?;
@@ -545,6 +553,90 @@ async fn fluid(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()>
     println!("read\tarmfluid\tarmor on {worn}");
     if worn != 1.0 || !said.contains("crude-oil (a fluid") {
         bad.push(format!("armfluid: armor on {worn}: {said}"));
+    }
+    Ok(())
+}
+
+/// Idle, an empty pack (as after a death), its gear in a gear chest 20 tiles off: stopped or with the kit off it stays; else it goes
+/// by itself, takes its loadout and leaves the rest, and then goes nowhere again.
+pub(super) async fn alone(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    let items = "{{'submachine-gun',1},{'firearm-magazine',500},{'heavy-armor',1},{'raw-fish',20}}";
+    chest(server, "lv", 20.5, 0.5, items).await?;
+    role(server, 20.5, 0.5, "kit").await?;
+    let pass = |ticks| async move {
+        server.lua("game.speed=10 rcon.print(1)").await?;
+        wait_ticks(server, ticks).await?;
+        server.lua("game.speed=1 rcon.print(1)").await?;
+        let after = stock(server).await?;
+        let worn = modl(server, "local a=storage.engineers[0].entity.get_inventory(defines.inventory.character_armor)[1] rcon.print(a.valid_for_read and a.name or 'none')").await?;
+        Ok::<_, String>((after, worn.trim().to_string()))
+    };
+    // (A save from before holds the kit's own lists as plain lists of steps: they end as quietly as they did.)
+    let kind = modl(server, "local r=storage.engineers[0] r.job={kind='steps', defense='kit', steps={}, index=0, results={}} mod('arm').migrate() \
+         local k=r.job.kind r.job=nil rcon.print(k)")
+        .await?;
+    if kind.trim() != "kit" {
+        bad.push(format!("armalone saved: {kind}"));
+    }
+    modl(
+        server,
+        "mod('stopped').hold(storage.engineers[0],'player') rcon.print(1)",
+    )
+    .await?;
+    set_kit(server, true).await?;
+    let (stopped, worn_stopped) = pass(1800).await?;
+    modl(server, "storage.engineers[0].still=nil rcon.print(1)").await?;
+    let (after, worn) = pass(2 * 3600).await?;
+    // (Trips, not counts: a thing taken and put back every pass leaves the chest as it was.)
+    modl(server, "storage.job_log={} rcon.print(1)").await?;
+    let (again, _) = pass(3600).await?;
+    let trips = modl(server, "local c=0 for _,l in ipairs(storage.job_log or {}) do if l:find(' kit ') then c=c+1 end end rcon.print(c)").await?;
+    set_kit(server, false).await?;
+    println!(
+        "read\tarmalone\tstopped: chest {} worn {worn_stopped}\tfree: mine {} worn {worn} chest {}\tlater: chest {}",
+        stopped["chest"], after["mine"], after["chest"], again["chest"]
+    );
+    if n(&stopped, "chest", "firearm-magazine") != 500.0 || worn_stopped != "none" {
+        bad.push(format!("armalone stopped: {stopped} {worn_stopped}"));
+    }
+    let left = n(&after, "chest", "firearm-magazine");
+    if worn != "heavy-armor"
+        || n(&after, "mine", "submachine-gun") != 1.0
+        || n(&after, "mine", "firearm-magazine") < 30.0
+        || left < 100.0
+    {
+        bad.push(format!("armalone: {after} {worn}"));
+    }
+    if again["chest"] != after["chest"] || again["mine"] != after["mine"] || trips.trim() != "0" {
+        bad.push(format!(
+            "armalone again: {after} then {again}, {trips} trips"
+        ));
+    }
+    if n(&after, "mine", "raw-fish") < 1.0 {
+        bad.push(format!("armalone healing: {after}"));
+    }
+    // A gear chest a long walk off is no reason to set out, and the kit does what it did: it puts on what it holds.
+    reset(server, feed).await?;
+    // (`reset` calls the `stop` tool: a Stop would keep it home whatever lay where.)
+    modl(server, "storage.engineers[0].still=nil rcon.print(1)").await?;
+    chest(server, "lv", 300.5, 0.5, items).await?;
+    role(server, 300.5, 0.5, "kit").await?;
+    give(server, "{{'light-armor',1}}").await?;
+    set_kit(server, true).await?;
+    let (far, worn) = pass(2 * 3600).await?;
+    set_kit(server, false).await?;
+    let at = modl(server, "local p=storage.engineers[0].entity.position rcon.print(math.floor(math.abs(p.x)+math.abs(p.y)))").await?;
+    println!(
+        "read\tarmalone\tfar: chest {} worn {worn} tiles from where it stood {}",
+        far["chest"],
+        at.trim()
+    );
+    if n(&far, "chest", "firearm-magazine") != 500.0
+        || worn != "light-armor"
+        || at.trim().parse::<f64>().unwrap_or(999.0) > 30.0
+    {
+        bad.push(format!("armalone far: {far} {worn} {at}"));
     }
     Ok(())
 }

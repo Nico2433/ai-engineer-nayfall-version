@@ -15,9 +15,11 @@ Data decides, words only tell (docs/architecture.md).
 | `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
 | `words/classes.lua` | Which codes (or phrases) are of a class (searching, permanent, cycle, checking), and reasons compared |
 | `words/combat_words.lua` | The templates of combat/'s codes, and of what of a unit's harm can't be read |
+| `words/block_wait_words.lua` | The templates of a block waiting for enemies |
 | `words/core_words.lua` | The templates of core/'s codes |
 | `words/crew_words.lua` | The templates of crew/'s codes |
 | `words/job_words.lua` | The templates of job/'s codes |
+| `words/knowledge_words.lua` | The templates of knowledge/'s codes |
 | `words/pos_text.lua` | A position in words |
 | `words/rate_text.lua` | A rate in words, per second |
 | `words/bounded.lua` | What a bounded site search adds to its refusal (`core/layout` gives it on) |
@@ -414,7 +416,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/wear.lua` | Which gun and which ammo go into which slot now: asks `gear`, moves through `crew/worn` |
 | `combat/kit_fetch.lua` | What arm takes, and from which chests |
 | `combat/kit_stock.lua` | How much of each, stowing and swapping |
-| `combat/rounds_trip.lua` | Stopped, bitten and out of rounds: the one trip a Stop to a chest near by for them |
+| `combat/own_trips.lua` | When it goes to chests by itself for its gear: idle, for its loadout (a stage of the kit's pass); stopped, bitten and out of rounds, once for rounds. The job kind `kit` |
 | `combat/defense.lua` | Facade: the `defense` and `fortify` tools |
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
