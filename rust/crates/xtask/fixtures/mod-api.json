@@ -2932,7 +2932,8 @@
   "job_chain": {
     "find": "function",
     "jobs": "function",
-    "under": "function"
+    "under": "function",
+    "uses": "function"
   },
   "job_words": {
     "death": "function",
@@ -4364,6 +4365,7 @@
     "yield": "function"
   },
   "spider_aim": {
+    "leaves": "function",
     "owners": "function",
     "put_back": "function",
     "restore": "function",
@@ -4634,6 +4636,7 @@
   },
   "turret_filter": {
     "clear": "function",
+    "died": "function",
     "off": "function",
     "set": "function"
   },
