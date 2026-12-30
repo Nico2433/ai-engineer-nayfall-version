@@ -1973,6 +1973,7 @@
     "NEST_CLEARANCE": "number",
     "ROAMING_TYPES": "table",
     "any_near": "function",
+    "any_nest": "function",
     "attackers": "function",
     "base_near": "function",
     "can_fire": "function",
@@ -3200,13 +3201,16 @@
   "jobs_break": {},
   "jobs_chests": {
     "container_at": "function",
+    "exact": "function",
     "kind_order_supply": "table",
     "may_name": "function",
     "named_hold": "function",
+    "round": "function",
     "take_from": "function"
   },
   "jobs_find": {
     "SMELTING": "table",
+    "belt_at": "function",
     "can_have": "function",
     "entity_at": "function",
     "smelts_into": "function",
@@ -4902,6 +4906,7 @@
     "rate_text": "function",
     "rate_text_down": "function",
     "remote_driving": "function",
+    "room_near": "function",
     "say": "function",
     "settled": "function",
     "standing": "function",

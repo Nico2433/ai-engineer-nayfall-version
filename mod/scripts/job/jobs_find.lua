@@ -41,6 +41,11 @@ end
 -- trees can't be mined by hand, and believes it.
 local ALIASES = {tree = "wood", trees = "wood", rock = "stone", rocks = "stone"}
 
+-- The transport belt covering `position`, or nil.
+function P.belt_at(surface, position)
+  return surface.find_entities_filtered{position = position, type = "transport-belt"}[1]
+end
+
 -- Resolve a name the AI gave: an entity name (big-rock) or an item it wants (iron-ore, wood, stone).
 function M.resolve(name)
   if type(name) == "string" then name = ALIASES[name:lower()] or name end
