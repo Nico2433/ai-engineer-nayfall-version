@@ -15,7 +15,8 @@
 1 read production/goals_lifecycle: a sentence read to decide: why-codes 1b
 3 read production/supply_goals: a sentence read to decide: why-codes 1b
 2 said auto/autopilot: sentences returned, to words/ with its folder (why-codes 2b)
-6 said auto/autopilot_acquire: sentences returned, to words/ with its folder (why-codes 2b)
+5 said auto/autopilot_acquire: sentences returned, to words/ with its folder (why-codes 2b)
+1 said auto/autopilot_from_base: moved out of autopilot_acquire with its line: a code in words/ with obtain's sentences
 3 said auto/autopilot_actions: sentences returned, to words/ with its folder (why-codes 2b)
 5 said auto/autopilot_belts: sentences returned, to words/ with its folder (why-codes 2b)
 2 said auto/autopilot_build_order: sentences returned, to words/ with its folder (why-codes 2b)

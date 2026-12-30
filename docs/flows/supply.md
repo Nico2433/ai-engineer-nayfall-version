@@ -155,7 +155,7 @@ flowchart TD
 | `parts`, `held`, `ok` | `auto/autopilot_acquire.lua` `get_items` | `far-stock/ingredients` |
 | `chests`, `fetch` | `auto/autopilot_acquire.lua` `item_sources`, `get_items`; `job/supply.lua` `plan` | `far-stock/place`, `far-stock/walks` |
 | `made` | `auto/autopilot_acquire.lua` `get_items`; `core/handcraft.lua` `expand` | `far-stock/ingredients`, `far-stock/ore` |
-| `base`, `trip` | `auto/autopilot_acquire.lua` `from_base` | `far-stock/chest`, `far-stock/quality` |
+| `base`, `trip` | `auto/autopilot_from_base.lua` `from_base` | `far-stock/chest`, `far-stock/quality` |
 | `raw`, `gather` | `auto/autopilot_acquire.lua` `acquire`, `bootstrap` | `far-stock/trips`, `autopilot/base` |
 | `none` | `auto/autopilot_acquire.lua` `acquire` | no case |
 | `craft` | `auto/autopilot_acquire.lua` `plan_crafts`, `queue`; `crew/crafts_spoken.lua` `for_builds` | `autopilot/base` |

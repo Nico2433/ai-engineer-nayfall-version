@@ -1,6 +1,6 @@
 //! What the getting brings against what a bill says: the engineer asks for a list as a build does (`get_items`, again after each job)
-//! till it has it. The five setups are scenes of a seeded run at the edge, where the bill asks for about what there is (their seed
-//! and number in the names).
+//! till it has it. The first five setups are scenes of a seeded run at the edge, where the bill asks for about what there is (their
+//! seed and number in the names).
 use super::scenes::{Scene, run};
 use crate::R;
 use crate::server::Server;
@@ -95,6 +95,28 @@ fn scenes() -> Vec<Scene> {
             ),
             asks!("{{'inserter',30}}"),
             &[HAS, NOT_SHORT],
+        ),
+        scene(
+            "plates in its own chest, gears wanted",
+            "own(rec,chest(-30,-20,'iron-plate',20))",
+            asks!("{{'iron-gear-wheel',10}}"),
+            &[HAS, NOT_SHORT],
+        ),
+        scene(
+            "plates in its own chest far off, enough to be worth the walk",
+            "own(rec,chest(-150,-20,'iron-plate',200))",
+            asks!("{{'iron-gear-wheel',10}}"),
+            &[HAS, NOT_SHORT],
+        ),
+        scene(
+            "20 plates in its own chest too far off to be worth the walk, nothing else near: left, and named",
+            "own(rec,chest(-150,-20,'iron-plate',20))",
+            asks!("{{'iron-gear-wheel',10}}"),
+            &[
+                "e.get_item_count('iron-gear-wheel')==0",
+                "T.why~=nil and T.why:find('Not taken: 20 iron-plate in the chest at (-149.5,-19.5)',1,true)~=nil or tostring(T.why)",
+                "T.lack=='20 iron-plate' or tostring(T.lack)",
+            ],
         ),
     ]
 }
