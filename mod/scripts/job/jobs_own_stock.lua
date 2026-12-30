@@ -23,7 +23,6 @@ local marks = require("scripts.crew.marks")
 local chest_spare = require("scripts.job.chest_spare")
 local how_near = require("scripts.knowledge.calm")
 local enemies = require("scripts.core.enemies")
-local gui = require("scripts.ui.gui")
 local SUPPLY_RADIUS, owned, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.owned, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 
 local P = {}
@@ -181,13 +180,12 @@ local function collected(rec, job, target)
     end
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
-      -- (Arming's wait ends with enemies near, and is said once.)
+      -- (Arming's wait ends with enemies near, and is said once: kind_steps.)
       if job.watch and not job.no_wait and how_near.at(e, "chase", enemies.ROAMING_TYPES) then job.no_wait = true end
       if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then
-        if job.watch and not job.told then
-          job.told = true
+        if job.watch and not job.says then -- (the steps job says it: an engine doesn't tell)
+          job.says = true
           job.describe = "waiting at the " .. m.name .. " at " .. geometry.short_text(m.position) .. " for " .. need .. " " .. job.item
-          gui.note(rec.id, "I'm " .. job.describe .. ".")
         end
         return false
       end

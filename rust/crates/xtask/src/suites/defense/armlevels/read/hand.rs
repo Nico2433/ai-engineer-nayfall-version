@@ -176,7 +176,7 @@ pub(super) async fn waiting(server: &Server, feed: &mut Feed, bad: &mut Vec<Stri
         "local r=storage.engineers[0] local e=r.entity local x,y=e.position.x,e.position.y \
          local function put(n,dx,dy) local m=e.surface.create_entity{name=n,position={x+dx,y+dy},force=e.force} assert(m,n) return m end \
          put('small-electric-pole',6.5,2.5) put('electric-energy-interface',9,4) local m=put('assembling-machine-1',6.5,0.5) \
-         m.set_recipe('firearm-magazine') m.insert{name='iron-plate',count=400} r.built[m.unit_number]=m storage.armwaiting=m",
+         m.set_recipe('firearm-magazine') m.insert{name='iron-plate',count=400} r.built=r.built or {} r.built[m.unit_number]=m storage.armwaiting=m",
     )
     .await?;
     wait_ticks(server, 60).await?;
@@ -187,7 +187,7 @@ pub(super) async fn waiting(server: &Server, feed: &mut Feed, bad: &mut Vec<Stri
          local own=waits(false) local order,steps=waits(true) mod('jobs').start(r,'steps',{steps=steps}) rcon.print(own..' '..order)",
     )
     .await?;
-    const SEEN: &str = "local r=storage.engineers[0] local c=r.job and r.job.current rcon.print(c and c.collect and not c.no_wait and c.told and c.describe or 'not waiting')";
+    const SEEN: &str = "local r=storage.engineers[0] local c=r.job and r.job.current rcon.print(c and c.collect and not c.no_wait and c.said and c.describe or 'not waiting')";
     wait_ticks(server, 60).await?;
     let waiting = modl(server, SEEN).await?;
     modl(server, "local e=storage.engineers[0].entity assert(e.surface.create_entity{name='small-biter',position={e.position.x+25,e.position.y},force='enemy'})").await?;
