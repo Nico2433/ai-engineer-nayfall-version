@@ -53,12 +53,9 @@ local function loaded_turret(rec, within)
   local best, d = geometry.nearest(arms.defenders(e.surface, e.force, e.position, within), e.position)
   if best and d < within then return best, d end
 end
--- Where it falls back to: the nearest such turret within 60 tiles, else one farther off (biters faster than it don't give up at
--- home, only turrets end the chase), else home.
-local function refuge(rec)
-  local turret = loaded_turret(rec, 60) or loaded_turret(rec, flight.FAR)
-  if turret then return turret.position, "its loaded turrets" end
-  return locate.home_or_spawn(rec), "home"
+-- Where a flight from `list` would go from here (knowledge/refuge), asked without keeping anything: the answer.
+local function would_flee(rec, list)
+  return flight.of(rec.entity, list, {home = locate.home_or_spawn(rec), look = true})
 end
 local RANGED, range_of, ranged, outruns, standable = flight.RANGED, flight.range_of, flight.ranged, flight.outruns, flight.standable
 -- Where a flight goes is knowledge/refuge's to say: here it is kept while it is good. A place is given up for a reason - they
@@ -184,7 +181,8 @@ local function stance(rec, hostile)
     if outruns(e, en) then
       local _, proto = carried_turret(e)
       -- (A turret a mod would take away where it stands is none.)
-      if loaded_turret(rec, 60) or (proto and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
+      local turret = would_flee(rec, list).turret
+      if turret and util.distance(e.position, turret.position) <= 60 or (proto and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
       -- (One that leaves a cloud where it dies isn't met standing: it would die on the engineer, and the cloud open on it.)
       if not threat.death(en.prototype).cloud then return "standing" end
     end
@@ -311,7 +309,10 @@ local function kite_vector(rec, hostile, fires)
   if radial > 0 then
     -- (Backing off leans toward its loaded turrets or home.)
     local d = rec.defense
-    if not (d.refuge and game.tick - d.refuge.tick < 30) then d.refuge = {tick = game.tick, at = (refuge(rec))} end
+    if not (d.refuge and game.tick - d.refuge.tick < 30) then
+      local to = would_flee(rec, list)
+      d.refuge = {tick = game.tick, at = to.turret and flight.by(e, to.turret.position) or to.at}
+    end
     local to = d.refuge.at
     local rx, ry = to.x - e.position.x, to.y - e.position.y
     local rl = math.sqrt(rx * rx + ry * ry)
