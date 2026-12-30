@@ -175,7 +175,7 @@ async fn put_back(server: &Server, read: &str) -> R<String> {
     match got {
         Ok(word) => Ok(word),
         Err(_) => {
-            let v = lua(server, "local g = G.get(0, storage.t_arm.goal) rcon.print(g.status .. ' ' .. tostring(g.reason) .. ' ' .. tostring(g.lost_why))").await?;
+            let v = lua(server, "local g = G.get(0, storage.t_arm.goal) rcon.print(g.status .. ' ' .. tostring(g.reason) .. ' ' .. tostring(g.lost_why and mod('words.init').say(g.lost_why)))").await?;
             println!("  not put back: {v}");
             Ok("not put back".to_string())
         }

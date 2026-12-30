@@ -4,6 +4,7 @@ local rates = require("scripts.core.rates")
 local sorted = require("scripts.core.sorted")
 local parts = require("scripts.knowledge.parts")
 local gui = require("scripts.ui.gui")
+local words = require("scripts.words.init")
 
 local W = {}
 
@@ -98,17 +99,18 @@ function W.watch(b, goal_of, released, measured)
     if gives_back then released(rec, goal.id) end
     local lines = {}
     for k, item in ipairs(short) do
-      lines[k] = string.format("%s (the %s line at [gps=%g,%g,%s])", item, item, dry[item].x, dry[item].y, rec.entity.surface.name)
+      lines[k] = {item = item, x = dry[item].x, y = dry[item].y, surface = rec.entity.surface.name}
     end
-    local why = short[1] and ("the bus no longer brings it enough " .. table.concat(lines, " and ")) or "its machines stand still (power?)"
+    local why = short[1] and {code = "bus_starves", lines = lines} or {code = "block_stands_still"}
     goal.hung.short = why
     if type(w.told) ~= "table" then w.told = {} end -- (an earlier build kept the last one alone)
     -- (One said as short, then given back, is said again: that changes what the engineer does.)
-    local key = why .. (gives_back and " again" or "")
+    local told = words.say(why)
+    local key = told .. (gives_back and " again" or "")
     if not w.told[key] then
       w.told[key] = true
       gui.note(rec.id, string.format("The %s block on the bus gives %.2f/s of %.2f/s: %s.%s",
-        b.goal, per_s, w.measured, why, gives_back and " I feed my own machines again." or ""))
+        b.goal, per_s, w.measured, told, gives_back and " I feed my own machines again." or ""))
     end
   elseif (w.given or w.short) and w.ok and game.tick - w.ok >= WATCHED_FOR then
     local given = w.given

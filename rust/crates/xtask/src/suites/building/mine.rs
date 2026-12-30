@@ -98,7 +98,7 @@ pub(super) async fn long_pair(server: &Server) -> R<String> {
     for _ in 0..4 {
         let plan = until(server, "the electric drill planned", 6000,
         "local st = mod('autopilot_core').state(rec) st.fails = st.fails or {} st.skipped = st.skipped or {} st.skip = st.skip or {} st.home = st.home or {x = 70, y = 8} local a, why for _ = 1, 30 do a, why = mod('autopilot_steam').upgrade(rec, {burner_pairs = {{drill = t_old, chest = t_chest, ore = 'stone', kind = 'chest'}}, furnaces = {}, count = {}, poles = {}, labs = {}, unfed = {}, orphans = {}, loop_drills = {}, burners = {}}) \
-         if a or not (why and tostring(why):find('looking')) then break end end \
+         why = why and mod('words.init').say(why) if a or not (why and tostring(why):find('looking')) then break end end \
          if a and a.kind == 'steps' then t_job = a local n = {} for _, st in ipairs(a.args.steps) do local k = st.action .. ' ' .. (st.item or '') n[k] = (n[k] or 0) + 1 end rcon.print(#a.args.steps .. ' steps ' .. serpent.line(n)) \
          elseif a then rcon.print('') else rcon.print(why and tostring(why):find('looking') and '' or ('nothing: ' .. tostring(why))) end").await?;
         println!("  longpair, the trip: {plan}");
