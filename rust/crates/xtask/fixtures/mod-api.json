@@ -350,6 +350,7 @@
   },
   "autopilot_acquire": {
     "ORE_OF": "table",
+    "apart": "function",
     "can_gather": "function",
     "craft": "function",
     "get_items": "function",

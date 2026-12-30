@@ -440,23 +440,29 @@ local function acquire(rec, w, raw)
   end
 end
 
+-- What isn't the force's to this engineer: the places row `build` answers for (given and remembered chests, its own buildings),
+-- and what an order put away, which its own works leave (`by`: the player whose order it is). Per item, the set of unit
+-- numbers from_base doesn't look at: the one for the count (to_hand) and the taking.
+function P.apart(rec, by)
+  local listed = {}
+  for _, list in ipairs({supply.given_places(rec), M.memory.chests(rec, "build"), M.memory.chests(rec, "storage")}) do
+    for _, m in ipairs(list) do listed[m.unit_number] = true end
+  end
+  return function(item)
+    return setmetatable({}, {__index = function(_, unit)
+      local at = not by and rec.put_away and rec.put_away[unit]
+      return listed[unit] or by_type.own(rec, unit) or at and at.chest.valid and put_away.holds(rec, at.chest, item)
+    end})
+  end
+end
+
 -- How many of an item a build can have without crafting or gathering, past what's held, as get_items takes it: its own, given
 -- chests and machines by supply's row `build` (`by`: the player whose order it is), the force's production as from_base
 -- reaches it (by the index until looked through: supply.by_index; not its far chests: who asks a bill asks those with the
 -- amount). `material`: it is for making what is asked, not one of those (a chest an arm empties onto a belt keeps those).
 -- And, as a second answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec, by)
-  local look, listed = {}, {}
-  for _, list in ipairs({supply.given_places(rec), M.memory.chests(rec, "build"), M.memory.chests(rec, "storage")}) do
-    for _, m in ipairs(list) do listed[m.unit_number] = true end
-  end
-  -- (Not the force's: what is counted as a place above, and what an order put away.)
-  local function apart(item)
-    return setmetatable({}, {__index = function(_, unit)
-      local at = not by and rec.put_away and rec.put_away[unit]
-      return listed[unit] or by_type.own(rec, unit) or at and at.chest.valid and put_away.holds(rec, at.chest, item)
-    end})
-  end
+  local look, apart = {}, P.apart(rec, by)
   return function(item, material)
     local n = 0
     for _, line in ipairs(supply.where(rec, {item = item, need = math.huge, row = "build", by = by, most = true, look = look, made_of = material}).lines) do
