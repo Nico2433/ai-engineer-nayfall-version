@@ -359,10 +359,11 @@ function M.outrun(e, to)
 end
 -- Unarmed, a faster unit seen that would catch it before it reached its nearest loaded turret, and that turret farther at the
 -- end of the way than now: the turret, to go back to now rather than at the first bite.
-local BACK = 400
+-- Tiles: a turret of its own farther off is none to go back to, here and for a flight (knowledge/refuge).
+M.FAR = 250
 local function outrun_back(e, to)
   if e.vehicle or not unarmed(e) then return nil end
-  local turret = geometry.nearest(arms.defenders(e.surface, e.force, e.position, BACK), e.position)
+  local turret = geometry.nearest(arms.defenders(e.surface, e.force, e.position, M.FAR), e.position)
   if not turret then return nil end
   local back = geometry.distance(e.position, turret.position)
   if geometry.distance(to, turret.position) <= back then return nil end

@@ -38,7 +38,7 @@ end
 M.outruns = outruns
 
 local BESIDE = 12 -- tiles: at home, this near they are on it; a turret this near covers it
-local FAR = 250
+local FAR = calm.FAR
 M.FAR = FAR
 local PLACE = 30 -- tiles: turrets this near stand in one place
 -- Whether they are between the body and `at`: more than half of them are ahead on that way and nearer to the body than it is.

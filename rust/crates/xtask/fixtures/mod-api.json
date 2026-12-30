@@ -1093,6 +1093,7 @@
     "unlisted": "function"
   },
   "calm": {
+    "FAR": "number",
     "at": "function",
     "changed": "function",
     "chase": "number",
