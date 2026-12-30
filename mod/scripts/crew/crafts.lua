@@ -211,6 +211,9 @@ local function advance(rec)
     local started = start(rec, order)
     -- (One that waited: whoever ordered it was told it was queued.)
     if order.waited then fell_short(rec, order, order.recipe, order.count - started) end
+    -- (A build's craft that didn't come, whole or in part: its makings stay held until the build has asked again. Let go as for one
+    -- that came, the kit had them first, and the build found itself short of what had been in the pack.)
+    if order.build and started < order.count and rec.crafts and rec.crafts.build then rec.crafts.build.done = nil end
     -- (Releasing a reservation may have dropped the empty table.)
     if started > 0 then
       rec.crafts = rec.crafts or {}

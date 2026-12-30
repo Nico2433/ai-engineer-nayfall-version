@@ -69,6 +69,14 @@ const TRIP_BRINGS: &str = "held({['iron-gear-wheel'] = 1, ['electronic-circuit']
     assert(order({some, gear}), 'refused, though the trip picks its gears up itself') \
     rec.job = nil undo() from.destroy() to.destroy() done()";
 
+/// A build's queued craft that can't start when its turn comes: its hold on the makings stands until the build asks again.
+const DROP_HOLDS: &str = "held({['iron-plate'] = 4}) \
+    rec.crafts = {build = {key = 'inserter', till = game.tick + 3600, done = true, list = {{'inserter', 1}}, items = {['iron-plate'] = 4}}, \
+        list = {{id = 1, recipe = 'inserter', item = 'inserter', count = 1, by = 'autopilot', build = true}}} \
+    crafts.tick(rec) assert(not crafts.busy(rec), 'the inserter started') \
+    assert(spare('firearm-magazine') == 0, 'the kit took the plates of a craft that never came') \
+    rec.crafts = nil done()";
+
 const BILLS: [&str; 6] = [
     "goal(blocked({inserter = 3})) held(MAKINGS) assert(spare('repair-pack') == 0, 'the kit took the makings of a bill that is covered') done()",
     "goal(blocked({inserter = 3})) held({['iron-gear-wheel'] = 3, ['electronic-circuit'] = 3}) assert(spare('repair-pack') == 1, 'a bill not covered held something') done()",
@@ -253,7 +261,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         }
     }
 
-    for (name, scene) in [("trip_brings", TRIP_BRINGS)] {
+    for (name, scene) in [("trip_brings", TRIP_BRINGS), ("drop_holds", DROP_HOLDS)] {
         if wanted(name) {
             wait_ticks(server, 2).await?;
             case(server, name, &format!("{BILL} {scene}")).await?;
