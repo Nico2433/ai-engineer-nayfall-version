@@ -3112,6 +3112,7 @@
   "jobs_machines": {
     "WAIT_TICKS": "number",
     "brings": "function",
+    "brings_by": "function",
     "drill_gives": "function",
     "fed_by_drill": "function",
     "keep_waiting": "function",
