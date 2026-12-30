@@ -14,6 +14,7 @@ local fluid_line = require("scripts.production.fluid_line")
 local kits = require("scripts.production.goal_kit")
 local sources = require("scripts.knowledge.sources")
 local enemies = require("scripts.core.enemies")
+local built_parts = require("scripts.knowledge.parts")
 local M = {}
 
 local SEARCH = 200 -- tiles from home searched for the resource
@@ -556,7 +557,7 @@ function M.fuel_chest(rec, goal)
   local L = goal.block and goal.block.belt
   if not (L and L.fuel_chest) then return nil end
   local e = rec.entity
-  return util.standing(e.surface, e.force, entity_of(kits.of(goal.block).chest), L.fuel_chest, 0.5)
+  return built_parts.stands_at(e.surface, e.force, entity_of(kits.of(goal.block).chest), L.fuel_chest, nil, 0.5)
 end
 
 return M

@@ -24,6 +24,7 @@ mod parts;
 mod place;
 mod poles;
 mod robot_rebuild;
+mod second;
 mod smelting;
 mod spots;
 mod state;
@@ -285,6 +286,7 @@ async fn body(server: &Server) -> R<()> {
     owners::goal_recipe(server).await?;
     owners::research_first(server).await?;
     owners::chance_told(server).await?;
+    second::upgraded_fuel_chest(server).await?;
     waits::starved_maker(server).await?;
     waits::spare_maker(server).await?;
     waits::set_aside(server).await?;

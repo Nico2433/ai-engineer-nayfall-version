@@ -8,7 +8,6 @@
 1 job/kind_ghosts: whether what a ghost planned stands there by that name; an upgraded one counts as missing (open: parts.served)
 1 job/kind_place: the same building already there, by the name asked for, is said before the walk; another one is refused by can_place
 1 net/bridge_test_ops: test op: the entity at a spot
-1 production/belt_line: the fuel chest at its belt's head, by its kit's name; an upgraded one isn't found (open: parts.stands_at)
 1 production/block_parts: only chooses the words: on_spot found nothing, so one of that name there is turned
 1 production/cells_build: whether the machine planned by that name stands, before another furnace is planned in its place
 1 production/cells_labs: the bus's first lab, the plain one its layout plans
