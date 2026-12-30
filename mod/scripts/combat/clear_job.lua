@@ -741,7 +741,9 @@ function M.tool(rec, args)
     -- replaced by the clear in this very tick and the gear never put on.)
     defense.arm_up(rec, {held_only = true, unread = true, vehicle = args.vehicle, chosen = first and first.vehicle})
   end
-  local plan, why, making, no, looking = clear_stages.judge(rec, job, found[1])
+  -- (The choice made above stands for this tick, and every later one chooses again.)
+  local plan, why, making, no, looking = first
+  if not plan then plan, why, making, no, looking = clear_stages.judge(rec, job, found[1]) end
   if not plan then
     if making then
       return {started = job.describe .. " (making " .. making .. " first)", spawners = spawners, worms = worms, groups = #found,
