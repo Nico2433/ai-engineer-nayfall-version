@@ -106,7 +106,7 @@ async fn fetch(
          if j and j.stage=='siege_fetch' then o.fetched=true j.plan.marked=true end {meddle} \
          if j and (j.stage=='siege_muster' or j.stage=='siege_fire') and o.fetched and o.kept==nil then o.kept=j.plan.marked==true end \
          if j and j.stage=='siege_muster' and o.fetched and not o.turned then local f,t=j.first,j.stand o.turned=math.abs((math.deg(math.atan2(t.y-f.y,t.x-f.x)-math.atan2(-f.y,-f.x))+180)%360-180) end \
-         if j and j.plan and j.plan.support then o.planned=j.plan.support.item end \
+         if j and j.plan and j.plan.support then o.planned=j.plan.support.item end if j and j.estimate then o.estimate=j.estimate.support end \
          for _,t in ipairs(j and j.siege and j.siege.support or {{}}) do if t.valid then o.dealt=math.max(o.dealt,t.damage_dealt) end end \
          local c=storage.chest o.turrets=c.get_item_count('mortar-turret') o.bombs=c.get_item_count('mortar-bomb') o.held=r.entity.get_item_count('mortar-turret') rcon.print(helpers.table_to_json(o))"
     );
@@ -165,6 +165,14 @@ async fn fetch(
     );
     got["cleared"] = json!(feed.count("job_done") > done);
     Ok(got)
+}
+
+/// A mod that takes away what is built within 55 of a nest: past the mortar's 50, so no ground for it is left.
+const NO_GROUND: &str = "local c=mod('compat.loader') KEPT_KEEP_OUT=KEPT_KEEP_OUT or c.keep_out c.keep_out=function() return 55,{'turret','unit-spawner'} end";
+
+/// Why the clear's estimate says the support stays away, with nothing of it told in the chat.
+fn kept_back(got: &Value, why: &str) -> bool {
+    got["said"] == json!([]) && got["estimate"].as_str().is_some_and(|t| t.contains(why))
 }
 
 /// The same nest asked for its plan at rest, and again just after a shot (which slows the legs for a moment): the speed read,
@@ -360,6 +368,21 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
     println!("{case}: too far {far}");
     let failed = fetch(server, &mut feed, 20, DRY_ALL, (20.5, 12.5), "").await?;
     let beset = fetch(server, &mut feed, 20, "", (20.5, 12.5), PACK).await?;
+    let nowhere = fetch(server, &mut feed, 20, "", (20.5, 12.5), NO_GROUND).await?;
+    modl(
+        server,
+        "mod('compat.loader').keep_out=KEPT_KEEP_OUT rcon.print(1)",
+    )
+    .await?;
+    println!("{case}: no ground {nowhere}");
+    check!(
+        case,
+        nowhere["fetched"] == json!(false)
+            && nowhere["turrets"] == json!(1)
+            && nowhere["cleared"] == json!(true)
+            && kept_back(&nowhere, "no ground"),
+        "a mortar with no ground to shoot from stays in its chest, and the estimate says why: {nowhere}"
+    );
     println!("{case}: failed half way {failed}");
     println!("{case}: fetched {lent}\n{case}: no rounds {dry}\n{case}: emptied {gone}");
     check!(
@@ -389,7 +412,8 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         case,
         beset["fetched"] == json!(false)
             && beset["turrets"] == json!(1)
-            && beset["cleared"] == json!(true),
+            && beset["cleared"] == json!(true)
+            && kept_back(&beset, "enemies"),
         "with biters about it makes no trip and lays the siege at once with what it has: {beset}"
     );
     check!(
@@ -419,8 +443,8 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         far["fetched"] == json!(false)
             && far["turrets"] == json!(1)
             && far["cleared"] == json!(true)
-            && far["said"] == json!([]),
-        "a mortar whose trip costs more than it saves stays in its chest: {far}"
+            && kept_back(&far, "longer than it saves"),
+        "a mortar whose trip costs more than it saves stays in its chest, and the estimate says why: {far}"
     );
     check!(
         case,

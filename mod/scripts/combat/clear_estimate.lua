@@ -518,7 +518,7 @@ local function siege_plan(rec, group, ban_said, by, fetch)
     n = front.n, each = front.each, mags = mags, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = spot.depth}
   result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
   -- (The gun's rounds above are counted without it: a turret that dies must not leave the gun dry.)
-  result.support, result.support_note = clear_support.support(rec, {group = group, front = front.proto, spot = spot, seconds = seconds,
+  result.support, result.support_note, result.support_left = clear_support.support(rec, {group = group, front = front.proto, spot = spot, seconds = seconds,
     gun = {ammo = gun.ammo, rate = gun.rate, mult = gun.mult}, short = result.may_end_short ~= nil, fetch = fetch, by = by})
   if result.support then result.seconds = seconds - result.support.saves end
   return result
@@ -652,7 +652,7 @@ local function choose(rec, job, group)
       why = pick_siege and (not plan and "the assault can't be done" or blocked and "the way to the assault's spot is not safe" or
         (plan.cost or 0) > 0 and "the assault stands in a worm's reach, the siege never does" or "the assault needs " .. plan.n .. " turrets at once") or
         "the assault crosses no reach and needs few turrets: it's quicker"}
-    if pick_siege then siege.method = "siege"; return siege end
+    if pick_siege then siege.method, siege.estimate.support = "siege", siege.support_left and words.say(siege.support_left); return siege end
     if plan and not blocked then plan.method = "turrets"; plan.estimate = siege.estimate; return plan end
   end
   if siege_no then why[#why + 1] = siege_no end

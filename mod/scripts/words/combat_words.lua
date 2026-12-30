@@ -52,6 +52,11 @@ return {
   end,
   artillery_not_placed = function(r, to, say) return "the artillery couldn't be placed, so nothing was fortified: " .. say(r.because, to) end,
   artillery_unfortified = function(r, to, say) return "the artillery stands at " .. serpent.line({x = r.at.x, y = r.at.y}) .. ", but no turrets or walls round it: " .. say(r.because, to) end,
+  -- Why a support turret that is had stays behind a siege (`item`: the turret).
+  support_no_ground = function(r) return "the " .. r.item .. " is left out: I found no ground it could shoot the nest from in safety" end,
+  support_not_worth = function(r) return "the " .. r.item .. " is left out: it would save less than laying it takes" end,
+  support_trip_long = function(r) return "the " .. r.item .. " is left out: going for it would take longer than it saves" end,
+  support_trip_unquiet = function(r) return "the " .. r.item .. " is left out: with enemies about me or on the way, I don't go for it" end,
   grid_roboport_idle = function() return "a roboport with no construction robots to charge stays out" end,
   grid_left_out = function() return "the grid's plan left it out" end,
   -- `more`: what of them lies where it isn't fetched from, or "".
