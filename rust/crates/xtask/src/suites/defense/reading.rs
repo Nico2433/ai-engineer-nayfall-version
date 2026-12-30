@@ -48,6 +48,7 @@ pub(super) async fn reading(server: &Server) -> R<()> {
         left_behind(server).await,
         hunt_cut_short(server).await,
         loading_failed(server, &mut feed).await,
+        old_lists(server, &mut feed).await,
         nothing_to_load(server, &mut feed).await,
         strafers(server).await,
         untold(server).await,
@@ -115,6 +116,76 @@ async fn loading_failed(server: &Server, feed: &mut Feed) -> R<()> {
         ev["data"]["reason"] == "the-true-reason",
         "the reason of the failed loading job: {ev}"
     );
+    Ok(())
+}
+
+/// A save from before holds an artillery list, the turrets' list and a fortify with a volley waiting as plain steps: loaded, each ends as
+/// its own kind does, running or behind another job; every other list stays what it is.
+async fn old_lists(server: &Server, feed: &mut Feed) -> R<()> {
+    // The step that runs a moment, and what the job says of itself.
+    const LIST: &str = "{steps={{action='walk_to',x=12,y=0}},tolerant=true,defense='TAG',describe='an old TAG list'}";
+    let mut bad = Vec::new();
+    for (kind, tag) in [
+        ("upkeep", "upkeep"),
+        ("arty", "arty"),
+        ("fortify_fire", "fortify"),
+    ] {
+        let list = LIST.replace("TAG", tag);
+        let fire = if kind == "fortify_fire" {
+            "r.job.then_fire={x=200,y=200}"
+        } else {
+            ""
+        };
+        feed.poll().await?;
+        let before = ends(feed);
+        let now = modl(server, &format!(
+            "{} local J=mod('jobs') J.start(r,'{kind}',{list}) r.job.kind='steps' {fire} pcall(J.migrate_lists) rcon.print(r.job.kind)",
+            stage("")
+        ))
+        .await?;
+        server
+            .until("the old list over", 30.0, async || {
+                let job = modl(
+                    server,
+                    "rcon.print(tostring(storage.engineers[0].job~=nil and storage.engineers[0].job.describe or 'over'))",
+                )
+                .await?;
+                Ok((!job.contains("old")).then_some(()))
+            })
+            .await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        feed.poll().await?;
+        let said = feed
+            .events
+            .iter()
+            .filter(|e| matches!(e["kind"].as_str(), Some("job_done" | "job_failed")))
+            .skip(before)
+            .map(|e| format!("{} {}", e["kind"], e["data"]))
+            .collect::<Vec<_>>()
+            .join(" | ");
+        println!("read\told-lists\t{tag}: {} / {said}", now.trim());
+        // (The turrets' list says nothing; the artillery's tells the shells in its guns; the volley that waited is tried.)
+        let right = match tag {
+            "upkeep" => said.is_empty(),
+            "arty" => said.contains("shells_in_the_artillery"),
+            _ => said.contains("No artillery stands within range"),
+        };
+        if now.trim() != kind || !right {
+            bad.push(format!("{tag}: {} / {said}", now.trim()));
+        }
+    }
+    let behind = modl(server, &format!(
+        "{} local J=mod('jobs') J.start(r,'walk',{{x=30,y=0}}) local function old(tag) return {{kind='steps',defense=tag,steps={{}},index=0,describe=tag}} end \
+         r.job.then_job=old('upkeep') r.job.aside=old('arty') r.job.aside.then_job=old('fortify') r.job.aside_upkeep=old(nil) pcall(J.migrate_lists) \
+         local out=r.job.then_job.kind..' '..r.job.aside.kind..' '..r.job.aside.then_job.kind..' '..r.job.aside_upkeep.kind J.cancel(r) r.job=nil rcon.print(out)",
+        stage("")
+    ))
+    .await?;
+    println!("read\told-lists\tbehind: {}", behind.trim());
+    if behind.trim() != "upkeep arty steps steps" {
+        bad.push(format!("behind another job: {}", behind.trim()));
+    }
+    check!("defense/reading-old-lists", bad.is_empty(), "{bad:?}");
     Ok(())
 }
 
