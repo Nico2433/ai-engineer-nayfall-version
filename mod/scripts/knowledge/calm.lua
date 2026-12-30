@@ -605,10 +605,10 @@ function M.rested(rec, to, may)
 end
 
 -- Adds to `bases` (ground nothing is sited on, enemies.base_near) that round each place work is kept from by what stands: no
--- source is chosen there, so the next one is taken.
-function M.kept_ground(rec, bases)
+-- source is chosen there, so the next one is taken. `reach`: how far round it (else ELSEWHERE).
+function M.kept_ground(rec, bases, reach)
   for _, x in pairs(rec.rests or {}) do
-    if x.stays and not M.rested(rec, x.to, {go = true}) then bases[#bases + 1] = {position = x.to, reach = ELSEWHERE} end
+    if x.stays and not M.rested(rec, x.to, {go = true}) then bases[#bases + 1] = {position = x.to, reach = reach or ELSEWHERE} end
   end
   return bases
 end

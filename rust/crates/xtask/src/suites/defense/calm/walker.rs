@@ -266,3 +266,24 @@ pub(super) async fn step(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Kept from one patch by a worm: the one beside it, 26 tiles off, is still taken; with none left, the reason says why.
+pub(super) async fn beside(server: &Server) -> R<()> {
+    let _feed = set(server).await?;
+    let said = modl(server, &format!(
+        "{ME}s.create_entity{{name='behemoth-worm-turret',position={{60,60}},force='enemy'}} \
+         local ore={{}} for _,at in ipairs({{0,-26}}) do for x=56,64 do for y=at-4,at+4 do ore[at]=ore[at] or {{}} \
+         table.insert(ore[at],s.create_entity{{name='iron-ore',position={{x+0.5,y+0.5}},amount=1000}}) end end end \
+         local a=mod('auto.autopilot_core').state(r) a.home={{x=0,y=0}} mod('knowledge.calm').rest(r,{{x=60,y=0}},{{{{x=60.5,y=60.5}}}}) \
+         local function look() local spot,why,more for i=1,200 do spot,why,more=mod('auto.autopilot_layout').find_spot(r,{{first={{}}}},{{kind='pair',ore='iron-ore',label='pair'}}) if not more then break end end \
+         return spot and tostring(spot.y<-15) or why end \
+         local first=look() for _,x in ipairs(ore[-26]) do x.destroy() end rcon.print(tostring(first)..' | '..tostring(look()))"
+    ))
+    .await?;
+    check!(
+        "defense/waybeside",
+        said.starts_with("true | ") && said.contains("kept me from it"),
+        "the patch beside is taken, then the true reason: {said}"
+    );
+    Ok(())
+}
