@@ -86,22 +86,49 @@ pub(super) async fn upgrade_waits(server: &Server) -> R<()> {
         r.defense.choice,r.defense.next_better=nil,0 rcon.print(1)")).await?;
     let near = "local e=storage.engineers[0].entity local m=1000 for _,u in ipairs(storage.foes) do if u.valid then local p,q=e.position,u.position m=math.min(m,math.sqrt((p.x-q.x)^2+(p.y-q.y)^2)) end end local o={} for _,t in ipairs(storage.weak) do local s=t.get_inventory(defines.inventory.turret_ammo)[1] o[#o+1]=s.valid_for_read and s.name:match('^%a+') or 'none' end rcon.print(math.floor(m)..' '..table.concat(o,','))";
     let mut closest = 1000;
-    for (want, gone) in [
-        ("piercing,firearm", ""),
+    // (The behemoth left by the second turret would cost a body on its far side more than work takes on: no walk there is begun, look after
+    // look. Gone, it is loaded; and so it is with one there again and armour on that it does the body little through.)
+    for (want, gone, ticks) in [
+        ("piercing,firearm", "", 0),
+        (
+            "piercing,firearm",
+            "storage.foes[2].destroy() storage.engineers[0].defense.next_better=0 ",
+            1800,
+        ),
         (
             "piercing,piercing",
-            "storage.foes[2].destroy() storage.engineers[0].defense.next_better=0 ",
+            "storage.foes[1].destroy() storage.engineers[0].defense.next_better=0 ",
+            0,
+        ),
+        (
+            "piercing,piercing",
+            "local t=storage.weak[2] local v=t.get_inventory(defines.inventory.turret_ammo) v.clear() v.insert{name='firearm-magazine',count=11} \
+             local u=game.surfaces[1].create_entity{name='behemoth-biter',position={-7,-25},force='enemy'} u.disabled_by_script=true storage.foes[1]=u \
+             local r=storage.engineers[0] r.entity.teleport({0,0}) r.entity.get_inventory(defines.inventory.character_armor).insert{name='power-armor-mk2'} \
+             r.entity.insert{name='piercing-rounds-magazine',count=40} r.defense.next_better=0 ",
+            0,
         ),
     ] {
         modl(server, &format!("{gone}rcon.print(1)")).await?;
+        let until = tick(server).await? + ticks;
+        let mut walked = String::new();
         server
             .until(want, 120.0, async || {
                 let now = modl(server, near).await?;
                 let (d, loaded) = now.trim().split_once(' ').ok_or("no reading")?;
                 closest = closest.min(d.parse::<i32>().map_err(|e| e.to_string())?);
-                Ok((loaded == want).then_some(()))
+                if ticks > 0 {
+                    let job = modl(server, "local j=storage.engineers[0].job local s=j and j.steps and j.steps[1] rcon.print(s and s.action=='walk_to' and serpent.line(s) or '')").await?;
+                    walked.push_str(job.trim());
+                }
+                Ok((loaded == want && tick(server).await? >= until).then_some(()))
             })
             .await?;
+        check!(
+            case,
+            walked.is_empty(),
+            "a walk to the far side by the behemoth: {walked}"
+        );
     }
     check!(
         case,
