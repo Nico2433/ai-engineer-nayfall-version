@@ -1,4 +1,4 @@
-//! Where the mod's own walks, trips and ghosts may go: `CASE=calmghost,wayedge,waybehind,waycrowd`.
+//! Where the mod's own walks, trips and ghosts may go: `CASE=calmghost,wayedge,waybehind,waycrowd,waylost`.
 use super::*;
 
 /// A ghost under a worm's reach goes by who asks, like any way: the player's order unless it is sure death, the risk said; so
@@ -176,6 +176,24 @@ pub(super) async fn crowd(server: &Server) -> R<()> {
         case,
         twelve.trim() == "false true" && nine.trim() == "true true",
         "work, a sally: among twelve {twelve}, among nine {nine}"
+    );
+    Ok(())
+}
+
+/// A lost part on quiet ground behind a pack isn't gone for; one the other way is.
+pub(super) async fn lost_behind(server: &Server) -> R<()> {
+    let case = "defense/waylost";
+    stage(server, "medium-biter", 8, 60, 0).await?;
+    const LOSE: &str = "local m=s.create_entity{name='stone-furnace',position={X,0},force=e.force} mod('core.built').add(r,m) mod('knowledge.parts').bind(r.id,storage.works,m) m.die('enemy') \
+        storage.keep_busy=storage.keep_busy or {} storage.keep_busy[r.id]=true local a=mod('auto.autopilot_rebuild').rebuild(r,{}) storage.keep_busy[r.id]=nil rcon.print(a and 'goes' or 'waits')";
+    let setup = "s.request_to_generate_chunks({0,0},7) s.force_generate_chunk_requests() e.force.chart(s,{{-200,-200},{200,200}}) e.insert{name='stone-furnace',count=2} \
+        local st=mod('auto.autopilot_core').state(r) st.home={x=0,y=0} st.fails=st.fails or {} storage.works={works=true,status='BUILT',owner=r.id,surface=s.name,parts={}} st.works=storage.works r.built=r.built or {} ";
+    let behind = modl(server, &format!("{ME}{setup}{}", LOSE.replace('X', "140"))).await?;
+    let other = modl(server, &format!("{ME}{}", LOSE.replace('X', "-60"))).await?;
+    check!(
+        case,
+        behind.trim() == "waits" && other.trim() == "goes",
+        "behind the pack it {behind}, the other way it {other}"
     );
     Ok(())
 }

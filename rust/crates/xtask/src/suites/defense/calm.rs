@@ -68,6 +68,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("waycrowd") {
         session.server(options(), way::crowd).await?;
     }
+    if wanted("waylost") {
+        session.server(options(), way::lost_behind).await?;
+    }
     if wanted("calmcloser") {
         session.server(options(), closer).await?;
     }
