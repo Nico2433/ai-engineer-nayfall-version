@@ -145,7 +145,24 @@ fn scenes() -> Vec<Scene> {
             "an order queued behind an arming look takes the place of the one under it",
             "",
             "T.cut=nil local was=J.on_task_interrupted J.on_task_interrupted=function(r,j,x) if j.task==901 then T.cut=true end return was(r,j,x) end J.start(rec,'steps',{steps={{action='walk_to',x=-60,y=0}}}) rec.job.task=901 storage.base_supply=nil tool('defense',{action='arm'}) T.begun=rec.job.kind=='door' and rec.job.begun~=nil J.start_after(rec,'steps',{steps={{action='walk_to',x=60,y=0}}})",
-            &["T.begun", "T.cut"],
+            &["T.begun", "T.cut", "e.position.x>40"],
+        ),
+        // (The same with the other two ends a look has: the arming starts a job of its own, or fails.)
+        scene(
+            "an order queued behind an arming look goes on after the arming's own job",
+            "fed(20.5,0.5,'firearm-magazine',150) e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'}",
+            "storage.base_supply=nil tool('defense',{action='arm'}) T.look=rec.job.kind=='door' J.start_after(rec,'steps',{steps={{action='walk_to',x=60,y=0}}})",
+            &[
+                "T.look",
+                "e.get_item_count('firearm-magazine')>0",
+                "e.position.x>40",
+            ],
+        ),
+        scene(
+            "an order queued behind an arming look goes on when the arming fails",
+            "",
+            "storage.base_supply=nil tool('defense',{action='arm'}) T.look=rec.job.kind=='door' J.start_after(rec,'steps',{steps={{action='walk_to',x=60,y=0}}}) local D=mod('defense') local was=D.arm_up D.arm_up=function() D.arm_up=was T.failed=true mod('util').fail('no') end",
+            &["T.look", "T.failed", "e.position.x>40"],
         ),
         scene(
             "a second order at the door gives back what waited behind the first",

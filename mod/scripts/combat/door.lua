@@ -24,6 +24,8 @@ local RUNS = {
 jobs.kinds.door = {
   start = function() error("a door is opened by look.wait") end,
   gives_back = true,
+  -- (Ended with no job of its own, done or failed: what was queued behind it goes on now, in the place of what it stood over.)
+  finished = function(rec, job) jobs.go_on(rec, job.then_job) end,
   tick = function(rec, job)
     if game.tick % LOOK_EVERY ~= 0 or not base_supply.look_over(rec) then return nil end
     local door, all = job.door, base_supply.ready(rec)
