@@ -96,6 +96,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("waybuilt") {
         session.server(options(), walker::built).await?;
     }
+    if wanted("waystep") {
+        session.server(options(), walker::step).await?;
+    }
     if wanted("wayblock") {
         session.server(options(), way::block_waits).await?;
     }

@@ -583,6 +583,7 @@ function M.rest(rec, to, stands, from)
   local had = stands and way.carries(rec.entity)
   from = from or rec.entity.position
   rec.rests[k] = {n = n, till = game.tick + math.min(REST * 2 ^ (n - 1), REST_MOST), stays = stands, armor = had and had.armor, takes = had and had.takes,
+    to = stands and {x = to.x, y = to.y},
     from = stands and {x = from.x, y = from.y}}
 end
 -- Whether work may go to `to` as far as that goes; second: where the first of what stays stands, when that is why not. `may`: what `may` says of it now, or true:
@@ -601,6 +602,15 @@ function M.rested(rec, to, may)
   end
   if may == true then rec.rests[k] = nil return true end
   return game.tick >= x.till or may.go and not may.code
+end
+
+-- Adds to `bases` (ground nothing is sited on, enemies.base_near) that round each place work is kept from by what stands: no
+-- source is chosen there, so the next one is taken.
+function M.kept_ground(rec, bases)
+  for _, x in pairs(rec.rests or {}) do
+    if x.stays and not M.rested(rec, x.to, {go = true}) then bases[#bases + 1] = {position = x.to, reach = ELSEWHERE} end
+  end
+  return bases
 end
 
 -- Whether a worm or turret that would attack `e` and can fire stands at `place`.

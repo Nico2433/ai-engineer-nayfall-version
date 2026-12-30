@@ -5,6 +5,7 @@ local jobs = require("scripts.job.jobs")
 local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local ap_core = require("scripts.auto.autopilot_core")
+local how_near = require("scripts.knowledge.calm")
 local DRILL = ap_core.DRILL
 local CHEST = ap_core.CHEST
 local FURNACE = ap_core.FURNACE
@@ -115,12 +116,12 @@ local function find_spot(rec, w, goal)
   local first = w.first[key(goal)] or w.first["loop:" .. goal.ore]
   local anchor = first and first.position
   if not anchor then
-    local bases = util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE)
+    local bases = how_near.kept_ground(rec, util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE))
     local ore = jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, bases)
     if not ore then return nil, "there's no " .. goal.ore .. " within 256 tiles that's safe from enemy nests" end
     anchor = ore.position
   end
-  local bases = util.enemy_bases(e.surface, anchor, 30 + util.NEST_CLEARANCE)
+  local bases = how_near.kept_ground(rec, util.enemy_bases(e.surface, anchor, 30 + util.NEST_CLEARANCE))
   local ax, ay = math.floor(anchor.x + 0.5), math.floor(anchor.y + 0.5)
   avoid = claims.round(avoid, geometry.box_around(anchor, 25))
   local ring = offsets()

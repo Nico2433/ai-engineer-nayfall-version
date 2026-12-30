@@ -393,9 +393,10 @@ local function approach(rec, job, position, radius, strict)
     end
     job.on_way = {x = position.x, y = position.y, tick = game.tick}
     if (job.driven or 0) >= DRIVEN then
-      how_near.rest(rec, position)
+      local stands = how_near.stays(how_near.may(rec.entity, position, "work").v)
+      how_near.rest(rec, position, stands)
       motion.step(rec, nil)
-      refuse(no("danger", "Left for now: I was driven off on the way there " .. DRIVEN .. " times", position))
+      refuse(no("danger", "Left for now: I was driven off on the way there " .. DRIVEN .. " times", position, stands and stands[1]))
     end
     local spot, why, gun = how_near.turns(rec.entity, position, who, trip, trip and job.quiet, function(from)
       local points = walked(rec.entity.position, on, from)

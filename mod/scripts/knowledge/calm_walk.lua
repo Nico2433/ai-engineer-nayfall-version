@@ -93,14 +93,22 @@ end
 
 -- Of the path `points`: for each of `guns` that reaches it, by unit number, the first and the last point of the legs it reaches and the tiles.
 local function reached(points, guns)
-  local out, kinds = {}, {}
+  local out, kinds, longest = {}, {}, 0.1
+  for i = 2, #points do longest = math.max(longest, geometry.distance(points[i - 1], points[i])) end
   for _, f in ipairs(guns) do
     local k = kinds[f.name] or kind_of(f, {})
     kinds[f.name] = k
     local at, first, last, tiles = f.position, nil, nil, 0
-    for i = 2, #points do
-      local n = within(points[i - 1], points[i], at, k.notice)
-      if n then first, last, tiles = first or i, i, tiles + n end
+    local i = 2
+    while i <= #points do
+      -- (A gun far off: the legs that can't come within its reach, none being longer than `longest`, are leapt over.)
+      local far = math.floor((geometry.distance(points[i - 1], at) - k.notice) / longest)
+      if far > 1 then i = i + far
+      else
+        local n = within(points[i - 1], points[i], at, k.notice)
+        if n then first, last, tiles = first or i, i, tiles + n end
+        i = i + 1
+      end
     end
     if first then out[f.unit_number] = {first = first, last = last, tiles = tiles} end
   end

@@ -246,3 +246,23 @@ pub(super) async fn built(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// A step of the build order's own refused for a worm: counted like any failure, its spot skipped, no source chosen by it.
+pub(super) async fn step(server: &Server) -> R<()> {
+    let _feed = set(server).await?;
+    chest(server, 80, "{'iron-ore',100}").await?;
+    foes(server, "behemoth-worm-turret", 1, 80, 3).await?;
+    modl(server, &format!("{ME}mod('jobs').start(r,'take',{{x=80,y=0,item='iron-ore',count=5}},{{goal='iron',label='iron drill',spot={{x=80,y=0}}}}) rcon.print(1)")).await?;
+    wait_ticks(server, 120).await?;
+    let said = modl(server, &format!(
+        "{ME}local a=r.auto rcon.print(tostring(a.fails.iron)..' '..tostring(a.skip['80,0'])..' '..#mod('knowledge.calm').kept_ground(r,{{}}))"
+    ))
+    .await?;
+    check_eq!(
+        "defense/waystep",
+        said.trim(),
+        "1 true 1",
+        "counted, skipped, its ground left out"
+    );
+    Ok(())
+}

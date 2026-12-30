@@ -359,8 +359,9 @@ function M.finished(rec, job, ok, result)
   end
   local code = not ok and job.no and job.no.code
   -- (A goal's jobs too, each by what it does: the goal's own count starts over with any of its jobs that goes through.)
-  -- (Refused or turned back for danger: no failure, the spot rests (calm.rest) and the next pass does what it may elsewhere.)
-  local danger = code == "danger"
+  -- (Refused or turned back for danger: what roams is no failure, the spot rests (calm.rest). What stands (`no.by`) fails the build
+  -- order's own step like any reason, and is counted and told; a goal's has its own way with it, failed.left.)
+  local danger = code == "danger" and (info.goal_id ~= nil or not job.no.by)
   local known = danger or info.works and M.rebuild.finished(rec, job, ok, result)
   if not info.goal and not known and code ~= "growing" then
     P_core.tally(rec, info.what or job.describe, ok, result, info.upkeep or info.held_order or info.essential)
@@ -377,7 +378,7 @@ function M.finished(rec, job, ok, result)
     -- (A goal's is that goal's alone, the others go on; a step of the build order's own holds all of it a while.)
     local goal = info.goal_id and goals.get(rec.id, info.goal_id)
     if goal then failed.left(goals, rec, s.fails, goal, job, tostring(result))
-    elseif info.goal then s.pause_until = game.tick + 600 end
+    elseif info.goal or info.fix then s.pause_until = game.tick + 600 end
     return
   end
   -- A step that hung (jobs.lua's STEP_TICKS) is worth saying every time: it's the only sign of where.

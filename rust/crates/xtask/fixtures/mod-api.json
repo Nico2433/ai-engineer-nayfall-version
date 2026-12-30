@@ -1120,6 +1120,7 @@
     "gun_at": "function",
     "guns_along": "function",
     "help": "function",
+    "kept_ground": "function",
     "may": "function",
     "mine": "number",
     "outrun": "function",
