@@ -29,7 +29,7 @@ async fn past_worms(server: &Server) -> R<()> {
         "local r=storage.engineers[0] local e={E} local s=e.surface r.defense={{kit_on=false}} e.clear_items_inside() e.teleport({{0,0}}) \
          e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} e.health=e.max_health e.force.chart(s,{{{{-100,-100}},{{160,100}}}}) \
          for i=0,1 do local t=s.create_entity{{name='gun-turret',position={{90,4*i}},force=e.force}} t.insert{{name='firearm-magazine',count=100}} end \
-         storage.worms={{}} for _,y in ipairs({{2,16}}) do storage.worms[#storage.worms+1]=s.create_entity{{name='medium-worm-turret',position={{45,y}},force='enemy'}} end \
+         for _,y in ipairs({{2,16}}) do s.create_entity{{name='medium-worm-turret',position={{45,y}},force='enemy'}} end \
          for i=1,2 do local u=s.create_entity{{name='small-biter',position={{-14,i*2-3}},force='enemy'}} \
            u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.by_damage}} end rcon.print(1)"
     ))
@@ -38,8 +38,8 @@ async fn past_worms(server: &Server) -> R<()> {
     server
         .lua(&format!(
             "storage.ran={{near=999,worm=999,changes=0}} script.on_nth_tick(5,function() local e={E} local p=storage.ran if not (e and e.valid) then return end \
-             p.near=math.min(p.near,((e.position.x-90)^2+(e.position.y-2)^2)^0.5) for _,w in pairs(storage.worms) do if w.valid then \
-             p.worm=math.min(p.worm,((e.position.x-w.position.x)^2+(e.position.y-w.position.y)^2)^0.5) end end \
+             p.near=math.min(p.near,((e.position.x-90)^2+(e.position.y-2)^2)^0.5) for _,w in pairs(e.surface.find_entities_filtered{{type='turret',force='enemy'}}) do \
+             p.worm=math.min(p.worm,((e.position.x-w.position.x)^2+(e.position.y-w.position.y)^2)^0.5) end \
              local j=storage.engineers[0].job local to=j and j.to if to and p.to and to~=p.to then p.changes=p.changes+1 end p.to=to or p.to end) rcon.print(1)"
         ))
         .await?;
