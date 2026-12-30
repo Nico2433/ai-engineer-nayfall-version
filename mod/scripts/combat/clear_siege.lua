@@ -102,8 +102,8 @@ function stages.siege_prepare(rec, job)
   if #left == 0 then next_stage(job, "pick") return end -- (the last fell while it picked its turrets up)
   job.siege = job.siege or {moves = 0}
   local s = job.siege
-  local pos = siege_positions(e, left, {proto = plan.proto, bad = s.bad, ammo = plan.ammo, gun = plan.gun_name, range = plan.range, again = s.again})
-  s.again = nil
+  local pos = siege_positions(e, left, {proto = plan.proto, bad = s.bad, ammo = plan.ammo, gun = plan.gun_name, range = plan.range, again = s.again, from = job.judged_from})
+  s.again, job.judged_from = nil, nil
   if not (pos and pos.reached) then return finish(rec, job, s.tries and no_way(s) or "no turret could be placed at any spot round the nest") end
   s.way = pos.depth > pos.must and pos.way or nil
   job.siege.placed, job.siege.closing, job.siege.straight = false, nil, nil

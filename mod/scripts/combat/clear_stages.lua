@@ -174,6 +174,7 @@ function stages.pick(rec, job)
     end
     if plan.support and plan.support.fetch then
       job.support_fetched, job.fetching = true, plan.support.fetch
+      job.judged_from = {x = rec.entity.position.x, y = rec.entity.position.y} -- (the side it was judged from)
       next_stage(job, "siege_fetch")
     else next_stage(job, "siege_prepare") end
   elseif plan.method == "atomic" then next_stage(job, "atomic_go")

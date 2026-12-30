@@ -102,6 +102,7 @@ async fn fetch(
         "local r=storage.engineers[0] local j=r.job local o=storage.sup \
          if j and j.stage=='siege_fetch' then o.fetched=true j.plan.marked=true end {meddle} \
          if j and (j.stage=='siege_muster' or j.stage=='siege_fire') and o.fetched and o.kept==nil then o.kept=j.plan.marked==true end \
+         if j and j.stage=='siege_muster' and o.fetched and not o.turned then local f,t=j.first,j.stand o.turned=math.abs((math.deg(math.atan2(t.y-f.y,t.x-f.x)-math.atan2(-f.y,-f.x))+180)%360-180) end \
          if j and j.plan and j.plan.support then o.planned=j.plan.support.item end \
          for _,t in ipairs(j and j.siege and j.siege.support or {{}}) do if t.valid then o.dealt=math.max(o.dealt,t.damage_dealt) end end \
          local c=storage.chest o.turrets=c.get_item_count('mortar-turret') o.bombs=c.get_item_count('mortar-bomb') o.held=r.entity.get_item_count('mortar-turret') rcon.print(helpers.table_to_json(o))"
@@ -353,6 +354,11 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         case,
         lent["kept"] == json!(true) && gone["kept"] == json!(true),
         "after the trip, made or cut short, the siege goes on as planned and isn't judged afresh: {lent} {gone}"
+    );
+    check!(
+        case,
+        lent["turned"].as_f64().is_some_and(|t| t < 3.0),
+        "after the trip the nest is come at from the side it was judged from, not from the chest's: {lent}"
     );
     check!(
         case,
