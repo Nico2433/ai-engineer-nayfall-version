@@ -16,6 +16,7 @@ local goals = require("scripts.production.goals")
 local base_supply = require("scripts.job.base_supply")
 local supply = require("scripts.job.supply")
 local lines = require("scripts.production.lines")
+local words = require("scripts.words.init")
 local news = require("scripts.crew.news")
 local ledger = require("scripts.knowledge.goals_ledger")
 local kits = require("scripts.production.goal_kit")
@@ -202,7 +203,8 @@ function M.far_note(rec, item, per_minute, plain, order)
     -- (Of this ask, which is for normal ones: a ghost of a quality is fetched at it.)
     why = "this takes normal quality, not " .. left.quality
   elseif order then
-    why = why or left.death and "the way there may well kill me" or (left.off and (left.off .. " tiles off, farther than I go by myself for this: ") or "") .. "take it from there first"
+    why = why or left.death and words.say({code = "may_well_kill"})
+      or (left.off and (left.off .. " tiles off, farther than I go by myself for this: ") or "") .. words.say({code = "take_it_first"})
   else
     local lasts = ""
     if per_minute and per_minute > 0 then

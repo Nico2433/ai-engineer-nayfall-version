@@ -43,7 +43,6 @@ production/goals_view reason: goal.reason is a goal's status words (goals.block 
 production/goals_view t.reason: a task's code
 production/group_judge s.why: group_read writes sentences
 production/machine_off x.why: a tag: pollution, seeds
-production/outside why: supply.left answers sentences
 production/supply_goals g.reason: goal.reason is a goal's status words (goals.block says them)
 production/supply_goals pending.reason: goal.reason is a goal's status words (goals.block says them)
 production/supply_goals what: raise answers sentences

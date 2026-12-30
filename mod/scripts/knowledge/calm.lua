@@ -255,13 +255,13 @@ local function trip(e, to, own, died)
   if n > 0 then
     return "units", v, {code = "trip_units", n = n, within = M.corpse}
   end
-  if level == "death" then return level, v, "sure death (" .. M.seen(v) .. ")" end
+  if level == "death" then return level, v, {code = "trip_sure_death", because = M.sight(v)} end
   if level == "safe" then return nil, v end
   -- (Stronger too: what it has on pays less on this way than what it had on then would.)
   if died and not M.changed(died, v) and not (died.had and v.damage < 0.9 * estimate(e, to, true, list, nil, died.had).damage) then
     return "died", v, {code = "trip_died", worse = v.damage * 0.9 > died.damage, damage_then = died.damage, because = M.sight(v)}
   end
-  if own then return level, v, "a risky way (" .. M.seen(v) .. ")" end
+  if own then return level, v, {code = "trip_risky", because = M.sight(v)} end
   return nil, v, warning(v)
 end
 
