@@ -326,11 +326,18 @@ local RECIPE_SLICE = 1400
     for _, r in ipairs(p.raw) do
       add({kind = "SUPPLY", target = r.item, fluid = r.fluid, rate = round(r.rate), supplied = r.supplied, text = r.supplied and "from the base" or (r.source and r.source.text)})
     end
-    local blockers = {}
+    local blockers, said = {}, {}
     for _, e in ipairs(p.recipes) do
       local how, why, code = executor(e, p, goal)
       -- (No machine: the plan's own blocker says why.)
-      if not how and (e.machine or not p.blockers[1]) then blockers[#blockers + 1] = {code = code or "UNKNOWN_CAPABILITY", what = e.recipe, text = "the engineer " .. words.say(why)} end
+      if not how and (e.machine or not p.blockers[1]) then
+        -- (A reason once: every recipe of a line that can't be piped gives the line's.)
+        local reason = words.say(why.because or why)
+        if not said[reason] then
+          said[reason] = true
+          blockers[#blockers + 1] = {code = code or "UNKNOWN_CAPABILITY", what = e.recipe, text = "the engineer " .. words.say(why)}
+        end
+      end
       -- (A fluid line: what fluid_line.lua builds, kept on the goal.)
       if how == "fluid_line" then goal.fluid = why end
       add({kind = "BUILD", target = e.recipe, item = e.item, rate = round(e.rate), count = e.count, machine = e.machine, executor = how,
