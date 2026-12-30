@@ -49,6 +49,13 @@ function M.restore(rec)
   if ok then rec.defense.aim = nil else util.unexpected("putting back a spidertron's aim", err) end
 end
 
+-- Whether it is at work with spidertron `v`, so that its aim is the engineer's to switch: in its seat, or clearing or driving. (The clock
+-- below gives back one such a job has no part in.)
+function M.at_work(rec, v)
+  local job = rec.job
+  return rec.entity.vehicle == v or job ~= nil and (job.kind == "clear" or job.kind == "drive")
+end
+
 -- The engineer switches `v`'s aim; false with a vehicle whose targeting can't be read or set.
 function M.switch(rec, v, on)
   rec.defense = rec.defense or {}
