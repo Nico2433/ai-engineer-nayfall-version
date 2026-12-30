@@ -232,14 +232,6 @@ local function entry_of(kind, entity, inv, chest, drill, tiles)
   return entry
 end
 
--- Whether an engineer built the entity (its own rings and lines are left to it).
-local function engineers(entity)
-  for _, id in ipairs(util.engineer_order()) do
-    if by_type.own(storage.engineers[id], entity.unit_number) then return true end
-  end
-  return false
-end
-
 -- Whether burner drill `drill` is one of a ring, each dropping into the next and the last into the first; and the units it cost.
 local RING = 16
 local function in_ring(drill)
@@ -259,13 +251,13 @@ local function drill_source(drill)
   if to.type == "mining-drill" then
     if not drill.burner then return nil, 1 end
     local ring, cost = in_ring(drill)
-    local fuel = ring and not engineers(drill) and drill.get_fuel_inventory()
+    local fuel = ring and not by_type.anyones(drill) and drill.get_fuel_inventory()
     -- (Not for one or two coal: as many to give as it keeps, like the engineer's own loops.)
     if not fuel or fuel.get_item_count() < 2 * M.FLOOR.ring then return nil, cost + 1 end
     return entry_of("ring", drill, fuel), cost + 1
   end
   if to.type ~= "transport-belt" or drill.status ~= defines.entity_status.waiting_for_space_in_destination then return nil, 1 end
-  if engineers(to) then return nil, 2 end
+  if by_type.anyones(to) then return nil, 2 end
   local cost = 2
   for _, other in ipairs(drill.surface.find_entities_filtered{type = "mining-drill", force = drill.force, position = to.position, radius = M.DRILL_REACH}) do
     cost = cost + 1

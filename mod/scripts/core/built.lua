@@ -62,6 +62,13 @@ end
 
 -- Whether the building with unit number `unit` is one the engineer put up.
 function M.own(rec, unit) return (rec.built or {})[unit] ~= nil end
+-- Whether any engineer put `entity` up.
+function M.anyones(entity)
+  for _, rec in pairs(storage.engineers) do
+    if M.own(rec, entity.unit_number) then return true end
+  end
+  return false
+end
 -- That building, or nil when `unit` isn't one of its.
 function M.get(rec, unit) return (rec.built or {})[unit] end
 

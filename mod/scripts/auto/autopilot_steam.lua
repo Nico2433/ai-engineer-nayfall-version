@@ -199,14 +199,6 @@ local function boiler_feed(e, at, a, built)
   return parts
 end
 
--- Whether an engineer put `entity` up (any of them: what one planned is in the other's way too).
-local function engineers_own(entity)
-  for _, id in ipairs(util.engineer_order()) do
-    if by_type.own(storage.engineers[id], entity.unit_number) then return true end
-  end
-  return false
-end
-
 -- The parts still to build for the next growth step, or nil and why there's none. First a second engine on
 -- the first boiler, then rows, each a few tiles further back where it fits (a belt or pole of the coal
 -- line may be in the first spot).
@@ -241,7 +233,7 @@ local function power_parts(rec, s)
         for _, t in ipairs(answer.things) do
           local b = t.entity
           -- Only the engineers' own poles (a player's are left alone, and a goal's, which it would put back there).
-          local to = b.type == "electric-pole" and b.name == POLE and engineers_own(b) and not ledger.of_goal(b.unit_number) and pole_bypass(e, b, avoid)
+          local to = b.type == "electric-pole" and b.name == POLE and by_type.anyones(b) and not ledger.of_goal(b.unit_number) and pole_bypass(e, b, avoid)
           if not to then return false, why end
           moves[#moves + 1] = {from = b.position, to = to}
           for _, p in ipairs(to) do avoid[#avoid + 1] = {{p.x - 0.5, p.y - 0.5}, {p.x + 0.5, p.y + 0.5}} end
