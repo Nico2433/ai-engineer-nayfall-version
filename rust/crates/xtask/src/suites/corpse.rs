@@ -319,6 +319,8 @@ async fn body(server: &Server) -> R<()> {
     server
         .lua("storage.test_worm=game.surfaces[1].create_entity{name='behemoth-worm-turret', position={125,0}, force='enemy'} rcon.print(1)")
         .await?;
+    // (Nor does this one: what was kept of who is about goes.)
+    mod_ctx(server, "storage.kept_about=nil").await?;
     let walk = feed.game.tool("walk_to", json!({"x": 121, "y": 0})).await?;
     check!(
         "corpse/walk-hint",
