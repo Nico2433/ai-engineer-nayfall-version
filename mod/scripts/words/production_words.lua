@@ -22,6 +22,16 @@ local function ask(rate)
   return rate and ("; ask for at most " .. rates.rate_text_down(rate)) or ""
 end
 
+-- What a column's refusal adds when spots froze (`heat`: site.heat_help's words).
+local function froze(heat)
+  if not heat then return "" end
+  return " that stays warm (the ground freezes machines here away from heat, and I don't lay heat pipes: heat a clear spot first" .. heat .. ")"
+end
+
+local function resume_at(r)
+  return r.site and "" or "; name an open spot: goal resume with x, y"
+end
+
 local function no_graph_for(r)
   return "can't build a graph for " .. rates.rate_text(r.rate) .. " of " .. r.item .. ": "
 end
@@ -508,6 +518,63 @@ return {
   end,
   line_recipe_changed = function()
     return "planning the line's parts changed its recipe, so it's built as cells fed by hand"
+  end,
+  -- A column's place (cells_search.lua). `size`: the area's length, 7 wide.
+  pipe_taken_out = function(r)
+    return "the pipe joining your " .. r.fluid .. " line was taken out; it isn't laid again for this goal"
+  end,
+  column_needs_both = function(r)
+    return "a column that needs both power poles and " .. r.fluid .. " pipes isn't built yet"
+  end,
+  net_unknown = function(r)
+    return "what the " .. r.what .. " on it takes can't be told"
+  end,
+  net_spares = function(r)
+    return "it spares " .. rates.per_s(r.spare) .. " of the " .. rates.per_s(r.wanted) .. " a second wanted"
+  end,
+  no_fluid_line = function(r, to, say)
+    return "no " .. r.fluid .. " line of yours near home to join" .. (r.because and (": " .. say(r.because, to)) or "")
+  end,
+  column_beside_search = function(r)
+    return "looking for a clear spot for the " .. r.item .. " machines beside your " .. r.fluid .. " line"
+  end,
+  column_no_area_beside = function(r)
+    return "there's no clear area for the " .. r.item .. " machines within " .. r.runs .. " pipes of your " .. r.fluid .. " line" .. froze(r.heat)
+  end,
+  column_no_pipe = function(r)
+    return "no pipe can be made here yet for the " .. r.fluid .. " of the " .. r.item .. " machines"
+  end,
+  column_output_unfaced = function(r)
+    return "the " .. r.machine .. "'s " .. r.fluid .. " output can't face the column"
+  end,
+  column_supply_search = function(r)
+    return "looking for a clear spot for the " .. r.item .. " machines and their " .. r.fluid .. " supply"
+  end,
+  column_no_area_supply = function(r)
+    return "there's no clear area near home for the " .. r.item .. " machines and their " .. r.fluid .. " supply" .. froze(r.heat)
+  end,
+  column_search = function(r)
+    return "looking for a clear spot for the " .. r.item .. " machines" .. (r.cold and " that stays warm" or "")
+  end,
+  column_no_area_seen = function(r)
+    local where, cold = r.site and "the site" or "home", r.cold
+    return "there's no clear 7x" .. r.size .. " area near " .. where ..
+      (cold and (" that stays warm (machines freeze here away from heat; " ..
+        (cold.lava and ("the nearest lava is " .. cold.lava .. " tiles from home") or "no lava within 96 tiles of home") ..
+        ", and no 7x" .. cold.stretch .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns; " ..
+        "clear the rock plants and buildings along that shore, or heat a clear spot near " .. where .. ":" .. cold.heat .. ")") or "")
+  end,
+  no_powered_pole = function()
+    return "there's no powered pole to connect to"
+  end,
+  column_no_pole_way = function(r)
+    return "no way for poles to a clear 7x" .. r.size .. " area near the power network (water, cliffs, buildings or ground others hold)" .. resume_at(r)
+  end,
+  column_no_area_power = function(r)
+    return "there's no clear 7x" .. r.size .. " area near the power network" .. froze(r.heat) .. resume_at(r)
+  end,
+  column_fewer = function(r)
+    return "no room for all the " .. r.item .. " machines; looking for room for fewer"
   end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..

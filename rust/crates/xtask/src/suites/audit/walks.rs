@@ -374,6 +374,25 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           {{code = "belt_line_no_room", drills = 4, drill = "drill", furnaces = 8, furnace = "furnace", resource = "coal", tries = 5, tried = 800, total = 10},
             "there's no room for 4 drills in a row facing a belt with 8 furnaces beside it on the coal near home (5 layouts tried)"},
           {{code = "line_recipe_changed"}, "planning the line's parts changed its recipe, so it's built as cells fed by hand"},
+          {{code = "pipe_taken_out", fluid = "water"}, "the pipe joining your water line was taken out; it isn't laid again for this goal"},
+          {{code = "column_needs_both", fluid = "water"}, "a column that needs both power poles and water pipes isn't built yet"},
+          {{code = "no_fluid_line", fluid = "water", because = {code = "net_unknown", what = "pump"}}, "no water line of yours near home to join: what the pump on it takes can't be told"},
+          {{code = "no_fluid_line", fluid = "steam", because = {code = "net_spares", spare = 60, wanted = 120}}, "no steam line of yours near home to join: it spares 1 of the 2 a second wanted"},
+          {{code = "column_beside_search", item = "iron-plate", fluid = "water"}, "looking for a clear spot for the iron-plate machines beside your water line"},
+          {{code = "column_no_area_beside", item = "iron-plate", runs = 6, fluid = "water"}, "there's no clear area for the iron-plate machines within 6 pipes of your water line"},
+          {{code = "column_no_pipe", fluid = "water", item = "iron-plate"}, "no pipe can be made here yet for the water of the iron-plate machines"},
+          {{code = "column_output_unfaced", machine = "boiler", fluid = "steam"}, "the boiler's steam output can't face the column"},
+          {{code = "column_supply_search", item = "iron-plate", fluid = "water"}, "looking for a clear spot for the iron-plate machines and their water supply"},
+          {{code = "column_no_area_supply", item = "iron-plate", fluid = "water", heat = ": x"},
+            "there's no clear area near home for the iron-plate machines and their water supply that stays warm (the ground freezes machines here away from heat, and I don't lay heat pipes: heat a clear spot first: x)"},
+          {{code = "column_search", item = "iron-plate", cold = true}, "looking for a clear spot for the iron-plate machines that stays warm"},
+          {{code = "column_no_area_seen", size = 12}, "there's no clear 7x12 area near home"},
+          {{code = "column_no_area_seen", size = 12, site = true, cold = {stretch = 6, heat = " x"}},
+            "there's no clear 7x12 area near the site that stays warm (machines freeze here away from heat; no lava within 96 tiles of home, and no 7x6 stretch of its shore or of a heat source is clear and warm in any of the 8 turns; clear the rock plants and buildings along that shore, or heat a clear spot near the site: x)"},
+          {{code = "no_powered_pole"}, "there's no powered pole to connect to"},
+          {{code = "column_no_pole_way", size = 12}, "no way for poles to a clear 7x12 area near the power network (water, cliffs, buildings or ground others hold); name an open spot: goal resume with x, y"},
+          {{code = "column_no_area_power", size = 12, site = true}, "there's no clear 7x12 area near the power network"},
+          {{code = "column_fewer", item = "iron-plate"}, "no room for all the iron-plate machines; looking for room for fewer"},
           {{code = "wrong_side", heading = "east", left = "north", right = "south", want = "west"}, "the bus heads east, so a block stands north or south of it, not west. Ask again with one of those sides"},
           {{code = "no_join_end", to = {fluid = "light-oil", entity = "chemical-plant", at = {x = 1, y = 2}}}, "no free tile beside the light-oil net of the chemical-plant at {x = 1, y = 2} to join"},
           {{code = "row_room_taken", count = 2, machine = "chemical-plant"}, "the room for the row of 2 chemical-plant was taken by other goals each time it was planned"},
@@ -475,7 +494,7 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           mod('autopilot_helpers').H, {}, {item = "iron-gear-wheel", site = {x = 0, y = 0}})
         piped.fluid = was
         assert(ok, tostring(c))
-        assert(not c and not searching and code == "NO_FLUID" and why == "no steam line of yours near home to join", serpent.line({c, why, searching, code}))"#,
+        assert(not c and not searching and code == "NO_FLUID" and why.code == "no_fluid_line" and why.fluid == "steam" and not why.because, serpent.line({c, why, searching, code}))"#,
     )
     .await?;
 

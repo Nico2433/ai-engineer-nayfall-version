@@ -20,7 +20,7 @@ const FIELD: &str = r#"
       of[name] = function(...) n = n + 1 return real(...) end
       local ok, err = pcall(function()
         repeat n, calls = 0, calls + 1 got, more = fn() assert(n <= limit, name .. ": " .. n .. " in one call")
-        until more ~= true and not (type(more) == "string" and more:find("looking for a clear spot", 1, true)) or calls > 2000
+        until more ~= true and not (type(more) ~= "boolean" and more and mod('words.init').say(more):find("looking for a clear spot", 1, true)) or calls > 2000
       end)
       of[name] = real
       assert(ok, err) assert(calls <= 2000, "it never ends")
