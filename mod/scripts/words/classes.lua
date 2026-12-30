@@ -9,7 +9,7 @@ local CLASSES = {
     line_planning = true, fluid_line_planning = true, outpost_planning = true, column_beside_search = true, column_supply_search = true,
     column_search = true, coal_belt_planning = true, ore_lines_planning = true, steam_shore_search = true,
     lab_spot_search = true, electric_spot_search = true, radar_spot_search = true, base_unread = true,
-    looking_through = true, drill_spot_search = true}, phrases = {"looking for a clear spot", "looking through the base for "}},
+    drill_spot_search = true}, phrases = {"looking for a clear spot", "looking through the base for "}},
   -- Nothing here will give it however long it is waited for.
   permanent = {codes = {only_burns_itself = true}, phrases = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}},
   -- What it needs is made of itself.

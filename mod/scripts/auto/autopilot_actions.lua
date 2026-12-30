@@ -167,7 +167,7 @@ end
 local function from_stock(rec, name, count, dig)
   if not (rec and prototypes.item[name]) then return nil end
   local src, told = supply.find(rec, name, "normal", count, {row = "far"})
-  if src == "scanning" then return nil, {code = "looking_through", item = name} end
+  if src == "scanning" then return nil, {code = "base_unread", item = name} end
   if told and base_supply.tell_due(rec, name) then tell(rec, told) end
   if not src or dig and src.tier == 4 and sooner_dug(rec, src, name, count, dig.home) then return nil end
   if src.own then
