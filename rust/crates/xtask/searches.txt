@@ -21,7 +21,7 @@
 1 G combat/clear_estimate: a free spot to run to from a blast
 1 G combat/clear_siege: room at the fall-back spot
 1 G combat/clear_siege_spot: ground to stand on at its stand and waiting spot
-2 G combat/clear_walk: free spots to stand and to put a turret
+3 G combat/clear_walk: free spots to stand and to put a turret, bodies a turret would be put onto
 4 G combat/guards: what of ours stands at a place it guards, empty turrets too (arms.defenders answers only for those that can fire), and in an ordered ring round it
 5 G combat/defense_artillery: which guns the force has here, free spots for them
 3 G combat/defense_fortify: what its ring holds: walls, turrets

@@ -95,16 +95,16 @@ local function came_short(rec, st, failed)
   local short = step.count - (rec.entity.get_item_count(step.item) - (st.had or 0))
   if short <= 0 or not failed and rec.entity.get_main_inventory().get_insertable_count(step.item) == 0 then return false end
   st.out[step.expect_unit or step.from.unit] = true
-  st.asking = {short = short, since = game.tick, failed = failed}
+  st.asking = {short = short, failed = failed}
   return true
 end
 
 -- What is still short is asked of supply.where again, with the takes still to come, which make way for the new ones. "wait" while the base is
 -- being looked through, true when the round goes on with them, false when no round brings it all.
 local function ask_again(rec, st)
-  local asking, n = st.asking, st.asking.short
+  local n = st.asking.short
   for _, step in ipairs(st.steps) do n = n + step.count end
-  local long = game.tick - asking.since > jobs_supply.SUPPLY_SCAN_TICKS
+  local long = supply.look_over(rec)
   local a = st.asks < ASKS and supply.where(rec, {item = st.item, need = n, row = st.row, exclude = st.out, near = not st.far, anyway = long})
   if a and a.state == "wait" and not long then return "wait" end
   st.asking = nil
@@ -231,13 +231,10 @@ local function errands(rec, job, st)
   end
   local a = supply.where(rec, {item = st.item, need = short, row = st.row, exclude = st.visited, been = been(st), long = true, after = true, trips = st.trips, by = st.by})
   if a.state == "wait" then
-    -- (Each look gets SUPPLY_SCAN_TICKS from when its scan started.)
-    st.scan_from = st.scan_from or game.tick
-    if game.tick - st.scan_from <= jobs_supply.SUPPLY_SCAN_TICKS then return false end
+    if not supply.look_over(rec) then return false end
     st.changed = "the base was still being looked through"
     return true
   end
-  st.scan_from = nil
   if not a.lines[1] then return true end
   -- (What is farther off comes as a round of takes.)
   if a.round then

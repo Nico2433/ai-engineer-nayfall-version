@@ -7,6 +7,7 @@ local D = {}
 -- Who asks, and what that lets it do. `own`, `given`, `force`: whose places near it are asked; `far`: what is farther off, when nothing nearer brings it
 -- all and the walk is worth it (`far = "part"`: also when it brings only a part of it; `least`: when what lies farther off brings that many). `keeps`, `put_away` = "left": what a chest keeps for what it feeds, and what an order had it put there, stay.
 -- `again`: the row a take that fell short is asked again by, where it isn't its own. (One for each way it was asked before; they go with their askers.)
+-- `machines = "left"`: what a chest keeps for what it feeds, its own machines keep too (what an arm takes on to a machine that needs it).
 -- `calm`: a far place whose way is sure death isn't gone to.
 -- `given = "anywhere"`: a given place is gone to however far, and not where the way there is sure death. `kit = "given"` (rounds): the kit chests count among them.
 -- `kit = "first"` or "last": a kit chest comes before or after all else (`last`: only for its owner's ask), not among what was given. (No gathering has one: the gatherer lists none.) `waits`: it stands at a maker for its share. `belts = "left"`: a chest of its own keeps what an arm takes from it onto a belt too. `says`: a take that empties such a chest names the machine left without. `lists = false`: of these two a list of takes has neither. For the long way alone (D.long): `beside`: it goes at all only when a given chest or the force has some.
@@ -27,8 +28,8 @@ D.ROWS = {
   -- a craft somebody asked for: a given chest at any distance, what a chest keeps for what it feeds taken and the machine named (`says`),
   -- its own machine that is making a part waited at, the kit chest last
   craft_order = {own = true, given = "anywhere", force = true, far = true, calm = true, kit = "last", waits = true, says = true},
-  build = {own = true, given = true, force = true, far = true, keeps = "left", belts = "left", put_away = "left", calm = true}, -- its own works' parts
-  build_order = {own = true, given = true, force = true, far = "part", keeps = "left", belts = "left", calm = true}, -- a player's ghosts
+  build = {own = true, given = true, force = true, far = true, keeps = "left", machines = "left", belts = "left", put_away = "left", calm = true}, -- its own works' parts
+  build_order = {own = true, given = true, force = true, far = "part", keeps = "left", machines = "left", belts = "left", calm = true}, -- a player's ghosts
   feed = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true}, -- its goals' labs and machines
   feed_order = {own = true, given = true, force = true, far = "part", least = 20, keeps = "left", calm = true}, -- a player's standing order (keep-fed)
   fuel = {own = true, given = true, force = true, far = "part", least = 20, keeps = "left", put_away = "left", calm = true}, -- keep-fed's fuel

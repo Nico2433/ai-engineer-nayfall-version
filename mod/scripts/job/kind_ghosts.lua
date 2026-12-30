@@ -27,6 +27,7 @@ local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local ground = require("scripts.job.ground")
 local geometry = require("scripts.core.geometry")
 local site = require("scripts.knowledge.site")
+local parts = require("scripts.knowledge.parts")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable, ghost_foot = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable, jobs_ghost_rules.ghost_foot
 local STOOD_WAIT = 10 * 60 -- somebody else standing on a ghost is waited for this long
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
@@ -67,30 +68,32 @@ local function patch_raw(rec, need, stock)
   return out, other
 end
 
--- Whether what ghost entry `g` planned stands there now (built by someone else; jobs from older saves have no `tile`).
+-- Whether what ghost entry `g` planned, or what can take its place, stands there now (built by someone else; jobs from older saves have
+-- no `tile`).
 local function stands(e, g)
   if not g.pos then return false end
   if g.tile or not prototypes.entity[g.name] then
     local tile = util.tile(e.surface, g.pos.x, g.pos.y)
     return tile ~= nil and tile.name == g.name
   end
-  return util.standing(e.surface, e.force, g.name, g.pos, 0.5) ~= nil
+  return parts.stands_at(e.surface, e.force, g.name, g.pos, nil, 0.5) ~= nil
 end
 
-local function spot(name, p) return name .. "@" .. math.floor(p.x) .. "," .. math.floor(p.y) end
+-- (By the tile alone: the robots may build what takes the planned one's place.)
+local function spot(p) return math.floor(p.x) .. "," .. math.floor(p.y) end
 
 -- The player whose order the ghosts are built by; nil: the engineer's own work (`goal`: a goal's, else a build order's).
 local function orderer(rec, goal)
   return not (goal or jobs_policy.by_build_order(rec)) and rec.owner or nil
 end
 
--- Construction robots built `name` at `position` (events_build): a ghost job under way on that surface remembers it was theirs.
-function M.note_robot_build(surface_index, name, position)
+-- Construction robots built something at `position` (events_build): a ghost job under way on that surface remembers it was theirs.
+function M.note_robot_build(surface_index, position)
   for _, rec in pairs(storage.engineers or {}) do
     local job = chain.find(rec, function(j) return j.kind == "ghosts" end)
     if job and rec.entity and rec.entity.valid and rec.entity.surface.index == surface_index then
       job.robot_built = job.robot_built or {}
-      job.robot_built[spot(name, position)] = true
+      job.robot_built[spot(position)] = true
     end
   end
 end
@@ -98,7 +101,7 @@ end
 -- Ghost entry `g` is no more and the engineer didn't build it: counted as the robots' work, somebody else's, or taken away.
 local function count_gone(rec, job, g)
   if not g.pos then return end -- (a job from an older save)
-  local into = not stands(rec.entity, g) and "removed" or (job.robot_built or {})[spot(g.name, g.pos)] and "by_robots" or "by_others"
+  local into = not stands(rec.entity, g) and "removed" or (job.robot_built or {})[spot(g.pos)] and "by_robots" or "by_others"
   job[into] = job[into] or {}
   job[into][g.name] = (job[into][g.name] or 0) + 1
 end

@@ -39,7 +39,7 @@ guard.on(defines.events.on_built_entity, function(event)
   tower_built(event)
 end)
 guard.on(defines.events.on_robot_built_entity, function(event)
-  jobs.note_robot_build(event.entity.surface_index, event.entity.name, event.entity.position)
+  jobs.note_robot_build(event.entity.surface_index, event.entity.position)
   built.replaced(event.entity)
   parts.robot_built(event.entity)
   parts.built(event.entity)
@@ -48,7 +48,7 @@ guard.on(defines.events.on_robot_built_entity, function(event)
   tower_built(event)
 end)
 guard.on(defines.events.on_robot_built_tile, function(event)
-  for _, tile in ipairs(event.tiles) do jobs.note_robot_build(event.surface_index, event.tile.name, tile.position) end
+  for _, tile in ipairs(event.tiles) do jobs.note_robot_build(event.surface_index, tile.position) end
 end)
 -- An upgrade of an engineer's building leaves it the engineer's (core/built.lua): by hand it is built over; by robots it is
 -- mined and the new one built in the same tick (below).

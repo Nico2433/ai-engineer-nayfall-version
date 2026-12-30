@@ -3610,7 +3610,6 @@
   },
   "jobs_supply": {
     "SUPPLY_RADIUS": "number",
-    "SUPPLY_SCAN_TICKS": "number",
     "barred": "function",
     "kind_supply": "table",
     "kit": "function",

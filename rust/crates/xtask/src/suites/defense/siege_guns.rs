@@ -34,6 +34,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("siegeshut") {
         session.server(options(), siege_shut).await?;
     }
+    if wanted("siegeunder") {
+        session.server(options(), siege_under).await?;
+    }
     if wanted("siegesecond") {
         session.server(options(), siege_second).await?;
     }
@@ -618,6 +621,32 @@ pub(super) async fn siege_shut(server: &Server) -> R<()> {
             && last == "1"
             && held >= 14.0,
         "shut in a third time: it says so and leaves nothing of its own: {turrets} standing, {held} held, nest left {last}, {ended}"
+    );
+    Ok(())
+}
+
+/// The battery goes up round a body that stands off the middle of its tile: the game moves a turret two tiles wide half a tile off
+/// the free spot found for it, and none may land on that body, which could then neither walk nor get a path. (Here hurt once the
+/// battery is up: the walk back to safety is what ended a clear with "No path to".)
+pub(super) async fn siege_under(server: &Server) -> R<()> {
+    let case = "defense/siegeunder";
+    let set = "local r=storage.engineers[0] local e=r.entity local j=r.job local s=e.surface \
+        local function off(p) return math.sqrt((e.position.x-p.x)^2+(e.position.y-p.y)^2) end \
+        if storage.safe then if j and j.stage~='over' then rcon.print('') return end storage.short=off(storage.safe) \
+        rcon.print(storage.shot..', it stops '..math.floor(storage.short)..' short of safety') return end \
+        if j and j.stage=='siege_approach' and not storage.moved then storage.moved=true local x,y=math.floor(j.stand.x),math.floor(j.stand.y) \
+        e.teleport({x+0.6,y+0.7}) j.stand={x=x+0.6,y=y+0.7} j.at={x=x+0.6,y=y+0.7} end \
+        if not (j and j.stage=='siege_fire') then rcon.print('') return end \
+        storage.over=s.count_entities_filtered{type='ammo-turret',area=e.bounding_box} storage.last=j.group[1] storage.safe=j.safe \
+        storage.shot=#j.turrets..' turrets, '..storage.over..' of them on the body' \
+        settings.global['ai-engineer-teleport-when-stuck']={value=false} e.health=e.max_health*0.2 rcon.print('')";
+    let (_, _, _, ended) = laid_over(server, case, set).await?;
+    let got = modl(server, "rcon.print(storage.over..' '..storage.short)").await?;
+    let (over, short) = got.trim().split_once(' ').unwrap_or_default();
+    check!(
+        case,
+        over == "0" && short.parse::<f64>().is_ok_and(|d| d <= 3.0) && !ended.contains("No path"),
+        "no turret on the body, and it gets back to safety: {over} on it, {short} short of the spot, {ended}"
     );
     Ok(())
 }

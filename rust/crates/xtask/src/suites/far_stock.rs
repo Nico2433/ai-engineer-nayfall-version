@@ -18,6 +18,7 @@ mod quality;
 mod resumed;
 mod said;
 mod scenes;
+mod second;
 mod theirs;
 mod trips;
 mod unread;
@@ -219,6 +220,13 @@ async fn body(server: &Server) -> R<()> {
             .await?;
         ghosts::cases(server).await?;
         println!("FAR STOCK TEST PASSED: ghosts only");
+        return Ok(());
+    }
+    if crate::case::selector("CASE").is_some_and(|c| c == "second") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        second::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: second only");
         return Ok(());
     }
     if crate::case::selector("CASE").is_some_and(|c| c == "look") {
@@ -438,6 +446,7 @@ async fn body(server: &Server) -> R<()> {
     gate::cases(server).await?;
     works::cases(server).await?;
     choice::cases(server).await?;
+    second::cases(server).await?;
     said::cases(server).await?;
     walks::cases(server).await?;
     asked::cases(server).await?;
