@@ -192,7 +192,6 @@ M.autonomous_total = P_routes.autonomous_total
 M.carry_out = P_routes.carry_out
 M.general = P_routes.general
 M.goal_making = P_routes.goal_making
-M.held = P_routes.held
 M.is_scale = P_routes.is_scale
 M.machines_working = P_routes.machines_working
 M.player_goal_for = P_routes.player_goal_for
