@@ -138,10 +138,6 @@ function M.migrate()
   end
   -- (Until 0.3.0 the goals' watch kept a list of its chests on each engineer.)
   for _, rec in pairs(storage.engineers) do rec.outside_chests = nil end
-  -- (Until 0.3.0 what a bus refusal was told by was its sentence: told already, whatever it now says.)
-  for _, r in pairs(storage.bus_refused or {}) do
-    if type(r.said) == "string" and r.said:find(" ", 1, true) then r.said = true end
-  end
   storage.schema = M.SCHEMA
 end
 
