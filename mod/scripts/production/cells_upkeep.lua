@@ -321,7 +321,7 @@ function P.init(M, shared)
       goals.touch(goal, rec.id)
     else
       goal.plan_doubled = true
-      goals.block(rec, goal, "LAYOUT_CONFLICT", twice .. "; to try again: resume goal " .. goal.id)
+      goals.block(rec, goal, "LAYOUT_CONFLICT", words.wrap(twice, {code = "resume_to_retry", goal = goal.id}))
     end
     return twice
   end
@@ -364,9 +364,9 @@ function P.init(M, shared)
       if fg then
         goal.farm_fed = goal.farm_fed or {}
         goal.farm_fed[st.item] = fg.id
-        why = "the farm " .. fg.id .. " is growing " .. st.item .. " (its tower plants and harvests; the engineer carries the harvest)"
+        why = {code = "farm_growing", goal = fg.id, item = st.item}
       elseif no_farm and why then
-        local no = tostring(no_farm):sub(1, 200)
+        local no = words.say(no_farm):sub(1, 200)
         why = words.wrap(why, {code = "no_farm_yet", no_farm = no})
       end
     end

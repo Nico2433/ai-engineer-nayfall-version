@@ -23,6 +23,8 @@ Data decides, words only tell (docs/architecture.md).
 | `words/bounded.lua` | What a bounded site search adds to its refusal (`core/layout` gives it on) |
 | `words/auto_words.lua` | The templates of auto/'s codes |
 | `words/production_words.lua` | The templates of production/'s codes |
+| `words/goal_words.lua` | The templates of why a goal is blocked or not as asked: blocks, outposts, farms |
+| `words/by_hand.lua` | How to mine by hand, offered where no outpost can be built |
 | `words/line_words.lua` | The templates of a fluid line's codes: its diagnosis and layout search |
 
 ## core: shared helpers, reached through `util`

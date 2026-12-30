@@ -4,6 +4,8 @@
 //! codes whose sentence still stands beside them are named in `BESIDE`.
 //!
 //! Not seen: a sentence kept or read under another name than a reason's, one built in a variable and then returned,
+//! a refusal returned alone (a function that answers nil when all is well and a sentence when it refuses: telling it
+//! takes a parser; `outside.refusal`, the refusals of `job/jobs_chests` and `jobs_place_spot`),
 //! and a bare code string.
 use crate::counted::{Of, Rule};
 use crate::{R, server::root};

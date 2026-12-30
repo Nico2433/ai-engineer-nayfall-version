@@ -2,12 +2,7 @@
 local rates = require("scripts.words.rate_text")
 local pos_text = require("scripts.words.pos_text")
 local bounded = require("scripts.words.bounded").bounded
-
--- (`drill`: the item to put down, where one is known.)
-local function by_hand(drill)
-  return "; by hand instead: place (item " .. (drill or "a drill that mines it") .. ", on the patch, output = \"chest\"), " ..
-    "one drill and chest, not an outpost: you keep it fueled or powered, no rate promised"
-end
+local by_hand = require("scripts.words.by_hand")
 
 local function a_bus(r)
   return "a bus is two belts or more side by side, going the same way, at most " .. r.gap .. " free tiles apart, each " .. r.run .. " tiles or longer"

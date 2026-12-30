@@ -7,6 +7,7 @@ local sorted = require("scripts.core.sorted")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
 local base_supply = require("scripts.job.base_supply")
+local words = require("scripts.words.init")
 
 local P = {}
 
@@ -14,7 +15,7 @@ function P.init(M)
   -- What a goal whose part has something on its spot, which stays, answers: nil and why. One being built is blocked (no nest is blamed for
   -- it); a finished one only says it.
   function M.ground_taken(rec, goal, why)
-    why = why .. ": clear it, then resume goal " .. goal.id
+    why = words.wrap(why, {code = "ground_taken_resume", goal = goal.id})
     goal.ground_taken = game.tick
     if goal.status == "ACTIVE" then M.block(rec, goal, "NO_PLACEMENT", why) end
     return nil, why

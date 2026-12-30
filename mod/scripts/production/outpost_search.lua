@@ -109,13 +109,6 @@ function P.init(M, shared)
     return rings.step(surface, O.resource, O.seed_from, O.at and {GIVEN} or SEED_RADII, O, nests)
   end
 
-  -- The hand-built way round a blocker, said only for a resource a drill mines without a fluid into items. It is one drill
-  -- and a chest: not an outpost, and nothing fuels, powers or measures it.
-  local function by_hand(drill)
-    return "; by hand instead: place (item " .. (drill or "a drill that mines it") .. ", on the patch, output = \"chest\"), " ..
-      "one drill and chest, not an outpost: you keep it fueled or powered, no rate promised"
-  end
-
   -- Why (a reason) an outpost takes none of a resource with these products, or nil when it is the one item it handles.
   local function product_blocker(name, products)
     if #products == 0 then return {code = "mine_no_products", name = name} end
@@ -196,8 +189,8 @@ function P.init(M, shared)
       goals.block(rec, goal, "UNSUPPORTED", mixed)
     elseif not any_within(surface, res.name, at, args.x and GIVEN or SEED_RADII[#SEED_RADII]) then
       goals.block(rec, goal, "NO_PATCH", args.x
-        and ("no " .. res.name .. " within " .. GIVEN .. " tiles of (" .. math.floor(args.x) .. "," .. math.floor(args.y) .. ")")
-        or ("no " .. res.name .. " patch within " .. SEED_RADII[#SEED_RADII] .. " tiles of " .. serpent.line(util.pos(at)) .. " on " .. surface.name))
+        and {code = "no_patch_at", name = res.name, tiles = GIVEN, x = math.floor(args.x), y = math.floor(args.y)}
+        or {code = "no_patch_round", name = res.name, tiles = SEED_RADII[#SEED_RADII], at = util.pos(at), surface = surface.name})
     end
     return goal, false
   end
@@ -355,7 +348,7 @@ function P.init(M, shared)
       if not ins then
         -- (No electric inserter to be had: the same as no power.)
         if to_burner(goal, "no electric inserter can be made here") then return "again" end
-        return no("NO_POWER_OR_FUEL", "no electric inserter can be made here for the outlet, and no burner drills work out either")
+        return no("NO_POWER_OR_FUEL", {code = "no_outlet_arm"})
       end
       O.kit_ins = ins
       return "more"
@@ -368,7 +361,7 @@ function P.init(M, shared)
       O.kit_ins, O.kit_step = nil, nil
     else
       if kitb.pole or not prototypes.entity[kitb.inserter].burner_prototype then
-        return no("NO_POWER_OR_FUEL", "no burner inserter can be made here to feed the " .. drill.item .. "s their " .. fuel)
+        return no("NO_POWER_OR_FUEL", {code = "no_fuel_arm", drill = drill.item, fuel = fuel})
       end
       kit = kitb
     end
@@ -382,16 +375,14 @@ function P.init(M, shared)
     -- than both inserters take: never clamped to one.)
     local most = math.min(MAXN, math.floor(cap / per + 1e-9), O.belt_most or MAXN)
     if most < 1 then
-      return no("RATE_LIMIT", "one " .. drill.item .. " mines " .. string.format("%.2f", per) .. " " .. O.product .. "/s, more than the two " .. kit.inserter ..
-        "s into one chest take off the belt (" .. string.format("%.2f", cap) .. "/s): no outpost of this drill can be built here yet")
+      return no("RATE_LIMIT", {code = "one_drill_too_much", drill = drill.item, per = per, product = O.product, arm = kit.inserter, cap = cap})
     end
     if O.drills_asked then n = O.drills_asked
     elseif O.whole then n = most
     else n = math.max(1, rates.whole(O.rate_s / per)) end
     if n > most then
-      return no("RATE_LIMIT", n .. " " .. drill.item .. "s mine " .. string.format("%.2f", n * per) .. " " .. O.product .. "/s, more than one outpost's chest takes (" ..
-        (most < MAXN and ("the two " .. kit.inserter .. "s into it move " .. string.format("%.2f", cap) .. "/s") or (MAXN .. " drills")) ..
-        "): ask for at most " .. string.format("%.2f", most * per) .. "/s (" .. most .. " drills)")
+      return no("RATE_LIMIT", {code = "drills_too_much", n = n, drill = drill.item, total = n * per, product = O.product,
+        arm = most < MAXN and kit.inserter or nil, cap = cap, maxn = MAXN, most_rate = most * per, most = most})
     end
     -- (The belt: a call to itself, the first time it asks what can be made it is long.)
     if not O.kit_belt then
@@ -403,7 +394,7 @@ function P.init(M, shared)
           return "more"
         end
         -- (No belt at all keeps the code RATE_LIMIT, one of those the tool's description lists.)
-        if bcode == "NO_BELT" then bwhy = "no belt available (a lower rate won't help): " .. bwhy .. by_hand(drill.item) end
+        if bcode == "NO_BELT" then bwhy = {code = "no_belt_for_mine", because = bwhy, drill = drill.item} end
         return no("RATE_LIMIT", bwhy)
       end
       O.kit_belt = belt
@@ -420,7 +411,7 @@ function P.init(M, shared)
       local rx, ry = rot(vx, vy, side == 1 and 2 or 0)
       local cy = side == 1 and w / 2 or (w + 1 + w / 2)
       if math.floor(cy + ry) ~= w then
-        return no("NO_ROOM", "a " .. drill.item .. " doesn't drop onto a belt beside it (its drop point is off the belt row)")
+        return no("NO_ROOM", {code = "drop_off_belt", drill = drill.item})
       end
       drop[side] = {rx, ry}
     end
