@@ -194,7 +194,10 @@ function M.others(rec, e, count, foes, plan, wanted)
       if not slot then
         for i = 1, #guns do if not held_ammo(rec, i) and not kept(i) then slot = i break end end
       end
-      if slot then worn.exchange(main, guns[slot], stack) end
+      if slot then
+        arms.unload(ammo[slot], main) -- (rounds left there by a gun that is gone keep it out)
+        worn.exchange(main, guns[slot], stack)
+      end
     end
   end
   M.fill_ammo(rec, e, count, foes, function() return plan end)
