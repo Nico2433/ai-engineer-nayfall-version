@@ -1,5 +1,6 @@
 -- How an item can be had on a surface, apart from mining or picking it up: the one answer for goal's refusals, find and plan, so
 -- that none of them says "by hand" or "explore" where something here makes it. (Requires nothing that requires plan: plan asks it.)
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local core_proto = require("scripts.core.proto")
 local handcraft = require("scripts.core.handcraft")
@@ -94,7 +95,7 @@ local function nowhere(e, item)
       why = why or not_here
     end
   end
-  return why and (item .. " can't be made on " .. (e.surface.planet and e.surface.planet.name or e.surface.name) .. " (" .. why .. ")")
+  return why and (item .. " can't be made on " .. (e.surface.planet and e.surface.planet.name or e.surface.name) .. " (" .. words.say(why) .. ")")
 end
 
 -- What `plan` says of `item` in place of machines to build, or nil when it lists them: that no recipe of it works here; or, for

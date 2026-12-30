@@ -227,8 +227,8 @@ local function power_parts(rec, s)
     for _, part in ipairs(parts) do
       local answer = ap_footprint.ground(rec, part)
       if answer.no then
-        local why = (#answer.things > 0 and geometry.areas(answer.things) or "terrain") .. " in the way of a "
-          .. prototypes.item[part[1]].place_result.name .. " at " .. serpent.line(util.pos(part[2]))
+        local why = {code = "in_way_of", things = #answer.things > 0 and geometry.areas(answer.things) or nil,
+          name = prototypes.item[part[1]].place_result.name, at = util.pos(part[2])}
         if #answer.things == 0 then return false, why end
         for _, t in ipairs(answer.things) do
           local b = t.entity
@@ -270,7 +270,7 @@ local function power_parts(rec, s)
     end
     prev = a
   end
-  local why = "its room is full"
+  local why = {code = "plant_full"}
   for a = prev + 4, math.min(prev + 7, MAX_ROW) do
     local todo = missing(fed(row_parts(at, turned, prev, a), a))
     local ok, blocked = check(todo)

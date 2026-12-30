@@ -1,6 +1,7 @@
 -- Graph of the world as it stands (game_graph) and of a test fixture (fixture_graph).
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local words = require("scripts.words.init")
 local techs = require("scripts.knowledge.tech")
 local rates = require("scripts.core.rates")
 local core_proto = require("scripts.core.proto")
@@ -381,7 +382,7 @@ function P.init(M, shared)
           local fits = plan.machine_for(plain, category, proto_r)
           if fits then
             local ok, why = reach.surface_ok(fits.proto, surface)
-            unfit[key] = ok and {name = fits.proto.name, why = "fuel"} or {name = fits.proto.name, why = "surface", text = why}
+            unfit[key] = ok and {name = fits.proto.name, why = "fuel"} or {name = fits.proto.name, why = "surface", text = why and words.say(why)}
           elseif key ~= category then
             local any = plan.machine_for(plain, category)
             unfit[key] = any and {name = any.proto.name, why = "fluid"} or nil

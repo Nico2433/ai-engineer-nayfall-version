@@ -369,6 +369,7 @@ pub(super) async fn set_aside(server: &Server) -> R<()> {
         -- (The owner's queued research needs the pack nothing makes: only the owner can move it.)
         f.technologies.logistics.researched = false f.research_queue = {"toolbelt"}
         local _, _, _, code, _, owner = A.carry_out(rec, A.survey(rec), {kind = "research", tech = "logistics", key = "research:logistics"})
+        owner = owner and mod('words.init').say(owner)
         assert(code == "UNDER_WAY" and owner and owner:find("take toolbelt off the research queue", 1, true), tostring(code) .. " " .. tostring(owner))
         -- (What needs red only is taken up all the same.)
         f.research_queue = {} storage.milestones = nil MS.research_changed(f)

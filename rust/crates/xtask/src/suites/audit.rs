@@ -594,7 +594,8 @@ async fn body(server: &Server) -> R<()> {
     engines::cases(server).await?;
     leftovers::cases(server).await?;
     mall::cases(server).await?;
-    walks::walks(server).await
+    walks::walks(server).await?;
+    words_said::cases(server).await
 }
 
 // A farm saved by an earlier build (chest_max, no reach) doesn't count its chest twice, and a fluid line's fresh check that

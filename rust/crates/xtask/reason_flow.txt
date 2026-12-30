@@ -2,8 +2,6 @@
 # A line with nothing left is taken out. A new use of a table is mended (words.say, words.wrap), not listed.
 auto/autopilot_core entry.why: a tally keeps tostring(result)
 auto/autopilot_decide goal.reason: goal.reason is a goal's status words (goals.block says them)
-auto/autopilot_ore_lines why: work.why: every writer writes a sentence
-auto/autopilot_ore_lines work.why: every writer writes a sentence
 auto/autopilot_rebuild_decide danger: 'roams' or 'stays', a tag for what is there, never said
 auto/autopilot_routes cant: a list of the skips' words
 auto/autopilot_routes code: a blocker code, the fourth answer of carry_out
@@ -18,8 +16,6 @@ combat/defense_upkeep d.short.why: why_not of defense_ammo answers sentences
 combat/guards answer.why: the answers of guards are written there as sentences
 combat/vehicle_remote l.why: vehicle refusals are sentences
 core/util x.reason: an error's reason that has its message is read first
-crew/crafts s.why: a sentence, or gear.bad_moment's
-crew/gear_swap a.why: every writer in the file writes a sentence
 job/craft_gather said: supply and far_note answer sentences
 job/jobs job.waiting: crafts.wait_text
 job/jobs_supply status: a status word

@@ -12,6 +12,7 @@
 -- Survival crafts (care: armor, storm: lightning rod) stay allowed while held: the owner will decide whether `stop` covers them.
 -- What it wears and a craft takes comes off as the order goes into the game's queue and is settled as it leaves it
 -- (crew/gear_swap.lua); keep-busy's own crafts never take it.
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local spoken = require("scripts.crew.crafts_spoken")
@@ -130,7 +131,7 @@ local function missing(rec, recipe, count)
   for _, i in ipairs(handcraft.named(rec.entity, recipe).ingredients) do
     if i.type == "item" and rec.entity.get_item_count(i.name) < i.amount * count then out[#out + 1] = i.name end
   end
-  return #out > 0 and table.concat(out, ", ") or "ingredients"
+  return out
 end
 
 -- `left` crafts of a request's order will never be made: kept for whoever ordered it (M.shortfall, or the next `crafting_done`),
@@ -139,7 +140,7 @@ local function fell_short(rec, order, recipe, left, why)
   if order.by ~= "request" or left <= 0 then return end
   rec.crafts = rec.crafts or {}
   rec.crafts.short = rec.crafts.short or {}
-  rec.crafts.short[order.id] = {recipe = recipe, count = left, quiet = order.quiet, why = why or "short of " .. missing(rec, recipe, left),
+  rec.crafts.short[order.id] = {recipe = recipe, count = left, quiet = order.quiet, why = why or {code = "short_of", items = missing(rec, recipe, left)},
     tick = game.tick}
 end
 
@@ -162,7 +163,7 @@ local function told_short(rec)
   for _, id in ipairs(ids) do
     local s = c.short[id]
     if not s.quiet then
-      out[#out + 1] = s.count .. " " .. s.recipe .. " (" .. s.why .. ")"
+      out[#out + 1] = s.count .. " " .. s.recipe .. " (" .. words.say(s.why) .. ")"
       c.short[id] = nil
     end
   end
@@ -627,7 +628,7 @@ function M.abort(rec, why)
   if now and rec.entity.crafting_queue_size > 0 then
     for _, q in ipairs(rec.entity.crafting_queue) do
       if not q.prerequisite then
-        gui.note(rec.id, "Stopped crafting " .. q.recipe .. ": " .. why .. ".")
+        gui.note(rec.id, "Stopped crafting " .. q.recipe .. ": " .. words.say(why) .. ".")
         fell_short(rec, now, q.recipe, q.count, why)
       end
     end

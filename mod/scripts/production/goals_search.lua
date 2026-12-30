@@ -2,6 +2,7 @@
 -- unlocking research, a machine and a surface it works on (AND). The graph is the loaded game's (game_graph) or a small made-up one for
 -- tests (fixture_graph), so the search itself never touches the game.
 
+local words = require("scripts.words.init")
 local copies = require("scripts.core.copy")
 local rank = require("scripts.production.goals_rank")
 local sources = require("scripts.knowledge.sources")
@@ -302,7 +303,7 @@ local function weigh(ctx, name, f)
     end
   end
   local ok, why = g.surface_ok(name)
-  if not ok then o.blockers[#o.blockers + 1] = {code = "NO_VALID_SURFACE", what = name, text = name .. " can't be made here: " .. why} end
+  if not ok then o.blockers[#o.blockers + 1] = {code = "NO_VALID_SURFACE", what = name, text = name .. " can't be made here: " .. words.say(why)} end
   local machine, unfit = g.machine(r.category, name)
   if not machine and unfit and unfit.why == "surface" then
     o.blockers[#o.blockers + 1] = {code = "NO_VALID_SURFACE", what = unfit.name, text = "no machine for " .. r.category ..

@@ -293,7 +293,7 @@ function M.for_builds(gather)
         -- (Only what is carried but spoken for: what isn't carried at all it may gather.)
         local free = h.items[item] and M.free(rec, item)
         if free and free < n and free < rec.entity.get_item_count(item) then
-          return nil, label .. ": waiting, the " .. item .. " carried is set aside to build " .. h.key, true
+          return nil, {code = "set_aside", label = label, item = item, task = h.key}, true
         end
       end
       return noted(rec, w, list, label, opts, need)
