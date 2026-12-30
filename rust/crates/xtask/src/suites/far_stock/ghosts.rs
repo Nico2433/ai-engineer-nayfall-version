@@ -234,6 +234,29 @@ const SCENES: &[Scene] = &[
         meanwhile: "if rec.starter and rec.starter.ores[1] then T.need=rec.starter.ores[1].need end",
         want: &["T.need==320"],
     },
+    // (An errand that picks its sources itself, as one round a belt line does: its own works pass by what an order put away.)
+    Scene {
+        name: "an errand of its own passes by what an order put away",
+        on: true,
+        setup: concat!(
+            "local c=chest(8.5,0.5,'solar-panel',120) put('burner-inserter',9.5,0.5,defines.direction.west) put('transport-belt',10.5,0.5) ",
+            put_by_order!("solar-panel")
+        ),
+        act: "J.start(rec,'supply',{item='solar-panel',count=20},{})",
+        meanwhile: "",
+        want: &["e.get_item_count('solar-panel')==0"],
+    },
+    Scene {
+        name: "an errand for an order takes what an order put away",
+        on: true,
+        setup: concat!(
+            "local c=chest(8.5,0.5,'solar-panel',120) put('burner-inserter',9.5,0.5,defines.direction.west) put('transport-belt',10.5,0.5) ",
+            put_by_order!("solar-panel")
+        ),
+        act: "J.start(rec,'supply',{item='solar-panel',count=20,by=rec.owner},{})",
+        meanwhile: "",
+        want: &["e.get_item_count('solar-panel')==20"],
+    },
 ];
 
 pub(super) async fn cases(server: &Server) -> R<()> {
