@@ -45,7 +45,7 @@ pub(super) const ITEMS: &str = "local e = storage.engineers[storage.who].entity 
     local have = e.get_item_count(name) if have < n then e.insert{name = name, count = n - have} end end rcon.print('{}')";
 
 const STATE: &str = "local b = mod('block_build').get(storage.block) local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid then left = left + 1 end end \
-    rcon.print(helpers.table_to_json({phase = b.phase, why = b.why, waiting = b.waiting, ghosts = left, all = b.todo and #b.todo, tick = game.tick}))";
+    rcon.print(helpers.table_to_json({phase = b.phase, why = b.why, waiting = b.waiting and mod('words.init').say(b.waiting), ghosts = left, all = b.todo and #b.todo, tick = game.tick}))";
 
 /// What the takers have made and what has reached the ends of the lines, with the tick.
 const OTHERS: &str = "local out = {tick = game.tick, made = {}, ends = {}} for i, m in ipairs(storage.takers) do out.made[i] = m.products_finished end \

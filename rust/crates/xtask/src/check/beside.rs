@@ -17,6 +17,7 @@ const ROWS: &[Row] = &[
     ("order-waits", r"\b(?:if|elseif|while|not|and|or|return)\b[^;]*?\brec\.(?:starter|held_order)\b|\brec\.(?:starter|held_order)(?:==nil|~=nil)?[) ](?:and|or|then)\b", "if rec.starter then return end", "job/jobs* job/tasks", "whether an order waits is job/jobs_break's to weigh: ask jobs.may_break with your name"),
     ("whose-built", r"\b(?:rec|owner|other)\.built\b|\bstorage\.engineers\[[^;]*?\]\.built\b", "if(rec.built or{})[e.unit_number]then end", "core/built", "whose a building is: core/built keeps it, ask there (a new question is a new function there)"),
     ("danger-ground", r"\bdanger\.assess(?:_route)?\(", "local a=danger.assess(s,p,f)", "knowledge/danger", "what holds ground is asked for a spot built on, a vehicle or a landing: a walk of its own on foot is knowledge/calm's to judge"),
+    ("range-margin", r"\breach_of\([^()]*\) *\+", "local r=reach_of(t)+2", "knowledge/calm knowledge/danger core/enemies", "how near an enemy's range may be come is knowledge/calm's to judge: ask it"),
     ("enemy-near", r"\bany_(?:near|hostile)\(", "if enemies.any_near(s,f,p,40)then end", "core/enemies knowledge/calm knowledge/danger", "whether it is calm enough here is one question: say what you want to do to knowledge/calm, not a number of your own"),
 ];
 

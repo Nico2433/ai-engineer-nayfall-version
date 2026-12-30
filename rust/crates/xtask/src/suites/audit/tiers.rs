@@ -45,7 +45,7 @@ const SCIENCE: &str = r#"e.teleport({-38, -38}) storage.goals, storage.parts = {
     local function more()
       local w = look() assert(w.count.science_gears == 1, "the upgraded unit still counts")
       local job, why = S.more_science(rec, w)
-      assert(job and job.args, "no more red science: " .. tostring(why) .. ", replans " .. tostring(a.science_replans) .. ", units " .. tostring(a.science_spot and a.science_spot.units))
+      assert(job and job.args, "no more red science: " .. tostring(why) .. ", units " .. tostring(a.science_spot and a.science_spot.units))
       for _, st in ipairs(job.args.steps) do
         assert(not s.find_entities_filtered{position = {st.x, st.y}, force = f, type = prototypes.item[st.item].place_result.type}[1], "built over: " .. serpent.line(st))
       end
@@ -121,7 +121,25 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     science(
         "science_kept",
         r#"better("assembling-machine-1", "assembling-machine-2") better("inserter", "fast-inserter") more()
-        assert(a.science_spot == plan and not a.science_replans, "planned again for an upgraded assembler: " .. tostring(a.science_replans))"#,
+        assert(a.science_spot == plan, "planned again for an upgraded assembler")"#,
+    )
+    .await?;
+    // A chest of the player's on a spot of a unit still to be built, moved there three times over: planned again around it each time.
+    science(
+        "science_taken",
+        r#"local chest for n = 1, 3 do
+            if chest then chest.destroy() end
+            local at for _, pl in ipairs(a.science_spot.places) do
+                if not at and pl[1] == "assembling-machine-1" and not s.find_entities_filtered{position = pl[2].position, type = "assembling-machine"}[1] then at = pl[2].position end
+            end
+            assert(at, "no spot left to take, round " .. n)
+            chest = assert(s.create_entity{name = "wooden-chest", position = at, force = "player"}, "no chest")
+            local job = S.more_science(rec, look()) or S.more_science(rec, look())
+            assert(job and job.args, "no job, round " .. n)
+            for _, st in ipairs(job.args.steps) do
+                assert(st.action ~= "place" or s.count_entities_filtered{position = {st.x, st.y}, name = "wooden-chest"} == 0, "built on the chest, round " .. n .. ": " .. serpent.line(st))
+            end
+        end"#,
     )
     .await?;
     // All arms made fast ones and the gear chest's turned round by the player: what stands, stands, and the other units go beside it.
@@ -131,7 +149,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         for i, pl in ipairs(plan.places) do if pl[2].recipe == "iron-gear-wheel" and not pl.extra then arm = s.find_entity("fast-inserter", plan.places[i + 1][2].position) end end
         assert(arm, "the gear chest's arm") arm.direction = (arm.direction + 8) % 16 local at = {x = arm.position.x, y = arm.position.y}
         for _, st in ipairs(more().args.steps) do assert(st.x ~= at.x or st.y ~= at.y, "put on the turned arm: " .. serpent.line(st)) end
-        assert(a.science_spot == plan and not a.science_replans, "planned again for a turned arm: " .. tostring(a.science_replans))"#,
+        assert(a.science_spot == plan, "planned again for a turned arm")"#,
     )
     .await?;
     // The gear assembler on the other side of the science assembler, upgraded: the plan goes on from its side.

@@ -645,7 +645,7 @@ pub(super) const CASES: &[&str] = &[
     "posts",
     "bystanders",
     "flee",
-    "fleeways", "runheld", "fleeworm", "fleewater", "fleehome",
+    "fleeways", "runheld", "fleeworm", "wayedge", "waybehind", "waycrowd", "waylost", "wayorder", "wayblock", "fleewater", "fleehome",
 ];
 
 async fn body(server: &Server) -> R<()> {

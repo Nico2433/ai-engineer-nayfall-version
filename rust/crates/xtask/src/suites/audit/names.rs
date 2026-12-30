@@ -3,7 +3,7 @@
 /// Every case's name: what `ONLY` takes.
 #[rustfmt::skip]
 pub(in crate::suites) const CASES: &[&str] = &[
-    "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm",
+    "raises", "during", "pruned", "names", "logged", "kept", "why_no_farm", "unlock_no_farm",
     "args", "mall_kit", "mall_wait", "mall_ground", "mall_midway", "mall_bill", "bill_held", "mall_stop", "mall_oldplan", "mall_fulgora", "kitless", "nest_site", "nest_walk", "nest_back", "nest_peace", "nest_rings", "goals", "sources", "pollution", "prune", "idle", "column", "edge", "moved", "fed", "half", "part", "replan",
     "turns", "farm", "cancel", "stale", "emptied", "built_farm", "refuel", "drill_supply", "boiler_supply", "solar_load",
     "claimed_drill", "hung_ground", "claimed_shore", "poles", "relinked", "powered", "pair-line", "way", "build_list", "given_up", "red_replaced", "fails_apart", "feed_eaten", "feed_lot", "lab_packs", "not_here", "held_plate", "long_wait", "other_fuel", "not_yet", "starved_maker", "spare_maker", "set_aside", "mine_line", "belt_line", "plant_line", "planned_spot", "farm_line", "catalyst", "module_yield", "watch_bonus", "budget_bonus", "take_bonus", "goal_recipe", "locked_hint", "ammo_hint", "chance_told", "robots_rebuild", "robots_enemy", "robots_goal", "robots_repair", "robots_built", "robots_turret", "robots_asks", "robots_ghost_removed", "turret_quality", "robots_overtaken", "part_taken", "parts_waited", "part_died", "part_vital",
@@ -22,7 +22,7 @@ pub(in crate::suites) const CASES: &[&str] = &[
     "grow_upgraded", "goal_kept", "goal_slow", "goal_moves", "supply_measured", "goal_again", "goal_part_lost", "pole_round", "plant_anew", "plant_stuck", "radar_taken", "stash_taken", "upkeep_own", "own_progress", "turret_room", "fuel_out",
     "goal_round", "mall_waits", "science_side", "plant_chest", "plant_half", "lab_theirs", "drill_tier",
     "burner_chest", "byproduct", "recipe_for", "mall_bound",
-    "lost_forgotten", "goal_taken_up", "science_kept", "science_turned", "tier_radar", "tier_pair",
+    "lost_forgotten", "goal_taken_up", "science_kept", "science_turned", "science_taken", "tier_radar", "tier_pair",
     "tables_ahead", "hint_once",
     "own_again", "same_place", "part_why", "dry_done", "counted", "one_ask", "shared_claims", "no_well",
     "unmade_tile", "outpost_count", "blocked_taken", "turned_belt", "stop_held", "asked_wait", "everyday_way",

@@ -148,7 +148,7 @@ pub(super) async fn state(server: &Server) -> R<()> {
         end)
         local why = rec.farm_why["iron-gear-wheel"]
         rec.farm_tried, rec.farm_why, storage.goals = nil, nil, {{}}
-        assert(why:find("isn't a farm", 1, true), why)
+        why = mod('words.init').say(why) assert(why:find("isn't a farm", 1, true), why)
         -- And why the ore lines aren't planned, or a nest in the way isn't taken first: the refusal's own words.
         local function no() mod('core.util').fail("no on purpose") end
         rec.auto = {{lines_work = {{stage = "fields", i = 1, steps = 0, lines = setmetatable({{}}, {{__index = no}})}}}}
@@ -161,6 +161,27 @@ pub(super) async fn state(server: &Server) -> R<()> {
         nest.destroy()
         assert(lines == "planning failed: no on purpose" and job.blocker_why == "no on purpose", tostring(lines) .. "; " .. tostring(job.blocker_why))"##
         ),
+    )
+    .await?;
+    // Why no farm can be added is in the unlock's refusal as a sentence (a plant takes Space Age).
+    case(
+        server,
+        "unlock_no_farm",
+        r##"if not prototypes.entity["tree-plant"] then return end
+        local G, sources, words = mod('goals'), mod('knowledge.sources'), mod('words.init')
+        local tech = f.technologies["electronics"]
+        local smelt = prototypes.recipe["copper-plate"]
+        local h = {smelt_recipe = function(_, _, _, any) if any then return smelt end end, search_center = function() return e.position end,
+          gathers = mod('autopilot').H.gathers}
+        local had, was_of, was_ensure = tech.researched, sources.of, G.ensure_farm
+        tech.researched = false
+        sources.of = function() return {{name = "tree-plant"}} end
+        G.ensure_farm = function() return nil, {code = "no_tower_here"} end
+        local ok, a, why = pcall(mod('unlock').advance, rec, {}, tech, h)
+        sources.of, G.ensure_farm, tech.researched = was_of, was_ensure, had
+        assert(ok, a)
+        local said = why and words.say(why)
+        assert(said and said:find("no farm can be added: " .. words.say({code = "no_tower_here"}), 1, true), tostring(said))"##,
     )
     .await
 }
@@ -245,8 +266,8 @@ async fn kept(server: &Server) -> R<()> {
         local function want(ok, what) if not ok then bad[#bad + 1] = what end end
         -- A ghost whose place can't be judged: no enemies are blamed. (`safe` false: something is near its chunk, so its place is asked about.)
         local ghost = s.create_entity{name = "entity-ghost", inner_name = "steel-chest", position = {5.5, 5.5}, force = f}
-        with(mod('knowledge.danger'), "assess", boom("a ghost"), function()
-          local why = mod('job.jobs_ghost_rules').unsafe_spot(rec, {safe = {[mod('core.geometry').chunk_key(ghost.position)] = false}}, ghost)
+        with(mod('knowledge.calm'), "may", boom("a ghost"), function()
+          local why = mod('job.jobs_ghost_rules').unsafe_spot(rec, {safe = {[mod('core.geometry').chunk_key(ghost.position)] = {clear = false, till = game.tick + 600}}}, ghost)
           want(why and not why:find("enemies", 1, true), "the ghost: " .. tostring(why))
         end)
         ghost.destroy()

@@ -10,11 +10,11 @@ local util = require("scripts.core.util")
 local ledger = require("scripts.knowledge.parts")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
-local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local plan = require("scripts.knowledge.plan")
 local bus = require("scripts.production.bus")
 local classes = require("scripts.words.classes")
+local words = require("scripts.words.init")
 local lines = require("scripts.production.lines")
 local belt_line = require("scripts.production.belt_line")
 local reach = require("scripts.knowledge.reach")
@@ -28,12 +28,6 @@ local by_type = require("scripts.core.built")
 local P = {}
 
 function P.init(M, shared)
-  -- A goal's part has something on its spot that stays there: the answer `build` gives up with. (Marked, so that goals.block blames no nest.)
-  local function ground_taken(goal, why)
-    goal.ground_taken = game.tick
-    return nil, why .. goals.clear_it(goal), true
-  end
-
   local CHEST = shared.CHEST
   local in_the_way = shared.in_the_way
   local take_down = shared.take_down
@@ -75,7 +69,7 @@ function P.init(M, shared)
     end
     local how, steps, partial = h.stage(rec, w, {label = goal.item .. " line", places = places, extra = extra, row = "goal"})
     if how == "wait" then return steps, partial end
-    if how == "taken" then return ground_taken(goal, steps) end
+    if how == "taken" then return nil, goals.ground_words(rec, goal, steps), true end
     if how == "done" then
       goal.block.placed = true
       return nil
@@ -193,7 +187,7 @@ function P.init(M, shared)
       count = math.min(FLUID_FUEL, e.get_item_count(fuel)), x = F.machine.position.x, y = F.machine.position.y}} or nil
     local how, steps, partial = h.stage(rec, w, {label = goal.item .. " fluid line", places = fluid_line.places(b, e.surface, e.force, goal, rec), extra = extra, row = "goal", behind = fill})
     if how == "wait" then return steps, partial end
-    if how == "taken" then return ground_taken(goal, steps) end
+    if how == "taken" then return nil, goals.ground_words(rec, goal, steps), true end
     if #steps == 0 then
       local ok, why = fluid_line.built(rec, goal)
       -- (nil: the sweep it asks for goes on a slice a tick; the line is checked once it's done.)
@@ -334,7 +328,7 @@ function P.init(M, shared)
         F.told = key
         -- (What a player took out is said by parts.lua, once.)
         if code == "OWNER_REMOVED" then return end
-        h.tell(rec, "The " .. goal.item .. " fluid line: " .. text .. (extra or (code == "MISSING_PART" and "; putting it back." or ".")))
+        h.tell(rec, "The " .. goal.item .. " fluid line: " .. words.say(text) .. (extra or (code == "MISSING_PART" and "; putting it back." or ".")))
       end
     end
     -- The upkeep of the line's machines (fuel, inserters' fuel, output carried by hand, input chests): all of them, or all but
@@ -428,7 +422,7 @@ function P.init(M, shared)
           math.ceil((retry.at - game.tick) / 3600) .. " minutes.")
         local oa, ow = others()
         if oa or ow then return oa, ow end
-        return nil, text .. "; trying again later"
+        return nil, {code = "line_retry_later", because = text}
       end
       goal.fluid_retry = nil
       -- (The verdict may be a stale one: a part a player removed since is OWNER_REMOVED, one put back since is nothing. The
@@ -536,19 +530,15 @@ function P.init(M, shared)
     if not goal.moving then
       local other = in_the_way(rec, places)
       if not other then return false end
-      local why = other.name .. " at " .. geometry.short_text(other.position) .. " is where the " .. goal.item .. " machines go"
+      local why = {code = "machines_ground", name = other.name, at = other.position, item = goal.item}
       if goals.stood(goal) or goal.was_complete then
-        -- (One blocked already keeps its own reason.)
-        if goal.status == "BLOCKED" then return nil, why end
-        goal.was_complete = true
-        goal.ground_taken = game.tick
-        goals.block(rec, goal, "NO_PLACEMENT", why .. "; the finished machines stay: clear it, or goal resume with x, y to move them")
-        return nil, why
+        if goals.ground_blocks(rec, goal, "column", why) then return nil, why end
+        return false
       end
       goal.moving = true
       goals.touch(goal, rec.id)
-      goal.trace[#goal.trace + 1] = why .. ": they move elsewhere"
-      h.tell(rec, "A " .. why .. ", so they move elsewhere.")
+      goal.trace[#goal.trace + 1] = words.say(why) .. ": they move elsewhere"
+      h.tell(rec, "A " .. words.say(why) .. ", so they move elsewhere.")
     end
     local parts = {}
     for _, pl in ipairs(places) do
@@ -653,7 +643,7 @@ function P.init(M, shared)
     local room, back
     if b.bus then room, back = bus_ends(rec, h) end
     local how, first, second, _, code = h.stage(rec, w, {label = "machines for " .. goal.item, places = block_places(b, list), row = "goal", before = room})
-    if how == "taken" then return ground_taken(goal, first) end
+    if how == "taken" then return nil, goals.ground_words(rec, goal, first), true end
     local action, waiting, steps, partial
     if how == "wait" then action, waiting = first, second else steps, partial = first, second end
     if how == "wait" and back and back[1] then

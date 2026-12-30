@@ -187,7 +187,7 @@ async fn hang(server: &Server, goal: &str) -> R<()> {
     let end = server
         .until_every("the taps", 1500.0, Duration::from_secs(1), async || {
             let s = modj(server, "local b = mod('block_build').get(storage.block) local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid then left = left + 1 end end \
-                rcon.print(helpers.table_to_json({phase = b.phase, why = b.why, waiting = b.waiting, left = left, all = b.todo and #b.todo, bill = b.bill, to_craft = b.to_craft, tick = game.tick, started = b.started, \
+                rcon.print(helpers.table_to_json({phase = b.phase, why = b.why, waiting = b.waiting and mod('words.init').say(b.waiting), left = left, all = b.todo and #b.todo, bill = b.bill, to_craft = b.to_craft, tick = game.tick, started = b.started, \
                 where = (function() local p = storage.engineers[b.engineer].entity.position return math.floor(p.x) .. ',' .. math.floor(p.y) end)(), \
                 job = (function() local rec = storage.engineers[b.engineer] local j = rec.job local g = mod('goals').get(storage.survey, storage.goal) local q = rec.entity.crafting_queue \
                 local g1 = j and j.todo and j.index and j.todo[j.index] local m = j and j.making local c = m and m.current \
