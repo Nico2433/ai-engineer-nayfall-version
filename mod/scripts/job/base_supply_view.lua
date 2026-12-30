@@ -6,6 +6,7 @@ local geometry = require("scripts.core.geometry")
 local working_stock = require("scripts.job.working_stock")
 local choice = require("scripts.knowledge.supply_choice")
 local decide = require("scripts.job.supply_decide")
+local words = require("scripts.words.init")
 
 return function(M, H)
 local data, key_of, cell_key, item_key, key_item = H.data, H.key_of, H.cell_key, H.item_key, H.key_item
@@ -458,7 +459,7 @@ function M.far(rec, item, need, skip, among, apart, past)
   local function refusal(out, m, why)
     local said, _, _, code, setting = M.left_alone(rec, m, {}, item)
     local have = m.get_item_count(item)
-    return out, "The chest at " .. geometry.short_text(m.position) .. " has " .. have .. " " .. item .. ": " .. (said or why) .. ".",
+    return out, "The chest at " .. geometry.short_text(m.position) .. " has " .. have .. " " .. item .. ": " .. words.say(said or why) .. ".",
       {code = code or M.code(why), have = have, setting = setting, at = {name = m.name, x = m.position.x, y = m.position.y}}
   end
   local last = looks[key]
