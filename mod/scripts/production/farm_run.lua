@@ -5,6 +5,7 @@ local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
+local feed = require("scripts.job.feed")
 local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local reach = require("scripts.knowledge.reach")
@@ -139,9 +140,9 @@ function P.init(M, shared)
         local want = FUEL_FILL - have
         local held = e.get_item_count(F.fuel)
         -- (A fuel only a hand machine of ours makes, Obsidiax's cubes: the first ones are kept for that machine, which makes the rest.)
-        local reserve = h.hand_made_static and h.hand_made_static(F.fuel) and 2 or 0
+        local kept = h.hand_made_static and h.hand_made_static(F.fuel)
         local in_chests = goals.farm_supplies(e, F.home or e.position).chest[F.fuel] or 0
-        want = math.max(0, math.min(want, held + in_chests - reserve))
+        want = feed.amount({item = F.fuel, world = true, fill = FUEL_FILL, fuel = have, have = held + in_chests, kept = kept})
         local steps, got = goals.starter_takes(e, F.home or e.position, held < want and {{F.fuel, want - held}} or {})
         for _, s in ipairs(steps) do takes[#takes + 1] = s end
         local n = math.min(want, held + (got[F.fuel] or 0))
@@ -397,8 +398,9 @@ function P.init(M, shared)
     local t = F.site.tower
     -- Fuel and seeds held go into the tower (steps after placing it).
     local function primed(steps)
-      -- (A fuel only a hand machine of ours makes, Obsidiax's cubes: two stay with the engineer for that machine, which makes the rest.)
-      local give = F.fuel and math.min(FUEL_FILL, e.get_item_count(F.fuel) - (h.hand_made_static and h.hand_made_static(F.fuel) and 2 or 0)) or 0
+      -- (A fuel only a hand machine of ours makes, Obsidiax's cubes: kept for that machine, as a round keeps it.)
+      local give = F.fuel and feed.amount({item = F.fuel, world = true, fill = FUEL_FILL, fuel = 0, have = e.get_item_count(F.fuel),
+        kept = h.hand_made_static and h.hand_made_static(F.fuel)}) or 0
       if give > 0 then
         steps[#steps + 1] = {action = "insert", item = F.fuel, count = give, x = t.x, y = t.y}
       end

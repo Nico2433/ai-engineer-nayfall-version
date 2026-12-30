@@ -217,7 +217,6 @@
 1 count job/kind_steps: part: an older step asks again under the take's other name, and waits while it looks
 1 so-far job/kind_steps: a list on its way waits while it looks, then goes on with what shows
 1 raw-count job/supply_given: what is left of a better quality: it says only what there is, as far as looked through
-3 fuel-choice auto/autopilot_hand: a hand machine's first fuel, by its own walk through all fuels: FEED's later
 1 fuel-choice production/cells_build: the starter chest a fluid line may take from, a store: obtain's step 8
 1 fuel-choice knowledge/world_facts: what the worlds burn: a fact of the world
 1 fuel-choice production/goals_farms: what a farm's seed loop can burn, the farm's own
