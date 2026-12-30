@@ -3,7 +3,7 @@
 use super::*;
 
 /// Fills the kit chests (in a row by the engineer) once, and says how many kinds they hold.
-const CHESTS: &str = "local r=storage.engineers[0] local e=r.entity local s=e.surface e.force.research_all_technologies() \
+const CHESTS: &str = "local r=storage.engineers[0] local e=r.entity local s=e.surface RESEARCH \
      local items={} for name,p in pairs(prototypes.item) do local n \
        if p.type=='gun' or p.type=='armor' then n=1 elseif p.type=='ammo' then n=2*p.stack_size elseif p.type=='capsule' then n=math.min(p.stack_size,20) \
        elseif p.place_as_equipment_result then n=math.min(p.stack_size,2) elseif p.type=='repair-tool' then n=10 end \
@@ -43,11 +43,35 @@ const ONE: &str = "local r=storage.engineers[0] local e=r.entity local K=mod('ki
      if plan[1] then bad[#bad+1]='still asking after '..rounds..' rounds' end \
      rcon.print(kind..': took '..n..' kinds in '..rounds..' rounds, gave back '..back..(bad[1] and ('\\nBAD '..table.concat(bad,'\\nBAD ')) or ''))";
 
+/// A mod set's thousands of items take longer than the usual wait for one command.
+async fn say(server: &Server, code: &str) -> R<String> {
+    let mut rcon = server.connect_rcon().await?;
+    let code = format!(
+        "/sc __ai-engineer-nayfall__ {} {code}",
+        super::super::super::super::util::PRELUDE
+    );
+    let out = rcon
+        .command_patiently(&code)
+        .await
+        .map_err(|e| e.to_string())?;
+    if out.contains("Cannot execute command") {
+        return Err(out);
+    }
+    Ok(out)
+}
+
 pub(super) async fn scene(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     reset(server, feed).await?;
-    println!("read\tarmholds\t{}", modl(server, CHESTS).await?.trim());
+    // (A mod set's run has researched everything already, a slice at a time.)
+    let research = if super::modded().is_some() {
+        ""
+    } else {
+        "e.force.research_all_technologies()"
+    };
+    let chests = say(server, &CHESTS.replace("RESEARCH", research)).await?;
+    println!("read\tarmholds\t{}", chests.trim());
     for kind in ["empty", "full", "othergun", "best", "worst", "laden"] {
-        let out = modl(server, &ONE.replace("KIND", &format!("'{kind}'"))).await?;
+        let out = say(server, &ONE.replace("KIND", &format!("'{kind}'"))).await?;
         for line in out.trim().lines().take(12) {
             println!("read\tarmholds\t{line}");
         }
