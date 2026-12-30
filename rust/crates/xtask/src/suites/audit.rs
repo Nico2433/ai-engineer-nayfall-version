@@ -288,6 +288,7 @@ async fn body(server: &Server) -> R<()> {
     waits::starved_maker(server).await?;
     waits::spare_maker(server).await?;
     waits::set_aside(server).await?;
+    waits::one_rate(server).await?;
     waits::sent_for(server).await?;
     // A dense base: the nearest poles all stand in one built-up block, and the open ground is beside the outer ones. The
     // column is found there; with no room at all the answer says what the owner can do.
