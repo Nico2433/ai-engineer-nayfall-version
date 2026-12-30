@@ -56,6 +56,7 @@ Date: 26. 12. 2026
     - A bus column short of something that isn't coming (fuel, room for a furnace) no longer keeps plates from the other machines while it waits.
     - A siege now uses your mortars and other turrets that reach from near its position, even when your gun reaches farther, and they keep their ammo while it shoots.
     - The coal mine for the boilers is planned again when something of yours ends up on a spot of its plan, instead of failing three times.
+    - Its further red science units are planned around what you put on their spots, however often you do, instead of failing there.
     - Before a build it gets everything it takes in one go, what it moves aside included, instead of waiting for its crafts and then gathering again.
     - A bug in the mod no longer stops the game: the chat and the log say what broke, and play goes on.
     - Asked about turrets, it says which guard your base and which were left out after a fight, and says so when taking one leaves a place with none.
