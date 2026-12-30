@@ -75,7 +75,7 @@ local function gather(rec, job, lacks)
   for _, w in ipairs(lacks) do wanted[#wanted + 1] = (w[2] - rec.entity.get_item_count(w[1])) .. " " .. w[1] end
   local making = table.concat(wanted, ", ")
   job.gathered, job.made_left, job.kind = (job.gathered or 0) + 1, standing_now, "clear"
-  jobs.start(rec, "steps", {steps = steps, defense = "arm", describe = "making " .. making .. " for the clear"}, nil, job)
+  jobs.start(rec, "arm", {steps = steps, defense = "arm", describe = "making " .. making .. " for the clear"}, nil, job)
   return making
 end
 

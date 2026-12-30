@@ -24,6 +24,9 @@
     "fetch_rounds": "function",
     "upgrade": "function"
   },
+  "arm": {
+    "migrate": "function"
+  },
   "arm_better": {
     "<module>": "boolean"
   },

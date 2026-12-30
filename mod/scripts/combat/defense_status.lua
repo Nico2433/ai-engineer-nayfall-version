@@ -197,7 +197,7 @@ function M.arm_up(rec, args)
   end
   steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y, vehicle = args.vehicle, tell = args.tell}, wants = wants, before = before,
     vehicle = vehicle and vehicle.entity or nil}
-  local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
+  local started = jobs.start(rec, "arm", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
   started.guns_considered = wants.guns_considered
   started.area_ammo = vehicle and M.area_gap(rec, vehicle.entity, nil) or nil
