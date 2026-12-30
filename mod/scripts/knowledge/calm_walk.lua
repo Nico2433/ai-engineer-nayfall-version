@@ -133,6 +133,7 @@ local function estimate(e, to, back, list, path, had, stay, after)
     if kind.type == "unit-spawner" then
       if geometry.distance(to, place) <= AT_NEST then
         out.nests = out.nests + 1
+        out.nest_at = out.nest_at or {x = place.x, y = place.y}
         local sent = enemies.spawned(proto, f.force.get_evolution_factor(f.surface))
         out.nest = out.nest or {name = f.name, sends = sent and sent.name}
       end
@@ -144,7 +145,7 @@ local function estimate(e, to, back, list, path, had, stay, after)
       else tiles = along_path(path, place, notice) end
       -- (The place of one worm or turret that reaches the way, for who remembers what turned a trip back.)
       if fixed and tiles then out.gun = out.gun or {x = place.x, y = place.y} end
-      if fixed and geometry.distance(to, place) <= notice then out.there = true end
+      if fixed and geometry.distance(to, place) <= notice then out.there = {x = place.x, y = place.y} end
       local here = geometry.distance(from, place)
       -- (Walked away from, met and never refused. A unit on it already, within its own reach or a second's run, hurts it whether it
       -- goes or stays: any way that ends farther from it. Anything else in sight: only a way no tile of which is nearer than here,

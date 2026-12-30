@@ -24,6 +24,15 @@ async fn failed(server: &Server, feed: &mut Feed, ticks: u64) -> R<String> {
         if let Some(e) = feed.of("job_failed").last() {
             return Ok(e["data"].to_string());
         }
+        // (The mod's own work refused or turned for danger is quiet: the status says it.)
+        let status = modl(
+            server,
+            "rcon.print(tostring((storage.engineers[0].auto or {}).status))",
+        )
+        .await?;
+        if status.contains("left for now") {
+            return Ok(status);
+        }
     }
     Ok(String::new())
 }

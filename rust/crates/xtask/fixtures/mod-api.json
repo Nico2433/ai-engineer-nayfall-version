@@ -1119,6 +1119,8 @@
     "mine": "number",
     "outrun": "function",
     "replace": "number",
+    "rest": "function",
+    "rested": "function",
     "seen": "function",
     "shelter": "number",
     "short_of": "function",

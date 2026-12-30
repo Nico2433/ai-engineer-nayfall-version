@@ -61,7 +61,7 @@ local function visits_to(rec, places)
       local m = middles[key]
       local spot = m and {x = m.x / m.n, y = m.y / m.n} or at
       local may = how_near.may(rec.entity, spot, "work")
-      asked[key] = true
+      asked[key] = may.go and not how_near.rested(rec, spot, may) and "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: I turned back on the way there." or true
       if not may.go then
         asked[key] = "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: walking there " ..
           (may.code == "death" and "is sure death" or "may well kill me") .. " (" ..

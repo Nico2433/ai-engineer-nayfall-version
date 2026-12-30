@@ -28,6 +28,7 @@ local LOOK_AGAIN = 24     -- tiles walked before the way is looked at again
 -- Jobs that weigh enemies on their way by their own rules: no way round is added to their walks.
 local OWN_WAY = {clear = true, drive = true, evade = true}
 
+local DRIVEN = 2 -- times one errand of the mod's own is driven off on its way before it leaves the spot for now
 local SAME = 25 -- tiles: a place to turn back to this near the end of the way is that same place
 
 -- By whom a walk is judged on its way (knowledge/calm.turns): "trip" to a corpse, "work" of the mod's own, else "order". Nil: by the job itself
@@ -381,6 +382,18 @@ local function approach(rec, job, position, radius, strict)
   if who and on and on.path and on.looked and on.target.x == position.x and on.target.y == position.y then
     local trip, first = who == "trip", not on.judged
     on.judged = true
+    -- (Work driven off on its way, a flight having taken the body, sets out again once: a second time it leaves the spot to rest.
+    -- Kept by the job: a flight drops the walk.)
+    local last, ended = job.on_way, rec.last_end
+    if who == "work" and last and last.x == position.x and last.y == position.y and ended and ended.kind == "evade" and ended.tick > last.tick then
+      job.driven = (job.driven or 0) + 1
+    end
+    job.on_way = {x = position.x, y = position.y, tick = game.tick}
+    if (job.driven or 0) >= DRIVEN then
+      how_near.rest(rec, position)
+      motion.step(rec, nil)
+      refuse(no("danger", "Left for now: I was driven off on the way there " .. DRIVEN .. " times", position))
+    end
     local spot, why, gun = how_near.turns(rec.entity, position, who, trip, trip and job.quiet, function(from)
       local points = walked(rec.entity.position, on, from)
       if on.by then points[#points + 1] = position end
@@ -391,6 +404,7 @@ local function approach(rec, job, position, radius, strict)
       spot = spot or flight.back(rec.entity, job.set_out or on.from)
       if util.distance(spot, position) <= SAME then why = nil end
     end
+    if why and who == "work" then how_near.rest(rec, position, why.stays) end
     if why and first and not trip then
       motion.step(rec, nil)
       refuse(no("danger", words.say(why), position))
@@ -419,6 +433,7 @@ local function approach(rec, job, position, radius, strict)
       if job.turned.to then refuse(no("danger", words.say(job.turned.why), job.turned.to)) end
       util.fail(words.say(job.turned.why))
     end
+    if who == "work" then how_near.rested(rec, position, true) end
     return true
   end
   if result then refuse(no("way", result, position)) end
@@ -432,7 +447,7 @@ local CORPSE_NEAR = 8
 -- take too much of what it has, or a nest is by it.
 local function check_spot(rec, position, stay, back)
   local may = how_near.may(rec.entity, position, "work", {stay = stay, back = back})
-  if not may.go then
+  if not may.go or not how_near.rested(rec, position, may) then
     local said = no("danger", serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. how_near.seen(may.v) .. ")", position)
     said.foe = may.v.nearest and may.v.nearest.name
     refuse(said)

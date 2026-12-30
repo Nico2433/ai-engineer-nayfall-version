@@ -472,6 +472,12 @@ local function ahead(e, walk, path)
     return r and r.last >= now and r.tiles * math.min(1, (r.last - now + 1) / (r.last - r.first + 1)) or nil
   end
 end
+-- Of a no with the figures `v`: where what forbids it stands, when that stays put (a worm or turret whose harm is more than the
+-- mod's own work takes, or alone on the way; a nest); nil: it is what roams.
+local function stays(v)
+  local guns = v.by_guns or 0
+  return guns > 0 and (v.units == 0 or guns > GUNS_MOST * v.pool) and (v.there or v.gun) or v.nest_at
+end
 function M.turns(e, to, who, back, own, path, first, on)
   if not first and game.tick % LOOK ~= 0 then return nil end
   if own then
@@ -502,9 +508,9 @@ function M.turns(e, to, who, back, own, path, first, on)
     -- (The mod's own work: what worms and turrets do to it counts from half of what it can take, no rounds of its own stop them, and a body
     -- hit flees and comes by again. The way round them has been tried by now. An order goes unless it is sure death.)
     if who == "work" and level ~= "safe" and (v.by_guns or 0) > GUNS_MOST * v.pool then level = "death" end
-    if level == "death" then return nil, {code = first and "not_gone_death" or "turned_death", because = M.sight(v)} end
+    if level == "death" then return nil, {code = first and "not_gone_death" or "turned_death", because = M.sight(v), stays = stays(v)} end
     if first and who == "work" and level ~= "safe" and ((v.nests or 0) > 0 or (v.crowd or 0) >= CROWD or v.damage >= MUCH * v.pool) then
-      return nil, {code = "not_gone", because = M.sight(v)}
+      return nil, {code = "not_gone", because = M.sight(v), stays = stays(v)}
     end
     return nil
   end
@@ -520,6 +526,34 @@ function M.turns(e, to, who, back, own, path, first, on)
   end
   if not gun then return nil end
   return nil, {code = "turned_reaches", because = M.sight(v)}, gun
+end
+
+-- Where work was refused or turned on its way (turns), by 32-tile square. What roams: it rests, twice as long each time in a
+-- row, and goes again when that is over or nobody is there any more. What stays (`stays`, where it stands): left until that is
+-- gone. What it may do elsewhere it does meanwhile.
+local REST, REST_MOST = 30 * 60, 5 * 60 * 60 -- ticks
+local STANDS = {"turret", "ammo-turret", "electric-turret", "fluid-turret", "unit-spawner"}
+local function square(rec, p) return rec.entity.surface.name .. ":" .. math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
+function M.rest(rec, to, stands)
+  rec.rests = rec.rests or {}
+  for k, x in pairs(rec.rests) do if not x.stays and game.tick - x.till > REST_MOST then rec.rests[k] = nil end end
+  local k = square(rec, to)
+  local n = (rec.rests[k] and rec.rests[k].n or 0) + 1
+  rec.rests[k] = {n = n, till = game.tick + math.min(REST * 2 ^ (n - 1), REST_MOST), stays = stands}
+end
+-- Whether work may go to `to` as far as that goes; second: what stays is why not. `may`: what `may` says of it now, or true:
+-- it got there (the rest is forgotten).
+function M.rested(rec, to, may)
+  local k = square(rec, to)
+  local x = rec.rests and rec.rests[k]
+  if not x then return true end
+  if may ~= true and x.stays then
+    local e = rec.entity
+    if enemies.any_near(e.surface, e.force, x.stays, 1, STANDS) then return false, true end
+    may = true
+  end
+  if may == true then rec.rests[k] = nil return true end
+  return game.tick >= x.till or may.go and not may.code
 end
 
 -- Whether a worm or turret that would attack `e` and can fire stands at `place`.
