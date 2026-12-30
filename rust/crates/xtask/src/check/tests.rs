@@ -56,6 +56,24 @@ fn a_name_that_hides_a_module_then_used_through_it_is_told() {
         hidden_modules(bug, &modules),
         [(4, "poles".to_string(), "way".to_string())]
     );
+    // A function's own name, seen after its `end`; and at the file's own level, used or not.
+    let nested = "local poles = require(\"scripts.poles\")\nfunction M.a()\n  local function poles() end\n  return poles.way()\nend\n";
+    assert_eq!(
+        hidden_modules(nested, &modules),
+        [(3, "poles".to_string(), "way".to_string())]
+    );
+    for again in [
+        "local function poles(list) end",
+        "local poles = 1",
+        "local a, poles",
+    ] {
+        let text = format!("local poles = require(\"scripts.poles\")\n{again}\n");
+        assert_eq!(
+            hidden_modules(&text, &modules),
+            [(2, "poles".to_string(), String::new())],
+            "{again}"
+        );
+    }
     // The same name for something else, the module before and after it, and in a string or a comment.
     let harmless = "local poles = require(\"scripts.poles\")\nfunction M.a(poles)\n  return poles.name -- poles.way\nend\nlocal function b()\n  for _, poles in pairs({}) do\n    print(\"poles.way\", poles.x, b.poles.way)\n  end\n  return poles.way()\nend\n";
     assert_eq!(hidden_modules(harmless, &modules), []);

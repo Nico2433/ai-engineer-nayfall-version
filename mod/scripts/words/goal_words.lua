@@ -22,7 +22,16 @@ local function asked_side(r) return r.first .. " of the bus" .. (r.named and " (
 
 local function stopped(job) return job and (" (" .. job .. ")") or "" end
 
+-- A reason as a player reads it: no goal numbers, no codes, no advice meant for the model.
+local function plain(why)
+  why = why:gsub("^g%d+ is blocked: ", ""):gsub("^[A-Z_]+: ", ""):gsub(" %(a lower rate won't help%)", "")
+  why = why:gsub("; by hand instead.*$", ""):gsub(", then ask again", ""):gsub("g%d+, which", "a goal that"):gsub("you cancelled g%d+", "you cancelled the goal")
+  -- (The first sentence says what is missing; the rest tells the model which tools to call.)
+  return (why:gsub("%. .*$", ""):gsub("%.$", ""))
+end
+
 return {
+  for_player = function(r, to, say) local why = say(r.because, to) return to == "player" and plain(why) or why end,
   gone_resume = function(r) return r.name .. " isn't in this game any more: the mod it came from was removed or changed. Resume to plan it anew" end,
   gone_from_game = function(r)
     return r.name .. " isn't in this game any more: the mod it came from was removed or changed" .. (r.replanned and ". The goal is planned again without it" or "")
@@ -63,10 +72,10 @@ return {
     return room_for(r.room) .. asked_side(r) .. say(r.why_first, to) .. (r.far and ". It can be done " or ". There is room ") .. r.second .. " of the bus" ..
       (r.ask_side and (": ask again with side " .. r.ask_side) or ": mark there, or on the bus itself, and ask again")
   end,
-  taps_lay_unreached = function(r)
-    return "I couldn't get to " .. at(r.at) .. " to lay the rest of them, " .. r.rounds .. " times over" .. (r.last and (": " .. r.last) or "")
+  taps_lay_unreached = function(r, to, say)
+    return "I couldn't get to " .. at(r.at) .. " to lay the rest of them, " .. r.rounds .. " times over" .. (r.last and (": " .. say(r.last, to)) or "")
   end,
-  taps_unreached = function(r) return "the taps at " .. at(r.at) .. " can't be reached" .. (r.job and (": " .. r.job) or "") end,
+  taps_unreached = function(r, to, say) return "the taps at " .. at(r.at) .. " can't be reached" .. (r.job and (": " .. say(r.job, to)) or "") end,
   taps_lack_item = function(r) return "I have no " .. r.item .. " left for it" end,
   taps_step_failed = function(r) return "the " .. r.name .. " at " .. at(r.at) .. " couldn't be " .. r.op .. "d" end,
   dive_not_joined = function(r) return "a dive at " .. at(r.at) .. " didn't join" end,

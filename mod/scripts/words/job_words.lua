@@ -122,4 +122,36 @@ return {
       (r.drills and ("; a big order gets at least " .. r.drills .. " drills") or "; no more drills are built for it")
   end,
   mod_took_it = function() return "a mod on this map took it away as soon as I built it" end,
+  -- The ghost job: its result's notes, and why a ghost is left.
+  ghosts_to_robots = function(r)
+    return "Left " .. r.n .. " ghosts to the construction robots" ..
+      (r.make and ": the base makes what those take into their network." or " now that they cover them (in range, powered and stocked with what they take).")
+  end,
+  ghosts_cold = function(r)
+    return r.name .. " at " .. r.at .. (r.more > 0 and (" and " .. r.more .. " more") or "") .. ": " .. r.note .. "."
+  end,
+  ghosts_by_robots = function() return "Construction robots built the ones under built_by_robots before the engineer got there." end,
+  ghosts_no_drills = function(r, to, say) return "No drills were built for it: " .. say(r.lacks, to) .. ". Tell your owner what is missing and ask where to take it from." end,
+  ghosts_by_others = function() return "Somebody else built the ones under built_by_others before the engineer got there." end,
+  ghosts_removed = function() return "The ghosts of those under removed_before were taken away before the engineer got there: they aren't built." end,
+  ghosts_want_items = function() return "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" end,
+  ghosts_lack = function(r, to, say) return "for " .. r.what .. " you lack " .. say(r.lacking, to) .. say(r.by_hand, to) end,
+  ghosts_wait_drills = function(r) return "waiting for drills to make " .. r.ore .. " (no more than " .. r.max .. " by hand)" end,
+  ghost_unsafe = function(r) return "too dangerous there (" .. r.foe .. ")" end,
+  ghost_unjudged = function() return "I couldn't tell whether it is safe there" end,
+  -- The hand (base_supply_hand): why it takes nothing from a building.
+  take_gone = function() return "it is gone" end,
+  take_off_surface = function() return "it is on another surface" end,
+  take_other_force = function() return "it is another force's" end,
+  take_hands_off = function() return "it is for its owner to load and empty" end,
+  take_kit = function() return "the kit chest is kept for arming" end,
+  take_fuel = function() return "it holds a belt line's fuel" end,
+  take_reserved = function() return "a goal reserves it" end,
+  take_anothers = function() return "it is another engineer's" end,
+  take_not_given = function() return "it is neither the engineer's own nor given to it, and using the force's production is off in the map settings" end,
+  take_storage = function() return "it is somebody's storage: nothing fills or empties it" end,
+  take_told_no = function() return "you were told not to take from it" end,
+  take_feeds = function() return "it feeds a turret or a burner with it" end,
+  take_kept = function() return "the rest stays for what draws on it" end,
+  not_mine_to_take = function(r) return r.ping and "not mine to take" or "not mine to take unasked" end,
 }

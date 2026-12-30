@@ -5,10 +5,13 @@
 //! may any field called `why`, `reason` or `waiting`.
 //!
 //! A function handed to a call that runs it (`RUNNERS`: `pcall`, `util.during`) answers through that call.
-//! Not seen: a reason kept under another field name and read in another file, and one handed in as a parameter.
+//! What other fields hold one is learnt from the writes (`flow/fields.rs`).
+//! Not seen: a reason handed in as a parameter.
 
 use crate::lua_fields::{Kind, Token, tokens};
 use std::collections::{BTreeMap, BTreeSet};
+
+mod fields;
 
 /// Fields a reason is kept under.
 const FIELDS: [&str; 3] = ["why", "reason", "waiting"];
@@ -265,6 +268,7 @@ struct Known {
     own: BTreeMap<(String, String), Gives>,
     /// Name: everything written under a table by that name.
     fields: BTreeMap<String, Gives>,
+    held: fields::Held,
 }
 
 impl Known {
@@ -392,7 +396,7 @@ fn values(file: &File, known: &Known, tainted: &BTreeSet<String>, from: usize, t
             }
             if end == b {
                 let field = end > a + 1 && FIELDS.contains(&t[end - 1].text.as_str());
-                if field || end == a + 1 && tainted.contains(&t[a].text) {
+                if field || known.held.reads(file, a, end) || tainted.contains(&text(t, a, end)) {
                     out.reasons.insert(0);
                 }
                 continue;
@@ -488,13 +492,8 @@ fn gives(file: &File, known: &Known, f: &Function) -> Gives {
     out
 }
 
-/// Where `i` is the `=` of a statement, what its targets hold afterwards.
-fn assign(file: &File, known: &Known, tainted: &mut BTreeSet<String>, i: usize) {
-    let t = &file.t;
-    if !is(t, i, "=") || opening(t, i).is_some_and(|o| is(t, o, "{") || is(t, o, "(")) {
-        return;
-    }
-    // (The targets, right to left: `a`, `a.b`, `a[x]`.)
+/// The targets of the `=` at `i`, left to right: `a`, `a.b`, `a[x]`; (start, is a part of something, end).
+fn targets(t: &[Token], i: usize) -> Option<Vec<(usize, bool, usize)>> {
     let mut targets = vec![];
     let mut k = i;
     while k > 0 {
@@ -502,15 +501,14 @@ fn assign(file: &File, known: &Known, tainted: &mut BTreeSet<String>, i: usize) 
         let mut indexed = false;
         loop {
             if is(t, s, "]") {
-                let Some(o) = opening(t, s) else { return };
-                (s, indexed) = (o.saturating_sub(1), true);
+                (s, indexed) = (opening(t, s)?.saturating_sub(1), true);
             } else if s >= 2 && is(t, s - 1, ".") {
                 (s, indexed) = (s - 2, true);
             } else {
                 break;
             }
         }
-        targets.push((s, indexed));
+        targets.push((s, indexed, k));
         if s >= 1 && is(t, s - 1, ",") {
             k = s - 1;
         } else {
@@ -518,8 +516,18 @@ fn assign(file: &File, known: &Known, tainted: &mut BTreeSet<String>, i: usize) 
         }
     }
     targets.reverse();
+    Some(targets)
+}
+
+/// Where `i` is the `=` of a statement, what its targets hold afterwards.
+fn assign(file: &File, known: &Known, tainted: &mut BTreeSet<String>, i: usize) {
+    let t = &file.t;
+    if !is(t, i, "=") || opening(t, i).is_some_and(|o| is(t, o, "{") || is(t, o, "(")) {
+        return;
+    }
+    let Some(targets) = targets(t, i) else { return };
     let list = expressions(t, i + 1);
-    for (n, &(s, indexed)) in targets.iter().enumerate() {
+    for (n, &(s, indexed, _)) in targets.iter().enumerate() {
         let Some(name) = name_at(t, s) else { continue };
         let holds = match list.get(n) {
             Some(&(a, b)) => {
@@ -547,6 +555,9 @@ fn assign(file: &File, known: &Known, tainted: &mut BTreeSet<String>, i: usize) 
             tainted.insert(name.to_string());
         } else if !indexed && (declared || said) {
             tainted.remove(name);
+        }
+        if !indexed && let Some(&(a, b)) = list.get(n) {
+            known.held.alias(file, tainted, name, a, b);
         }
     }
 }
@@ -612,7 +623,11 @@ fn used_as_text(t: &[Token], a: usize, b: usize) -> Option<&'static str> {
 }
 
 /// Each place in `file` that treats a reason as a text: (line, what is used, how).
-fn misused(file: &File, known: &Known) -> Vec<(usize, String, &'static str)> {
+fn misused(
+    file: &File,
+    known: &Known,
+    learnt: &mut fields::Held,
+) -> Vec<(usize, String, &'static str)> {
     let t = &file.t;
     let mut tainted: BTreeSet<String> = BTreeSet::new();
     let mut outer: Vec<(usize, BTreeSet<String>)> = vec![];
@@ -640,13 +655,14 @@ fn misused(file: &File, known: &Known) -> Vec<(usize, String, &'static str)> {
         if name_at(t, i).is_some() && !(i > 0 && (is(t, i - 1, ".") || is(t, i - 1, ":"))) {
             let end = chain_end(t, i);
             let field = end > i + 1 && FIELDS.contains(&t[end - 1].text.as_str());
-            let held = end == i + 1 && tainted.contains(&t[i].text);
+            let held = known.held.reads(file, i, end) || tainted.contains(&text(t, i, end));
             if (field || held)
                 && let Some(how) = used_as_text(t, i, end)
             {
                 out.push((t[i].line, text(t, i, end), how));
             }
         }
+        learnt.learn(file, known, &tainted, i);
         assign(file, known, &mut tainted, i);
     }
     out
@@ -683,8 +699,8 @@ pub(super) fn problems(found: &[(String, usize, String, &'static str)], list: &s
 }
 
 /// Each use of a reason as a text in `files`, ((name, source)): (file, line, what, how).
-pub fn check(files: &[(String, String)]) -> Vec<(String, usize, String, &'static str)> {
-    let files: Vec<File> = files
+pub fn check(sources: &[(String, String)]) -> Vec<(String, usize, String, &'static str)> {
+    let files: Vec<File> = sources
         .iter()
         .filter(|(name, _)| !name.starts_with("words/"))
         .map(|(name, src)| read(name, src))
@@ -693,48 +709,71 @@ pub fn check(files: &[(String, String)]) -> Vec<(String, usize, String, &'static
         locals: BTreeMap::new(),
         own: BTreeMap::new(),
         fields: BTreeMap::new(),
+        held: fields::Held::default(),
     };
-    for _ in 0..20 {
-        let mut changed = false;
-        for file in &files {
-            for f in &file.functions {
-                let Some((name, dotted)) = &f.name else {
-                    continue;
-                };
-                let g = gives(file, &known, f);
-                let key = (file.name.clone(), name.clone());
-                if *dotted {
-                    changed |= grown(known.own.entry(key).or_default(), &g);
-                    changed |= grown(known.fields.entry(name.clone()).or_default(), &g);
-                } else {
-                    changed |= grown(known.locals.entry(key).or_default(), &g);
+    let templates: Vec<File> = sources
+        .iter()
+        .filter(|(name, _)| name.starts_with("words/"))
+        .map(|(name, src)| read(name, src))
+        .collect();
+    let mut found = vec![];
+    for _ in 0..6 {
+        for _ in 0..20 {
+            let mut changed = false;
+            for file in &files {
+                for f in &file.functions {
+                    let Some((name, dotted)) = &f.name else {
+                        continue;
+                    };
+                    let g = gives(file, &known, f);
+                    let key = (file.name.clone(), name.clone());
+                    if *dotted {
+                        changed |= grown(known.own.entry(key).or_default(), &g);
+                        changed |= grown(known.fields.entry(name.clone()).or_default(), &g);
+                    } else {
+                        changed |= grown(known.locals.entry(key).or_default(), &g);
+                    }
+                }
+                // (`M.f = f`: the local function under its exported name.)
+                for (to, from) in &file.aliases {
+                    if let Some(g) = known
+                        .locals
+                        .get(&(file.name.clone(), from.clone()))
+                        .cloned()
+                    {
+                        let key = (file.name.clone(), to.clone());
+                        changed |= grown(known.own.entry(key).or_default(), &g);
+                        changed |= grown(known.fields.entry(to.clone()).or_default(), &g);
+                    }
                 }
             }
-            // (`M.f = f`: the local function under its exported name.)
-            for (to, from) in &file.aliases {
-                if let Some(g) = known
-                    .locals
-                    .get(&(file.name.clone(), from.clone()))
-                    .cloned()
-                {
-                    let key = (file.name.clone(), to.clone());
-                    changed |= grown(known.own.entry(key).or_default(), &g);
-                    changed |= grown(known.fields.entry(to.clone()).or_default(), &g);
-                }
+            if !changed {
+                break;
             }
         }
-        if !changed {
+        let mut learnt = known.held.clone();
+        found = files
+            .iter()
+            .flat_map(|f| {
+                misused(f, &known, &mut learnt)
+                    .into_iter()
+                    .map(|(line, what, how)| (f.name.clone(), line, what, how))
+            })
+            .collect();
+        if learnt == known.held {
             break;
         }
+        known.held = learnt;
     }
-    files
-        .iter()
-        .flat_map(|f| {
-            misused(f, &known)
-                .into_iter()
-                .map(|(line, what, how)| (f.name.clone(), line, what, how))
-        })
-        .collect()
+    for f in &templates {
+        let said = known.held.templates(f).into_iter();
+        found.extend(said.map(|(line, what, how)| (f.name.clone(), line, what, how)));
+    }
+    found.extend(known.held.unlisted.iter().map(|(holder, key, file, line)| {
+        let how = "kept in a field this rule doesn't follow: list it in HELD (check/reasons/flow/fields.rs)";
+        (file.clone(), *line, format!("{holder}.{key}"), how)
+    }));
+    found
 }
 
 #[cfg(test)]

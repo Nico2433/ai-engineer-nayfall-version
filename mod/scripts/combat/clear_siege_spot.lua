@@ -67,6 +67,7 @@ end
 local M = {}
 -- Of `names`, those a turret loaded with `ammo` at `at`, reaching `range`, may be told to shoot: a turret picks by name, so one
 -- enemy of the name in its reach with something of ours in the blast (arms.blast_hit) takes the name off. A flat shot takes all.
+M.gap = gap
 function M.safe_names(e, ammo, at, range, names)
   if threat.blast(ammo) == 0 then return names end
   local out, bad = {}, {}
@@ -117,7 +118,8 @@ function M.support_spot(e, sup, group, first, stand, i)
       local want = {x = first.x - ux * d - uy * side, y = first.y - uy * d + ux * side}
       if good(want) then
         if not e.surface.is_chunk_generated({math.floor(want.x / 32), math.floor(want.y / 32)}) then return want end
-        local spot = turret_spot(e, sup.proto, want)
+        -- (Turned as fortify_siege turns it: along the way from the stand to the first.)
+        local spot = turret_spot(e, sup.proto, want, function() return util.facing(prototypes.entity[sup.proto], ux, uy) end)
         if spot and good(spot) then return spot end
       end
     end
@@ -128,18 +130,20 @@ end
 -- way is counted, `blocked` the rounds to break it), range (the long gun's: a way round it reaches from goes before one it
 -- doesn't; with none it reaches from, the least deep; and on a way it reaches from, it stands out of the biters' notice, or as
 -- far that way as it reaches, or as far as there is ground to stand on; a way that holds it all goes before one that doesn't),
--- again (a way's `way`: that one first, no farther out than out of every reach). Nil: no way round takes turrets.
+-- again (a way's `way`: that one first, no farther out than out of every reach), from (the sides are taken as seen from there,
+-- not from where it stands). Nil: no way round takes turrets.
 -- Of the ways round, in order from the engineer's own side: the first the gun reaches from with the fewest rounds in its way. A
 -- shallower one farther round is no better for the gun, and is a longer walk past the nest.
 function M.positions(e, group, opts)
   opts = opts or {}
   local first
+  local from = opts.from or e.position -- (after a trip for support: where it set out, not the chest's side)
   for _, t in ipairs(group) do
-    if not first or util.distance(e.position, t.position) < util.distance(e.position, first.position) then first = t end
+    if not first or util.distance(from, t.position) < util.distance(from, first.position) then first = t end
   end
   local keep, types = compat.keep_out()
   local f = first.position
-  local ux, uy = e.position.x - f.x, e.position.y - f.y
+  local ux, uy = from.x - f.x, from.y - f.y
   local ways, far = {}, 0
   local function add(turn, ox, oy, again)
     local side = {x = f.x + ox, y = f.y + oy}

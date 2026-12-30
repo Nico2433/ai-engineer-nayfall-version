@@ -268,6 +268,7 @@ async fn kept(server: &Server) -> R<()> {
         local ghost = s.create_entity{name = "entity-ghost", inner_name = "steel-chest", position = {5.5, 5.5}, force = f}
         with(mod('knowledge.calm'), "may", boom("a ghost"), function()
           local why = mod('job.jobs_ghost_rules').unsafe_spot(rec, {safe = {[mod('core.geometry').chunk_key(ghost.position)] = {clear = false, till = game.tick + 600}}}, ghost)
+          why = why and mod('words.init').say(why)
           want(why and not why:find("enemies", 1, true), "the ghost: " .. tostring(why))
         end)
         ghost.destroy()

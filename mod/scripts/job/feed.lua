@@ -15,11 +15,19 @@ local smelter = require("scripts.core.smelter")
 local D = require("scripts.job.feed_decide")
 local by_type = require("scripts.core.built")
 local parts = require("scripts.knowledge.parts")
+local rates = require("scripts.core.rates")
 local words = require("scripts.words.init")
 
 local M = {}
 M.OTHER_FILL = D.OTHER_FILL
 M.levels = D.levels
+M.amount = D.amount
+M.RESERVE = D.RESERVE
+
+-- The fuel `name` that `runs` of `recipe` take in a machine `proto` (feed_decide.batch).
+function M.batch(proto, recipe, runs, name)
+  return D.batch(runs, recipe.energy / proto.get_crafting_speed(), rates.burner_watts(proto), prototypes.item[name].fuel_value)
+end
 
 -- Whether a recipe a furnace of prototype `p` crafts takes `item`.
 local function made_there(p, item)
@@ -186,6 +194,20 @@ function M.choose(rec, proto, machine, ask)
       return held
     end,
   })
+end
+
+-- The fuel a machine of `proto` that stands empty is lit with: `ways` are how one is to be had (each asked of a fuel's name), the most
+-- accessible first; the first way any fuel its burner takes comes by, `world`'s fuel before the rest. Nil when none does.
+function M.first(proto, world, ways)
+  local burner, names = reach.burner(proto), {}
+  for _, f in ipairs(reach.fuels()) do
+    if reach.burns(burner, f.name) then table.insert(names, f.name == world and 1 or #names + 1, f.name) end
+  end
+  for _, has in ipairs(ways) do
+    for _, name in ipairs(names) do
+      if has(name) then return name end
+    end
+  end
 end
 
 -- The fuel `machine` is to get now: {item, quality, n, fill, rank}. `n` is 0 when none may go (the round counts what it lacks);

@@ -133,3 +133,43 @@ end
     let lines: Vec<usize> = named.iter().map(|x| x.0).collect();
     assert_eq!(lines, [12, 14, 16, 18, 20], "{named:?}");
 }
+
+/// `rec.fuel_cycle.text` was a code and was joined to words in two other files.
+#[test]
+fn a_reason_kept_in_a_field_is_followed_to_where_it_is_read() {
+    let writer = r#"local function f(rec, goal, b)
+  local why = {code = "only_burns_itself"}
+  rec.fuel_cycle = {item = b, text = why, tick = 1}
+  goal.no_farm = why
+  local x = {text = "plain"}
+end
+"#;
+    let reader = r#"local words = require("scripts.words.init")
+local function f(rec, goal, why, text, other)
+  local c = rec.fuel_cycle
+  log(text .. "; " .. c.text)
+  log(rec.fuel_cycle.text .. ".")
+  log(goal.no_farm .. ".")
+  why = words.wrap(why, {code = "and_cycle", cycle = c.text})
+  log(words.say(c.text) .. c.item .. other.text)
+  c = other
+  log(c.text .. ".")
+end
+"#;
+    let template = r#"return {
+  and_cycle = function(r, to, say)
+    return say(r.because, to) .. "; " .. r.cycle
+  end,
+  fine = function(r, to, say) return say(r.cycle, to) .. r.name end,
+}
+"#;
+    let named = found(&[
+        ("writer", writer),
+        ("reader", reader),
+        ("words/x", template),
+    ]);
+    let lines: Vec<usize> = named.iter().map(|x| x.0).collect();
+    // (`goal.no_farm` isn't in HELD: its write is what is said.)
+    assert_eq!(lines, [4, 5, 3, 4], "{named:?}");
+    assert_eq!(named[3].1, "goal.no_farm", "{named:?}");
+}

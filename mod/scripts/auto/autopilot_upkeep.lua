@@ -239,7 +239,7 @@ local function maintenance(rec, w, refuel_only, own_only)
           end, "fuel:" .. l.other)
           if action then return action end
           -- (Nothing to be had: said on the goals whose machines wait for it, goals.note_waiting.)
-          rec.fuel_wait = {text = "no " .. l.other .. " for the " .. l.entity.name .. (why and (": " .. why) or ""), tick = game.tick}
+          rec.fuel_wait = {text = "no " .. l.other .. " for the " .. l.entity.name .. (why and (": " .. words.say(why)) or ""), tick = game.tick}
         end
       end
     end
@@ -261,6 +261,14 @@ local function maintenance(rec, w, refuel_only, own_only)
         return M.get_items(rec, w, {{fuel_item, e.get_item_count(fuel_item) + want}}, fuel_item .. " for fuel",
           {least = M.minable_near(rec, fuel_item) and math.min(want, 10) or 1})
       end, "fuel:" .. fuel_item)
+      -- (Gathered to spoil into the fuel: nothing burns until it has, two hours for a fish. The order says so meanwhile.)
+      local from = w.short and action and action.kind == "mine" and action.args.name
+      for _, name in ipairs(from and M.reach.spoils_into(fuel_item) or {}) do
+        if name == from then
+          w.waits = true
+          w.short = {code = "fuel_spoiling", item = fuel_item, from = from, minutes = math.ceil(prototypes.item[from].get_spoil_ticks() / 3600)}
+        end
+      end
       -- (Fuel is coming: when it is out of reach again, that is said again.)
       if action then state(rec).no_fuel_said = nil return action end
       local looking = state(rec).base_look_at == game.tick

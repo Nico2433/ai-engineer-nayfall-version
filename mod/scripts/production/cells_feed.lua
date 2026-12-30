@@ -69,7 +69,7 @@ function P.init(M, shared)
 
   -- Whether `goal` isn't worth hand feeding now: the autopilot's own, already running, its packs stocked. One asked for runs as asked;
   -- one still measured is fed for that, until it was slow for long.
-  function M.stocked(rec, goal)
+  function M.has_enough(rec, goal)
     return goal.origin == "AUTONOMOUS" and (goal.status == "COMPLETE" or goals.slow(goal)) and enough_packs(rec, goal.item)
   end
 
@@ -81,7 +81,7 @@ function P.init(M, shared)
     local b = goal.block
     -- A line's drills feed its furnaces (by belt too), a fluid line's pump its machine: nothing to carry.
     if not b or b.direct or b.fluid or b.belt then return nil end
-    if M.stocked(rec, goal) then
+    if M.has_enough(rec, goal) then
       return nil, {code = "feed_stocked", item = goal.item}
     end
     local mall = goal.item == "mall"
@@ -279,6 +279,7 @@ function P.init(M, shared)
     end
     -- Take what other cells made first.
     local takes, available, gather, stopped = {}, {}, {}, {}
+    local chest_has -- (one for the pass: what a chest feeds is looked up once)
     for _, item in ipairs(order) do
       available[item] = free(item) -- (what a build or a request set aside isn't the machines')
       -- (Only for one craft from stock: no owner's goal's output, and no more of a machine's than that.)
@@ -300,11 +301,15 @@ function P.init(M, shared)
         end
         -- Its maker here may pass all it makes on by inserter: then another goal's chest of it (the circuits
         -- goal's, for the mall's inserters).
+        -- (How much each gives is supply's row `feed`: nothing an order had put there, nor what a chest keeps for what it feeds.)
         for _, chest in ipairs(available[item] < need[item] and M.holding(rec, item) or {}) do
           if available[item] < need[item] and not (from_stock and owners_output(chest)) then
-            local n = math.min(chest.get_item_count(item), need[item] - available[item])
-            takes[#takes + 1] = h.take(chest, item, n)
-            available[item] = available[item] + n
+            chest_has = chest_has or supply.chest_has(rec, "feed")
+            local n = math.min(chest_has(chest, item), need[item] - available[item])
+            if n > 0 then
+              takes[#takes + 1] = h.take(chest, item, n)
+              available[item] = available[item] + n
+            end
           end
         end
       end

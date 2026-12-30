@@ -38,7 +38,6 @@ local by_type = require("scripts.core.built")
 local M = {}
 
 M.SETTING = "ai-engineer-use-force-production"
-M.OFF_SAID = "using the force's production is off in the map settings"
 M.RADIUS = choice.NEAR
 M.TTL = 60
 M.CELL = 8
@@ -512,7 +511,7 @@ function M.withdraw(rec, src, item, quality, need)
   local drill = src.entry and src.entry.drill
   if drill and not drill.valid then return nil, {code = "drill_gone"} end
   local entry, why = shared.source(rec, ent, drill, nil, item)
-  if entry and entry.kind ~= src.kind or why == shared.NOT_FED then
+  if entry and entry.kind ~= src.kind or why and why.code == "take_storage" then
     M.forget(ent)
     return nil, {code = "not_output_now", name = ent.name, at = util.pos(ent.position)}
   end

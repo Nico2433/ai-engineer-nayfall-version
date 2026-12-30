@@ -3,7 +3,6 @@
 1 danger-ground auto/autopilot_build: the spot an action builds at
 1 danger-ground auto/autopilot_rebuild: the chunk of a building to put back
 3 danger-ground combat/defense_artillery: the spot an artillery turret goes up at
-1 danger-ground combat/reload_safety: the spot beside a turret it stands to load from
 1 danger-ground combat/vehicle: the place a vehicle is driven to
 3 danger-ground combat/vehicle_remote: the way of a vehicle sent by remote
 1 danger-ground job/jobs_walking: whether a nest holds a spot

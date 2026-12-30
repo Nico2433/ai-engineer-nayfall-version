@@ -77,7 +77,7 @@ pub(super) async fn check_coal_no_fuel(w: &World<'_>) -> R<String> {
             f.recipes['electric-mining-drill'].enabled = true e.insert{{name = 'electric-mining-drill', count = 4}} e.insert{{name = 'wooden-chest', count = 4}} e.insert{{name = 'small-electric-pole', count = 4}}
             local b = s.create_entity{{name = 'boiler', position = s.find_non_colliding_position('boiler', e.position, 30, 1), force = f}} rec.built = rec.built or {{}} rec.built[b.unit_number] = b w.engine = b
             local a, why = mod('autopilot_steam').coal_mine(rec, w) local lines = mod('autopilot').lines_plan(rec, mod('autopilot').survey(rec))
-            rcon.print(tostring(mod('words.init').made(belt)) .. "|" .. tostring(a and a.kind or mod('words.init').made(why)) .. "|" .. tostring(mod('words.init').made(lines.why)))"#
+            rcon.print(tostring(belt) .. "|" .. tostring(a and a.kind or mod('words.init').made(why)) .. "|" .. tostring(mod('words.init').made(lines.why)))"#
         ))
         .await?;
     check_eq!(

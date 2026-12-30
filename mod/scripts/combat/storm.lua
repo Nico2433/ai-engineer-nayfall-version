@@ -75,11 +75,13 @@ function M.put_rod(rec)
   -- (The rod stays: off claimed ground, unless there is no room for it anywhere else.)
   local claimed = claims.claimed_in(rec, geometry.box_around(e.position, e.build_distance + 1))
   for _, avoid in ipairs({claimed, false}) do
+    local function fine(p) return not (avoid and avoid(proto, p)) end
     for _, p in ipairs(spots) do
-      if not (avoid and avoid(proto, p)) and util.can_build(e.surface, e.force, proto.name, p, 0) then
-        local rod = build_site.place(rec, {name = proto.name, position = p, force = e.force}, {item = item})
+      local at = fine(p) and util.can_build(e.surface, e.force, proto.name, p, 0) and util.off_bodies(e.surface, e.force, proto.name, p, nil, fine)
+      if at then
+        local rod = build_site.place(rec, {name = proto.name, position = at, force = e.force}, {item = item})
         if rod then
-          if not avoid and claimed(proto, p) then claims.say_taken(rec, proto.name, p) end
+          if not avoid and claimed(proto, at) then claims.say_taken(rec, proto.name, at) end
           rec.storm = rec.storm or {}
           rec.storm.rods = (rec.storm.rods or 0) + 1
           return true
