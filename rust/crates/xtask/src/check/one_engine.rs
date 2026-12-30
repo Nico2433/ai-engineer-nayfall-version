@@ -69,7 +69,7 @@ const LAST: &[(&str, &str)] = &[
     ("fuel-choice", "job/feed.choose"),
     ("spider-aim", "core/spider_aim.set"),
     ("artillery-auto", "combat/defense_artillery.artillery"),
-    ("turret-targets", "combat/defense_vehicle.set_target_filter"),
+    ("turret-targets", "core/turret_filter.set"),
     ("gunner", "crew/vehicle_route.seat"),
     ("stacks", "core/inventory.move_stack"),
     ("equipment", "combat/defense_equipment.equipment"),

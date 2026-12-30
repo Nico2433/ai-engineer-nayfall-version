@@ -7,7 +7,6 @@
 -- Same modules, same order as before the split (load order matters for modules that stub each other).
 require("scripts.core.util")
 require("scripts.core.where")
-local enemies = require("scripts.core.enemies")
 require("scripts.core.containers")
 require("scripts.crew.engineer")
 require("scripts.crew.triggers")
@@ -177,22 +176,12 @@ function M.take_back(rec)
   end
 end
 
--- What a job set on the world that must not outlive it: the target filters a siege put on its support turrets (priority_targets and
--- ignore_unprioritised_targets) - the turrets would shoot only worms and nests for good. Called wherever a job ends: done, failed,
--- cancelled, replaced, the engineer dead.
+-- What a job holds in the world goes back wherever it ends: done, failed, cancelled, replaced, the engineer dead.
 function M.release(job)
   M.stop_moving(job)
   -- (What a kind holds as long as the job lasts, waiting or not, goes back now.)
   local kind = job and job.kind and kinds[job.kind]
   if kind and kind.ended then kind.ended(job) end
-  local list = job and job.siege and job.siege.filtered
-  if not list then return end
-  for _, t in ipairs(list) do
-    if t.valid then
-      pcall(enemies.clear_priorities, t)
-    end
-  end
-  job.siege.filtered = nil
 end
 
 function M.log(rec, tag, job)

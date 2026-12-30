@@ -33,4 +33,35 @@ function M.put_back(v, was, mine)
   if v.valid and not holder(v, mine) then v.vehicle_automatic_targeting_parameters = was end
 end
 
+-- A spidertron fires by itself by its own targeting, switched by the engineer while it uses one: off where its rockets would reach
+-- what is ours. What its owner had set is remembered the first time and put back once the engineer is done with it.
+function M.restore(rec)
+  local aim = rec.defense and rec.defense.aim
+  if not aim then return end
+  -- (Forgotten once it is put back: tried again by the next look.)
+  local ok, err = pcall(M.put_back, aim.vehicle, aim.was, aim)
+  if ok then rec.defense.aim = nil else util.unexpected("putting back a spidertron's aim", err) end
+end
+
+-- The engineer switches `v`'s aim; false with a vehicle whose targeting can't be read or set.
+function M.switch(rec, v, on)
+  rec.defense = rec.defense or {}
+  if not (rec.defense.aim and rec.defense.aim.vehicle == v) then
+    M.restore(rec)
+    local ok, was = pcall(M.owners, v)
+    if not ok then return false end
+    rec.defense.aim = {vehicle = v, was = was}
+  end
+  return (pcall(M.set, v, on))
+end
+
+-- Its clock: done with a spidertron - no clear or drive under way and out of its seat -, the owner's setting goes back.
+function M.tick()
+  util.each_engineer("the spidertron's aim", function(rec)
+    local e = rec.entity
+    local aim = rec.defense and rec.defense.aim
+    if aim and not (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) and not (e and e.valid and e.vehicle == aim.vehicle) then M.restore(rec) end
+  end)
+end
+
 return M

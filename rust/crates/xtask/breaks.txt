@@ -10,8 +10,8 @@ mod/scripts/combat/defense_fortify.lua kit
 mod/scripts/combat/defense_fortify.lua upkeep
 mod/scripts/combat/defense_result.lua arm
 mod/scripts/combat/defense_result.lua fortify
-mod/scripts/combat/defense_upkeep.lua clear
-mod/scripts/combat/defense_upkeep.lua drive
+mod/scripts/core/spider_aim.lua clear
+mod/scripts/core/spider_aim.lua drive
 mod/scripts/combat/defense_vehicle.lua clear
 mod/scripts/combat/defense_vehicle.lua drive
 mod/scripts/combat/defense_vehicle.lua evade

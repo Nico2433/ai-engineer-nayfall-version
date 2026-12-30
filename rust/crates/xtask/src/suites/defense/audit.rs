@@ -297,8 +297,8 @@ C.stop(rec) C.resume(rec) main.clear() rcon.print(helpers.table_to_json(out))"##
 async fn siege_filters_released(server: &Server, feed: &Feed) -> R<()> {
     let case = "defense/audit-siege-release";
     const HELD: &str = r###"e.teleport({0, 0}) storage.audit_turrets = storage.audit_turrets or {s.create_entity{name = "gun-turret", position = {4, 4}, force = e.force}, s.create_entity{name = "gun-turret", position = {8, 4}, force = e.force}}
-rec.job = nil mod("jobs").start(rec, "walk", {x = 60, y = 0}) mod("defense").set_target_filter(storage.audit_turrets, {"small-biter", "medium-biter"})
-rec.job.siege = {filtered = {storage.audit_turrets[1], storage.audit_turrets[2]}} rcon.print(helpers.table_to_json({ok = true}))"###;
+rec.job = nil mod("jobs").start(rec, "walk", {x = 60, y = 0}) mod("core.turret_filter").set(storage.audit_turrets, {"small-biter", "medium-biter"})
+rec.job.aside = {kind = "clear", describe = "a siege", siege = {filtered = {storage.audit_turrets[1], storage.audit_turrets[2]}}} rcon.print(helpers.table_to_json({ok = true}))"###;
     const TURRETS: &str = r###"local out = {} for i, t in ipairs(storage.audit_turrets) do out[i] = {#t.priority_targets, t.ignore_unprioritised_targets} end
 rcon.print(helpers.table_to_json({turrets = out, job = rec.job and rec.job.kind or "none"}))"###;
     let free = json!([[0, false], [0, false]]);
@@ -335,8 +335,8 @@ async fn spider_aim_shared(server: &Server) -> R<()> {
         local function is() local p = v.vehicle_automatic_targeting_parameters return p.auto_target_without_gunner and not p.auto_target_with_gunner end \
         local job, defense = rec.job, rec.defense local out = {} \
         local function held() v.vehicle_automatic_targeting_parameters = off rec.defense = {aim = {vehicle = v, was = own}} rec.job = {kind = 'clear', fleet = {{vehicle = v, was = own}}} end \
-        held() mod('jobs').restore_aim(rec) out.defense_first = is() mod('clear_fleet').release(rec.job) out.then_fleet = is() \
-        held() mod('clear_fleet').release(rec.job) out.fleet_first = is() mod('jobs').restore_aim(rec) out.then_defense = is() \
+        held() mod('core.spider_aim').restore(rec) out.defense_first = is() mod('clear_fleet').release(rec.job) out.then_fleet = is() \
+        held() mod('clear_fleet').release(rec.job) out.fleet_first = is() mod('core.spider_aim').restore(rec) out.then_defense = is() \
         rec.job, rec.defense = job, defense v.destroy() rcon.print(helpers.table_to_json(out))").await?;
     check_eq!(
         "defense/audit-spider-aim",
