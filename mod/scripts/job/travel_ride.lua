@@ -241,7 +241,7 @@ function P.tick(rec, job, drop_off)
   end
   crafts.cancel(rec, "all")
   engineer.halt(rec)
-  e.driving = false
+  engineer.leave_vehicle(rec)
   job.from = e.surface.name
   local used
   job.carried, used = cargo_of(hold_of(rocket))

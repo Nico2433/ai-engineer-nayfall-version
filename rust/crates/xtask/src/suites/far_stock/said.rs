@@ -413,6 +413,57 @@ fn scenes() -> Vec<Scene> {
                 "at(12.5,8.5,'iron-plate')<=44",
             ],
         ),
+        scene(
+            "two parts out of one chest, kept for two machines: both are named",
+            false,
+            "local c=own(rec,chest(12.5,0.5,'iron-plate',3)) c.insert{name='copper-plate',count=5} put('inserter',13.5,0.5,defines.direction.west) put('assembling-machine-1',15.5,0.5).set_recipe('iron-gear-wheel') put('inserter',12.5,1.5,defines.direction.north) put('assembling-machine-1',12.5,3.5).set_recipe('copper-cable')",
+            "tool('craft',{recipe='electronic-circuit',count=3})",
+            "",
+            &[
+                "e.get_item_count('electronic-circuit')==3",
+                "helpers.table_to_json(storage.events):find('left the assembling-machine-1 at (15.5,0.5) and the assembling-machine-1 at (12.5,3.5) without',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "a craft takes what it needs out of the kit chest, no more, and says how many",
+            true,
+            "M.designate(rec,chest(12.5,8.5,'iron-plate',40),'kit')",
+            "local ok,r=pcall(mod('tools').run,0,'craft',{recipe='iron-chest',count=2}) T.first=tostring(ok and r.note or r)",
+            "",
+            &[
+                "e.get_item_count('iron-chest')==2",
+                "at(12.5,8.5)==24",
+                "T.first:find('16 iron-plate from the kit chest',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "a guest's craft is told the kit chest is for arming",
+            true,
+            "M.designate(rec,chest(12.5,8.5,'iron-plate',40),'kit') rec.speaker={index=99,tick=game.tick}",
+            "tool('craft',{recipe='iron-chest',count=2})",
+            "",
+            &[
+                "at(12.5,8.5)==40",
+                "said:find('the kit chest is kept for arming',1,true)~=nil",
+            ],
+        ),
+        // (Its own machine is waited at for what it can bring; the rest is had as ever.)
+        scene(
+            "three ore in its furnace are no 24 plates: the rest is smelted",
+            false,
+            "local z=own(rec,put('stone-furnace',12,0)) z.insert{name='coal',count=5} z.insert{name='iron-ore',count=3} own(rec,chest(12.5,8.5,'iron-ore',100)) own(rec,chest(12.5,12.5,'coal',50)) e.insert{name='stone-furnace',count=1}",
+            "tool('craft',{recipe='iron-chest',count=3})",
+            "",
+            &["e.get_item_count('iron-chest')==3"],
+        ),
+        scene(
+            "a guest's craft waits at a machine and leaves the kit chest",
+            false,
+            "local z=own(rec,put('stone-furnace',12,0)) z.insert{name='coal',count=5} z.insert{name='iron-ore',count=3} M.designate(rec,chest(12.5,8.5,'iron-plate',40),'kit') rec.speaker={index=99,tick=game.tick}",
+            "tool('craft',{recipe='iron-chest',count=2})",
+            "",
+            &["at(12.5,8.5)==40", "e.get_item_count('iron-chest')==0"],
+        ),
         // (Arming: the gear chests, then wherever an order would look; what is over goes to a gear chest, and no other becomes one.)
         scene(
             "arming out of a chest of its own, the spare into the gear chest",

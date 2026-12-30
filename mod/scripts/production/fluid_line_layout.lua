@@ -405,7 +405,7 @@ function P.init(M, shared)
       if F.port then ex[key(F.port.x, F.port.y)] = true end
     end
     o.exempt_keys, o.join_slots, o.join_pipes = ex, join, pl
-    o.join_text = net.fluid .. " net of the " .. cons.machine.entity .. " at " .. serpent.line(util.pos(cons.machine.position))
+    o.join_to = {fluid = net.fluid, entity = cons.machine.entity, at = util.pos(cons.machine.position)} -- (the net a merge ends on)
     return o
   end
 
@@ -456,9 +456,9 @@ function P.init(M, shared)
       for _, c in ipairs(cand) do
         if #ends < JOIN_ENDS and not inside_any(c, o.avoid) then ends[#ends + 1] = {x = c.x, y = c.y} end
       end
-      if #ends == 0 then return nil, "no free tile beside the " .. o.join_text .. " to join" end
+      if #ends == 0 then return nil, {code = "no_join_end", to = o.join_to, net = o.join_text} end
       o.join = {ends = ends, port = o.join_port}
-      o.join_pipes, o.join_slots, o.join_text = nil, nil, nil
+      o.join_pipes, o.join_slots, o.join_to, o.join_text = nil, nil, nil, nil
     end
     o.join_slots = nil
     return o
@@ -576,7 +576,7 @@ function P.init(M, shared)
       goal.row_retries = (goal.row_retries or 0) + 1
       if goal.row_retries > 4 then
         goal.row_retries = nil
-        return nil, "NO_FLUID_SITE", "the room for the row of " .. (goal.fluid.count or 1) .. " " .. goal.fluid.machine .. " was taken by other goals each time it was planned"
+        return nil, "NO_FLUID_SITE", {code = "row_room_taken", count = goal.fluid.count or 1, machine = goal.fluid.machine}
       end
       return nil
     end

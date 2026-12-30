@@ -588,7 +588,7 @@ jobs.kinds.evade = {
       local nearest = nearest_of(e, attackers(hostile_near(e, 40)))
       if nearest then job.last_seen, job.from = game.tick, {x = nearest.position.x, y = nearest.position.y} end
       if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
-        route.stop(v)
+        motion.stop(v)
         return {survived = true, health = math.floor(e.health)}
       end
       job.orbit = job.orbit or {}

@@ -52,7 +52,10 @@ function M.go(rec, bare)
   local e = rec.entity
   if not (stopped.may_trip(rec) and bare(rec) and jobs.may_break(rec, "rounds")) then return false end
   local steps = takes(rec, e)
-  if not steps then return false end
+  if not steps then
+    stopped.none_found(rec)
+    return false
+  end
   jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "rounds", describe = "going to my chest for rounds, once"})
   rec.job.rounds_trip = true
   stopped.went(rec)

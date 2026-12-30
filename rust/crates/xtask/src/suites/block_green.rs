@@ -176,7 +176,7 @@ async fn many(server: &Server) -> R<()> {
     let thin = modj(
         server,
         &format!(
-            "{} {}local block, why = Sh.plan(spec) rcon.print(helpers.table_to_json({{why = why or unfit}}))",
+            "{} {}local block, why = Sh.plan(spec) rcon.print(helpers.table_to_json({{why = (why or unfit) and mod('words.init').say(why or unfit)}}))",
             spec_lua("pumpjack", &four, FAST),
             asked(Some(2.0))
         ),
