@@ -16,11 +16,15 @@ function P.init(M)
     return M.stood(goal) and ": it goes back up once that is cleared" or ": clear it, then resume goal " .. goal.id
   end
 
-  -- What a goal whose part has something on its spot, which stays, answers: nil and why. One being built is blocked (no nest is blamed for
-  -- it); a finished one only says it.
-  function M.ground_taken(rec, goal, why)
-    why = why .. M.clear_it(goal)
+  -- `why` (something stays on a goal's part's spot) with what to do about it, the goal marked so that goals.block blames no nest.
+  function M.ground_words(goal, why)
     goal.ground_taken = game.tick
+    return why .. M.clear_it(goal)
+  end
+
+  -- What a goal outside `build` answers then: nil and why. One being built is blocked; a finished one only says it.
+  function M.ground_taken(rec, goal, why)
+    why = M.ground_words(goal, why)
     if goal.status == "ACTIVE" then M.block(rec, goal, "NO_PLACEMENT", why) end
     return nil, why
   end

@@ -27,10 +27,9 @@ local kits = require("scripts.production.goal_kit")
 local P = {}
 
 function P.init(M, shared)
-  -- A goal's part has something on its spot that stays there: the answer `build` gives up with. (Marked, so that goals.block blames no nest.)
+  -- A goal's part has something on its spot that stays there: the answer `build` gives up with.
   local function ground_taken(goal, why)
-    goal.ground_taken = game.tick
-    return nil, why .. goals.clear_it(goal), true
+    return nil, goals.ground_words(goal, why), true
   end
 
   local CHEST = shared.CHEST
