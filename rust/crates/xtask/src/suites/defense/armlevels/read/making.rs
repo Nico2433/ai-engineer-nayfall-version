@@ -230,12 +230,19 @@ pub(super) async fn claimed(server: &Server, feed: &mut Feed, bad: &mut Vec<Stri
         modl(server, "local e=storage.engineers[0].entity for _,i in ipairs(prototypes.recipe['heavy-armor'].ingredients) do assert(e.insert{name=i.name,count=i.amount*10}==i.amount*10) end \
             e.character_crafting_speed_modifier=-0.9 rcon.print(1)").await?;
         let step = modl(server, "local r=storage.engineers[0] local A=mod('autopilot') A.get_items(r,A.survey(r),{{'heavy-armor',1}},'armclaimed') rcon.print(mod('crafts').queued(r,'heavy-armor'))").await?;
-        if kit {
-            modl(server, "local r=storage.engineers[0] mod('defense').arm(r,{surplus=true,quiet=true,unread=true}) rcon.print(1)").await?;
+        let answer = if kit {
+            modl(server, "local r=storage.engineers[0] mod('defense').arm(r,{surplus=true,quiet=true,unread=true}) rcon.print(1)").await?
         } else {
-            tool(feed, "defense", json!({"action": "arm"})).await?;
-        }
-        wait_ticks(server, 60).await?;
+            tool(feed, "defense", json!({"action": "arm"}))
+                .await?
+                .to_string()
+        };
+        // (`arm` may look the base over first: its order comes when it has.)
+        let _ = server
+            .until("armclaimed", 15.0, async || {
+                Ok((modl(server, HELD).await?.trim() == "2").then_some(()))
+            })
+            .await;
         let got = modl(server, HELD).await?;
         println!(
             "read\tarmclaimed\tkit {kit}: armors queued for the step {}, after {}",
@@ -244,7 +251,7 @@ pub(super) async fn claimed(server: &Server, feed: &mut Feed, bad: &mut Vec<Stri
         );
         if step.trim() != "1" || got.trim() != "2" {
             bad.push(format!(
-                "armclaimed kit {kit}: {} then {}",
+                "armclaimed kit {kit}: {} then {} | {answer}",
                 step.trim(),
                 got.trim()
             ));
