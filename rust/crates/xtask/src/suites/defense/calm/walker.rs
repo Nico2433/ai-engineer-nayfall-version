@@ -296,7 +296,7 @@ pub(super) async fn one(server: &Server) -> R<()> {
          for _,past in ipairs({{1,3}}) do \
          local w=s.create_entity{{name='medium-worm-turret',position={{50,prototypes.entity['medium-worm-turret'].attack_parameters.range+past}},force='enemy'}} \
          local walk=mod('knowledge.calm').way(e,{{x=100,y=0}})~='safe' \
-         local clear=mod('combat.clear_walk').path_threat(r,{{}},{{{{position={{x=100,y=0}}}}}},false)~=nil \
+         local clear=mod('combat.clear_shared').path_threat(r,{{}},{{{{position={{x=100,y=0}}}}}},false)~=nil \
          local ok,from=mod('combat.reload_safety').ask(r,e,t,'firearm-magazine',{{t}}) \
          out[#out+1]=tostring(walk)..' '..tostring(clear)..' '..tostring(not ok or type(from)=='table' and from.x~=nil) w.destroy() end \
          rcon.print(table.concat(out,' | '))"
