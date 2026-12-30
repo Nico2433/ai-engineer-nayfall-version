@@ -2361,6 +2361,7 @@
   "feed": {
     "LIMIT": "number",
     "OTHER_FILL": "number",
+    "RESERVE": "number",
     "amount": "function",
     "answer": "function",
     "asked": "function",

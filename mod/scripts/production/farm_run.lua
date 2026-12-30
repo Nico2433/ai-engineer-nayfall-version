@@ -200,8 +200,31 @@ function P.init(M, shared)
     end
     local ins = find(e.surface, F.inserter, F.site.inserter, e.force)
     local fi = ins and ins.get_fuel_inventory()
-    if fi and fi.is_empty() and F.inserter_fuel and e.get_item_count(F.inserter_fuel) > 0 then
-      inserts[#inserts + 1] = h.insert(ins, F.inserter_fuel, math.min(INSERTER_FUEL, e.get_item_count(F.inserter_fuel)))
+    if fi and fi.is_empty() and F.inserter_fuel then
+      -- (FEED says which: the farm's own first, held or in a starter chest; another only when there is none, and never what is kept
+      -- back for a hand machine. An empty slot only: the other burns out before the farm's goes in again.)
+      local kept = h.hand_made_static
+      local ask = feed.asked(rec, F.inserter_fuel, ins.position)
+      ask.spare[F.inserter_fuel] = e.get_item_count(F.inserter_fuel) + (goals.farm_supplies(e, F.home or e.position).chest[F.inserter_fuel] or 0)
+      local free = ask.free
+      ask.free = function(name) return free(name) - (kept and kept(name) and feed.RESERVE or 0) end
+      ask.kept = function() return false end
+      ask.level = function() return {fuel = 0, low = 1, fill = INSERTER_FUEL} end
+      local want = feed.wants(rec, ins, "fuel", ask)
+      if want and want.n > 0 then
+        local held = e.get_item_count({name = want.item, quality = want.quality or "normal"})
+        local n = math.min(want.n, held)
+        if want.item == F.inserter_fuel and held < want.n then
+          local steps, got = goals.starter_takes(e, F.home or e.position, {{want.item, want.n - held}})
+          for _, s in ipairs(steps) do takes[#takes + 1] = s end
+          n = n + (got[want.item] or 0)
+        end
+        if n > 0 then
+          local visit = h.insert(ins, want.item, n)
+          visit.step.quality = want.quality
+          inserts[#inserts + 1] = visit
+        end
+      end
     end
     if #takes + #inserts > 0 then
       -- (The round carries it: a tower or arm whose way is sure death is left and said, the rest goes on.)
