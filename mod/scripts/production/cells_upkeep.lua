@@ -196,7 +196,7 @@ function P.init(M, shared)
     if not goal.lost_why then return nil end
     local names = {}
     for _, x in ipairs(lost) do names[x[2].name] = (names[x[2].name] or 0) + 1 end
-    goal.lost_says = "what was destroyed (" .. parts.counts_text(names) .. "): " .. goal.lost_why
+    goal.lost_says = "what was destroyed (" .. parts.counts_text(names) .. "): " .. words.say(goal.lost_why)
     return nil, goal.lost_says
   end
 
