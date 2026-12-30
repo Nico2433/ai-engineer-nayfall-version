@@ -366,7 +366,15 @@ local function upkeep(rec, e)
   d.short_told = type(d.short_told) == "table" and d.short_told or {} -- (a time, up to 0.2.80)
   if not d.short_told[missing] then
     d.short_told[missing] = true
-    util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why,
+    -- (Rounds that lie about and aren't fetched are told where: they needn't be made.)
+    local lies
+    for _, a in ipairs(lacking and arms.ammo_list() or {}) do
+      if not lies and arms.turret_categories(lacking)[a.category] then
+        local need = math.min(lacks, 20)
+        lies = M.supply_said(rec, M.supplies(rec, a.name, need), a.name, need)
+      end
+    end
+    util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why .. (lies and ". " .. lies or ""),
       note = "Bring or make ammo" .. (to_make and (" (" .. to_make .. ")") or "") .. " and I load the turrets again by myself."})
   end
 end
