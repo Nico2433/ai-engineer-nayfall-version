@@ -2673,8 +2673,8 @@
   "guard_places": {
     "COVER": "number",
     "DEFENCES": "table",
+    "HOME": "number",
     "MEMORY": "number",
-    "NEAR_HOME": "number",
     "URGENT": "number",
     "any_lost": "function",
     "at": "function",

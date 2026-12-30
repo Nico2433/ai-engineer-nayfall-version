@@ -475,6 +475,21 @@ fn scenes() -> Vec<Scene> {
                 if k.name=='transport-belt' then return k.count==3 and k.nearest.x==60.5 end end return false end)()",
             ],
         ),
+        scene(
+            "a machine between crafts is waited at while an arm has more to bring",
+            false,
+            "s.create_entity{name='electric-energy-interface',position={12,6},force=f} s.create_entity{name='medium-electric-pole',position={12.5,3.5},force=f} \
+             local m=s.create_entity{name='assembling-machine-1',position={12.5,0.5},force=f} m.set_recipe('iron-gear-wheel') \
+             local c=s.create_entity{name='iron-chest',position={15.5,0.5},force=f} c.insert{name='iron-plate',count=50} \
+             local a=s.create_entity{name='inserter',position={14.5,0.5},direction=defines.direction.east,force=f} a.disabled_by_script=true",
+            "",
+            "",
+            &[
+                "(function() local m=s.find_entities_filtered{name='assembling-machine-1'}[1] local P=mod('job/jobs_machines') \
+                local yes=P.keep_waiting(rec,{},m,'iron-gear-wheel',10) s.find_entities_filtered{name='iron-chest',position={15.5,0.5}}[1].clear_items_inside() \
+                return yes==true and P.keep_waiting(rec,{},m,'iron-gear-wheel',10)==false end)()",
+            ],
+        ),
         // (A craft waiting in the queue keeps its plates: the same asked again fetches its own.)
         scene(
             "the same craft asked again while the first waits",

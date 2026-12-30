@@ -200,6 +200,24 @@ local function brings(machine, item, want)
   return n
 end
 
+-- The recipe for `item` of an assembler between crafts, when all it is short of for the next is on its way: in an arm's hand, or
+-- where the arm picks up. Nil otherwise, and with nothing short (what stands then isn't waiting for more).
+local function between_crafts(machine, item)
+  local recipe = machine.type == "assembling-machine" and makes(machine.get_recipe(), item)
+  if not recipe then return nil end
+  local there, short = {}, false
+  for _, name in ipairs(coming(machine)) do there[name] = true end
+  for _, ing in ipairs(recipe.ingredients) do
+    if ing.type == "fluid" then
+      if machine.get_fluid_count(ing.name) < ing.amount then return nil end
+    elseif machine.get_item_count(ing.name) < ing.amount then
+      if not there[ing.name] then return nil end
+      short = true
+    end
+  end
+  return short and recipe or nil
+end
+
 -- `inside` (take): wait only for what the machine can make of what was in it when the engineer got there. One an inserter
 -- keeps fed never stops, and is somebody's production: what is ready is taken and the job goes on (`job.still_made`).
 local function keep_waiting(rec, job, machine, item, wanted, inside)
@@ -215,7 +233,7 @@ local function keep_waiting(rec, job, machine, item, wanted, inside)
   if not (kw and kw.unit == machine.unit_number and kw.item == item and kw.mark == mark and game.tick - kw.tick < KEEP_EVERY) then
     kw = {unit = machine.unit_number, item = item, mark = mark, tick = game.tick, alive = false}
     if not output_blocked(machine, item) then
-      local recipe = making(machine, item)
+      local recipe = making(machine, item) or between_crafts(machine, item)
       if recipe or fed_by_drill(machine, item) then
         kw.alive = true
         if inside and recipe and not (job.most and job.most.unit == machine.unit_number and job.most.item == item) then

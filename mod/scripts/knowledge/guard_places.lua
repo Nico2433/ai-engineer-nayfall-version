@@ -16,7 +16,7 @@ local CELL = 32        -- a place is a cell of the map, as the hunt's (combat/sa
 local MERGE = 20       -- ...and what is this near one of the next cell is that one
 M.COVER = 15           -- the turrets this near a place's middle are its own
 local EARLIER = 3      -- ...and those this near a middle it had before, of which it keeps so many
-M.NEAR_HOME = 250      -- nothing farther than this from every engineer's home is noted
+M.HOME = 200           -- this near an engineer's home is its own to guard: nothing farther from every home is noted, or gone to
 M.URGENT = 30 * 60     -- a loss holds the mod's lesser rounds back this long (job/jobs_break)
 M.MEMORY = 60 * 3600   -- what stood at a place is put back within this long
 local MOST = 96        -- places a surface and force; the one longest quiet goes first
@@ -157,12 +157,12 @@ local function make(surface, force, pos)
   return p
 end
 
--- Whether some engineer of this force on this surface lives within NEAR_HOME of `pos`.
+-- Whether some engineer of this force on this surface lives within M.HOME of `pos`.
 local function somebody_near(entity)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
-    if e and e.valid and e.force == entity.force and e.surface == entity.surface and util.distance(entity.position, locate.home(rec)) < M.NEAR_HOME then
+    if e and e.valid and e.force == entity.force and e.surface == entity.surface and util.distance(entity.position, locate.home(rec)) < M.HOME then
       return true
     end
   end
@@ -297,7 +297,7 @@ end
 
 local function reaches(rec, p)
   local e = rec.entity
-  return e and e.valid and p.surface == e.surface.index and p.force == e.force.index and util.distance(p.position, locate.home(rec)) < M.NEAR_HOME
+  return e and e.valid and p.surface == e.surface.index and p.force == e.force.index and util.distance(p.position, locate.home(rec)) < M.HOME
 end
 
 -- Whether another engineer than `rec` has `claim` ({id, tick}) on a place: it claimed or looked a moment ago, or a job of its chain
@@ -393,6 +393,7 @@ function M.taken(entity, by)
   for _, p in pairs(storage.guard or {}) do
     if p.position and p.surface == surface and p.force == force and (p == near or M.covers(p, pos)) then
       p.taken, p.due, p.stood, p.down, p.stand = game.tick, true, nil, nil, nil
+      p.ordered = by == true or nil
     end
   end
 end
