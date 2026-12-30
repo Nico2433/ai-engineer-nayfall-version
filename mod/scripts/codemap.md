@@ -14,6 +14,9 @@ Data decides, words only tell (docs/architecture.md).
 |---|---|
 | `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
 | `words/job_words.lua` | The templates of job/'s codes |
+| `words/pos_text.lua` | A position in words |
+| `words/rate_text.lua` | A rate in words, per second |
+| `words/production_words.lua` | The templates of production/'s codes |
 
 ## core: shared helpers, reached through `util`
 
@@ -227,7 +230,7 @@ To add a job kind:
 | `knowledge/site.lua` | Tower fields (`tower_areas` for mining), plantable cells and places that freeze |
 | `knowledge/goals_ledger.lua` | The ledger of goals, the one reader of `storage.goals` (`list`: all of an engineer's; `here`: those of the surface it stands on, what a decision reads; `each`: every engineer's), the ground each holds and its fuel chests. Requires `core/` and `goal_kinds` alone |
 | `knowledge/goal_kinds.lua` | What kind a goal is (the field its engine keeps its state in) and what each kind answers for itself: its next job, its measure, its words, its ground, and where it isn't as a plain goal. Each engine adds its own; requires nothing |
-| `knowledge/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out |
+| `knowledge/parts.lua` | The parts of goals and of keep-busy's own works: bound, taken out by a player, lost, and what a build leaves out (what that does to a goal: `production/goals_parts.lua`) |
 | `knowledge/supply_choice.lua` | The choice among them: the cheapest round that brings it all, by what each brings and how far it is; the tiers' order only decides between about equal ones |
 | `knowledge/index.lua` | What a force has on a surface, by product and item: the on-demand reading behind searches |
 | `knowledge/danger.lua` | How dangerous a spot is |
@@ -278,6 +281,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/mined_out.lua` | A goal's drills with no ore left: one rule, told once |
 | `production/machine_off.lua` | Whether a machine of ours is switched off: who may hold it off, for what, and what ends it (pollution's drills, a farm loop's arms) |
 | `production/goals_lifecycle.lua` | Blocked, waiting, retried, planned again, cancelled, paused: blocking, cancelling and pausing end the engineer's step for the goal |
+| `production/goals_parts.lua` | What a goal does without a part a player took out: paused when nothing can come of it, said, taken up when every part is back |
 | `production/goals_measure.lua` | Measuring sustained output for a rate goal and checking that a mall made each product |
 | `production/goals_supply.lua` | What the base makes without the engineer's hands, shared between goals; what a goal is short of |
 | `production/goals_shared.lua` | A part another goal already makes: what is spare of it, and the chests it comes from |

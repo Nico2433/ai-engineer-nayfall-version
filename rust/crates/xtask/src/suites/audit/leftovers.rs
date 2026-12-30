@@ -30,13 +30,13 @@ const OUTPOST_COUNT: &str = r#"local G, O = mod('goals'), mod('outpost')
     assert(said and said:find('running: 5 burner%-mining%-drills'), tostring(said))"#;
 
 /// A blocked goal that loses a part isn't told that resuming mends it.
-const BLOCKED_TAKEN: &str = r#"local G, P = mod('goals'), mod('parts')
+const BLOCKED_TAKEN: &str = r#"local G = mod('goals')
     local goal = {id = 'g1', item = 'iron-ore', status = 'BLOCKED', reason = 'NO_SITE: no room', surface = s.name,
       parts_news = {tick = -100000, counts = {['transport-belt'] = 1}}}
     local was, kept, said = G.news, storage.parts, nil
     G.news = function(_, _, text) said = text end
     storage.parts = {watch = {{owner = 0, goal = goal}}}
-    local ok, err = pcall(P.tick)
+    local ok, err = pcall(G.parts_watch)
     G.news, storage.parts = was, kept
     assert(ok, err)
     assert(said and said:find("resuming doesn't mend", 1, true) and not said:find('the rest goes on', 1, true), tostring(said))"#;

@@ -15,10 +15,9 @@ local guards = require("scripts.combat.guards")
 -- Farm goals count their harvest from what their tower mines, never from stock (farm.tower_mined); a tower the
 -- engineer builds for one is bound to it (farm.placed).
 jobs.on_placed = function(rec, entity) churn.placed(rec, entity) farm.placed(rec, entity) outpost.placed(rec, entity) goals.part_placed(rec, entity) parts.placed(rec, entity) machine_off.placed(rec, entity) replace.placed(rec, entity) guards.placed(rec, entity) end
-parts.goals, goals.drop_job, goals.parts_forget = goals, jobs.drop_goal, parts.forget
+goals.drop_job = jobs.drop_goal
 parts.fluid_built, parts.fluid_taken, parts.fluid_restore = goals.part_built, goals.part_taken, goals.parts_restored
 parts.fluid_adopt = goals.parts_adopt
-goals.parts_restore, goals.parts_removed = parts.restore, parts.removed
 jobs.place_guard = goals.place_guard
 -- What the engineers remember (memory.lua): a chest or vehicle destroyed, and a little upkeep now and then.
 guard.on(defines.events.on_object_destroyed, memory.destroyed)

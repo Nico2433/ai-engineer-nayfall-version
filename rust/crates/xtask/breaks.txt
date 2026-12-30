@@ -17,7 +17,7 @@ mod/scripts/combat/defense_vehicle.lua drive
 mod/scripts/combat/defense_vehicle.lua evade
 mod/scripts/combat/storm.lua shelter
 mod/scripts/crew/engineer_care.lua evade
-mod/scripts/crew/engineer_reflex.lua evade
+mod/scripts/crew/shot.lua evade
 mod/scripts/crew/ship.lua travel
 mod/scripts/events/events_combat.lua clear
 mod/scripts/tool/tools_action.lua arm
