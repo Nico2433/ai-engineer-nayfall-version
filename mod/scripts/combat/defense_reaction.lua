@@ -406,7 +406,7 @@ function M.engaged(rec, target)
   local now = stance(rec, hostile)
   if now == "standing" then return end
   rec.defense = d
-  if d.kit_on == nil then d.kit_on = true end
+  M.kit_comes_on(d)
   jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now, early = true,
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
@@ -463,7 +463,7 @@ function M.engineer_hit(character, event)
       engineer.struck(rec, event.cause)
       local d = rec.defense or {}
       rec.defense = d
-      if d.kit_on == nil then d.kit_on = true end
+      M.kit_comes_on(d)
       local source = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
       d.hit = {tick = game.tick, attacker = source and source.name or (event.force and event.force.name) or "something",
         position = source and util.pos(source.position) or nil}

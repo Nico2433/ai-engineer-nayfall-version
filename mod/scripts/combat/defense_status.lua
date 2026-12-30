@@ -285,7 +285,9 @@ jobs.kinds.equip = {
     -- back: to the chest it was fetched from, else the kit chest, else the first chest the owner pointed at.
     local back = {}
     local origin = {}
-    for _, w in ipairs(step.wants) do origin[w.unit] = not w.step or nil end -- (what came from elsewhere ends in a gear chest)
+    for _, w in ipairs(step.wants) do
+      if w.unit then origin[w.unit] = not w.step or nil end -- (what came from elsewhere ends in a gear chest; a wait is at no chest)
+    end
     local items = {}
     for _, s in ipairs(M.kit.surplus(rec, step.wants.feeds)) do items[#items + 1] = {item = s.item, count = s.count, quality = s.quality} end
     -- (Where it came from, then the kit chests, then the rest: a full chest passes it on; with every one full it says so once.)
@@ -303,11 +305,15 @@ jobs.kinds.equip = {
     return {equipped = true}
   end,
 }
+-- The kit comes on the first time something asks for defense or bites; switched off (`false`), it stays off. `d`: rec.defense.
+function M.kit_comes_on(d)
+  if d.kit_on == nil then d.kit_on = true end
+end
 -- The `defense` tool: status, arm and artillery (answers at once, unless arm has to fetch). `fortify` below is the job.
 function M.run(rec, args)
   local action = args.action or "status"
   rec.defense = rec.defense or {}
-  if rec.defense.kit_on == nil then rec.defense.kit_on = true end
+  M.kit_comes_on(rec.defense)
   if action == "status" then return M.status(rec) end
   if action == "arm" then
     local call = copies.shallow(args)
@@ -327,7 +333,7 @@ end
 -- reaction to an attack). With no x, y: where the base was last attacked, else where the engineer stands.
 function M.fortify_tool(rec, args)
   rec.defense = rec.defense or {}
-  if rec.defense.kit_on == nil then rec.defense.kit_on = true end
+  M.kit_comes_on(rec.defense)
   local x, y = args.x, args.y
   if x == nil and y == nil then
     local d = rec.defense

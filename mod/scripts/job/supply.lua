@@ -126,6 +126,27 @@ local function own_makers(rec, item, exclude)
   return out
 end
 
+-- What its own machines that are making `item` can bring of it, `most` at most: what a row that waits at them counts besides what lies.
+local function being_made(rec, item, most)
+  local n, first = 0, nil
+  for _, p in ipairs(own_makers(rec, item)) do
+    local k = jobs_machines.brings(p.entity, item, most - n)
+    n, first = n + k, first or k > 0 and p.entity or nil
+    if n >= most then break end
+  end
+  return n, first
+end
+
+-- Adds to `names` (a set) what its own machines are set to make.
+local function add_made(rec, names)
+  for _, m in ipairs(jobs_own_stock.kept_view(rec).list) do
+    local recipe = m.valid and m.type == "assembling-machine" and m.get_recipe()
+    for _, p in ipairs(recipe and recipe.products or {}) do
+      if p.type == "item" then names[p.name] = true end
+    end
+  end
+end
+
 -- The chests given to it that hold some and the machines pinged for this order, after `have` (a set of units) and, with a `need`, those worth it.
 local function given_after(rec, item, exclude, have, need)
   local list = {}
@@ -136,6 +157,18 @@ local function given_after(rec, item, exclude, have, need)
     end
   end
   return decide.given(list, have, need, {here = rec.entity.position, stack = prototypes.item[item].stack_size, raw = working_stock.raw(item)})
+end
+
+-- How many of `name` arming may take out of the gear chest `c`, by the gear's row: its own store (a kit chest) whole, another as
+-- any place that row takes from, less what it keeps for what it feeds and nothing of what an order had put there.
+function P.gear_has(rec)
+  local row, spare = decide.row("gear"), chest_spare.counter(rec)
+  return function(c, name)
+    local n = c.get_item_count({name = name, quality = "normal"})
+    if n <= 0 or base_supply.kit(rec, c) then return n end
+    if row.put_away == "left" and put_away.holds(rec, c, name) then return 0 end
+    return row.keeps == "left" and math.max(math.min(n, spare(c, name, true, true, "normal")), 0) or n
+  end
 end
 
 -- Where an order looks for `item`, the machines and chests alone (the long way's, decide.makers and decide.given), for who still goes round them
@@ -561,14 +594,16 @@ function P.take_steps(rec, item, left, steps, opts)
   for _, src in ipairs(stops) do add(src, more) end
   if kit == "last" and left > 0 then from_kit() end
   -- (Then its own machines that are making it are waited at, for what they can bring of it: a `collect` step, as an order's is.)
-  if cell.waits and cell.lists ~= false and left > 0 and not opts.most and not quality then
-    local n = 0
-    for _, p in ipairs(own_makers(rec, item)) do
-      n = n + jobs_machines.brings(p.entity, item, left - n)
-      if n >= left then break end
-    end
+  if (cell.waits or opts.waits) and cell.lists ~= false and left > 0 and not opts.most and not quality then
+    local n, m = being_made(rec, item, left)
     if n > 0 then
-      if steps then steps[#steps + 1] = {action = "collect", item = item, count = n, wait = true, no_kit = opts.by ~= rec.owner or nil} end
+      -- (With where it waits: a list's steps say where they go.)
+      if steps then
+        local p = m.position
+        -- (`watch`: arming's: it is said, and enemies near end it.)
+        steps[#steps + 1] = {action = "collect", item = item, count = n, wait = true, x = p.x, y = p.y, watch = opts.waits or nil,
+          no_kit = opts.by ~= rec.owner or nil}
+      end
       left, fetched = left - n, fetched + n
     end
   end
@@ -665,6 +700,7 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
 end
 
 local M = P -- (`check` follows a part installed on `M`)
-require("scripts.job.supply_count")(M, {given_places = given_places, inventory_of = inventory_of, by_item = by_item, skipped = skipped})
+require("scripts.job.supply_count")(M, {given_places = given_places, inventory_of = inventory_of, by_item = by_item, skipped = skipped,
+  being_made = being_made, add_made = add_made})
 
 return P

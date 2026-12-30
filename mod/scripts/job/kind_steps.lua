@@ -318,6 +318,10 @@ local kind_steps = {
     end
     local ok, result = pcall(kinds[job.current.kind].tick, rec, job.current)
     if not ok then util.unexpected("step " .. job.current.kind, result) end
+    if ok and job.current.says and not job.current.said then
+      job.current.said = true
+      gui.note(rec.id, "I'm " .. job.current.describe .. ".")
+    end
     if not ok and type(result) == "table" and result.pending then error(result, 0) end
     if not ok and (job.steps[job.index].optional or came_short(rec, job, result) or left_for_guns(rec, job, result)) then
       pass_over(rec, job)

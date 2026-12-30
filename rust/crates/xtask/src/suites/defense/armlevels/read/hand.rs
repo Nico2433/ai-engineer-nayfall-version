@@ -166,3 +166,49 @@ pub(super) async fn pays(server: &Server, feed: &mut Feed, bad: &mut Vec<String>
     }
     Ok(())
 }
+
+/// Its own assembler is making the magazines: its upkeep takes without waiting there; an order waits, says where and for what, and an
+/// enemy near ends the wait.
+pub(super) async fn waiting(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    modl(
+        server,
+        "local r=storage.engineers[0] local e=r.entity local x,y=e.position.x,e.position.y \
+         local function put(n,dx,dy) local m=e.surface.create_entity{name=n,position={x+dx,y+dy},force=e.force} assert(m,n) return m end \
+         put('small-electric-pole',6.5,2.5) put('electric-energy-interface',9,4) local m=put('assembling-machine-1',6.5,0.5) \
+         m.set_recipe('firearm-magazine') m.insert{name='iron-plate',count=400} r.built=r.built or {} r.built[m.unit_number]=m storage.armwaiting=m",
+    )
+    .await?;
+    wait_ticks(server, 60).await?;
+    let plans = modl(
+        server,
+        "local r=storage.engineers[0] local K=mod('defense').kit r.own_view=nil storage.armwaiting.get_output_inventory().clear() \
+         local function waits(order) local steps={} K.take(r,K.at_hand(r,false,order),'firearm-magazine',20,steps,'x') local n=0 for _,t in ipairs(steps) do if t.action=='collect' then n=n+1 end end return n, steps end \
+         local own=waits(false) local order,steps=waits(true) mod('jobs').start(r,'steps',{steps=steps}) rcon.print(own..' '..order)",
+    )
+    .await?;
+    const SEEN: &str = "local r=storage.engineers[0] local c=r.job and r.job.current rcon.print(c and c.collect and not c.no_wait and c.said and c.describe or 'not waiting')";
+    wait_ticks(server, 60).await?;
+    let waiting = modl(server, SEEN).await?;
+    modl(server, "local e=storage.engineers[0].entity assert(e.surface.create_entity{name='small-biter',position={e.position.x+25,e.position.y},force='enemy'})").await?;
+    wait_ticks(server, 10).await?;
+    let after = modl(server, SEEN).await?;
+    println!(
+        "read\tarmwaiting\t{} | {} | {}",
+        plans.trim(),
+        waiting.trim(),
+        after.trim()
+    );
+    if plans.trim() != "0 1"
+        || !waiting.starts_with("waiting at the assembling-machine-1")
+        || after.trim() != "not waiting"
+    {
+        bad.push(format!(
+            "armwaiting: {} | {} | {}",
+            plans.trim(),
+            waiting.trim(),
+            after.trim()
+        ));
+    }
+    Ok(())
+}
