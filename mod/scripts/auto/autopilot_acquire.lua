@@ -651,7 +651,7 @@ local function get_items(rec, w, list, label, opts)
   if opts and opts.least and #trips > 0 then
     local sum = 0
     for _, t in ipairs(trips) do sum = sum + planned[t.key] end
-    if sum < opts.least then trips, taking, planned, few = {}, {}, {} end
+    if sum < opts.least then trips, taking, planned = {}, {}, {} end
   end
   -- What the rest is made of, from the given chests and then its own buildings, the highest level first (steel, then the plates it's smelted from, then
   -- their ore). Only when something is missing: what the pack can make, it makes.
