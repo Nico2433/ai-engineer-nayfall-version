@@ -3,6 +3,7 @@
 use super::*;
 
 pub(super) mod hand;
+mod onelist;
 
 /// The foes at (0, 70) a table is read against; "nobody" has none.
 const FOES: [(&str, &str, u32); 3] = [
@@ -585,7 +586,7 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         hand::alone(server, feed, bad).await?;
     }
     if wanted("armholds") {
-        holds::scene(server, feed, bad).await?;
+        onelist::scene(server, feed, bad).await?;
     }
     Ok(())
 }
