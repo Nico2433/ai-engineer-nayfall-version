@@ -107,6 +107,8 @@ return {
   got_nowhere = function(r) return r.label .. ": it got nowhere, left for a few minutes" end,
   plan_puts = function(r) return "I can't build the " .. r.label .. ": its plan puts " .. r.twice end,
   robots_putting = function(r) return r.label .. ": the base's robots are putting " .. r.n .. " back" end,
+  -- (pollution.HOLDING's words, which it puts before its own line too.)
+  holding_back = function(r, to, say) return "holding back new drills and machines: " .. say(r.because, to) end,
   plant_full = function() return "its room is full" end,
   -- Keep-busy's route (autopilot_routes), and what its owner has to do about it.
   tech_researched = function(r) return r.tech .. " is researched" end,
@@ -118,7 +120,10 @@ return {
   cant_automate = function(r) return r.pack .. " can't be automated yet: " .. r.last end,
   under_way = function(r) return r.tech .. " is being researched and nothing here makes its " .. r.pack end,
   unqueue = function(r) return "take " .. r.tech .. " off the research queue (nothing here makes its " .. r.pack .. ")" end,
+  -- `needs`: names, a fluid's with "f:" before it.
   needs_planet = function(r)
-    return r.tech .. " needs " .. table.concat(r.needs, ", ") .. " from another planet" .. table.concat(r.notes)
+    local said = {}
+    for i, n in ipairs(r.needs) do said[i] = n:sub(1, 2) == "f:" and n:sub(3) .. " (fluid)" or n end
+    return r.tech .. " needs " .. table.concat(said, ", ") .. " from another planet" .. table.concat(r.notes)
   end,
 }

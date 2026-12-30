@@ -138,7 +138,7 @@ local function autonomous(rec, w, hold)
   local s = state(rec)
   if hold then
     local action, why = goal_work(rec, w, "AUTONOMOUS", true)
-    return action, why or (pollution.HOLDING .. hold)
+    return action, why or {code = "holding_back", because = hold}
   end
   local on_bus = bus.geometry(s.ore_plan) ~= nil and unlocked(rec.entity.force, bus.ITEMS)
   -- Hand-fed machines don't scale: past the first, goals wait for the bus while it's still to come (ore

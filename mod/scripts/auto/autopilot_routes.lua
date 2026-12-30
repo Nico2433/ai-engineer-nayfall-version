@@ -263,7 +263,7 @@ function P.carry_out(rec, w, intent)
     s.replanned = s.replanned or {}
     if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
       local hold = pollution.hold(rec, M.search_center(rec))
-      if hold then return nil, pollution.HOLDING .. hold end
+      if hold then return nil, {code = "holding_back", because = hold} end
       local rate = intent.rate or M.autonomous_rate(rec, w, tech, intent.pack)
       local hung = block_goal.by_itself.auto(rec, intent.pack, rate, M.STALL_TICKS)
       if not hung and not goals.planned(rec, intent.pack, rate) then return nil, {code = "planning_pack", item = intent.pack} end
@@ -320,12 +320,12 @@ function P.carry_out(rec, w, intent)
     return action, why
   elseif intent.kind == "import" then
     -- (Item names kept as they are for the delivery check; fluids apart, only said.)
-    local items, fluids, said = {}, {}, {}
+    local items, fluids = {}, {}
     for _, n in ipairs(intent.needs or {}) do
-      if n:sub(1, 2) == "f:" then fluids[#fluids + 1] = n:sub(3); said[#said + 1] = n:sub(3) .. " (fluid)"
-      else items[#items + 1] = n; said[#said + 1] = n end
+      if n:sub(1, 2) == "f:" then fluids[#fluids + 1] = n:sub(3)
+      else items[#items + 1] = n end
     end
-    local why = {code = "needs_planet", tech = intent.tech, needs = said, notes = {}}
+    local why = {code = "needs_planet", tech = intent.tech, needs = intent.needs or {}, notes = {}}
     for _, n in ipairs(items) do why.notes[#why.notes + 1] = goals.outside.far_note(rec, n) end
     if tech and tech.prototype.research_trigger then
       -- (Once what it needs is held, the trigger is tried: hand-crafting takes from the inventory.)
