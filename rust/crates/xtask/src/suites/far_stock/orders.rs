@@ -127,7 +127,7 @@ fn orders() -> Vec<Order> {
             "rec.defense={kit_on=false}",
             Tool("defense", json!({"action": "arm"})),
             Nothing,
-            Just(40),
+            Takes::Just(40),
         ),
         order(
             "arm, from the kit chest",
