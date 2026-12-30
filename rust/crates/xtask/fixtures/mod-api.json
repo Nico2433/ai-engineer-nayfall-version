@@ -1105,7 +1105,6 @@
     "may": "function",
     "mine": "number",
     "outrun": "function",
-    "refuge": "function",
     "replace": "number",
     "seen": "function",
     "shelter": "number",
@@ -4319,6 +4318,7 @@
   "refuge": {
     "FAR": "number",
     "RANGED": "number",
+    "back": "function",
     "behind": "function",
     "by": "function",
     "of": "function",

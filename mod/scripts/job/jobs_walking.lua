@@ -10,6 +10,7 @@ local shut_in = require("scripts.job.shut_in")
 local gui = require("scripts.ui.gui")
 local locate = require("scripts.core.where")
 local how_near = require("scripts.knowledge.calm")
+local flight = require("scripts.knowledge.refuge")
 local calm_round = require("scripts.knowledge.calm_round")
 local arms = require("scripts.knowledge.arms")
 local engineer = require("scripts.crew.engineer")
@@ -352,7 +353,7 @@ local function step_walk(rec, walk, job)
   return nil
 end
 
--- Turning back, whoever judged it: from now the walk is to `spot` (the refuge calm gives), and the job ends there with `why`.
+-- Turning back, whoever judged it: from now the walk is to `spot` (the spot knowledge/refuge or calm gives), and the job ends there with `why`.
 local function turn_back(job, spot, why)
   job.turned, job.walk = {x = spot.x, y = spot.y, why = why}, nil
 end
@@ -373,7 +374,7 @@ local function approach(rec, job, position, radius, strict)
     end or nil
     local spot, why, gun = how_near.turns(rec.entity, job.set_out, position, trip, trip and job.quiet, path)
     if why then
-      turn_back(job, spot, why)
+      turn_back(job, spot or flight.back(rec.entity, job.set_out), why)
       job.turned.gun = gun
       job.turned.turrets = arms.defenders(rec.entity.surface, rec.entity.force, spot, 12, 1)[1] ~= nil or nil
     end

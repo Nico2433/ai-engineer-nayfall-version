@@ -335,17 +335,6 @@ function M.may(e, to, who, about_way)
   return {go = level ~= "death", code = level ~= "safe" and level or nil, v = v}
 end
 
--- Where a trip that turns back goes: the nearest loaded turret of its own that it can walk to, else `from`, the way it came.
-local REFUGE = 100
-function M.refuge(e, from)
-  local best, best_d
-  for _, t in ipairs(arms.defenders(e.surface, e.force, e.position, REFUGE)) do
-    local d = geometry.distance(t.position, e.position)
-    if (not best_d or d < best_d) and walk(e, t.position) ~= "death" then best, best_d = t.position, d end
-  end
-  return best or from
-end
-
 -- No gun of the body's has ammo, in it or in the pack: the pack's goes in when it is needed.
 local function unarmed(e)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
@@ -389,7 +378,8 @@ end
 -- On the way of a walk that set out from `set_out`, asked at every look: what is about comes closer, and its health goes.
 -- `back`: it comes back the same way. `own`: a trip the mod started by itself, which doesn't go near anybody that would attack.
 -- `path`: gives the points of the path it walks, for a walk whose worms and turrets are judged along it.
--- Nil: go on; else where to get back to, why, and for its own trip the place of a worm or turret that reaches the path, if one does.
+-- Nil, nil: go on; else why, where to get back to (nil: the asker finds it, knowledge/refuge.back, which asks this file), and for
+-- its own trip the place of a worm or turret that reaches the path, if one does.
 local LOOK = 30
 local PATH_LOOK = 4 * LOOK -- a long path is judged whole this often: at every look it costs twice what the straight way does
 local PATH_NEAR = 150 -- points of a path, one a tile or so, judged for worms and turrets at every other look
@@ -397,7 +387,7 @@ function M.turns(e, set_out, to, back, own, path)
   if game.tick % LOOK ~= 0 then return nil end
   if own then
     if M.foe(e.surface, e.force, e.position, "turn_back", enemies.ROAMING_TYPES, true) then
-      return M.refuge(e, set_out), "Turned back: hostile units came near"
+      return nil, "Turned back: hostile units came near"
     end
   else
     local turret, why = outrun_back(e, to)
@@ -411,10 +401,10 @@ function M.turns(e, set_out, to, back, own, path)
   -- (Its own trip was begun with nothing that reaches the way: a worm or turret that reaches the path ends that.)
   local gun = own and points and level ~= "safe" and v.guns > 0 and v.gun or nil
   if level == "death" then
-    return M.refuge(e, set_out), "Turned back: going on is sure death (" .. M.seen(v) .. ")", gun
+    return nil, "Turned back: going on is sure death (" .. M.seen(v) .. ")", gun
   end
   if not gun then return nil end
-  return M.refuge(e, set_out), "Turned back: a worm or turret reaches the way there (" .. M.seen(v) .. ")", gun
+  return nil, "Turned back: a worm or turret reaches the way there (" .. M.seen(v) .. ")", gun
 end
 
 -- Whether a worm or turret that would attack `e` and can fire stands at `place`.
