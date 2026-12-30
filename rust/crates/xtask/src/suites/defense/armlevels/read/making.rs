@@ -400,3 +400,147 @@ pub(super) async fn slow(server: &Server, feed: &mut Feed, bad: &mut Vec<String>
     modl(server, CLEAR).await?;
     Ok(())
 }
+
+/// What it wears is used before the pack's plates make another one, where asked (`craft`'s `worn`, and an arming's own making).
+/// `CASE=armworn`.
+pub(super) async fn worn(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    // (The pack holds what a mech armor takes and what a new power armor mk2 would; it wears a mk2 with a battery in its grid.)
+    const MECH: &str = "local e=storage.engineers[0].entity e.get_inventory(defines.inventory.character_armor)[1].set_stack{name='power-armor-mk2'} \
+        assert(e.grid.put{name='battery-equipment'}) \
+        for _,r in ipairs({'mech-armor','power-armor-mk2'}) do for _,i in ipairs(prototypes.recipe[r].ingredients) do \
+        if i.name~='power-armor-mk2' then assert(e.insert{name=i.name,count=i.amount}==i.amount,i.name) end end end \
+        e.force.recipes['mech-armor'].enabled=true e.character_crafting_speed_modifier=100 rcon.print(1)";
+    // (Worn armor, all mk2 it has, low density structures - a new mk2 spends 30 -, the battery in the grid.)
+    const HELD: &str = "local e=storage.engineers[0].entity local a=e.get_inventory(defines.inventory.character_armor)[1] \
+        rcon.print(a.name..' '..e.get_item_count('power-armor-mk2')..' '..e.get_item_count('low-density-structure')..' '..e.get_item_count('mech-armor')..' '..(a.grid and a.grid.get_contents()[1] and a.grid.get_contents()[1].name or '-'))";
+    for (case, args, biter, want) in [
+        (
+            "asked",
+            json!({"recipe": "mech-armor", "worn": true}),
+            false,
+            "mech-armor 0 30 1 battery-equipment",
+        ),
+        (
+            "not given",
+            json!({"recipe": "mech-armor"}),
+            false,
+            "power-armor-mk2 1 0 1 battery-equipment",
+        ),
+        (
+            "kept on",
+            json!({"recipe": "mech-armor", "worn": false}),
+            false,
+            "power-armor-mk2 1 0 1 battery-equipment",
+        ),
+        (
+            "enemies near",
+            json!({"recipe": "mech-armor", "worn": true}),
+            true,
+            "power-armor-mk2 1 0 1 battery-equipment",
+        ),
+        (
+            "arm",
+            Value::Null,
+            false,
+            "mech-armor 0 30 1 battery-equipment",
+        ),
+    ] {
+        reset(server, feed).await?;
+        modl(server, MECH).await?;
+        if biter {
+            modl(server, "local x=assert(game.surfaces[1].create_entity{name='medium-biter',position={14,0},force='enemy'}) x.active=false rcon.print(1)").await?;
+        }
+        let answer = if args.is_null() {
+            tool(feed, "defense", json!({"action": "arm"})).await?
+        } else {
+            tool(feed, "craft", args).await?
+        };
+        idle(server, feed, "armworn").await?;
+        crafted(server, feed, "armworn").await?;
+        let got = modl(server, HELD).await?;
+        println!("read\tarmworn\t{case}: {} | {answer}", got.trim());
+        if got.trim() != want || (biter && !answer.to_string().contains("enemies")) {
+            bad.push(format!("armworn {case}: {} | {answer}", got.trim()));
+        }
+        modl(server, "local r=storage.engineers[0] mod('crafts').cancel(r,'all') r.entity.character_crafting_speed_modifier=0 rcon.print(1)").await?;
+        modl(server, CLEAR).await?;
+    }
+    // Two steps down: a worn battery goes into the mk2s a mk3 is made of.
+    reset(server, feed).await?;
+    modl(server, "local e=storage.engineers[0].entity e.get_inventory(defines.inventory.character_armor)[1].set_stack{name='power-armor-mk2'} \
+        assert(e.grid.put{name='battery-equipment'}) e.force.recipes['battery-mk3-equipment'].enabled=true \
+        local function give(r,times,but) for _,i in ipairs(prototypes.recipe[r].ingredients) do if i.name~=but then assert(e.insert{name=i.name,count=i.amount*times}==i.amount*times,i.name) end end end \
+        give('battery-mk3-equipment',1,'battery-mk2-equipment') give('battery-mk2-equipment',5,'battery-equipment') give('battery-equipment',50) \
+        e.character_crafting_speed_modifier=100 rcon.print(1)").await?;
+    let answer = tool(
+        feed,
+        "craft",
+        json!({"recipe": "battery-mk3-equipment", "worn": true}),
+    )
+    .await?;
+    idle(server, feed, "armworn").await?;
+    crafted(server, feed, "armworn").await?;
+    let got = modl(server, "local e=storage.engineers[0].entity local g=e.grid.get_contents() \
+        rcon.print(e.get_item_count('battery')..' '..e.get_item_count('battery-mk3-equipment')..' '..#g..' '..(g[1] and g[1].name or '-'))").await?;
+    println!(
+        "read\tarmworn\ttwo down: (batteries left, mk3 in the pack, grid) {} | {answer}",
+        got.trim()
+    );
+    if got.trim() != "5 0 1 battery-mk3-equipment" {
+        bad.push(format!("armworn two down: {} | {answer}", got.trim()));
+    }
+    modl(
+        server,
+        "storage.engineers[0].entity.character_crafting_speed_modifier=0 rcon.print(1)",
+    )
+    .await?;
+    Ok(())
+}
+
+/// What `arm` says of a better armor whose parts are spread over machines: its `craft` call, as written, gives it. `CASE=armbetter`.
+pub(super) async fn better(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface e.force.recipes['power-armor'].enabled=true \
+        e.get_inventory(defines.inventory.character_armor)[1].set_stack{name='heavy-armor'} r.built=r.built or {} \
+        local n=0 \
+        for _,w in ipairs({{'electric-engine-unit',4},{'electric-engine-unit',4},{'electric-engine-unit',4},{'electric-engine-unit',4},{'electric-engine-unit',4},{'processing-unit',20},{'processing-unit',20},{'steel-plate',40}}) do \
+        n=n+1 local m=assert(s.create_entity{name='assembling-machine-3',position={-14.5+4*n,8.5},force='player'}) r.built[m.unit_number]=m \
+        assert(m.get_output_inventory().insert{name=w[1],count=w[2]}==w[2],w[1]) end e.character_crafting_speed_modifier=100 rcon.print(1)").await?;
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    idle(server, feed, "armbetter").await?;
+    let text = format!("{}{}", answer, ends(feed));
+    let line = text
+        .split("power-armor: ")
+        .nth(1)
+        .unwrap_or("")
+        .split('"')
+        .next()
+        .unwrap_or("");
+    println!("read\tarmbetter\t{line} | {text}");
+    let mut call = json!({"recipe": "power-armor"});
+    if line.contains("worn=true") {
+        call["worn"] = json!(true);
+    }
+    let made = tool(feed, "craft", call).await?;
+    idle(server, feed, "armbetter craft").await?;
+    crafted(server, feed, "armbetter").await?;
+    let got = modl(
+        server,
+        "rcon.print(storage.engineers[0].entity.get_item_count('power-armor'))",
+    )
+    .await?;
+    println!("read\tarmbetter\tcraft gave {} | {made}", got.trim());
+    if !line.contains("craft recipe=power-armor")
+        || line.contains("take it from there")
+        || got.trim() != "1"
+    {
+        bad.push(format!("armbetter: {line} -> {} | {made}", got.trim()));
+    }
+    modl(
+        server,
+        "storage.engineers[0].entity.character_crafting_speed_modifier=0 rcon.print(1)",
+    )
+    .await?;
+    modl(server, "for _,x in pairs(game.surfaces[1].find_entities_filtered{type='assembling-machine'}) do x.destroy() end rcon.print(1)").await?;
+    Ok(())
+}
