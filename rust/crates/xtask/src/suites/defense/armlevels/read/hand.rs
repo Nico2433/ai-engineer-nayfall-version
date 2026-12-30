@@ -221,3 +221,22 @@ pub(in super::super) async fn loaded(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Rounds left in the slot of a gun that is gone: they come out, and a gun of another kind goes in.
+pub(super) async fn stray(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    let slots = modl(
+        server,
+        &format!(
+            "local r=storage.engineers[0] local e=r.entity e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count=5}} \
+             local main=e.get_main_inventory() assert(main.insert{{name='rocket-launcher'}}==1) assert(main.insert{{name='rocket',count=20}}==20) \
+             mod('defense').arm(r,{{quiet=true}}) {SLOTS}"
+        ),
+    )
+    .await?;
+    println!("read\tarmstray\t{}", slots.trim());
+    if !slots.contains("rocket-launcher(rocket)") {
+        bad.push(format!("armstray: {}", slots.trim()));
+    }
+    Ok(())
+}
