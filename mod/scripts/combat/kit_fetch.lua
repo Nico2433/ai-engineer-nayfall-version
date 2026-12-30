@@ -45,9 +45,11 @@ M.chests_near = chests_near
 -- Where its gear is to be had, for one decision: the gear chests, then what supply would bring of it (nothing a chest keeps for what it feeds, nor
 -- what an order had it put away). `count(name)`: how many in all; `stock` and `names`: supply's (P.stock); `looking`: the base is still being
 -- looked through.
--- `part`: for who may not wait for the look: what shows so far (`looking`: not all is read).
-function M.at_hand(rec, part)
-  local chests, opts = chests_near(rec), {row = "gear", exclude = {}}
+-- `part`: for who may not wait for the look: what shows so far (`looking`: not all is read). `waits`: for an order, which may wait at
+-- its own machine that is making a thing: counted, and taken so.
+function M.at_hand(rec, part, waits)
+  local chests, opts = chests_near(rec), {row = "gear", exclude = {}, waits = waits}
+  local has = supply.gear_has(rec)
   for _, c in ipairs(chests) do opts.exclude[c.unit_number] = true end
   local stock, names, looking
   if part then
@@ -58,13 +60,21 @@ function M.at_hand(rec, part)
     stock, names, looking = supply.count(rec, opts)
   end
   opts.part = not supply.ready(rec) or nil -- (its takes are then what shows so far)
-  return {chests = chests, opts = opts, stock = stock, names = names, looking = looking,
-    count = function(name) return arms.count_in(chests, name) + stock(name) end}
+  local function count(name)
+    local n = stock(name)
+    for _, chest in ipairs(chests) do n = n + has(chest, name) end
+    return n
+  end
+  return {chests = chests, opts = opts, has = has, stock = stock, names = names, looking = looking, count = count}
 end
 -- Appends to `steps` the takes (tagged `tag`) that bring `need` of `item` out of `hand` (M.at_hand).
 function M.take(rec, hand, item, need, steps, tag)
-  local from, got = jobs_chests.take_from(hand.chests, item, need, tag)
-  for _, s in ipairs(from) do steps[#steps + 1] = s end
+  local got = 0
+  for _, c in ipairs(hand.chests) do
+    local from, k = jobs_chests.take_from({c}, item, math.min(need - got, hand.has(c, item)), tag)
+    for _, s in ipairs(from) do steps[#steps + 1] = s end
+    got = got + k
+  end
   local n = #steps
   supply.take_steps(rec, item, need - got, steps, hand.opts)
   for i = n + 1, #steps do steps[i].tag = tag end
@@ -95,11 +105,11 @@ end
 function M.fetch_plan(rec, more, named, from, away)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local hand = not from and M.at_hand(rec) or nil
+  local hand = not from and M.at_hand(rec, false, true) or nil
   local chests = from or hand.chests
   local total = {}
   for _, s in ipairs((supply_given.holdings(chests))) do
-    if s.quality == "normal" then total[s.name] = (total[s.name] or 0) + s.count end
+    if s.quality == "normal" then total[s.name] = (total[s.name] or 0) + (hand and hand.has(s.chest, s.name) or s.count) end
   end
   for _, name in ipairs(hand and sorted.keys(hand.names) or {}) do
     local n = (is_kit(name) or storm.is_rod(name) or prototypes.item[name].fuel_value > 0) and hand.stock(name) or 0
@@ -368,7 +378,7 @@ function M.fetch_plan(rec, more, named, from, away)
   -- (Fewest stops: the chest that gives the most kinds of what is wanted first, the nearest among equals; the others only for the rest.)
   for _, c in ipairs(memory.take_order(rec, chests, want)) do
     for _, name in ipairs(order) do
-      local n = math.min(want[name], c.get_item_count({name = name, quality = "normal"}))
+      local n = math.min(want[name], hand and hand.has(c, name) or c.get_item_count({name = name, quality = "normal"}))
       if n > 0 then
         out[#out + 1] = {item = name, count = n, x = c.position.x, y = c.position.y, unit = c.unit_number}
         want[name] = want[name] - n

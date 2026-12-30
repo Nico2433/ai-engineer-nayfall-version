@@ -31,7 +31,7 @@ local function stock(rec, opts)
   for _, type in ipairs(containers.CHEST_TYPES) do
     for _, c in pairs(by_type.of(rec, type)) do see(c) end -- (its own far off too; `names` is a set: no order in it)
   end
-  add_made(rec, names)
+  if opts.waits then add_made(rec, names) end
   if base_supply.on() then
     -- (The force's chests anywhere: by the index's reading, a minute old at most. What lies in them now is M.plan's to read.)
     local around, held = base_supply.surplus(rec, ALL), index.get(e.surface, e.force)
@@ -53,9 +53,9 @@ local function stock(rec, opts)
       -- (Less than a stack near: what the places farther off bring of one, though it be less.)
       local stack = prototypes.item[item].stack_size
       if n < stack then
-        n = math.max(n, had(item, stack, "gear_part"))
-        -- (And what its own machines are making of it: the take waits there for that.)
-        if n < stack then n = n + being_made(rec, item, stack - n) end
+        n = math.max(n, had(item, stack, "gear"))
+        -- (And what its own machines are making of it, for who waits there for that.)
+        if opts.waits and n < stack then n = n + being_made(rec, item, stack - n) end
       end
       known[item] = n
     end

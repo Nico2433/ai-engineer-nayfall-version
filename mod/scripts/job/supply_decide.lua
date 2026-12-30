@@ -18,10 +18,9 @@ D.ROWS = {
   far = {force = true, far = true, put_away = "left", calm = true}, -- the same past what it holds and was given, before it digs
   can_gather = {far = true, put_away = "left", calm = true}, -- whether those can be had
   before_drills = {far = true, again = "any", calm = true}, -- what an order lacks, before drills go up for it
-  gear = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true, waits = true}, -- arming, the kit
+  gear = {own = true, given = true, force = true, far = "part", keeps = "left", put_away = "left", calm = true}, -- arming, the kit
   -- the same for a clear somebody asked for: the kit chest after all else, as for their crafts
-  gear_order = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true, waits = true, kit = "last"},
-  gear_part = {own = true, given = true, force = true, far = "part", keeps = "left", put_away = "left", calm = true}, -- the same: how much a trip brings
+  gear_order = {own = true, given = true, force = true, far = "part", keeps = "left", put_away = "left", calm = true, kit = "last"},
   gear_near = {own = true, given = true, force = true, keeps = "left", put_away = "left"}, -- the same: how much is about
   -- What the next pieces turn, a cell at a time, each set to what its askers get today:
   craft = {own = true, given = true, force = true, far = true, keeps = "left", calm = true}, -- its own crafts' parts

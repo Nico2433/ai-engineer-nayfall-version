@@ -305,11 +305,15 @@ jobs.kinds.equip = {
     return {equipped = true}
   end,
 }
+-- The kit comes on the first time something asks for defense or bites; switched off (`false`), it stays off. `d`: rec.defense.
+function M.kit_comes_on(d)
+  if d.kit_on == nil then d.kit_on = true end
+end
 -- The `defense` tool: status, arm and artillery (answers at once, unless arm has to fetch). `fortify` below is the job.
 function M.run(rec, args)
   local action = args.action or "status"
   rec.defense = rec.defense or {}
-  if rec.defense.kit_on == nil then rec.defense.kit_on = true end
+  M.kit_comes_on(rec.defense)
   if action == "status" then return M.status(rec) end
   if action == "arm" then
     local call = copies.shallow(args)
@@ -329,7 +333,7 @@ end
 -- reaction to an attack). With no x, y: where the base was last attacked, else where the engineer stands.
 function M.fortify_tool(rec, args)
   rec.defense = rec.defense or {}
-  if rec.defense.kit_on == nil then rec.defense.kit_on = true end
+  M.kit_comes_on(rec.defense)
   local x, y = args.x, args.y
   if x == nil and y == nil then
     local d = rec.defense

@@ -21,6 +21,9 @@ local feeders = require("scripts.core.feeders")
 local choice = require("scripts.knowledge.supply_choice")
 local marks = require("scripts.crew.marks")
 local chest_spare = require("scripts.job.chest_spare")
+local how_near = require("scripts.knowledge.calm")
+local enemies = require("scripts.core.enemies")
+local gui = require("scripts.ui.gui")
 local SUPPLY_RADIUS, owned, supply_done, supply_errand, supply_report = jobs_supply.SUPPLY_RADIUS, jobs_supply.owned, jobs_supply.supply_done, jobs_supply.supply_errand, jobs_supply.supply_report
 
 local P = {}
@@ -178,7 +181,16 @@ local function collected(rec, job, target)
     end
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
-      if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then return false end
+      -- (Arming's wait ends with enemies near, and is said once.)
+      if job.watch and not job.no_wait and how_near.at(e, "chase", enemies.ROAMING_TYPES) then job.no_wait = true end
+      if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then
+        if job.watch and not job.told then
+          job.told = true
+          job.describe = "waiting at the " .. m.name .. " at " .. geometry.short_text(m.position) .. " for " .. need .. " " .. job.item
+          gui.note(rec.id, "I'm " .. job.describe .. ".")
+        end
+        return false
+      end
       local ready = takeable(m, job.item)
       if job.keeps and containers.is_chest(m.type) then ready = math.min(ready, chest_spare.counter(rec)(m, job.item, true, true)) end
       local got = base_supply.take_out(rec, m, job.item, math.min(need, ready))
@@ -217,7 +229,7 @@ local kind_collect = {
     for i = args.no_kit and #list or 0, 1, -1 do
       if base_supply.kit(rec, list[i]) then table.remove(list, i) end
     end
-    return {item = args.item, quality = args.quality, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
+    return {item = args.item, quality = args.quality, watch = args.watch, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
       collect = #list > 0 and list or nil, no_wait = not args.wait, comes = args.comes, own_limit = args.comes and true or nil,
       supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true, quality = args.quality}) or nil,
       describe = "collecting " .. args.count .. " " .. args.item .. " from the base"}

@@ -159,6 +159,18 @@ local function given_after(rec, item, exclude, have, need)
   return decide.given(list, have, need, {here = rec.entity.position, stack = prototypes.item[item].stack_size, raw = working_stock.raw(item)})
 end
 
+-- How many of `name` arming may take out of the gear chest `c`, by the gear's row: its own store (a kit chest) whole, another as
+-- any place that row takes from, less what it keeps for what it feeds and nothing of what an order had put there.
+function P.gear_has(rec)
+  local row, spare = decide.row("gear"), chest_spare.counter(rec)
+  return function(c, name)
+    local n = c.get_item_count({name = name, quality = "normal"})
+    if n <= 0 or base_supply.kit(rec, c) then return n end
+    if row.put_away == "left" and put_away.holds(rec, c, name) then return 0 end
+    return row.keeps == "left" and math.max(math.min(n, spare(c, name, true, true, "normal")), 0) or n
+  end
+end
+
 -- Where an order looks for `item`, the machines and chests alone (the long way's, decide.makers and decide.given), for who still goes round them
 -- itself. `exclude`: a unit number left out. `need`: a given chest far off only when what it gives of that many is worth the walk.
 function P.machines_with(rec, item, exclude, need)
@@ -582,13 +594,15 @@ function P.take_steps(rec, item, left, steps, opts)
   for _, src in ipairs(stops) do add(src, more) end
   if kit == "last" and left > 0 then from_kit() end
   -- (Then its own machines that are making it are waited at, for what they can bring of it: a `collect` step, as an order's is.)
-  if cell.waits and cell.lists ~= false and left > 0 and not opts.most and not quality then
+  if (cell.waits or opts.waits) and cell.lists ~= false and left > 0 and not opts.most and not quality then
     local n, m = being_made(rec, item, left)
     if n > 0 then
       -- (With where it waits: a list's steps say where they go.)
       if steps then
         local p = m.position
-        steps[#steps + 1] = {action = "collect", item = item, count = n, wait = true, x = p.x, y = p.y, no_kit = opts.by ~= rec.owner or nil}
+        -- (`watch`: arming's: it is said, and enemies near end it.)
+        steps[#steps + 1] = {action = "collect", item = item, count = n, wait = true, x = p.x, y = p.y, watch = opts.waits or nil,
+          no_kit = opts.by ~= rec.owner or nil}
       end
       left, fetched = left - n, fetched + n
     end
