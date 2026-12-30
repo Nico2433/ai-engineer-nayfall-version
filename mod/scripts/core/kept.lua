@@ -92,6 +92,7 @@ M.KEYS = {
   mark_ticks = {"crew/marks", "engineer"},
   kept_about = {"core/enemies", mods = true}, -- who is about, for a while (enemies.kept)
   ["kept_about.at"] = {"core/enemies", "surface|force|*"},
+  new_guns = {"core/enemies"}, -- the worms and turrets an expansion put down of late, for the walks under way (enemies.settled)
   memory_turn = {"crew/memory"},
   milestones = {"knowledge/milestones", "engineer"},
   put_away_marked = {"events/events_boot"}, -- (the one marking of an older save's chests is done)
