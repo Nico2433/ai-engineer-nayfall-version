@@ -126,6 +126,29 @@ pub(super) async fn ground(server: &Server, feed: &mut Feed) -> R<()> {
         );
     }
 
+    // Somebody standing where the first one goes: it goes beside them, though can_build alone still says yes there.
+    cleared(
+        server,
+        "{'gun-turret',2},{'firearm-magazine',40}",
+        [0, 0, 0, 0],
+    )
+    .await?;
+    let got = server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local s=e.surface local drop=mod('defense').h.drop_turrets \
+             local _,put=drop(r,{x=10,y=0}) local at=put[1].position for _,t in ipairs(put) do t.destroy() end \
+             e.insert{name='gun-turret',count=2} local other=s.create_entity{name='character',position=at,force=e.force} \
+             local yes=mod('util').can_build(s,e.force,'gun-turret',at,0) local n=drop(r,{x=10,y=0}) \
+             rcon.print(n..' '..s.count_entities_filtered{type='ammo-turret',area=other.bounding_box}..' '..tostring(yes)) other.destroy()",
+        )
+        .await?;
+    check_eq!(
+        "defense/ground",
+        got.trim(),
+        "2 0 true",
+        "dropped turrets (in all, on somebody standing there, can_build there)"
+    );
+
     // A siege's walls stay after it: none on the goal's ground.
     let ahead = [3, -1, 7, 6];
     cleared(

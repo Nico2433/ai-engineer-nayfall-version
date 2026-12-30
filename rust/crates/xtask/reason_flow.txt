@@ -7,8 +7,6 @@ auto/autopilot_routes cant: a list of the skips' words
 auto/autopilot_routes code: a blocker code, the fourth answer of carry_out
 auto/autopilot_routes goal.reason: goal.reason is a goal's status words (goals.block says them)
 combat/clear_fleet l.why: vehicle refusals are sentences
-combat/clear_vehicle d.why: vehicle_gun answers sentences
-combat/clear_vehicle h.why: built as a sentence above
 combat/defense_artillery first.why: a skipped step keeps the job's message
 combat/defense_result s.why: a skipped step keeps the job's message
 combat/defense_status why: a skipped step keeps the job's message

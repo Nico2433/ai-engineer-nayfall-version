@@ -1,12 +1,6 @@
 # What has an engine, done or asked outside it, counted by check/engines.rs, whose rows say which and what to ask:
 # <times> <what> <file under mod/scripts>: <why>. It may only shrink: `cargo xtask engines --write` lowers the numbers; raising
 # one, or a line for a new row, is done by hand.
-#
-# Left of an order's old fetch (obtain, step 2), and the step that takes each:
-#   kind collect and jobs_own_stock.collected: run by making (step 4), take_steps (step 3) and ghosts (step 7)
-#   supply.machines_with (the long way's view) and jobs_own_stock.own_ready: read by making, step 4
-#   jobs_own_stock.kept_view: the engine's own gathering reads it, goes into job/supply with the facts (step 3)
-#   jobs_supply.supply_errand: also run by obtain and kind collect, goes when the errand moves to obtain
 2 admin net/bridge_app: who pairs without a code and who unpairs another's is the pairing's own rule
 1 admin net/bridge_ops: tells the host alone that an app waits: the pairing's rule
 4 admin net/bridge_test_ops: a test case's fake player
@@ -57,7 +51,7 @@
 1 first-product knowledge/ways: `manufactured` wants a main maker or items brought in; uranium's qualifies by its items
 1 first-product production/block_facts: handcraft.product first; the first only for a recipe of fluids alone
 1 first-product production/goals_balance: every product is a fluid the plan holds; the first only labels the entry
-2 first-product production/goals_farms: a plant's mined products, not a recipe's
+2 first-product production/goals_farms: stays, because these are a plant's mined products, not a recipe's main product
 1 first-product production/goals_rank: asks that there is one product only
 1 first-product knowledge/index: main_product tells the recipe's own product from what comes beside it
 2 first-product production/outpost_search: a resource's mined products; several are refused by name
@@ -71,7 +65,7 @@
 1 free job/tasks: says once that a task waits for another planet, claims nothing
 1 free tool/tools_deconstruct: a player's tool refusing over an order that runs
 2 guard combat/clear_walk: a hunt's own job reads the place it goes to
-6 guard combat/sally: the hunt's own list of what bites, until it joins the places' record
+6 guard combat/sally: stays, because it is the list of places bitten lately, which combat/guards asks (sally.holds)
 5 guard knowledge/guard_places: an older save's per-engineer lists, taken in once
 1 item-recipe tool/tools_recipes: the last fallback, for a recipe's own name typed as an item
 2 job-chain combat/defense_reaction: the escape alone cuts a reload: that one slot is read
@@ -107,39 +101,37 @@
 2 teleport ui/director: the watcher's camera, not the engineer
 1 turret-ammo core/inventory: the move itself, from the pack or the gun; who and how many is the caller's
 1 turret-ammo job/kind_insert: puts in what an insert step says
-1 where-from auto/autopilot: the starter asks whether drills should bring it: goes with how it is had, step 4
+1 where-from auto/autopilot: stays, because it asks supply's own before_drills and does what that says
 5 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
 1 where-from auto/autopilot_from_base: the getting's turn at the base, moved out of autopilot_acquire: goes with its lines
-2 where-from auto/autopilot_actions: its own works' stock from farther off: goes in step 6
-1 where-from auto/autopilot_hand: the first fuel and machine for smelting by hand: goes in step 8
-1 where-from auto/autopilot_keep: keeping labs fed: goes in step 5
-1 where-from auto/autopilot_routes: whether it holds an import already: goes in step 9
-2 where-from auto/autopilot_upkeep: whether there is coal for a round (goes in step 6), and keep-fed's fuel taken by its row
-1 where-from combat/ammo_upgrade: better rounds: goes in step 5
+2 where-from auto/autopilot_actions: stays, because it asks supply, row far, before it digs: digging or walking for it is another question
+1 where-from auto/autopilot_hand: stays, because a recipe's hand machine and its first fuel may lie only in the map's own chests, which are nobody's and no source of supply's
+1 where-from auto/autopilot_keep: stays, because it asks supply, row feed, for whose order it is
+2 where-from auto/autopilot_upkeep: stays, because the round asks supply, row fuel; the coal it counts only picks the fuel to ask for first
+1 where-from combat/ammo_upgrade: stays, because it asks supply, row rounds
 4 where-from combat/clear_estimate: what a clear's estimate and its siege count: go in steps 5 and 9
-2 where-from combat/defense_status: arming looks whether there is any chest: goes in step 5
-6 where-from combat/kit_fetch: arming's own choice among kit, given and base: goes in step 5
-4 where-from combat/kit_stock: the kit's restock and the chests gear goes back to: go in step 5
-1 where-from job/blueprint_source: what the chests hold for a blueprint: goes in step 7
-1 where-from job/craft_gather: a craft's ingredients and the gear chest: go in step 3
-5 where-from job/jobs_making: how it is had, from stock or made: goes in step 4
+6 where-from combat/kit_fetch: stays, because its own gear chests come first and supply, row gear, brings the rest; what a chest keeps is counted by supply.gear_has
+4 where-from combat/kit_stock: stays, because it asks where gear may be put, takes back what it put away itself, and asks supply, row gear_near, for the rest
+1 where-from job/blueprint_source: stays, because it reads blueprints where they lie and takes nothing out
+1 where-from job/craft_gather: stays, because it asks supply, by the row of who asked
+5 where-from job/jobs_making: stays, because it counts what its own round of the machines and chests brings (neither leaves anything back), looks whether more is on its way, and asks before_drills for the rest
 1 where-from job/jobs_supply: the supply errand's next trip to the base: goes when the errand moves to obtain
 8 where-from job/kind_ghosts: a ghost's parts, and what the preflight asks the take to bring
-1 where-from job/kind_steps: an older step asks again when it got less: goes as its callers move, from step 2
+1 where-from job/kind_steps: stays, because a list whose take came short asks supply again, by the row it was planned with
 1 where-from job/kind_take: another chest to name when a take is short; the take itself names its place
 1 where-from job/kind_travel: lists the chests it may leave things in: it fetches nothing
-3 where-from production/cells_build: a fluid line's fuel and input from supply chests: go in step 8
-4 where-from production/cells_feed: what a goal's machines are fed from: goes in step 8
-4 where-from production/farm_run: a farm's seeds and fuel from starter chests: go in step 8
+3 where-from production/cells_build: stays, because these are named chests, not a search: the starter chests for a line's fuel, its suppliers' output chests for input
+5 where-from production/farm_run: stays, because starter chests are the map's own, which the supply row lists none of: a farm's seed, fuel and parts from them
+2 where-from production/cells_feed: stays, because it lists its own chests and takes its labs' packs by supply, row feed; how much a chest gives is supply's (chest_has)
 1 where-from production/goals_capabilities: whether there is coal to plan with: goes in step 9
-2 where-from production/goals_farms: defines starter_takes over take_from: goes in step 8
-4 where-from production/outside: what planning counts and watches: goes in step 9
+2 where-from production/goals_farms: stays, because it is starter_takes itself: the starter chests are the map's own, which the supply row lists none of
+4 where-from production/outside: stays, because it reads the landing pads for what comes in and what is locked, and asks supply.left only for its words
 2 gear-choice auto/autopilot_defend: theirs: a turret's rounds, stays
 1 gear-choice combat/ammo_upgrade: theirs: a turret's rounds, stays
 1 gear-choice combat/arm_better: which gun standing somewhere is worth more than the carried one, for the report; combat/gear says what is worn: stays
 5 gear-choice combat/clear_estimate: the siege's own gun: the siege's; theirs: its turrets' and vehicles' rounds, stays
 1 gear-choice combat/clear_support: theirs: the support turrets' rounds, stays
-5 gear-choice combat/defense_arm: the gun and ammo it crafts and why none is loaded: gear first
+5 gear-choice combat/defense_arm: stays, because it picks what to make and says why no ammo is loaded; whether a better gun is worn is gear's to say (would_wear)
 2 gear-choice combat/defense_artillery: theirs: a turret's and a vehicle's rounds, stays
 7 gear-choice combat/defense_fortify: theirs: a turret's rounds, stays
 2 gear-choice combat/defense_reaction: theirs: a turret's rounds, stays
@@ -152,41 +144,41 @@
 1 gear-choice crew/shot: which loaded gun fires at this target now is the shot's (gear says what is worn), asked of the common figure, arms.gun_value: stays
 2 gear-choice crew/gear_swap: whether what a craft makes is better than the gun it takes off: the swap's own, stays
 4 feed-trip auto/autopilot_acquire: plates smelted by hand, obtain's
-6 feed-trip auto/autopilot_build: a build's first fuel, building's
+6 feed-trip auto/autopilot_build: stays, because the first fuel goes in by the list that places the building
 1 feed-trip auto/autopilot_defend: a new turret's first rounds, the turrets', stays
-1 feed-trip auto/autopilot_electric: a build's first fuel, building's
-3 feed-trip auto/autopilot_hand: a build's first fuel, building's, and smelting by hand, obtain's
-2 feed-trip auto/autopilot_steam: a build's first fuel, building's
+1 feed-trip auto/autopilot_electric: stays, because the first fuel goes in by the list that places the furnace
+3 feed-trip auto/autopilot_hand: stays, because the first fuel goes in by the list that places the furnace, and the rest is one batch smelted by hand
+2 feed-trip auto/autopilot_steam: stays, because the first fuel goes in by the list that places the boiler
 1 feed-trip combat/ammo_upgrade: the turrets' rounds, the upkeep's, stays
 3 feed-trip combat/defense_artillery: the artillery's shells, stays
 2 feed-trip combat/defense_fortify: the turrets' rounds, fortify's, stays
 3 feed-trip combat/defense_upkeep: the turrets' rounds, the upkeep's, stays
-3 feed-trip combat/kit_stock: what arming puts into chests, arming's
-2 feed-trip job/jobs_making: smelting for a give or an insert, obtain's
-6 feed-trip production/cells_build: a fluid line's own lists: its fuel and input, feeding's step 3 and obtain's 8
-1 feed-trip production/cells_labs: a burner lab's first fuel, building's
-7 feed-trip production/farm_run: a farm's own trip, goes to the round with obtain's step 8
-1 feed-trip production/outpost_run: an outpost's fuel, in its own trip, goes to the round with obtain's step 8
+3 feed-trip combat/kit_stock: stays, because it puts gear into chests and feeds no machine
+2 feed-trip job/jobs_making: stays, because it is a batch smelted for an order, with the fuel that batch takes: no round
+4 feed-trip production/cells_build: stays, because none is a round of standing machines: chests stocked, a new machine's first fill, output carried to its chest
+1 feed-trip production/cells_labs: stays, because the first fuel goes in by the list that places the lab
+4 feed-trip production/farm_run: stays, because none is a round of standing machines: fuel chests stocked, a surplus stored, a new tower primed
+1 feed-trip production/outpost_run: stays, because it stocks an outpost's fuel chests, not machines
 1 feed-trip production/stash: puts away into storage chests, feeds nothing, stays
 3 fuel-choice production/goals_capabilities: the fuel a plan counts on for a burner not yet built, building's
 2 fuel-choice auto/autopilot_steam: what a plan carries to a boiler it puts up, building's
 1 fuel-choice auto/autopilot_electric: what a plan carries to a furnace it puts up, building's
-6 fuel-choice combat/vehicle: a vehicle's fuel, the most energy on purpose, arming's step 6 and obtain's step 5
-1 fuel-choice combat/kit_fetch: the kit's fetch, arming's
-1 fuel-choice core/grid: what an equipment grid burns, arming's
+6 fuel-choice combat/vehicle: stays, because a vehicle gets the fuel with the most energy on purpose; supply, row supplies, brings it
+1 fuel-choice combat/kit_fetch: stays, because it asks which fuel the armour's own generator burns best, out of pack and chests: no machine's
+1 fuel-choice core/grid: stays, because it is an armour's or a vehicle's own generator, filled out of the pack: no machine's
 3 fuel-choice knowledge/fuel: what stands in where the world has nothing to burn: a fact of the world
 3 fuel-choice core/proto: the choice by energy itself, which FEED, a vehicle, a grid and the kit ask
 2 fuel-choice knowledge/reach: the best held of what burns in a burner, which FEED and a plan ask
 3 raw-count auto/autopilot_acquire: defines to_hand, its own count, with the index added while unread; every asker of it is a line here
-1 raw-count auto/autopilot_upkeep: coal for a round, with what the index holds added while unread
-1 raw-count auto/replace: the best vehicle, to_hand's count
-5 raw-count job/jobs_ghost_rules: what a bill lacks: to_hand's count, the index's while unread
-3 raw-count job/jobs_making: what a make can be had from: obtain waits for the look before it
+1 raw-count auto/autopilot_upkeep: stays, because it only picks the fuel to ask for first, the index added while unread; when no trip brings it the world's own is next
+1 raw-count auto/replace: stays, because it is to_hand's count, with the index added while the base is unread
+5 raw-count job/jobs_ghost_rules: stays, because it is to_hand's count, with the index added while the base is unread
+3 raw-count job/jobs_making: stays, because obtain has waited for the look before it counts
 4 raw-count job/kind_ghosts: the ghost job waits for the look before its first part
-1 raw-count production/block_parts: whether a part is carried or to hand, for a next pass
-3 raw-count production/cells_feed: a trip's size, to_hand's count
+1 raw-count production/block_parts: stays, because it is to_hand's count and only says whether the next pass has the part
+1 raw-count production/cells_feed: a trip's size, to_hand's count
 1 raw-count production/goals_capabilities: the coal count its caller gives (upkeep's, index added)
-1 raw-count tool/tools_action: hands to_hand to the job engine
+1 raw-count tool/tools_action: stays, because it hands to_hand to the job engine and counts nothing
 2 look-clock combat/clear_stages: a clear's own wait for its makes, longer than one look: not yet moved
 1 look-clock combat/door: asks whether it was all read, to say so
 1 look-clock job/obtain: stays, because it only asks whether the base is read
@@ -216,10 +208,9 @@
 1 count job/kind_steps: part: an older step asks again under the take's other name, and waits while it looks
 1 so-far job/kind_steps: a list on its way waits while it looks, then goes on with what shows
 1 raw-count job/supply_given: what is left of a better quality: it says only what there is, as far as looked through
-1 fuel-choice production/cells_build: the starter chest a fluid line may take from, a store: obtain's step 8
 1 fuel-choice knowledge/world_facts: what the worlds burn: a fact of the world
-1 fuel-choice production/goals_farms: what a farm's seed loop can burn, the farm's own
-2 fuel-choice production/goals_fixture: the fuel a plan counts on, building's
+1 fuel-choice production/goals_farms: stays, because it asks what a farm's own seed loop can burn, not what a machine is given
+2 fuel-choice production/goals_fixture: stays, because it asks what a plan may research or ask its owner for: nothing goes into a machine
 1 fuel-choice production/outside: what may be brought from another planet: planning's
 1 count production/cells_feed: part: a lab is filled from what shows, the next trip brings the rest
 1 so-far production/cells_feed: a lab is filled from what shows, the next trip brings the rest
