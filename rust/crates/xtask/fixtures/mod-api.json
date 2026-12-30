@@ -2222,7 +2222,6 @@
     "ROLE_KEYS": "table",
     "feed_gun": "function",
     "feed_turrets": "function",
-    "held": "function",
     "load": "function",
     "note_priority": "function",
     "priority_line": "function",
@@ -4748,6 +4747,7 @@
   },
   "wear": {
     "choose": "function",
+    "fed": "function",
     "fill_ammo": "function",
     "first": "function",
     "held": "function",

@@ -93,26 +93,29 @@ local function heal_names()
   end
   return cache.heal
 end
-local function thrown_score(n, e)
+-- `read`: a table of the caller's for many kinds weighed in one go: what is round it is read once for them.
+local function thrown_score(n, e, read)
   local t = threat.capsule(n)
-  local sum = (t.robots and threat.robot_worth(t, e and threat.robot_context(e) or nil) or 0) + (t.sticker and 30 or 0)
+  local ctx
+  if t.robots and e then
+    ctx = read and read.robots or threat.robot_context(e)
+    if read then read.robots = ctx end
+  end
+  local sum = (t.robots and threat.robot_worth(t, ctx) or 0) + (t.sticker and 30 or 0)
   for _, h in ipairs(t.info.hits) do sum = sum + h.amount * h.count end
   for _, d in ipairs(t.info.dot) do sum = sum + d.amount * 5 end
   return sum
 end
--- The same with the role of each, as the plan over what it holds names it (`foes`: as combat/gear is handed them).
-local function slot_roles(e, foes)
+-- The same with the role of each, as the last arming loaded it (combat/wear): a gun it didn't put there, or one not armed yet, has
+-- none to tell.
+local function slot_roles(e)
   local list = shot.slots(e)
-  local plan = gear.held(e, foes)
-  local function is(key, s) return plan[key] ~= nil and plan[key].name == s.gun end
+  local kept = storage.worn_roles and storage.worn_roles[e.unit_number] or {}
   for _, s in ipairs(list) do
+    local w = kept[s.slot]
+    s.role = w and w.gun == s.gun and w.role or "not weighed yet"
     -- (An empty slot of the area gun: its ammo stays in the pack beside our buildings.)
-    if not s.ammo then s.area = is("area", s) end
-    if is("area", s) then s.role = "area"
-    elseif is("general", s) then s.role = "general"
-    elseif is("priority", s) then s.role = "priority"
-    elseif plan.general and s.range > plan.general.range then s.role = "long-reach backup"
-    else s.role = "close-range backup" end
+    if not s.ammo then s.area = s.role == "area" end
   end
   return list
 end
@@ -149,11 +152,13 @@ function M.total(rec, name, n)
   if spare >= n then return have end
   return have + n - spare + math.max(keep - (held or keep), 0)
 end
--- A gun it lacks for a role is made from spare materials (the arming itself puts guns into slots: defense.arm).
-local function make_gun(rec, e)
+-- A gun it lacks for a role is made (the arming itself puts guns into slots: defense.arm). `order`: the arguments of an order, which
+-- pays as arm does for its main gun (what a goal saves too, behind a craft under way); nil: its own pass, from spare materials only.
+local function make_gun(rec, e, order)
   return wear.make_gun(rec, e, defense.foes(rec), function(name)
+    if order then return H.can_craft(e, name) and H.craft(rec, name, 1, order.quiet) > 0 end
     return H.can_craft(e, name) and H.surplus_ok(rec, name) and H.craft(rec, name, 1, true, "kit") > 0
-  end)
+  end, order ~= nil)
 end
 M.make_gun = make_gun
 -- The prototype memos a pass reads, built ahead a slice a call after a load (knowledge/warm.lua): the first pass would otherwise build
