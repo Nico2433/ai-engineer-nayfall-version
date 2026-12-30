@@ -180,7 +180,7 @@ function M.arm_up(rec, args)
     -- (What it can fetch the parts for and make, or is making, is waited for: the arming becomes a job.)
     local more = not args.unread and arm_job.more(rec, {args = args, wants = wants}, result, to_make)
     if more then
-      local started = jobs.start(rec, "arm", {steps = more, tolerant = true, defense = "arm", describe = "arming myself: fetching and making what I lack"})
+      local started = arm_job.start(rec, more)
       for k, v in pairs(started) do result[k] = v end
       result.note = "I'm fetching and making what I lack, then I equip it; job_done says what's equipped and what is missing. " ..
         (result.note or ""):gsub("Crafting started; call defense arm again when crafting_done arrives to equip it%. ", "")

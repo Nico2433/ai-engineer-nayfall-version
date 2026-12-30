@@ -133,6 +133,11 @@ function M.more(rec, step, report, to_make)
   return steps
 end
 
+-- The arming that what an equip step left lacking turns into (`steps`: M.more's).
+function M.start(rec, steps)
+  return jobs.start(rec, "arm", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself: fetching and making what I lack"})
+end
+
 jobs.kinds.made = {
   start = function(_, step) return {step = step, describe = "making " .. table.concat(step.names, ", ")} end,
   tick = function(rec, sub)
