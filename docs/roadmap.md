@@ -109,6 +109,7 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 - **A clear that fell back ends.** Fit again, it could take the next group; ask the owner first.
 - **Raids of 10 to 18.** A raid that size is still walked into by the guard (new behaviour; not replayed).
 - **A guard's pair on its way** isn't counted as spent, so a second place can be paid meanwhile (read in the code; no case).
+- **Empty guard turrets nobody loads** hold their place: once they are abandoned (10 minutes) and there are rounds for a new pair, put one up beside them without counting the empty ones (it spends two turrets; `combat/guards.lua` `M.decide`).
 - **A way refused as dangerous ends a clear** without trying its other sides (`combat/clear_siege.lua`; read, not replayed).
 - **The siege's side on equal rounds.** One tile of the side asked for sends it to the far side, and the comment says otherwise (`combat/clear_siege_spot.lua`).
 - **A fight's word told twice:** as it turns, and in the report after.
