@@ -263,15 +263,14 @@ function M.lab_to_make(force, surface, tech)
     local proto = prototypes.entity[name]
     if M.lab_takes(proto, tech) then
       local recipe, fits = lab_recipe(force, surface, proto)
-      if not (recipe and recipe.enabled) then why[#why + 1] = name .. "'s recipe is locked"
-      elseif not fits then why[#why + 1] = name .. " doesn't work here"
+      if not (recipe and recipe.enabled) then why[#why + 1] = {name = name, locked = true}
+      elseif not fits then why[#why + 1] = {name = name}
       else return name end
     end
   end
   local packs = {}
   for _, i in ipairs(tech and tech.research_unit_ingredients or {}) do packs[#packs + 1] = i.name end
-  return nil, "no lab the engineer can make takes " .. (#packs > 0 and table.concat(packs, ", ") or "its packs") ..
-    (#why > 0 and (" (" .. table.concat(why, "; ") .. ")") or "")
+  return nil, {code = "no_lab", packs = packs, labs = why}
 end
 
 return M

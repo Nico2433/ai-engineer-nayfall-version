@@ -223,6 +223,12 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         assert(words.say({code = "gun", words = "a gun"}) == "a gun", "a code with its words beside it")
         assert(words.say("no room for it") == "no room for it", "an old save's sentence")
         for _, row in ipairs({
+          {{code = "no_lab", packs = {"a", "b"}, labs = {{name = "lab", locked = true}, {name = "biolab"}}}, "no lab the engineer can make takes a, b (lab's recipe is locked; biolab doesn't work here)"},
+          {{code = "no_lab", packs = {}, labs = {}}, "no lab the engineer can make takes its packs"},
+          {{code = "no_ground", radius = 32, near = {x = 1, y = 2}}, "There is no ground to stand on within 32 tiles of (1,2)"},
+          {{code = "not_created", near = {x = 1, y = 2}}, "Could not create the engineer near (1,2)"},
+          {{code = "no_room_by_hub", platform = "Alpha"}, "there is no room beside the hub of Alpha"},
+          {{code = "no_hatch", platform = "Alpha"}, "the hub of Alpha has no free cargo hatch right now"},
           {{code = "no_resource", item = "wood"}, "no resource gives wood"},
           {{code = "mine_needs_fluid", name = "uranium-ore", fluid = "sulfuric-acid"}, "uranium-ore needs sulfuric-acid to mine, which an outpost doesn't bring yet"},
           {{code = "mine_no_products", name = "rock"}, "rock gives no products to put in an outpost's chest"},
