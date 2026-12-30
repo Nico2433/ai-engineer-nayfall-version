@@ -1,6 +1,7 @@
 -- Where a goal's site is looked for, a share a call: the one stepping place of the belt line's, fluid line's, outpost's and
 -- farm's searches. The engineer's decision calls it, and between decisions every tick does (autopilot.step_searches):
 -- `goal.planning` says a search is under way. Each search takes its turn of the tick's budget (util.turn, util.take).
+local words = require("scripts.words.init")
 local locate = require("scripts.core.where")
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
@@ -47,7 +48,7 @@ function P.init(M, shared)
     local s = h.state(rec)
     local home = goal.site or locate.home(rec)
     local b, code, why = fluid_line.step(rec, goal, home, function(near) return keep_out(rec, s, h, nil, near) end, M)
-    if code then return nil, why, true, code end
+    if code then return nil, words.say(why), true, code end
     if not b then return nil, "planning the " .. goal.item .. " fluid line" end
     goal.block = b goals.touch(goal, rec.id)
     local F = b.fluid
@@ -64,7 +65,7 @@ function P.init(M, shared)
     if code then
       O.search = nil
       goals.block(rec, goal, code, why)
-      return nil, why
+      return nil, words.say(why) -- (the waiting message's chain takes words yet)
     end
     if not done then return nil, "planning the " .. O.resource .. " outpost" end
     h.tell(rec, string.format("Mining %s: %d %s%s%s (%.2f %s/s) onto a belt into a %s at (%d,%d), %s.", O.resource, O.n, O.drill.item, O.n == 1 and "" or "s",
