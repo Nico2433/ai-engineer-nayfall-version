@@ -80,7 +80,7 @@ local JOBS = {
   {"a volley", {kind = "volley"}, "kkkkk---"},
   {"a gun going up", {kind = "steps", defense = "arty"}, "kkkkk---"},
   {"turrets going up", {kind = "steps", defense = "fortify"}, "kkkkk---"},
-  {"the arming", {kind = "steps", defense = "arm"}, "kkkk----"},
+  {"the arming", {kind = "arm", defense = "arm"}, "kkkk----"},
   {"a reload", {kind = "steps", defense = "upkeep"}, "kkkk-k--"},
   {"the kit", {kind = "steps", defense = "kit"}, "kkkkkk--"},
   {"a repair", {kind = "repair", defense = "repair"}, "kkkkkk--"},

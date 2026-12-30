@@ -713,7 +713,6 @@ end
 jobs.on_defense_finished = function(rec, job, ok, result)
   local d = rec.defense or {}
   rec.defense = d
-  if job.defense == "arm" then d.arm_done = game.tick end
   -- The turrets round a gun are up (or were not): the volley it waited for starts, with how the hold went.
   if job.defense == "fortify" and job.then_fire then
     local fire = job.then_fire
@@ -767,17 +766,6 @@ jobs.on_defense_finished = function(rec, job, ok, result)
   if job.defense == "kit" then
     if job.skipped and #job.skipped > 0 then d.kit_next = game.tick + 3600 end
     return true
-  end
-  -- A job that armed first (`clear`) goes on once the loadout is fetched.
-  if job.defense == "arm" and job.then_job and ok then
-    job.then_job.armed = job.arm_report and job.arm_report.equipped
-    jobs.go_on(rec, job.then_job)
-    -- (A clear says it all itself; a follow or a come would lose the arm's result - the gear it missed - so that is told.)
-    return job.then_job.kind == "clear"
-  end
-  -- An arm that failed while another job waited for it: that job is named as lost, not left to vanish.
-  if job.defense == "arm" and job.then_job and not ok then
-    jobs.fail_waiting(rec, job.then_job, "arming failed first: " .. tostring(type(result) == "table" and result.message or result))
   end
   return false
 end

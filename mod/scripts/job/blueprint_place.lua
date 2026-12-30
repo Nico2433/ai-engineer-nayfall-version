@@ -379,14 +379,14 @@ end
 function M.ghost(rec, name, position, direction)
   local e = rec.entity
   local proto = prototypes.entity[name]
-  if not proto or #(proto.items_to_place_this or {}) == 0 then return nil, "'" .. tostring(name) .. "' is not a building that can be placed" end
+  if not proto or #(proto.items_to_place_this or {}) == 0 then return nil, {code = "not_a_building", name = tostring(name)} end
   local dir = geometry.direction_arg(direction or 0)
   if not util.can_build(e.surface, e.force, name, position, direction or 0) then
-    return nil, "can't be placed at " .. geometry.short_text(position) .. ": " .. ground.said(ground.at(rec, {name = name, position = position, direction = geometry.direction_index(dir)}, "blueprint"))
+    return nil, {code = "cant_place_here", at = position, because = ground.said(ground.at(rec, {name = name, position = position, direction = geometry.direction_index(dir)}, "blueprint"))}
   end
   local ghost = e.surface.create_entity{name = "entity-ghost", inner_name = name, force = e.force, position = position, direction = dir,
     raise_built = true}
-  if not ghost then return nil, "the game placed nothing at " .. geometry.short_text(position) end
+  if not ghost then return nil, {code = "nothing_placed", at = position} end
   return ghost
 end
 

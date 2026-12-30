@@ -53,7 +53,7 @@ local function gather(rec, job, lacks)
   -- (The MAKES, and the sweeps, are of those that brought nothing: a nest or worm down since the last make, and they count anew.)
   local standing_now = #alive(job.all or {})
   if job.made_left and standing_now < job.made_left then job.gathered, job.swept, job.made_left = nil, nil, nil end
-  if not lacks or (job.gathered or 0) >= MAKES or rec.starter or rec.held_order or not jobs.plan_gather
+  if not lacks or (job.gathered or 0) >= MAKES or not jobs.may_leave(rec) or not jobs.plan_gather
     or defense.kit.chased(rec) then return nil end
   local steps, raw, scanning, told = jobs.plan_gather(rec, lacks, not job.sally, "gear") -- (a clear asked for is the owner's order: the gear chests count; all by the row the estimate counts by)
   if not steps then
@@ -75,7 +75,7 @@ local function gather(rec, job, lacks)
   for _, w in ipairs(lacks) do wanted[#wanted + 1] = (w[2] - rec.entity.get_item_count(w[1])) .. " " .. w[1] end
   local making = table.concat(wanted, ", ")
   job.gathered, job.made_left, job.kind = (job.gathered or 0) + 1, standing_now, "clear"
-  jobs.start(rec, "steps", {steps = steps, defense = "arm", describe = "making " .. making .. " for the clear"}, nil, job)
+  jobs.start(rec, "arm", {steps = steps, defense = "arm", describe = "making " .. making .. " for the clear"}, nil, job)
   return making
 end
 

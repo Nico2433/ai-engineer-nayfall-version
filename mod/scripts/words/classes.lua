@@ -6,11 +6,18 @@ local M = {}
 local CLASSES = {
   -- A search it asked for still goes on: the wait isn't stretched.
   searching = {codes = {recycler_planning = true, sorter_planning = true, unlock_shore = true, chest_spot_search = true, farm_site_planning = true,
-    line_planning = true, fluid_line_planning = true, outpost_planning = true}, phrases = {"planning the ", "looking for a clear spot", "looking for a shore", "looking through the base for "}},
+    line_planning = true, fluid_line_planning = true, outpost_planning = true, column_beside_search = true, column_supply_search = true,
+    column_search = true, coal_belt_planning = true, ore_lines_planning = true, steam_shore_search = true,
+    lab_spot_search = true, electric_spot_search = true, radar_spot_search = true}, phrases = {"looking for a clear spot", "looking through the base for "}},
   -- Nothing here will give it however long it is waited for.
   permanent = {codes = {}, phrases = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}},
   -- What it needs is made of itself.
   cycle = {codes = {}, phrases = {"%(cycle%)"}},
+  -- No room where a column of machines was looked for: fewer of them may fit.
+  no_room = {codes = {column_no_area_beside = true, column_no_area_supply = true, column_no_area_seen = true, column_no_area_power = true,
+    column_no_pole_way = true}, phrases = {}},
+  -- No lab the engineer can build takes the technology's packs.
+  no_lab = {codes = {no_lab_takes = true}, phrases = {}},
   -- Built and being measured: no wait.
   checking = {codes = {line_checking = true, output_checking = true, outpost_checking = true}, phrases = {}},
 }

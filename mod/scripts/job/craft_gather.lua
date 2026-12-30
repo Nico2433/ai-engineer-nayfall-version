@@ -31,6 +31,13 @@ local function bring(rec, list, steps, anyway, by, row)
   if not next(plain.raw) then return nil end
   local fetched, short, scanning, smelts = {}, {}, {}, {}
   local ore_used, said, wants, asked = {}, {}, {}, {}
+  -- (What comes out of the kit chest is said only when it is taken: a refusal takes nothing.)
+  local of_kit = {}
+  local function drop_kit()
+    for i = #said, 1, -1 do
+      if of_kit[said[i]] then table.remove(said, i) end
+    end
+  end
   -- (The takes of `n` of an item, onto `to`: what is left, how many come, whether the base is still being looked through, why one was refused.)
   local function ask(item, n, to, told)
     local before = #to
@@ -40,7 +47,10 @@ local function bring(rec, list, steps, anyway, by, row)
     for i = before + 1, #to do
       if to[i].from_kit then kit = kit + to[i].count end
     end
-    if kit > 0 then told[#told + 1] = kit .. " " .. item .. " from the kit chest." end
+    if kit > 0 then
+      local note = kit .. " " .. item .. " from the kit chest."
+      told[#told + 1], of_kit[note] = note, true
+    end
     return left, got, looking, why or words.made(no)
   end
   local function lacking(item, n)
@@ -91,6 +101,7 @@ local function bring(rec, list, steps, anyway, by, row)
     end
   end
   if next(short) then
+    drop_kit()
     for _, a in ipairs(asked) do
       if a.got < wants[a.item] and #said < TOLD then
         said[#said + 1] = a.why or (jobs.far_note and jobs.far_note(rec, a.item, wants[a.item] - a.got, true))
@@ -101,7 +112,8 @@ local function bring(rec, list, steps, anyway, by, row)
   if next(short) then return fetched, x.crafts, short, scanning, told end
   if #smelts > 0 and not making.furnace_steps(rec, smelts, steps) then
     for _, s in ipairs(smelts) do short[s.plate] = s.count end
-    return fetched, x.crafts, short, scanning, told
+    drop_kit()
+    return fetched, x.crafts, short, scanning, said[1] and table.concat(said, " ") or nil
   end
   return fetched, x.crafts, nil, nil, told
 end

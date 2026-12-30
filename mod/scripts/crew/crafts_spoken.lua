@@ -286,7 +286,7 @@ local function on_the_way(rec)
   local function add(kind, item, n)
     if (kind == "insert" or kind == "give") and type(item) == "string" and n and n > 0 then out[item] = (out[item] or 0) + n end
   end
-  if job and job.kind == "steps" then
+  if job and job.steps then
     local now = job.current
     if now then add(now.kind, now.item, (now.count or 0) - (now.done or 0)) end
     for i = job.index + 1, #job.steps do add(job.steps[i].action, job.steps[i].item, job.steps[i].count) end

@@ -2,6 +2,7 @@
 local techs = require("scripts.knowledge.tech")
 local protos = require("scripts.core.proto")
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
 local locate = require("scripts.core.where")
@@ -149,7 +150,7 @@ local function lab_note(rec)
     -- (The lab the force can make that takes the current research's packs, by name.)
     local lab, why = util.lab_to_make(e.force, e.surface, e.force.current_research)
     return (#standing == 0 and "There's no lab: research only runs in a lab (powered or fueled) with science packs in it"
-      or "None of your labs takes the packs this research needs") .. (lab and ("; build a " .. lab) or ("; " .. why))
+      or "None of your labs takes the packs this research needs") .. (lab and ("; build a " .. lab) or ("; " .. words.say(why)))
   end
   local status = defines.entity_status
   local no_power, no_fuel, no_packs = nil, nil, false

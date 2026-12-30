@@ -85,6 +85,16 @@ pack.insert{name = "iron-gear-wheel", count = 3}
 is("put of what it takes none of", put(furnace, "iron-gear-wheel", 1), "takes")
 is("an inserter's goes to its fuel slot", put(arm, "coal", 2), "in 2")
 is("and is there", tostring(arm.get_fuel_inventory().get_item_count("coal")), "2")
+-- 5. An insert that sets the recipe: the modules the new one doesn't allow come out into the pack (the game deletes what is left in
+-- the script's hand).
+force.recipes["inserter"].enabled = true
+local maker = place("assembling-machine-3", 53.5)
+maker.get_module_inventory().insert{name = "productivity-module", count = 2}
+local function modules() return pack.get_item_count("productivity-module") .. " in the pack, " .. maker.get_item_count("productivity-module") .. " in it" end
+is("the modules are in", modules(), "0 in the pack, 2 in it")
+mod("kind_insert").kind_insert.start({entity = pack, owner = 0}, {x = maker.position.x, y = maker.position.y, item = "iron-gear-wheel", count = 1, recipe = "inserter"})
+is("the recipe is set", maker.get_recipe() and maker.get_recipe().name or "none", "inserter")
+is("and its productivity modules are handed back", modules(), "2 in the pack, 0 in it")
 for _, m in ipairs(made) do m.destroy() end
 
 rcon.print(#out == 0 and ("ok " .. n .. " rows") or table.concat(out, "; "))

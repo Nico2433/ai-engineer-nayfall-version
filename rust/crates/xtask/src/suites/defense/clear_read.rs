@@ -490,7 +490,7 @@ async fn clear_making(server: &Server) -> R<()> {
     feed.poll().await?;
     tool(&feed, "clear", json!({"x": 60, "y": 0})).await?;
     // (Bitten while the clear's making is under way.)
-    until(server, "the making", 60.0, "local r=storage.engineers[0] local e=r.entity local j=r.job if not (j and j.kind=='steps' and j.then_job) then rcon.print('') return end \
+    until(server, "the making", 60.0, "local r=storage.engineers[0] local e=r.entity local j=r.job if not (j and j.steps and j.then_job) then rcon.print('') return end \
          for i=1,4 do local u=e.surface.create_entity{name='small-biter',position={e.position.x+14,e.position.y+i*2-5},force='enemy'} u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.none} end \
          rcon.print('true')").await?;
     let look = "local r=storage.engineers[0] local j=r.job local n=0 while j do if j.kind=='evade' then n=1 end j=j.aside end \

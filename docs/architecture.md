@@ -103,7 +103,7 @@ PROCEDURE  arm (for: attack a nest · asked by: a player)
 
 | Layer | Today |
 |---|---|
-| Engine | There: who has the engineer (`job/jobs_break`), mending a damaged building by hand (`combat/mend`, which still fetches and crafts its own pack), hand crafts (`crew/crafts`), machines switched off (`production/machine_off`), whether something can be built (`core/util` `can_build`), how a body and its vehicles move (`crew/motion`: every step, pedal, spidertron's way and request for a path). Half there: where an item is had (`job/supply`), the fights |
+| Engine | There: who has the engineer (`job/jobs_break`), mending a damaged building by hand (`combat/mend`, which takes its repair pack from where `job/supply` says one lies, and with none anywhere has `crew/crafts` make it), hand crafts (`crew/crafts`), machines switched off (`production/machine_off`), whether something can be built (`core/util` `can_build`), how a body and its vehicles move (`crew/motion`: every step, pedal, spidertron's way and request for a path). Half there: where an item is had (`job/supply`), the fights |
 | Action | The job kinds (`job/kind_*`) and the tools. Many still choose and write to the game themselves |
 | Procedure | Goals (`production/goals*`), autopilot's plans (`auto/`), `clear` and `arm` (`combat/`). They still decide much of what an engine should |
 | Knowledge | `knowledge/`, `core/proto`, `core/enemies`, `compat/` |

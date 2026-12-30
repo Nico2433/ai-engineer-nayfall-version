@@ -123,9 +123,9 @@ local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug,
   local function open(x, y)
     return inside(x, y) and not blocked[idx(x, y)]
   end
-  if not open(to.x, to.y) then return nil, "the belt's end at " .. to.x .. "," .. to.y .. " is blocked" end
-  if not open(from.x, from.y) then return nil, "the field's belt start at " .. from.x .. "," .. from.y .. " is blocked" end
-  local no_route = "there's no belt route from " .. from.x .. "," .. from.y .. " to " .. to.x .. "," .. to.y
+  if not open(to.x, to.y) then return nil, {code = "belt_end_blocked", x = to.x, y = to.y} end
+  if not open(from.x, from.y) then return nil, {code = "belt_start_blocked", x = from.x, y = from.y} end
+  local no_route = {code = "belt_no_route", from = {x = from.x, y = from.y}, to = {x = to.x, y = to.y}}
   local from_i = idx(from.x, from.y)
   -- First, cheaply, the tiles a belt from the start could get to at all, tile to tile any way round (under
   -- things too): without the end among them there's no route, and the search below doesn't look at every
@@ -249,7 +249,7 @@ local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug,
       end
     end
   end
-  if not inside(from.x, from.y) then return nil, "the field is too far from the smelting area" end
+  if not inside(from.x, from.y) then return nil, {code = "belt_field_far"} end
   local best, cur
   for m = 0, 7 do
     local d = m % 4
@@ -279,12 +279,12 @@ local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug,
     end
     if cost[cur] == 0 then break end
     cur = nxt[cur]
-    if not cur then return nil, "the belt route broke off" end
+    if not cur then return nil, {code = "belt_route_broke"} end
   end
   local used = {}
   for _, b in ipairs(belts) do
     local k = b.position.x .. "," .. b.position.y
-    if used[k] then return nil, "the only belt route crosses itself at " .. k end
+    if used[k] then return nil, {code = "belt_route_crosses", at = k} end
     used[k] = true
   end
   return belts

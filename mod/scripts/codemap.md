@@ -14,9 +14,14 @@ Data decides, words only tell (docs/architecture.md).
 |---|---|
 | `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
 | `words/classes.lua` | Which codes (or phrases) are of a class (searching, permanent, cycle, checking), and reasons compared |
+| `words/combat_words.lua` | The templates of combat/'s codes, and of what of a unit's harm can't be read |
+| `words/core_words.lua` | The templates of core/'s codes |
+| `words/crew_words.lua` | The templates of crew/'s codes |
 | `words/job_words.lua` | The templates of job/'s codes |
 | `words/pos_text.lua` | A position in words |
 | `words/rate_text.lua` | A rate in words, per second |
+| `words/bounded.lua` | What a bounded site search adds to its refusal (`core/layout` gives it on) |
+| `words/auto_words.lua` | The templates of auto/'s codes |
 | `words/production_words.lua` | The templates of production/'s codes |
 
 ## core: shared helpers, reached through `util`
@@ -412,6 +417,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
 | `combat/defense_arm.lua` | Arming itself |
+| `combat/arm.lua` | The job kind `arm`: an arming's list of steps, and how it ends |
 | `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
 | `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
 | `combat/defense_ammo.lua` | Ammo numbers and timings |

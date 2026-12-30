@@ -332,6 +332,20 @@ function M.ready(rec, machine, item, recipe)
   return why, wait
 end
 
+-- core/proto.lua `set_recipe` for `e`'s machine: whether it has it now. What that takes out of it (the old recipe's, modules the new
+-- one doesn't allow) goes into `e`'s pack, else onto the ground at its feet: the game deletes what a script leaves.
+function M.change_recipe(e, machine, recipe)
+  local has, removed = core_proto.set_recipe(machine, recipe)
+  for _, left in ipairs(removed or {}) do
+    local took = e.insert(left)
+    if took < left.count then
+      left.count = left.count - took
+      e.surface.spill_item_stack{position = e.position, stack = left, force = e.force}
+    end
+  end
+  return has
+end
+
 function M.answer(rec, machine, item, recipe)
   if machine.type == "furnace" then return clear(rec, machine, item) end
   if not smelter.by_recipe(machine) then return nil end
@@ -356,16 +370,7 @@ function M.answer(rec, machine, item, recipe)
     if out then return M.holds_words(out.item, out.count) end
     return "nothing it can make now uses " .. item .. " alone"
   end
-  local e = rec.entity
-  local has, removed = core_proto.set_recipe(machine, want)
-  for _, left in ipairs(removed or {}) do
-    local took = e.insert(left)
-    if took < left.count then
-      left.count = left.count - took
-      e.surface.spill_item_stack{position = e.position, stack = left, force = e.force}
-    end
-  end
-  if not has then return "can't be set to " .. want end
+  if not M.change_recipe(rec.entity, machine, want) then return "can't be set to " .. want end
   return nil
 end
 

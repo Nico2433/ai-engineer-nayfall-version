@@ -36,7 +36,6 @@ local danger = require("scripts.knowledge.danger")
 local how_near = require("scripts.knowledge.calm")
 local M = {}
 
-local WORK = 200                  -- places this far from home are its turrets' to see to (the cloud's spots: wherever)
 local AGAIN = 10 * 3600           -- a place nothing happened at is looked at again this often
 local LOOKS = 4                   -- places never looked at that one pass looks at, at most
 local NO_GO = 10 * 3600           -- a place with no room, or given up, is left this long
@@ -192,6 +191,7 @@ local function at(p) return serpent.line(util.pos(p.position)) end
 -- Said once a place and a code, until the answer changes.
 local function tell(rec, p, answer)
   local code = answer.no or answer.wait
+  if answer.done then p.answer = nil end
   if not (code and answer.why) or p.answer == code then return end
   p.answer = code
   news.tell(rec, answer.needs and (answer.why .. " " .. answer.needs) or answer.why)
@@ -337,17 +337,17 @@ local function look(rec, p, kit, threats, leave)
     -- (With no raid counted and no nest to send one, what stood there is all that goes back.)
     p.want = p.wave == 0 and p.stood or math.max(2, p.asks)
   end
-  -- (A player took a turret out: none goes back until something there is attacked again, and it is said once.)
+  -- (A turret taken out on purpose: none goes back until something there is attacked again, and it is said once.)
   if p.taken then
     p.want = math.min(p.want, p.here)
     if not p.taken_told then
       p.taken_told = true
-      news.tell(rec, "A turret was taken out at " .. at(p) .. " by hand: I don't put it back, and put no more there until something is attacked there.")
+      news.tell(rec, "A turret was taken out at " .. at(p) .. (p.ordered and " on an order" or " by hand") .. ": I don't put it back, and put no more there until something is attacked there.")
     end
   end
 end
 
-local function near(rec, p) return p.cloud ~= nil or util.distance(p.position, locate.home(rec)) < WORK end
+local function near(rec, p) return p.cloud ~= nil or util.distance(p.position, locate.home(rec)) < places.HOME end -- (the cloud's spots: wherever)
 local function on(p) return function(job) return job.auto ~= nil and job.auto.guard == p.key end end
 
 -- The engineers free to go to `p`, as `M.picked` takes them.
@@ -501,7 +501,9 @@ function M.next(rec, ask)
       end
       if goes(rec, answer) then
         local cost = answer.under_way.cost
-        p.by, p.claimed, p.answer, p.urgent_until = rec.id, game.tick, nil, nil
+        p.by, p.claimed, p.urgent_until = rec.id, game.tick, nil
+        -- (A wait for plates stays said: paying a pair doesn't make the wait for the next one news.)
+        if p.answer ~= "cant_pay" then p.answer = nil end
         if cost > 0 and not (p.paid_till and game.tick < p.paid_till) then
           p.paying = {plates = cost, n = answer.under_way.n, from = p.stand, tick = game.tick}
           p.paid_till = game.tick + PAID_FOR

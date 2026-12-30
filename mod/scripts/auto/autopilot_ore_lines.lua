@@ -10,6 +10,7 @@
 
 local locate = require("scripts.core.where")
 local steps_job = require("scripts.core.steps")
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local ledger = require("scripts.knowledge.parts")
 local geometry = require("scripts.core.geometry")
@@ -255,7 +256,7 @@ do
     try.used[to.x .. "," .. to.y] = nil
     local route, why = belt_route(e, l.field.out, l.field.out_dir, to, site.entry_dir, route_keep, try.used, work.ug, work.removable)
     if not route then
-      next_try(work, "no belt from the " .. l.ore .. " field to the smelting area (" .. tostring(why) .. ")")
+      next_try(work, "no belt from the " .. l.ore .. " field to the smelting area (" .. tostring(why and words.say(why)) .. ")")
       return
     end
     for _, b in ipairs(route) do try.used[geometry.tile_key(b.position)] = true end
@@ -539,11 +540,11 @@ local function ore_lines(rec, w, limited)
     end
     if limited then return nil end
     local load = power_load(e, locate.home(rec))
-    if not load or load > MAX_LOAD then return nil, "ore lines: waiting for spare power" end
+    if not load or load > MAX_LOAD then return nil, {code = "lines_no_spare_power"} end
     -- (Planned a step at a time meanwhile, M.lines_step.)
     if not s.lines_work then s.lines_work = lines_plan(rec, w) end
     local work = s.lines_work
-    if not work.done then return nil, "ore lines: planning the layout" end
+    if not work.done then return nil, {code = "ore_lines_planning"} end
     s.lines_work = nil
     log("AI engineer: ore lines planned in " .. work.steps .. " steps")
     -- (A layout with two parts on one spot is one that doesn't fit: said, and tried again in a few minutes.)
@@ -557,7 +558,7 @@ local function ore_lines(rec, w, limited)
     if work.stale and (s.lines_replans or 0) < 3 then
       s.lines_replans = (s.lines_replans or 0) + 1
       log("AI engineer: ore lines planned again: " .. tostring(work.why))
-      return nil, "ore lines: planning the layout"
+      return nil, {code = "ore_lines_planning"}
     end
     s.lines_replans = nil
     local why
@@ -589,9 +590,9 @@ local function ore_lines(rec, w, limited)
       s.old_lines = any_stands(e, plan) and plan or s.old_lines
       s.ore_plan = nil
       plan_changed(rec)
-      return nil, "ore lines: planning the layout"
+      return nil, {code = "ore_lines_planning"}
     end
-    if limited then return nil, "ore lines wait: " .. limited end
+    if limited then return nil, {code = "ore_lines_held", held = limited} end
     -- (What of the engineer's is in a part's way is moved right before that part goes in.)
     local how, a, b, list = ap_place.stage(rec, w, {label = "ore lines", places = plan.places, works = s.works, row = "try"})
     if how == "wait" then return a or list and move_pair(rec, w, list), b end
@@ -611,7 +612,7 @@ local function ore_lines(rec, w, limited)
     local out = f.get_output_inventory()
     if (src and not src.is_empty()) or (out and not out.is_empty()) then running = true; break end
   end
-  if not running then return nil, "ore lines: waiting for ore to reach the furnaces" end
+  if not running then return nil, {code = "lines_no_ore"} end
   local steps = {}
   -- (Each ore's pairs only once the lines make its plates: iron reaching its column first left the base
   -- without copper.)
