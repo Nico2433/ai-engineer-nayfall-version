@@ -775,4 +775,7 @@ return {
   goal_stopped = function(r)
     return "its goal is " .. r.status:lower()
   end,
+  feed_stocked = function(r) return "enough " .. r.item .. " in stock for research" end,
+  feed_crafting = function(r) return "waiting for crafting for the " .. r.item .. " machines" end,
+  feed_waiting = function(r) return "waiting for " .. table.concat(r.items, ", ") .. " for the " .. r.item .. " machines" end,
 }

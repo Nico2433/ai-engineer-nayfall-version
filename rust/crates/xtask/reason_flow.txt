@@ -13,7 +13,6 @@ combat/defense_artillery first.why: a skipped step keeps the job's message
 combat/defense_result s.why: a skipped step keeps the job's message
 combat/defense_status why: a skipped step keeps the job's message
 combat/defense_upkeep d.short.why: why_not of defense_ammo answers sentences
-combat/guards answer.why: the answers of guards are written there as sentences
 combat/vehicle_remote l.why: vehicle refusals are sentences
 core/util x.reason: an error's reason that has its message is read first
 job/craft_gather said: supply and far_note answer sentences
