@@ -773,7 +773,7 @@ pub(super) async fn past_one_block(server: &Server) -> R<()> {
     // The reason said is what stopped the next size up, not the biggest one tried (each size's check stood in for here).
     let next = modj(server, &format!("{} local C = mod('block_check') local top = spec.plan.steps[spec.goal] local per = top.yield * top.per_s spec.upto = 3 * per \
         local search, start, step = Sh.start(spec), C.start, C.step C.start = function() return {{}} end \
-        C.step = function(w) w.result = {{rate = search.count == 1 and per or search.count * per * 0.75, limit = {{what = 'the inserter', x = 0, y = 0}}}} return true end \
+        C.step = function(w) w.result = {{rate = search.count == 1 and per or search.count * per * 0.75, limit = {{kind = 'inserter', what = 'the inserter', x = 0, y = 0}}}} return true end \
         local ok, err = pcall(function() for _ = 1, 100000 do if Sh.step(search) then break end end end) C.start, C.step = start, step assert(ok, err) \
         local b = search.block rcon.print(helpers.table_to_json({{rate = b.rate / per, why = mod('words.init').say(b.instead_of.why), want = string.format('%.2f', 1.5 * per)}}))",
         spec_lua(RED, &["iron-plate", "copper-plate"], "function() return true end"))).await?;
