@@ -29,7 +29,7 @@ D.ROWS = {
   craft_order = {own = true, given = "anywhere", force = true, far = true, calm = true, kit = "last", waits = true, says = true},
   build = {own = true, given = true, force = true, far = true, keeps = "left", belts = "left", put_away = "left", calm = true}, -- its own works' parts
   build_order = {own = true, given = true, force = true, far = true, keeps = "left", belts = "left", put_away = "left", calm = true}, -- a player's ghosts
-  feed = {own = true, given = true, force = true, far = true, calm = true}, -- its goals' labs and machines
+  feed = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true}, -- its goals' labs and machines
   feed_order = {own = true, given = true, force = true, far = "part", least = 20, keeps = "left", calm = true}, -- a player's standing order (keep-fed)
   fuel = {own = true, given = true, force = true, far = "part", least = 20, keeps = "left", put_away = "left", calm = true}, -- keep-fed's fuel
   -- a mend's repair pack, the artillery's shells, a vehicle's fuel and rounds

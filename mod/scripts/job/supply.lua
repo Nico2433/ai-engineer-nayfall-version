@@ -710,5 +710,6 @@ end
 local M = P -- (`check` follows a part installed on `M`)
 require("scripts.job.supply_count")(M, {given_places = given_places, inventory_of = inventory_of, by_item = by_item, skipped = skipped,
   being_made = being_made, add_made = add_made})
+base_supply.have = M.have -- (research_own asks it: this file loads it on the way, so it may not require this one)
 
 return P

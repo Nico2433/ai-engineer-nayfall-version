@@ -320,6 +320,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "lab_none_of_base", off = true, because = {code = "no_lab", built = true, packs = {"a-pack"}, labs = {{name = "lab", supply = "fluid"}, {name = "lab2", no_fuel = true}}}},
             "no lab the engineer can build takes a-pack (lab needs a fluid supply; lab2 has no fuel here) (no lab of mine and none of the base's I may use: using the force's production is off in the map settings)"},
           {{code = "researching", tech = "automation", percent = 40}, "researching automation (40%)"},
+          {{code = "researching", tech = "automation", base = true, label = "(keep-busy)", awaited = "logistic-science-pack"},
+            "researching automation in the base's labs (keep-busy): waiting for the logistic-science-pack the base brings to its labs"},
           {{code = "line_fuel_gathering", fuel = "coal", item = "iron-plate"}, "gathering coal for the iron-plate line's fuel chest"},
           {{code = "fluid_line_unbuilt", item = "concrete", because = "no pipe"}, "the concrete fluid line: no pipe"},
           {{code = "machines_moving", item = "iron-plate"}, "moving the iron-plate machines: looking for another site"},

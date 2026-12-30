@@ -89,9 +89,9 @@ local function feed_labs(rec, labs, by)
     local held = e.get_item_count(item)
     local left, n, looking, refused, _, no = supply.take_steps(rec, item, total[item] - held, steps, {row = "feed", by = by, part = true, feeds = feeds})
     avail[item] = held + n
-    if looking and not short then short, reason = words.say({code = "looking_through", item = item}), false end
+    if looking and not short then short, reason = {code = "base_unread", item = item}, false end
     if left > 0 and not short then
-      short, reason = words.made(no) or refused or ("no " .. item .. " left to take for the labs"), item .. ":" .. (no and no.code or "none")
+      short, reason = words.made(no) or refused or {code = "labs_none_left", item = item}, item .. ":" .. (no and no.code or "none")
     end
   end
   local visits = {}
@@ -117,7 +117,7 @@ function P.action(rec)
   for _, o in ipairs(orders) do
     local what = o.keep.what
     local labs, burners = machines(rec, o.keep)
-    local action, why, reason
+    local action, why, reason, part
     if what ~= "fuel" then action, why, reason = feed_labs(rec, labs, o.by or rec.owner) end
     if not action and what ~= "labs" and #burners > 0 then
       -- (What a belt or a farm's arms feed is left to them, as autopilot does with its own: autopilot_survey.hand_fed.)
@@ -132,10 +132,11 @@ function P.action(rec)
       for _, b in ipairs(burners) do if feed.loop(b, rings) then loops[#loops + 1] = b end end
       local w = {burners = burners, furnaces = {}, plate_chests = {}, loop_drills = {}, loops = loops, rings = rings, count = {}, mine_chests = {}, by = o.by or rec.owner}
       action = ap_upkeep.maintenance(rec, w, true)
+      part = w.part
       if not why then why, reason = w.short, w.reason end
     end
     -- (One left a while after failing the same way gives the next order its turn, and this one says why.)
-    local short = why ~= nil
+    local short = why ~= nil or part
     action = ap_core.open(rec, action)
     memory.keep_note(rec, o, not action and why or nil, reason, short)
     if action then return action end
