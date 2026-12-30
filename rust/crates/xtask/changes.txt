@@ -41,4 +41,3 @@
 1 stop-walking crew/engineer_body: halt: the one stop the rest of the mod asks (mend L2)
 2 stop-walking job/shut_in: the way out stops itself (mend L2)
 1 stop-walking ui/director: the camera parks the owner's own character, not an engineer
-2 turret-targets core/enemies: clears a turret's priorities after a siege, beside the defense's own

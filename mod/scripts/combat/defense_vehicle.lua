@@ -20,34 +20,6 @@ local gear = require("scripts.combat.gear")
 local categories_of = defense_ammo.categories_of
 local BLAST_MARGIN = arms.BLAST_MARGIN
 
--- Target filters for support turrets (a siege: long-range turrets that wear the worms and nests down while the front ones take the waves):
--- the turret shoots only the prototypes named - the first name first - and ignores the rest (LuaEntity.priority_targets and
--- ignore_unprioritised_targets). `names`: enemy prototype names, in the order to be shot. Returns how many turrets were set.
-function M.set_target_filter(turrets, names)
-  local n = 0
-  for _, t in ipairs(turrets) do
-    if t.valid and (t.type == "ammo-turret" or t.type == "electric-turret" or t.type == "fluid-turret" or t.type == "artillery-turret") then
-      local ok = pcall(function()
-        for i = #t.priority_targets, 1, -1 do t.set_priority_target(i, nil) end
-        for i, name in ipairs(names) do t.set_priority_target(i, name) end
-        t.ignore_unprioritised_targets = #names > 0
-      end)
-      if ok then n = n + 1 end
-    end
-  end
-  return n
-end
--- Back to default targeting.
-function M.clear_target_filter(turrets)
-  for _, t in ipairs(turrets) do
-    if t.valid then
-      pcall(function()
-        for i = #t.priority_targets, 1, -1 do t.set_priority_target(i, nil) end
-        t.ignore_unprioritised_targets = false
-      end)
-    end
-  end
-end
 -- What observe says while it lasts.
 function M.attack_state(rec)
   local job = rec.job

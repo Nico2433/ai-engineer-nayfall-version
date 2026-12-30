@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local arms_line = require("scripts.knowledge.arms_line")
 local enemies = require("scripts.core.enemies")
+local turret_filter = require("scripts.core.turret_filter")
 local base_supply = require("scripts.job.base_supply")
 local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
@@ -50,9 +51,6 @@ local function siege_names(job, first)
   for _, t in ipairs(alive(job.group)) do if t.type == "turret" then add(t) end end
   for _, t in ipairs(alive(job.group)) do add(t) end
   return out
-end
-local function siege_unfilter(job)
-  if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
 end
 local WALK_TRIES = 4 -- spots round a nest tried before it gives the siege up: a path request each, answered in the walk's own time
 local function no_way(s)
@@ -189,7 +187,7 @@ local function siege_target(rec, job, plan)
   return best and arms_line.first_hit(rec, best, group, info)
 end
 local function siege_end(rec, job)
-  siege_unfilter(job)
+  turret_filter.off(job)
   engineer.halt(rec)
   engineer.aim(rec, {hold = true})
 end
@@ -295,7 +293,7 @@ function stages.siege_fire(rec, job)
       job.after_recover = "siege_over"
       return
     end
-    siege_unfilter(job)
+    turret_filter.off(job)
     job.siege.moves = job.siege.moves + 1
     job.siege.target = nil
     next_stage(job, "recover")
@@ -305,10 +303,10 @@ function stages.siege_fire(rec, job)
   if job.siege.closing then job.siege.closing, job.siege.straight, job.current = nil, nil, nil end -- (the walk there is over)
   if job.siege.target ~= target.unit_number then
     job.siege.target = target.unit_number
-    siege_unfilter(job)
+    turret_filter.off(job)
     if #job.siege.support > 0 then
       local names = siege_names(job, target)
-      if defense.set_target_filter(job.siege.support, names) > 0 then job.siege.filtered = job.siege.support end
+      if turret_filter.set(job.siege.support, names) > 0 then job.siege.filtered = job.siege.support end
     end
     job.siege.order = job.siege.order or {}
     job.siege.order[#job.siege.order + 1] = target.name
