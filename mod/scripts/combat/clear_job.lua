@@ -702,7 +702,7 @@ function M.tool(rec, args)
   -- Fetched first only for what the fight needs: when the estimate already passes with what the engineer and its vehicle hold, no trip
   -- to the chests is made for top-ups (a trip drags the wave to the base and leaves a named vehicle behind); when it fails, it goes
   -- for what is missing and judges again.
-  local may_fetch = not (rec.starter or rec.held_order or defense.kit.chased(rec)) -- (as arm_up)
+  local may_fetch = jobs.may_leave(rec) and not defense.kit.chased(rec) -- (as arm_up)
   local wants = may_fetch and defense.kit.fetch_plan(rec, arm_args.more, arm_args.vehicle) or {}
   local fetch = may_fetch and (#wants > 0 or #defense.kit.swap_steps(rec) > 0)
   if fetch then

@@ -3019,6 +3019,7 @@
     "make_steps": "function",
     "marked_in": "function",
     "may_break": "function",
+    "may_leave": "function",
     "named_hold": "function",
     "nearest": "function",
     "network_makes": "function",
