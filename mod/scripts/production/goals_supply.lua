@@ -16,6 +16,7 @@ local lines = require("scripts.production.lines")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
 local machine_off = require("scripts.production.machine_off")
+local words = require("scripts.words.init")
 
 local P = {}
 
@@ -208,7 +209,7 @@ function P.init(M, shared)
       if m.status == defines.entity_status.no_power then reason = "NO_POWER"
       elseif m.status == defines.entity_status.no_fuel then reason = "NO_FUEL" end
     end
-    if goal.fluid_problem or reason then short[1] = goal.fluid_problem or (reason == "NO_FUEL" and "its machines run out of fuel" or "there is too little power") end
+    if goal.fluid_problem or reason then short[1] = goal.fluid_problem and words.say(goal.fluid_problem) or (reason == "NO_FUEL" and "its machines run out of fuel" or "there is too little power") end
     if M.takes_supply(goal) then
       local made, claimed = M.hands_off(rec), claimed_before(rec, goal)
       for _, s in ipairs(goal.tasks) do

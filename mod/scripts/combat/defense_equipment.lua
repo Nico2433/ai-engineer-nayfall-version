@@ -1,5 +1,9 @@
--- Defense equipment grids (armor and vehicles): the power model, the layout planner, grid fill and refuel, `equipment`.
+-- Defense equipment grids (armor and vehicles): the power model, the layout planner, grid fill and refuel, `equipment`, and equipment
+-- inserted into a vehicle's grid.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local util = require("scripts.core.util")
+local gunproto = require("scripts.core.gun_proto")
+local jobs = require("scripts.job.jobs")
 local route = require("scripts.crew.vehicle_route")
 local sorted = require("scripts.core.sorted")
 local threat = require("scripts.knowledge.threat")
@@ -685,5 +689,80 @@ end
 
 ---------------------------------------------------------------------------
 -- arm
+
+---------------------------------------------------------------------------
+-- Equipment inserted into something with an equipment grid (a spidertron, a tank): the grid takes it, never the trunk.
+
+-- Why a grid took none of `item`, from the prototypes: the categories it takes, the cells left, the power rule. `generator`: one that
+-- can be crafted, to name.
+local function why_unfitted(grid, item, generator)
+  local eq = prototypes.item[item].place_as_equipment_result
+  local accepts, kinds = {}, {}
+  for _, c in ipairs(grid.prototype.equipment_categories) do accepts[c] = true; kinds[#kinds + 1] = c end
+  local fits = false
+  for _, c in ipairs(eq and eq.equipment_categories or {}) do fits = fits or accepts[c] end
+  if not fits then
+    return "this grid takes only " .. table.concat(kinds, ", ") .. " equipment; " .. item .. " is " .. table.concat(eq.equipment_categories or {}, ", ")
+  end
+  local used = 0
+  for _, q in ipairs(grid.equipment) do used = used + q.shape.width * q.shape.height end
+  local free = grid.width * grid.height - used
+  local need = eq.shape.width * eq.shape.height
+  if free < need then return "no room: " .. free .. " free cells of " .. grid.width * grid.height .. ", it needs " .. need end
+  if KINDS[eq.type] ~= "power" and power_of(grid.equipment) <= 0 then
+    return "the grid has no working generator and none held works: " .. (generator and ("craft " .. generator) or "get one") .. ", then defense arm again"
+  end
+  if eq.burner_prototype then return "it burns fuel and none of its kind is in the pack" end
+  if not has_room(grid, eq) then
+    return "no free space of its " .. eq.shape.width .. "x" .. eq.shape.height .. " shape round what is fitted"
+  end
+  return "the fitted generators don't carry what it draws: add a generator"
+end
+M.why_unfitted = why_unfitted
+-- The `insert` of equipment into a target with an equipment grid (jobs' insert kind calls it): fitted by the grid plan, only added (what the
+-- vehicle already has stays), and said where it went; when none fits, the reason, and the items stay in the pack.
+jobs.insert_equipment = function(rec, job)
+  local e, v = rec.entity, job.target
+  local item = job.item
+  local main = e.get_main_inventory()
+  if prototypes.item[item].type == "gun" then
+    local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
+    local names = {}
+    for _, g in ipairs(ok and guns or {}) do names[#names + 1] = g.name end
+    util.fail(route.name(v) .. "'s guns are built into it (" .. (#names > 0 and table.concat(names, ", ") or "none") .. "): " .. item ..
+      " can't be inserted or changed. Nothing was put in. Its ammo slots take ammo: insert the ammo, or call defense arm, which loads every gun of a vehicle near me")
+  end
+  local function held() -- (of every quality)
+    local n = 0
+    for _, s in ipairs(main.get_contents()) do if s.name == item then n = n + s.count end end
+    return n
+  end
+  local count = math.min(job.count or held(), held())
+  if count <= 0 then util.fail("No " .. item .. " in inventory") end
+  local before = held()
+  local fitted, nofit = grid_fill(v.grid, main, true, nil, {[item] = count})
+  local put = before - held()
+  -- (The plan leaves out what draws power with no generator in the grid yet; asked to put it there, it goes where it physically fits and the
+  -- result says what powers it - the generators may come next.)
+  local eq = prototypes.item[item].place_as_equipment_result
+  local forced = 0
+  for _, s in ipairs(main.get_contents()) do
+    if s.name == item and eq then
+      for _ = 1, math.min(s.count, count - put - forced) do
+        if not put_from(v.grid, main, item, eq.name, s.quality) then break end
+        forced = forced + 1
+      end
+    end
+  end
+  put = put + forced
+  if put <= 0 then
+    util.fail(route.name(v) .. "'s equipment grid took no " .. item .. ": " .. why_unfitted(v.grid, item) .. ". " .. item .. " stays in my pack (not put in the trunk)")
+  end
+  return {inserted = put, item = item, into = route.name(v) .. "'s equipment grid", fitted = #fitted > 0 and fitted or nil,
+    did_not_fit = #nofit > 0 and nofit or nil, grid = grid_report(v.grid, robots_in(main)),
+    note = "Put into its grid by the grid plan (what it already had fitted stays)" .. (forced > 0 and (", " .. forced .. " where it physically fits: " ..
+      (power_note(v.grid, robots_in(main)) or "no power figure for it")) or "") ..
+      (put < count and (". " .. (count - put) .. " did not fit - " .. why_unfitted(v.grid, item)) or "")}
+end
 
 return {fuel_categories = fuel_categories, REACH = REACH, has_room = has_room, KINDS = KINDS, fleet = fleet, fuel_for = fuel_for, grid_fill = grid_fill, offers = offers, best_fuel = best_fuel, put_from = put_from, take_to = take_to, grid_report = grid_report, grid_why = grid_why, plan_grid = plan_grid, pool_add = pool_add, power_note = power_note, power_of = power_of, quality_name = quality_name, refuel = refuel, remote_for = remote_for, robots_in = robots_in, vehicles_near = vehicles_near}

@@ -23,6 +23,9 @@ Data decides, words only tell (docs/architecture.md).
 | `words/bounded.lua` | What a bounded site search adds to its refusal (`core/layout` gives it on) |
 | `words/auto_words.lua` | The templates of auto/'s codes |
 | `words/production_words.lua` | The templates of production/'s codes |
+| `words/goal_words.lua` | The templates of why a goal is blocked or not as asked: blocks, outposts, farms |
+| `words/by_hand.lua` | How to mine by hand, offered where no outpost can be built |
+| `words/line_words.lua` | The templates of a fluid line's codes: its diagnosis and layout search |
 
 ## core: shared helpers, reached through `util`
 
@@ -419,7 +422,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_arm.lua` | Arming itself |
 | `combat/arm.lua` | The job kind `arm`: an arming's list of steps, and how it ends |
 | `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
-| `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
+| `combat/defense_equipment.lua` | Armor and vehicle grids, by power; equipment inserted into a vehicle's grid |
 | `combat/defense_ammo.lua` | Ammo numbers and timings |
 | `combat/reload_safety.lua` | Whether a walk to load a turret is one it comes back from, and the side a turret under attack is loaded from |
 | `combat/defense_upkeep.lua` | Keeping turrets loaded without repeatedly crafting ammo they don't take |
@@ -431,9 +434,9 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_result.lua` | What a finished fortify or arm job reports |
 | `combat/defense_artillery.lua` | Places and loads artillery, checks the guard and orders fire |
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
-| `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight |
+| `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight; a building a vehicle of ours ran into is noted |
 | `combat/defense_reaction.lua` | What it does when attacked: the hits on it and its vehicle, and getting away |
-| `combat/defense_vehicle.lua` | Vehicle weapons and loading; buildings a vehicle of ours ran into are noted |
+| `combat/defense_vehicle.lua` | Vehicle weapons and loading |
 | `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |
 | `combat/vehicle_remote.lua` | Driving one with nobody in it |

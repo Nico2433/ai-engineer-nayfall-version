@@ -2,7 +2,7 @@
 use super::*;
 use serde_json::json;
 
-pub(super) const MODDED: [&str; 1] = ["two_recipes"];
+pub(super) const MODDED: [&str; 2] = ["two_recipes", "goal_furnace"];
 
 /// A furnace that is set by recipe (as Krastorio 2's), and a second recipe for iron ore whose name sorts before the plate's.
 pub(super) fn fixture() -> (String, Vec<(String, String)>) {
@@ -23,6 +23,23 @@ data:extend{kiln, item, {type = "recipe", name = "aaa-iron-gravel", categories =
 }
 
 pub(super) async fn modded(server: &Server) -> R<()> {
+    // Feeding a furnace set by recipe doesn't turn a goal's from what it makes, the engineer's own too.
+    case(
+        server,
+        "goal_furnace",
+        r#"mod('jobs').stop(rec) local kiln = put("aie-test-kiln", 30, 30) mod('built').add(rec, kiln)
+        local goal = {id = 'g7', item = 'stone', status = 'ACTIVE', surface = s.name, tasks = {}, trace = {}, made = 0, block = {outputs = {}}}
+        storage.goals = {[rec.id] = {next = 8, list = {goal}}} mod('parts').bind(rec.id, goal, kiln)
+        local first = mod('feed').ready(rec, kiln, "iron-ore", "iron-plate")
+        local set = kiln.get_recipe().name
+        kiln.set_recipe("aaa-iron-gravel")
+        local why = mod('feed').ready(rec, kiln, "iron-ore", "iron-plate")
+        local now = kiln.get_recipe().name
+        storage.goals, storage.parts = {}, nil kiln.destroy()
+        assert(now == "aaa-iron-gravel" and why and why:find("for the goal of stone"), "a goal's furnace was set to " .. now .. ", said " .. tostring(why))
+        assert(first == nil and set == "iron-plate", "with no recipe yet: " .. set .. ", said " .. tostring(first))"#,
+    )
+    .await?;
     case(
         server,
         "two_recipes",

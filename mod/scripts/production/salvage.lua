@@ -78,7 +78,7 @@ local function walk(c, item, n, depth)
       walk(c, smelt.ingredients[1].name, smelt.ingredients[1].amount * short, at + 1)
       -- (The furnace hand smelting uses, autopilot's: the engineer's own stone furnace wherever that one crafts it.)
       local furnace = c.h.hand_machine(c.rec, smelt.prototype)
-      if furnace and e.surface.count_entities_filtered{name = furnace, force = e.force, position = c.h.search_center(c.rec), radius = 64, limit = 1} == 0 then
+      if furnace and not util.standing(e.surface, e.force, furnace, c.h.search_center(c.rec), 64) then
         walk(c, prototypes.entity[furnace].items_to_place_this[1].name, 1, at + 1)
       end
       todo.smelt = todo.smelt or {name, short}
@@ -326,8 +326,7 @@ local function build(c, step, lab)
       return poles.supplier(e.surface, e.force, body) ~= nil
     end
     if near[key] then
-      return e.surface.count_entities_filtered{position = at(tile, "machine"), radius = 5, force = e.force,
-        type = prototypes.entity[parts[key].entity].type, limit = 1} > 0
+      return util.standing_type(e.surface, e.force, prototypes.entity[parts[key].entity].type, at(tile, "machine"), 5) ~= nil
     end
     return false
   end
@@ -446,7 +445,7 @@ local function prerequisite(c, goal, goals)
     -- (A trigger the executor does: mine the vault, craft what hand-recycled scrap, mining and crafting give.)
     local code
     a, why, code = h.unlock_advance(rec, c.w, tech, h)
-    if code and not a then goals.block(rec, goal, "NEEDS_RECYCLER", "I can't do " .. tech.name .. " by myself here: " .. words.say(why)) end
+    if code and not a then goals.block(rec, goal, "NEEDS_RECYCLER", {code = "tech_beyond_me", tech = tech.name, because = why}) end
   end
   if trigger and trigger.type ~= "craft-item" then
     by_executor()
@@ -458,10 +457,10 @@ local function prerequisite(c, goal, goals)
     local cant, code
     a, why, cant, code = M.advance(rec, c.w, {tech = tech.name, recycle = step or {}}, h, h.unlock_advance)
     if code and not trigger then
-      goals.block(rec, goal, code, "I can't do " .. tech.name .. " by myself here: " .. words.say(cant))
+      goals.block(rec, goal, code, {code = "tech_beyond_me", tech = tech.name, because = cant})
     elseif not a and not why then
       if trigger then by_executor() else
-        goals.block(rec, goal, "NEEDS_RECYCLER", "I can't do " .. tech.name .. " by myself here (" .. tostring(want) .. " needs a recycler step I can't run)")
+        goals.block(rec, goal, "NEEDS_RECYCLER", {code = "tech_needs_recycling", tech = tech.name, want = tostring(want)})
       end
     end
     if not a and not why and goal.status ~= "ACTIVE" then return nil end
@@ -485,7 +484,7 @@ function M.goal_step(rec, w, goal, h, goals)
   local want = R.sci and "copper-plate" or goal.item
   local route = reach.recycle_for(c.ctx, want)
   if not (route and route.item == want) or route.blocker then
-    goals.block(rec, goal, "NEEDS_RECYCLER", want .. " no longer comes out of a recycler I can run here" .. (route and route.blocker and (": " .. route.blocker) or ""))
+    goals.block(rec, goal, "NEEDS_RECYCLER", {code = "recycler_route_gone", want = want, blocker = route and route.blocker})
     return nil
   end
   local step = copies.shallow(route)
@@ -542,7 +541,7 @@ function M.advance(rec, w, intent, h, unlock)
   local tile, action, why, code = build(c, step)
   if code then return nil, nil, why, code end
   if not tile then return answer(action, why) end
-  if step.accumulator and e.surface.count_entities_filtered{type = "accumulator", position = at(tile, "accumulator"), radius = 0.3, limit = 1} == 0 then
+  if step.accumulator and not util.standing_type(e.surface, nil, "accumulator", at(tile, "accumulator"), 0.3) then
     local a, waiting, held = hold(c, {{step.accumulator, 1}})
     if a or waiting then return a, waiting end
     if held then
@@ -551,7 +550,7 @@ function M.advance(rec, w, intent, h, unlock)
       if not tile then return answer(action, why) end
     end
   end
-  if e.surface.count_entities_filtered{type = "lab", position = at(tile, "lab"), radius = 0.3, limit = 1} == 0 then
+  if not util.standing_type(e.surface, nil, "lab", at(tile, "lab"), 0.3) then
     local a, waiting, held = hold(c, {{"lab", 1}})
     if not held then return a, waiting end
     tile, action, why, code = build(c, step, "lab")
@@ -559,7 +558,7 @@ function M.advance(rec, w, intent, h, unlock)
     if not tile then return answer(action, why) end
   end
   local lab = util.standing_type(e.surface, nil, "lab", at(tile, "lab"), 0.3)
-  if not lab or (rec.built or {})[lab.unit_number] ~= lab then return nil end
+  if not lab or not by_type.own(rec, lab.unit_number) then return nil end
   research_own.queue(rec, e.force.technologies[tech.name])
   if e.force.current_research and e.force.current_research.name ~= tech.name then return nil, {code = "being_researched", tech = e.force.current_research.name} end
   local left = math.ceil(tech.research_unit_count * (1 - (e.force.current_research and e.force.research_progress or 0)))

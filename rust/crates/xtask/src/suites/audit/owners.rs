@@ -55,6 +55,31 @@ pub(super) async fn block_bonus(server: &Server) -> R<()> {
     .await
 }
 
+/// A goal's machine isn't set to another recipe than the one it has for an `insert` that names one: neither by the job's own
+/// change (the feeding's own change is `goal_furnace`, with a mod). The same recipe is taken, and a machine with none yet and none noted is set.
+pub(super) async fn goal_recipe(server: &Server) -> R<()> {
+    case(
+        server,
+        "goal_recipe",
+        r#"mod('jobs').stop(rec) e.clear_items_inside() e.teleport({30.5, 27.5}) e.insert{name = 'copper-plate', count = 20}
+        local m = put('assembling-machine-1', 30.5, 30.5) mod('built').add(rec, m)
+        local goal = {id = 'g7', item = 'iron-gear-wheel', status = 'ACTIVE', surface = s.name, tasks = {}, trace = {}, made = 0, block = {outputs = {}}}
+        storage.goals = {[rec.id] = {next = 8, list = {goal}}} mod('parts').bind(rec.id, goal, m)
+        local none = mod('parts').may_set(rec, m, 'copper-cable')
+        m.set_recipe('iron-gear-wheel')
+        local same = mod('parts').may_set(rec, m, 'iron-gear-wheel')
+        pcall(mod('jobs').start, rec, 'insert', {x = 30.5, y = 30.5, item = 'copper-plate', count = 4, recipe = 'copper-cable'}, {})
+        local started = m.get_recipe().name mod('jobs').stop(rec)
+        local _, told = pcall(mod('jobs').start, rec, 'insert', {x = 30.5, y = 30.5, item = 'copper-plate', count = 4, recipe = 'copper-cable', external = true}, {})
+        told = serpent.line(told) mod('jobs').stop(rec)
+        storage.goals, storage.parts = {}, nil m.destroy()
+        assert(started == 'iron-gear-wheel', "the insert set a goal's machine to " .. started)
+        assert(told:find('makes iron%-gear%-wheel for the goal of iron%-gear%-wheel'), "an order's insert was told " .. told)
+        assert(none == true and same == true, "no recipe yet: " .. tostring(none) .. ", the same: " .. tostring(same))"#,
+    )
+    .await
+}
+
 /// `take` waits for what the machine can make of what is in it, productivity counted: ten ore in an electric furnace with two
 /// productivity modules is twelve plates (it left with ten). The kit is off: it makes magazines of spare plates as soon as they are
 /// in the pack, before or after the pack is looked at.

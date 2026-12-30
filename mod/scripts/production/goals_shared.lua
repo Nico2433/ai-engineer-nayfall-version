@@ -7,17 +7,28 @@ local sorted = require("scripts.core.sorted")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
 local base_supply = require("scripts.job.base_supply")
+local words = require("scripts.words.init")
 
 local P = {}
 
 function P.init(M)
+  -- What there is to do about something on a part's spot: a goal that stood puts its part back by itself, and resume refuses it.
+  function M.clear_it(goal, why)
+    return words.wrap(why, {code = "ground_taken_resume", goal = goal.id, stood = M.stood(goal) or nil})
+  end
+
   -- What a goal whose part has something on its spot, which stays, answers: nil and why. One being built is blocked (no nest is blamed for
   -- it); a finished one only says it.
   function M.ground_taken(rec, goal, why)
-    why = why .. ": clear it, then resume goal " .. goal.id
+    why = M.clear_it(goal, why)
     goal.ground_taken = game.tick
     if goal.status == "ACTIVE" then M.block(rec, goal, "NO_PLACEMENT", why) end
     return nil, why
+  end
+
+  -- Whether what stood on a part's spot, which the goal was blocked for, is gone: its own plan fits again.
+  function M.ground_free(rec, goal)
+    return goal.ground_taken ~= nil and M.blocked_by(goal, "NO_PLACEMENT") and M.plan_fits(rec, goal)
   end
 
 

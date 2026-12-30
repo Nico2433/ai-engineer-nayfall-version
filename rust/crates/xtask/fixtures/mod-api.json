@@ -25,7 +25,9 @@
     "upgrade": "function"
   },
   "arm": {
-    "migrate": "function"
+    "migrate": "function",
+    "more": "function",
+    "start": "function"
   },
   "arm_better": {
     "<module>": "boolean"
@@ -1004,9 +1006,11 @@
   },
   "built": {
     "add": "function",
+    "anyones": "function",
     "everywhere": "function",
     "first": "function",
     "forget_surface": "function",
+    "get": "function",
     "here": "function",
     "of": "function",
     "own": "function",
@@ -1122,6 +1126,7 @@
     "would_help": "function"
   },
   "calm_round": {
+    "about": "function",
     "way_round": "function"
   },
   "calm_walk": {
@@ -1468,6 +1473,7 @@
     "give_way": "function",
     "give_way_for": "function",
     "gun_short": "function",
+    "hand_seconds": "function",
     "held": "function",
     "left": "function",
     "moving": "function",
@@ -1613,6 +1619,7 @@
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
+    "rockets_reach": "function",
     "run": "function",
     "sally": "table",
     "shell_blast": "function",
@@ -1810,6 +1817,7 @@
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
+    "rockets_reach": "function",
     "run": "function",
     "sally": "table",
     "shell_blast": "function",
@@ -1894,6 +1902,7 @@
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
+    "rockets_reach": "function",
     "run": "function",
     "sally": "table",
     "shell_blast": "function",
@@ -1970,6 +1979,7 @@
     "NEST_CLEARANCE": "number",
     "ROAMING_TYPES": "table",
     "any_near": "function",
+    "any_nest": "function",
     "attackers": "function",
     "base_near": "function",
     "can_fire": "function",
@@ -2431,6 +2441,7 @@
     "chest_at": "function",
     "chosen_recipes": "function",
     "claims_near": "function",
+    "clear_it": "function",
     "column_power": "function",
     "come_back": "function",
     "counted_chests": "function",
@@ -2466,6 +2477,7 @@
     "go_on": "function",
     "graph_summary": "function",
     "graph_text": "function",
+    "ground_free": "function",
     "ground_taken": "function",
     "had_here": "function",
     "hands_off": "function",
@@ -3023,7 +3035,8 @@
   "job_chain": {
     "find": "function",
     "jobs": "function",
-    "under": "function"
+    "under": "function",
+    "uses": "function"
   },
   "job_words": {
     "cant_place_here": "function",
@@ -3034,6 +3047,7 @@
     "engineer_elsewhere": "function",
     "engineer_gone": "function",
     "few_ore_tiles": "function",
+    "goals_recipe": "function",
     "growing": "function",
     "in_the_way_of": "function",
     "kept": "function",
@@ -3048,6 +3062,7 @@
     "nothing_burns": "function",
     "nothing_placed": "function",
     "only_left": "function",
+    "order_waits": "function",
     "players_own": "function",
     "production_off": "function",
     "put_away": "function",
@@ -3136,6 +3151,7 @@
     "marked_in": "function",
     "may_break": "function",
     "may_leave": "function",
+    "migrate_lists": "function",
     "named_hold": "function",
     "nearest": "function",
     "network_makes": "function",
@@ -3195,13 +3211,16 @@
   "jobs_break": {},
   "jobs_chests": {
     "container_at": "function",
+    "exact": "function",
     "kind_order_supply": "table",
     "may_name": "function",
     "named_hold": "function",
+    "round": "function",
     "take_from": "function"
   },
   "jobs_find": {
     "SMELTING": "table",
+    "belt_at": "function",
     "can_have": "function",
     "entity_at": "function",
     "smelts_into": "function",
@@ -3229,6 +3248,7 @@
   "jobs_machines": {
     "WAIT_TICKS": "number",
     "brings": "function",
+    "brings_by": "function",
     "drill_gives": "function",
     "fed_by_drill": "function",
     "keep_waiting": "function",
@@ -3845,6 +3865,7 @@
     "key": "function",
     "lost": "function",
     "marked": "function",
+    "may_set": "function",
     "moved": "function",
     "of_goal": "function",
     "of_other_goal": "function",
@@ -4060,12 +4081,8 @@
     "held_to": "function",
     "holds_craft": "function",
     "lab_crafting": "function",
-    "lab_needs_supply": "function",
-    "lab_no_fuel": "function",
     "lab_none_of_base": "function",
-    "lab_recipe_locked": "function",
     "lab_researched": "function",
-    "lab_unfit_here": "function",
     "lane_most": "function",
     "lane_taken": "function",
     "line_checking": "function",
@@ -4099,6 +4116,7 @@
     "mine_not_one_item": "function",
     "net_spares": "function",
     "net_unknown": "function",
+    "no_belt_for_mine": "function",
     "no_belt_near": "function",
     "no_drill_power": "function",
     "no_emptying_arm": "function",
@@ -4108,7 +4126,6 @@
     "no_fluid_source": "function",
     "no_handing_arm": "function",
     "no_join_end": "function",
-    "no_lab_takes": "function",
     "no_outer_arm": "function",
     "no_parts_arm": "function",
     "no_patch_near_home": "function",
@@ -4474,7 +4491,6 @@
     "is": "function",
     "is_kind": "function",
     "made_from": "function",
-    "may_set": "function",
     "patience": "function",
     "placed_with": "function",
     "recipe_for": "function",
@@ -4526,6 +4542,8 @@
     "yield": "function"
   },
   "spider_aim": {
+    "at_work": "function",
+    "leaves": "function",
     "owners": "function",
     "put_back": "function",
     "restore": "function",
@@ -4797,6 +4815,7 @@
   },
   "turret_filter": {
     "clear": "function",
+    "died": "function",
     "off": "function",
     "set": "function"
   },
@@ -4896,6 +4915,7 @@
     "rate_text": "function",
     "rate_text_down": "function",
     "remote_driving": "function",
+    "room_near": "function",
     "say": "function",
     "settled": "function",
     "standing": "function",
@@ -4924,7 +4944,8 @@
     "is_named": "function",
     "leave_now": "function",
     "orbit": "function",
-    "swept": "function"
+    "swept": "function",
+    "which": "function"
   },
   "vehicle_remote": {
     "ahead": "function",

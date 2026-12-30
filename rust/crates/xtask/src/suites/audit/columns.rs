@@ -212,6 +212,9 @@ const LOST_PARTS: &str = r#"for _, item in ipairs({'iron-gear-wheel', 'mall'}) d
     decide(goal) chest = lose('container') goal.lost_why, goal.parts_checked = 'no wood within reach', game.tick decide(goal)
     local said = tostring(G.describe(goal, true).problem) assert(said:find('destroyed (1 ', 1, true) and said:find('no wood within reach', 1, true), said)
     kit() goal.parts_checked = nil decide(goal) decide(goal) assert(there('container', chest) and not G.describe(goal, true).problem, 'said after it is back')
+    -- (And with something put on the lost part's spot, in those words too: what the column answers then is a reason, not a sentence.)
+    goal.status = 'COMPLETE' chest = lose('container') local pipe = s.create_entity{name = 'pipe', position = chest, force = f} goal.parts_checked = nil decide(goal)
+    local stands = tostring(G.describe(goal, true).problem) assert(stands:find('destroyed (1 ', 1, true) and stands:find('pipe at (', 1, true) and stands:find('machines go', 1, true), stands) pipe.destroy()
   end fresh(58)"#;
 
 /// A belt laid across a planned ore line, a drill or an arm facing another way, is not the line's own part: it is planned again.
@@ -268,6 +271,7 @@ const BOUNDED: &str = r#"fresh(58) e.teleport({-55, 55})
     done, code, why = mod('outpost').step(rec, out, all, mod('cells'))
     if done or code then break end
   end
+  why = why and mod('words.init').say(why)
   assert(code == 'NO_ROOM' and why:find('600 iron-ore tiles nearest', 1, true), 'outpost: ' .. tostring(code) .. ' ' .. tostring(why))
   fresh(58)"#;
 

@@ -157,6 +157,23 @@ pub(crate) fn code(line: &str) -> &str {
     line.split("--").next().unwrap_or("")
 }
 
+/// Each line of a list that stands for something says after a `#` why it may stay. (`order` is layers.txt's rule, no entry.)
+pub(crate) fn reasonless(name: &str, list: &str) -> Vec<String> {
+    list.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("order "))
+        .filter(|l| {
+            l.split_once('#')
+                .is_none_or(|(_, why)| matches!(why.trim(), "" | "?"))
+        })
+        .map(|l| {
+            format!(
+                "{name}: `{l}`: say after a `#` why it may stay, or mend it and take the line out"
+            )
+        })
+        .collect()
+}
+
 /// The keys of `storage` a line names, and those among them it writes (assigns to, or to something in them). A key taken from a variable
 /// is "[]".
 fn used(line: &str) -> (Vec<String>, Vec<String>) {
@@ -177,6 +194,11 @@ fn used(line: &str) -> (Vec<String>, Vec<String>) {
         written.push(c.get(1).map_or("[]", |m| m.as_str()).to_string());
     }
     for c in place.captures_iter(line) {
+        // (`{seq = storage.seq, tick = ...}`: a field's value, read, not one of several places written.)
+        let before = c.get(1).map_or("", |m| &line[..m.start()]).trim_end();
+        if before.ends_with(['=', '{', '(']) {
+            continue;
+        }
         for k in crate::js_regex!(r"(?:^|,\s*)storage(?:\.(\w+)|\[)").captures_iter(&c[1]) {
             written.push(k.get(1).map_or("[]", |m| m.as_str()).to_string());
         }
@@ -211,8 +233,8 @@ fn job_setter(records: &str) -> regex::Regex {
 /// `<times> <key> <file>` per line; `#` starts a comment.
 fn listed(text: &str) -> R<BTreeMap<(String, String), usize>> {
     text.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
         .map(|l| {
             let mut words = l.split_whitespace();
             match (
@@ -372,6 +394,7 @@ pub fn check() -> R<()> {
     let keys = keys(list);
     let text = crate::disk::text(&repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
     let mut bad = problems(&files, &keys, &listed(&text)?);
+    bad.extend(reasonless(LIST, &text));
     bad.extend(unlisted_surfaces(&files, &levels(list)));
     let defense =
         crate::disk::text(&repo.join(DEFENSE_LIST)).map_err(|e| format!("{DEFENSE_LIST}: {e}"))?;
@@ -410,6 +433,15 @@ mod tests {
     }
 
     #[test]
+    fn a_line_of_a_list_says_why() {
+        let list = "# head\norder core job\n1 a b # why\n1 c d\n1 e f #\n1 g h # ?\n";
+        let bad = reasonless("x.txt", list);
+        assert_eq!(bad.len(), 3, "{bad:?}");
+        assert!(bad[0].contains("`1 c d`"));
+        assert_eq!(listed("1 pings ui/gui # why\n").unwrap().len(), 1);
+    }
+
+    #[test]
     fn what_a_line_writes() {
         for (line, want) in [
             ("storage.a = storage.b or {}", vec!["a"]),
@@ -421,6 +453,7 @@ mod tests {
             ("storage.a, storage.b = nil, nil", vec!["a", "b"]),
             ("storage[key][id] = nil", vec!["[]"]),
             ("-- storage.a = 1", vec![]),
+            ("return {seq = storage.seq, tick = game.tick}", vec![]),
             ("return storage.a ~= nil and x >= 1", vec![]),
         ] {
             assert_eq!(used(line).1, want, "{line}");

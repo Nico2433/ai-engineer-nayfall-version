@@ -384,6 +384,8 @@ pub(super) async fn basedrive(server: &Server) -> R<()> {
                   if game.tick%5==0 then local d=99 for _,w in ipairs(s.find_entities_filtered{name='stone-wall',position=t.position,radius=7}) do local dx,dy=math.abs(w.position.x-t.position.x),math.abs(w.position.y-t.position.y) local dd=math.sqrt(math.max(dx-1.5,0)^2+math.max(dy-2,0)^2) if dd<d then d=dd end end \
                   a.min=math.min(a.min,d) if d<7 then a.near_top=math.max(a.near_top,math.abs(t.speed)) end a.top=math.max(a.top,math.abs(t.speed)) end end) rcon.print(1)")
         .await?;
+    let whole = "local n=0 for _,w in ipairs(game.surfaces[1].find_entities_filtered{name='stone-wall'}) do if w.health>=w.max_health then n=n+1 end end rcon.print(n)";
+    let walls = num(server, whole).await?;
     let done = feed.count("job_done");
     let failed = feed.count("job_failed");
     tool(&feed, "drive", json!({"x": 60, "y": 0, "vehicle": "tank"})).await?;
@@ -395,20 +397,16 @@ pub(super) async fn basedrive(server: &Server) -> R<()> {
     if let Some(e) = feed.of("job_failed").get(failed) {
         return Err(format!("the drive failed: {}", e["data"]));
     }
-    let hits = num_mod(
-        server,
-        "local r=storage.engineers[0] rcon.print((r.defense and r.defense.hit_by_vehicle) or 0)",
-    )
-    .await?;
+    let hurt = walls - num(server, whole).await?;
     let m = modj(server, "local a=storage.bd rcon.print(helpers.table_to_json({min=a.min,top=a.top,near_top=a.near_top}))").await?;
     println!(
-        "basedrive: hits {hits}, closest to a wall {} tiles, top speed {} (near walls {})",
+        "basedrive: walls hurt {hurt}, closest to a wall {} tiles, top speed {} (near walls {})",
         m["min"], m["top"], m["near_top"]
     );
     check!(
         "defense/basedrive",
-        hits == 0.0,
-        "the tank touched no wall: {hits}"
+        walls > 0.0 && hurt == 0.0,
+        "the tank touched no wall: {hurt} of {walls} hurt"
     );
     check!(
         "defense/basedrive",
@@ -569,12 +567,12 @@ pub(super) async fn vehicle_breaks(server: &Server, feed: &mut Feed) -> R<()> {
             .await
     };
 
-    let done = feed.count("job_done");
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
     tool(feed, "drive", json!({"x": 30, "y": -40, "vehicle": "tank"})).await?;
     under_way(-30.0).await?;
     broken("{'pipe',-20.5,-60.5},{'stone-wall',-18.5,-60.5}").await?;
     feed.until(server, "the drive ending", 240.0, |f| {
-        f.count("job_done") > done || f.count("job_failed") > 0
+        f.count("job_done") > done || f.count("job_failed") > failed
     })
     .await?;
     let ev = feed.events.last().cloned().unwrap_or_default();

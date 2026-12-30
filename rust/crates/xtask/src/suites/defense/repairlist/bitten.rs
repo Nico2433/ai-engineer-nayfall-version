@@ -176,5 +176,42 @@ pub(super) async fn stop_rounds(server: &Server) -> R<()> {
         later["loaded"] == true && later["once"].as_i64() == before["once"].as_i64().map(|n| n + 1),
         "what is put there afterwards is found: {before} {later}"
     );
+
+    // A chest past worms that are sure death: it doesn't go, under a new Stop neither. With them gone the same Stop sends it.
+    let worms = "for i=-2,2 do s.create_entity{name='behemoth-worm-turret',position={-56,i*4},force='enemy'} end ";
+    let none = "for _,w in ipairs(s.find_entities_filtered{name='behemoth-worm-turret'}) do w.destroy() end ";
+    let before = ask(server, now).await?;
+    ask(
+        server,
+        &format!("{worms}{bare} say('stop') {BITE}rcon.print('{{}}')"),
+    )
+    .await?;
+    wait_ticks(server, 600).await?;
+    // (Asked alone first: `ask` needs a body, and a dead engineer would end the case in a Lua error.)
+    let body = modj(server, "local e=storage.engineers[0].entity rcon.print(helpers.table_to_json({died=not (e and e.valid)}))").await?;
+    check!(
+        "defense/stoprounds",
+        body["died"] == false,
+        "no trip to a sure death: it went and died on the way: {body}"
+    );
+    let deadly = ask(server, now).await?;
+    read(case, "bitten with sure death round the chest", &deadly);
+    check!(
+        "defense/stoprounds",
+        deadly["left"] == 200
+            && deadly["x"] == 0
+            && deadly["idle"] == true
+            && deadly["once"] == before["once"],
+        "no trip to a sure death: {before} {deadly}"
+    );
+    ask(server, &format!("{none}{BITE}rcon.print('{{}}')")).await?;
+    wait_ticks(server, 1800).await?;
+    let safe = ask(server, now).await?;
+    read(case, "bitten again with the worms gone", &safe);
+    check!(
+        "defense/stoprounds",
+        safe["loaded"] == true && safe["once"].as_i64() == before["once"].as_i64().map(|n| n + 1),
+        "the scene: with them gone it goes: {before} {safe}"
+    );
     Ok(())
 }

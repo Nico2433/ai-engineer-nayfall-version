@@ -475,15 +475,21 @@ function M.stands(rec)
 end
 
 -- "waiting for 2 assembling-machine-1 being crafted, about 40 s left", for a job that waits on `item`.
-function M.wait_text(rec, item)
+-- Seconds of hand work queued: what is in the game's queue and the orders waiting for it.
+function M.hand_seconds(rec)
   local e = rec.entity
   local seconds = 0
   for i, q in ipairs(e.crafting_queue_size > 0 and e.crafting_queue or {}) do
     seconds = seconds + prototypes.recipe[q.recipe].energy * math.max(q.count - (i == 1 and e.crafting_queue_progress or 0), 0)
   end
   for _, o in ipairs(rec.crafts and rec.crafts.list or {}) do seconds = seconds + prototypes.recipe[o.recipe].energy * o.count end
+  return seconds / math.max(handcraft.speed(e), 0.001)
+end
+
+function M.wait_text(rec, item)
+  local seconds = M.hand_seconds(rec)
   return "waiting for " .. math.ceil(M.queued(rec, item)) .. " " .. item .. " being crafted, " ..
-    (M.moving(rec) and (handcraft.about(seconds / math.max(handcraft.speed(e), 0.001)) .. " left") or M.stands(rec))
+    (M.moving(rec) and (handcraft.about(seconds) .. " left") or M.stands(rec))
 end
 
 -- Of order `id` for `recipe`: how many crafts are left and, when it is the one running, the seconds they take (nil, nil when

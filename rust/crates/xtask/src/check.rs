@@ -294,8 +294,7 @@ fn luac() -> Result<String, String> {
     ))
 }
 
-/// Whether a Lua line (of `lua_lines`, outside the queue's two modules) uses the hand-crafting queue directly. (The rules below
-/// read the same lines.)
+/// Whether a Lua line (of `lua_lines`, outside the queue's two modules) uses the hand-crafting queue directly.
 fn crafting_outside_owner(shown: &str, line: &str) -> bool {
     if [
         "mod/scripts/crew/crafts.lua",

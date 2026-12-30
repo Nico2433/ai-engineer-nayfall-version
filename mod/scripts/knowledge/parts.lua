@@ -126,7 +126,7 @@ function M.free_arms()
     if arms or not x.entity.valid or game.tick - x.tick >= ARMS_WAIT then all[unit] = nil end
     local rec = storage.engineers[x.owner]
     for _, arm in ipairs(arms or {}) do
-      if M.bound(arm.unit_number) or (rec and rec.built or {})[arm.unit_number] == arm then free_arm(rec, arm) end
+      if M.bound(arm.unit_number) or rec and by_type.own(rec, arm.unit_number) then free_arm(rec, arm) end
     end
   end
   if not next(all) then storage.parts.arms = nil end
@@ -227,9 +227,9 @@ function M.due(goal) return (goal.works or goal.hung) and game.tick >= (goal.che
 function M.lost(works)
   if M.due(works) then
     works.check_at = game.tick + CHECK
-    local built = works.works and storage.engineers[works.owner].built or {}
+    local rec = works.works and storage.engineers[works.owner]
     for key, part in pairs(works.parts or {}) do
-      local x = part.unit and built[part.unit]
+      local x = part.unit and rec and by_type.get(rec, part.unit)
       if part.unit and not (x and x.valid) then
         -- (By its kind, not its name: another mod's upgrade, said or not, is still the part, as a player's is.)
         local owner = works.works and works.owner or owner_of(works, key)
@@ -290,7 +290,7 @@ function M.filter(rec, goal, places)
       -- (One of its own upgraded before the goal ever recorded it too: a lower tier is left to be replaced.)
       local name = prototypes.item[pl[1]].place_result.name
       local ent = M.stands_at(e.surface, e.force, name, pl[2].position, pl[2].direction)
-      if ent and (ent.name == name or not util.lower(ent, name)) and (rec.built or {})[ent.unit_number] then M.bind(rec.id, goal, ent) end
+      if ent and (ent.name == name or not util.lower(ent, name)) and by_type.own(rec, ent.unit_number) then M.bind(rec.id, goal, ent) end
       out[#out + 1] = pl
     elseif not part.removed then
       local planned = prototypes.item[pl[1]].place_result
@@ -391,6 +391,21 @@ function M.goals_of(unit)
     if x[2].unit == unit and not x[1].goal.works then out[#out + 1] = x[1].goal end
   end
   return out
+end
+
+-- Whether `rec` may set `machine` to `recipe`. A goal's machine keeps the recipe it is set to, the engineer's own too; with
+-- none set, the one the goal has noted for it (a part taken or lost), if any: a no for that gives the reason too
+-- (words/: `goals_recipe`). Else when none
+-- is set, or the machine is its own (somebody else's, set by them, is left as it is).
+function M.may_set(rec, machine, recipe)
+  local unit, current = machine.unit_number, machine.get_recipe()
+  for _, x in ipairs(live(storage.parts and storage.parts.units[unit])) do
+    local kept = x[2].unit == unit and not x[1].goal.works and (current and current.name or x[2].recipe)
+    if kept and kept ~= recipe then
+      return false, {code = "goals_recipe", machine = machine.name, makes = kept, item = x[1].goal.item or x[1].goal.id}
+    end
+  end
+  return current == nil or by_type.own(rec, unit)
 end
 
 -- Whether any of `goal`'s parts stands.
@@ -510,7 +525,8 @@ end
 function M.adopt_saved()
   for goal, owner in ledger.each() do
     -- (Everything those bound is a building of the engineer's: in its build list by unit number.)
-    local built = storage.engineers[owner] and storage.engineers[owner].built or {}
+    local rec = storage.engineers[owner]
+    local built = rec and by_type.everywhere(rec) or {}
     local units = {}
     for _, u in pairs(goal.outpost and goal.outpost.units or {}) do units[#units + 1] = u end
     for _, u in pairs(goal.fluid and goal.block and goal.block.fluid and goal.block.fluid.units or {}) do units[#units + 1] = u end
@@ -534,7 +550,7 @@ function M.died(entity)
     if x[2].unit == entity.unit_number then
       x[2].unit = nil
       local rec = storage.engineers[x[1].owner]
-      x[2].mine = rec ~= nil and (rec.built or {})[entity.unit_number] ~= nil
+      x[2].mine = rec ~= nil and by_type.own(rec, entity.unit_number)
       if x[1].goal.works then note(x[2], entity) end
       stirred(x[1].goal, true)
       x[1].goal.parts_checked = nil -- (Looked at now, not at the next ten minutes' look.)

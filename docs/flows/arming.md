@@ -7,7 +7,10 @@
 | kind `door` | `looks`, `waits` |
 | kind `arm` | `arm` |
 | kind `equip` | `equip` |
+| kind `made` | `make` |
 | kind `volley` | `volley` |
+| kind `arty` | `load`, `bring` |
+| kind `fortify_fire` | `ring` |
 | kind `repair` | `mend` |
 
 `defense` with `status` only reads; with `stow` it puts its spare gear in the kit chest.
@@ -28,8 +31,15 @@ flowchart TD
   far -->|no| walk[Walks there]:::act
   ride --> take[Takes the gear]:::act
   walk --> take
-  take --> equip["Beside the vehicle, if there is one: puts on armor and guns, fits and loads both"]:::act
-  equip --> back[Puts back what it doesn't use]:::act
+  take --> making{Its own machine is making something it wants?}:::ask
+  making -->|no| equip
+  making -->|yes| dress[Puts on what it has]:::act
+  dress --> stand["Waits there, 60 s at most (less with something behind it, enemies near or a turret in need; a clear doesn't)"]:::act
+  stand --> equip["Beside the vehicle, if there is one: puts on armor and guns, fits and loads both"]:::act
+  equip --> more{"Told to arm and lacking what it can fetch parts for and make, or the gun that hits what is next to it has no rounds?"}:::ask
+  more -->|yes| make[Fetches the parts, makes it and waits; enemies near end this]:::act
+  make --> equip
+  more -->|no| back[Puts back what it doesn't use]:::act
   wear --> done([Says what it wears and what is missing]):::good
   back --> done
   done --> goes([What waited for this goes on: a clear, a walk, a follow]):::good
@@ -48,7 +58,9 @@ flowchart TD
 | `wants` | `combat/kit_fetch.lua` `fetch_plan` | `defense/armchests`, `defense/kitchests` |
 | `far`, `ride` | `combat/defense_status.lua` `arm_up` | `defense/c79-ride` |
 | `walk`, `take` | `combat/defense_status.lua` `arm_up` | `defense/armchests` |
+| `making`, `dress`, `stand` | `combat/kit_fetch.lua` `at_hand`, `fetch_plan`; `combat/defense_status.lua` `arm_up`; `job/jobs_own_stock.lua` `collected` | `defense/armstand`, `defense/armwaiting` |
 | `equip` | `combat/defense_status.lua` `beside_vehicle`, `equip_all`; `combat/defense_equipment.lua` `layout`, `pack` | `defense/c79-ride`, `defense/grid` |
+| `more`, `make` | `combat/arm.lua` `more`, `unfed`, the job kind made | `defense/armmade`, `defense/armparts`, `defense/armfed` |
 | `back` | `combat/kit_stock.lua` `surplus`, `give_back` | `defense/c79-grid` |
 | `done`, `goes` | `combat/arm.lua` `finished` | `tasks/chain` |
 
@@ -188,7 +200,7 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `hurt`, `note` | `knowledge/base_types.lua` (the types watched) and `events/events_combat.lua`; `knowledge/guard_places.lua` `damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/bittensilo`, `defense/hit`, `defense/damagescope` |
+| `hurt`, `note` | `knowledge/base_types.lua` (the types watched) and `events/events_combat.lua`; `knowledge/guard_places.lua` `damaged`; `combat/defense_attack.lua` `vehicle_hit` | `defense/bittensilo`, `defense/hit`, `defense/damagescope` |
 | `idle`, `wait` | `combat/mend.lua` `repairs`; `crew/stopped.lua` `holds` (a Stop holds mending) | `defense/hit`, `defense/stopmend` |
 | `robots`, `theirs` | `combat/mend.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
 | `held`, `said` | `combat/mend.lua` `packs_to_be_had`, `repairs`, `fetching` | `defense/nopacks`, `defense/repair-list` |

@@ -2,7 +2,6 @@
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
 local util = require("scripts.core.util")
-local geometry = require("scripts.core.geometry")
 local site = require("scripts.knowledge.site")
 local kits = require("scripts.production.goal_kit")
 
@@ -26,7 +25,6 @@ function P.init(M, shared)
   local function verdict(rec, goal, F, b, D)
     local e = rec.entity
     local surface = e.surface
-    local at = geometry.text
     local function grounds_stand()
       for _, g in ipairs(F.grounds or {}) do
         if not (find(surface, F.ground.entity, g.a, e.force, F) and find(surface, F.ground.entity, g.b, e.force, F)) then return false end
@@ -44,29 +42,25 @@ function P.init(M, shared)
       end
     end
     if D.owners then
-      return "OWNER_REMOVED", "the owner removed the " .. D.owners[1] .. " at " .. at(D.owners[2]) ..
-        "; the line is down until it's back or the goal is cancelled", true
+      return "OWNER_REMOVED", {code = "line_owner_removed", name = D.owners[1], at = D.owners[2]}, true
     end
     if D.foreign then
-      return "FOREIGN_PART", "the " .. D.foreign[1] .. " at " .. at(D.foreign[2]) .. " isn't the one the engineer built there; " ..
-        "the line is down until it's cleared or the goal is cancelled", true
+      return "FOREIGN_PART", {code = "line_foreign_part", name = D.foreign[1], at = D.foreign[2]}, true
     end
     if D.tap then
-      return "EDGE_SHARED", "the pipe at " .. at(D.tap[1][2]) .. " of the " .. F.fluid .. " net is connected to a " .. D.tap[2].name .. " at " .. at(D.tap[2].position) ..
-        " that isn't the line's: the net isn't alone", true
+      return "EDGE_SHARED", {code = "line_tap", at = D.tap[1][2], fluid = F.fluid, other = D.tap[2].name, other_at = D.tap[2].position}, true
     end
     if D.first and D.first[5] then
       -- (An underground end destroyed: put back only where its lane is still safe.)
       local foreign = lane_foreign(surface, F, D.first[5], M.fluids((goal.slot_of or goal).block))
       if foreign then
-        return "LANE_BLOCKED", "the " .. D.first[1] .. " at " .. at(D.first[2]) .. " is missing and a " .. foreign.name .. " of someone else stands at " ..
-          at(foreign.position) .. " on its line: it would pair with the wrong end, so it isn't put back until that's gone", true
+        return "LANE_BLOCKED", {code = "line_lane_blocked", name = D.first[1], at = D.first[2], other = foreign.name, other_at = foreign.position}, true
       end
     end
     if D.first then
       local first = D.first
-      return "MISSING_PART", "the " .. (first[4] or "") .. first[1] .. " at " .. at(first[2]) .. " is missing" ..
-        (first[3] and D.pipes_gone > 1 and (" (" .. D.pipes_gone .. " of the " .. #F.pipes .. " pipes)") or ""), true
+      return "MISSING_PART", {code = "line_part_missing", side = first[4], name = first[1], at = first[2],
+        gone = first[3] and D.pipes_gone > 1 and D.pipes_gone or nil, pipes = #F.pipes}, true
     end
     if F.net_only then
       -- A graph's net (a second input, a merge): from its source (the pump it owns, or the machine whose output it takes) to the planned
@@ -78,21 +72,21 @@ function P.init(M, shared)
       if not grounds_stand() then return false end
       local what = upn and upn.machine.entity or F.pump.entity
       if F.own_pump and src.get_fluid_source_fluid() ~= F.fluid then
-        return "WRONG_FLUID", "the " .. F.pump.entity .. " at " .. at(F.pump.position) .. " pumps " .. tostring(src.get_fluid_source_fluid() or "nothing") .. ", not " .. F.fluid, true
+        return "WRONG_FLUID", {code = "line_wrong_fluid", pump = F.pump.entity, at = F.pump.position, gives = src.get_fluid_source_fluid(), fluid = F.fluid}, true
       end
       local g = mispaired()
       if g then
-        return "WRONG_MATE", "the " .. F.ground.entity .. " at " .. at(g.a) .. " and the one at " .. at(g.b) .. " aren't paired with each other", true
+        return "WRONG_MATE", {code = "line_unpaired", name = F.ground.entity, a = g.a, b = g.b}, true
       end
       local state = M.port_state(F, src, cm, F.feed and F.feed.live or (F.own_pump and 1) or nil)
       if state == "shared" then
-        return "EDGE_SHARED", "the " .. F.fluid .. " pipes from the " .. what .. " to the " .. F.machine.entity .. " also reach another port: the net isn't alone", true
+        return "EDGE_SHARED", {code = "line_net_shared", fluid = F.fluid, from = what, machine = F.machine.entity}, true
       elseif state == "wrong" then
-        return "WRONG_PORT", "the " .. F.fluid .. " pipes from the " .. what .. " reach the " .. F.machine.entity .. " at a port that isn't its " .. F.fluid .. " input (box " .. F.box .. ", at " .. at(F.port) .. ")", true
+        return "WRONG_PORT", {code = "line_net_port", fluid = F.fluid, from = what, machine = F.machine.entity, box = F.box, port = F.port}, true
       elseif state and state ~= "ok" then
-        return "DISCONNECTED", "the " .. F.fluid .. " pipes from the " .. what .. " don't reach the " .. F.machine.entity .. "'s input (box " .. F.box .. ", at " .. at(F.port) .. ")", true
+        return "DISCONNECTED", {code = "line_net_box_cut", fluid = F.fluid, from = what, machine = F.machine.entity, box = F.box, port = F.port}, true
       elseif not state and not M.reaches(src, cm) then
-        return "DISCONNECTED", "the " .. F.fluid .. " pipes from the " .. what .. " don't reach the " .. F.machine.entity .. "'s input at " .. at(F.port), true
+        return "DISCONNECTED", {code = "line_net_cut", fluid = F.fluid, from = what, machine = F.machine.entity, port = F.port}, true
       end
       return nil
     end
@@ -113,10 +107,10 @@ function P.init(M, shared)
     if F.field then
       local target = pump.mining_target
       if not (target and target.valid and target.name == F.field.resource) then
-        return "NO_WELL", "the " .. F.pump.entity .. " at " .. at(F.pump.position) .. " isn't on a " .. F.field.resource .. " well any more", true
+        return "NO_WELL", {code = "line_off_well", pump = F.pump.entity, at = F.pump.position, resource = F.field.resource}, true
       end
       if F.pump_pole and not pump.is_connected_to_electric_network() then
-        return "NO_POWER", "the " .. F.pump.entity .. " at " .. at(F.pump.position) .. " has no power", true
+        return "NO_POWER", {code = "line_pump_unpowered", pump = F.pump.entity, at = F.pump.position}, true
       end
       local rate = M.well_rate(F.pump.entity, target, e.force)
       F.field.rate = rate
@@ -125,52 +119,50 @@ function P.init(M, shared)
       F.field.low = (F.field.low_n or 0) >= M.LOW_SAMPLES or nil
     end
     if src ~= F.fluid then
-      return "WRONG_FLUID", "the " .. F.pump.entity .. " at " .. at(F.pump.position) .. " pumps " .. tostring(src or "nothing") .. ", not " .. F.fluid, true
+      return "WRONG_FLUID", {code = "line_wrong_fluid", pump = F.pump.entity, at = F.pump.position, gives = src, fluid = F.fluid}, true
     end
     local r = m.get_recipe()
-    if not (r and r.name == F.recipe) then return "NO_RECIPE", "the " .. F.machine.entity .. " isn't set to " .. F.recipe, true end
+    if not (r and r.name == F.recipe) then return "NO_RECIPE", {code = "line_no_recipe", machine = F.machine.entity, recipe = F.recipe}, true end
     -- Each underground pair paired with its own mate (rechecked here, after the ends are placed: one standing in the lane
     -- that isn't ours, or the ends out of reach, pairs them wrong).
     local g, who = mispaired()
     if g then
-      return "WRONG_MATE", "the " .. F.ground.entity .. " at " .. at(g.a) .. " and the one at " .. at(g.b) .. " aren't paired with each other" ..
-        (who and who.valid and (" (one pairs with the " .. who.name .. " at " .. at(who.position) .. ")") or " (out of reach, or out of line)"), true
+      return "WRONG_MATE", {code = "line_mispaired", name = F.ground.entity, a = g.a, b = g.b,
+        other = who and who.valid and who.name or nil, other_at = who and who.valid and who.position or nil}, true
     end
     -- The port the pump must feed: the machine's box F.box at its planned connection, and the pump's fluid segment.
     local state = M.port_state(F, pump, m, F.feed and F.feed.live or nil)
     if state == "shared" then
-      return "EDGE_SHARED", "the pipe from the " .. srcname .. "'s " .. F.fluid .. " output to the " .. F.machine.entity .. " also reaches another port of the " .. srcname ..
-        ": the link isn't alone", true
+      return "EDGE_SHARED", {code = "line_link_shared", from = srcname, fluid = F.fluid, machine = F.machine.entity}, true
     elseif state == "wrong" then
-      return "WRONG_PORT", "the pipes from the " .. srcname .. " reach the " .. F.machine.entity .. " at a port that isn't its " ..
-        F.fluid .. " input (box " .. F.box .. ", at " .. at(F.port) .. ")", true
+      return "WRONG_PORT", {code = "line_wrong_port", from = srcname, machine = F.machine.entity, fluid = F.fluid, box = F.box, port = F.port}, true
     elseif state and state ~= "ok" then
-      return "DISCONNECTED", "the pipes from the " .. srcname .. " don't reach the " .. F.machine.entity .. "'s " .. F.fluid ..
-        " input (box " .. F.box .. ", at " .. at(F.port) .. ")" .. (state == "port" and ": the machine has no connection there" or ""), true
+      return "DISCONNECTED", {code = "line_cut", from = srcname, machine = F.machine.entity, fluid = F.fluid, box = F.box, port = F.port,
+        no_connection = state == "port"}, true
     elseif not state and not M.reaches(pump, m) then
-      return "DISCONNECTED", "the pipes from the " .. srcname .. " don't reach the " .. F.machine.entity .. "'s input at " .. at(F.port), true
+      return "DISCONNECTED", {code = "line_short", from = srcname, machine = F.machine.entity, port = F.port}, true
     end
     -- The outlet: the tank on the machine's port for the fluid it makes, and alone there (what it gains is this machine's).
     if tank then
       local state, other = M.outlet_state(F, m, tank)
       if state == "open" or state == "port" then
-        return "DISCONNECTED", "the " .. F.outlet.entity .. " at " .. at(F.outlet.position) .. " isn't connected to the " .. F.machine.entity .. "'s " ..
-          F.outlet.fluid .. " output" .. (state == "port" and ": the machine has no connection there" or ""), true
+        return "DISCONNECTED", {code = "line_outlet_cut", outlet = F.outlet.entity, at = F.outlet.position, machine = F.machine.entity,
+          fluid = F.outlet.fluid, no_connection = state == "port"}, true
       elseif state == "shared" then
-        return "OUTLET_SHARED", "the " .. F.outlet.entity .. " at " .. at(F.outlet.position) .. " is connected to " .. (other and ("a " .. other.name .. " at " .. at(other.position) .. ", besides the ") or "something besides the ") ..
-          F.machine.entity .. ": what it gains isn't only this machine's, so the output isn't counted there", false
+        return "OUTLET_SHARED", {code = "line_outlet_shared", outlet = F.outlet.entity, at = F.outlet.position, machine = F.machine.entity,
+          other = other and other.name, other_at = other and other.position}, false
       end
     end
     if F.pole and not m.is_connected_to_electric_network() then
-      return "NO_POWER", "the " .. F.machine.entity .. " has no power", true
+      return "NO_POWER", {code = "line_unpowered", machine = F.machine.entity}, true
     end
     local ok, frozen = pcall(function() return m.frozen end)
-    if ok and frozen then return "FROZEN", "the " .. F.machine.entity .. " is frozen: it needs heat" .. site.heat_help(surface, m.position) end
+    if ok and frozen then return "FROZEN", {code = "line_machine_frozen", machine = F.machine.entity, heat = site.heat_help(surface, m.position)} end
     local st = m.status
     if st == defines.entity_status.no_power or st == defines.entity_status.low_power then
-      return "NO_POWER", "the " .. F.machine.entity .. " has " .. (st == defines.entity_status.low_power and "low" or "no") .. " power"
+      return "NO_POWER", {code = "line_low_power", machine = F.machine.entity, low = st == defines.entity_status.low_power}
     end
-    if st == defines.entity_status.no_fuel then return "NO_FUEL", "the " .. F.machine.entity .. " has no fuel" end
+    if st == defines.entity_status.no_fuel then return "NO_FUEL", {code = "line_machine_unfuelled", machine = F.machine.entity} end
     local inv = chest.get_inventory(defines.inventory.chest)
     -- (A fluid goal's product isn't an item: the chest holds only byproducts, and the tank is the product's place.)
     local chest_full = prototypes.item[goal.item] and inv and not inv.can_insert({name = goal.item, count = 1})
@@ -181,10 +173,10 @@ function P.init(M, shared)
       local no_fuel = ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel
       -- (A full output with nothing of its own to explain it: something further on isn't taking.)
       F.held_up = not (tank_full or chest_full or no_fuel)
-      return "OUTPUT_FULL", "the " .. F.machine.entity .. "'s output is full" ..
-        (tank_full and (": the " .. tank.name .. " at " .. at(F.outlet.position) .. " is full of " .. F.outlet.fluid .. "; nothing empties it (a tank is never flushed), so the line stops until the owner uses or removes some")
-          or chest_full and (": the " .. chest.name .. " at " .. at(F.chest) .. " is full")
-          or no_fuel and (": the " .. ins.name .. " has no fuel") or "")
+      return "OUTPUT_FULL", {code = "line_output_full", machine = F.machine.entity,
+        tank = tank_full and tank.name or nil, tank_at = tank_full and F.outlet.position or nil, fluid = tank_full and F.outlet.fluid or nil,
+        chest = not tank_full and chest_full and chest.name or nil, chest_at = not tank_full and chest_full and F.chest or nil,
+        inserter = not (tank_full or chest_full) and no_fuel and ins.name or nil}
     end
     -- The input side: a chest that can't take its item (full of another: nothing is brought until it's cleared), a burner
     -- input inserter out of fuel.
@@ -192,12 +184,12 @@ function P.init(M, shared)
       local c = find(surface, entity_of(kits.of(b).chest), inp.chest, e.force, F)
       local inv = c and c.get_inventory(defines.inventory.chest)
       if inv and inp.item and not inv.can_insert({name = inp.item, count = 1}) then
-        return "INPUT_BLOCKED", "the input chest for " .. inp.item .. " at " .. at(inp.chest) .. " can't take any: it is full of something else; the engineer brings nothing until it's cleared"
+        return "INPUT_BLOCKED", {code = "line_input_blocked", item = inp.item, at = inp.chest}
       end
       local iins = find(surface, entity_of(inp.inserter.item), inp.inserter.position, e.force, F)
       local fuel = iins and iins.prototype.burner_prototype and iins.get_fuel_inventory()
       if fuel and fuel.is_empty() and iins.status == defines.entity_status.no_fuel then
-        return "NO_FUEL", "the input " .. iins.name .. " at " .. at(inp.inserter.position) .. " has no fuel"
+        return "NO_FUEL", {code = "line_input_unfuelled", inserter = iins.name, at = inp.inserter.position}
       end
     end
     -- An item ingredient short: said (once for STARVED_GRACE ticks) with what each input chest holds, and where it is
@@ -209,11 +201,11 @@ function P.init(M, shared)
         for _, inp in ipairs(F.inputs) do
           local c = find(surface, entity_of(kits.of(b).chest), inp.chest, e.force, F)
           local n = c and c.get_item_count(inp.item) or 0
-          if n < (inp.amount or 1) then short[#short + 1] = inp.item .. " (" .. n .. " in the chest at " .. at(inp.chest) .. ")" end
+          if n < (inp.amount or 1) then short[#short + 1] = {item = inp.item, n = n, at = inp.chest} end
         end
         if #short > 0 then
-          return "ITEM_STARVED", "the " .. F.machine.entity .. " is short of " .. table.concat(short, ", ") .. " (for " ..
-            math.floor((game.tick - F.item_starved_since) / 60) .. " s): the supplier's chest has none to carry, or the engineer hasn't brought it yet"
+          return "ITEM_STARVED", {code = "line_item_starved", machine = F.machine.entity, short = short,
+            secs = math.floor((game.tick - F.item_starved_since) / 60)}
         end
       end
     else
@@ -223,11 +215,11 @@ function P.init(M, shared)
       F.starved_since = F.starved_since or game.tick
       if game.tick - F.starved_since >= M.STARVED_GRACE then
         if F.field and F.field.low then
-          return "LOW_YIELD", "the " .. F.field.resource .. " well under the " .. F.pump.entity .. " now gives " .. math.floor((F.field.rate or 0) * 100) / 100 .. " " ..
-            F.fluid .. " a second, and the line needs " .. math.floor(F.field.need * 100) / 100 .. ": the " .. F.machine.entity .. " runs at what the well gives"
+          return "LOW_YIELD", {code = "line_low_yield", resource = F.field.resource, pump = F.pump.entity, gives = F.field.rate or 0, fluid = F.fluid,
+          need = F.field.need, machine = F.machine.entity}
         end
-        return "FLUID_STARVED", "the " .. F.machine.entity .. " is short of " .. F.fluid .. " (for " ..
-          math.floor((game.tick - F.starved_since) / 60) .. " s) though the pipes reach it"
+        return "FLUID_STARVED", {code = "line_fluid_starved", machine = F.machine.entity, fluid = F.fluid,
+          secs = math.floor((game.tick - F.starved_since) / 60)}
       end
     else
       F.starved_since = nil
@@ -235,8 +227,8 @@ function P.init(M, shared)
     -- A well that no longer gives what the line needs, though nothing has run dry yet (the machines' buffers last a while): said, the
     -- line going on at what the well gives.
     if F.field and F.field.low then
-      return "LOW_YIELD", "the " .. F.field.resource .. " well under the " .. F.pump.entity .. " now gives " .. math.floor((F.field.rate or 0) * 100) / 100 .. " " ..
-        F.fluid .. " a second, and the line needs " .. math.floor(F.field.need * 100) / 100 .. ": the " .. F.machine.entity .. " runs at what the well gives"
+      return "LOW_YIELD", {code = "line_low_yield", resource = F.field.resource, pump = F.pump.entity, gives = F.field.rate or 0, fluid = F.fluid,
+          need = F.field.need, machine = F.machine.entity}
     end
     return nil
   end
@@ -270,7 +262,7 @@ function P.init(M, shared)
   local function diagnose_one(rec, goal, mode, depth)
     local b = goal.block
     local F = b and b.fluid
-    if not F then return "NOT_PLACED", "not laid out yet", true end
+    if not F then return "NOT_PLACED", {code = "line_not_laid"}, true end
     local e = rec.entity
     local surface = e.surface
     local unbudgeted = mode == true
@@ -390,8 +382,8 @@ function P.init(M, shared)
           local F = sg.block.fluid
           -- (In a chain these two follow from another machine's trouble, when there is one.)
           local knock_on = code == "FLUID_STARVED" or (code == "OUTPUT_FULL" and F.held_up and F.stage ~= nil and F.final ~= true)
-          r = {code = code, knock_on = knock_on, why = code and ((F.net_only and ("net " .. k .. " of " .. n .. " (" .. F.fluid .. " into the ") or ("machine " .. k .. " of " .. n .. ", the ")) .. F.machine.entity .. " at " ..
-            serpent.line(util.pos(F.machine.position)) .. (F.net_only and ")" or "") .. ": " .. tostring(why)) or nil, structural = st}
+          r = {code = code, knock_on = knock_on, why = code and {code = "line_slot", k = k, n = n, net = F.net_only, fluid = F.fluid, machine = F.machine.entity,
+            at = util.pos(F.machine.position), because = why} or nil, structural = st}
           if kept then kept[k] = r end
         end
       end

@@ -6,6 +6,7 @@ local layout = require("scripts.core.layout")
 local goals = require("scripts.production.goals")
 local site = require("scripts.knowledge.site")
 local goal_parts = require("scripts.knowledge.parts")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -54,7 +55,7 @@ function P.init(M, shared)
       return t
     end
     if F.bind then return nil, true end
-    if not (rec and rec.entity and rec.entity.valid and t.force == rec.entity.force and (rec.built or {})[t.unit_number] == t) then
+    if not (rec and rec.entity and rec.entity.valid and t.force == rec.entity.force and by_type.own(rec, t.unit_number)) then
       return nil, true
     end
     F.unit, F.force = t.unit_number, t.force.name

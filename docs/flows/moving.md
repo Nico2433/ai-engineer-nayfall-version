@@ -141,7 +141,7 @@ flowchart TD
 |---|---|---|
 | `ask`, `out`, `left` | `tool/tools_combat.lua` `tools.drive`, `drive`; `combat/vehicle.lua` `leave_now` | `defense/car`, `memory/drive` |
 | `danger` | `combat/vehicle.lua` `refuse_danger` | `defense/basedrive` |
-| `which`, `no` | `combat/vehicle.lua` `find_vehicle`, `meant`; `crew/vehicle_route.lua` `taken` | `defense/c79-drive` |
+| `which`, `no` | `combat/vehicle.lua` `which`, `meant`; `crew/vehicle_route.lua` `taken` | `defense/c79-drive` |
 | `remote`, `send` | `combat/vehicle.lua` `by_remote`; `combat/vehicle_remote.lua` `refusal`, `start`, `tick` | `defense/remote`, `memory/drive` |
 | `fuel`, `fetch` | `combat/vehicle.lua` `wanted`, `carried_fuel` | `memory/drive-fuel` |
 | `board` | `combat/vehicle.lua` `put_in`; `crew/vehicle_route.lua` `seat` | `defense/car`, `defense/c79-ride` |

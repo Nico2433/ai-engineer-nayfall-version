@@ -325,7 +325,7 @@ async fn dry_pair(server: &Server) -> R<()> {
             .until("an answer", 60.0, async || {
                 let t = ml(server, &format!("local a = storage.engineers[11] local st, places = a.auto, {{}} for i = 0, {belts} - 1 do places[i + 1] = {{'transport-belt', {{position = {{x = 90.5 + i % 40, y = -40.5 + math.floor(i / 40)}}, direction = 0}}}} end \
                     st.ore_plan = {{places = places, parts = {{}}, surface = 'nauvis'}} local w = mod('autopilot').survey(a) w.count.coal_belt = {coal} local act, why = mod('autopilot_ore_lines').ore_lines(a, w) \
-                    if act and {coal} then mod('jobs').start(a, act.kind, act.args, {{what = act.describe}}) end rcon.print(act and act.describe or tostring(why))")).await?;
+                    if act and {coal} then mod('jobs').start(a, act.kind, act.args, {{what = act.describe}}) end rcon.print(act and act.describe or tostring(why and mod('words.init').say(why)))")).await?;
                 Ok((!t.contains("looking through")).then(|| t.trim().to_string()))
             })
             .await
@@ -458,7 +458,7 @@ async fn guard_first(server: &Server) -> R<()> {
     );
     // An order waiting for its coal drill and chest: one electric drill filling a chest is what it asked for.
     let starter = mj(server, "local a = storage.engineers[11] a.starter = {ores = {{ore = 'coal', kind = 'chest', target = 1}}, order = {kind = 'insert', args = {item = 'coal', count = 1, x = 0, y = 0}}, since = game.tick} \
-        local _, why = mod('autopilot').starter(a, {count = {}, mine_drills = 1}) local out = {over = a.starter == nil, why = why} a.starter = nil mod('jobs').cancel(a) rcon.print(helpers.table_to_json(out))").await?;
+        local _, why = mod('autopilot').starter(a, {count = {}, mine_drills = 1}) local out = {over = a.starter == nil, why = why and mod('words.init').say(why)} a.starter = nil mod('jobs').cancel(a) rcon.print(helpers.table_to_json(out))").await?;
     check_eq!(
         "multi/starter",
         starter,

@@ -76,10 +76,10 @@ end
 
 -- Whether a given chest keeps `item` for what it feeds. A `part` (on the build's own list: the chest was given for it) is
 -- kept only for a machine known to need it; what parts are made of also for what can't be told.
-local function kept(fed, item, part)
+local function kept(fed, item, part, feeds)
   local unsure = fed.loader
   for _, m in ipairs(fed) do
-    if m.valid then
+    if m.valid and not (feeds and feeds[m.unit_number]) then
       local need = needs(m, item)
       if need then return true end
       unsure = unsure or need == nil
@@ -95,7 +95,8 @@ function M.half(rec, chest, item)
 end
 
 -- A counter for one decision: (chest, item, given, part, quality) -> how many it has to spare. What a chest feeds is looked up once.
-function M.counter(rec)
+-- `feeds`: the machines, by unit, the taking is for: nothing is kept for them.
+function M.counter(rec, feeds)
   local fed = {}
   return function(chest, item, given, part, quality)
     local n = chest.get_item_count(quality and {name = item, quality = quality} or item)
@@ -103,7 +104,7 @@ function M.counter(rec)
     if given then
       local unit = chest.unit_number
       fed[unit] = fed[unit] or fed_by(chest)
-      if kept(fed[unit], item, part) then return 0 end
+      if kept(fed[unit], item, part, feeds) then return 0 end
     end
     return math.max(0, n - promised(rec, chest, item))
   end

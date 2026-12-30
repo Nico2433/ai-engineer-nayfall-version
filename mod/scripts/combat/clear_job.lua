@@ -453,6 +453,17 @@ jobs.kinds.clear = {
     return all
   end,
   waiting = function(rec, job) if job.fleet then fleet.waiting(rec, job) end end,
+  -- (For the arming it waits behind: the vehicle it would fight from with what is held now, nil when it would not fight from one.)
+  vehicle = function(rec, job)
+    for _, group in ipairs(job.groups) do
+      local left = alive(group)
+      if #left > 0 then
+        local ok, plan = pcall(choose, rec, job, left)
+        if not ok then util.unexpected("clear plan", plan) end
+        return ok and plan and plan.vehicle or nil
+      end
+    end
+  end,
   fighting = clear_walk.fighting,
   -- (What it keeps back is said as it stands at the end of each of its ticks.)
   tick = function(rec, job)
@@ -705,11 +716,10 @@ function M.tool(rec, args)
   local may_fetch = jobs.may_leave(rec) and not defense.kit.chased(rec) -- (as arm_up)
   local wants = may_fetch and defense.kit.fetch_plan(rec, arm_args.more, arm_args.vehicle) or {}
   local fetch = may_fetch and (#wants > 0 or #defense.kit.swap_steps(rec) > 0)
-  if fetch then
-    local ok, plan = pcall(choose, rec, job, found[1])
-    if not ok then util.unexpected("clear plan", plan) end
-    if ok and plan then fetch = false end
-  end
+  -- (Chosen before anything is armed: a vehicle it would be fought from is the one the arming sees to.)
+  local ok, first = pcall(choose, rec, job, found[1])
+  if not ok then util.unexpected("clear plan", first) first = nil end
+  if first then fetch = false end
   -- The same fight refused with the same gear a moment ago (the refusal is of the fight, not of what was missing): no trip to the chests again.
   local gear = gear_key(rec, wants)
   local refused = rec.defense and rec.defense.clear_refused
@@ -719,7 +729,7 @@ function M.tool(rec, args)
     local arming = defense.arm_up(rec, arm_args)
     -- (Enemies on it: arm_up fetched nothing - no trip to the chests with them behind - and started no arm job; `rec.job` may still be the
     -- old one (an evade, a follow): only an arm job waits for this one.)
-    if rec.job and rec.job.defense == "arm" then
+    if rec.job and jobs.arming(rec) == rec.job then
       job.kind = "clear"
       jobs.wait_behind(rec.job, job)
       return {started = job.describe .. " (arming from my chests first)", spawners = spawners, worms = worms, groups = #found,
@@ -729,9 +739,11 @@ function M.tool(rec, args)
   else
     -- (Nothing to fetch, or the estimate passes with what is carried: it equips from the pack at once - a fetch job started here would be
     -- replaced by the clear in this very tick and the gear never put on.)
-    defense.arm_up(rec, {held_only = true, unread = true, vehicle = args.vehicle})
+    defense.arm_up(rec, {held_only = true, unread = true, vehicle = args.vehicle, chosen = first and first.vehicle})
   end
-  local plan, why, making, no, looking = clear_stages.judge(rec, job, found[1])
+  -- (The choice made above stands for this tick, and every later one chooses again.)
+  local plan, why, making, no, looking = first
+  if not plan then plan, why, making, no, looking = clear_stages.judge(rec, job, found[1]) end
   if not plan then
     if making then
       return {started = job.describe .. " (making " .. making .. " first)", spawners = spawners, worms = worms, groups = #found,

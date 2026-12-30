@@ -9,6 +9,8 @@ local function lies(r) return r.have .. " " .. r.item .. " in the " .. r.at.name
 local NAMED = 8
 
 return {
+  -- `refuelling`: the order held for a refuelling trip, else one waiting for its drills.
+  order_waits = function(r) return "an order of yours waits " .. (r.refuelling and "while I refuel for it" or "for its drills") end,
   -- `things` {name, x, y}: what the vehicle it drove destroyed of its force's.
   vehicle_broke = function(r)
     local said = {}
@@ -23,6 +25,9 @@ return {
   growing = function(r)
     return r.plant .. " near home still growing, ready in " .. r.secs .. " s; call remind_me(seconds=" ..
       math.min(r.secs + 5, 600) .. ") and mine it then"
+  end,
+  goals_recipe = function(r)
+    return "the " .. r.machine .. " makes " .. r.makes .. " for the goal of " .. r.item .. ": it isn't set to anything else while the goal has it"
   end,
   not_a_building = function(r) return "'" .. r.name .. "' is not a building that can be placed" end,
   cant_place_here = function(r, to, say) return "can't be placed at " .. pos_text.short(r.at) .. ": " .. say(r.because, to) end,
