@@ -84,8 +84,9 @@ local function why_not(e, name)
   end
   local short = {}
   for _, i in ipairs(recipe.ingredients) do
-    local have = e.get_item_count(i.name)
-    if have < i.amount then short[#short + 1] = i.amount .. " " .. i.name .. " (have " .. have .. ")" end
+    local have = i.type == "item" and e.get_item_count(i.name)
+    if not have then short[#short + 1] = i.amount .. " " .. i.name .. " (a fluid: a machine makes it, not hands)"
+    elseif have < i.amount then short[#short + 1] = i.amount .. " " .. i.name .. " (have " .. have .. ")" end
   end
   return name .. " needs " .. (#short > 0 and table.concat(short, ", ") or "ingredients made first"), "short " .. name
 end

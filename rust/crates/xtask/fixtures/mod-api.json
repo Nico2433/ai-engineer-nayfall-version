@@ -25,7 +25,9 @@
     "upgrade": "function"
   },
   "arm": {
-    "migrate": "function"
+    "migrate": "function",
+    "more": "function",
+    "start": "function"
   },
   "arm_better": {
     "<module>": "boolean"
@@ -1465,6 +1467,7 @@
     "give_way": "function",
     "give_way_for": "function",
     "gun_short": "function",
+    "hand_seconds": "function",
     "held": "function",
     "left": "function",
     "moving": "function",
@@ -3020,7 +3023,8 @@
   "job_chain": {
     "find": "function",
     "jobs": "function",
-    "under": "function"
+    "under": "function",
+    "uses": "function"
   },
   "job_words": {
     "cant_place_here": "function",
@@ -3045,6 +3049,7 @@
     "nothing_burns": "function",
     "nothing_placed": "function",
     "only_left": "function",
+    "order_waits": "function",
     "players_own": "function",
     "production_off": "function",
     "put_away": "function",
@@ -4523,6 +4528,7 @@
     "yield": "function"
   },
   "spider_aim": {
+    "leaves": "function",
     "owners": "function",
     "put_back": "function",
     "restore": "function",
@@ -4793,6 +4799,7 @@
   },
   "turret_filter": {
     "clear": "function",
+    "died": "function",
     "off": "function",
     "set": "function"
   },
