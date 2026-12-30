@@ -76,7 +76,7 @@ end
 -- It judges the fight by what is at hand, so it waits until that can be counted. (With enemies on it, or an order waiting, it goes with
 -- the pack.)
 tools.clear = function(rec, args)
-  local may_fetch = not (rec.starter or rec.held_order or defense.kit.chased(rec))
+  local may_fetch = jobs.may_leave(rec) and not defense.kit.chased(rec)
   return may_fetch and look.wait(rec, "clear", args, "look", "looking over the base for what clearing takes",
     "Then I judge the fight and go; job_done says what was cleared, job_failed what is missing.") or clear.tool(rec, args)
 end

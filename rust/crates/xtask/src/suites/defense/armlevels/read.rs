@@ -2,7 +2,7 @@
 //! tab-separated after `read`, and fail only when a scene can't be made; the step that mends a fault makes its case assert.
 use super::*;
 
-mod hand;
+pub(super) mod hand;
 
 /// The foes at (0, 70) a table is read against; "nobody" has none.
 const FOES: [(&str, &str, u32); 3] = [
@@ -615,8 +615,8 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     if wanted("armpays") {
         hand::pays(server, feed, bad).await?;
     }
-    if wanted("armwaiting") {
-        hand::waiting(server, feed, bad).await?;
+    if wanted("armstray") {
+        hand::stray(server, feed, bad).await?;
     }
     if wanted("kitmade") {
         hand::made_once(server, feed, bad).await?;

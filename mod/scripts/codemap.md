@@ -412,6 +412,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_shared.lua` | Its table |
 | `combat/defense_status.lua` | What the tools answer |
 | `combat/defense_arm.lua` | Arming itself |
+| `combat/arm.lua` | The job kind `arm`: an arming's list of steps, and how it ends |
 | `combat/arm_better.lua` | What beats what is worn or held, told by `arm` |
 | `combat/defense_equipment.lua` | Armor and vehicle grids, by power |
 | `combat/defense_ammo.lua` | Ammo numbers and timings |

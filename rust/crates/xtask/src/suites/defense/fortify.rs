@@ -214,6 +214,8 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
         })
         .await?;
     // No ammo but its own gun's part (which no turret gets) and no plates: the shortage is said once.
+    // Magazines an order had put into its chest, which its own work leaves: told where they are.
+    modl(server, "local r=storage.engineers[0] local c=game.surfaces[1].create_entity{name='steel-chest',position={r.entity.position.x+20,r.entity.position.y},force=r.entity.force} c.insert{name='firearm-magazine',count=200} mod('core.built').add(r,c) mod('put_away').mark(r,c,'firearm-magazine') storage.put_chest=c rcon.print(1)").await?;
     server
         .lua(&format!(
             "local e={E} e.clear_items_inside() e.insert{{name=\"submachine-gun\",count=1}} e.insert{{name=\"firearm-magazine\",count=5}} \
@@ -231,6 +233,14 @@ pub(super) async fn upkeep(server: &Server, feed: &mut Feed) -> R<()> {
         short["turrets_low"].as_i64().unwrap_or(0) >= 1 && short["reason"].is_string(),
         "it says how many and why: {short}"
     );
+    check!(
+        "defense/short",
+        short["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains("in the steel-chest")),
+        "it says where the put-away rounds are: {short}"
+    );
+    modl(server, "storage.put_chest.destroy() rcon.print(1)").await?;
     let st = tool(feed, "defense", json!({})).await?;
     check!(
         "defense/short",

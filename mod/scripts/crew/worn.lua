@@ -37,10 +37,11 @@ function M.change(main, guns, ammo, i, j)
   guns[i].swap_stack(guns[j])
 end
 
--- The gun of slot `i` back to the pack, its ammo with it.
+-- The gun of slot `i` back to the pack, its ammo with it: first, for the game lets no other gun in over rounds it doesn't fire. With no
+-- room for them the gun stays too.
 function M.take_off(main, guns, ammo, i)
-  if ammo[i].valid_for_read then util.move_stack(ammo[i], main) end
-  util.move_stack(guns[i], main)
+  util.move_stack(ammo[i], main)
+  if not ammo[i].valid_for_read then util.move_stack(guns[i], main) end
 end
 
 -- What a running fight holds until it ends, one gun slot and its ammo, said on its job (one set aside under an evade still holds it).

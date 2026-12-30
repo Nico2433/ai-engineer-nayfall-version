@@ -127,7 +127,7 @@ function M.arm_up(rec, args)
     if chased and not args.held_only then result.not_fetched = "enemies within 40 tiles: no trip to the chests with them behind" end
     return result
   end
-  local free = not (rec.starter or rec.held_order) -- (an order that waits: nothing is fetched over it)
+  local free = jobs.may_leave(rec) -- (no: nothing is fetched)
   -- (Nothing is called missing while the base is still being looked through. A clear judges its fight again by itself: clear_stages.judge.)
   local waiting = free and not args.more and look.wait(rec, "arm", args, "arm", "looking over the base for what to arm myself with",
     "Then I take what it has for me and equip it; job_done says what's equipped and what is missing. Nothing is missing until then.")
@@ -197,7 +197,7 @@ function M.arm_up(rec, args)
   end
   steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y, vehicle = args.vehicle, tell = args.tell}, wants = wants, before = before,
     vehicle = vehicle and vehicle.entity or nil}
-  local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
+  local started = jobs.start(rec, "arm", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
   started.guns_considered = wants.guns_considered
   started.area_ammo = vehicle and M.area_gap(rec, vehicle.entity, nil) or nil

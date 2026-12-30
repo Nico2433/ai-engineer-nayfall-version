@@ -1,9 +1,6 @@
 # Places that asked a job for its kind or its tag by name when the rule came (check/breaks.rs): <file> <name>, a line each. It may only shrink.
 mod/scripts/combat/clear_job.lua arm
 mod/scripts/combat/defense_attack.lua clear
-mod/scripts/combat/defense_fortify.lua arm
-mod/scripts/combat/defense_fortify.lua arm
-mod/scripts/combat/defense_fortify.lua arm
 mod/scripts/combat/defense_fortify.lua arty
 mod/scripts/combat/defense_fortify.lua fortify
 mod/scripts/combat/defense_fortify.lua kit

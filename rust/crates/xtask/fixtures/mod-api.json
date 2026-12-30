@@ -24,6 +24,9 @@
     "fetch_rounds": "function",
     "upgrade": "function"
   },
+  "arm": {
+    "migrate": "function"
+  },
   "arm_better": {
     "<module>": "boolean"
   },
@@ -3021,6 +3024,7 @@
     "make_steps": "function",
     "marked_in": "function",
     "may_break": "function",
+    "may_leave": "function",
     "named_hold": "function",
     "nearest": "function",
     "network_makes": "function",
