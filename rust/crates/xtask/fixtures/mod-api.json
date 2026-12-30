@@ -1043,8 +1043,8 @@
     "ghosts": "number",
     "give_back": "number",
     "gun_at": "function",
+    "may": "function",
     "mine": "number",
-    "ordered": "function",
     "outrun": "function",
     "refuge": "function",
     "replace": "number",
@@ -1054,13 +1054,15 @@
     "stand": "number",
     "stuck": "number",
     "take": "number",
-    "trip": "function",
     "turn_back": "number",
     "turns": "function",
     "turret": "number",
-    "walk": "function",
+    "way": "function",
     "withdraw": "number",
     "would_help": "function"
+  },
+  "calm_round": {
+    "way_round": "function"
   },
   "calm_walk": {
     "carries": "function",
@@ -1425,8 +1427,7 @@
     "assess_route": "function",
     "describe": "function",
     "reach": "function",
-    "record_death": "function",
-    "way_round": "function"
+    "record_death": "function"
   },
   "deaths": {
     "GEAR_BONUS": "number",
@@ -1928,6 +1929,7 @@
     "may_get_out": "function",
     "may_shoot": "function",
     "migrate": "function",
+    "mine": "function",
     "offers_cheats": "function",
     "owned": "function",
     "owner_of": "function",
@@ -1966,6 +1968,7 @@
     "lost_job": "function",
     "may_get_out": "function",
     "may_use": "function",
+    "mine": "function",
     "offers_cheats": "function",
     "owned": "function",
     "owner_of": "function",
@@ -2374,6 +2377,7 @@
     "inserter_rate": "function",
     "is_supply": "function",
     "keep_busy_changed": "function",
+    "keep_verdict": "function",
     "kit_for": "function",
     "lacks": "function",
     "lanes_near": "function",
@@ -3596,6 +3600,11 @@
     "look": "function",
     "report": "function",
     "tick": "function"
+  },
+  "motion": {
+    "along": "function",
+    "push": "function",
+    "step": "function"
   },
   "names": {
     "clean": "function",
