@@ -48,6 +48,8 @@ pub struct State {
     pub requests: Vec<Value>,
     /// How many times a password was right.
     pub logins: usize,
+    /// How many connections were read to their end: the app closed them, and all it wrote on them is in `requests`.
+    pub closed: usize,
     open: Vec<TcpStream>,
 }
 
@@ -155,6 +157,7 @@ impl FakeGame {
             standing: None,
             requests: vec![],
             logins: 0,
+            closed: 0,
             open: vec![],
         }));
         let game = FakeGame { port, state };
@@ -184,9 +187,11 @@ impl FakeGame {
             };
             drop(st);
             if s.write_all(&out).is_err() {
-                return;
+                // (The app is gone: what it wrote before is still read.)
+                continue;
             }
         }
+        self.with(|st| st.closed += 1);
     }
 
     pub fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
