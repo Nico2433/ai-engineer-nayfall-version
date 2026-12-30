@@ -14,7 +14,7 @@ local function far(p) p.far = true return p end
 -- What decide says, in one line: its state, "unit:how many" in order, what is short, and why.
 local function said(row, need, near, f)
   f = f or {}
-  local a = D.decide({row = row, need = need, quality = f.quality or "normal", anyway = f.anyway, near = f.near_only, most = f.most}, {here = {x = 0, y = 0}, at = f.at or {x = 0, y = 0},
+  local a = D.decide({row = row, need = need, quality = f.quality or "normal", anyway = f.anyway, near = f.near_only, most = f.most, own_part = f.own_part}, {here = {x = 0, y = 0}, at = f.at or {x = 0, y = 0},
     looking = f.looking or false, stack = f.stack or 50, raw = f.stack == nil, near = near, emptied = f.emptied or function() return false end,
     made = f.made, now = f.now or function() return nil end, deadly = f.deadly or function() return false end, far = f.far and function() return f.far, f.why end or function() return {}, f.why end})
   local t = {a.state}
@@ -61,11 +61,12 @@ is("short near, enough far", said("any", 20, {at(1, "o", 10, 5)}, {far = {far(at
 is("short near, short far: the near ones, and why the far one was refused", said("any", 60, {at(1, "o", 10, 5), at(2, "g", 20, 9)}, {far = {far(at(3, "f", 200, 20))}, why = "not mine to take"}),
   "no 2:9 1:5 short 46 (not mine to take)")
 is("nowhere", said("any", 7, {}, {why = "not mine to take"}), "no short 7 (not mine to take)")
--- (What a goal's parts and its own works are short of, a part of it in its own chest past the view: it goes there for that part; not to the force's.)
-for _, name in ipairs({"own_parts", "build"}) do
-  is("a part of it in its own chest past the view: " .. name, said(name, 20, {}, {far = {far(at(1, "o", 150, 5))}, stack = 100}), "no 1:5 short 15")
-end
-is("a part of it in the force's far chest: build", said("build", 20, {}, {far = {far(at(1, "f", 150, 5))}, stack = 100}), "no short 20")
+-- (What the getting is short of, a part of it in its own chest past the view: it goes there for that part; not to the force's.
+-- A build that doesn't say so goes only for all of it.)
+is("a part of it in its own chest past the view: own_parts", said("own_parts", 20, {}, {far = {far(at(1, "o", 150, 5))}, stack = 100}), "no 1:5 short 15")
+is("a part of it in its own chest past the view: the getting", said("build", 20, {}, {own_part = true, far = {far(at(1, "o", 150, 5))}, stack = 100}), "no 1:5 short 15")
+is("a part of it in its own chest past the view: a build", said("build", 20, {}, {far = {far(at(1, "o", 150, 5))}, stack = 100}), "no short 20")
+is("a part of it in the force's far chest: the getting", said("build", 20, {}, {own_part = true, far = {far(at(1, "f", 150, 5))}, stack = 100}), "no short 20")
 is("another quality isn't looked for far off", said("any", 5, {}, {quality = "uncommon", far = {far(at(1, "f", 200, 50))}}), "no short 5")
 is("a place both looks find counts once", said("any", 30, {at(1, "f", 60, 20)}, {far = {far(at(1, "f", 60, 20)), far(at(2, "f", 70, 5))}}), "no 1:20 short 10")
 

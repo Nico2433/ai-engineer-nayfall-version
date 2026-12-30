@@ -83,6 +83,8 @@ local function given_places(rec)
   return out
 end
 
+P.given_places = given_places
+
 -- (The force's places never count an own or given building: the shared sum leaves them out.)
 local function apart(rec, skip, given)
   for _, c in ipairs(given) do skip[c.unit_number] = true end
@@ -271,7 +273,7 @@ end
 -- whose, far, kind and entry (the force's: base_supply's)}. The rest of `ask`: quality (default normal), exclude (a unit number or a set: never taken
 -- from), near (no farther than what is near), at (where the round starts; default: where it stands), anyway (the base has been looked through for long enough),
 -- look (a table of the asker's for many items asked in one go: what its own hold and what each chest feeds is read once),
--- made_of (it is for making the thing wanted, not the thing itself).
+-- made_of (it is for making the thing wanted, not the thing itself), own_part (a part of it in its own far chest is worth going for).
 -- Read here in this order, each only when the row asks for it: its own near it, what was given, the force's round it; farther off only when decide asks.
 function P.where(rec, ask)
   if ask.long then return long(rec, ask) end
@@ -289,7 +291,10 @@ function P.where(rec, ask)
   local goal_chests = look and look.goal_chests or supply_goal_chests.chests(rec)
   if look then look.goal_chests = goal_chests end
   -- (A chest its owner marked to build from or store in is taken from, in the kit's row too.)
-  local function kit(m) return base_supply.kit(rec, m) and not memory.role_of(rec, m) end
+  local function kit(m)
+    local role = base_supply.kit(rec, m) and memory.role_of(rec, m)
+    return base_supply.kit(rec, m) and role ~= "build" and role ~= "storage"
+  end
 
   -- (What `m`, its own or given, has by now.)
   local function stands(whose, m, far)
@@ -345,7 +350,7 @@ function P.where(rec, ask)
   end
 
   local refused -- (why the nearest far chest holding it was refused, as a `no`)
-  local a = decide.decide({row = ask.row, by = ask.by, need = need, quality = quality, anyway = ask.anyway, near = ask.near, most = ask.most}, {
+  local a = decide.decide({row = ask.row, by = ask.by, need = need, quality = quality, anyway = ask.anyway, near = ask.near, most = ask.most, own_part = ask.own_part}, {
     here = here, at = ask.at or here, looking = looking, near = near,
     stack = prototypes.item[item].stack_size, raw = working_stock.raw(item), made = ask.made,
     emptied = function(p, sure) return jobs_own_stock.arm_lag(rec, p.entity, sure) > 0 end,

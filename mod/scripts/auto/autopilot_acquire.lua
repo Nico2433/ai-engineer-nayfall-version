@@ -248,7 +248,7 @@ function P.can_gather(rec, item, n, left, depth)
   local recipe = depth < 4 and M.smelt_recipe(rec, item, 0, true)
   if not recipe then return false end
   local ingredient, count = handcraft.ore_for(recipe, item, n)
-  local have = left and left(ingredient) or rec.entity.get_item_count(ingredient) + M.to_hand(rec)(ingredient)
+  local have = left and left(ingredient) or rec.entity.get_item_count(ingredient) + M.to_hand(rec)(ingredient, true)
   if left then left(ingredient, math.max(0, math.min(count, have))) end
   count = count - have
   return count <= 0 or M.can_gather(rec, ingredient, count, left, depth + 1)
@@ -435,11 +435,31 @@ local function acquire(rec, w, raw)
   end
 end
 
--- How many of an item a build can have without crafting or gathering, past what's held: supply's row `build` (`by`: the player
--- whose order it is), which get_items takes by. And, as a second answer, P.can_gather of `rec`, for who asks both (the bills).
+-- How many of an item a build can have without crafting or gathering, past what's held, as get_items takes it: its own, given
+-- chests and machines by supply's row `build` (`by`: the player whose order it is), the force's production as from_base
+-- reaches it (by the index until looked through: supply.by_index; not its far chests: who asks a bill asks those with the
+-- amount). `material`: it is for making what is asked, not one of those (a chest an arm empties onto a belt keeps those).
+-- And, as a second answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec, by)
-  local of = supply.have(rec, "build", {by = by})
-  return function(item) return (of(item)) end, function(item, n, left) return M.can_gather(rec, item, n, left) end
+  local look, listed = {}, {}
+  for _, list in ipairs({supply.given_places(rec), M.memory.chests(rec, "build"), M.memory.chests(rec, "storage")}) do
+    for _, m in ipairs(list) do listed[m.unit_number] = true end
+  end
+  -- (Not the force's: what is counted as a place above, and what an order put away.)
+  local function apart(item)
+    return setmetatable({}, {__index = function(_, unit)
+      local at = not by and rec.put_away and rec.put_away[unit]
+      return listed[unit] or by_type.own(rec, unit) or at and at.chest.valid and put_away.holds(rec, at.chest, item)
+    end})
+  end
+  return function(item, material)
+    local n = 0
+    for _, line in ipairs(supply.where(rec, {item = item, need = math.huge, row = "build", by = by, most = true, look = look, made_of = material}).lines) do
+      if line.whose ~= "force" then n = n + line.avail end
+    end
+    local out = apart(item)
+    return n + M.base.available(rec, item, "normal", out) + supply.by_index(rec, item, "normal", out)
+  end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
 
@@ -494,8 +514,16 @@ local function get_items(rec, w, list, label, opts)
   -- below: one way for one thing).
   local look, swept = {goal_chests = of_goals}, {}
   for _, furnace in ipairs(w.furnaces or {}) do swept[furnace.unit_number] = true end -- (a caller's own `w` may lack the lists)
+  local parts = {}
+  for _, item in ipairs(list) do parts[item[1]] = true end
+  -- (The force's places, near and far, are from_base's, below: it goes round several in one errand.)
   local function places(name, need, most)
-    return supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = swept, most = most, look = look}).lines
+    local out = {}
+    for _, line in ipairs(supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = swept, most = most,
+        look = look, made_of = not parts[name], own_part = true}).lines) do
+      if line.whose ~= "force" then out[#out + 1] = line end
+    end
+    return out
   end
   local function free(line, name) return math.max(0, line.avail - (planned[line.unit .. name] or 0)) end
   local function fetch(line, name, n)
@@ -507,8 +535,6 @@ local function get_items(rec, w, list, label, opts)
     local fg = farm_of[line.unit]
     if fg then fg.farm.carried = (fg.farm.carried or 0) + n end
   end
-  local parts = {}
-  for _, item in ipairs(list) do parts[item[1]] = true end
   for _, item in ipairs(list) do
     local n = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
     for _, line in ipairs(n > 0 and places(item[1], n + (taking[item[1]] or 0)) or {}) do
@@ -577,15 +603,9 @@ local function get_items(rec, w, list, label, opts)
     end
   end
   for _, t in ipairs(trips) do
-    local line, n = t.line, planned[t.key]
-    if line.whose == "force" then
-      local more = {exclude = {}, row = "build", by = opts and opts.by}
-      todo[#todo + 1] = {pos = line.entity.position, step = supply.step(rec, line, t.item, n, more)}
-    else
-      local visit = take(line.entity, t.item, n)
-      visit.step.upto = supply.upto(rec, line.entity, t.item)
-      todo[#todo + 1] = visit
-    end
+    local visit = take(t.line.entity, t.item, planned[t.key])
+    visit.step.upto = supply.upto(rec, t.line.entity, t.item)
+    todo[#todo + 1] = visit
   end
   if #todo > 0 then
     local job, left = round(rec, todo, "taking what's needed from its chests and buildings")
