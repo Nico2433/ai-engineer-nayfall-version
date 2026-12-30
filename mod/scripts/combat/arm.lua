@@ -26,11 +26,13 @@ end
 
 jobs.kinds.arm = {start = jobs.kinds.steps.start, tick = jobs.kinds.steps.tick, finished = finished}
 
--- A save from before this kind holds its armings as lists of steps.
+-- The lists that have a job kind of their own, by their tag. A save from before holds them as plain lists of steps.
+local OWN_KIND = {arm = true}
+
 function M.migrate()
   for _, id in ipairs(util.engineer_order()) do
     for _, job in ipairs(job_chain.jobs(storage.engineers[id])) do
-      if job.kind == "steps" and job.defense == "arm" then job.kind = "arm" end
+      if job.kind == "steps" and OWN_KIND[job.defense] then job.kind = job.defense end
     end
   end
 end
