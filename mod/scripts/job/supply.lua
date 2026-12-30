@@ -354,9 +354,13 @@ function P.where(rec, ask)
           end
         end
       end
-      local far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm", not row.force)
-      refused = no
-      for _, p in ipairs(forces(far, true)) do out[#out + 1] = p end
+      -- (`own_far`: its own alone, the force's aren't looked for.)
+      local far, why, no
+      if row.far then
+        far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm", not row.force)
+        refused = no
+        for _, p in ipairs(forces(far, true)) do out[#out + 1] = p end
+      end
       return out, why
     end})
   -- (Its own and the given ones that it leaves before what the force's hand refuses.)

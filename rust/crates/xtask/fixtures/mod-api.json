@@ -334,7 +334,6 @@
     "ORE_OF": "table",
     "can_gather": "function",
     "craft": "function",
-    "from_base": "function",
     "get_items": "function",
     "init": "function",
     "lines_given_up": "function",
@@ -509,6 +508,10 @@
     "pole_swap": "function",
     "snap": "function",
     "spent_poles": "function"
+  },
+  "autopilot_from_base": {
+    "from_base": "function",
+    "init": "function"
   },
   "autopilot_hand": {
     "FUEL_START": "number",

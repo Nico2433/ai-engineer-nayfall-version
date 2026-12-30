@@ -376,6 +376,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_routes.lua` | Build order or goals by planet; milestone work while imports wait, explicit cancellations versus replans |
 | `auto/autopilot_survey.lua` | What it has built, by role |
 | `auto/autopilot_acquire.lua` | Getting what a step needs |
+| `auto/autopilot_from_base.lua` | The getting's turn at the force's production |
 | `auto/autopilot_sources.lua` | Where to get it |
 | `auto/autopilot_hand.lua` | Making it by hand as the last resort |
 | `auto/autopilot_actions.lua` | The jobs it starts; the round, the one way a list of machines is walked, and whether a stop may be gone to |

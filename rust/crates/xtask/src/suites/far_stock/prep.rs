@@ -165,7 +165,7 @@ fn scenes() -> Vec<Scene> {
             ],
         },
         scene(
-            "a bill counts each place once: its own machine's belts, the base's chest near it (no more than that gives), and of its own chest no plates for gears, which nobody fetches there",
+            "a bill counts each place once: its own machine's belts, the base's chest near it (no more than that gives), and of its own chest the plates for gears, which the getter fetches there",
             true,
             "local a=own(rec,put('assembling-machine-1',-10,10)) a.set_recipe('transport-belt') a.get_output_inventory().insert{name='transport-belt',count=5} fed(20.5,8.5,'assembling-machine-1',30) own(rec,chest(10,0,'iron-plate',100)) for _,r in ipairs({'transport-belt','assembling-machine-1'}) do f.recipes[r].enabled=false end",
             "local J,H=mod('jobs'),mod('autopilot').H local n=J.to_hand(rec) T.belts,T.base=n('transport-belt'),n('assembling-machine-1') T.all=J.bill_lacks(rec,{['assembling-machine-1']=T.base}) T.more=J.bill_lacks(rec,{['assembling-machine-1']=T.base+1}) T.goal=H.gathers(rec,{['transport-belt']=6}) T.gears=J.bill_lacks(rec,{['iron-gear-wheel']=5}) T.plates=J.bill_lacks(rec,{['iron-plate']=100}) for _,r in ipairs({'transport-belt','assembling-machine-1'}) do f.recipes[r].enabled=true end",
@@ -175,7 +175,7 @@ fn scenes() -> Vec<Scene> {
                 "T.all==nil or T.all",
                 "T.more~=nil",
                 "T.goal==false",
-                "T.gears~=nil",
+                "T.gears==nil or T.gears",
                 "T.plates==nil or T.plates",
             ],
         ),

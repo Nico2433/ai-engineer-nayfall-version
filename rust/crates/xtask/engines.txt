@@ -108,7 +108,8 @@
 1 turret-ammo core/inventory: the move itself, from the pack or the gun; who and how many is the caller's
 1 turret-ammo job/kind_insert: puts in what an insert step says
 1 where-from auto/autopilot: the starter asks whether drills should bring it: goes with how it is had, step 4
-12 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
+11 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
+1 where-from auto/autopilot_from_base: the getting's turn at the base, moved out of autopilot_acquire: goes with its lines
 2 where-from auto/autopilot_actions: its own works' stock from farther off: goes in step 6
 1 where-from auto/autopilot_hand: the first fuel and machine for smelting by hand: goes in step 8
 1 where-from auto/autopilot_keep: keeping labs fed: goes in step 5
