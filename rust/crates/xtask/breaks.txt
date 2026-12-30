@@ -11,7 +11,7 @@ mod/scripts/core/spider_aim.lua clear
 mod/scripts/core/spider_aim.lua drive
 mod/scripts/combat/defense_vehicle.lua clear
 mod/scripts/combat/defense_vehicle.lua drive
-mod/scripts/combat/defense_vehicle.lua evade
+mod/scripts/combat/defense_status.lua evade
 mod/scripts/combat/storm.lua shelter
 mod/scripts/crew/engineer_care.lua evade
 mod/scripts/crew/shot.lua evade

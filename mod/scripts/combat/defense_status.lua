@@ -43,6 +43,12 @@ local function robots_count(rec)
   return n
 end
 
+-- What observe says while an evade lasts.
+function M.attack_state(rec)
+  local job = rec.job
+  if job and job.kind == "evade" then return job.stance .. (job.to and (" toward " .. job.to) or "") end
+end
+
 function M.status(rec)
   local e = rec.entity
   local turrets = owned(rec, arms.DEFENDER_SET)

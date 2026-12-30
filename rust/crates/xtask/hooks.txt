@@ -17,7 +17,7 @@ job/jobs.defense_result combat/defense_result
 job/jobs.far_note tool/tools_advice
 job/jobs.get_items tool/tools_action
 job/jobs.import_note tool/tools_advice
-job/jobs.insert_equipment combat/defense_vehicle
+job/jobs.insert_equipment combat/defense_equipment
 job/jobs.kinds.arm combat/arm
 job/jobs.kinds.clear combat/clear_job
 job/jobs.kinds.drive combat/vehicle
