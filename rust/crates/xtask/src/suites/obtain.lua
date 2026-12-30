@@ -30,7 +30,7 @@ end
 
 -- 1. The table, read off its answers and written here a second time: a cell turned is a cell noticed. A letter a cell, y or n:
 -- own near, given near, the force's near, any of them far off, what a chest keeps, what an order put away.
-local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", own_parts = "ynnnyy", far = "nnyyyn", can_gather = "nnnyyn",
+local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", own_parts = "ynnyyy", far = "nnyyyn", can_gather = "nnnyyn",
   before_drills = "nnnyyy", gear = "yyyynn", gear_order = "yyyynn", gear_part = "yyyynn", gear_near = "yyynnn",
   supplies = "yyyynn", rounds = "yyyynn", craft = "yyyyny", build = "yyyynn", build_order = "yyyynn", feed = "yyyyyy", craft_order = "yyyyyy", feed_order = "yyyyyy"}
 for name in pairs(D.ROWS) do if not TABLE[name] then out[#out + 1] = "the row " .. name .. " has no line here" end end -- (into a list of faults: the order is no matter)

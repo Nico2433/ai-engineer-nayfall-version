@@ -99,6 +99,22 @@ local function chests_with(surface, force, item)
   return out
 end
 
+-- How many of `item` the force's chests past what the view reads would give a take of `need`: the getting goes to them.
+-- `trip` ({found = {}, from = places}): where the counted ones stand is added to `found`; one near a place of `from` counts too,
+-- the getter passing there for the rest of the bill.
+function P.beyond(rec, item, need, skip, trip)
+  local n = 0
+  -- (Its own key: a count reads all of them, a take stops at the first that has enough.)
+  for _, src in ipairs(base_supply.far(rec, item, math.huge, skip, chests_with, "|bill", true)) do
+    local at = src.entity.position
+    local goes = base_supply.going(rec, src.entity, item, need, src.avail) ~= nil
+    if goes and trip then trip.found[#trip.found + 1] = at end
+    for _, p in ipairs(trip and not goes and trip.from or {}) do goes = goes or util.distance(p, at) <= base_supply.WALK end
+    if goes then n = n + src.avail end
+  end
+  return n
+end
+
 -- Its own places for the long way (decide.makers), as machines: kept with the own view for its 30 ticks (`making` and `fed_by_drill` look at
 -- recipes and drills, which a few hundred own buildings make costly to ask every decision). Each is checked again when it's reached.
 local function own_makers(rec, item, exclude)
@@ -317,9 +333,13 @@ function P.where(rec, ask)
           end
         end
       end
-      local far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm", not row.force)
-      refused = no
-      for _, p in ipairs(forces(far, true)) do out[#out + 1] = p end
+      -- (`own_far`: its own alone, the force's aren't looked for.)
+      local far, why, no
+      if row.far then
+        far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm", not row.force)
+        refused = no
+        for _, p in ipairs(forces(far, true)) do out[#out + 1] = p end
+      end
       return out, why
     end})
   -- (Its own and the given ones that it leaves before what the force's hand refuses.)

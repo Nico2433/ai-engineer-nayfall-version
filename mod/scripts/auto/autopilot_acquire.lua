@@ -501,7 +501,7 @@ function P.to_hand(rec)
   for _, set in ipairs({skip, withheld}) do
     for unit in pairs(set) do others[unit] = true end
   end
-  return function(item, made_of)
+  return function(item, made_of, need, trip)
     local n, counted = 0, {}
     for _, chest in ipairs(sources) do
       local have = spare(chest, item, given[chest.unit_number], true)
@@ -515,6 +515,8 @@ function P.to_hand(rec)
       end
     end
     local seen = made_of and setmetatable({}, {__index = function(_, unit) return skip[unit] or counted[unit] end}) or apart
+    -- (Past what the view reads too, one worth the walk for what's short of a part; a material's amount isn't known here.)
+    n = n + supply.beyond(rec, item, need or 1, seen, trip)
     return n + M.base.available(rec, item, "normal", seen) + supply.by_index(rec, item, "normal", seen)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
@@ -624,8 +626,11 @@ local function get_items(rec, w, list, label, opts)
         -- (A craft on the spot beats a walk that brings less than it costs.)
         local far = util.distance(m.position, e.position)
         if have > 0 and far > base_supply.FAR_TILES * have then
-          -- (From what is held, and what lies ready nearer: the sweep's, and the given chests'.)
-          local made = handcraft.expand(e, {{item[1], e.get_item_count(item[1]) + have}}, {avail = {}, stock = function(name)
+          -- (From what is held, and what lies ready nearer: the sweep's, and the given chests'. All that is still short of the whole list
+          -- must come out of those, the rest of this item too: the same plates don't make two things.)
+          local want = {}
+          for _, x in ipairs(list) do want[#want + 1] = {x[1], x[2] - (taking[x[1]] or 0)} end
+          local made = handcraft.expand(e, want, {avail = {}, stock = function(name)
             local sum = swept_ready(rec, w, spare, name, far)
             for _, chest in ipairs(sources) do
               if given[chest.unit_number] and util.distance(chest.position, e.position) < far then sum = sum + math.max(0, left(chest, name)) end

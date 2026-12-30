@@ -17,7 +17,6 @@ place	own belt	not
 place	own car	told
 ghosts	ground	not
 ghosts	own belt	not
-ghosts	own chest 300 off	told
 ghosts	own machine, making it	not
 ghosts	own car	told
 ghosts	own chest an order filled	not
@@ -26,7 +25,6 @@ ghosts	kit chest	silent
 parts	hand queue	not
 parts	ground	not
 parts	own belt	not
-parts	own chest 300 off	told
 parts	own machine, making it	not
 parts	own car	told
 parts	own chest an order filled	silent

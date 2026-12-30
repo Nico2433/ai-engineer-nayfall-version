@@ -14,7 +14,7 @@ D.ROWS = {
   any = {own = true, given = true, force = true, far = true, calm = true}, -- keep-fed
   order = {own = true, given = true, force = true, far = "part", waits = true, calm = true, kit = "last", lists = false}, -- give, insert, place
   order_big = {own = true, given = true, force = true, beside = true, kit = "last", lists = false}, -- the same, a big order that drills should make
-  own_parts = {own = true}, -- a goal's parts, out of its own buildings
+  own_parts = {own = true, own_far = true, calm = true}, -- a goal's parts, out of its own buildings, however far off
   far = {force = true, far = true, put_away = "left", calm = true}, -- the same past what it holds and was given, before it digs
   can_gather = {far = true, put_away = "left", calm = true}, -- whether those can be had
   before_drills = {far = true, again = "any", calm = true}, -- what an order lacks, before drills go up for it
@@ -80,12 +80,12 @@ end
 function D.decide(ask, facts)
   local row, need, list, seen, aside = D.row(ask.row, ask.by), ask.need, {}, {}, nil
   local passed -- (the first that isn't worth the walk, or brings only a part where that won't do)
-  local farther = row.far and ask.quality == "normal" and not ask.near -- (`near`: this once, no farther: the long way's way 2)
+  local farther = (row.far or row.own_far) and ask.quality == "normal" and not ask.near -- (`near`: this once, no farther: the long way's way 2)
   local function add(p)
     local n = p.n - (row.keeps == "left" and p.keeps or 0)
     -- (The first of its own or the given ones that is left for what it holds, so who asked can say where it is.)
     if p.n > 0 and p.whose ~= "force" and (n <= 0 or row.put_away == "left" and p.put_away) then aside = aside or p end
-    if seen[p.unit] or n <= 0 or not (p.far and row.far or not p.far and row[p.whose]) or row.put_away == "left" and p.put_away then return end
+    if seen[p.unit] or n <= 0 or not (p.far and (row.far or row.own_far and p.whose == "own") or not p.far and row[p.whose]) or row.put_away == "left" and p.put_away then return end
     -- (The force's came weighed: base_supply's holders and far.)
     -- (`made`: a hand makes it now, so it counts for what it is and not for a stack, the force's far places too.)
     local anywhere = row.given == "anywhere" and p.whose == "given"
@@ -160,7 +160,7 @@ function D.decide(ask, facts)
   while #list > near do
     local round, all = chosen()
     -- (No round brings it all: a row that goes for a part goes for the one that brings most; a count goes for what far ones bring besides.)
-    if not all and row.far ~= "part" and not ask.most then
+    if not all and row.far ~= "part" and not row.own_far and not ask.most then
       passed = passed or list[near + 1]
       break
     end
