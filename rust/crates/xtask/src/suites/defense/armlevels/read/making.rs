@@ -220,6 +220,40 @@ pub(super) async fn again(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     Ok(())
 }
 
+/// A craft of the piece already queued for a goal's step is that step's: arming, and the standing kit's pass, order their own.
+/// `CASE=armclaimed`.
+pub(super) async fn claimed(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    const HELD: &str =
+        "local r=storage.engineers[0] rcon.print(mod('crafts').queued(r,'heavy-armor'))";
+    for kit in [false, true] {
+        reset(server, feed).await?;
+        modl(server, "local e=storage.engineers[0].entity for _,i in ipairs(prototypes.recipe['heavy-armor'].ingredients) do assert(e.insert{name=i.name,count=i.amount*10}==i.amount*10) end \
+            e.character_crafting_speed_modifier=-0.9 rcon.print(1)").await?;
+        let step = modl(server, "local r=storage.engineers[0] local A=mod('autopilot') A.get_items(r,A.survey(r),{{'heavy-armor',1}},'armclaimed') rcon.print(mod('crafts').queued(r,'heavy-armor'))").await?;
+        if kit {
+            modl(server, "local r=storage.engineers[0] mod('defense').arm(r,{surplus=true,quiet=true,unread=true}) rcon.print(1)").await?;
+        } else {
+            tool(feed, "defense", json!({"action": "arm"})).await?;
+        }
+        wait_ticks(server, 60).await?;
+        let got = modl(server, HELD).await?;
+        println!(
+            "read\tarmclaimed\tkit {kit}: armors queued for the step {}, after {}",
+            step.trim(),
+            got.trim()
+        );
+        if step.trim() != "1" || got.trim() != "2" {
+            bad.push(format!(
+                "armclaimed kit {kit}: {} then {}",
+                step.trim(),
+                got.trim()
+            ));
+        }
+        modl(server, "local r=storage.engineers[0] mod('crafts').cancel(r,'all') r.entity.character_crafting_speed_modifier=0 rcon.print(1)").await?;
+    }
+    Ok(())
+}
+
 /// An assembler between crafts with some ready: those are taken and the next one is waited for. `CASE=armsome`.
 pub(super) async fn some(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     reset(server, feed).await?;

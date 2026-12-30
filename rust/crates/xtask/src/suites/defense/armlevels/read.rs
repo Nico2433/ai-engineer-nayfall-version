@@ -550,6 +550,9 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     if wanted("armagain") {
         making::again(server, feed, bad).await?;
     }
+    if wanted("armclaimed") {
+        making::claimed(server, feed, bad).await?;
+    }
     if wanted("armsome") {
         making::some(server, feed, bad).await?;
     }
