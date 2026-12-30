@@ -138,7 +138,7 @@ async fn raided(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()
     .await?;
     modl(
         server,
-        "local r=storage.engineers[0] local e=r.entity storage.turrets={} for _,y in ipairs({-8,8}) do \
+        "local r=storage.engineers[0] local e=r.entity storage.turrets={} for _,y in ipairs({-25,25}) do \
          local t=assert(e.surface.create_entity{name='gun-turret',position={60,y},force=e.force}) r.built[t.unit_number]=t \
          t.insert{name='firearm-magazine',count=1} storage.turrets[#storage.turrets+1]=t end rcon.print(1)",
     )
@@ -149,7 +149,7 @@ async fn raided(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()
     }
     modl(
         server,
-        "local s=game.surfaces[1] for _,y in ipairs({-8,8}) do for i=1,4 do local u=assert(s.create_entity{name='medium-biter',position={68,y+i-2},force='enemy'}) \
+        "local s=game.surfaces[1] for _,y in ipairs({-25,25}) do for i=1,4 do local u=assert(s.create_entity{name='medium-biter',position={68,y+i-2},force='enemy'}) \
          u.commandable.set_command{type=defines.command.stop,distraction=defines.distraction.none} end end rcon.print(1)",
     )
     .await?;
@@ -176,14 +176,20 @@ async fn powerless(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R
         "{}",
         "{{'heavy-armor',1}}",
         "power-armor",
-        false,
+        true,
     )
     .await?;
+    modl(server, "for _,x in pairs(game.surfaces[1].find_entities_filtered{name='electric-energy-interface'}) do x.destroy() end rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    let craft = modl(server, "rcon.print(tostring(storage.stand.is_crafting()))").await?;
     tool(feed, "defense", json!({"action": "arm"})).await?;
     let got = until(server, "no power", 20, AT, |at| at == "idle").await?;
     let worn = modl(server, WORN).await?.trim().to_string();
-    println!("read\tarmstand\tno power: {got:?}, {worn}");
-    if got.is_err() || !worn.starts_with("heavy-armor") {
+    println!(
+        "read\tarmstand\tno power (crafting {}): {got:?}, {worn}",
+        craft.trim()
+    );
+    if craft.trim() != "true" || got.is_err() || !worn.starts_with("heavy-armor") {
         bad.push(format!("armstand no power: {got:?}, {worn}"));
     }
     Ok(())
