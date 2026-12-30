@@ -459,7 +459,7 @@ end
 -- On to one final machine fewer, keeping why the first count failed. A rate that was asked for is built or refused.
 local function fewer(search, why)
   -- (At one machine what is still in the way is the reason, not what stopped a bigger block.)
-  if search.count == 1 and why == search.needs_stack then search.why = why end
+  if search.count == 1 and why.code == "arms_too_slow" then search.why = why end -- (`why`: a reason, or the check's sentence)
   -- (`why` is the first, biggest count's: what a refusal says. `last` is the next size up's: what a smaller block says.)
   search.why, search.last = search.why or why, why
   search.count, search.index, search.extra, search.dear = search.count - 1, 1, 0, nil
@@ -500,7 +500,6 @@ local function judge(search, work, got)
     -- (Down to one final machine and an inserter still short: said as what would make it possible.)
     if count == 1 and got.limit.kind == "inserter" then
       why = {code = "arms_too_slow"}
-      search.needs_stack = why
     end
     return next_one(search, why, work.all, work.shared)
   end
