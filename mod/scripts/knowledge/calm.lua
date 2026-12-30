@@ -344,7 +344,45 @@ local function ordered(e, to, short, stay, back)
   return nil, {code = "order_death", x = math.floor(to.x), y = math.floor(to.y), because = M.sight(v), help = M.help(v)}, v
 end
 
--- May the body go to `to`? By `who` asks: "order" (a player's or the model's: unless it is sure death, told when risky; `short`:
+-- A clear's and a reload's rows stop at where a gun's reach ends, whatever it would cost: its range and the walker's margin.
+local LEAST = 16 -- tiles: a nest has no range, and a clear keeps this far off one
+function M.reach(f) return math.max(range_of(f.prototype), LEAST) + way.MARGIN end
+-- The first of `foes`, but those in `but`, whose reach a leg of the way through `points` comes within. `from`: walking away from one
+-- isn't passing it (no nearer to it than 4 short of where it stood).
+local function passed(points, foes, but, from)
+  local within = {}
+  for _, f in ipairs(foes) do
+    if not (but and but[f.unit_number]) then
+      local reach = M.reach(f)
+      if from then reach = math.min(reach, geometry.distance(from, f.position) - 4) end
+      within[#within + 1] = {thing = f, reach = reach}
+    end
+  end
+  for i = 2, #points do
+    for _, w in ipairs(within) do
+      if geometry.to_segment(w.thing.position, points[i - 1], points[i]) < w.reach then return w.thing end
+    end
+  end
+end
+-- "clear": `path`, the points of the walk from where it stands, passes no nest or worm but those of `but` (the group it dashes at,
+-- {[unit number] = true}).
+local function clear_row(e, o)
+  local far = 0
+  for _, p in ipairs(o.path) do far = math.max(far, geometry.distance(e.position, p)) end
+  local thing = passed(o.path, enemies.near(e.surface, e.force, e.position, far + 50, enemies.BASE_TYPES), o.but, e.position)
+  return {go = thing == nil, thing = thing}
+end
+-- "reload": neither `to` nor the way `path` to it, when given, is within reach of a worm or another's gun. (Units a reload weighs by
+-- its own guns and the turrets': combat/reload_safety.)
+local function reload_row(e, to, o)
+  local points = o.path or {to, to}
+  local far = 0
+  for _, p in ipairs(points) do far = math.max(far, geometry.distance(to, p)) end
+  local thing = passed(points, enemies.near(e.surface, e.force, to, far + 64, GUNS))
+  return {go = thing == nil, thing = thing}
+end
+
+-- May the body go to `to`? By `who` asks: "clear" and "reload" (the rows above); "order" (a player's or the model's: unless it is sure death, told when risky; `short`:
 -- as far as isn't), "work" (the mod's own on the way of its job: below MUCH of what it can take, never by a nest nor among a CROWD, but `wins`: weighed up to meet them; `back`), "trip" (one that can wait: its
 -- corpse, its left pack; only a safe way, `asked`: ordered, any way but sure death; `died`: what a trip that ended so was judged
 -- by). The answer: `go`, `code` (what speaks against it: "death", "risky", "near", "died"; "risky" is nothing against work), `by`
@@ -353,6 +391,8 @@ end
 -- Changes nothing.
 function M.may(e, to, who, about_way)
   local o = about_way or {}
+  if who == "clear" then return clear_row(e, o) end
+  if who == "reload" then return reload_row(e, to, o) end
   if who == "order" then
     local spot, line, v = ordered(e, to, o.short, o.stay, o.back)
     return {go = spot ~= nil, code = not spot and "death" or line and "risky" or nil, by = spot, words = line and words.say(line), v = v}

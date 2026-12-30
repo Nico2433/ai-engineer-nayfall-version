@@ -3,14 +3,14 @@
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local threat = require("scripts.knowledge.threat")
-local danger = require("scripts.knowledge.danger")
 local gunproto = require("scripts.core.gun_proto")
 local defense_expect = require("scripts.combat.defense_expect")
 local how_near = require("scripts.knowledge.calm")
 local match = require("scripts.combat.match")
 local M = {}
 
-local CLEAR = 8 -- tiles beyond an enemy's own range, for a spot a turret under attack is loaded from
+local CLEAR = 8 -- tiles beyond a unit's own range, for a spot a turret under attack is loaded from
+local NEST = 16 -- tiles: no nearer a nest than this
 local FARTHEST = 60 -- tiles: no enemy's range and CLEAR reach farther
 local NEAR = how_near.turret
 
@@ -19,27 +19,29 @@ local function range_of(foe)
   local ok, ap = pcall(gunproto.attack, foe.prototype)
   return ok and ap and ap.range or 0, ok and ap ~= nil
 end
--- Whether nothing hostile hits the straight way from `from` to `to`, its end included, from where it stands now.
+-- Whether nothing hostile hits the straight way from `from` to `to`, its end included, from where it stands now: no gun
+-- (knowledge/calm.may, a reload), and no unit within its range and CLEAR.
 local function open_way(e, from, to)
+  if not how_near.may(e, to, "reload", {path = {from, to}}).go then return false end
   local steps = math.max(1, math.ceil(util.distance(from, to) / 4))
   for i = 0, steps do
     local at = {x = from.x + (to.x - from.x) * i / steps, y = from.y + (to.y - from.y) * i / steps}
     for _, foe in ipairs(enemies.near(e.surface, e.force, at, FARTHEST)) do
       local range, attacks = range_of(foe)
-      if attacks and util.distance(foe.position, at) <= range + CLEAR then return false end
+      if enemies.is_roaming(foe.type) and attacks and util.distance(foe.position, at) <= range + CLEAR then return false end
     end
   end
   return true
 end
 -- Where a turret under attack is loaded from: within the hand's reach on its far side from the nearest enemy, out of every enemy's
--- own reach and not a spot the danger engine calls deadly; nil: there is none now.
+-- reach and not up against a nest; nil: there is none now.
 function M.far_side(e, t)
   local foe = enemies.nearest(e.surface, e.force, t.position, FARTHEST)
   if not foe then return nil end
   local dx, dy = t.position.x - foe.position.x, t.position.y - foe.position.y
   local d, back = math.max(math.sqrt(dx * dx + dy * dy), 0.1), e.reach_distance - 2 -- (a floor: one standing on its centre)
   local at = {x = t.position.x + dx / d * back, y = t.position.y + dy / d * back}
-  if danger.assess(e.surface, at, e.force).level ~= "deadly" and open_way(e, e.position, at) then return at end
+  if not enemies.any_near(e.surface, e.force, at, NEST, {"unit-spawner"}) and open_way(e, e.position, at) then return at end
 end
 
 -- What the engineer's best loaded gun adds against `enemies` (nothing with a blast: not fired among its own turrets).
@@ -77,15 +79,10 @@ end
 -- A gun that covers the turret wants a safe side. Units are come through by the engineer's own guns (combat/match.lua) or by
 -- the turrets once loaded; what can't be read of one is a no.
 function M.ask(rec, e, t, ammo, turrets)
-  local units, gun = {}, nil
+  local units, gun = {}, how_near.may(e, t.position, "reload").thing
   for _, foe in ipairs(enemies.near(e.surface, e.force, t.position, FARTHEST)) do
     local d = util.distance(foe.position, t.position)
-    if enemies.is_roaming(foe.type) then
-      if d <= NEAR then units[#units + 1] = foe end
-    else
-      local range, attacks = range_of(foe)
-      if attacks and d <= range + CLEAR then gun = foe end
-    end
+    if enemies.is_roaming(foe.type) and d <= NEAR then units[#units + 1] = foe end
   end
   if gun then
     local from = M.far_side(e, t)

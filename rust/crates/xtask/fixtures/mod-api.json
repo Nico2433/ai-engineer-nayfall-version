@@ -1170,6 +1170,7 @@
     "may": "function",
     "mine": "number",
     "outrun": "function",
+    "reach": "function",
     "replace": "number",
     "rest": "function",
     "rested": "function",
@@ -1194,6 +1195,7 @@
     "way_round": "function"
   },
   "calm_walk": {
+    "MARGIN": "number",
     "carries": "function",
     "estimate": "function",
     "reached": "function"
