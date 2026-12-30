@@ -562,6 +562,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         "armtwice",
         "armagain",
         "armsome",
+        "armslow",
         "armready",
         "kitmade",
         "armmade",
