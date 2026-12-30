@@ -322,6 +322,7 @@ function P.init(M, shared)
   -- Paused (or `status`, PAUSED_BY_OWNER): taken up again where it was (M.take_up). A farm lets go of its tower. `by`: who
   -- did, kept on the goal: "autopilot" (its switch, a block on the bus), else a player (a save without it too).
   function M.pause(id, goal, status, by)
+    if goal.status == "PAUSED" and not status then goal.paused_by = by or "player" return end -- (paused already: by whom changes)
     goal.paused_from, goal.status, goal.paused_by = goal.status, status or "PAUSED", by or "player"
     goal_kinds.release(goal)
     end_work(id, goal)
