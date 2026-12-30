@@ -120,7 +120,7 @@ M.KEYS = {
   pairing_seq = {"net/bridge_app"},
   parts = {"knowledge/parts"},
   ["parts.tiles"] = {"knowledge/parts", "surface_name"},
-  path_requests = {"job/jobs_walking", "*", "=engineer", always = true},
+  path_requests = {"crew/motion", "*", "=engineer", always = true},
   pilots = {"crew/vehicle_route"},
   pollution_read = {"auto/pollution"}, -- the tick one was read: one a tick
   pings = {"crew/marks", "engineer", "#index=player,surface=surface_name"},

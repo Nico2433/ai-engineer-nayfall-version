@@ -73,7 +73,7 @@ pub(super) const ROWS: &[Row] = &[
     ("seat", r"[.:](?:set_driver|set_passenger)\b", "v.set_driver(nil)", "crew/vehicle_route", "who sits where is crew/vehicle_route's: ask route.seat, or engineer.leave_vehicle"),
     ("evade", r#"\bkind="evade""#, r#"{kind="evade"}"#, "combat/defense_reaction", "getting out of a fight is the reaction's to start: ask it (defense.look, defense.fall_back)"),
     ("refuge", r"\bsafe_spot\(|\brefuge\((?:rec|e)\b", "job.safe=safe_spot(rec)", "knowledge/refuge", "where to run from what is on the engineer is knowledge/refuge's to say: ask refuge.of"),
-    ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
+    ("path", r"\brequest_path\b", "s.request_path{}", "crew/motion", "a path is asked by crew/motion (motion.ask), for job/jobs_walking's walks and crew/vehicle_route's drives"),
     ("walk-no", r#"\b(?:refused_by_gun|guns_refused)\b|[:.](?:find|match)\([^\n]*["'][^\n]*(?:reaches (?:that place|the way)|too dangerous for|too close to build|No path to|couldn't walk)"#, r#"why:find("reaches the way",1,true)"#, "job/jobs_walking", "why a walk was refused is in its no (util.walk_no, job.no): read its code, never its words"),
     // Building and taking down.
     ("ground", r"\bgeometry\.in_the_way\(|\bgoals\.reservation\(", "goals.reservation(rec,s,box)", "job/ground", "what keeps a building from a spot is GROUND's to say: ask ground.at"),

@@ -18,6 +18,9 @@ local function holder(v, mine)
   end
 end
 
+-- Its own targeting, with a gunner and without, on or off: what a holder switches.
+function M.set(v, on) v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = on, auto_target_without_gunner = on} end
+
 -- What a new holder `mine` remembers as the owner's setting.
 function M.owners(v, mine)
   local other = holder(v, mine)

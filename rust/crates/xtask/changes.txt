@@ -17,8 +17,6 @@
 1 insert crew/engineer_kit: the starting kit
 1 insert knowledge/parts: hands back to a rebuilt part what it held
 1 insert tool/tools_cheat: a cheat gives items: its whole point
-1 spider-aim combat/clear_fleet: a fleet switches its spidertrons itself (mend L5)
-1 spider-aim combat/defense_vehicle: the defense switches its own vehicle itself (mend L5)
 1 spill compat/lignumis: drops what its own swap couldn't carry over
 1 spill job/feed: drops what neither the furnace nor the pack takes
 1 spill crew/roster: drops a removed engineer's things by the chest

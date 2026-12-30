@@ -114,7 +114,7 @@ local function set_aim(rec, v, on)
     if not ok then return false end
     rec.defense.aim = {vehicle = v, was = was}
   end
-  return (pcall(function() v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = on, auto_target_without_gunner = on} end))
+  return (pcall(spider_aim.set, v, on))
 end
 -- Moves up to `n` of `name` into `slot`, the trunk's first (then the pack).
 local function load_slot(trunk, main, slot, name, n)
