@@ -367,7 +367,7 @@ function P.mend(b, rec, goal)
   if m.tries >= TRIES then
     if not m.told then
       gui.note(rec.id, b.goal .. " block: " .. #lost .. " of its destroyed parts aren't built again" ..
-        (b.job_error and (" (" .. b.job_error .. ")") or "") .. ". Bring them to a chest you give me")
+        (b.job_error and (" (" .. words.say(b.job_error) .. ")") or "") .. ". Bring them to a chest you give me")
     end
     m.tries, m.told = 0, true
     return
