@@ -306,7 +306,7 @@ end
 local function verdict(line, S)
   if S.feedless > 0 or (S.far > 0 and S.tries == 0) then
     -- (No fuel patch near a row's head, or none a feeder could be built to: the chest can't keep it in either.)
-    return nil, "NO_FUEL_SITE", {code = "line_no_fuel_site", because = line.over_budget or "nil", resource = line.fuel_resource,
+    return nil, "NO_FUEL_SITE", {code = "line_no_fuel_site", because = line.over_budget, resource = line.fuel_resource,
       window = FEED_WINDOW, feedless = S.feedless > 0 and S.feedless or nil, far = S.far, drills = line.fuel_drills}
   end
   if S.cold > 0 then
