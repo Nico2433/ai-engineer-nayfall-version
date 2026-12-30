@@ -284,8 +284,10 @@ function P.init(M, shared)
   -- Some of a stopped goal's bill brought: what it still says to bring is what is still short. Nobody is told again.
   function M.restate_bill(rec, goal, bill)
     local was, short = goal.brought, M.short_of(rec, bill) -- (kept by M.block; a goal from before has none: its sentence stays)
-    if was and short[1] then
-      goal.reason = "NO_INGREDIENT: " .. words.say({code = "bring_parts", because = was.because, parts = short}) .. (was.tail or "")
+    local b = M.blocked_by(goal, "NO_INGREDIENT")
+    if was and b and short[1] then
+      b.text = words.say({code = "bring_parts", because = was.because, parts = short}) .. (was.tail or "")
+      goal.reason = b.code .. ": " .. b.text
     end
   end
 
