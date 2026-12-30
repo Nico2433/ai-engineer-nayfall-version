@@ -25,6 +25,7 @@ local M = shared.facade
 local kinds = shared.kinds
 local state = shared.state
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local geometry = require("scripts.core.geometry")
 local gone = require("scripts.core.gone")
 local chain = require("scripts.core.job_chain")
@@ -498,6 +499,15 @@ function M.describe(rec)
   return d
 end
 
+-- A vehicle it drove destroyed `entity` of its force's: gone with the blow, so on no repair list. Kept by name and place for a job's
+-- end to say.
+function M.note_broke(rec, entity)
+  local war = rec.defense or {}
+  rec.defense = war
+  war.broke = war.broke or {}
+  war.broke[#war.broke + 1] = {name = entity.name, x = entity.position.x, y = entity.position.y}
+end
+
 local function end_job(rec, job, ok, result)
   local churned = churn.judge(rec, job, ok)
   if churned then ok, result, job.no = false, churned, nil end
@@ -529,6 +539,17 @@ local function end_job(rec, job, ok, result)
     return
   end
   if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end
+  -- What a vehicle it drove destroyed, said with the end of a job that is told, arrived or not (the ends above tell the model nothing).
+  local broke = rec.defense and rec.defense.broke
+  if broke then
+    rec.defense.broke = nil
+    local said = words.say({code = "vehicle_broke", things = broke})
+    if not ok then result = (type(result) == "table" and result.message or tostring(result)) .. ". " .. said
+    else
+      if type(result) ~= "table" then result = {done = result} end
+      result.destroyed = said
+    end
+  end
   if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
   util.emit(rec.id, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil,

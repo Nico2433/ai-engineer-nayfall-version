@@ -69,6 +69,7 @@ function M.vehicle_hit(entity, event)
       rec.defense = d
       places.damaged(entity)
       d.hit_by_vehicle = (d.hit_by_vehicle or 0) + 1
+      if event.final_health <= 0 then jobs.note_broke(rec, entity) end
     end
   end
 end
