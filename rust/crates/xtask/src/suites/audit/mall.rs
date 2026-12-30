@@ -235,6 +235,13 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         case(server, "mall_bill", &format!("{BILL} {KIT_PASS}")).await?;
     }
 
+    // Part of what a stopped goal asks for is brought, not all: what it still says to bring is what is still short.
+    if wanted("bill_stale") {
+        case(server, "bill_stale", &format!("{BILL} f.recipes.inserter.enabled = false goal({{status = 'ACTIVE'}}) local g = storage.goals[rec.id].list[1] mod('goals').block_bill(rec, g, 'needs inserter', {{inserter = 6}}) assert(g.reason:find('6 inserter', 1, true), g.reason) e.insert{{name = 'inserter', count = 4}} storage.goals[rec.id].replan_at = 0")).await?;
+        wait_ticks(server, 90).await?;
+        case(server, "bill_stale", "local g = storage.goals[rec.id].list[1] assert(g.status == 'BLOCKED' and g.reason:find('(2 inserter)', 1, true), g.status .. ' ' .. tostring(g.reason)) storage.goals = {} e.clear_items_inside() f.recipes.inserter.enabled = true").await?;
+    }
+
     // It dies with machines of the mall standing and its things are lost: brought the parts, it finishes that mall where it
     // stands (it built a whole second one beside it).
     // Brought exactly what it says, the finished parts and more (not the list's: any of them), or half of them and the makings of the rest.

@@ -473,11 +473,7 @@ function P.init(M, shared)
 
   -- Blocked for parts: `why`, and what of `bill` isn't held now.
   function M.block_bill(rec, goal, why, bill)
-    local short = {}
-    for _, name in ipairs(sorted.keys(bill)) do
-      local n = bill[name] - rec.entity.get_item_count(name)
-      if n > 0 then short[#short + 1] = n .. " " .. name end
-    end
+    local short = M.short_of(rec, bill)
     rec.unlock_short = {bill = bill, tick = game.tick}
     M.block(rec, goal, "NO_INGREDIENT", {code = "bring_parts", because = why, parts = short})
   end
@@ -540,7 +536,10 @@ function P.init(M, shared)
       -- (Blocked for want of what still can't be had, `b.bill`: planned again it would only be refused again. A block saved
       -- before the bill was kept names one item, `b.item`.)
       local bill = b.bill and M.parts_left(rec, goal) or b.bill or b.item and {[b.item] = 1}
-      if bill and not M.can_have(rec, bill, gathers) then return false end
+      if bill and not M.can_have(rec, bill, gathers) then
+        M.restate_bill(rec, goal, bill)
+        return false
+      end
       if WAKES[b.code] == "site" then site = b.code
       elseif WAKES[b.code] or b.bring then return true end
     end

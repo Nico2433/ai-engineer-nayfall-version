@@ -11,6 +11,8 @@ local by_type = require("scripts.core.built")
 
 local mined_out = require("scripts.production.mined_out")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
+local sorted = require("scripts.core.sorted")
+local words = require("scripts.words.init")
 
 local P = {}
 
@@ -267,6 +269,22 @@ function P.init(M, shared)
       if not b.silent then texts[#texts + 1] = b.code .. ": " .. b.text end
     end
     goal.status, goal.reason, goal.blockers, goal.bill = "BLOCKED", table.concat(texts, "; "), list, nil
+  end
+
+  -- What of `bill` the pack doesn't hold, said as "4 inserter".
+  function M.short_of(rec, bill)
+    local short = {}
+    for _, name in ipairs(sorted.keys(bill)) do
+      local n = bill[name] - rec.entity.get_item_count(name)
+      if n > 0 then short[#short + 1] = n .. " " .. name end
+    end
+    return short
+  end
+
+  -- Some of a stopped goal's bill brought: what it still says to bring is what is still short. Nobody is told again.
+  function M.restate_bill(rec, goal, bill)
+    local head, short = (goal.reason or ""):match("^(.*); bring ore, plates, or the parts themselves %b()$"), M.short_of(rec, bill)
+    if head and short[1] then goal.reason = words.say({code = "bring_parts", because = head, parts = short}) end
   end
 
   function M.blocked_by(goal, code)
