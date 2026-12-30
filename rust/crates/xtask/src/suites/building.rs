@@ -6,6 +6,7 @@ mod big;
 mod farm;
 mod goal;
 mod hand;
+mod mend;
 mod mine;
 mod ring;
 mod site;
@@ -20,7 +21,7 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 57] = [
+pub(super) const CASES: [(&str, &str, bool); 58] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
     ("stagerows", "ok", false),
@@ -40,6 +41,7 @@ pub(super) const CASES: [(&str, &str, bool); 57] = [
     ("minetaken", "beside it", false),
     ("farmspot", "refused, goal named", true),
     ("farmtaken", "names it, goes on", true),
+    ("blocktaken", "stays taken", false),
     ("lostblock", "forgotten", false),
     ("quality", "uncommon", true),
     ("settings", "filter", false),
@@ -248,6 +250,7 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "goalspot" => site::goal_spot(server).await,
             "farmspot" => farm::farm_spot(server).await,
             "farmtaken" => farm::farm_taken(server).await,
+            "blocktaken" => mend::block_taken(server).await,
             "ownsmelt" => site::own_smelt(server).await,
             "drillchest" => site::drill_chest(server).await,
             "ownspot" => site::own_spot(server).await,
