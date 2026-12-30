@@ -11,11 +11,16 @@
 -- It yields to the AI: it only acts while the engineer has no other job and the AI isn't in a turn, so
 -- the owner's requests come first. Every decision looks at the world again, so a step cut short is picked
 -- up again.
+local words = require("scripts.words.init")
+local classes = require("scripts.words.classes")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
 local where = require("scripts.core.where")
 local jobs = require("scripts.job.jobs")
+local crafts = require("scripts.crew.crafts")
+local stopped = require("scripts.crew.stopped")
+local engineer = require("scripts.crew.engineer")
 require("scripts.crew.triggers")
 require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
@@ -207,13 +212,8 @@ function M.idle_stamp(rec)
   return (storage.stir or 0) .. "|" .. surface .. "|" .. goals.layout_rev(surface) .. (rec.entity.vehicle and "|seated" or "")
 end
 
--- What a decision says while a search it asked for still goes on: these exact phrases, a new one is added here.
-local SEARCHING = {"planning the ", "looking for a clear spot", "looking for a shore", "looking through the base for "}
-
 local function searching(rec, why)
-  for _, phrase in ipairs(why and SEARCHING or {}) do
-    if why:find(phrase, 1, true) then return true end
-  end
+  if classes.is(why, "searching") then return true end
   for _, x in ipairs(storage.outpost_turn and storage.outpost_turn.q or {}) do
     local mine = tostring(x[1]):match("^(%d+):(.*)$")
     if mine and tonumber(mine) == rec.id and x[1] ~= rec.id .. ":lines" then return true end
@@ -228,7 +228,7 @@ end
 function M.back_off(rec, why)
   local s = state(rec)
   if searching(rec, why) then s.idle = nil return end
-  local kind = tostring(why):gsub("%d+", "#")
+  local kind = classes.kind(why)
   local was = s.idle
   local wait = was and was.kind == kind and math.min(was.wait * 2, M.IDLE_MAX) or M.IDLE_MIN
   s.idle = {kind = kind, wait = wait, till = game.tick + wait, stamp = M.idle_stamp(rec), looked = game.tick, built = util.built_rev(rec.entity.force, rec.entity.surface)}
@@ -293,16 +293,17 @@ local function run(eid, rec, keep_busy)
   -- (Asked again now that the base is known: the first answer had nothing to look at.)
   s.route = M.route(rec)
   vanilla = s.route == "vanilla"
-  -- (The turrets' upkeep takes turns with keep-busy's own jobs: defense_upkeep.)
-  if keep_busy and defense.upkeep_turn(rec) then return end
+  -- (The turrets' upkeep takes turns with keep-busy's own jobs: job/jobs_break.)
+  if keep_busy and jobs.upkeep_turn(rec, defense.try_upkeep) then return end
   local w = survey(rec)
   s.stands = {surface = rec.entity.surface.name, force = rec.entity.force.name, count = w.count} -- (for the other engineers: build_order's shared)
   s.progress = vanilla and progress(rec, w) or nil
   -- (Who `mine` decides for, within this call only: never kept past it.)
   local action, why = util.during(M, "deciding", rec, decide, rec, w, keep_busy)
   if not action then
-    if why and not why:find("%d") then note(rec, why) end
-    s.status = why
+    local said = why and words.say(why)
+    if said and not said:find("%d") then note(rec, said) end
+    s.status = said
     M.back_off(rec, why)
     return
   end
@@ -606,6 +607,17 @@ function M.reset(rec, on)
   M.milestones.forget(rec.id, true)
 end
 
+-- Keep-busy of engineer `id` on or off (the chat's window and its line are bridge_chat.switch_busy's).
+function M.switch(id, on)
+  storage.keep_busy = storage.keep_busy or {}
+  storage.keep_busy[id] = on or nil
+  local rec = engineer.rec(id) -- (dead too: what a stop held is let go by switching on)
+  if rec then
+    if on then stopped.let_go(rec); crafts.resume(rec) end
+    M.reset(rec, on)
+  end
+end
+
 -- For the app's poll: whether the build order or a goal still has work to do (so the AI isn't woken to pick some).
 function M.active(eid, rec)
   if not rec then return false end
@@ -688,6 +700,7 @@ function M.starter(rec, w)
   if big and burn == "coal" then wanted[#wanted + 1] = {kind = "loop", ore = "coal", target = 2, label = "coal loop"} end
   for _, goal in ipairs(later) do wanted[#wanted + 1] = goal end
   local function give_up(why)
+    why = words.say(why)
     -- (No drills: the next source, or what to ask for: supply says, as before they were ordered.)
     local lacks, other = {}, true
     for _, o in ipairs(st.ores) do
@@ -723,7 +736,7 @@ function M.starter(rec, w)
         action.starter_order = true
         action.describe = "for your " .. st.order.kind .. ": " .. action.describe
       end
-      return action, why and ("for your " .. st.order.kind .. ": " .. why) or nil
+      return action, why and ("for your " .. st.order.kind .. ": " .. words.say(why)) or nil
     end
   end
   rec.starter = nil

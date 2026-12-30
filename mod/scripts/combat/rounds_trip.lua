@@ -40,7 +40,7 @@ local function takes(rec, e)
   for _, w in ipairs(kit.fetch_plan(rec, nil, nil, from)) do
     local item = prototypes.item[w.item]
     if item.type == "ammo" and cats[item.ammo_category.name] then
-      if how_near.trip(e, w, false) then return nil end
+      if not how_near.may(e, w, "trip", {asked = true}).go then return nil end
       steps[#steps + 1] = {action = "take", item = w.item, count = w.count, x = w.x, y = w.y, expect_unit = w.unit, tag = "kit"}
     end
   end

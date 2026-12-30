@@ -61,7 +61,7 @@ pub(super) const ROWS: &[Row] = &[
     ("steps", r"\bmotion\.(?:step|along)\(", "motion.step(rec,d)", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction crew/engineer_body", "a walk is asked of job/jobs_walking (engineer.halt stops): only a fight or a box it can't path out of steps by itself"),
     ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "the trigger has one writer: ask engineer.aim"),
     ("gun-in-hand", r"\.selected_gun_index=[^=]", "e.selected_gun_index=i", "crew/engineer_reflex", "the gun in hand has one writer: ask engineer.aim"),
-    ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/kit*", "what is loaded in a gun is the kit's: a fight tells it what it holds (kit.hold)"),
+    ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/wear", "what is loaded in a gun has one hand: a fight tells it what it holds (kit.hold)"),
     ("gear-choice", r"\barms\.(?:pick|supply|craftable|makeable|in_chests|gun_value|crowd_value)[({]", "arms.pick{cats=c}", "combat/gear* knowledge/arms", "which gun and which ammo is GEAR's to say: ask combat/gear"),
     ("feed-table", r"\bfeed_decide\b", "require(x.feed_decide)", "job/feed*", "the working-out is asked through job/feed alone"),
     // Which fuel a burner is given: FEED's. What a plan counts on and a vehicle's own choice are counted.
@@ -73,7 +73,7 @@ pub(super) const ROWS: &[Row] = &[
     ("seat", r"[.:](?:set_driver|set_passenger)\b", "v.set_driver(nil)", "crew/vehicle_route", "who sits where is crew/vehicle_route's: ask route.seat, or engineer.leave_vehicle"),
     ("evade", r#"\bkind="evade""#, r#"{kind="evade"}"#, "combat/defense_reaction", "getting out of a fight is the reaction's to start: ask it (defense.look, defense.fall_back)"),
     ("refuge", r"\bsafe_spot\(|\brefuge\((?:rec|e)\b", "job.safe=safe_spot(rec)", "knowledge/refuge", "where to run from what is on the engineer is knowledge/refuge's to say: ask refuge.of"),
-    ("path", r"\brequest_path\b", "s.request_path{}", "job/jobs_walking crew/vehicle_route", "a path is asked by the two that move: job/jobs_walking, crew/vehicle_route"),
+    ("path", r"\brequest_path\b", "s.request_path{}", "crew/motion", "a path is asked by crew/motion (motion.ask), for job/jobs_walking's walks and crew/vehicle_route's drives"),
     ("walk-no", r#"\b(?:refused_by_gun|guns_refused)\b|[:.](?:find|match)\([^\n]*["'][^\n]*(?:reaches (?:that place|the way)|too dangerous for|too close to build|No path to|couldn't walk)"#, r#"why:find("reaches the way",1,true)"#, "job/jobs_walking", "why a walk was refused is in its no (util.walk_no, job.no): read its code, never its words"),
     // Building and taking down.
     ("ground", r"\bgeometry\.in_the_way\(|\bgoals\.reservation\(", "goals.reservation(rec,s,box)", "job/ground", "what keeps a building from a spot is GROUND's to say: ask ground.at"),

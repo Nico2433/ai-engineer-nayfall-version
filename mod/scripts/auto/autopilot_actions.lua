@@ -59,11 +59,11 @@ local function visits_to(rec, places)
     if asked[key] == nil then
       local m = middles[key]
       local spot = m and {x = m.x / m.n, y = m.y / m.n} or at
-      local level, v = how_near.walk(rec.entity, spot)
+      local may = how_near.may(rec.entity, spot, "work")
       asked[key] = true
-      if level == "death" then
+      if not may.go then
         asked[key] = "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: walking there is sure death (" ..
-          (v.units + v.guns + v.unknown) .. " enemies). I go back once it's safe."
+          (may.v.units + may.v.guns + may.v.unknown) .. " enemies). I go back once it's safe."
         local s = state(rec)
         if game.tick - (s.left_for_death or -LEFT_SAID) >= LEFT_SAID then tell(rec, asked[key]) end
         s.left_for_death = game.tick

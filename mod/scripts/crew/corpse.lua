@@ -14,7 +14,7 @@ local how_near = require("scripts.knowledge.calm")
 local stopped = require("scripts.crew.stopped")
 local M = {}
 
-local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
+local RECHECK = deaths.RECHECK
 local DAWN_RECHECK = 10 * 60 -- ticks between looks while a trip waits for the lightning to stop
 local LAST_CALL = 3 * 60 -- seconds
 
@@ -106,8 +106,9 @@ function M.tick()
             c.next_check = game.tick + RECHECK
             break
           end
-          local stop, odds, why = how_near.trip(e, c.entity.position, true, c.tried)
-          if not stop then
+          local trip = how_near.may(e, c.entity.position, "trip", {died = c.tried})
+          local stop, odds, why = trip.code, trip.v, trip.words
+          if trip.go then
             local ok, err = pcall(jobs.start, rec, "recover", {quiet = true, corpse = c.entity, odds = odds})
             if not ok then util.unexpected("job recover", err) end
             if ok then
@@ -130,26 +131,6 @@ function M.tick()
       end
     end
   end)
-end
-
--- A trip started by the mod (quiet) ending: told in the window and, without waking the AI, to the app.
-jobs.on_quiet_finished = function(rec, job, ok, result)
-  if ok and result.needs_room then
-    gui.tell(rec, result.needs_room)
-    if result.recovered > 0 then util.emit(rec.id, "corpse_recovered", {recovered = result.recovered, note = result.needs_room, told_owner = true})
-    else util.emit(rec.id, "corpse_failed", {reason = result.needs_room, told_owner = true}) end
-  elseif ok then
-    gui.tell(rec, {"ai-engineer-chat.corpse-got", result.recovered})
-    util.emit(rec.id, "corpse_recovered", {recovered = result.recovered, told_owner = true})
-  else
-    local c = job.corpse and deaths.find(rec, job.corpse)
-    if c then
-      local gun = job.turned and job.turned.gun or job.no and job.no.code == "gun" and job.no.by
-      c.next_check, c.warned, c.gun = game.tick + RECHECK, true, gun and {x = gun.x, y = gun.y} or nil
-    end
-    gui.tell(rec, {"ai-engineer-chat.corpse-missed", tostring(result)})
-    util.emit(rec.id, "corpse_failed", {reason = result, told_owner = true})
-  end
 end
 
 return M

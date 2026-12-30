@@ -6,6 +6,8 @@ local enemies = require("scripts.core.enemies")
 local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.knowledge.arms")
 local faster = require("scripts.knowledge.faster")
+local calm = require("scripts.knowledge.calm")
+local calm_round = require("scripts.knowledge.calm_round")
 local M = {}
 
 local RANGED = 4
@@ -38,6 +40,7 @@ M.outruns = outruns
 local BESIDE = 12 -- tiles: at home, this near they are on it; a turret this near covers it
 local FAR = 250
 M.FAR = FAR
+local PLACE = 30 -- tiles: turrets this near stand in one place
 -- Whether they are between the body and `at`: more than half of them are ahead on that way and nearer to the body than it is.
 -- (Asked of every turret in reach: arithmetic on `spots`, not reads.)
 local function between(e, at, list)
@@ -56,14 +59,20 @@ local function between(e, at, list)
   end
   return false
 end
--- Where they stand, read once a decision: all of them, and those that don't catch it.
+-- Where they stand, read once a decision: all of them, and those that don't catch it; each list's `walkers`, without the worms
+-- and enemy guns.
 local function spots(e, list)
-  local all, slow, catches = {}, {}, {}
-  for i, en in ipairs(list) do
+  local all, slow, catches = {walkers = {}}, {walkers = {}}, {}
+  local function add(to, at, walks)
+    to[#to + 1] = at
+    if walks then to.walkers[#to.walkers + 1] = at end
+  end
+  for _, en in ipairs(list) do
     local name = en.name
     if catches[name] == nil then catches[name] = outruns(e, en) end
-    all[i] = {position = en.position}
-    if not catches[name] then slow[#slow + 1] = all[i] end
+    local at, walks = {position = en.position}, not enemies.is_gun(en.type)
+    add(all, at, walks)
+    if not catches[name] then add(slow, at, walks) end
   end
   return all, slow
 end
@@ -96,10 +105,58 @@ local function open_way(e, held, list)
   end
   return ahead(e, heading), heading
 end
+local ROUNDS = 4 -- worms and guns gone round on one way
+-- The way to `at` round the worms and guns that reach the straight line: {where it stands, points to go by, `at`}; nil: none does.
+-- Inside one's reach there is no way round it: straight.
+local function round(e, at)
+  local legs = {{x = e.position.x, y = e.position.y}, {x = at.x, y = at.y}}
+  for _ = 1, ROUNDS do
+    local found
+    for i = 1, #legs - 1 do
+      local a, b = legs[i], legs[i + 1]
+      local d, line = util.distance(a, b), {}
+      for k = 0, math.ceil(d) do line[#line + 1] = {position = geometry.toward(a, b, math.min(k, d))} end
+      local by = calm_round.way_round(e.surface, e.force, line, a, b)
+      if by then
+        table.insert(legs, i + 1, e.surface.find_non_colliding_position("character", by, 8, 0.5) or by)
+        found = true
+        break
+      end
+    end
+    if not found then break end
+  end
+  return #legs > 2 and legs or nil
+end
+-- How long the way to `at` is: round what stands on it, else straight.
+local function length(e, at)
+  local legs = round(e, at)
+  if not legs then return util.distance(e.position, at) end
+  local sum = 0
+  for i = 2, #legs do sum = sum + util.distance(legs[i - 1], legs[i]) end
+  return sum
+end
+-- The first point to go by on the way round to `at`, or nil.
+function M.by(e, at)
+  local legs = round(e, at)
+  return legs and legs[2]
+end
+-- Whether the way round to `at` is sure death. A straight way is nobody's to judge here: they are on it wherever it runs.
+local function deadly(e, at)
+  local legs = round(e, at)
+  return legs ~= nil and calm.way(e, at, {path = legs, bare = true}) == "death"
+end
+
+-- Whether those of `way` on the way to `at` bar it. Worms and guns alone don't, where there is a way round them; with none (it
+-- or the place inside one's reach) they do, or it ran through them.
+local function bars(e, at, way)
+  if not between(e, at, way) then return false end
+  return between(e, at, way.walkers) or round(e, at) == nil
+end
+
 -- Whether the turret `t` is no place to go now, and why, by those on the way to it (`way`: all of them, or only the slow).
 local function barred(e, left, t, all, way)
-  if not left then return util.distance(e.position, t.position) > BESIDE and between(e, t.position, way) and "between" or nil end
-  if between(e, t.position, way) then return "between" end
+  if not left then return util.distance(e.position, t.position) > BESIDE and bars(e, t.position, way) and "between" or nil end
+  if bars(e, t.position, way) then return "between" end
   local near = geometry.nearest(all, t.position)
   return near ~= nil and util.distance(t.position, near.position) < util.distance(e.position, near.position) and "on it" or nil
 end
@@ -110,15 +167,37 @@ local function search(e, left, gone, all, slow)
   if left and #slow < #all then tries = {{all, 60}, {all, FAR}, tries[1], tries[2]} end
   for _, try in ipairs(tries) do
     local way, within = try[1], try[2]
-    local best, nearest
-    for _, t in ipairs(arms.defenders(e.surface, e.force, e.position, within)) do
+    local near = {}
+    for i, t in ipairs(arms.defenders(e.surface, e.force, e.position, within)) do
       local d = util.distance(e.position, t.position)
-      if (not nearest or d < nearest) and (d <= BESIDE and not left or not gone[t.unit_number])
-        and not barred(e, left, t, all, way) then
-        best, nearest = t, d
+      if d <= BESIDE and not left or not gone[t.unit_number] then near[#near + 1] = {t = t, d = d, i = i} end
+    end
+    local function before(a, b) return a.d < b.d or a.d == b.d and a.i < b.i end
+    table.sort(near, before)
+    -- (Three places at most are judged, PLACE apart: the turrets of one share their way.)
+    local refused, may, n = {}, {}, 1
+    while true do
+      -- (Nearest by the way there: round a worm it is longer than it looks, and what chases has that much longer. No way is
+      -- shorter than the straight line: one farther than that from the best way found isn't looked at.)
+      while near[n] and not (may[1] and before(may[1], near[n])) do
+        local c = near[n]
+        n = n + 1
+        if not barred(e, left, c.t, all, way) then
+          if #all > #all.walkers then c.d = length(e, c.t.position) end
+          local at = #may + 1
+          while at > 1 and before(c, may[at - 1]) do at = at - 1 end
+          table.insert(may, at, c)
+        end
+      end
+      local c = table.remove(may, 1)
+      if not c then break end
+      local other = geometry.nearest(refused, c.t.position)
+      if not other or util.distance(other.position, c.t.position) >= PLACE then
+        if not deadly(e, c.t.position) then return c.t end
+        refused[#refused + 1] = {position = c.t.position}
+        if #refused >= 3 then break end
       end
     end
-    if best then return best end
   end
 end
 

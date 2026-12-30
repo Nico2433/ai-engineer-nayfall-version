@@ -244,18 +244,9 @@ local function entity_at(surface, position, filter)
   end
 end
 
--- What `item` smelts into, when a furnace takes it (iron-ore -> iron-plate): by a recipe of it alone.
-local function smelts_into(force, item)
-  for _, name in ipairs(smelter.by_input(item)) do
-    local r = prototypes.recipe[name]
-    local out = #r.ingredients == 1 and handcraft.product(r)
-    if out and force.recipes[name] and force.recipes[name].enabled then return out end
-  end
-end
-
 P.SMELTING = SMELTING
 P.entity_at = entity_at
-P.smelts_into = smelts_into
+P.smelts_into = smelter.made_from
 P.sources_of = sources_of
 P.can_have = can_have
 

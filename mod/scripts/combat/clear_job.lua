@@ -6,6 +6,7 @@ local arms = require("scripts.knowledge.arms")
 local geometry = require("scripts.core.geometry")
 local marks = require("scripts.crew.marks")
 local enemies = require("scripts.core.enemies")
+local turret_filter = require("scripts.core.turret_filter")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
@@ -434,7 +435,10 @@ jobs.kinds.clear = {
   release = function(job)
     if job.volley then volley.release(job.volley) end
   end,
-  ended = function(job) if job.fleet then fleet.release(job) end end,
+  ended = function(job)
+    if job.fleet then fleet.release(job) end
+    turret_filter.off(job)
+  end,
   -- (A hunt it went on by itself, a sally: what it was doing goes on, and the sally told its own end.)
   finished = function(rec, job)
     if not job.sally then return false end

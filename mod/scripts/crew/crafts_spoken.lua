@@ -366,15 +366,21 @@ local function needs(e, name, count)
   return need
 end
 
--- Whether `count` crafts of `name` would take from the pack what a player's or the model's waiting orders still need. (The running
--- order's share is out of the pack already: crafts.available doesn't count on getting it back.)
-function M.ordered_away(rec, name, count)
+-- What a player's or the model's waiting orders still need of each item, {[item] = n}. (The running order's share is out of the pack
+-- already: crafts.available doesn't count on getting it back.)
+function M.waiting_uses(rec)
   local e, held = rec.entity, {}
   for _, o in ipairs(rec.crafts and rec.crafts.list or {}) do
     if o.by == "request" then
       for item, n in pairs(needs(e, o.recipe, o.count)) do held[item] = (held[item] or 0) + n end
     end
   end
+  return held
+end
+
+-- Whether `count` crafts of `name` would take from the pack what those orders still need.
+function M.ordered_away(rec, name, count)
+  local e, held = rec.entity, M.waiting_uses(rec)
   if not next(held) then return false end
   for item, n in pairs(needs(e, name, count)) do
     if held[item] and e.get_item_count(item) - held[item] < n then return true end

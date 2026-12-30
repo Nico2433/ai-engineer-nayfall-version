@@ -7,7 +7,6 @@
 -- Same modules, same order as before the split (load order matters for modules that stub each other).
 require("scripts.core.util")
 require("scripts.core.where")
-local enemies = require("scripts.core.enemies")
 require("scripts.core.containers")
 require("scripts.crew.engineer")
 require("scripts.crew.triggers")
@@ -177,22 +176,12 @@ function M.take_back(rec)
   end
 end
 
--- What a job set on the world that must not outlive it: the target filters a siege put on its support turrets (priority_targets and
--- ignore_unprioritised_targets) - the turrets would shoot only worms and nests for good. Called wherever a job ends: done, failed,
--- cancelled, replaced, the engineer dead.
+-- What a job holds in the world goes back wherever it ends: done, failed, cancelled, replaced, the engineer dead.
 function M.release(job)
   M.stop_moving(job)
   -- (What a kind holds as long as the job lasts, waiting or not, goes back now.)
   local kind = job and job.kind and kinds[job.kind]
   if kind and kind.ended then kind.ended(job) end
-  local list = job and job.siege and job.siege.filtered
-  if not list then return end
-  for _, t in ipairs(list) do
-    if t.valid then
-      pcall(enemies.clear_priorities, t)
-    end
-  end
-  job.siege.filtered = nil
 end
 
 function M.log(rec, tag, job)
@@ -443,7 +432,7 @@ local CLOCKS = {
   progress_at = "now", gave_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
   last_shot = "now",
   started = "on", began = "on", collect_since = "on", round_at = "on", under_since = "on",
-  tick = "left", begun = "left", checked = "left", best_tick = "left", begun = "left", released = "left", away = "left", robots_since = "left", created = "left",
+  tick = "left", begun = "left", checked = "left", best_tick = "left", begun = "left", released = "left", away = "left", robots_since = "left", created = "left", asked = "left",
   at = "left", first = "left", last = "left", -- (what the robots have had in hand: jobs_ghost_rules)
 }
 -- (A fight's are all of the second kind: the time a group, a siege or a look round may take.)
@@ -528,7 +517,6 @@ local function end_job(rec, job, ok, result)
     elseif job.task and M.on_task_finished then M.on_task_finished(rec, job, ok, result) end
     return
   end
-  if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end
   if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
   util.emit(rec.id, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil,

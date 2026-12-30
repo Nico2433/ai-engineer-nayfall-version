@@ -1,5 +1,6 @@
 -- The build order's next step: research (what the lab researches next), next_goal, later_steps, progress (the one number the log shows) and the gear crafting between steps.
 
+local classes = require("scripts.words.classes")
 local locate = require("scripts.core.where")
 local util = require("scripts.core.util")
 local research_own = require("scripts.production.research_own")
@@ -298,7 +299,7 @@ end
 -- science assembler use them).
 local function gears(rec, why)
   local e = rec.entity
-  if crafts.busy(rec) or (why and why:find("iron-plate", 1, true)) then return end
+  if crafts.busy(rec) or classes.mentions(why, "iron-plate") then return end
   local have = e.get_item_count(GEAR)
   if have >= GEAR_TARGET then return end
   local n = math.min(GEAR_BATCH, GEAR_TARGET - have, handcraft.count(e, GEAR))

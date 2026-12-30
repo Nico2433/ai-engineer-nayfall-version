@@ -54,7 +54,7 @@ const SKIP_TRIP: &str = "local goals = mod('goals') local goal = goals.get(0, 'g
     local a, why = mod('cells').decide(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H) \
     local plan = {} for _, st in ipairs(a and a.args.steps or {}) do plan[#plan + 1] = st.action .. ' ' .. tostring(st.item) .. ' x' .. tostring(st.count) .. ' at ' .. st.x end \
     if a then local info = a.info or {} info.what = a.describe mod('jobs').start(rec, a.kind, a.args, info) storage.m[1].set_recipe('copper-cable') end \
-    rcon.print(helpers.table_to_json{plan = plan, why = why, status = goal.status})";
+    rcon.print(helpers.table_to_json{plan = plan, why = why and mod('words.init').say(why), status = goal.status})";
 const SKIP_AFTER: &str = "local goal = mod('goals').get(0, 'g1') local o = {plates = {}, status = goal.status, reason = goal.reason and tostring(goal.reason.text or goal.reason), \
     waiting = goal.waiting and tostring(goal.waiting), checked = goal.parts_checked, tick = game.tick, fails = rec.auto.fails['goal:g1'], busy = rec.job ~= nil} \
     for i, m in ipairs(storage.m) do o.plates[i] = m.get_inventory(defines.inventory.crafter_input).get_item_count('iron-plate') + m.get_output_inventory().get_item_count('iron-gear-wheel') * 2 + m.products_finished * 2 end \
@@ -66,7 +66,7 @@ const SKIP_WAITS: &str = "local goal = mod('goals').get(0, 'g1') mod('jobs').can
     for i = 2, 3 do storage.m[i].get_inventory(defines.inventory.crafter_input).insert{name = 'iron-plate', count = 60} end \
     mod('cells').decide(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H) \
     local told = 0 for _, l in ipairs(rec.auto.log or {}) do if l.text:find('into the machine at', 1, true) then told = told + 1 end end \
-    rcon.print(helpers.table_to_json{status = goal.status, waiting = goal.waiting and goal.waiting.text, told = told})";
+    rcon.print(helpers.table_to_json{status = goal.status, waiting = goal.waiting and mod('words.init').say(goal.waiting.text), told = told})";
 
 /// A lab far off with no pack, the packs held, spitters about it: all in one tick, so nothing moves. The plan is read, not started.
 const SAFE: &str = "f.technologies['logistic-science-pack'].researched = false local tech = f.technologies['logistic-science-pack'] \
@@ -75,15 +75,15 @@ const SAFE: &str = "f.technologies['logistic-science-pack'].researched = false l
     s.create_entity{name = 'electric-energy-interface', position = {48, 4}, force = f} local foes = {} \
     for i = 0, 39 do local p = s.find_non_colliding_position('behemoth-spitter', {30 + i % 8 * 2, -8 + math.floor(i / 8) * 4}, 10, 0.5) \
       foes[#foes + 1] = s.create_entity{name = 'behemoth-spitter', position = p, force = 'enemy'} end \
-    local level, v = mod('knowledge.calm').walk(e, lab.position) rec.auto.left_for_death = nil local from = #(rec.auto.log or {}) \
+    local asked = mod('knowledge.calm').may(e, lab.position, 'work') local level, v = asked.code or 'safe', asked.v rec.auto.left_for_death = nil local from = #(rec.auto.log or {}) \
     local w = {labs = {lab}, burner_labs = {}, count = {}, red_labs = {}} \
     local ok, a, why = pcall(mod('cells').in_lab, rec, w, tech, mod('autopilot_helpers').H) \
     local plan = {} for _, st in ipairs(ok and a and a.args.steps or {}) do plan[#plan + 1] = st.action .. ' ' .. tostring(st.item) .. ' x' .. tostring(st.count) .. ' at ' .. st.x end \
     local ok2, a2 = pcall(mod('cells').in_lab, rec, w, tech, mod('autopilot_helpers').H) \
     local told = 0 for i, l in ipairs(rec.auto.log or {}) do if i > from and l.text:find('sure death', 1, true) then told = told + 1 end end \
-    local clock = helpers.create_profiler() for i = 1, 100 do mod('knowledge.calm').walk(e, lab.position) end clock.stop() \
-    for _, x in ipairs(foes) do x.destroy() end rcon.print({'', 'calm.walk 100 times with 40 foes: ', clock}) \
-    rcon.print(helpers.table_to_json{level = level, units = v and v.units, damage = v and math.floor(v.damage), pool = v and math.floor(v.pool), plan = plan, why = why, err = not ok and tostring(a) or nil, powered = lab.is_connected_to_electric_network(), told = told})";
+    local clock = helpers.create_profiler() for i = 1, 100 do mod('knowledge.calm').may(e, lab.position, 'work') end clock.stop() \
+    for _, x in ipairs(foes) do x.destroy() end rcon.print({'', 'calm.may 100 times with 40 foes: ', clock}) \
+    rcon.print(helpers.table_to_json{level = level, units = v and v.units, damage = v and math.floor(v.damage), pool = v and math.floor(v.pool), plan = plan, why = why and mod('words.init').say(why), err = not ok and tostring(a) or nil, powered = lab.is_connected_to_electric_network(), told = told})";
 
 /// The lab near and safe, its packs only in a chest the walk to is sure death, none carried. All in one tick: nothing moves.
 const FAR: &str = "f.technologies['logistic-science-pack'].researched = false local tech = f.technologies['logistic-science-pack'] \
@@ -92,7 +92,7 @@ const FAR: &str = "f.technologies['logistic-science-pack'].researched = false lo
     s.create_entity{name = 'substation', position = {-20, 4}, force = f} s.create_entity{name = 'electric-energy-interface', position = {-23, 4}, force = f} \
     for i = 0, 39 do local p = s.find_non_colliding_position('behemoth-spitter', {30 + i % 8 * 2, -8 + math.floor(i / 8) * 4}, 10, 0.5) \
       foes[#foes + 1] = s.create_entity{name = 'behemoth-spitter', position = p, force = 'enemy'} end \
-    local way, to = mod('knowledge.calm').walk(e, chest.position), mod('knowledge.calm').walk(e, lab.position) \
+    local C = mod('knowledge.calm') local way, to = C.may(e, chest.position, 'work').code or 'safe', C.may(e, lab.position, 'work').code or 'safe' \
     local from = #(rec.auto.log or {}) rec.auto.left_for_death = nil \
     local function steps(a) local t = {} for _, st in ipairs(a and a.args.steps or {}) do t[#t + 1] = st.action .. ' ' .. tostring(st.item) end return t end \
     local w = {labs = {lab}, burner_labs = {}, count = {}, red_labs = {}} \
@@ -100,7 +100,7 @@ const FAR: &str = "f.technologies['logistic-science-pack'].researched = false lo
     local told = 0 for i, l in ipairs(rec.auto.log or {}) do if i > from and l.text:find('sure death', 1, true) then told = told + 1 end end \
     local memory = mod('memory') local order for _, o in ipairs(memory.keeping(rec)) do order = o end \
     rec.keep_at, rec.own_view, storage.sources_seen = nil, nil, nil local k = mod('autopilot_keep').action(rec) \
-    local o = {way = way, to = to, lab = steps(a), why = why, told = told, keep = steps(k), note = order and order.keep.missing} \
+    local o = {way = way, to = to, lab = steps(a), why = why and mod('words.init').say(why), told = told, keep = steps(k), note = order and order.keep.missing} \
     for _, x in ipairs(foes) do x.destroy() end rcon.print(helpers.table_to_json(o))";
 
 /// With the three machines a fourth cell of the goal's that makes their plates: an empty furnace (no ore anywhere: no insert can make any).
@@ -115,7 +115,7 @@ const NONE_TRIP: &str = "local goals = mod('goals') local goal = goals.get(0, 'g
     local a, why = mod('cells').decide(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H) \
     local plan = {} for _, st in ipairs(a and a.args.steps or {}) do plan[#plan + 1] = st.action end \
     if a then local info = a.info or {} info.what = a.describe mod('jobs').start(rec, a.kind, a.args, info) end out.clear() \
-    rcon.print(helpers.table_to_json{plan = plan, why = why, status = goal.status})";
+    rcon.print(helpers.table_to_json{plan = plan, why = why and mod('words.init').say(why), status = goal.status})";
 
 /// Two burner drills on coal that drop into each other, coal carried.
 const LOOP_SET: &str = "for x = -11, -6 do for y = 4, 7 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 5000} end end \

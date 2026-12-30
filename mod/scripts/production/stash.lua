@@ -160,7 +160,7 @@ function M.decide(rec, w, h, avoid)
     if not (prototypes.item[M.CHEST] and prototypes.entity[M.CHEST]) then s.stashing = nil; return nil end
     local looking
     at, looking = spot(rec, s, h, avoid)
-    if looking then return nil, "looking for a clear spot for a storage chest" end
+    if looking then return nil, {code = "chest_spot_search"} end
     if not at then s.stashing = nil; return nil end
     local how, place, why = h.stage(rec, w, {label = "storage chest", places = {{M.CHEST, {position = at}}}, works = s.works, row = "try", as_stands = true})
     if how == "wait" then return place, why end

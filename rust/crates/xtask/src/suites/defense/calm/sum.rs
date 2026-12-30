@@ -166,7 +166,7 @@ async fn fetched(server: &Server) -> R<()> {
         )
         .await?;
     let said = format!("{:?} {}", got.result, got.error);
-    let figures = say(server, "local e=storage.engineers[0].entity local level,v=mod('knowledge.calm').walk(e,{x=200,y=0}) rcon.print(level..' '..math.floor(v.damage)..' of '..math.floor(v.pool))").await?;
+    let figures = say(server, "local e=storage.engineers[0].entity local may=mod('knowledge.calm').may(e,{x=200,y=0},'work') local v=may.v rcon.print((may.code or 'safe')..' '..math.floor(v.damage)..' of '..math.floor(v.pool))").await?;
     println!("calmfetch: {figures}; {said}");
     check!(
         case,
@@ -182,7 +182,7 @@ async fn said_of(server: &Server, end: u32, beside: u32) -> R<(String, f64)> {
         "local e=storage.engineers[0].entity local made={{}} \
          for _,g in ipairs({{{{{end},62,4}},{{{beside},30,20}}}}) do for i=1,g[1] do local at={{g[2]+((i-1)%6)*0.6,g[3]+math.floor((i-1)/6)*0.6}} \
            local u=e.surface.create_entity{{name='small-biter',position=at,force='enemy'}} u.disabled_by_script=true made[#made+1]=u end end \
-         local level,v=mod('knowledge.calm').walk(e,{{x=60,y=0}}) for _,u in ipairs(made) do u.destroy() end rcon.print(level..' '..v.damage)"
+         local may=mod('knowledge.calm').may(e,{{x=60,y=0}},'work') for _,u in ipairs(made) do u.destroy() end rcon.print((may.code or 'safe')..' '..may.v.damage)"
     ))
     .await?;
     println!("calmend: {end} at the end, {beside} beside: {got}");

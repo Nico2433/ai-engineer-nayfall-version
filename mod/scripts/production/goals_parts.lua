@@ -1,4 +1,5 @@
--- What a goal does without a part a player took out: paused when nothing can come of it, said, and taken up again.
+-- What a goal does without a part a player took out: paused when nothing can come of it, said, and taken up again. And what a
+-- goal another stands in for does: paused, and taken up when it is gone.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M).
 -- Which parts stand and who took one out is knowledge/parts.lua's, which puts a goal on its `watch`.
 
@@ -116,6 +117,24 @@ function P.init(M)
         pause_over(owner, goal, "the " .. part.name .. " at (" .. part.x .. "," .. part.y .. ") was taken out")
       end
     end
+  end
+
+  -- Another (`by`) makes what `goal` makes: paused as the autopilot's, saying `why`; its own reason is kept for after.
+  function M.stand_in(id, goal, by, why)
+    if goal.status ~= "PAUSED" then M.pause(id, goal, nil, "autopilot") end
+    goal.superseded, goal.reason_before, goal.reason = by, goal.reason, why
+    M.touch(goal, id)
+  end
+
+  -- What stood in for `goal` is gone: one a player didn't pause goes on (keep-busy's own once it is on: `busy`).
+  function M.stand_down(id, goal, busy)
+    -- (A save from before kept nobody: what stood in paused it.)
+    if goal.paused_by ~= "player" then
+      if goal.origin == "PLAYER" or busy then M.come_back(id, goal)
+      else goal.paused_by = "autopilot" end
+    end
+    goal.reason, goal.superseded, goal.reason_before = goal.reason_before, nil, nil
+    M.touch(goal, id)
   end
 
   -- A goal nothing can come of without what was just taken is paused; what was taken out is said once it has been quiet for a moment,

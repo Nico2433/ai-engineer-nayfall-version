@@ -48,6 +48,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("calmfew") {
         session.server(options(), few).await?;
     }
+    if wanted("calmkept") {
+        session.server(options(), kept).await?;
+    }
     if wanted("calmunread") {
         session.server(options(), unread).await?;
     }
@@ -347,7 +350,7 @@ async fn few(server: &Server) -> R<()> {
     // The same rounds in the pack and none in the gun: as good a gun, and nobody unarmed. No rounds at all: unarmed.
     let told: Value = serde_json::from_str(&modl(server, &format!(
         "local e={E} local C=mod('knowledge.calm') local to={{x=e.position.x+60,y=e.position.y}} local slot=e.get_inventory(defines.inventory.character_ammo)[1] \
-         local function look() local _,v=C.walk(e,to) return {{v and v.damage or -1, C.outrun(e,to) or ''}} end local out={{}} \
+         local function look() local v=C.may(e,to,'work').v return {{v and v.damage or -1, C.outrun(e,to) or ''}} end local out={{}} \
          slot.set_stack{{name='firearm-magazine',count=10}} out[1]=look() slot.clear() e.get_main_inventory().insert{{name='firearm-magazine',count=10}} out[2]=look() \
          e.get_main_inventory().remove{{name='firearm-magazine',count=10}} out[3]=look() rcon.print(helpers.table_to_json(out))"
     ))
@@ -357,6 +360,56 @@ async fn few(server: &Server) -> R<()> {
         case,
         told[0] == told[1] && told[1][1] == json!("") && told[2][1] != json!(""),
         "in the gun, in the pack, none at all: {told}"
+    );
+    Ok(())
+}
+
+/// What is about is kept: what turns up after an ask found nobody is seen once that answer is old (units half a second, what
+/// stands ten), and the next ask after it has gone says so.
+async fn kept(server: &Server) -> R<()> {
+    let case = "defense/calmkept";
+    stage(server, "small-biter", 0, 30, 0).await?;
+    let ask = format!(
+        "local e={E} local m=mod('knowledge.calm').may(e,{{x=e.position.x+60,y=e.position.y}},'work') rcon.print(m.code or 'safe')"
+    );
+    let before = modl(server, &ask).await?;
+    foes(server, "small-biter", 3, 30, 0).await?;
+    wait_ticks(server, 40).await?;
+    let units = modl(server, &ask).await?;
+    modl(
+        server,
+        "for _,u in pairs(storage.foes) do u.destroy() end storage.foes={} rcon.print(1)",
+    )
+    .await?;
+    let gone = modl(server, &ask).await?;
+    // (One an expansion puts down is told of by the game: seen at once.)
+    foes(server, "medium-worm-turret", 1, 30, 4).await?;
+    modl(
+        server,
+        "script.get_event_handler(defines.events.on_biter_base_built){entity=storage.foes[1]} rcon.print(1)",
+    )
+    .await?;
+    let settled = modl(server, &ask).await?;
+    modl(
+        server,
+        "for _,u in pairs(storage.foes) do u.destroy() end storage.foes={} rcon.print(1)",
+    )
+    .await?;
+    wait_ticks(server, 620).await?;
+    let quiet = modl(server, &ask).await?;
+    foes(server, "medium-worm-turret", 1, 30, 4).await?;
+    wait_ticks(server, 620).await?;
+    let worm = modl(server, &ask).await?;
+    let said = [before, units, gone, settled, quiet, worm].map(|s| s.trim().to_string());
+    check!(
+        case,
+        said[0] == "safe"
+            && said[1] != "safe"
+            && said[2] == "safe"
+            && said[3] != "safe"
+            && said[4] == "safe"
+            && said[5] != "safe",
+        "nobody, biters, gone, an expansion's worm, gone, a script's worm: {said:?}"
     );
     Ok(())
 }

@@ -276,7 +276,17 @@ local function craft(rec, args)
   end
   local wanted = args.count or 1
   crafts.unslot(e, args.recipe, wanted)
-  local can = handcraft.count(e, args.recipe)
+  -- (Not what the orders waiting already hold: the same craft asked twice needs its parts twice.)
+  local function craftable()
+    local low, high = 0, handcraft.count(e, args.recipe)
+    if not crafts.ordered_away(rec, args.recipe, high) then return high end
+    while low + 1 < high do
+      local mid = math.floor((low + high) / 2)
+      if crafts.ordered_away(rec, args.recipe, mid) then high = mid else low = mid end
+    end
+    return low
+  end
+  local can = craftable()
   -- What it wears counts when it may come off for this (crew/gear_swap.lua); when it may not and that is all there is, said.
   local worn = can < wanted and gear.ask(rec, args.recipe, wanted, args.worn) or nil
   if worn and worn.why and can == 0 then util.fail("Can't craft " .. args.recipe .. ": " .. gear.said(worn) .. ".") end
@@ -310,15 +320,15 @@ local function craft(rec, args)
     end
   end
   -- (What the kit or keep-busy is crafting may hold what it lacks: that gives way.)
-  if can < wanted and crafts.give_way_for(rec, args.recipe, wanted) then can = math.max(handcraft.count(e, args.recipe), of_worn) end
+  if can < wanted and crafts.give_way_for(rec, args.recipe, wanted) then can = math.max(craftable(), of_worn) end
   if can == 0 then
     local import = away()
     if import then util.fail(import) end
     local missing = {}
     local waiting = waiting_output(rec, FURTHER_RADIUS)
-    local chk, ctx = nil, {}
+    local chk, ctx, held = nil, {}, crafts.waiting_uses(rec)
     for _, i in ipairs(recipe.ingredients) do
-      local have = e.get_item_count(i.name)
+      local have = math.max(0, e.get_item_count(i.name) - (held[i.name] or 0))
       if have < i.amount then
         local w = waiting[i.name]
         local how = w and (w.count .. " are ready in machines: take them from " .. geometry.short_text(w.at[1]) ..

@@ -74,7 +74,7 @@ local function free(rec, s, other)
   local far = util.distance(e.position, s.position)
   -- (Out on an errand of its own that says where it set out from: that near the place it comes back too, where the way isn't death.)
   local from = job and job.errand_from
-  if far > NEAR and not (from and util.distance(from, s.position) <= NEAR and calm.walk(e, s.position) ~= "death") then return false, "it's " .. math.floor(far) .. " tiles off and I go " .. NEAR .. " at most" end
+  if far > NEAR and not (from and util.distance(from, s.position) <= NEAR and calm.may(e, s.position, "work").go) then return false, "it's " .. math.floor(far) .. " tiles off and I go " .. NEAR .. " at most" end
   if job and job.kind == "follow" then
     local them = jobs_policy.person(rec, job.player)
     if not (them and them.surface.index == s.surface and util.distance(them.position, s.position) <= NEAR) then
@@ -95,7 +95,7 @@ local function pick(s)
       units = units or clear_estimate.fired_at(rec.entity, clear_estimate.roamers(rec.entity, s.position, RADIUS))
       if #units == 0 then return true end
       local rank = util.distance(rec.entity.position, s.position) + (own and 0 or 10000)
-      if (not best or rank < best_rank) and match.meets(rec, units, "apart") and calm.walk(rec.entity, s.position) ~= "death" then best, best_rank = rec, rank end
+      if (not best or rank < best_rank) and match.meets(rec, units, "apart") and calm.may(rec.entity, s.position, "work").go then best, best_rank = rec, rank end
     end
   end)
   return best, units and #units or 0

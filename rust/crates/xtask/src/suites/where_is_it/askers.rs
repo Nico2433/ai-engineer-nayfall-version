@@ -181,6 +181,18 @@ pub(super) const ASKERS: &[(&str, &str, &str, &str, &str, &str)] = &[
 pub(super) const ALSO_RIGHT: &[(&str, &str, &str, &str)] = &[
     (
         "keep-fed",
+        "own chest near, and one 300 off",
+        "took",
+        "a lab is filled to fifty, and the near chest has twenty: it goes for the far ones too",
+    ),
+    (
+        "fuel",
+        "own chest an order filled",
+        "dug",
+        "what an order put there stays: the coal is dug",
+    ),
+    (
+        "keep-fed",
         "pack, and own chest near",
         "took",
         "a lab is filled to fifty, and the pack has twenty",
@@ -295,6 +307,7 @@ pub(super) const ONLY: &[(&str, &[&str])] = &[
             "place",
             "ghosts",
             "keep-fed",
+            "fuel",
             "blueprint bill",
             "ghosts counted",
         ],
