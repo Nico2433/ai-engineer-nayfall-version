@@ -3,6 +3,7 @@
 use super::*;
 
 pub(super) mod hand;
+mod making;
 
 /// The foes at (0, 70) a table is read against; "nobody" has none.
 const FOES: [(&str, &str, u32); 3] = [
@@ -568,10 +569,13 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         hand::held(server, feed, bad).await?;
     }
     if wanted("armready") {
-        hand::ready(server, feed, bad).await?;
+        making::ready(server, feed, bad).await?;
+    }
+    if wanted("armtwice") {
+        making::twice(server, feed, bad).await?;
     }
     if wanted("armbrings") {
-        hand::brings(server, feed, bad).await?;
+        making::brings(server, feed, bad).await?;
     }
     if wanted("armfull") {
         hand::full(server, feed, bad).await?;
