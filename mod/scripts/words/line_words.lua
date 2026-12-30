@@ -106,6 +106,15 @@ return {
   ground_taken_resume = function(r, to, say)
     return say(r.because, to) .. (r.stood and ": it goes back up once that is cleared" or ": clear it, then resume goal " .. r.goal)
   end,
+  -- What stands on a goal's parts' spots (production/goals_shared: ground_words): `stands` {thing, x, y, item}, the first of them, `more` beyond.
+  part_ground = function(r)
+    local said = {}
+    for i, x in ipairs(r.stands) do
+      said[i] = "a " .. x.thing .. " at (" .. math.floor(x.x) .. ", " .. math.floor(x.y) .. ") stands where the " .. r.label .. "'s " .. x.item .. " goes"
+    end
+    return table.concat(said, "; ") .. (r.more > 0 and ("; and " .. r.more .. " more") or "")
+  end,
+  goal_ground = function(r, to, say) return "Goal " .. r.goal .. ": " .. say(r.because, to) .. "." end,
   machines_ground = function(r) return r.name .. " at " .. at(r.at) .. " is where the " .. r.item .. " machines go" end,
   machines_stay = function(r, to, say) return say(r.because, to) .. "; the finished machines stay: clear it, or goal resume with x, y to move them" end,
 
