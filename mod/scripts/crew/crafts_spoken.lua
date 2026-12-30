@@ -241,9 +241,9 @@ end
 -- Whichever it is, what it goes for is on the trip (note_step).
 function M.for_builds(gather)
   local function noted(rec, w, list, label, opts, need)
-    local action, why, busy = gather(rec, w, list, label, opts)
+    local action, why, busy, code = gather(rec, w, list, label, opts)
     if action or not busy then note_step(rec, label or "", list, need, action ~= nil) end
-    return action, why, busy
+    return action, why, busy, code
   end
   return function(rec, w, list, label, opts)
     if within.building then return noted(rec, w, list, label, opts, takes(rec.entity, list)) end
@@ -269,13 +269,13 @@ function M.for_builds(gather)
       return noted(rec, w, list, label, opts, need)
     end
     rec.crafts.build.label = label
-    local action, why, busy = util.during(within, "building", true, noted, rec, w, list, label, opts, need)
+    local action, why, busy, code = util.during(within, "building", true, noted, rec, w, list, label, opts, need)
     local c = rec.crafts
     if not busy and c and c.build and c.build.key == key then
       c.build.done = true
       let_go(rec)
     end
-    return action, why, busy
+    return action, why, busy, code
   end
 end
 
@@ -321,6 +321,33 @@ function M.gun_short(rec, name)
   return 0
 end
 
+-- What `count` crafts of the recipe for `name` take of each item: the parts it carries, and what the ones it lacks are made of.
+local function needs(e, name, count)
+  local parts, recipe = {}, handcraft.named(e, name)
+  for _, i in ipairs(recipe and recipe.ingredients or {}) do
+    if i.type == "item" then parts[#parts + 1] = {i.name, i.amount * count} end
+  end
+  local need = takes(e, parts)
+  for _, x in ipairs(parts) do need[x[1]] = (need[x[1]] or 0) + math.min(x[2], e.get_item_count(x[1])) end
+  return need
+end
+
+-- Whether `count` crafts of `name` would take from the pack what a player's or the model's waiting orders still need. (The running
+-- order's share is out of the pack already: crafts.available doesn't count on getting it back.)
+function M.ordered_away(rec, name, count)
+  local e, held = rec.entity, {}
+  for _, o in ipairs(rec.crafts and rec.crafts.list or {}) do
+    if o.by == "request" then
+      for item, n in pairs(needs(e, o.recipe, o.count)) do held[item] = (held[item] or 0) + n end
+    end
+  end
+  if not next(held) then return false end
+  for item, n in pairs(needs(e, name, count)) do
+    if held[item] and e.get_item_count(item) - held[item] < n then return true end
+  end
+  return false
+end
+
 -- Whether a part of `count` crafts of `name` that it carries is set aside for something else than `task`. From the "kit" nothing is
 -- kept with enemies near, nor what the gun's own part takes: it is alive first.
 local function spoken_for(rec, name, count, task)
@@ -330,13 +357,8 @@ local function spoken_for(rec, name, count, task)
     return false
   end
   -- (Only what is carried but spoken for: a part it doesn't carry is made on the way, of what is free.)
-  local e, parts, recipe = rec.entity, {}, handcraft.named(rec.entity, name)
-  for _, i in ipairs(recipe and recipe.ingredients or {}) do
-    if i.type == "item" then parts[#parts + 1] = {i.name, i.amount * count} end
-  end
-  local need = takes(e, parts)
-  for _, x in ipairs(parts) do need[x[1]] = (need[x[1]] or 0) + math.min(x[2], e.get_item_count(x[1])) end
-  for item, n in pairs(need) do
+  local e = rec.entity
+  for item, n in pairs(needs(e, name, count)) do
     local free = M.free(rec, item, task)
     if free < n and free < e.get_item_count(item) then return true end
   end

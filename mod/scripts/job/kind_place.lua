@@ -1,4 +1,5 @@
 -- Job part, job kind place (validation and placing a building).
+local words = require("scripts.words.init")
 local shared = require("scripts.job.jobs_shared")
 local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
@@ -21,6 +22,7 @@ local jobs_policy = require("scripts.job.jobs_policy")
 local craft_one, by_build_order, by_itself = jobs_policy.craft_one, jobs_policy.by_build_order, jobs_policy.by_itself
 local jobs_gather = require("scripts.job.jobs_gather")
 local obtain = require("scripts.job.obtain")
+local feed = require("scripts.job.feed")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 
 local P = {}
@@ -169,7 +171,7 @@ function PLACING.look(rec, job)
   -- the part, during the walk: goals.place_guard, set as M.place_guard by control.lua.)
   if job.guard and M.place_guard then
     local safe, why = M.place_guard(rec, job.guard)
-    if not safe then return "Not placing the " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. ": " .. tostring(why) end
+    if not safe then return "Not placing the " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. ": " .. words.say(why) end
   end
   -- A chest that went to a drill's output tile: still that drill's, on this surface, with that output free (it may have been picked up, turned
   -- or taken by someone else during the walk).
@@ -255,9 +257,7 @@ function PLACING.build(rec, job)
   if fuel and fuel.is_empty() and placed.type == "inserter" then
     -- A burner inserter is primed with the world's fuel when held (util.PRIME_FUEL).
     local n = prototypes.item[world_fuel] and math.min(util.PRIME_FUEL, e.get_item_count(world_fuel)) or 0
-    if n > 0 and fuel.can_insert({name = world_fuel, count = n}) then
-      util.move_from(e, fuel, world_fuel, nil, n)
-    end
+    if n > 0 then feed.put(rec, placed, world_fuel, n) end
   end
   if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. M.fuel_note(rec, placed, "to run") end
   -- (An artillery turret: how far it fires by itself and by hand, from its prototype and the force's research; set by defense_artillery.)

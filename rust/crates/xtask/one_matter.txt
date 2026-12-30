@@ -1,28 +1,24 @@
 # An engine (a file that owns a row) or Knowledge that tells, starts or ends a job, orders a craft or judges a goal
 # (check/one_matter.rs): <times> <what> <file under mod/scripts>: <why: whose the call is, and the design that takes it out>.
 # It may only shrink.
-2 tell combat/defense_upkeep: turrets it can't load: an event nobody asked for: stays until one place tells
+2 tell combat/defense_upkeep: only it knows the rounds can't be had: once, until they can
 3 job combat/defense_upkeep: its fetch and loading jobs a procedure's: the obtain design (the fetching) and repairing's (the shared clock)
-2 tell combat/defense_reaction: hits on the engineer and its seat: events nobody asked for: stay until one place tells
-1 tell combat/mend: buildings to repair and no packs: an event nobody asked for: stays until one place tells
-2 tell combat/kit_stock: gear it can't put away: an event nobody asked for: stays until one place tells
+2 tell combat/defense_reaction: it says what the body does about the bite; whether it is said is crew/deaths'
+1 tell combat/mend: the missing pack is its own answer: once, until there is one
+2 tell combat/kit_stock: only it knows what found no chest
 4 job combat/kit_stock: its own fetch and store jobs are a procedure's, through obtain: arming's design
-4 tell crew/engineer_body: the body lost or respawned: events nobody asked for: stay until one place tells
-1 craft crew/engineer_body: crafts' queue, emptied when the body is replaced: no design takes it out yet
+4 tell crew/engineer_body: a body's end and return happen here
 4 job combat/defense_artillery: shells, gun and ring are obtain's, building's and fortify's: the sieges' design
-1 tell crew/roster: a new engineer's log line: an event nobody asked for: stays until one place tells
-2 job crew/roster: job/jobs' ending of what an engineer being removed was at: no design takes it out yet
-1 craft crew/roster: crafts' queue, emptied as the engineer is removed: no design takes it out yet
-3 tell crew/crafts: crafting done, stopped or forgotten: events nobody asked for: stay until one place tells
-2 tell crew/ship: a ship lost with its engineer: an event nobody asked for: stays until one place tells
-1 craft crew/ship: crafts' queue, emptied when the engineer is lost with its ship: no design takes it out yet
-2 tell job/kind_travel: waiting for the ship: an event nobody asked for: stays until one place tells
-1 craft job/kind_travel: crafts' queue, emptied on leaving the planet: no design takes it out yet
+1 tell crew/roster: it opens a new conversation: it is no event
+1 job crew/roster: removing an engineer is a procedure
+1 craft crew/roster: emptying a pack for good is its procedure, and what the queue holds must be back in it first
+3 tell crew/crafts: the end of the queue answers whoever ordered; quiet orders say nothing
+2 tell crew/ship: one loss is two facts, the job and the body, read in one turn
+2 tell job/kind_travel: the wait is the trip's own answer, once a trip
+1 craft job/kind_travel: emptying a pack for good is its procedure, and what the queue holds must be back in it first
 9 job combat/defense_reaction: the evade, the fall back and the reload given up are procedures that danger starts: the clears' design says who starts them
-2 job combat/vehicle: the drive job is a procedure's: no design takes it out yet
-1 tell job/jobs_ghost_rules: robots putting things back: an event nobody asked for: stays until one place tells
+1 tell job/jobs_ghost_rules: it says what it leaves to the robots, once until they are done
 1 craft job/jobs_ghost_rules: making a craft give way is crafts' and obtain's: the obtain design (the bill)
 1 job combat/defense_status: the arm job is arming's procedure: arming's design
 1 tell job/jobs_walking: a gun in the way is the walk's answer to say: the obtain design (its action `go`)
-1 tell production/research_own: a research taken off the queue: an event nobody asked for: stays until one place tells
-6 goal knowledge/parts: pausing, taking up, measuring and telling are the goals': no design of the goals yet
+1 tell production/research_own: it takes back only what it queued, and only it knows why

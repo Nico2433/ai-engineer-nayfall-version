@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use std::rc::Rc;
 
 mod context;
+mod failed_jobs;
 mod guards;
 mod mends;
 mod nested;

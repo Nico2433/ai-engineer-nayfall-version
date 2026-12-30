@@ -393,6 +393,14 @@ pub(super) async fn deadgun(server: &Server, feed: &mut Feed) -> R<()> {
 /// A goal whose job a gun is in the way of is blocked on that gun, and goes on when the gun is gone.
 pub(super) async fn gungoal(server: &Server, feed: &mut Feed) -> R<()> {
     modl(server, &format!("{} {RIVAL} local c=s.create_entity{{name='wooden-chest',position={{56,0}},force='player'}} c.insert{{name='iron-ore',count=50}} rcon.print(1)", stage(""))).await?;
+    // (Guns on ground not seen don't count yet: a walk would set off and be refused on the way. Asked for counts as seen: with no
+    // player connected the game never draws the chart.)
+    let seen = say(server, "local f,s=game.forces.player,storage.engineers[0].entity.surface f.chart(s,{{-32,-96},{128,96}}) rcon.print(tostring(f.is_chunk_charted(s,{1,-1}) or f.is_chunk_requested_for_charting(s,{1,-1})))").await?;
+    check!(
+        "defense/gungoal",
+        seen == "true",
+        "the guns' ground counts as seen: {seen}"
+    );
     feed.poll().await?;
     let r = feed
         .game

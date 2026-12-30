@@ -105,7 +105,7 @@ local kind_take = {
     end
     -- Asked for more than is ready: wait while the machine is still making them.
     -- (Not an optional step, kind_steps: what's there now, or nothing.)
-    if job.item and job.count and not job.optional then
+    if job.item and job.count and not job.optional and not job.quality then -- (of another quality: what is there, no making is waited for)
       if keep_waiting(rec, job, job.target, job.item, job.count, true) then
         job.describe = "waiting for " .. job.item .. " from the " .. job.target.name
         return nil
@@ -159,15 +159,17 @@ local kind_take = {
             " of it: take from there"
         end
       end
+      local first = not (blocked or job.no_recipe or lacks or cause) and job.item and making(job.target, job.item)
       util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name .. holds .. elsewhere ..
         (blocked and (": its output is blocked by " .. blocked .. ", so no " .. job.item .. " can come out. Take that out first " ..
           "(take with that item's name), then it goes on")
         or (job.no_recipe and ": " .. job.no_recipe)
         or (lacks and ": " .. lacks .. ", nothing is being made")
         or (cause and ": it " .. cause .. ", so nothing comes of it until that is seen to")
-        or (job.item and making(job.target, job.item) and (" yet: it's still making the first one; take with a count (item " ..
+        or (first and (" yet: it's still making the first one; take with a count (item " ..
           job.item .. ", count N) waits for N"))
-        or ". take moves items out of a building; to put items in, use insert"))
+        or ". take moves items out of a building; to put items in, use insert"),
+        first and {code = "making"} or nil)
     end
     if job.on_purpose then
       rec.defense = rec.defense or {}
@@ -177,7 +179,7 @@ local kind_take = {
         crafts.took(rec, {[t.name] = t.count})
       end
     end
-    local you_have = job.item and e.get_item_count(job.item) or nil
+    local you_have = job.item and e.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item) or nil
     local blocked = job.item and output_blocked(job.target, job.item)
     local lacks = job.item and short_input(job.target, job.item)
     local cause = job.item and not lacks and smelter.cause(job.target)

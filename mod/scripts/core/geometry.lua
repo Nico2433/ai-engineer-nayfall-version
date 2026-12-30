@@ -1,4 +1,6 @@
 -- Positions and directions (pure; split from util.lua).
+local pos_text = require("scripts.words.pos_text")
+
 local M = {}
 
 function M.distance(a, b)
@@ -11,9 +13,8 @@ function M.pos(p)
   return {x = math.floor(p.x * 10 + 0.5) / 10, y = math.floor(p.y * 10 + 0.5) / 10}
 end
 
--- A position in words, the one form everywhere a player or the model reads it: the real position, `(1.5,-2)`.
--- (`text` and `tile_text` are older names for it.)
-function M.short_text(p) return "(" .. string.format("%g", M.pos(p).x) .. "," .. string.format("%g", M.pos(p).y) .. ")" end
+-- (A position in words: words/pos_text.lua. `text` and `tile_text` are older names for it.)
+M.short_text = pos_text.short
 M.text, M.tile_text = M.short_text, M.short_text
 
 -- walking_state takes one of 8 directions; y grows southward.

@@ -82,15 +82,16 @@ async fn keep_busy_off_nauvis_needing_the_owner_wakes_the_ai_once_by_its_event_n
             s.keep_busy_state = Some("needs_owner".into());
         }
         t.game.push("keep_busy_needs_owner", json!({"reason": "bring 14 coal (found on nauvis) for stone-furnace", "told_owner": true}));
-        assert_eq!(at(10).await, 1);
-        let said: String = t.req(0)["messages"].as_array().unwrap().last().unwrap()["content"].as_array().unwrap().iter().map(|c| c["text"].as_str().unwrap_or("")).collect::<Vec<_>>().join(" ");
-        assert!(said.contains("bring 14 coal"));
-        assert!(said.contains("already told your owner")); // the mod told them in the chat window: not said twice
-        for tick in [10 + IDLE_NUDGE_TICKS, 10 + IDLE_NUDGE_MAX_TICKS * 3] {
-            assert_eq!(at(tick).await, 1);
+        // The mod told them in the chat window: no turn, however long it waits.
+        for tick in [10, 10 + IDLE_NUDGE_TICKS, 10 + IDLE_NUDGE_MAX_TICKS * 3] {
+            assert_eq!(at(tick).await, 0);
         }
         t.game.s.borrow_mut().keep_busy_state = Some("nothing_left".into());
-        assert_eq!(at(10 + IDLE_NUDGE_MAX_TICKS * 6).await, 1);
+        assert_eq!(at(10 + IDLE_NUDGE_MAX_TICKS * 6).await, 0);
+        // It rides along with the next turn, as read.
+        t.say("what now?").await;
+        assert!(t.input(0).contains("bring 14 coal"));
+        assert!(t.input(0).contains("has read this in the chat window"));
     })
     .await;
 }
@@ -287,6 +288,36 @@ async fn polls_tell_the_mod_while_a_turn_runs_so_the_build_order_waits_for_it() 
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn what_the_owner_has_read_still_wakes_the_ai_when_there_is_something_to_do() {
+    local(async {
+        let t = setup(vec![end("Hi."), end("Okay.")]);
+        t.tick().await;
+        t.say("hi").await; // (an event starts a turn only after its owner has spoken)
+        t.game.push("engineer_respawned", json!({"position": {"x": 1, "y": 2}, "note": "Came back far from the base.", "told_owner": true, "act": true}));
+        t.turn().await;
+        assert_eq!(t.api.request_count(), 2);
+        assert!(t.input(1).contains("has read this in the chat window"));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn of_a_death_only_what_stays_on_the_corpse_has_been_read() {
+    local(async {
+        let t = setup(vec![end("Hi."), end("Okay.")]);
+        t.tick().await;
+        t.say("hi").await;
+        t.game.push("engineer_died", json!({"cause": "a biter", "note": "My things stay on my corpse.", "told_owner": true, "act": true}));
+        t.turn().await;
+        assert_eq!(t.api.request_count(), 2);
+        let said = t.input(1);
+        assert!(said.contains("don't repeat that part; that you died they haven't read"), "{said}");
+        assert!(!said.contains("don't repeat it"), "{said}");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn the_estimated_cost_is_added_up_and_shown_in_the_status() {
     local(async {
         let t = setup(vec![json!({
@@ -324,13 +355,14 @@ async fn the_engineers_name_is_told_once_on_the_next_turn_and_again_after_a_rena
 #[tokio::test(flavor = "current_thread")]
 async fn the_mods_own_corpse_trips_dont_wake_the_ai_they_ride_along_with_the_next_turn() {
     local(async {
-        let t = setup(vec![end("Okay.")]);
+        let t = setup(vec![end("Hi."), end("Okay.")]);
         t.tick().await;
-        t.game.push("corpse_unsafe", json!({"position": {"x": 1, "y": 2}, "danger": "deadly: within reach of an enemy medium-worm-turret"}));
+        t.say("hi").await; // (an event starts a turn only after its owner has spoken)
+        t.game.push("corpse_unsafe", json!({"position": {"x": 1, "y": 2}, "danger": "deadly: within reach of an enemy medium-worm-turret", "told_owner": true}));
         t.turn().await;
-        assert_eq!(t.api.request_count(), 0);
+        assert_eq!(t.api.request_count(), 1);
         t.say("what happened?").await;
-        assert!(t.input(0).contains("corpse_unsafe"));
+        assert!(t.input(1).contains("corpse_unsafe"));
     })
     .await;
 }

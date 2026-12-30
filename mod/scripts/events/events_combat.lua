@@ -4,7 +4,6 @@ local containers = require("scripts.core.containers")
 local kept = require("scripts.core.kept")
 local parts = require("scripts.knowledge.parts")
 local util = require("scripts.core.util")
-local crafts = require("scripts.crew.crafts")
 local jobs = require("scripts.job.jobs")
 local autopilot = require("scripts.auto.autopilot")
 local guards = require("scripts.combat.guards")
@@ -13,6 +12,7 @@ local deaths = require("scripts.crew.deaths")
 local compat = require("scripts.compat.loader")
 local defense = require("scripts.combat.defense")
 local storm = require("scripts.combat.storm")
+local rounds_trip = require("scripts.combat.rounds_trip")
 local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
@@ -40,6 +40,8 @@ guard.on(defines.events.on_entity_died, function(event)
     return
   end
   parts.died(entity)
+  -- (A wall lost is only told: nothing is put back for it.)
+  if entity.type == "wall" and defense.real_attack(entity, event) then defense.note_attack(entity, event.cause, true) end
   if not told[entity.type] then return end
   if entity.force.name ~= "enemy" and entity.force.name ~= "neutral" then util.stir(entity) end
   if containers.is_vehicle(entity.type) then
@@ -47,7 +49,7 @@ guard.on(defines.events.on_entity_died, function(event)
     memory.vehicle_died(entity) -- (only a destroyed one is replaced: auto/replace.lua)
     return
   end
-  if defense.real_attack(entity, event) then autopilot.attacked(entity); guards.lost(entity, event.cause); defense.note_attack(entity, event.cause) end
+  if defense.real_attack(entity, event) then autopilot.attacked(entity); guards.lost(entity, event.cause); defense.note_attack(entity, event.cause, true) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   base_supply.pads_changed(entity)
   -- A chest the owner gave a role (kit, building items, ...) destroyed: told at once, in one line, with where it stood.
@@ -67,7 +69,6 @@ guard.on(defines.events.on_entity_died, function(event)
       local trip = corpse.trip(rec) -- (a trip to a corpse is read before it ends with the rest)
       local dropped = jobs.lost(rec)
       rec.died_on = entity.surface.name
-      crafts.reset(rec)
       kept.forget_body(entity.unit_number)
       -- (On a trip: the schedule stop it asked for goes, and `rec.travel` with it: the sweep must not report a second death.)
       ship.died(rec)
@@ -100,7 +101,7 @@ guard.on(defines.events.on_entity_died, function(event)
     end
   end
 end, died_filters)
--- Biters hitting something of ours (the engineer, turrets, walls, buildings): defense.note_attack tells the app (at most every 30 s) and
+-- Biters hitting something of ours (the engineer, turrets, walls, buildings): defense.note_attack tells the app (as crew/deaths says) and
 -- remembers where. Filtered by the damaged entity's type, so only fights over our things reach the handler.
 local damaged_filters = {{filter = "type", type = "wall"}, {filter = "damage-type", type = "impact"}}
 for _, t in ipairs(ATTACKED_TYPES) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
@@ -128,7 +129,8 @@ guard.on(defines.events.on_entity_damaged, function(event)
         local rec = storage.engineers[id]
         if rec.entity == entity then
           jobs.grab_under_fire(rec)
-          if defense.stays_bare(rec) then gui.log(rec.id, rec.name or "Engineer", {"ai-engineer-chat.kit-held"}, true) end
+          if rounds_trip.go(rec, defense.bare) then gui.tell(rec, {"ai-engineer-chat.kit-once"})
+          elseif defense.stays_bare(rec) then gui.tell(rec, {"ai-engineer-chat.kit-held"}) end
         end
       end
       defense.engineer_hit(entity, event)

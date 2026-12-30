@@ -8,6 +8,7 @@ local walkable = require("scripts.core.walkable")
 local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local defense = require("scripts.combat.defense")
@@ -106,8 +107,7 @@ local function announce(rec, job, plan, group)
     against = nests .. " nests and " .. worms .. " worms at " .. geometry.short_text(util.pos(alive(group)[1].position))
   else against = "the loose units there" end
   job.set_off = "Setting off against " .. against .. ": " .. how .. "." .. (risk and (" Risk: " .. risk .. ".") or "")
-  local owner = locate.owner_player(rec)
-  if owner and owner.connected then gui.log(rec.id, rec.name or "Engineer", job.set_off, true) end
+  gui.tell(rec, job.set_off)
   return job.set_off
 end
 -- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)
@@ -445,7 +445,7 @@ local function move(rec, job)
   if game.tick % 5 == 0 then job.dodge = dodge(rec, job) end
   if job.dodge then
     job.current, job.walked_off = nil, nil
-    rec.entity.walking_state = {walking = true, direction = job.dodge}
+    motion.step(rec, job.dodge)
     job.dodged = (job.dodged or 0) + 1
     return true
   end

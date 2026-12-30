@@ -213,13 +213,12 @@ function M.remove_engineer(id, forced)
   local carried, spilled = 0, 0
   ship.release(rec) -- (a schedule stop it asked for on a ship goes with it)
   if jobs.restore_aim then jobs.restore_aim(rec) end -- (a spidertron's targeting it switched: as its owner had it)
+  jobs.stop(rec) -- (before the pack is handed back: and a dead one's order for its drills)
   if e and e.valid then
-    jobs.cancel(rec)
     local summary, stuck = hand_back(rec, forced)
     if not summary then return nil, stuck end
     carried, spilled = summary.carried, summary.spilled
   end
-  jobs.stop(rec) -- (a dead one's order for its drills)
   rec.remind = nil
   -- Everything kept for it goes, whatever its body: its marks on the map, the drills it paused, its farms' arms and whoever films it first
   -- (core/kept.lua), then its goals, queue, conversation and record.

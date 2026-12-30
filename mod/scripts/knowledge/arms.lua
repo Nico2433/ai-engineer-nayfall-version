@@ -367,6 +367,7 @@ end
 -- `ammo` in it, or with the best ammo there is for it. Resistances and research are counted as the game applies them, and a shot is
 -- worth no more than what it hits has left (a rocket on a small biter). Who has the ammo, and how much, is the caller's to weigh.
 -- 0: nothing goes into it. This is the question of one tough target, on which all of a shot lands: a crowd is crowd_value's.
+M.NOTHING = 0.01 -- damage a second: the least gun_value counts on one enemy, so a gun that can't hurt it at all reads this
 function M.gun_value(force, gun, enemies, ammo)
   local ap = attack_of(prototypes.item[gun])
   if not ap then return 0 end
@@ -375,9 +376,11 @@ function M.gun_value(force, gun, enemies, ammo)
     if not (enemies and #enemies > 0) then return threat.per_shot(info, {}, st.mult) * st.rate + threat.over_time(info, {}, st.mult) end
     local hp, time = 0, 0
     for _, en in ipairs(enemies) do
-      local dps = math.min(threat.per_shot(info, en.resist, st.mult), en.health) * st.rate + threat.over_time(info, en.resist, st.mult)
+      -- (`at`: its distance, when known: a shell's pellets spread and only those that land there count.)
+      local per = threat.per_shot(info, en.resist, st.mult) * (en.at and threat.landed(info, en.at) or 1)
+      local dps = math.min(per, en.health) * st.rate + threat.over_time(info, en.resist, st.mult)
       local w = en.weight * en.health
-      hp, time = hp + w, time + w / math.max(dps, 0.01)
+      hp, time = hp + w, time + w / math.max(dps, M.NOTHING)
     end
     return hp / math.max(time, 1e-9)
   end
@@ -766,6 +769,29 @@ function M.turret_set(force, held_of, e, at, expect)
     if (outer or primary).v.min > 0 then gap = {from = 0, to = math.floor((outer or primary).v.min)} end
   end
   return set, why, gap
+end
+
+function M.grid_cells(name)
+  local grid = prototypes.item[name].equipment_grid
+  return grid and grid.width * grid.height or 0
+end
+-- Whether armor `a` is at least as good as `b` in every resistance and in grid cells, and better somewhere. (No damage mix in it,
+-- so it never takes off what `arm` chose against the enemies at hand.)
+function M.outclasses(a, b)
+  local ra, rb = threat.resistances(prototypes.item[a]), threat.resistances(prototypes.item[b])
+  local better = M.grid_cells(a) > M.grid_cells(b)
+  if M.grid_cells(a) < M.grid_cells(b) then return false end
+  local kinds = {}
+  for k in pairs(ra) do kinds[k] = true end
+  for k in pairs(rb) do kinds[k] = true end
+  for k in pairs(kinds) do
+    for _, field in ipairs({"decrease", "percent"}) do
+      local x, y = ra[k] and ra[k][field] or 0, rb[k] and rb[k][field] or 0
+      if x < y then return false end
+      better = better or x > y
+    end
+  end
+  return better
 end
 
 return M

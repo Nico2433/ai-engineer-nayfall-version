@@ -7,13 +7,14 @@ local build_site = require("scripts.job.build_site")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local reload_safety = require("scripts.combat.reload_safety")
 local arms = require("scripts.knowledge.arms")
-local faster = require("scripts.combat.faster")
+local flight = require("scripts.knowledge.refuge")
 local geometry = require("scripts.core.geometry")
 local containers = require("scripts.core.containers")
 local deaths = require("scripts.crew.deaths")
@@ -54,152 +55,72 @@ local function loaded_turret(rec, within)
 end
 -- Where it falls back to: the nearest such turret within 60 tiles, else one farther off (biters faster than it don't give up at
 -- home, only turrets end the chase), else home.
-local REFUGE_FAR = 250
 local function refuge(rec)
-  local turret = loaded_turret(rec, 60) or loaded_turret(rec, REFUGE_FAR)
+  local turret = loaded_turret(rec, 60) or loaded_turret(rec, flight.FAR)
   if turret then return turret.position, "its loaded turrets" end
   return locate.home_or_spawn(rec), "home"
 end
-local RANGED = 4
--- (A prototype's attack range by name: prototype data only, rebuilt as it is asked, never saved.)
-local ranges = {}
-local function range_of(en)
-  local r = ranges[en.name]
-  if r == nil then
-    local ok, ap = pcall(function() return gunproto.attack(en.prototype) end)
-    r = ok and ap ~= nil and (ap.range or 0) or false
-    ranges[en.name] = r
-  end
-  return r
-end
--- An enemy that shoots from afar or doesn't move: keeping the distance works against it however fast it is.
-local function ranged(en)
-  if enemies.is_gun(en.type) then return true end
-  local r = range_of(en)
-  return r and r >= RANGED or false
-end
--- A melee enemy that walks faster than the engineer does now (armor and exoskeletons count): it can't be kept away from.
-local function outruns(e, en)
-  return not ranged(en) and faster(e, en.prototype)
-end
--- Where a flight goes: one answer, from where they are, where turrets with rounds are and where home is, kept while it is good.
--- Turrets first, then home, then open ground away from them. A place is given up for a reason - they are between it and the body,
--- or it got home and they are on it still, or the turrets fell - and isn't taken again this flight: going back and forth goes
--- nowhere and is bitten all the while. A turret right beside is taken whatever was given up, unless the flight is from turrets
--- that couldn't hold (`job.keep`: a fall back, a withdrawal): there, turrets they are on are given up too. Biters that catch it
--- bar no turrets by being on the way to them: they bite wherever it runs, and only turrets end that chase.
-local BESIDE = 12 -- tiles: at home, this near they are on it; a turret this near covers it
--- Whether they are between the body and `at`: more than half of them are ahead on that way and nearer to the body than it is.
--- (Asked of every turret in reach: arithmetic on `spots`, not reads.)
-local function between(e, at, list)
-  local p, n = e.position, 0
-  local px, py, ax, ay = p.x, p.y, at.x, at.y
-  local dx, dy = ax - px, ay - py
-  local len = dx * dx + dy * dy
-  for i = 1, #list do
-    local q = list[i].position
-    local ex, ey = q.x - px, q.y - py
-    local d, on = ex * ex + ey * ey, ex * dx + ey * dy
-    if d < len and on > 0 and 4 * on * on > d * len and (q.x - ax) ^ 2 + (q.y - ay) ^ 2 < len then
-      n = n + 1
-      if 2 * n > #list then return true end
-    end
-  end
-  return false
-end
--- Where they stand, read once a decision: all of them, and those that don't catch it.
-local function spots(e, list)
-  local all, slow, catches = {}, {}, {}
-  for i, en in ipairs(list) do
-    local name = en.name
-    if catches[name] == nil then catches[name] = outruns(e, en) end
-    all[i] = {position = en.position}
-    if not catches[name] then slow[#slow + 1] = all[i] end
-  end
-  return all, slow
-end
--- Whether the body has ground to stand on at `p`.
-local function standable(e, p)
-  local free = e.surface.find_non_colliding_position("character", p, 0.5, 0.25)
-  return free ~= nil and util.distance(free, p) < 0.5
-end
--- Whether there is ground to walk on along the heading `a`.
-local function ground(e, a)
-  for d = 2, 10, 2 do
-    local p = {x = e.position.x + math.cos(a) * d, y = e.position.y + math.sin(a) * d}
-    if not standable(e, p) then return false end
-  end
-  return true
-end
-local function ahead(e, a) return {x = e.position.x + math.cos(a) * 40, y = e.position.y + math.sin(a) * 40} end
--- A point to run for when there is no place to: along the heading held in `job.away`, first taken from their middle and turned
--- only as far as it takes to have ground ahead and them not on it; taken again only when that stops being so.
-local function open_way(e, job, list)
-  local a = job.away
-  if a and ground(e, a) and not between(e, ahead(e, a), list) then return ahead(e, a) end
+local RANGED, range_of, ranged, outruns, standable = flight.RANGED, flight.range_of, flight.ranged, flight.outruns, flight.standable
+-- Where a flight goes is knowledge/refuge's to say: here it is kept while it is good. A place is given up for a reason - they
+-- are between it and the body, or it got home and they are on it still, or the turrets fell - and isn't taken again this
+-- flight: going back and forth goes nowhere and is bitten all the while. A turret right beside is taken whatever was given up,
+-- unless the flight is from turrets that couldn't hold (`job.keep`: a fall back, a withdrawal): there, turrets they are on are
+-- given up too. Biters that catch it bar no turrets by being on the way to them: they bite wherever it runs, and only turrets
+-- end that chase.
+-- Where to stand by `turret`, behind it (refuge.behind): chosen once and kept, until their side turns by more than a right
+-- angle (or it would dance round them). Nil: the turret's own place, with no ground out there, or when it made no way for half
+-- a second.
+local function behind(e, job, turret, list, now)
+  local b = job.behind
   local x, y = 0, 0
   for _, en in ipairs(list) do x, y = x + en.position.x, y + en.position.y end
-  local from = #list > 0 and math.atan2(e.position.y - y / #list, e.position.x - x / #list) or a or 0
-  job.away = from
-  for k = 0, 15 do
-    local turned = from + (k % 2 == 0 and 1 or -1) * math.ceil(k / 2) * math.pi / 8
-    if ground(e, turned) and not between(e, ahead(e, turned), list) then job.away = turned break end
+  if #list > 0 then x, y = x / #list, y / #list end
+  if not b or b.turret ~= turret.unit_number or #list > 0 and (b.x - x) * b.dx + (b.y - y) * b.dy < 0 then
+    if #list == 0 then return nil end
+    b = flight.behind(e, turret, x, y)
+    if not b then return nil end
+    b.turret = turret.unit_number
+    job.behind = b
   end
-  return ahead(e, job.away)
-end
--- Whether the turret `t` is no place to go now, by those of `list` on the way to it (`ahead`: all of them, or only the slow).
-local function barred(e, job, t, list, ahead)
-  if not job.keep then return util.distance(e.position, t.position) > BESIDE and between(e, t.position, ahead) end
-  if between(e, t.position, ahead) then return true end
-  local near = geometry.nearest(list, t.position)
-  return near ~= nil and util.distance(t.position, near.position) < util.distance(e.position, near.position)
+  if b.at and util.distance(e.position, b.at) > 1 then
+    if not b.seen then
+      b.seen = {x = e.position.x, y = e.position.y, tick = now}
+    elseif now - b.seen.tick >= 30 then
+      if util.distance(e.position, b.seen) < 1 then b.at = nil end
+      b.seen = {x = e.position.x, y = e.position.y, tick = now}
+    end
+  end
+  return b.at
 end
 -- The point to flee to and what it is, `list` the attackers about; `job` keeps what was chosen (`refuge`) and given up (`spent`).
 local function flee_to(rec, job, list, now)
-  local e, slow = rec.entity, nil
-  list, slow = spots(e, list)
+  local e = rec.entity
   job.spent = job.spent or {}
   local kept = job.refuge
   local fell = kept and kept.turret and not (kept.turret.valid and arms.can_fire(kept.turret))
   -- (Looked for once a second: the farther search is wide.)
-  if not kept or fell or now - kept.tick >= 60 then
+  local look = not kept or fell or now - kept.tick >= 60
+  if look then
     kept = {tick = now}
     job.refuge = kept
-    -- (Falling back, turrets with none of them on the way first: those that catch it come from the ones it leaves.)
-    local tries = {{slow, 60}, {slow, REFUGE_FAR}}
-    if job.keep and #slow < #list then tries = {{list, 60}, {list, REFUGE_FAR}, tries[1], tries[2]} end
-    for _, try in ipairs(tries) do
-      local ahead, within = try[1], try[2]
-      local best, nearest
-      for _, t in ipairs(arms.defenders(e.surface, e.force, e.position, within)) do
-        local d = util.distance(e.position, t.position)
-        if (not nearest or d < nearest) and (d <= BESIDE and not job.keep or not job.spent[t.unit_number])
-          and not barred(e, job, t, list, ahead) then
-          best, nearest = t, d
-        end
-      end
-      if best then kept.turret = best break end
-    end
   end
-  local function toward(at, where)
+  local to = flight.of(e, list, {home = locate.home_or_spawn(rec), left = job.keep, gone = job.spent, turret = kept.turret,
+    look = look, heading = job.away})
+  kept.turret = to.turret
+  if to.no.refused then job.spent[to.no.refused.unit_number] = true end
+  if to.no.home then job.spent.home = true end
+  -- (`near`: this close, it has arrived.)
+  local function toward(at, where, near)
     kept.at = at -- (where it is making for, read beside the job)
-    return at, where
+    return at, where, near or 6
   end
-  local turret = kept.turret
-  if turret then
-    if not barred(e, job, turret, list, slow) then return toward(turret.position, "its loaded turrets") end
-    job.spent[turret.unit_number], kept.turret = true, nil
+  if to.kind == "turrets" then
+    local spot = behind(e, job, to.turret, list, now)
+    return toward(spot or to.at, "its loaded turrets", spot and 1 or 3.5)
   end
-  if not job.spent.home then
-    local home = locate.home_or_spawn(rec)
-    local caught = false
-    if util.distance(e.position, home) <= 6 then
-      for _, en in ipairs(list) do caught = caught or util.distance(e.position, en.position) <= BESIDE end
-    end
-    if not (caught or between(e, home, list)) then return toward(home, "home") end
-    job.spent.home = true
-  end
-  return toward(open_way(e, job, list), "away from them")
+  if to.kind == "home" then return toward(to.at, "home") end
+  job.away = to.heading
+  return toward(to.at, "away from them")
 end
 M.flee_to = flee_to
 local function attackers(hostile)
@@ -498,33 +419,39 @@ function M.ride_hit(vehicle, event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
+    if e and e.valid and e.vehicle == vehicle then engineer.struck(rec, event.cause) end
     if e and e.valid and driver == e and jobs.may_break(rec, "vehicle_hit") then
       jobs.over(rec, "evade-vehicle", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick,
         describe = "the " .. route.name(vehicle) .. " is under attack: driving off"})
       local guns = containers.ammo_of(vehicle)
-      util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
-        position = util.pos(vehicle.position), attackers = #hostile_near(e, 32), armed = guns ~= nil and not guns.is_empty(),
-        health = math.floor(e.health), max_health = math.floor(e.max_health), reaction = "driving away",
-        note = "The " .. route.name(vehicle) .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
+      if deaths.says(rec, "body") then
+        util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
+          position = util.pos(vehicle.position), attackers = #hostile_near(e, 32), armed = guns ~= nil and not guns.is_empty(),
+          health = math.floor(e.health), max_health = math.floor(e.max_health), reaction = "driving away",
+          note = "The " .. route.name(vehicle) .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
+      end
     end
   end
 end
 local GUNS_PLACE = 30 -- tiles within which another gun is the same place, told of already
--- Whether its owner is to be told: bitten with no rounds, and a Stop keeps it from its chests for more (once a Stop).
-function M.stays_bare(rec)
+-- Whether it has no rounds at all, with the kit on.
+function M.bare(rec)
   local e = rec.entity
   if armed(e) or (rec.defense or {}).kit_on == false then return false end
   for _, s in ipairs(e.get_main_inventory().get_contents()) do
     if prototypes.item[s.name].type == "ammo" then return false end
   end
-  return stopped.first_time(rec, "kit")
+  return true
 end
+-- Whether its owner is to be told: bitten with no rounds, and a Stop keeps it from its chests for more (once a Stop).
+function M.stays_bare(rec) return M.bare(rec) and stopped.first_time(rec, "kit") end
 -- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the hostility rule, core/enemies).
 function M.engineer_hit(character, event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
     if e and e.valid and e == character then
+      engineer.struck(rec, event.cause)
       local d = rec.defense or {}
       rec.defense = d
       if d.kit_on == nil then d.kit_on = true end
@@ -563,7 +490,9 @@ function M.engineer_hit(character, event)
         end
         -- (In a fight that keeps killing it, the one report of deaths.tick says it all: no wake per hit.)
         local under = guns and ((#guns.force.players > 0 and "Another player's" or "Enemy") .. " turrets have me in range: getting out of it.")
-        if not deaths.folding(rec) then util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = util.pos(e.position), health = math.floor(e.health),
+        -- (Another force's guns are a warning of their own, said for each place.)
+        local says = deaths.says(rec, "body", now == "retreating")
+        if says or guns and not deaths.folding(rec) then util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = util.pos(e.position), health = math.floor(e.health),
           max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e), needs = needs,
           note = (under or ({fighting = "Fighting back on the move.", standing = "They are faster than me and I have no turret: fighting where I stand.",
             ["to turrets"] = "They are faster than me: going to my turrets (or putting down the ones I carry) and fighting there.",
@@ -651,7 +580,7 @@ jobs.kinds.evade = {
       local nearest = nearest_of(e, attackers(hostile_near(e, 40)))
       if nearest then job.last_seen, job.from = game.tick, {x = nearest.position.x, y = nearest.position.y} end
       if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
-        route.stop(v)
+        motion.stop(v)
         return {survived = true, health = math.floor(e.health)}
       end
       job.orbit = job.orbit or {}
@@ -690,6 +619,7 @@ jobs.kinds.evade = {
       if job.stance == "fighting" then
         rec.defense = rec.defense or {}
         local dx, dy = kite_vector(rec, hostile, fires)
+        engineer.running(rec, job, nil)
         if dx then
           -- (Turning is bounded, so changing side or backing off is an arc, not a flip; in a puddle the way out can't wait.)
           local want = math.atan2(dy, dx)
@@ -705,16 +635,18 @@ jobs.kinds.evade = {
         end
       elseif full then
         job.move, job.alt, job.frac, job.heading, job.to, job.way = nil, nil, nil, nil, nil, nil
+        engineer.running(rec, job, nil)
         if job.stance == "to turrets" or job.stance == "retreating" then
           local turret = loaded_turret(rec, 60)
           if not turret and job.stance == "to turrets" and not job.dropped then
             local nearest = nearest_of(e, list)
             job.dropped, job.put = drop_turrets(rec, nearest and nearest.position)
           elseif turret or job.stance == "retreating" then
-            local at, where = flee_to(rec, job, list, now)
+            local at, where, near = flee_to(rec, job, list, now)
             job.to = where
-            if util.distance(e.position, at) > (where == "its loaded turrets" and 3.5 or 6) then
+            if util.distance(e.position, at) > near then
               job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
+              engineer.running(rec, job, job.refuge.turret and at or nil)
               if util.distance(e.position, at) > 12 and wedged(e, job, now) then job.way = {x = at.x, y = at.y} end
             end
           end
@@ -741,8 +673,8 @@ jobs.kinds.evade = {
         job.acc = (job.acc or 0) + job.frac
         if job.acc >= 1 then job.acc, direction = job.acc - 1, job.alt end
       end
-      e.walking_state = {walking = true, direction = direction}
-    else e.walking_state = {walking = false} end
+      motion.step(rec, direction)
+    else motion.step(rec, nil) end
     if job.escaping and job.move then engineer.aim(rec, {hold = true})
     elseif rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
     return nil

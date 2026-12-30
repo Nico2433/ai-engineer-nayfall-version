@@ -11,13 +11,16 @@ const HAND: [&str; 3] = ["job/base_supply_hand", "core/inventory", "core/util"];
 const WINDOWS: &str = "ui/";
 /// The supply engine: `base_supply` and its parts, and `supply`.
 fn supply(file: &str) -> bool {
-    file == "job/supply" || file == "job/base_supply" || file.starts_with("job/base_supply_")
+    file == "job/supply"
+        || file == "job/supply_count"
+        || file == "job/base_supply"
+        || file.starts_with("job/base_supply_")
 }
 
 /// The moves and takes, seen in a line.
 pub(crate) fn moves() -> &'static regex::Regex {
     crate::js_regex!(
-        r"\b(move_from|move_items|move_stack|move_off_line|transfer_stack|transfer_from_stack|swap_stack|remove_item|mine_entity|clear_items_inside)\b|\.(remove|mine) ?\(?\{|\b(mining_state) ?= ?\{ ?mining ?= ?true|\.(clear)\(\)|\.(take) ?\(?\{equipment|(?:ipairs\(|return |[=,] ?)[\w.]+\.(set_recipe)\("
+        r"\b(move_from|move_items|move_stack|move_off_line|transfer_stack|transfer_from_stack|swap_stack|remove_item|mine_entity|clear_items_inside)\b|\.(remove|mine) ?\(?\{|\b(mining_state) ?= ?\{ ?mining ?= ?true|\bengineer\.(mine)\([\w.]+,|\.(clear)\(\)|\.(take) ?\(?\{equipment|(?:ipairs\(|return |[=,] ?)[\w.]+\.(set_recipe)\("
     )
 }
 
@@ -144,12 +147,14 @@ mod tests {
             "local got = grid.take{equipment = q}",
             "for _, left in ipairs(machine.set_recipe(want) or {}) do",
             "e.mining_state = {mining = true, position = p}",
+            "engineer.mine(e, job.target)",
         ] {
             assert_eq!(told("job/x", other, "").len(), 1, "{other}");
         }
         for none in [
             "-- util.move_items(a, b)",
             "e.mining_state = {mining = false}",
+            "engineer.mine(e)",
             "table.remove(list, 1)",
             "ghost.set_recipe(t.recipe)",
             "util.take(5)",

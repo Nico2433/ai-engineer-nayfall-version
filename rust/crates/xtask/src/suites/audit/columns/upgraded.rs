@@ -128,6 +128,12 @@ const OUTPOST_SHORT: &str = r#"fresh(58) e.teleport({-30, 30})
   assert(belt, 'no belt: ' .. goal.status .. ' ' .. tostring(goal.reason) .. ' placed ' .. tostring(goal.outpost.placed) .. ' places ' .. #(goal.outpost.places or {}) .. ' surface ' .. s.name .. ' notes ' .. tostring(select(2, decide(goal))))
   mod('parts').taken(belt.unit_number) belt.destroy()
   local O = goal.outpost
+  -- (Its drills burning: one with no fuel would be the reason for too little, and the part taken out isn't blamed then.)
+  for _, d in ipairs(s.find_entities_filtered{type = 'mining-drill', force = f}) do
+    d.get_fuel_inventory().insert{name = 'coal', count = 5}
+    d.burner.currently_burning = 'coal' d.burner.remaining_burning_fuel = 4000000
+    assert(d.status ~= defines.entity_status.no_fuel, 'the scene: a drill has no fuel')
+  end
   local function judge(whole_since)
     O.whole_since = whole_since
     goal.evaluated, goal.samples = nil, {{tick = game.tick - 3600, delivered = O.delivered or 0}}
@@ -192,8 +198,8 @@ const MADE_LOGISTIC: &str = r#"goal.recycle.sort = nil
   c.insert{name = 'copper-plate', count = 7}
   goal.evaluated = nil G.evaluate(rec, goal)
   assert(goal.recycle.collected >= 1, 'what the provider holds is not counted')
-  local _, _, steps = h.place_all(rec, mod('autopilot').survey(rec), {{'wooden-chest', {position = at}}}, nil, 'test')
-  assert(steps and #steps == 0, 'a wooden chest planned on the provider: ' .. tostring(steps and #steps))
+  local state, steps = h.stage(rec, mod('autopilot').survey(rec), {label = 'test', places = {{'wooden-chest', {position = at}}}, row = 'try', as_stands = true})
+  assert(state == 'done' and #steps == 0, 'a wooden chest planned on the provider: ' .. tostring(state))
   -- (A way under the ground is not the belt on it.)
   put('underground-belt', at.x, at.y + 6)
   assert(not mod('parts').on_spot(s, f, 'transport-belt', {x = at.x, y = at.y + 6}), 'an underground belt taken for a belt')"#;

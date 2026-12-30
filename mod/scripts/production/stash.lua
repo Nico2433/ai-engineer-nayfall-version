@@ -162,8 +162,8 @@ function M.decide(rec, w, h, avoid)
     at, looking = spot(rec, s, h, avoid)
     if looking then return nil, "looking for a clear spot for a storage chest" end
     if not at then s.stashing = nil; return nil end
-    local action, waiting, place = h.place_all(rec, w, {{M.CHEST, {position = at}}}, nil, "storage chest", s.works)
-    if not place then return action, waiting end
+    local how, place, why = h.stage(rec, w, {label = "storage chest", places = {{M.CHEST, {position = at}}}, works = s.works, row = "try", as_stands = true})
+    if how == "wait" then return place, why end
     for _, step in ipairs(place) do steps[#steps + 1] = step end
     s.stash = s.stash or {}
     s.stash[#s.stash + 1] = {x = at.x, y = at.y, surface = e.surface.index}

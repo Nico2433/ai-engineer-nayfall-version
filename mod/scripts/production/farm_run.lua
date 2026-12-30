@@ -1,6 +1,7 @@
 -- Running a farm: supplying and keeping the loop, M.decide, harvest events, evaluation and upkeep.
 -- Part of farm (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local core_proto = require("scripts.core.proto")
 local util = require("scripts.core.util")
@@ -340,8 +341,8 @@ function P.init(M, shared)
       to, looking = stash.spot(rec, s, h, C.keep_out(rec, s, h))
       if looking then return nil, "looking for a clear spot for a storage chest" end
       if not to then return nil, "the " .. goal.item .. " farm's chest is filling with " .. name .. ": no storage chest has room and there's no spot for another" end
-      local action, waiting, place = h.place_all(rec, w, {{stash.CHEST, {position = to}}}, nil, "storage chest")
-      if not place then return action, waiting end
+      local how, place, why = h.stage(rec, w, {label = "storage chest", places = {{stash.CHEST, {position = to}}}, row = "try", as_stands = true})
+      if how == "wait" then return place, why end
       for _, step in ipairs(place) do steps[#steps + 1] = step end
       s.stash = s.stash or {}
       s.stash[#s.stash + 1] = {x = to.x, y = to.y, surface = rec.entity.surface.index}
@@ -360,7 +361,7 @@ function P.init(M, shared)
     if looking then return nil, why end
     if not s then
       goals.block(rec, goal, "NO_PLACEMENT", why)
-      return nil, why
+      return nil, words.say(why) -- (the waiting message's chain takes words yet)
     end
     F.site, F.area = s, site.tower_box(prototypes.entity[F.entity], s.tower)
     goals.touch(goal, rec.id)
@@ -456,9 +457,16 @@ function P.init(M, shared)
       end
       -- (A loop's new arms are primed with its fuel as they're placed.)
       local extra = F.loop and missing[F.inserter] and {{F.loop.fuel, util.PRIME_FUEL * missing[F.inserter]}} or nil
-      local action, waiting, steps = h.place_all(rec, w, list, extra, goal.item .. " farm")
-      if not steps then return action, waiting end
-      if #steps > 0 then return job(goal, primed(steps), "building the " .. goal.item .. " farm") end
+      local how, steps, more = h.stage(rec, w, {label = goal.item .. " farm", places = list, extra = extra, row = "goal"})
+      if how == "wait" then return steps, more end
+      if how == "taken" then return goals.ground_taken(rec, goal, steps) end
+      if #steps > 0 then
+        -- (A long line of poles takes more than a trip: the tower is primed with the last of them, when it stands.)
+        more = how == "trip" and more
+        local action = job(goal, more and steps or primed(steps), "building the " .. goal.item .. " farm")
+        action.info.partial = more or nil
+        return action
+      end
     end
     tower = tower or tower_of(surface, F, t, rec)
     if not tower then return nil, "waiting for the " .. F.tower end

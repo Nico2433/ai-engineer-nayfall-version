@@ -4,6 +4,7 @@
 --
 -- The block's frame: x along the flow, y away from the bus, (0, 0) on the nearest line. A site: {m, o (core/frame.lua), x0
 -- (the bus tile of block x = 0), side, lines = {y per branch}, at = {splitter x per branch}, taps (bus_taps.plan)}.
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local frame = require("scripts.core.frame")
 local geometry = require("scripts.core.geometry")
@@ -16,7 +17,6 @@ local claims = require("scripts.production.claims")
 
 local M = {}
 
-local OUT_OF_REACH = "the taps would spread over"
 local ALONG = 64 -- tiles past the mark tried on each side
 local CHECKS = 7 -- entities checked against the ground a step
 
@@ -72,8 +72,7 @@ function M.side_of(bus, want)
   for _, side in ipairs({1, -1}) do
     if bus_read.side_name(bus, side) == want then return side end
   end
-  return nil, "the bus heads " .. bus_read.heading(bus) .. ", so a block stands " .. bus_read.side_name(bus, -1) .. " or " ..
-    bus_read.side_name(bus, 1) .. " of it, not " .. want .. ". Ask again with one of those sides"
+  return nil, {code = "wrong_side", heading = bus_read.heading(bus), left = bus_read.side_name(bus, -1), right = bus_read.side_name(bus, 1), want = want}
 end
 
 -- The search for a site by `mark` (a map position), on the side `want` names when one was asked for. `before`: the splitter of ours furthest up these lines, if any. A tap
@@ -178,7 +177,7 @@ local function taps(search, rec, at)
   -- (Before a machine stands: taps that can't all be laid make the whole block for nothing.)
   local groups, spread = bus_taps.groups(plan.steps, rec.entity.build_distance)
   if not groups then
-    return string.format(OUT_OF_REACH .. " %d tiles at one line, more than one step there can be laid in with my reach of %d", spread, rec.entity.build_distance)
+    return string.format("the taps would spread over %d tiles at one line, more than one step there can be laid in with my reach of %d", spread, rec.entity.build_distance), true
   end
   at.lines, at.at, at.taps = lines, splitters, plan
 end
@@ -187,25 +186,28 @@ local function side_text(search, n) return bus_read.side_name(search.bus, search
 
 local function no_room(search)
   -- (Where the reason is the taps, room has nothing to do with it.)
-  if tostring(search.why[1]):find(OUT_OF_REACH, 1, true) then return "TAPS_OUT_OF_REACH: " end
-  return "NO_ROOM: the block needs " .. search.block.w .. " by " .. search.block.h .. " tiles beside the bus, with a free tile on both sides and past its end, and its taps on the lines. "
+  if search.far and search.far[1] then return "", "TAPS_OUT_OF_REACH" end
+  return "the block needs " .. search.block.w .. " by " .. search.block.h .. " tiles beside the bus, with a free tile on both sides and past its end, and its taps on the lines. ", "NO_ROOM"
 end
 
 local function asked_side(search)
   return side_text(search, 1) .. (search.named and " (the side you asked for): " or " (the side you marked): ")
 end
 
-local function next_place(search, why)
+-- `far`: the reason is the taps' spread, not room.
+local function next_place(search, why, far)
   search.trying = nil
-  search.why = search.why or {}
-  search.why[search.s] = search.why[search.s] or why
+  search.why, search.far = search.why or {}, search.far or {}
+  if not search.why[search.s] then search.why[search.s], search.far[search.s] = why, far end
   search.k = search.k + 1
   if search.k <= #search.places then return false end
   search.k, search.s = 1, search.s + 1
   if search.s <= #search.sides then return false end
   search.done = true
   local first = search.asked and asked_side(search) or side_text(search, 1) .. ": "
-  search.refusal = no_room(search) .. first .. tostring(search.why[1]) .. "; " .. side_text(search, 2) .. ": " .. tostring(search.why[2])
+  local lead, code = no_room(search)
+  search.code = code
+  search.refusal = lead .. first .. words.say(search.why[1]) .. "; " .. side_text(search, 2) .. ": " .. words.say(search.why[2])
   return true
 end
 
@@ -219,8 +221,8 @@ function M.step(search, rec, clock)
   util.take(util.SEARCH_UNITS, clock)
   local at = search.trying
   if at and not at.taps then
-    local why = taps(search, rec, at)
-    if why then return next_place(search, why) end
+    local why, far = taps(search, rec, at)
+    if why then return next_place(search, why, far) end
     at.checked = 0
     return false
   end
@@ -234,7 +236,9 @@ function M.step(search, rec, clock)
     search.trying, search.done = nil, true
     -- (The side that was asked for has no room: the other one is told, not taken.)
     if search.asked and search.s > 1 then
-      search.refusal = no_room(search) .. asked_side(search) .. tostring(search.why[1]) .. (tostring(search.why[1]):find(OUT_OF_REACH, 1, true) and ". It can be done " or ". There is room ") .. side_text(search, 2) ..
+      local lead, code = no_room(search)
+      search.code = code
+      search.refusal = lead .. asked_side(search) .. words.say(search.why[1]) .. (search.far and search.far[1] and ". It can be done " or ". There is room ") .. side_text(search, 2) ..
         (search.named and ": ask again with side " .. bus_read.side_name(search.bus, search.sides[2]) or ": mark there, or on the bus itself, and ask again")
       return true
     end

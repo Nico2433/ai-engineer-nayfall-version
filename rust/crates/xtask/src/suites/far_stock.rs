@@ -5,12 +5,14 @@ mod choice;
 mod coal;
 mod farther;
 mod gate;
+mod ghosts;
 mod gone;
 mod ingredients;
 mod look;
 mod named;
 mod orders;
 mod ore;
+mod prep;
 mod quality;
 mod resumed;
 mod said;
@@ -182,6 +184,13 @@ async fn body(server: &Server) -> R<()> {
         println!("FAR STOCK TEST PASSED: a chest gone only");
         return Ok(());
     }
+    if crate::case::selector("CASE").is_some_and(|c| c == "prep") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        prep::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: prep only");
+        return Ok(());
+    }
     if crate::case::selector("CASE").is_some_and(|c| c == "unread") {
         game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
             .await?;
@@ -195,6 +204,13 @@ async fn body(server: &Server) -> R<()> {
             .await?;
         quality::arms(server).await?;
         println!("FAR STOCK TEST PASSED: quality only");
+        return Ok(());
+    }
+    if crate::case::selector("CASE").is_some_and(|c| c == "ghosts") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        ghosts::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: ghosts only");
         return Ok(());
     }
     if crate::case::selector("CASE").is_some_and(|c| c == "look") {
@@ -426,10 +442,12 @@ async fn body(server: &Server) -> R<()> {
         crate::case::skip("far-stock: quality", "needs TEST_SPACE_AGE=1");
     }
     look::cases(server).await?;
+    ghosts::cases(server).await?;
     gone::cases(server).await?;
     resumed::cases(server).await?;
     farther::cases(server).await?;
     unread::cases(server).await?;
+    prep::cases(server).await?;
     println!("FAR STOCK TEST PASSED");
     Ok(())
 }

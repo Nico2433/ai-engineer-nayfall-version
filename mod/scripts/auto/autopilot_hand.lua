@@ -34,7 +34,6 @@ local owner_clear = ap_layout.owner_clear
 local offsets = ap_layout.offsets
 local REACH = 20 -- tiles: how far offsets() reaches each way
 local get_items = ap_acquire.get_items
-local place_all = ap_place.place_all
 local H = ap_helpers.H
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -226,7 +225,6 @@ function P.machine_fuel(rec, proto)
   return found, why
 end
 P.FUEL_START = 2 -- (what a first batch of a hand machine takes)
-P.FUEL_RESERVE = 5 -- (held of a fuel only a hand machine makes, kept for it)
 
 -- Whether a hand machine `name` of ours stands with fuel in it (hand_spots): it needs no first fuel.
 function P.running_machine(rec, name)
@@ -398,10 +396,9 @@ function P.burner_lab(rec, w, name)
     spot = {x = p.x, y = p.y, name = name}
     s.burner_lab = spot
   end
-  local action, waiting, steps = place_all(rec, w, {{item.name, {position = {x = spot.x, y = spot.y}}}}, fuel_item and {{fuel_item, 5}} or nil, "lab",
-    not rec.deciding_goal and s.works or nil)
-  if not steps then return action, waiting end
-  if #steps == 0 and steps.out then return nil, steps.out end
+  local how, steps, why = ap_place.stage(rec, w, {label = "lab", places = {{item.name, {position = {x = spot.x, y = spot.y}}}}, extra = fuel_item and {{fuel_item, 5}} or nil, works = not rec.deciding_goal and s.works or nil, row = "try", as_stands = true})
+  if how == "wait" then return steps, why end
+  if how == "done" and steps.out then return nil, steps.out end
   if fuel_item then steps[#steps + 1] = {action = "insert", item = fuel_item, count = 5, x = spot.x, y = spot.y} end
   return {kind = "steps", describe = "building a " .. name .. " near home", args = {steps = steps}}
 end
@@ -457,7 +454,8 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   if not M.minable_near(rec, ore) and #goals.farms_of(rec, ore) > 0 then
     local avail = crafts_queue.free(rec, ore) + goals.farm_stock(rec, ore)
     if avail < per then
-      return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)"
+      return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)",
+        {code = "smelting", item = plate}
     end
     count = math.min(count, math.floor(avail / per) * per)
   end

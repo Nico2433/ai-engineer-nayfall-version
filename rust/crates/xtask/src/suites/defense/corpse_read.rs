@@ -194,7 +194,7 @@ async fn sent_again(server: &Server) -> R<()> {
 
     // The same with a gun: what it had then is no more now.
     const ARMED: &str = "local e=storage.engineers[0].entity e.clear_items_inside() e.insert{name='submachine-gun'} e.insert{name='firearm-magazine',count=30} rcon.print(1)";
-    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil for _,u in ipairs(storage.asleep) do u.destroy() end r.entity.teleport({0,0}) rcon.print(1)").await?;
+    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil for _,u in ipairs(storage.asleep) do u.destroy() end r.entity.teleport({0,0}) r.corpses={} rcon.print(1)").await?;
     modl(server, ARMED).await?;
     modl(server, "local r=storage.engineers[0] r.corpses={} mod('deaths').add_corpse(r,storage.body).next_check=0 rcon.print(1)").await?;
     until(server, "it goes by itself, armed", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
@@ -208,7 +208,7 @@ async fn sent_again(server: &Server) -> R<()> {
 
     // And with fish: what heals isn't a stronger body because the way got longer under fire.
     const FISH: &str = "local e=storage.engineers[0].entity e.clear_items_inside() e.insert{name='raw-fish',count=5} rcon.print(1)";
-    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil for _,u in ipairs(storage.asleep) do u.destroy() end r.entity.teleport({0,0}) rcon.print(1)").await?;
+    modl(server, "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil for _,u in ipairs(storage.asleep) do u.destroy() end r.entity.teleport({0,0}) r.corpses={} rcon.print(1)").await?;
     modl(server, FISH).await?;
     modl(server, "local r=storage.engineers[0] r.corpses={} mod('deaths').add_corpse(r,storage.body).next_check=0 rcon.print(1)").await?;
     until(server, "it goes by itself, with fish", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
@@ -341,6 +341,7 @@ async fn judges(server: &Server) -> R<()> {
         ("small worm 27 off", worm(27)),
         ("3 biters at 30", biters(3, 30)),
         ("3 biters at 45", biters(3, 45)),
+        ("7 biters at 30", biters(7, 30)),
         ("12 biters at 30", biters(12, 30)),
         ("12 biters at 45", biters(12, 45)),
     ];

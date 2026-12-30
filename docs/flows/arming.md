@@ -172,7 +172,7 @@ flowchart TD
   idle -->|no| wait([Stays remembered]):::good
   idle -->|yes| robots{Can robots mend it?}:::ask
   robots -->|yes| theirs([Left to them]):::good
-  robots -->|no| held{A repair pack held, or to be made?}:::ask
+  robots -->|no| held{A repair pack held, had somewhere, or to be made?}:::ask
   held -->|no| said([Says so once; stays remembered]):::bad
   held -->|yes| mend[Goes to each one and mends it]:::act
   mend --> pack{Pack used up, and none can be made?}:::ask
@@ -190,7 +190,7 @@ flowchart TD
 | `hurt`, `note` | `knowledge/base_types.lua` (the types watched) and `events/events_combat.lua`; `knowledge/guard_places.lua` `damaged`; `combat/defense_vehicle.lua` `vehicle_hit` | `defense/bittensilo`, `defense/hit`, `defense/damagescope` |
 | `idle`, `wait` | `combat/mend.lua` `repairs`; `crew/stopped.lua` `holds` (a Stop holds mending) | `defense/hit`, `defense/stopmend` |
 | `robots`, `theirs` | `combat/mend.lua` `by_hand`; `job/jobs_ghost_rules.lua` `robots_mend` | `audit/robots_repair` |
-| `held`, `said` | `combat/mend.lua` `packs_to_be_had`, `repairs` | `defense/nopacks`, `defense/repair-list` |
+| `held`, `said` | `combat/mend.lua` `packs_to_be_had`, `repairs`, `fetching` | `defense/nopacks`, `defense/repair-list` |
 | `mend`, `done` | `combat/mend.lua` `repair_pack` | `defense/hit` |
 | `pack`, `stop` | `combat/mend.lua` `repair_pack`, `finished` | `audit/packs_out`, `defense/repair-list` |
 

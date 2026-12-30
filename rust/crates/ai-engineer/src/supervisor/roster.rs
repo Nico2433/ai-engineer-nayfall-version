@@ -324,8 +324,8 @@ impl Game for Observed {
     async fn say(&self, text: &str, progress: bool) -> Result<(), String> {
         self.inner.say(text, progress).await
     }
-    async fn status(&self, text: &str) -> Result<(), String> {
-        self.inner.status(text).await
+    async fn status(&self, text: &str, busy: &str) -> Result<(), String> {
+        self.inner.status(text, busy).await
     }
     async fn log(&self, text: &str) -> Result<(), String> {
         self.inner.log(text).await

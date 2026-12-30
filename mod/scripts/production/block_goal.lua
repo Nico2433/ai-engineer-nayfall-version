@@ -4,6 +4,7 @@
 -- shape can make, the goal is the usual column.
 -- Keep-busy hangs its own too (M.auto, M.offer; "keep-busy hangs its own goals" in the plan): it never asks, a refusal is
 -- its usual way, and what it fed by hand stops being fed once the block gives the rate.
+local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
@@ -182,13 +183,13 @@ function M.offer(rec, stall)
 end
 
 -- A block of keep-busy's refused before anything was placed: its goal goes, and the usual way takes the item.
-function M.refused(rec, goal, why)
+function M.refused(rec, goal, why, code)
   storage.bus_refused = storage.bus_refused or {}
   local key = refusal_key(rec, goal.item)
-  local kind = why:match("^([A-Z_]+):") or why:gsub("%d+", "#")
+  local kind = code or why:gsub("%d+", "#")
   local said = (storage.bus_refused[key] or {}).said
   storage.bus_refused[key] = {on = decided_on(rec, {}), said = kind,
-    till = why:find("^RATE_LIMIT") and game.tick + RATE_AGAIN or nil}
+    till = code == "RATE_LIMIT" and game.tick + RATE_AGAIN or nil}
   goals.cancel(rec.id, goal)
   goal.reason = "not hung from the bus: " .. why
   -- (Asked again and answered the same: not said again.)
@@ -260,7 +261,7 @@ function M.try(rec, item, at, rate, recipe, side)
     local bus = p and bus_read.read(e.surface, e.force, p)
     if bus and by(bus, p) then
       local ok, wrong = block_site.side_of(bus, side)
-      if not ok then util.fail("WRONG_SIDE: " .. wrong) end
+      if not ok then util.fail("WRONG_SIDE: " .. words.say(wrong)) end
     end
   end
   local before

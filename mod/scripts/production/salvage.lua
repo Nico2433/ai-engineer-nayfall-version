@@ -350,9 +350,9 @@ local function build(c, step, lab)
   if (counter.site_tries or 0) >= M.TRIES then return nil, nil, "the recycler's site couldn't be placed after " .. M.TRIES .. " tries", "NO_PLACEMENT" end
   local action, why = get(c)
   if action ~= false then return nil, action, why end
-  local a, waiting, steps = h.place_all(rec, c.w, places, {}, "recycler")
-  if not steps then return nil, a, waiting end
-  if #steps == 0 then return tile end
+  local how, steps, why = h.stage(rec, c.w, {label = "recycler", places = places, row = "try", as_stands = true})
+  if how == "wait" then return nil, steps, why end
+  if how == "done" then return tile end
   return nil, {kind = "steps", describe = "setting up the recycler near home", args = {steps = steps}, spot = tile, tries = true}
 end
 

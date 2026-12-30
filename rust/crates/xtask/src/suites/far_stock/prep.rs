@@ -1,0 +1,183 @@
+//! What the pieces after `prep` stand on: the count that goes through the taking's gate, a list's kit chest and waiting (rows made up here,
+//! till a row has them), what a chest keeps on the long way, and a `no` as a code with its facts.
+use super::scenes::{Scene, run};
+use crate::R;
+use crate::server::Server;
+
+fn scenes() -> Vec<Scene> {
+    let scene = |name, on, setup, act, want| Scene {
+        name,
+        on,
+        setup,
+        act,
+        meanwhile: "",
+        want,
+    };
+    vec![
+        Scene {
+            name: "no ore anywhere: iron plates in the base's chest 66 tiles off are fetched",
+            on: true,
+            setup: "fed(66.5,0.5,'iron-plate',80)",
+            act: "T.ask=true",
+            meanwhile: "if T.ask and rec.job==nil and e.get_item_count('iron-plate')<12 then local a,why=J.get_items(rec,{{'iron-plate',12}},'plates') T.why=why if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
+            want: &["e.get_item_count('iron-plate')>=12 or tostring(T.why)"],
+        },
+        scene(
+            "half the plates for ten assemblers: the bill names exactly what lacks",
+            true,
+            "e.insert{name='iron-plate',count=110} e.insert{name='copper-plate',count=22} f.recipes['assembling-machine-1'].enabled=true",
+            "T.lack=J.bill_lacks(rec,{['assembling-machine-1']=10}) local need={} local function add(name,n) local r=f.recipes[name] if not r or name=='iron-plate' or name=='copper-plate' then need[name]=(need[name] or 0)+n return end local crafts=math.ceil(n/r.products[1].amount) for _,i in ipairs(r.ingredients) do add(i.name,i.amount*crafts) end end add('assembling-machine-1',10) T.want=(need['copper-plate']-e.get_item_count('copper-plate'))..' copper-plate, '..(need['iron-plate']-e.get_item_count('iron-plate'))..' iron-plate'",
+            &["T.lack==T.want or tostring(T.lack)..', not '..T.want"],
+        ),
+        scene(
+            "plates in its own furnace are materials for a bill: the sweep fetches them",
+            true,
+            "own(rec,made(10,0,'iron-plate',4))",
+            "T.lack=J.bill_lacks(rec,{['iron-gear-wheel']=2})",
+            &["T.lack==nil or T.lack"],
+        ),
+        scene(
+            "a bill asks a far chest for what the getter will: 15 gears, 12 plates in its own furnace, 40 plates 140 tiles off, too far for the 18 left",
+            true,
+            "own(rec,made(-55,-33,'iron-plate',12)) fed(-139.5,-24.5,'iron-plate',40)",
+            "T.lack=J.bill_lacks(rec,{['iron-gear-wheel']=15})",
+            &["T.lack=='18 iron-plate' or tostring(T.lack)"],
+        ),
+        scene(
+            "the count says what a take brings, every row and every place",
+            true,
+            "own(rec,chest(10,0,'iron-plate',5)) chest(-10,0,'iron-plate',7) ping(-10,0) fed(20.5,8.5,'iron-plate',100) fed(120.5,0.5,'iron-plate',100) rec.memory={entries={},places={},vehicles={},next=9,chests={{entity=chest(0,12,'iron-plate',9),role='kit'}}}",
+            "T.bad='' T.got=0 for row in pairs(mod('supply_decide').ROWS) do for _,need in ipairs({3,20,1000}) do local _,got=S.take_steps(rec,'iron-plate',need,{},{row=row,part=true}) local h=S.have(rec,row)('iron-plate',need) T.got=T.got+got if h~=got then T.bad=T.bad..row..' '..need..': '..h..' counted, '..got..' brought; ' end end end",
+            &["T.got>0", "T.bad=='' or T.bad"],
+        ),
+        scene(
+            "the count adds what the index holds while the base is unread",
+            true,
+            "fed(20.5,0.5,'iron-plate',100)",
+            "storage.base_supply=nil rec.own_view=nil T.n,T.looking=S.have(rec,'feed')('iron-plate')",
+            &[
+                "T.n>0",
+                "T.looking==true",
+                "T.n==S.have(rec,'feed')('iron-plate')",
+            ],
+        ),
+        scene(
+            "a count without a need is no less than any take brings: 40 belts in its own chest 250 off, 30 chests of two beside it",
+            true,
+            "own(rec,chest(-250,0,'transport-belt',40)) for i=0,29 do own(rec,chest(10+(i%10)*3,5+math.floor(i/10)*3,'transport-belt',2)) end",
+            "T.bad='' for row,cells in pairs(mod('supply_decide').ROWS) do local of=S.have(rec,row) local all=of('transport-belt') for _,need in ipairs({5,40,60,100}) do if of('transport-belt',need)>all then T.bad=T.bad..row..' '..need..': '..of('transport-belt',need)..' of '..all..'; ' end end end T.build=S.have(rec,'build')('transport-belt')",
+            &["T.bad=='' or T.bad", "T.build==100 or T.build"],
+        ),
+        scene(
+            "a no says why its own chest is left: put away by an order, kept for a machine, too far for what it brings",
+            true,
+            "local a,b=own(rec,chest(10,0,'transport-belt',40)),own(rec,chest(10,10,'iron-plate',40)) mod('put_away').mark(rec,a,'transport-belt') put('inserter',11,10,defines.direction.west) put('assembling-machine-1',13,10).set_recipe('iron-gear-wheel') own(rec,chest(-250,0,'pipe',5))",
+            "local function no(item) local a=S.where(rec,{item=item,need=20,row='build'}).no return a.code..' '..tostring(a.have)..' '..tostring(a.at and a.at.x) end T.put,T.kept,T.far=no('transport-belt'),no('iron-plate'),no('pipe') T.told=(select(6,S.take_steps(rec,'pipe',20,{},{row='build',part=true})) or {}).code",
+            &[
+                "T.put=='put_away 40 10.5' or T.put",
+                "T.kept=='kept 40 10.5' or T.kept",
+                "T.far=='far 5 -249.5' or T.far",
+                "T.told=='far' or T.told",
+            ],
+        ),
+        scene(
+            "a build leaves what its own chest puts on a belt; of a build chest it takes the part and leaves what parts are made of",
+            true,
+            "local function belt(x,y) put('inserter',x+1,y,defines.direction.west) put('transport-belt',x+2,y) end own(rec,chest(10,0,'iron-plate',40)) belt(10,0) rec.memory={entries={},places={},vehicles={},next=9,chests={{entity=chest(10,10,'copper-plate',40),role='build'}}} belt(10,10)",
+            "local of,made=S.have(rec,'build'),S.have(rec,'build',{made_of=true}) T.own,T.part,T.made=of('iron-plate',20),of('copper-plate',20),made('copper-plate',20)",
+            &[
+                "T.own==0 or T.own",
+                "T.part==20 or T.part",
+                "T.made==0 or T.made",
+            ],
+        ),
+        scene(
+            "a bill counts its own chest as far as the taking goes: 30 assemblers in one, none of what one keeps for a machine or an order put away",
+            true,
+            "own(rec,chest(10,0,'assembling-machine-1',30)) own(rec,chest(10,10,'iron-plate',40)) put('inserter',11,10,defines.direction.west) put('assembling-machine-1',13,10).set_recipe('iron-gear-wheel') mod('put_away').mark(rec,own(rec,chest(10,20,'transport-belt',40)),'transport-belt')",
+            "local n=mod('jobs').to_hand(rec) T.had,T.kept,T.put=n('assembling-machine-1'),n('iron-plate'),n('transport-belt') T.lack=mod('jobs').bill_lacks(rec,{['assembling-machine-1']=30})",
+            &[
+                "T.had==30 or T.had",
+                "T.kept==0 or T.kept",
+                "T.put==0 or T.put",
+                "T.lack==nil or T.lack",
+            ],
+        ),
+        Scene {
+            name: "one no for one unchanged chest it may not take from, asked every second for a minute",
+            on: true,
+            setup: "chest(20.5,0.5,'iron-plate',50) e.insert{name='iron-plate',count=1000}",
+            act: "T.codes,T.n={},0 e.begin_crafting{recipe='iron-gear-wheel',count=200}",
+            meanwhile: "if T.codes and T.n<60 and (not T.at or game.tick-T.at>=60) then T.at,T.n=game.tick,T.n+1 local a=S.where(rec,{item='iron-plate',need=10,row='any'}) T.codes[a.no and a.no.code or a.state]=true if T.n==60 and e.crafting_queue_size>0 then e.cancel_crafting{index=1,count=200} end end",
+            want: &[
+                "T.n==60 or T.n",
+                "(T.codes.storage==true and next(T.codes,next(T.codes))==nil) or serpent.line(T.codes)",
+            ],
+        },
+        scene(
+            "a bill counts each place once: its own machine's belts, the base's chest near it (no more than that gives), and of its own chest no plates for gears, which nobody fetches there",
+            true,
+            "local a=own(rec,put('assembling-machine-1',-10,10)) a.set_recipe('transport-belt') a.get_output_inventory().insert{name='transport-belt',count=5} fed(20.5,8.5,'assembling-machine-1',30) own(rec,chest(10,0,'iron-plate',100)) for _,r in ipairs({'transport-belt','assembling-machine-1'}) do f.recipes[r].enabled=false end",
+            "local J,H=mod('jobs'),mod('autopilot').H local n=J.to_hand(rec) T.belts,T.base=n('transport-belt'),n('assembling-machine-1') T.all=J.bill_lacks(rec,{['assembling-machine-1']=T.base}) T.more=J.bill_lacks(rec,{['assembling-machine-1']=T.base+1}) T.goal=H.gathers(rec,{['transport-belt']=6}) T.gears=J.bill_lacks(rec,{['iron-gear-wheel']=5}) T.plates=J.bill_lacks(rec,{['iron-plate']=100}) for _,r in ipairs({'transport-belt','assembling-machine-1'}) do f.recipes[r].enabled=true end",
+            &[
+                "T.belts==5 or T.belts",
+                "T.base>0 or T.base",
+                "T.all==nil or T.all",
+                "T.more~=nil",
+                "T.goal==false",
+                "T.gears~=nil",
+                "T.plates==nil or T.plates",
+            ],
+        ),
+        scene(
+            "a list takes from the kit chest first, or last for its owner",
+            true,
+            "own(rec,chest(10,0,'iron-plate',10)) rec.memory={entries={},places={},vehicles={},next=9,chests={{entity=chest(-10,0,'iron-plate',10),role='kit'}}}",
+            "local D=mod('supply_decide') local function units(row,by) D.ROWS.t={own=true,kit=row} local st={} local _,got=S.take_steps(rec,'iron-plate',15,st,{row='t',by=by,part=true}) D.ROWS.t=nil local o={} for _,x in ipairs(st) do o[#o+1]=x.x..' '..x.count end return table.concat(o,', ')..' = '..got..' '..S.have(rec,'own_parts')('iron-plate') end T.first=units('first') T.last=units('last',rec.owner) T.guest=units('last',99)",
+            &[
+                "T.first=='-9.5 10, 10.5 5 = 15 10' or T.first",
+                "T.last=='10.5 10, -9.5 5 = 15 10' or T.last",
+                "T.guest=='10.5 10 = 10 10' or T.guest",
+            ],
+        ),
+        scene(
+            "a list waits at its own machine for the rest",
+            true,
+            "local m=own(rec,put('stone-furnace',10,0)) m.insert{name='coal',count=5} m.insert{name='iron-ore',count=20}",
+            "local D=mod('supply_decide') D.ROWS.t={own=true,waits=true} local st={} local left=S.take_steps(rec,'iron-plate',15,st,{row='t',part=true}) D.ROWS.t=nil T.left=left T.last=st[#st] or {}",
+            &[
+                "T.left==0",
+                "T.last.action=='collect' and T.last.wait==true",
+            ],
+        ),
+        scene(
+            "the long way learns what a chest keeps",
+            true,
+            "chest(10,0,'iron-plate',30) ping(10,0)",
+            "local D,C=mod('supply_decide'),mod('chest_spare') local was=C.counter C.counter=function() return function() return 0 end end D.ROWS.t={given=true,far='part',keeps='left'} T.kept=#S.where(rec,{item='iron-plate',need=5,row='t',long=true,after=false,anyway=true}).lines C.counter=was T.free=#S.where(rec,{item='iron-plate',need=5,row='t',long=true,anyway=true}).lines D.ROWS.t=nil",
+            &["T.kept==0 or T.kept", "T.free==1 or T.free"],
+        ),
+        scene(
+            "a no is a code with its facts: another engineer's chest",
+            true,
+            "local c=chest(10,0,'iron-plate',30) Z.built[c.unit_number]=c",
+            "T.no=S.left(rec,'iron-plate',5).no",
+            &[
+                "T.no.code=='anothers' or T.no.code",
+                "T.no.item=='iron-plate' and T.no.n==5 and T.no.have==30",
+                "T.no.at.x==10.5",
+            ],
+        ),
+        scene(
+            "a no is a code with its facts: the setting would allow it",
+            false,
+            "fed(20.5,0.5,'iron-plate',100)",
+            "T.no=(S.left(rec,'iron-plate',5) or {}).no or {}",
+            &["T.no.code=='not_given' or T.no.code", "T.no.setting==true"],
+        ),
+    ]
+}
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    run(server, "far-stock/prep", &scenes()).await
+}

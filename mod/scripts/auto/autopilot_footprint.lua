@@ -1,6 +1,5 @@
 -- What a placement occupies and what in the way can be cleared: pole_swap and clear_way (the planned parts' own entities are swapped or removed, the owner's never). What keeps a part from its spot is job/ground's to say.
 
-local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local ground = require("scripts.job.ground")
@@ -31,8 +30,8 @@ local function footprint(name, p, dir)
 end
 
 -- GROUND's answer for one of keep-busy's parts ({item, position, direction}).
-local function ground_at(rec, part)
-  return ground.at(rec, {name = prototypes.item[part[1]].place_result.name, position = part[2], direction = part[3]}, "works")
+local function ground_at(rec, part, row)
+  return ground.at(rec, {name = prototypes.item[part[1]].place_result.name, position = part[2], direction = part[3]}, row or "works")
 end
 
 -- What of the force takes power from the pole `old`'s own area (`reach`), whatever else powers it.
@@ -181,28 +180,6 @@ function P.spent_poles(rec, drill, gone, kept)
   return out
 end
 
--- `steps` with what is in their way moved first (clear_way), at most a steps job's 20, and whether that is all of them; or nil and what
--- stays where a part should go: the plan of step `key` is out of date and is to be made anew. Third, whether that has been done
--- REPLANS times in a row for nothing: given up for now.
-local REPLANS = 3
-function P.cleared(rec, steps, places, key)
-  local s = ap_core.state(rec)
-  s.replans = s.replans or {}
-  local rest = steps_job.cap(steps)
-  for _, step in ipairs(steps) do
-    local other = step.action == "place" and ground_at(rec, {step.item, {x = step.x, y = step.y}, step.direction}).by
-    if other then
-      local times = (s.replans[key] or 0) + 1
-      s.replans[key] = times <= REPLANS and times or nil
-      return nil, "a " .. other.name .. " stands where its " .. step.item .. " goes", times > REPLANS
-    end
-  end
-  s.replans[key] = nil
-  steps = P.clear_way(rec, steps, places)
-  rest = steps_job.cap(steps) or rest
-  return steps, not rest
-end
-
 -- Place steps with what of the engineer's is in each part's way moved first, right before that part (so
 -- drills and furnaces it replaces keep working till then): picked up, and a pole only after a bypass pole
 -- that keeps powering what it did (pole_swap) is up, so nothing loses power; with no spot for one it's
@@ -218,9 +195,14 @@ function P.clear_way(rec, steps, places)
     local name = prototypes.item[step.item].place_result.name
     return footprint(name, {x = step.x, y = step.y}, step.direction or NORTH), name
   end
-  local avoid = {}
-  for _, step in ipairs(steps) do
-    if step.action == "place" then avoid[#avoid + 1] = box_of(step) end
+  -- (The whole plan's ground, a later trip's too: read when something has to go elsewhere.)
+  local avoid
+  local function off()
+    if not avoid then
+      avoid = {}
+      for _, pl in ipairs(places) do avoid[#avoid + 1] = box_of({item = pl[1], x = pl[2].position.x, y = pl[2].position.y, direction = pl[2].direction}) end
+    end
+    return avoid
   end
   local out, seen, gone = {}, {}, {}
   -- (A pole within wire reach of a planned one may be what the plan's power comes from.)
@@ -247,7 +229,7 @@ function P.clear_way(rec, steps, places)
           seen[id] = true
           if other.type == "electric-pole" then
             local item = other.prototype.items_to_place_this and other.prototype.items_to_place_this[1]
-            local to = pole_swap(e, other, avoid)
+            local to = pole_swap(e, other, off())
             if to and item then
               out[#out + 1] = {action = "place", item = item.name, x = to.x, y = to.y}
               avoid[#avoid + 1] = {{to.x - 0.5, to.y - 0.5}, {to.x + 0.5, to.y + 0.5}}
@@ -260,7 +242,7 @@ function P.clear_way(rec, steps, places)
               local to = {x = o.x + d[1], y = o.y + d[2]}
               local box = footprint(other.name, to, NORTH)
               local ok = (d[1] ~= 0 or d[2] ~= 0) and math.abs(d[1]) <= 8 and math.abs(d[2]) <= 8 and can_place(surface, e.force, other.name, to, NORTH)
-              for _, a in ipairs(ok and avoid or {}) do
+              for _, a in ipairs(ok and off() or {}) do
                 if box[1][1] < a[2][1] and a[1][1] < box[2][1] and box[1][2] < a[2][2] and a[1][2] < box[2][2] then ok = false; break end
               end
               if ok then

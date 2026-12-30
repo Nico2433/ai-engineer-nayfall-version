@@ -70,7 +70,7 @@ local function vehicle_gun(rec, group, v, fighting, load, shared)
   local e = rec.entity
   local inv = containers.ammo_of(v)
   local guns = gunproto.guns(v.prototype)
-  local best, why = nil, "the " .. route.name(v) .. " has no ammo"
+  local best, why = nil, nil
   local known = shared or {}
   local function met()
     known.all = known.all or foes(e, group)
@@ -120,9 +120,10 @@ local function vehicle_gun(rec, group, v, fighting, load, shared)
     end
   end
   -- (Nothing loaded to judge: what it does hold, and why that can't go in.)
-  if not best and why == "the " .. route.name(v) .. " has no ammo" and guns and guns[1] then
-    local held = held_report(rec, v, guns[1], held_in(inv, 1, load), group, load)
-    if #held > 0 then why = "the " .. route.name(v) .. " has no ammo it can use: " .. held_text(held) end
+  if not why then
+    why = "the " .. route.name(v) .. " has no ammo"
+    local held = not best and guns and guns[1] and held_report(rec, v, guns[1], held_in(inv, 1, load), group, load)
+    if held and #held > 0 then why = "the " .. route.name(v) .. " has no ammo it can use: " .. held_text(held) end
   end
   return best, why
 end

@@ -95,7 +95,7 @@ pub(super) const ASKERS: &[(&str, &str, &str, &str, &str, &str)] = &[
     (
         "repair",
         "repair-pack",
-        "TGT=own(rec,put('stone-wall',4.5,-4.5)) TGT.health=100 mod('guard_places').damaged(TGT) rec.defense.next_repair=game.tick+10000000",
+        "TGT=own(rec,put('stone-wall',4.5,-4.5)) TGT.health=100 mod('guard_places').damaged(TGT) for _,r in ipairs({rec,Z,Mate}) do r.defense.next_repair=game.tick+10000000 end",
         "J.start(rec,'repair',{defense='repair'})",
         // (Why it gave up is the upkeep's note, not an event.)
         "if rec.job==nil then T.over=true local l=rec.defense.last_repair if l and l.why then SAID=l.why end end",
@@ -120,9 +120,9 @@ pub(super) const ASKERS: &[(&str, &str, &str, &str, &str, &str)] = &[
     (
         "rounds",
         "piercing-rounds-magazine",
-        "TGT=own(rec,put('gun-turret',4,-4)) TGT.insert{name='firearm-magazine',count=10} rec.defense.next_better=game.tick+10000000",
+        "TGT=own(rec,put('gun-turret',4,-4)) TGT.insert{name='firearm-magazine',count=10} rec.defense.next_better=game.tick+10000000 rec.defense.told_rounds=nil storage.chat_log[rec.id]={}",
         "rec.defense.next_better=0 mod('ammo_upgrade').upgrade(rec,e,{TGT})",
-        "if not T.over then if DONE() then T.over=true elseif rec.job==nil and e.crafting_queue_size==0 then T.from=T.from or game.tick if game.tick-T.from>3600 then T.over=true else rec.defense.next_better=0 local ok,err=pcall(mod('ammo_upgrade').upgrade,rec,e,{TGT}) if not ok then T.over,SAID=true,'asker error: '..tostring(err) end end end end",
+        "if not T.over then if DONE() then T.over=true elseif rec.job==nil and e.crafting_queue_size==0 then T.from=T.from or game.tick if game.tick-T.from>3600 then T.over=true else rec.defense.next_better=0 local ok,err=pcall(mod('ammo_upgrade').upgrade,rec,e,{TGT}) if not ok then T.over,SAID=true,'asker error: '..tostring(err) end end end end if T.over and SAID=='' then local n=0 for _,l in ipairs(storage.chat_log[rec.id] or {}) do local t=string.match(l.text,'^Better rounds for the turrets: (.*)') if t then n,SAID=n+1,t end end if n>1 then SAID='told '..n..' times' end end",
         "e.get_item_count(IT)>=5 or TGT.valid and TGT.get_item_count(IT)>0",
     ),
     (
@@ -238,6 +238,24 @@ pub(super) const ALSO_RIGHT: &[(&str, &str, &str, &str)] = &[
         "own chest 300 off",
         "dug",
         "digging beside it costs less than the walk",
+    ),
+    (
+        "shells",
+        "own chest 300 off",
+        "told",
+        "twenty shells, a slot each, aren't worth 300 tiles by the chooser's rule",
+    ),
+    (
+        "shells",
+        "player's machine, production on",
+        "not",
+        "the scene's machine holds one shell, and the base always leaves one in a machine",
+    ),
+    (
+        "vehicle",
+        "own chest 300 off",
+        "told",
+        "twenty coal isn't worth 300 tiles by the chooser's rule",
     ),
     (
         "craft raw",

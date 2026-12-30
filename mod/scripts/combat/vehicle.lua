@@ -7,10 +7,9 @@
 -- Trains are not covered. Fuel and ammo are put in by hand from what the engineer carries.
 local places = require("scripts.knowledge.guard_places")
 local util = require("scripts.core.util")
-local base_supply = require("scripts.job.base_supply")
+local supply = require("scripts.job.supply")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
-local copies = require("scripts.core.copy")
 local engineer = require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local danger = require("scripts.knowledge.danger")
@@ -26,8 +25,9 @@ local wait_for_robots = require("scripts.job.jobs_walking").wait_for_robots
 local containers = require("scripts.core.containers")
 local proto = require("scripts.core.proto")
 local gunproto = require("scripts.core.gun_proto")
+local motion = require("scripts.crew.motion")
 local M = {}
-local ARRIVE, brake = route.ARRIVE, route.brake
+local ARRIVE = route.ARRIVE
 
 local SEARCH = 80            -- tiles around the engineer where it looks for a vehicle
 local BOARD_REACH = 40   -- a vehicle this near is boarded without a judgement of the ground
@@ -130,37 +130,72 @@ local function carried_fuel(e, v)
   if cats then return defense.fuel_for(e.get_main_inventory(), cats) end
 end
 
--- What the vehicle needs that the engineer doesn't carry and the chests it may take from hold (jobs.allowed_chests: the owner's role
--- chests and the ones at a ping): fuel when it has none, and ammo for its guns with none loaded. {chest, item, quality (nil: normal), count} each, by the
--- fuel's categories and the guns' ammo categories, read from the prototypes.
-local function wanted_from_chests(rec, v)
-  local e = rec.entity
-  local chests = jobs.allowed_chests(rec, nil, nil, true)
-  local out = {}
-  if #chests == 0 then return out end
-  local fuel = v.get_fuel_inventory()
-  local cats = defense.fuel_categories(v)
-  if fuel and fuel.is_empty() and cats and not carried_fuel(e, v) then
-    -- (Each chest's best and its quality by the one picker, then the best of those: of the chests holding it, one at normal first.)
-    local found, names = {}, {}
-    for _, c in ipairs(chests) do
-      local name, quality = proto.held_fuel(c.get_inventory(defines.inventory.chest), cats)
-      if name then
-        found[#found + 1], names[#names + 1] = {chest = c, item = name, quality = quality}, name
-      end
-    end
-    local pick, f = proto.best_fuel(names, cats), nil
-    for _, one in ipairs(found) do
-      if one.item == pick and (not f or (one.quality == "normal" and f.quality ~= "normal")) then f = one end
-    end
-    if f then
-      local held = f.chest.get_item_count({name = f.item, quality = f.quality})
-      out[#out + 1] = {chest = f.chest, item = f.item, quality = f.quality, count = math.min(held, FUEL_FILL)}
-    end
+-- The names of the fuels that burn in `cats`.
+local function burning(cats)
+  return proto.item_names(function(it) return (it.fuel_value or 0) > 0 and proto.burns(it, cats) end)
+end
+-- The qualities a vehicle's fuel is asked in, normal first.
+local function qualities()
+  local out = {{name = "normal", level = -1}} -- (hidden without Space Age: always asked)
+  for name, q in pairs(prototypes.quality) do
+    if not q.hidden and name ~= "normal" then out[#out + 1] = {name = name, level = q.level} end
   end
+  table.sort(out, function(a, b) return a.level < b.level end)
+  return out
+end
+
+-- The takes that bring what the vehicle needs and the engineer doesn't carry: fuel when it has none, and rounds for its guns with none
+-- loaded, each had where the engine says (defense.supplies). Also: whether fuel is among them, what an answer says of fuel that lies
+-- somewhere and isn't fetched ("" when none), and whether the engine couldn't say yet.
+local function wanted(rec, v)
+  local e, steps = rec.entity, {}
+  local fuel, cats = v.get_fuel_inventory(), defense.fuel_categories(v)
+  local dry = fuel and fuel.is_empty() and cats and not carried_fuel(e, v)
   local inv = containers.ammo_of(v)
   local okg, guns = pcall(function() return gunproto.guns(v.prototype) end)
-  if inv and okg and guns then
+  local empty = {}
+  for i = 1, inv and okg and guns and #inv or 0 do
+    if guns[i] and not inv[i].valid_for_read then empty[#empty + 1] = guns[i] end
+  end
+  local fueled, why, unread = false, "", false
+  if not (dry or empty[1]) then return steps, fueled, why, unread end
+  -- (The names of what lies anywhere it could be had from, an earlier ping's chests among them: only which items to ask the engine about.)
+  local _, names = supply.so_far(rec, {recall = true})
+  if dry then
+    local left = {}
+    for name in pairs(names) do left[#left + 1] = name end -- (sorted below: the order is no decision)
+    table.sort(left)
+    while not fueled do
+      local pick = proto.best_fuel(left, cats)
+      if not pick then break end
+      for _, q in ipairs(qualities()) do
+        local quality = q.name ~= "normal" and q.name or nil
+        local a = defense.supplies(rec, pick, FUEL_FILL, quality)
+        if a.lines[1] then
+          defense.supply_takes(rec, a, pick, FUEL_FILL, steps, "gear", quality)
+          fueled = true
+          break
+        end
+        unread = unread or a.state == "wait"
+        if not quality and why == "" then
+          local said = defense.supply_said(rec, a, pick, FUEL_FILL)
+          why = said and (". " .. said) or ""
+        end
+      end
+      for i = #left, 1, -1 do
+        if left[i] == pick then table.remove(left, i) end
+      end
+    end
+    if not fueled then
+      unread = unread or not supply.look_over(rec)
+      -- (Fuel that lies where none of the above looks, another engineer's chest or a wagon, is still named.)
+      for _, name in ipairs(why == "" and burning(cats) or {}) do
+        local said = jobs.far_note and jobs.far_note(rec, name, FUEL_FILL, true, true)
+        if said then why = ". " .. said break end
+      end
+    end
+  end
+  if empty[1] then
     -- The ammo of each empty gun comes from arms.pick, as for the guns it is loaded into (defense.fill_vehicle): by what it does against
     -- the enemies near the vehicle, never area ammo whose blast would reach something of ours there, never ammo of no damage.
     local near
@@ -168,16 +203,16 @@ local function wanted_from_chests(rec, v)
       near = near or threat.enemies(e.surface, e.force, v.position, threat.ARMING)
       return near
     end
-    for i = 1, #inv do
-      local gun = guns[i]
-      if gun and not inv[i].valid_for_read then
-        local name, chest, n = arms.in_chests(chests, {cats = arms.categories(gunproto.attack(gun)), enemies = enemies, e = e, at = v.position, ignore = v,
-          filter = function(n) return e.get_item_count(n) == 0 and next(threat.ammo(n).damage) ~= nil end})
-        if name then out[#out + 1] = {chest = chest, item = name, count = math.min(n, 2 * (prototypes.item[name].stack_size or 10))} end
-      end
+    -- (Rounds only from near: it was told to drive, and drives without them. Fuel, which it can't go without, from farther off too.)
+    local function load(name) return 2 * (prototypes.item[name].stack_size or 10) end
+    for _, gun in ipairs(empty) do
+      local name = arms.pick{cats = arms.categories(gunproto.attack(gun)), enemies = enemies, e = e, at = v.position, ignore = v,
+        filter = function(n) return names[n] and e.get_item_count(n) == 0 and next(threat.ammo(n).damage) ~= nil end,
+        count = function(n) return defense.supply_brings(defense.supplies(rec, n, load(n), nil, true)) end}
+      if name then defense.supply_takes(rec, defense.supplies(rec, name, load(name), nil, true), name, load(name), steps, "gear") end
     end
   end
-  return out
+  return steps, fueled, why, unread
 end
 
 -- How long (ticks at full power) burner vehicle `v` still runs on what it can reach: what is burning, its fuel slots, its trunk
@@ -208,7 +243,7 @@ local function fuel_up(e, v, asked)
   end
   return line, runs_for(e, v)
 end
-local function supply(rec, e, v)
+local function put_in(rec, e, v)
   local put = {}
   put[#put + 1] = fuel_up(e, v)
   -- Every gun of the vehicle gets the best ammo the engineer carries for it (defense.fill_vehicle: the same choice as arm, against the enemies near the vehicle).
@@ -256,8 +291,8 @@ defense.arm_vehicle = function(rec, name)
 end
 defense.vehicle_fuel = fuel_up
 
-local function leave(rec, v)
-  if v and v.valid and v.get_driver() == rec.entity then v.set_driver(nil) end
+local function leave(rec)
+  engineer.leave_vehicle(rec)
   engineer.halt(rec)
 end
 
@@ -324,7 +359,7 @@ function M.orbit(rec, m, v, center, radius, away)
       local angle = math.atan2(dy, dx) + (away and 0 or m.side * 0.7)
       local r = away and math.max(d, radius) + 10 or radius
       -- (A `m.post` set by the job: a spot it chose round the outside of a group, not the circle through the middle of it.)
-      v.autopilot_destination = (not away and m.post) or {x = center.x + math.cos(angle) * r, y = center.y + math.sin(angle) * r}
+      motion.send(v, (not away and m.post) or {x = center.x + math.cos(angle) * r, y = center.y + math.sin(angle) * r})
     end
     return
   end
@@ -385,15 +420,14 @@ function M.orbit(rec, m, v, center, radius, away)
   end
   local straight, left, right = defines.riding.direction.straight, defines.riding.direction.left, defines.riding.direction.right
   if game.tick < (m.reverse_until or 0) then
-    v.riding_state = {acceleration = defines.riding.acceleration.reversing, direction = m.side > 0 and left or right}
+    motion.pedals(v, defines.riding.acceleration.reversing, m.side > 0 and left or right)
     return
   end
   local diff = (((m.want or v.orientation) - v.orientation + 0.5) % 1) - 0.5
   -- As fast as it can still turn that circle in.
   local top = math.max(radius * 2 * math.pi * (v.prototype.rotation_speed or 0.01) * 0.8, 0.08)
-  v.riding_state = {
-    acceleration = (away or m.goal or math.abs(v.speed) < top * 1.25) and defines.riding.acceleration.accelerating or defines.riding.acceleration.nothing,
-    direction = diff > 0.02 and right or diff < -0.02 and left or straight}
+  motion.pedals(v, (away or m.goal or math.abs(v.speed) < top * 1.25) and defines.riding.acceleration.accelerating or defines.riding.acceleration.nothing,
+    diff > 0.02 and right or diff < -0.02 and left or straight)
 end
 defense.combat_drive = M.orbit
 
@@ -437,18 +471,16 @@ jobs.kinds.drive = {
     local fuel = v.get_fuel_inventory()
     if fuel and fuel.is_empty() and v.type == "car" then
       if not carried_fuel(e, v) then
-        local from = wanted_from_chests(rec, v)
-        local has_fuel = false
-        for _, w in ipairs(from) do if (prototypes.item[w.item].fuel_value or 0) > 0 then has_fuel = true end end
-        if not has_fuel then
-          util.fail("The " .. route.name(v) .. " at " .. serpent.line(util.pos(v.position)) .. " has no fuel and you carry none that it burns, and none is in the chests you may take from (the owner's role chests and the ones at a ping): bring some or ping the chest")
+        local _, fueled, why, unread = wanted(rec, v)
+        if not fueled then
+          if unread then supply.refuse() end
+          util.fail("The " .. route.name(v) .. " at " .. serpent.line(util.pos(v.position)) .. " has no fuel and you carry none that it burns, and none can be had where I may take from: bring some or ping the chest" .. why)
         end
       end
     end
-    -- Fuel and ammo the chests hold that it needs: fetched first (walking to each, taking what it needs).
-    local fetch = wanted_from_chests(rec, v)
-    if #fetch > 0 and not (args.enter or called) then
-      return driven(rec, {target = target, vehicle = v, leave = args.leave ~= false, stage = "fetch", fetch = fetch,
+    -- Fuel and ammo it needs that lie somewhere: fetched first.
+    if wanted(rec, v)[1] and not (args.enter or called) then
+      return driven(rec, {target = target, vehicle = v, leave = args.leave ~= false, stage = "fetch",
         describe = "driving the " .. route.name(v) .. " to " .. geometry.short_text(target) .. " (fetching fuel and ammo first)"}, args)
     end
     if args.enter then
@@ -487,15 +519,16 @@ jobs.kinds.drive = {
         return nil
       end
       if job.stage == "fetch" then
-        local w = job.fetch[1]
-        if not w then job.stage = e.vehicle == v and "drive" or "approach" return nil end
-        if not w.chest.valid then table.remove(job.fetch, 1) return nil end
-        job.current = job.current or jobs.kinds.walk.start(rec, {x = w.chest.position.x, y = w.chest.position.y})
-        job.current.radius = 3
-        if not jobs.kinds.walk.tick(rec, job.current) then return nil end
-        job.current = nil
-        base_supply.take_out(rec, w.chest, w.item, w.count, w.quality, "gear")
-        table.remove(job.fetch, 1)
+        if not (job.current and job.current.kind == "steps") then
+          local steps = wanted(rec, v)
+          job.fetch, job.current = nil, nil -- (an older save's list of chests, and the walk to one)
+          if steps[1] then
+            job.current = jobs.kinds.steps.start(rec, {steps = steps, tolerant = true})
+            job.current.kind = "steps"
+          end
+        end
+        if job.current and not jobs.kinds.steps.tick(rec, job.current) then return nil end
+        job.current, job.stage = nil, e.vehicle == v and "drive" or "approach"
         return nil
       end
       if job.stage == "approach" then
@@ -515,7 +548,7 @@ jobs.kinds.drive = {
         if wait_for_robots(rec, job) then return nil end
         local busy = route.seated(rec, v)
         if busy then util.fail(busy) end
-        job.supplied = supply(rec, e, v)
+        job.supplied = put_in(rec, e, v)
         local seated
         v, seated = route.seat(rec, v)
         job.vehicle = v
@@ -529,13 +562,8 @@ jobs.kinds.drive = {
       rec.stay_in = not job.leave and v or nil
       local d = util.distance(v.position, job.target)
       if d <= ARRIVE then
-        if v.type == "spider-vehicle" then
-          v.autopilot_destination = nil
-        else
-          brake(v)
-          if math.abs(v.speed) > 0.01 then return nil end
-        end
-        if job.leave then leave(rec, v) end
+        if not motion.stopped(v) then return nil end
+        if job.leave then leave(rec) end
         return {arrived = true, position = util.pos(v.position), vehicle = route.name(v), left_vehicle = job.leave or nil,
           supplied = job.supplied and #job.supplied > 0 and job.supplied or nil,
           damaged = places.broken(rec, true)[1] and "it hit buildings of yours on the way: they are remembered and I repair them when idle, from repair packs" or nil,
@@ -545,7 +573,7 @@ jobs.kinds.drive = {
           note = (not job.leave) and "Still in the vehicle: call drive with leave true to get out." or nil}
       end
       if v.type == "spider-vehicle" then
-        if not v.autopilot_destination then v.autopilot_destination = job.target end
+        motion.keep(v, job.target)
         return nil
       end
       -- A car or tank: a path for its own size, then steered along it; stuck means back up and ask again.
@@ -553,8 +581,8 @@ jobs.kinds.drive = {
     end)
     if not ok then
       -- A failed drive leaves the vehicle stopped and the engineer on foot.
-      route.stop(v)
-      leave(rec, v)
+      motion.stop(v)
+      leave(rec)
       error(result, 0)
     end
     return result
@@ -599,18 +627,6 @@ function M.leave_now(rec)
   return {left_vehicle = true, vehicle = route.name(v), position = util.pos(rec.entity.position)}
 end
 
-function M.drive(rec, args)
-  if args.leave and args.x == nil and args.y == nil then return M.leave_now(rec) end
-  if remote.is_group(args) and (args.x == nil or args.y == nil) then util.fail("Several together need x and y (or here true): where they should go") end
-  if args.remote and (args.x == nil or args.y == nil) then util.fail("remote needs x and y (or here true: to where I stand): where the vehicle should go to") end
-  -- A vehicle named and no place: get in.
-  if args.x == nil and args.y == nil and not args.leave then
-    local copy = copies.shallow(args)
-    copy.enter = true
-    return jobs.start(rec, "drive", copy)
-  end
-  if type(args.x) ~= "number" or type(args.y) ~= "number" then util.fail("x and y must be numbers: where to drive (or leave true alone to get out)") end
-  return jobs.start(rec, "drive", args)
-end
+M.is_group = remote.is_group -- (whether the call means several vehicles)
 
 return M

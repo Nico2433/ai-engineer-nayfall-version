@@ -32,6 +32,7 @@ M.model_choice = models.model_choice
 M.guest_open = window.guest_open
 M.viewers = window.viewers
 M.log = chat.log
+M.tell = chat.tell
 M.said = chat.said
 M.show_here = chat.show_here
 M.note = chat.note

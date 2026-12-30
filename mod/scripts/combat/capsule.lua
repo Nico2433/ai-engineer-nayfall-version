@@ -4,8 +4,9 @@
 -- A character without a player has no cursor to throw from: the game's own throw is called on the held stack (M.throw).
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
-local faster = require("scripts.combat.faster")
+local faster = require("scripts.knowledge.faster")
 local engineer = require("scripts.crew.engineer")
+local motion = require("scripts.crew.motion")
 local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
 local H = defense.h
@@ -358,15 +359,12 @@ local function keep_out(rec)
       if util.distance(e.position, c) < c.r then
         inside = true
         local direction = H.step_toward(e, e.position.x - c.x, e.position.y - c.y)
-        if direction then
-          rec.keeping_out = true
-          e.walking_state = {walking = true, direction = direction}
-        end
+        if direction and motion.push(rec, direction) then rec.keeping_out = true end
       end
     end
   end
   rec.capsule_clouds = keep
-  -- (A walk once set goes on: out of it, or the cloud gone, it is asked to stop. A job that walks writes its step after this.)
+  -- (A step once set goes on: out of it, or the cloud gone, it is asked to stop. Only a body no job leads is pushed: motion.push.)
   if rec.keeping_out and not inside then
     rec.keeping_out = nil
     engineer.halt(rec)
@@ -428,7 +426,7 @@ function M.tick(rec)
   keep_out(rec)
   local units = {}
   for _, u in ipairs(defense.hostile_near(e, WATCH)) do
-    if enemies.moves(u.type) then units[#units + 1] = u end
+    if enemies.moves(u.type) and engineer.may_shoot(rec, u) then units[#units + 1] = u end
   end
   -- (Where each has been over the last moments: how fast and which way they run, and the engineer itself.)
   rec.history = rec.history or {}

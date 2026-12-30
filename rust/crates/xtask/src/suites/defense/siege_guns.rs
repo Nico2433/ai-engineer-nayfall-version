@@ -111,8 +111,8 @@ pub(super) async fn siege_guns(server: &Server) -> R<()> {
     gear(server, 8, 50).await?;
     biter(server, "behemoth-biter", 28.0).await?;
     let asked = modl(server, "local r=storage.engineers[0] local e=r.entity local K=mod('defense').kit \
-        r.job={kind='clear',stage='siege_muster',plan={method='siege',gun=2,ammo='rocket',mags=10}} \
-        local function gun() r.engage=nil local x=K.engage(r) return x and x.gun or 'none' end \
+        r.job={kind='clear',stage='siege_muster',plan={method='siege',gun=2,ammo='rocket',mags=10}} mod('clear').keeps(r.job) \
+        local function gun() r.engage=nil local x=mod('engineer').engage(r) return x and x.gun or 'none' end \
         local out=gun() e.get_inventory(defines.inventory.character_ammo)[2].count=15 out=out..' '..gun() \
         e.get_inventory(defines.inventory.character_ammo)[2].count=8 e.health=e.max_health*0.3 out=out..' '..gun() \
         r.job=nil r.engage=nil e.health=e.max_health rcon.print(out)").await?;
@@ -601,6 +601,24 @@ pub(super) async fn siege_shut(server: &Server) -> R<()> {
             "shut in {what}: the last nest falls and no turret is lost: {turrets} standing, nest left {last}, {ended}"
         );
     }
+    // Twice before it took them back and put them up again: the third time it gives up, with all of them in its pack.
+    let third = set("{2,0},{-2,0},{0,2},{0,-2},{2,2},{-2,2},{2,-2},{-2,-2}")
+        .replace("j.shut=true", "j.shut=true j.siege.relaid=2");
+    let (done, turrets, last, ended) = laid_over(server, case, &third).await?;
+    let held = num(
+        server,
+        &format!("rcon.print({E}.get_item_count('gun-turret'))"),
+    )
+    .await?;
+    check!(
+        case,
+        done && ended.contains("I kept getting shut in")
+            && ended.contains("\"turrets_lost\":0")
+            && turrets == 0.0
+            && last == "1"
+            && held >= 14.0,
+        "shut in a third time: it says so and leaves nothing of its own: {turrets} standing, {held} held, nest left {last}, {ended}"
+    );
     Ok(())
 }
 

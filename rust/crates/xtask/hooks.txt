@@ -6,8 +6,6 @@ core/util.keep_out compat/loader
 core/util.tower_ok knowledge/site
 core/util.warm_ok knowledge/site
 crew/engineer.armor_help combat/defense_arm
-crew/engineer.select_gun combat/kit_roles
-crew/engineer.shoot_guard combat/defense_fire_guard
 crew/engineer.use_capsules combat/capsule
 crew/engineer.wear_best combat/defense_arm
 core/kept.owners events/events_boot # (core can't require who has more to do when something goes; events may, in one list)
@@ -51,14 +49,10 @@ production/goals.drop_job events/events_wiring
 production/goals.how_to_get tool/tools_advice
 production/goals.on_change auto/autopilot
 production/goals.on_unblocked auto/autopilot
-production/goals.parts_forget events/events_wiring
-production/goals.parts_removed events/events_wiring
-production/goals.parts_restore events/events_wiring
 knowledge/parts.adopt_works auto/autopilot_rebuild # (loading an older save binds keep-busy's works with the goals' parts; production can't require auto, which knows the plans)
 knowledge/parts.fluid_adopt events/events_wiring
 knowledge/parts.fluid_built events/events_wiring
 knowledge/parts.fluid_restore events/events_wiring
 knowledge/parts.fluid_taken events/events_wiring
-knowledge/parts.goals events/events_wiring
 ui/gui.models_of net/bridge_models
 ui/gui.picker_source crew/roster

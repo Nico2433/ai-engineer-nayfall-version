@@ -118,7 +118,7 @@ impl Game for Eng {
         }
         Ok(())
     }
-    async fn status(&self, _t: &str) -> Result<(), String> {
+    async fn status(&self, _t: &str, _busy: &str) -> Result<(), String> {
         Ok(())
     }
     async fn log(&self, t: &str) -> Result<(), String> {

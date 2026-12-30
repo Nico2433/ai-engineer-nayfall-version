@@ -91,9 +91,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         parts.bind(rec.id, goal, m) parts.died(m) m.destroy()
         e.insert{name = "wooden-chest", count = 1} store.insert{name = "wooden-chest", count = 1}
         rec.deciding_goal = goal
-        local a, why, steps = mod('autopilot_place').place_all(rec, {}, places, nil, "x")
+        local state, a, why = mod('autopilot_place').stage(rec, {}, {label = "x", places = places, row = 'try', as_stands = true})
         rec.deciding_goal = nil storage.goals = {}
-        assert(not a and not steps and why and why:find("robots"), "placed by hand too: " .. serpent.line({a, why, steps}))"#,
+        assert(state == "wait" and not a and why and why:find("robots"), "placed by hand too: " .. serpent.line({state, a, why}))"#,
     )
     .await?;
     // Damaged: theirs with a repair pack in the network, else the engineer's.
@@ -163,6 +163,22 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local place = mod('guard_places').at(s.index, f.index, pos)
         assert(place and not place.down and not place.stood, "the turret is still wanted: " .. serpent.line(place and place.down))
         storage.guard = nil"#,
+    )
+    .await?;
+    // A guard's lost turret of a better quality: the pair that goes up asks for it (held_stack: the best held up to it). Space Age alone.
+    run(
+        "turret_quality",
+        r#"if not prototypes.quality.uncommon then return end
+        local D, A = mod('autopilot_defend'), mod('autopilot_core').state(rec)
+        storage.guard, A.fails, A.home = nil, {}, {x = 0, y = 0}
+        storage.keep_busy = storage.keep_busy or {} storage.keep_busy[rec.id] = true
+        e.insert{name = "gun-turret", count = 2} e.insert{name = "gun-turret", quality = "uncommon", count = 2} e.insert{name = "firearm-magazine", count = 40}
+        local t = s.create_entity{name = "gun-turret", quality = "uncommon", position = {1, 1}, force = f} rec.built[t.unit_number] = t
+        mod('guards').lost(t) t.destroy()
+        local a = D.defend(rec, {turrets = {}})
+        assert(a and a.kind == "steps", serpent.line(a))
+        for _, st in ipairs(a.args.steps) do assert(st.action ~= "place" or st.back == "uncommon", "it goes back as " .. tostring(st.back)) end
+        storage.guard, storage.keep_busy[rec.id] = nil, nil"#,
     )
     .await?;
     // Given up and built by hand while a robot is on its way: one building, no ghost, the robot's item back in the network.

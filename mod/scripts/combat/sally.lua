@@ -8,6 +8,7 @@ local job_chain = require("scripts.core.job_chain")
 local stopped = require("scripts.crew.stopped")
 local jobs_policy = require("scripts.job.jobs_policy")
 local gunproto = require("scripts.core.gun_proto")
+local calm = require("scripts.knowledge.calm")
 local arms = require("scripts.knowledge.arms")
 local defense = require("scripts.combat.defense")
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -71,7 +72,9 @@ local function free(rec, s, other)
     return false, (other and "it's another player's and " or "") .. "I'm busy" .. (job and job.describe and (": " .. tostring(job.describe)) or "")
   end
   local far = util.distance(e.position, s.position)
-  if far > NEAR then return false, "it's " .. math.floor(far) .. " tiles off and I go " .. NEAR .. " at most" end
+  -- (Out on an errand of its own that says where it set out from: that near the place it comes back too, where the way isn't death.)
+  local from = job and job.errand_from
+  if far > NEAR and not (from and util.distance(from, s.position) <= NEAR and calm.walk(e, s.position) ~= "death") then return false, "it's " .. math.floor(far) .. " tiles off and I go " .. NEAR .. " at most" end
   if job and job.kind == "follow" then
     local them = jobs_policy.person(rec, job.player)
     if not (them and them.surface.index == s.surface and util.distance(them.position, s.position) <= NEAR) then
@@ -92,7 +95,7 @@ local function pick(s)
       units = units or clear_estimate.fired_at(rec.entity, clear_estimate.roamers(rec.entity, s.position, RADIUS))
       if #units == 0 then return true end
       local rank = util.distance(rec.entity.position, s.position) + (own and 0 or 10000)
-      if (not best or rank < best_rank) and match.meets(rec, units, "apart") then best, best_rank = rec, rank end
+      if (not best or rank < best_rank) and match.meets(rec, units, "apart") and calm.walk(rec.entity, s.position) ~= "death" then best, best_rank = rec, rank end
     end
   end)
   return best, units and #units or 0

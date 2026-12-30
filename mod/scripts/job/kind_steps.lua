@@ -4,6 +4,8 @@ local crafts = require("scripts.crew.crafts")
 local M = shared.facade
 local kinds = shared.kinds
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
+local chest_spare = require("scripts.job.chest_spare")
 local geometry = require("scripts.core.geometry")
 local locate = require("scripts.core.where")
 local engineer = require("scripts.crew.engineer")
@@ -174,11 +176,13 @@ end
 -- A fetch planned by supply.lua (`more`) that failed, or brought less than it was for (its chest gone, emptied, upgraded or no longer allowed by
 -- the time it got there): `job.again` {item, short, opts (its plan's `more`), since, why (a failure's), describe}.
 local ASKS = 8 -- times one list looks again
+-- What a step counts: the item, at its quality when it names one.
+local function id_of(step) return step.quality and {name = step.item, quality = step.quality} or step.item end
 local function came_short(rec, job, why)
   local step = job.steps[job.index]
   if not step.more then return false end
-  local short = step.count - (rec.entity.get_item_count(step.item) - (job.had or 0))
-  if short <= 0 or not why and rec.entity.get_main_inventory().get_insertable_count(step.item) == 0 then return false end
+  local short = step.count - (rec.entity.get_item_count(id_of(step)) - (job.had or 0))
+  if short <= 0 or not why and rec.entity.get_main_inventory().get_insertable_count(id_of(step)) == 0 then return false end
   job.tried = job.tried or {}
   for unit in pairs(step.more.exclude) do job.tried[unit] = true end -- (into a set: the order is no decision)
   job.tried[step.expect_unit or step.from.unit] = true
@@ -189,7 +193,7 @@ end
 
 -- (The row a short take is asked again by. A step of an older save has the flags it was asked with.)
 local function row_of(more)
-  return more.row or more.max_tier == 3 and "order" or more.spare and (more.own_work and "gear" or "craft_made") or "any"
+  return more.row or more.max_tier == 3 and "order" or more.spare and (more.own_work and "gear" or "craft") or "any"
 end
 M.row_of = row_of -- (for the `obtain` suite)
 
@@ -197,13 +201,13 @@ M.row_of = row_of -- (for the `obtain` suite)
 -- the new ones. "wait" while the base is being looked through, true when the list goes on with them, false when they can't bring it all.
 local function ask_again(rec, job)
   local again, n, last = job.again, job.again.short, job.index
-  local function later() local s = job.steps[last + 1] return s and s.more and s.item == again.item and s end
+  local function later() local s = job.steps[last + 1] return s and s.more and s.item == again.item and s.quality == again.opts.quality and s end
   while later() do n, last = n + later().count, last + 1 end
   local fresh, left, looking, _ = {}, n, nil, nil
   local opts = again.opts or again -- (a job of an older save kept its max_tier alone)
   local long = game.tick - again.since > jobs_supply.SUPPLY_SCAN_TICKS
   if (job.asks or 0) < ASKS then
-    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), anyway = long, part = true})
+    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), by = opts.by, made_of = opts.made_of, quality = opts.quality, anyway = long, part = true})
   end
   if looking and not long then return "wait" end
   job.again = nil
@@ -237,10 +241,10 @@ local kind_steps = {
         -- (Stuck with none of an insert's item held: that says `none` too, as the kind's own failures do.)
         local stuck = job.steps[job.index]
         local none = stuck.action == "insert" and e.get_item_count({name = stuck.item, quality = stuck.quality or "normal"}) == 0
-        skip_step(rec, job, stuck, none and {message = why, no = "none"} or why)
+        skip_step(rec, job, stuck, {message = why, no = none and "none" or nil, walk = {code = "hung"}})
         engineer.halt(rec)
       else
-        step_failure(job, why)
+        step_failure(job, {message = why, walk = {code = "hung"}})
       end
     end
     if job.again then
@@ -274,7 +278,10 @@ local kind_steps = {
           note = #empty .. " of the takes found nothing ready and were passed over: " .. table.concat(where, ", ", 1, math.min(#where, 4)) ..
             (#where > 4 and ", ..." or "")
         end
-        return {steps_done = #job.steps, results = job.results, nothing_ready = empty and #empty or nil, note = job.note or note}
+        local without = {}
+        for _, unit in ipairs(sorted.keys(job.emptied or {})) do without[#without + 1] = job.emptied[unit] end
+        return {steps_done = #job.steps, results = job.results, nothing_ready = empty and #empty or nil, note = job.note or note,
+          leaves_without = without[1] and ("taking it left " .. table.concat(without, " and ") .. " without") or nil}
       end
       -- (Those only the mod's own plans have, not the steps tool.)
       local kind = STEP_KINDS[step.action] or OWN_STEPS[step.action] and step.action
@@ -286,7 +293,7 @@ local kind_steps = {
       end
       job.waiting = nil
       job.index = job.index + 1
-      job.had = step.more and e.get_item_count(step.item) or nil
+      job.had = step.more and e.get_item_count(id_of(step)) or nil
       -- (What the list has still to place of it is fetched in one trip.)
       if kind == "place" then
         step.ahead = 0
@@ -343,6 +350,11 @@ local kind_steps = {
           job.took[job.current.item] = true
         end
         job.results[#job.results + 1] = result
+        local done = job.steps[job.index]
+        if done.leaves and done.action == "take" then
+          job.emptied = job.emptied or {}
+          chest_spare.emptied(job.emptied, job.current.target, done.item, done.quality)
+        end
         brought_little(job, result)
         came_short(rec, job)
       end

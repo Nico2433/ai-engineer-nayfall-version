@@ -111,7 +111,7 @@ local function turret_plan(rec, group)
   ap = setmetatable({range = range_of(ammo)}, {__index = ap})
   if compat.keep_out() >= ap.range then
     return nil, "this map's mods don't let me build within " .. compat.keep_out() .. " tiles of a nest, and " .. turret ..
-      " reaches " .. math.floor(ap.range) .. ": no assault with turrets"
+      " reaches " .. math.floor(ap.range) .. ": no assault with turrets", nil, true
   end
   if (ap.min_range or 0) > ap.range - 8 then
     return nil, turret .. " can't hit closer than " .. math.floor(ap.min_range) .. " tiles: no good against a nest it has to creep up on"
@@ -401,7 +401,7 @@ local function long_gun(rec, need, enemies_expected)
   end
   if best and best.range >= need then return best end
   local stock = {get_item_count = function(name)
-    local source = supply.find(rec, name, "normal", 1, {row = "any"})
+    local source = supply.find(rec, name, "normal", 1, {row = "gear"}) -- (the row clear_stages.gather takes by)
     return e.get_item_count(name) + (source and source.avail or 0)
   end}
   for _, w in ipairs(without) do
@@ -468,7 +468,8 @@ local function siege_short(e, plan, left)
   return "I ran out of " .. plan.ammo .. ": " .. siege_left(left) ..
     ", about " .. shots .. " shots, so I need " .. math.max(more, 1) .. " more " .. plan.ammo
 end
-local function siege_plan(rec, group)
+-- `ban_said`: the assault's reason already tells the map's ban on building near nests.
+local function siege_plan(rec, group, ban_said)
   local e = rec.entity
   local pos = siege_positions(e, group, {range = 0}) -- (the shallowest way round: what the gun has to reach at least)
   local gun = long_gun(rec, pos.depth + 1, expect_of(e, group).enemies)
@@ -478,7 +479,7 @@ local function siege_plan(rec, group)
   if gun.range < pos.depth + 1 then
     return nil, "siege: " .. gun.name .. " reaches " .. math.floor(gun.range) .. " tiles, the position out of every reach is " .. math.floor(pos.depth) ..
       " from the nest (the longest reach there is " .. math.floor(worst) .. ")" ..
-      (compat.keep_out() > 0 and "; this map's mods don't let me build within " .. compat.keep_out() .. " tiles of a nest" or "")
+      (not ban_said and compat.keep_out() > 0 and "; this map's mods don't let me build within " .. compat.keep_out() .. " tiles of a nest" or "")
   end
   local list = foes(e, group)
   local shots, cant = siege_shots(group, gun.ammo, gun.rate, gun.mult)
@@ -639,15 +640,12 @@ local function choose(rec, job, group)
   local blocked = route_threat(rec, group[1].position)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
   why[#why + 1] = job.artillery_why or "no loaded artillery in range"
-  local plan, no, lacks = turret_plan(rec, group)
+  local plan, no, lacks, ban_said = turret_plan(rec, group)
   local turret_no = no
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
   -- takes a crowd of turrets; the estimate of both goes with the plan.
-  local siege, siege_no, siege_lacks = siege_plan(rec, group)
   -- (The map's ban on building near nests is said once: by the assault's reason, which carries it whole.)
-  if siege_no and turret_no and turret_no:find("don't let me build") then
-    siege_no = siege_no:gsub("; this map's mods don't let me build within %d+ tiles of a nest", "")
-  end
+  local siege, siege_no, siege_lacks = siege_plan(rec, group, ban_said)
   if siege then
     local assault = plan and (plan.n .. " " .. plan.turret .. ", about " .. math.floor(plan.seconds) .. " s" ..
       ((plan.cost or 0) > 0 and (", standing in a worm's reach for a dash worth about " .. math.floor(plan.cost) .. " damage") or ", no reach crossed")) or

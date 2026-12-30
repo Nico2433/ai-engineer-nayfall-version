@@ -1,6 +1,7 @@
 -- A block's connection to its bus (block_build.lua calls it): the taps laid by the engineer, all in one tick where one spot
 -- reaches them, else in groups that each leave every line whole; left as they are where somebody already laid them, and
 -- taken out again when the goal is cancelled or the laying breaks off.
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local bus_read = require("scripts.production.bus_read")
@@ -280,8 +281,8 @@ local function go_on(b, rec)
     if walking == false then
       b.laying = nil
       local far = not bus_taps.spot(group, rec.entity.build_distance)
-      blocked(b, (far and "TAPS_OUT_OF_REACH: " or "") .. "the taps at " .. geometry.short_text(middle) .. " can't be reached" ..
-        (b.job_error and (": " .. b.job_error) or ""))
+      blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached" ..
+        (b.job_error and (": " .. b.job_error) or ""), far and "TAPS_OUT_OF_REACH" or nil)
     end
     laying.walked = laying.walked or game.tick
     return
@@ -361,13 +362,13 @@ function T.taps(b, rec)
     local why
     plan, why = bus_taps.plan(b.bus, {lines = lines, at = at, side = site.side == 1 and "right" or "left", depth = 1},
       bus_read.world(e.surface, e.force, b.bus))
-    if not plan then return blocked(b, "the block stands, the taps don't go in: " .. why) end
+    if not plan then return blocked(b, "the block stands, the taps don't go in: " .. words.say(why)) end
   end
   if block_parts.taps_parts(b, rec, plan) then return end
   if #lines == 0 then return laid(b, rec, nil, 0) end
   -- (The items first: one waiting for them doesn't walk to and fro, using up its tries.)
   local groups = bus_taps.groups(plan.steps, e.build_distance)
-  if not groups then return blocked(b, "TAPS_OUT_OF_REACH: the taps can't be reached from where they would have to be laid") end
+  if not groups then return blocked(b, "the taps can't be reached from where they would have to be laid", "TAPS_OUT_OF_REACH") end
   b.laying = {plan = plan, groups = groups, k = 1, tick = game.tick}
   return lay_on(b, rec)
 end

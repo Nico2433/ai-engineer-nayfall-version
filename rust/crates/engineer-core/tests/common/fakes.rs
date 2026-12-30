@@ -386,7 +386,7 @@ impl Game for FakeGame {
         self.s.borrow_mut().said.push((text.to_string(), progress));
         Ok(())
     }
-    async fn status(&self, text: &str) -> Result<(), String> {
+    async fn status(&self, text: &str, _busy: &str) -> Result<(), String> {
         let hold = self
             .status_hold
             .borrow()

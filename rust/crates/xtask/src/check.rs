@@ -359,7 +359,7 @@ fn buildings_outside_owner(shown: &str, line: &str) -> bool {
 /// Whether a Lua line pauses a goal over a part a player took out by itself (parts.lua decides that): hands the status on or
 /// gives it. What stays open: the status kept in a variable or a table first.
 fn parts_outside_owner(shown: &str, line: &str) -> bool {
-    shown != "mod/scripts/knowledge/parts.lua"
+    shown != "mod/scripts/production/goals_parts.lua"
         && (line.contains(",\"PAUSED_BY_OWNER\"") || line.contains("status=\"PAUSED_BY_OWNER\""))
 }
 
@@ -552,7 +552,7 @@ pub fn mod_rules() -> R<()> {
             }
             if parts_outside_owner(&shown, line) {
                 bad.push(format!(
-                    "{shown}:{}: what a player takes out of a goal is parts.lua's",
+                    "{shown}:{}: what a player takes out of a goal is goals_parts.lua's",
                     i + 1
                 ));
             }
@@ -728,6 +728,7 @@ pub fn all() -> R<()> {
     crate::goal_status::RULE.check()?;
     engines::check()?;
     changes::check()?;
+    reasons::check()?;
     one_engine::check()?;
     one_matter::check()?;
     beside::check()?;
@@ -792,6 +793,7 @@ mod kinds;
 pub mod one_engine;
 pub mod one_matter;
 mod poles;
+pub mod reasons;
 pub mod searches;
 #[cfg(test)]
 mod tests;

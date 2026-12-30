@@ -242,7 +242,10 @@ function P.init(M, shared)
         action, why, stuck, code = build(rec, w, goal, h)
         if stuck then
           -- (A block of which something stands is never forgotten: the goal goes on with the same one.)
-          if not parts.stands(goal) then goal.block = nil goals.touch(goal, rec.id) end
+          if not parts.stands(goal) then
+            goals.bus_release(goal, rec.id) -- (a column on the bus gives its slot back)
+            goal.block = nil goals.touch(goal, rec.id)
+          end
           goals.block(rec, goal, code or "NO_PLACEMENT", why)
           return nil, why
         end
@@ -304,7 +307,7 @@ function P.init(M, shared)
     end
   end
 
-  -- A plan with two parts on one spot (place_all said so): planned anew once where nothing of it stands, else the goal is
+  -- A plan with two parts on one spot (the stage said so): planned anew once where nothing of it stands, else the goal is
   -- blocked. Why, or nil for a plan without that fault.
   function M.doubled_plan(rec, goal)
     local twice = goal.doubled

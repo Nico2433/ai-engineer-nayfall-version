@@ -4,6 +4,7 @@
 --
 -- The taps go in last, in one tick or in groups that each leave every line whole (block_taps.lua). So no death, save or failure
 -- leaves a line cut. What each step undoes to is written to the block first, and run back when the laying breaks off.
+local words = require("scripts.words.init")
 local supply = require("scripts.job.supply")
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
@@ -55,19 +56,21 @@ local function doing(b, text)
   if goal and goal.hung then goal.hung.doing = text end
 end
 
-local function blocked(b, why)
+-- `code`: the goal's blocker code, if it has one of its own (b.why keeps both, as it is shown).
+local function blocked(b, text, code)
+  text = words.say(text) -- (a reason or its sentence: kept and shown as words)
+  local why = code and (code .. ": " .. text) or text
   b.phase, b.from, b.why = "blocked", b.phase, why
   b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
   local goal, rec = goal_of(b), storage.engineers[b.engineer]
   -- (Keep-busy's own with nothing placed: not kept as a blocked goal.)
   if b.auto and not b.todo and goal and rec and M.refused then
     b.phase = "cancelled"
-    M.refused(rec, goal, why)
+    M.refused(rec, goal, why, code)
     return
   end
   if goal and rec then
-    local code, text = why:match("^([A-Z_]+): (.*)$")
-    goals.block(rec, goal, code or "EXECUTOR_ERROR", text or why)
+    goals.block(rec, goal, code or "EXECUTOR_ERROR", text)
   end
 end
 
@@ -322,8 +325,8 @@ function phases.find(b, rec)
   if found[2] then
     local each = {}
     for _, f in ipairs(found) do each[#each + 1] = "one by " .. spot(f) .. " carrying " .. table.concat(f.items, ", ") end
-    return blocked(b, "WHICH_BUS: there are " .. #found .. " main buses near home: " .. table.concat(each, "; ") ..
-      ". Ping the one to use, or give its x, y, and ask again")
+    return blocked(b, "there are " .. #found .. " main buses near home: " .. table.concat(each, "; ") ..
+      ". Ping the one to use, or give its x, y, and ask again", "WHICH_BUS")
   end
   b.mark, b.near = {x = found[1].x, y = found[1].y}, "the only main bus near home, by " .. spot(found[1])
   local goal = goal_of(b)
@@ -335,12 +338,12 @@ end
 function phases.read(b, rec)
   local e = rec.entity
   local bus, why = bus_read.read(e.surface, e.force, b.mark)
-  if not bus then return blocked(b, "NO_BUS: " .. tostring(why)) end
+  if not bus then return blocked(b, words.say(why), "NO_BUS") end
   b.bus = bus
   bus.surface = e.surface.index
   -- (Before the game minute the budget takes: a side this bus doesn't have is refused at once.)
   local wrong = b.side and select(2, block_site.side_of(bus, b.side))
-  if wrong then return blocked(b, "WRONG_SIDE: " .. wrong) end
+  if wrong then return blocked(b, wrong, "WRONG_SIDE") end
   if not b.names.belt then
     -- (The slowest of the lines' belts: what the owner builds with.)
     local slowest
@@ -378,7 +381,7 @@ function phases.recipes(b, rec)
   if found == nil then return end
   b.recipes = nil
   if not found then
-    return M.no_shape(b, rec, why .. ". " .. bus_read.describe(b.bus) .. "." ..
+    return M.no_shape(b, rec, words.say(why) .. ". " .. bus_read.describe(b.bus) .. "." ..
       (missing and (bus_read.further_text(b.bus, why) .. empty_text(b.bus)) or ""), missing)
   end
   local e = rec.entity
@@ -419,8 +422,9 @@ end
 -- No block makes this: the goal's usual column instead (block_goal sets M.column), else it is said. `missing`: only for
 -- want of items the bus doesn't carry. A bus somebody pointed at isn't traded for machines fed by hand: the goal waits.
 function M.no_shape(b, rec, why, missing)
+  why = words.say(why) -- (from here on only said)
   if missing and not b.auto and not b.near then
-    return blocked(b, "NOT_ON_BUS: " .. why .. " Nothing was built: get it onto the bus and resume this goal (or ask again), or point at another bus.")
+    return blocked(b, why .. " Nothing was built: get it onto the bus and resume this goal (or ask again), or point at another bus.", "NOT_ON_BUS")
   end
   if b.auto then
     if not M.next_bus(b) then blocked(b, why) end
@@ -440,7 +444,7 @@ function phases.shape(b, rec)
   local search = b.shape
   if not block_shape.step(search) then return end
   if not search.block then
-    if search.why:find("lines leave", 1, true) then
+    if search.short and search.short.lines then
       local item = search.short.limit
       local needs = b.rate and select(2, rates.counts(search.spec.plan, b.rate))[item]
       -- (Less than asked but something: planned again for what the lines give, and said.)
@@ -450,13 +454,13 @@ function phases.shape(b, rec)
         return
       end
       local dead = bus_feed.dead_text(rec.entity.surface, b.bus, b.totals, select(2, rates.counts(search.spec.plan, 1)))
-      return blocked(b, "RATE_LIMIT: " .. (dead or search.why .. "; " .. block_words.too_little(item, b.left[item] or 0, needs) .. "; " ..
-        block_words.cure(b, item) .. "; " .. block_words.lines(b)))
+      return blocked(b, (dead or words.say(search.why) .. "; " .. block_words.too_little(item, b.left[item] or 0, needs) .. "; " ..
+        block_words.cure(b, item) .. "; " .. block_words.lines(b)), "RATE_LIMIT")
     end
     -- (Refused as asked by the block's own size or check: planned again for what does fit, and said.)
     if b.rate then
       local many = search.short and search.short.limit == "machines"
-      b.lowered = {asked = b.rate, why = many and "more machines than one block takes" or search.why}
+      b.lowered = {asked = b.rate, why = many and {code = "too_many_for_block"} or search.why}
       b.rate, b.shape, b.phase = nil, nil, "plan"
       return
     end
@@ -468,7 +472,8 @@ function phases.shape(b, rec)
     -- (What a smaller count was taken for comes first: the lines may have allowed more than the block itself holds.)
     local own = b.block.instead_of and b.block.instead_of.why or low.why
     -- (A check's figure is a bigger block's, not the one built.)
-    if own and own:find("holds it to", 1, true) then own = "a bigger one: " .. own end
+    if own and own.code == "held_to" then own = {code = "bigger_block", because = own} end
+    own = own and words.say(own)
     if own then
       less = string.format("one block beside this bus makes %.2f/s of the %.2f/s of %s asked at most (%s): built for that",
         b.block.rate, low.asked, b.goal, own)
@@ -508,14 +513,15 @@ function phases.site(b, rec)
       block_site.step(b.siting, rec)
       return
     end
-    if not b.siting.site then return blocked(b, b.siting.refusal) end
+    if not (b.siting.site or b.siting.code) then b.siting = site_search(b) return end -- (refused under an older mod, its code in the words: searched again)
+    if not b.siting.site then return blocked(b, b.siting.refusal, b.siting.code) end
     b.site, b.siting, b.run = b.siting.site, nil, nil
     local sited = goal_of(b)
     if sited and sited.hung then sited.hung.stands = bus_read.side_name(b.bus, b.site.side) end
   end
-  local run, why, looking = power(b, rec)
+  local run, why, looking, code = power(b, rec)
   if looking then return end
-  if not run then return blocked(b, why) end
+  if not run then return blocked(b, why, code) end
   local accepted = goal_of(b)
   if b.auto and not b.told and accepted and M.accepted then
     b.told = true
@@ -577,7 +583,7 @@ function phases.ghosts(b, rec)
       for _, g in ipairs(b.ghosts) do
         if g.valid then g.destroy{raise_destroy = true} end
       end
-      if b.resited then return blocked(b, "NO_ROOM: something was built on the block's ground at " .. geometry.short_text(t.position)) end
+      if b.resited then return blocked(b, "something was built on the block's ground at " .. geometry.short_text(t.position), "NO_ROOM") end
       b.resited, b.todo, b.ghosts = true, nil, nil
       if goal and goal.hung then goal.hung.boxes = {}; goals.touch(goal, rec.id) end
       b.siting = site_search(b)
@@ -732,7 +738,7 @@ function M.tick()
     local last = worker and worker.last_end
     if last and last.block == b.id and b.heard ~= last.tick then
       b.heard = last.tick
-      if last.cut then b.tries, b.tried = math.max(b.tries - 1, 0), nil elseif last.churned and not over(b) then blocked(b, "LAYOUT_CONFLICT: " .. last.why) else b.job_error = last.why end
+      if last.cut then b.tries, b.tried = math.max(b.tries - 1, 0), nil elseif last.churned and not over(b) then blocked(b, last.why, "LAYOUT_CONFLICT") else b.job_error = last.why end
     end
     if not over(b) and b.phase ~= "cancelled" then
       local rec = storage.engineers[b.engineer]
@@ -744,7 +750,7 @@ function M.tick()
         local ok, err = pcall(phases[b.phase], b, rec)
         if not ok then
           util.unexpected("block " .. b.goal .. ", " .. b.phase, err)
-          blocked(b, "EXECUTOR_ERROR: " .. (type(err) == "table" and tostring(err.message) or tostring(err)))
+          blocked(b, type(err) == "table" and tostring(err.message) or tostring(err), "EXECUTOR_ERROR")
         end
         -- (Progress: another step, or a ghost fewer.)
         local left = 0

@@ -382,7 +382,7 @@ function P.init(M, shared)
   end
 
   -- The goal's places in the order they go up (poles, belts, chests, drills, then inserters: one placed before what it
-  -- feeds would grab whatever passes), as place_all's {item, {position, direction}}.
+  -- feeds would grab whatever passes), as the stage's {item, {position, direction}}.
   local function places_of(O, L)
     local out = {}
     local function add(pt) out[#out + 1] = {item_for(pt[1]), {position = pt[2], direction = pt[3]}} end
@@ -579,9 +579,9 @@ function P.init(M, shared)
     local why
     if S.line > 0 and S.tries == S.line + S.cold then
       -- Electric drills can't be powered: burner drills instead when they work out, else the blocker.
-      local reason = tostring(S.line_why)
+      local reason = S.line_why
       if to_burner(goal, reason) then return nil end
-      return no("NO_POWER_OR_FUEL", "the " .. O.resource .. " field's electric drills can't be powered: " .. reason)
+      return no("NO_POWER_OR_FUEL", {code = "field_unpowered", resource = O.resource, because = reason})
     end
     if (S.best_n or 0) < O.n and not O.whole then
       why = "only " .. (S.best_n or 0) .. " of the " .. O.n .. " " .. O.drill.item .. "s fit in a row or two shifted rows on the " .. O.resource ..

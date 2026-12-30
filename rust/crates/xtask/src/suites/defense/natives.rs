@@ -207,6 +207,33 @@ pub(super) async fn storm(server: &Server) -> R<()> {
         "and lightning did fall there ({seen} strikes seen)"
     );
 
+    // An order waiting that counts on what the rod is made of doesn't hold the rod back: it died waiting.
+    let waits = server
+        .mod_lua(
+            "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil r.storm={} r.defense={} local e=r.entity local s=e.surface e.destructible=false e.health=e.max_health \
+             for _,a in pairs(s.find_entities_filtered{name='lightning-rod'}) do a.destroy() end e.clear_items_inside() \
+             for _,n in ipairs({'lightning-rod','steel-chest','stone-furnace'}) do e.force.recipes[n].enabled=true end \
+             for _,i in ipairs(prototypes.recipe['lightning-rod'].ingredients) do e.insert{name=i.name,count=i.amount} end e.insert{name='stone',count=500} \
+             local C=mod('crew/crafts') C.resume(r) C.order(r,{recipe='stone-furnace',count=100,by='request',quiet=true}) \
+             C.order(r,{recipe='steel-chest',count=1,by='request',quiet=true}) rcon.print(e.get_item_count('steel-plate'))",
+        )
+        .await?;
+    check!(
+        "defense/storm",
+        number(waits.trim()) >= 8.0,
+        "set up: the steel the waiting order counts on is in the pack ({waits})"
+    );
+    server
+        .until(
+            "a rod put up though an order waits for its steel",
+            30.0,
+            async || Ok((num_mod(server, covered).await? >= 1.0).then_some(())),
+        )
+        .await?;
+    server
+        .mod_lua("local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil mod('crew/crafts').cancel(r,'all') r.entity.destructible=true rcon.print(1)")
+        .await?;
+
     // 4. By day nothing is put up.
     server
         .mod_lua("local s=game.surfaces['fulgora'] s.daytime=0 for _,a in pairs(s.find_entities_filtered{name='lightning-rod'}) do a.destroy() end rcon.print(1)")

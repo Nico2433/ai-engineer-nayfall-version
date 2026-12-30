@@ -12,14 +12,15 @@ local gunproto = require("scripts.core.gun_proto")
 local by_type = require("scripts.core.built")
 local containers = require("scripts.core.containers")
 local jobs_supply = require("scripts.job.jobs_supply")
+local supply = require("scripts.job.supply")
+local choice = require("scripts.knowledge.supply_choice")
+local geometry = require("scripts.core.geometry")
 
 -- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.
 local AMMO_LOW, AMMO_FILL, AMMO_START = 10, 25, 10
 -- Artillery: shells are one to a stack, so a handful.
 local SHELL_LOW, SHELL_FILL = 1, 5
 local UPKEEP_TICKS = 150 -- (not 120: the respawn check runs on that period; events_ticks gives each period its own slot)
-local ATTACK_TOLD = 30 * 60      -- at most one base_attacked event per engineer in this long
-local SHORT_TOLD = 5 * 60 * 60   -- and one ammo-short event
 local WALL_MAX, RADIUS_MAX = 400, 40 -- (a wall that closes a ring of radius 40 is about 270 tiles)
 -- Widening the ring against splash was measured to lose turrets (see M.fortify): off, the splash is only reported.
 local SPACE_FOR_SPLASH = false
@@ -73,20 +74,20 @@ local function owned(rec, types)
   table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
   return out
 end
--- Why `name` can't be made now: not researched (and what unlocks it) or the ingredients short.
+-- Why `name` can't be made now: not researched (and what unlocks it) or the ingredients short. Second, which of them, without its counts.
 local function why_not(e, name)
   local recipe = handcraft.named(e, name)
-  if not recipe then return name .. " doesn't exist in this game" end
+  if not recipe then return name .. " doesn't exist in this game", "unknown " .. name end
   if not recipe.enabled then
     local tech = techs.opening(e.force, name)
-    return name .. " isn't researched" .. (tech and (": research " .. techs.text(tech)) or "")
+    return name .. " isn't researched" .. (tech and (": research " .. techs.text(tech)) or ""), "locked " .. name
   end
   local short = {}
   for _, i in ipairs(recipe.ingredients) do
     local have = e.get_item_count(i.name)
     if have < i.amount then short[#short + 1] = i.amount .. " " .. i.name .. " (have " .. have .. ")" end
   end
-  return name .. " needs " .. (#short > 0 and table.concat(short, ", ") or "ingredients made first")
+  return name .. " needs " .. (#short > 0 and table.concat(short, ", ") or "ingredients made first"), "short " .. name
 end
 local function can_craft(e, name)
   return handcraft.count(e, name) > 0
@@ -108,6 +109,42 @@ local function craft(rec, name, count, quiet, by)
 end
 
 ---------------------------------------------------------------------------
--- Equipment grids (armor and vehicles)
+-- A mend's repair pack, a gun's shells and a vehicle's fuel and rounds are had where the engine says (job/supply, row `supplies`).
 
-return {AMMO_FILL = AMMO_FILL, AMMO_LOW = AMMO_LOW, AMMO_START = AMMO_START, ARTILLERY_TYPES = ARTILLERY_TYPES, ATTACK_TOLD = ATTACK_TOLD, RADIUS_MAX = RADIUS_MAX, RING_SLACK = RING_SLACK, SHELL_FILL = SHELL_FILL, SHELL_LOW = SHELL_LOW, SHORT_TOLD = SHORT_TOLD, SPACE_FOR_SPLASH = SPACE_FOR_SPLASH, TURRET_TYPES = TURRET_TYPES, UPKEEP_TICKS = UPKEEP_TICKS, WALL_GAP = WALL_GAP, WALL_MAX = WALL_MAX, ammo_count = ammo_count, ammo_for = ammo_for, ammo_inventory = ammo_inventory, ammo_names = ammo_names, ammo_rank = ammo_rank, can_craft = can_craft, categories_of = categories_of, craft = craft, gun_rank = gun_rank, items_of_type = items_of_type, owned = owned, proto_categories = proto_categories, surplus_ok = surplus_ok, turret_categories = turret_categories, why_not = why_not}
+-- supply.where's answer for `need` of `item`: "wait" with no lines while the base is still being looked through. `near`: what is near alone.
+function defense.supplies(rec, item, need, quality, near)
+  return supply.where(rec, {item = item, need = need, quality = quality, row = "supplies", near = near, anyway = supply.look_over(rec)})
+end
+-- How many the lines of answer `a` bring.
+function defense.supply_brings(a)
+  local n = 0
+  for _, line in ipairs(a.lines) do n = n + line.avail end
+  return n
+end
+-- Appends to `steps` the takes that bring `need` of `item` as answer `a` says, tagged `tag`.
+function defense.supply_takes(rec, a, item, need, steps, tag, quality)
+  local last = steps[#steps]
+  if not a.round then choice.route(a.lines, last and (last.from or last.x and last) or rec.entity.position) end
+  -- (A take that falls short is asked again, at its quality.)
+  local more = {exclude = {}, row = "supplies", quality = quality}
+  for _, line in ipairs(a.lines) do
+    local n = math.min(line.avail, need)
+    if n > 0 then
+      local step = supply.step(rec, line, item, n, more, quality)
+      step.tag, step.bundle = tag, #steps + 1
+      steps[#steps + 1], need = step, need - n
+    end
+  end
+end
+-- What is told of `item` that lies somewhere and isn't fetched: the sentence of answer `a`'s `no` (the engine's), made where it is told;
+-- nil when there is nothing to say.
+function defense.supply_said(rec, a, item, need)
+  local no = a.no
+  local why = no and (no.code == "death" and "the way there is sure death"
+    or no.code == "put_away" and "an order had it put there, so I leave it: take it from there first"
+    or no.code == "kept" and "that chest keeps it for a machine that uses it: take it from there first")
+  if why then return no.have .. " " .. item .. " in the " .. no.at.name .. " at " .. geometry.short_text(no.at) .. ": " .. why end
+  return jobs.far_note and jobs.far_note(rec, item, need, true, true)
+end
+
+return {AMMO_FILL = AMMO_FILL, AMMO_LOW = AMMO_LOW, AMMO_START = AMMO_START, ARTILLERY_TYPES = ARTILLERY_TYPES, RADIUS_MAX = RADIUS_MAX, RING_SLACK = RING_SLACK, SHELL_FILL = SHELL_FILL, SHELL_LOW = SHELL_LOW, SPACE_FOR_SPLASH = SPACE_FOR_SPLASH, TURRET_TYPES = TURRET_TYPES, UPKEEP_TICKS = UPKEEP_TICKS, WALL_GAP = WALL_GAP, WALL_MAX = WALL_MAX, ammo_count = ammo_count, ammo_for = ammo_for, ammo_inventory = ammo_inventory, ammo_names = ammo_names, ammo_rank = ammo_rank, can_craft = can_craft, categories_of = categories_of, craft = craft, gun_rank = gun_rank, items_of_type = items_of_type, owned = owned, proto_categories = proto_categories, surplus_ok = surplus_ok, turret_categories = turret_categories, why_not = why_not}

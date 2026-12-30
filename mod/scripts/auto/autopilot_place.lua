@@ -1,4 +1,4 @@
--- Placing a step's parts: what's unlocked, what's already there, and place_all (every missing part of one placement).
+-- Placing a step's parts: what's unlocked, what's already there, and the stage (the next trip of a plan).
 
 local ap_core = require("scripts.auto.autopilot_core")
 local util = require("scripts.core.util")
@@ -8,6 +8,9 @@ local ap_acquire = require("scripts.auto.autopilot_acquire")
 local parts = require("scripts.knowledge.parts")
 local jobs = require("scripts.job.jobs")
 local failed = require("scripts.auto.autopilot_failed")
+local ap_footprint = require("scripts.auto.autopilot_footprint")
+local decide = require("scripts.auto.autopilot_stage_decide")
+local steps_job = require("scripts.core.steps")
 local get_items = ap_acquire.get_items
 local P = {}
 
@@ -19,7 +22,7 @@ local function unlocked(force, items)
   return true
 end
 
--- A step that comes round without end in one tick (asked again from its own answer) would hang the game. Each step asks place_all once or twice
+-- A step that comes round without end in one tick (asked again from its own answer) would hang the game. Each step asks the stage once or twice
 -- a decision: past ROUNDS it is stopped, said in the log once, and left RETRY_TICKS while the others go on.
 local ROUNDS = 60
 local function circling(rec, label)
@@ -75,11 +78,10 @@ local function was(holder, name, position)
   if part and not part.unit and not part.removed and part.name == name then return part.quality or "normal" end
 end
 
--- Place steps for `places` ({item, {position, direction, recipe}}), leaving out what's already there (a
--- build cut short carries on), once the items (and `extra`) are gathered and crafted. Returns the steps,
--- or nil, the action or why it waits while gathering, nil and what it gathers ({{item, n}..}). `works`: the holder of keep-busy's own works, when it is a step of its own; with
--- nothing to place because a player took out what is missing, `steps.out` says so. `opts`: the getting's (autopilot_acquire).
-local function place_all(rec, w, places, extra, label, works, opts)
+-- Place steps for `places` ({item, {position, direction, recipe}}), leaving out what's already there (a build cut short carries on);
+-- or nil and why it waits. `works`: the holder of keep-busy's own works, when it is a step of its own; with nothing to place because a
+-- player took out what is missing, `steps.out` says so.
+local function missing(rec, places, label, works)
   if circling(rec, label) then return nil, label .. ": it got nowhere, left for a few minutes" end
   local e = rec.entity
   local twice = doubled(places)
@@ -90,7 +92,7 @@ local function place_all(rec, w, places, extra, label, works, opts)
     if rec.deciding_goal and not works then rec.deciding_goal.doubled = why end
     return nil, why
   end
-  local counts, order, steps, turned_parts = {}, {}, {}, {}
+  local steps, turned_parts = {}, {}
   -- (What a player took out of the goal being decided, or of the works, is not put back: knowledge/parts.lua.)
   local holder = works or rec.deciding_goal
   local open = parts.filter(rec, holder, places)
@@ -104,8 +106,6 @@ local function place_all(rec, w, places, extra, label, works, opts)
     if robots[parts.tile_key(at.position)] then
       theirs = theirs + 1
     elseif not parts.served(e.surface, e.force, prototypes.item[item].place_result.name, at.position, at.direction) then
-      if not counts[item] then counts[item] = 0; order[#order + 1] = item end
-      counts[item] = counts[item] + 1
       steps[#steps + 1] = {action = "place", item = item, x = at.position.x, y = at.position.y, direction = at.direction, recipe = at.recipe,
         belt_type = at.belt_type, farm_chest = at.farm_chest, seed = at.seed, guard = at.guard, exact = true,
         back = at.back or was(holder, prototypes.item[item].place_result.name, at.position)}
@@ -119,31 +119,115 @@ local function place_all(rec, w, places, extra, label, works, opts)
   say_turned(rec, holder, label, turned_parts)
   if theirs > 0 and #steps == 0 then return nil, label .. ": the base's robots are putting " .. theirs .. " back" end
   failed.last(holder, steps)
-  local list = {}
-  for _, item in ipairs(order) do list[#list + 1] = {item, counts[item]} end
-  for _, x in ipairs(extra or {}) do list[#list + 1] = x end
-  local action, waiting, busy = get_items(rec, w, list, label, opts)
-  if busy then return action, waiting, nil, list end
-  return nil, nil, steps
+  return steps
 end
 
--- What the place steps of `steps` take, gathered: the action or why it waits and true while it isn't all held, else nil. Asked again after
--- clear_way, whose bypass poles and moved turrets would else be crafted on the spot, or fail for want of plates.
-function P.gather(rec, w, steps, label, opts)
-  local counts, list = {}, {}
-  for _, step in ipairs(steps) do
-    if step.action == "place" then
-      if not counts[step.item] then
-        counts[step.item] = {step.item, 0}
-        list[#list + 1] = counts[step.item]
-      end
-      counts[step.item][2] = counts[step.item][2] + 1
+-- A plan whose ground was taken is made anew by its owner, this many times in a row, then given up for now (`s.replans[key]`: the count is the
+-- stage's alone).
+local REPLANS = 3
+
+-- What stays on the spots of the trip in front, by row `t.row`: nil and the parts (steps) to leave out of this trip; or what to say, and whether
+-- that was so REPLANS times in a row (a plan's). A goal's row looks on until a trip's worth is clear and moves nothing: the others go up first.
+local function taken(rec, steps, t)
+  local s, row = ap_core.state(rec), t.row
+  s.replans = s.replans or {}
+  -- (What `t.before` picks up is gone by the time the part goes there.)
+  local function leaving(step)
+    local proto = prototypes.item[step.item].place_result
+    for _, x in ipairs(t.before or {}) do
+      if x.action == "pick_up" and geometry.within(x, geometry.footprint(proto, {x = step.x, y = step.y}, step.direction or 0, 0)) then return true end
+    end
+    return false
+  end
+  local facts, clear = {}, 0
+  for i, step in ipairs(steps) do
+    local stays = step.action == "place" and not leaving(step)
+      and ap_footprint.ground(rec, {step.item, {x = step.x, y = step.y}, step.direction}, row == "goal" and "goal" or nil).by
+    facts[i] = {step = step, stays = stays or nil}
+    if stays and decide.ROWS[row].ends then break end
+    if not stays then clear = clear + 1 end
+    if clear >= decide.MAX then break end
+  end
+  local verdict = decide.trip(facts, row)
+  if verdict.state ~= "taken" then
+    local out = {}
+    if decide.ROWS[row].waits then for _, p in ipairs(verdict.taken) do out[p.step] = true end end
+    return nil, out
+  end
+  local first = verdict.taken[1]
+  if row == "goal" then
+    local said = {}
+    for i = 1, math.min(#verdict.taken, 3) do
+      local x = verdict.taken[i]
+      said[i] = "a " .. x.stays.name .. " at (" .. math.floor(x.step.x) .. ", " .. math.floor(x.step.y) .. ") stands where the " .. t.label .. "'s " .. x.step.item .. " goes"
+    end
+    local more = #verdict.taken - #said
+    return table.concat(said, "; ") .. (more > 0 and ("; and " .. more .. " more") or "")
+  end
+  local times = (s.replans[t.key] or 0) + 1
+  s.replans[t.key] = times <= REPLANS and times or nil
+  return "a " .. first.stays.name .. " stands where its " .. first.step.item .. " goes", times > REPLANS
+end
+
+-- The next trip of a plan: what is in its parts' way moved, all it takes got in one go, at most a steps job's 20. `t`: {label, places, extra,
+-- works, opts = the getting's, row = "plan" (its owner makes it anew when a spot is taken: `key` counts that), "goal" (stays where it is, moves
+-- nothing) or "try", before = steps that go ahead of the parts, after = steps that go
+-- with the last trip, as_stands = the ground is taken as it stands (not asked, nothing moved), behind = {item, step}: that step goes right
+-- behind the first part of that item}. Keeps nothing but that count. Gives a state and:
+--   "wait": the action or nil, why it waits, and (while things are got) what it gets and get_items' code, if any
+--   "done": the steps, none (`.out`: a player took out what is missing)
+--   "taken": what stands where, and whether that was so REPLANS times in a row
+--   "trip": the steps, and whether more are left
+function P.stage(rec, w, t)
+  local steps, why = missing(rec, t.places, t.label, t.works)
+  if not steps then return "wait", nil, why end
+  local after, out = t.after or {}, steps.out
+  local list, at = {}, {}
+  local function need(step)
+    if step.action ~= "place" then return end
+    if not at[step.item] then
+      at[step.item] = {step.item, 0}
+      list[#list + 1] = at[step.item]
+    end
+    at[step.item][2] = at[step.item][2] + 1
+  end
+  -- (The ground is looked at for the trip in front, at each look while things are got: what lies past it when it gets there. Said taken before
+  -- anything is got.)
+  if t.row ~= "try" then
+    local by, left = taken(rec, steps, t)
+    if by then return "taken", by, left end
+    for i = #steps, 1, -1 do if left[steps[i]] then table.remove(steps, i) end end
+  end
+  local own = {}
+  for _, step in ipairs(steps) do own[step] = true need(step) end
+  local rest = not t.as_stands and steps_job.cap(steps)
+  -- (Room before the getting: got in two goes, the second waits for the crafts of the first, with nothing to wait for.)
+  if not t.as_stands and t.row ~= "goal" then steps = ap_footprint.clear_way(rec, steps, t.places) end
+  for _, step in ipairs(steps) do if not own[step] then need(step) end end
+  for _, x in ipairs(t.extra or {}) do list[#list + 1] = x end
+  local action, waiting, busy, code = get_items(rec, w, list, t.label, t.opts)
+  if busy then return "wait", action, waiting, list, code end
+  -- (In a row: the count ends when a trip goes, not at a look taken while things are still being got.)
+  if t.row == "plan" then ap_core.state(rec).replans[t.key] = nil end
+  if #steps == 0 and not (t.before and t.before[1]) and (out or not after[1]) then
+    steps.out = out
+    return "done", steps
+  end
+  local behind = t.behind
+  for i, step in ipairs(behind and steps or {}) do
+    if step.action == "place" and step.item == behind.item then
+      table.insert(steps, i + 1, behind.step)
+      break
     end
   end
-  return get_items(rec, w, list, label, opts)
+  for i, step in ipairs(t.before or {}) do table.insert(steps, i, step) end
+  local n, all = decide.cut(#steps, rest and 0 or #after)
+  while #steps > n do table.remove(steps) end
+  all = all and not rest
+  if all then for _, step in ipairs(after) do steps[#steps + 1] = step end end
+  return "trip", steps, not all
 end
 
 P.unlocked = unlocked
-P.place_all = place_all
 P.doubled = doubled
 return P

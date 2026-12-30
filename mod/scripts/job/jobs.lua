@@ -283,6 +283,7 @@ function M.lost(rec)
   -- work cut: nothing of the player's was, and the queue goes on.)
   local waiting = asked and M.on_stopped and M.on_stopped(rec)
   if asked then asked.freed, asked.queue_paused = down, waiting and true or nil end
+  crafts.reset(rec) -- (the craft queue went with the body too)
   return asked
 end
 local engineer_body = require("scripts.crew.engineer_body")
@@ -438,7 +439,7 @@ end
 -- meanwhile (how old a look is, since when somebody is gone). `check` asks that every tick a job keeps is named here.
 local CLOCKS = {
   since = "again", scan_from = "again", stalled_since = "again", waiting_since = "again", wait_from = "again",
-  blocked_since = "again", hatch = "again", way_since = "again", planned = "again",
+  blocked_since = "again", hatch = "again", way_since = "again", planned = "again", reaching = "again",
   progress_at = "now", gave_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
   last_shot = "now",
   started = "on", began = "on", collect_since = "on", round_at = "on", under_since = "on",
@@ -530,12 +531,13 @@ local function end_job(rec, job, ok, result)
   if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end
   if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
   util.emit(rec.id, ok and "job_done" or "job_failed",
-    {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
+    {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil,
+      again = not ok and job.no and (job.no.code == "making" or job.no.code == "growing") or nil})
 end
 
 local function finish(rec, job, ok, result)
   if rec.job ~= job then return end
-  local fine, err = pcall(end_job, rec, job, ok, result)
+  local fine, err = util.try(end_job, rec, job, ok, result)
   if fine then
     -- (`gives_back`: what such a job stood over goes on, but for what waited behind it having taken its place.)
     if kinds[job.kind] and kinds[job.kind].gives_back then
