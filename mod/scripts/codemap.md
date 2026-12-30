@@ -13,6 +13,7 @@ Data decides, words only tell (docs/architecture.md).
 | File | What it does |
 |---|---|
 | `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
+| `words/classes.lua` | Which codes (or phrases) are of a class (searching, permanent, cycle, checking), and reasons compared |
 | `words/job_words.lua` | The templates of job/'s codes |
 | `words/pos_text.lua` | A position in words |
 | `words/rate_text.lua` | A rate in words, per second |

@@ -240,6 +240,13 @@ return {
   bigger_block = function(r, to, say)
     return "a bigger one: " .. say(r.because, to)
   end,
+  -- A wait with what else is so: `no_farm` and `cycle` are sentences still.
+  no_farm_yet = function(r, to, say)
+    return say(r.because, to) .. " (no farm can be added yet: " .. r.no_farm .. ")"
+  end,
+  and_cycle = function(r, to, say)
+    return say(r.because, to) .. "; " .. r.cycle
+  end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
       "inserter stack research would make it possible"

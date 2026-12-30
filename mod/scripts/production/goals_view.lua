@@ -1,6 +1,7 @@
 -- Text describing a goal and a goal summary.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local words = require("scripts.words.init")
 local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local rank = require("scripts.production.goals_rank")
@@ -47,7 +48,7 @@ function P.init(M, shared)
     end
     d.next = goal.status == "ACTIVE" and not away and nxt or nil
     -- (No job right now: what it waits for, and for how long.)
-    d.waiting = goal.status == "ACTIVE" and away and "waits there until I'm back" or goal.status == "ACTIVE" and goal.waiting and ("waiting: " .. goal.waiting.text ..
+    d.waiting = goal.status == "ACTIVE" and away and "waits there until I'm back" or goal.status == "ACTIVE" and goal.waiting and ("waiting: " .. (words.say(goal.waiting.text):gsub("^waiting for ", "")) ..
       (game.tick - goal.waiting.since >= 600 and (" (for " .. math.floor((game.tick - goal.waiting.since) / 3600 * 10 + 0.5) / 10 .. " min)") or "")) or nil
     -- How its machines get their inputs: a line's drills, the main bus's belts, or the engineer carrying them.
     local b = goal.block

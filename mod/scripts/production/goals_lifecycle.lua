@@ -4,6 +4,7 @@
 
 local util = require("scripts.core.util")
 local words = require("scripts.words.init")
+local classes = require("scripts.words.classes")
 local gone = require("scripts.core.gone")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
@@ -52,31 +53,26 @@ function P.init(M, shared)
     return {code = wake.code, wait = math.min(wake.wait * 2, SITE_WAIT_MAX), from = game.tick, stamp = ground_stamp(rec)}
   end
 
-  local PERMANENT = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}
-
   function M.note_waiting(rec, goal, action, why)
     -- (Searched for again by itself, and the site is there now: said only here.)
     if goal.wake and goal.wake.trying and goal.block and goal.status == "ACTIVE" then
       goal.wake = nil
       if M.on_unblocked then M.on_unblocked(rec, goal) end
     end
-    if action or goal.status ~= "ACTIVE" or type(why) ~= "string" or why:find("^checking the ") then
+    if action or goal.status ~= "ACTIVE" or (type(why) ~= "string" and type(why) ~= "table") or classes.is(why, "checking") then
       goal.waiting = nil
       return
     end
-    local text = why:gsub("^waiting for ", "")
-    -- (The same wait whatever the counts in it: "12 more iron-plate", then "11 more".)
-    local kind = text:gsub("%d+", "#")
+    local text = why -- (a reason, or a sentence without its "waiting for ": goals_view says it)
+    if type(why) == "string" then text = why:gsub("^waiting for ", "") end
+    local kind = classes.kind(text)
     if goal.waiting and goal.waiting.kind == kind then goal.waiting.text = text
     else goal.waiting = {text = text, kind = kind, since = game.tick} end
     -- (Not while a lost part of it is out: the rest stands, and blocked it would be planned again, a second set beside it.)
     if game.tick - goal.waiting.since >= M.WAIT_BLOCK_TICKS and not goal.lost then
-      for _, pattern in ipairs(PERMANENT) do
-        if why:find(pattern) then
-          goal.waiting = nil
-          M.block(rec, goal, "NO_MATERIAL", "it has waited ten minutes and nothing here gives it: " .. why)
-          return
-        end
+      if classes.is(why, "permanent") then
+        goal.waiting = nil
+        M.block(rec, goal, "NO_MATERIAL", "it has waited ten minutes and nothing here gives it: " .. words.say(why))
       end
     end
   end
@@ -482,7 +478,7 @@ function P.init(M, shared)
       if n > 0 then short[#short + 1] = n .. " " .. name end
     end
     rec.unlock_short = {bill = bill, tick = game.tick}
-    M.block(rec, goal, "NO_INGREDIENT", why .. "; bring ore, plates, or the parts themselves (" .. table.concat(short, ", ") .. ")")
+    M.block(rec, goal, "NO_INGREDIENT", words.say(why) .. "; bring ore, plates, or the parts themselves (" .. table.concat(short, ", ") .. ")")
   end
 
   -- A blocked goal whose kind says it can go on as it stands (`again`: an empty farm with a seed to be had) is taken up. Whether it was.

@@ -3,6 +3,7 @@
 
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
+local classes = require("scripts.words.classes")
 local bus = require("scripts.production.bus")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
 local supply_goals = require("scripts.production.supply_goals")
@@ -364,13 +365,14 @@ function P.init(M, shared)
         goal.farm_fed[st.item] = fg.id
         why = "the farm " .. fg.id .. " is growing " .. st.item .. " (its tower plants and harvests; the engineer carries the harvest)"
       elseif no_farm and why then
-        why = why .. " (no farm can be added yet: " .. tostring(no_farm):sub(1, 200) .. ")"
+        local no = tostring(no_farm):sub(1, 200)
+        why = type(why) == "table" and {code = "no_farm_yet", because = why, no_farm = no} or why .. " (no farm can be added yet: " .. no .. ")"
       end
     end
     -- (Waiting while the cubes that start the foundry (and fuel the farm's tower) can't come from anywhere: said with the cycle, which blocks it in time.)
     local fc = rec.fuel_cycle
-    if not action and goal.status == "ACTIVE" and why and fc and game.tick - fc.tick < 3600 and not why:find("(cycle)", 1, true) then
-      why = why .. "; " .. fc.text
+    if not action and goal.status == "ACTIVE" and why and fc and game.tick - fc.tick < 3600 and not classes.is(why, "cycle") then
+      why = type(why) == "table" and {code = "and_cycle", because = why, cycle = fc.text} or why .. "; " .. fc.text
     end
     local fw = rec.fuel_wait
     if not action and goal.status == "ACTIVE" and fw and game.tick - fw.tick < 1200 then why = fw.text end

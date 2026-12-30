@@ -290,6 +290,8 @@ pub(super) async fn walks(server: &Server) -> R<()> {
           {{code = "held_to", kind = "chests", rate = 1}, "the inserters into the chests holds it to 1.00/s"},
           {{code = "no_poles_way", from = {x = 1.5, y = -2}}, "no way for poles from (1.5,-2) to the block: water, cliffs or buildings in between take no pole"},
           {{code = "no_poles_way", from = {x = 1.5, y = -2}, held = true}, "no way for poles from (1.5,-2) to the block that keeps off the ground another plan or goal holds"},
+          {{code = "no_farm_yet", because = "no seed", no_farm = "no ground"}, "no seed (no farm can be added yet: no ground)"},
+          {{code = "and_cycle", because = {code = "block_most", most = 2}, cycle = "it takes itself (cycle)"}, "one block makes 2.00/s at most: more machines than it takes; it takes itself (cycle)"},
           {{code = "wrong_side", heading = "east", left = "north", right = "south", want = "west"}, "the bus heads east, so a block stands north or south of it, not west. Ask again with one of those sides"},
           {{code = "no_join_end", to = {fluid = "light-oil", entity = "chemical-plant", at = {x = 1, y = 2}}}, "no free tile beside the light-oil net of the chemical-plant at {x = 1, y = 2} to join"},
           {{code = "row_room_taken", count = 2, machine = "chemical-plant"}, "the room for the row of 2 chemical-plant was taken by other goals each time it was planned"},
