@@ -2345,6 +2345,7 @@
     "batch": "function",
     "change_recipe": "function",
     "choose": "function",
+    "first": "function",
     "fuel_out": "function",
     "holds_words": "function",
     "level": "function",

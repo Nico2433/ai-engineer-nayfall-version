@@ -195,6 +195,20 @@ function M.choose(rec, proto, machine, ask)
   })
 end
 
+-- The fuel a machine of `proto` that stands empty is lit with: `ways` are how one is to be had (each asked of a fuel's name), the most
+-- accessible first; the first way any fuel its burner takes comes by, `world`'s fuel before the rest. Nil when none does.
+function M.first(proto, world, ways)
+  local burner, names = reach.burner(proto), {}
+  for _, f in ipairs(reach.fuels()) do
+    if reach.burns(burner, f.name) then table.insert(names, f.name == world and 1 or #names + 1, f.name) end
+  end
+  for _, has in ipairs(ways) do
+    for _, name in ipairs(names) do
+      if has(name) then return name end
+    end
+  end
+end
+
 -- The fuel `machine` is to get now: {item, quality, n, fill, rank}. `n` is 0 when none may go (the round counts what it lacks);
 -- `fill` is the level it is filled to; rank 1: everything electric stops without it, 2: about to go out, nil: a top-up. Nil when
 -- it burns nothing, or nothing fits now.

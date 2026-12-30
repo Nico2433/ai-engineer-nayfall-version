@@ -185,35 +185,27 @@ function P.machine_fuel(rec, proto)
   -- (Asked again inside itself, through the smelting of a fuel: that is the cycle.)
   if M.fuel_busy[key] then return nil, "cycle" end
   M.fuel_busy[key] = true
-  local burner = M.reach.burner(proto)
   local sup = goals.farm_supplies(e, M.search_center(rec))
-  local found
-  for _, f in ipairs(M.reach.fuels()) do
-    if not found and M.reach.burns(burner, f.name) and ((sup.held[f.name] or 0) > 0 or (sup.chest[f.name] or 0) > 0) then found = f.name end
-  end
-  -- (Cubes a model put into a machine of ours by hand are taken back from it: hand_smelt does it.)
-  for _, f in ipairs(found and {} or M.reach.fuels()) do
-    if not found and M.reach.burns(burner, f.name) and M.reclaimable(rec, f.name) then found = f.name end
-  end
-  found = found or goals.outside and goals.outside.brought_fuel(rec, proto)
-  local cyclic
-  for _, f in ipairs(found and {} or M.reach.fuels()) do
-    if not found and M.reach.burns(burner, f.name) then
-      if M.minable_near(rec, f.name) then
-        found = f.name
-      else
-        -- (Asked while this machine is being looked at, its own recipes are passed over: what is left is another way, or none.)
-        if M.smelt_recipe(rec, f.name, 1) then
-          found = f.name
-        else
-          for _, name in ipairs(M.sources.smelted_by(f.name)) do
-            local r = e.force.recipes[name]
-            if r and r.enabled and M.hand_machine(rec, r.prototype) == proto.name then cyclic = cyclic or f.name end
-          end
-        end
+  local brought, cyclic
+  local found = feed.first(proto, goals.fuel_item(e.surface, e.force), {
+    function(name) return (sup.held[name] or 0) > 0 or (sup.chest[name] or 0) > 0 end,
+    -- (Cubes a model put into a machine of ours by hand are taken back from it: hand_smelt does it.)
+    function(name) return M.reclaimable(rec, name) ~= nil end,
+    function(name)
+      if brought == nil then brought = goals.outside and goals.outside.brought_fuel(rec, proto) or false end
+      return name == brought
+    end,
+    -- (One nobody has yet, that the hand can get: mined, or smelted elsewhere. Asked while this machine is being looked at, its own
+    -- recipes are passed over: what is left is another way, or none.)
+    function(name)
+      if M.minable_near(rec, name) or M.smelt_recipe(rec, name, 1) then return true end
+      for _, r in ipairs(M.sources.smelted_by(name)) do
+        local recipe = e.force.recipes[r]
+        if recipe and recipe.enabled and M.hand_machine(rec, recipe.prototype) == proto.name then cyclic = cyclic or name end
       end
-    end
-  end
+      return false
+    end,
+  })
   M.fuel_busy[key] = nil
   local why
   if not found and cyclic then
