@@ -400,6 +400,23 @@ async fn own_tables(server: &Server) -> R<()> {
         goals.parse::<usize>().is_ok_and(|n| n > 4) && walk == "ok",
         "storage holds a memo's table, or two engineers' goals share one: {said}"
     );
+    // (A plan looked for over ticks is saved half-way: with a recipe's ingredients being weighed.)
+    let half = ml(
+        server,
+        &format!(
+            "{OWN_TABLES} local G, rec = mod('goals'), storage.engineers[12] local item, mid = 'chemical-science-pack', false \
+             G.planned(rec, item, 30) for _ = 1, 3000 do local job = G.plan_wanted(rec) if not job then break end G.plan_step(rec, job) \
+             for _, f in ipairs(job.machine and job.machine.frames or {{}}) do mid = mid or f.o ~= nil and #f.candidates > 0 end \
+             if mid then break end end \
+             rcon.print((mid and 'half ' or 'never ') .. own_tables()) storage.goal_plans = nil"
+        ),
+    )
+    .await?;
+    check!(
+        "multi/own-tables",
+        half.trim() == "half ok",
+        "a plan half looked for holds a memo's table: {half}"
+    );
     Ok(())
 }
 

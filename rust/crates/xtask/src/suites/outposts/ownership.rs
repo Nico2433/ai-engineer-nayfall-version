@@ -320,6 +320,14 @@ pub(super) async fn owner(w: &World<'_>) -> R<String> {
     );
     let taken = in_goal(w, &id, take, &[("i", &"2")]).await?;
     check!(c, taken.trim() == "1", "drill 2 taken: {taken}");
+    // (The goal hears of it at its next look, within a second.)
+    wait_for(
+        w,
+        "the goal to hear that no drill is left",
+        20.0,
+        async || Ok((status(w, &id).await?["status"] != "COMPLETE").then_some(())),
+    )
+    .await?;
     let paused = status(w, &id).await?;
     check!(
         c,

@@ -520,7 +520,7 @@ function P.take_steps(rec, item, left, steps, opts)
   -- (A row's kit chest and waiting, for a list too; `lists = false`: those are the long way's alone.)
   local cell = decide.row(row, opts.by)
   local kit = cell.lists ~= false and (cell.kit == "first" or cell.kit == "last" and opts.by == rec.owner) and cell.kit
-  local fetched, far = 0, 0
+  local fetched, far, dead = 0, 0, nil
   local function add(src, more)
     local n = math.min(src.avail, left)
     if steps then
@@ -534,11 +534,15 @@ function P.take_steps(rec, item, left, steps, opts)
     local places = kit_places(rec, item, skipped(opts.exclude), quality)
     for _, src in ipairs(places) do src.avail, src.lag = src.n, choice.LAG[2] end
     choice.route(places, at or rec.entity.position)
+    -- (It goes there however far, so not where the way is sure death.)
     for _, src in ipairs(places) do
       if left <= 0 then break end
-      add(src)
-      -- (What is needed and no more: the pack isn't filled up out of it.)
-      if steps then steps[#steps].from_kit, steps[#steps].upto = true, nil end
+      if deadly(rec, src) then dead = dead or src
+      else
+        add(src)
+        -- (What is needed and no more: the pack isn't filled up out of it.)
+        if steps then steps[#steps].from_kit, steps[#steps].upto = true, nil end
+      end
     end
     local last_step = steps and steps[#steps]
     at = last_step and (last_step.from or last_step.x and last_step) or at
@@ -568,7 +572,11 @@ function P.take_steps(rec, item, left, steps, opts)
       left, fetched = left - n, fetched + n
     end
   end
-  return left, fetched, false, a.why, far > 1 and far or nil, left > 0 and a.no or nil
+  local no = left > 0 and a.no or nil
+  if no and dead then
+    no = {code = "death", have = dead.n, at = {name = dead.entity.name, x = dead.x, y = dead.y}, tiles = math.floor(dead.d), item = item, n = left}
+  end
+  return left, fetched, false, a.why, far > 1 and far or nil, no
 end
 
 -- What the force's machines round here, or round its home where the drills would go up, that aren't the engineer's own are making of `item`, a second: what it can have as it comes (it may take

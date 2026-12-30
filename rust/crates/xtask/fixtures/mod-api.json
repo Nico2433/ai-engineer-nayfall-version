@@ -1283,8 +1283,8 @@
   "clear_stages": {
     "aim": "function",
     "cease": "function",
-    "gather": "function",
     "hurt": "function",
+    "judge": "function",
     "load_up": "function",
     "shoot": "function"
   },
@@ -2892,6 +2892,7 @@
     "report": "function"
   },
   "init": {
+    "made": "function",
     "say": "function"
   },
   "inventory": {
@@ -2916,7 +2917,10 @@
     "under": "function"
   },
   "job_words": {
-    "growing": "function"
+    "death": "function",
+    "growing": "function",
+    "kept": "function",
+    "put_away": "function"
   },
   "jobs": {
     "AI_QUIET_TICKS": "number",

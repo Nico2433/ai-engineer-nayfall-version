@@ -49,6 +49,13 @@ local TRIPS = 10 -- the long way: the force's places it goes to, one a trip
 local ROUNDS = 4 -- choices read live at most
 local DEAD = 4 -- far ways found sure death in one answer: after so many it looks no farther, and says what it lacks
 
+-- Why `p` is left, of the nearest whose way is sure death (`dead`), the nearest kept (`aside`) and what is too far: a code and the place.
+local function left_for(p, dead, aside)
+  if p == dead then return {code = "death", place = p} end
+  if p ~= aside then return {code = "far", place = p} end
+  return p.put_away and {code = "put_away", place = p} or {code = "kept", place = p}
+end
+
 -- The choice among `list` for `need` (choice.pick), its places read again: `now(place)`, how many it gives by now, nil when that is known. One that has
 -- less counts for what it has, and the choice is made again. What gives nothing any more is no stop.
 function D.choose(list, need, at, now)
@@ -136,7 +143,7 @@ function D.decide(ask, facts)
     local state = waits and "wait" or short <= 0 and "done" or "no"
     local p = state == "no" and (dead[1] or aside or passed) or nil
     return {state = state, lines = lines, round = round, short = short > 0 and short or nil, why = why, dead = dead[1] and dead or nil, aside = aside,
-      no = p and {code = p == dead[1] and "death" or p ~= aside and "far" or p.put_away and "put_away" or "kept", place = p} or nil}
+      no = p and left_for(p, dead[1], aside) or nil}
   end
 
   for _, p in ipairs(facts.near) do add(p) end
