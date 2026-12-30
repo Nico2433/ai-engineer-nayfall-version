@@ -12,11 +12,7 @@ jobs.kinds.upkeep = {
   start = jobs.kinds.steps.start, tick = jobs.kinds.steps.tick,
   shows = "steps", was = {tag = "upkeep"},
   finished = function(rec, job)
-    local d = rec.defense or {}
-    rec.defense = d
-    -- (A step that can't be done waits longer each time in a row, up to a minute: never the same walk every few seconds for ever.)
-    d.skips = job.skipped and #job.skipped > 0 and (d.skips or 0) + 1 or nil
-    if d.skips then d.next_upkeep = game.tick + math.min(600 * 2 ^ (d.skips - 1), 3600) end
+    M.upkeep_tried(rec, job.skipped)
     jobs.go_on(rec, job.aside_upkeep)
     return true
   end,
