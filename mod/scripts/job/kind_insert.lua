@@ -42,7 +42,12 @@ local function has_it(job, held, why)
     note = job.target.name .. " already holds " .. held .. " " .. job.item .. ": " .. why}
 end
 -- Whether an insert that only fills up to a number finds it there.
-local function up_to_it(job) return job.upto ~= nil and job.target.get_item_count(job.item) >= job.upto end
+local function fuel_slot(target) return target.type ~= "ammo-turret" and target.get_fuel_inventory() or nil end
+-- How many of the item are in: a burner's in its fuel slot (an ore of the same name is no fuel), in the quality asked.
+local function in_it(job)
+  return (fuel_slot(job.target) or job.target).get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item)
+end
+local function up_to_it(job) return job.upto ~= nil and in_it(job) >= job.upto end
 
 local function store_of(target)
   local id = STORES[target.type]
@@ -181,18 +186,21 @@ local function start(rec, args)
   local job = {target = target, item = args.item, count = args.count, recipe = args.recipe, swap = args.swap,
     gun_part = args.tag == "ammo" and target.type == "ammo-turret" or nil, describe = "putting " .. args.item .. " into " .. target.name}
   -- (`upto`: until it holds that many; what the upkeep put in meanwhile counts, and with all of it in nothing is fetched.)
-  job.upto = args.upto and args.count or nil
+  -- (A number: `count` of them at most, and never past that level. A burner goes on burning while it is walked to: what it lacks by
+  -- then isn't got for it.)
+  job.upto = args.upto == true and args.count or args.upto or nil
+  job.quality = args.quality ~= "normal" and args.quality or nil
   if up_to_it(job) then return job end
   -- (A higher quality is only what is in the pack: nothing is fetched or made of it.)
-  if args.quality and args.quality ~= "normal" then
-    job.quality = args.quality
-    return job
-  end
+  if job.quality then return job end
   if jobs_making.no_drills(rec, {item = args.item, no_drills = args.no_drills}) then args.drills_ready = true end
+  -- (A burner is got only what it lacks of its level. A turret's trip sets out for the whole of it, as it did.)
+  local count = args.count
+  if job.upto and fuel_slot(target) then count = math.min(count, job.upto - in_it(job)) end
   -- (What it never takes isn't fetched first.)
-  local never = rec.entity.get_item_count(args.item) < (args.count or 1) and M.never_takes(rec, target, args.item)
+  local never = rec.entity.get_item_count(args.item) < (count or 1) and M.never_takes(rec, target, args.item)
   if never then util.fail(target.name .. " won't accept " .. args.item .. never) end
-  job.plan_args = {x = args.x, y = args.y, item = args.item, count = args.count, drills_ready = args.drills_ready}
+  job.plan_args = {x = args.x, y = args.y, item = args.item, count = count, drills_ready = args.drills_ready}
   fetch(rec, job, job.plan_args)
   return job
 end
@@ -200,7 +208,7 @@ end
 local function tick(rec, job)
   if not job.target.valid then util.fail("The building is gone") end
   if job.all then return store_tick(rec, job) end
-  if up_to_it(job) then return has_it(job, job.target.get_item_count(job.item), "it is loaded") end
+  if up_to_it(job) then return has_it(job, in_it(job), fuel_slot(job.target) and "its fuel is full" or "it is loaded") end
   if job.direct and M.order_pickup(rec, job) then return nil end
   if job.obtain then
     if not carry_on(rec, job, obtain.tick, rec, job) then return nil end
@@ -303,7 +311,7 @@ function M.insert_tick(rec, job)
       return M.insert_equipment(rec, job)
     end
     if job.upto then
-      local short = job.upto - job.target.get_item_count(job.item)
+      local short = math.min(job.count, job.upto - in_it(job))
       -- (A trip sets out with its rounds still being made by hand: they are waited for here.)
       if util.turret_spare(e, job.item) < short and crafts.pending(rec, job.item) then return nil end
       job.count, job.upto = short, nil
@@ -312,7 +320,7 @@ function M.insert_tick(rec, job)
     local have = job.gun_part and util.turret_spare(e, job.item) or e.get_item_count(job.quality and {name = job.item, quality = job.quality} or job.item)
     local count = math.min(job.count and (job.count - done) or have, have)
     local room, in_slot
-    if not job.count and count > 0 then room, in_slot = feed.wants(rec, job.target, job.item, job.quality) end
+    if not job.count and count > 0 then room, in_slot = feed.room(rec, job.target, job.item, job.quality) end
     local filled = false
     if room then
       if room == 0 then util.fail(job.target.name .. " already holds " .. in_slot .. " " .. job.item .. "; give count to put more") end

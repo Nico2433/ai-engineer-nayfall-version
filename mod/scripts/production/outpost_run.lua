@@ -325,8 +325,9 @@ function P.init(M, shared)
         end
         if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
       end
-      local how, steps, partial = h.stage(rec, w, {label = goal.item .. " outpost", places = O.places, extra = extra, row = "try", as_stands = true})
+      local how, steps, partial = h.stage(rec, w, {label = goal.item .. " outpost", places = O.places, extra = extra, row = "goal"})
       if how == "wait" then return steps, partial end
+      if how == "taken" then return goals.ground_taken(rec, goal, steps) end
       if how == "done" then
         O.placed = true
       else

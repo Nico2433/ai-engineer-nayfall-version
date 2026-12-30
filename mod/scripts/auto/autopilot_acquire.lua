@@ -287,7 +287,8 @@ local function swept_ready(rec, w, spare, name, within)
   return sum
 end
 
--- One job toward the missing raw materials, or nil and what it's waiting for.
+-- One job toward the missing raw materials, or nil, what it's waiting for and, where that is plates still to come, {code = "smelting",
+-- item, n = how many more, where known}.
 local function acquire(rec, w, raw)
   local s, e = state(rec), rec.entity
   -- (A fuel ready where the fuel drills put it, whatever it is: the loops' spare, a belt line's feeder. Coal's: get_coal.)
@@ -416,7 +417,7 @@ local function acquire(rec, w, raw)
         end
         if prototypes.item.stone and e.get_item_count("stone") < STONE_RESERVE then return mine("stone", STONE_RESERVE, "mining stone") end
       end
-      return nil, "waiting for " .. (wanted - ready) .. " more " .. plate .. " to smelt"
+      return nil, "waiting for " .. (wanted - ready) .. " more " .. plate .. " to smelt", {code = "smelting", item = plate, n = wanted - ready}
     end
   end
   local other = rest[1] or next(raw)
@@ -711,7 +712,7 @@ local function get_items(rec, w, list, label, opts)
     return nil, label .. ": " .. looking, true
   end
   if next(raw) then
-    local action, why = acquire(rec, w, raw)
+    local action, why, wait_code = acquire(rec, w, raw)
     if action then action.describe = label .. ": " .. action.describe end
     local unmade = rec.unmade
     if why and unmade and unmade.tick == game.tick and why:find(unmade.text, 1, true) then
@@ -721,7 +722,7 @@ local function get_items(rec, w, list, label, opts)
     -- (No way to it, not a wait.)
     local starved = rec.starved
     if why and (unmade and unmade.tick == game.tick or starved and starved.tick == game.tick) then why = why .. left_there(rec, list) end
-    return action, why and (label .. ": " .. why) or nil, true
+    return action, why and (label .. ": " .. why) or nil, true, wait_code
   end
   if #crafts > 0 then
     -- (Held, the orders would be refused without a word, and what needs them would start without them.)

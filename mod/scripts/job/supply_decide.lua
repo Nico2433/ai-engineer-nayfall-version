@@ -11,7 +11,7 @@ local D = {}
 -- `given = "anywhere"`: a given place is gone to however far, and not where the way there is sure death. `kit = "given"` (rounds): the kit chests count among them.
 -- `kit = "first"` or "last": a kit chest comes before or after all else (`last`: only for its owner's ask), not among what was given. (No gathering has one: the gatherer lists none.) `waits`: it stands at a maker for its share. `belts = "left"`: a chest of its own keeps what an arm takes from it onto a belt too. `says`: a take that empties such a chest names the machine left without. `lists = false`: of these two a list of takes has neither. For the long way alone (D.long): `beside`: it goes at all only when a given chest or the force has some.
 D.ROWS = {
-  any = {own = true, given = true, force = true, far = true, calm = true}, -- keep-fed, better rounds, a clear's ammo
+  any = {own = true, given = true, force = true, far = true, calm = true}, -- keep-fed
   order = {own = true, given = true, force = true, far = "part", waits = true, calm = true, kit = "last", lists = false}, -- give, insert, place
   order_big = {own = true, given = true, force = true, beside = true, kit = "last", lists = false}, -- the same, a big order that drills should make
   own_parts = {own = true}, -- a goal's parts, out of its own buildings
@@ -19,6 +19,8 @@ D.ROWS = {
   can_gather = {far = true, put_away = "left", calm = true}, -- whether those can be had
   before_drills = {far = true, again = "any", calm = true}, -- what an order lacks, before drills go up for it
   gear = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true}, -- arming, the kit
+  -- the same for a clear somebody asked for: the kit chest after all else, as for their crafts
+  gear_order = {own = true, given = true, force = true, far = true, keeps = "left", put_away = "left", calm = true, kit = "last"},
   gear_part = {own = true, given = true, force = true, far = "part", keeps = "left", put_away = "left", calm = true}, -- the same: how much a trip brings
   gear_near = {own = true, given = true, force = true, keeps = "left", put_away = "left"}, -- the same: how much is about
   -- What the next pieces turn, a cell at a time, each set to what its askers get today:
