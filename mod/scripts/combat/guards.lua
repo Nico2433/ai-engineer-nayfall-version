@@ -337,12 +337,12 @@ local function look(rec, p, kit, threats, leave)
     -- (With no raid counted and no nest to send one, what stood there is all that goes back.)
     p.want = p.wave == 0 and p.stood or math.max(2, p.asks)
   end
-  -- (A player took a turret out: none goes back until something there is attacked again, and it is said once.)
+  -- (A turret taken out on purpose: none goes back until something there is attacked again, and it is said once.)
   if p.taken then
     p.want = math.min(p.want, p.here)
     if not p.taken_told then
       p.taken_told = true
-      news.tell(rec, "A turret was taken out at " .. at(p) .. " by hand: I don't put it back, and put no more there until something is attacked there.")
+      news.tell(rec, "A turret was taken out at " .. at(p) .. (p.ordered and " on an order" or " by hand") .. ": I don't put it back, and put no more there until something is attacked there.")
     end
   end
 end

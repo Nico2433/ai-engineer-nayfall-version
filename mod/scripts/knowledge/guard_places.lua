@@ -393,6 +393,7 @@ function M.taken(entity, by)
   for _, p in pairs(storage.guard or {}) do
     if p.position and p.surface == surface and p.force == force and (p == near or M.covers(p, pos)) then
       p.taken, p.due, p.stood, p.down, p.stand = game.tick, true, nil, nil, nil
+      p.ordered = by == true or nil
     end
   end
 end
