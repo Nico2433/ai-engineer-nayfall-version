@@ -169,7 +169,7 @@ pub(super) async fn pays(server: &Server, feed: &mut Feed, bad: &mut Vec<String>
 
 /// The wait, what it says and how often it has said it.
 const SEEN: &str = "local r=storage.engineers[0] local c=r.job and r.job.current local n=0 \
-    for _,l in ipairs(storage.chat_log[r.id] or {}) do if l.text:find('^I\'m waiting') then n=n+1 end end \
+    for _,l in ipairs(storage.chat_log[r.id] or {}) do if l.text:find(\"^I'm waiting\") then n=n+1 end end \
     rcon.print((c and c.collect and not c.no_wait and c.said and c.describe or 'not waiting')..' / told '..n)";
 
 /// Its own assembler is making the magazines: its upkeep takes without waiting there; an order waits and says where and for what.
