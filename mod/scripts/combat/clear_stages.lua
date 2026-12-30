@@ -3,6 +3,7 @@
 local threat = require("scripts.knowledge.threat")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
+local words = require("scripts.words.init")
 local enemies = require("scripts.core.enemies")
 local how_near = require("scripts.knowledge.calm")
 local built = require("scripts.core.built")
@@ -131,6 +132,7 @@ function stages.pick(rec, job)
   local plan, why, making, no, looking, lacks = judge(rec, job, group)
   if not plan then
     if making or looking then return end
+    why = why and words.say(why)
     -- (What keeps it from going for them is often what is left of the round just fought: shot first, then judged again.)
     if lacks and not no and (job.swept or 0) < MAKES and defense.kit.chased(rec) then
       job.swept = (job.swept or 0) + 1

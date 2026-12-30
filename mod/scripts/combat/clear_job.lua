@@ -319,6 +319,7 @@ function stages.hunt(rec, job)
           next_stage(job, "pick")
           return
         end
+        why = why and words.say(why)
         job.fled_to = {at = util.pos(group[1].position), nests = #group, why = why}
         cease(rec)
         return finish(rec, job, "a survivor ran to the nest at " .. serpent.line(util.pos(group[1].position)) .. " that I can't take on: " .. why)
