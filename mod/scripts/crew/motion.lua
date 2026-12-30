@@ -6,6 +6,10 @@ local M = {}
 
 local STILL = {walking = false}
 
+-- Seconds its legs will take over `tiles` (a tile a second at least): a walk still to come, so a slow of the moment (just after a
+-- shot, a sticker) doesn't price it.
+function M.walk_seconds(e, tiles) return tiles / math.max(e.character_running_speed * 60, e.prototype.running_speed * 60, 1) end
+
 -- A step toward `direction`, until told otherwise; nil: it stands. `rec.led`: when a job last led the body.
 function M.step(rec, direction)
   rec.led = game.tick
