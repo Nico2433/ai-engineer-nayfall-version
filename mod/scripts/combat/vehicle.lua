@@ -102,8 +102,8 @@ end
 -- Which vehicle, for whoever asks, told what for. `name`: what the owner called it, or its kind.
 --   "drive"  the one meant (above), wherever it stands on the surface; else the one memory has under the name; without one, the
 --            nearest free. `ask`: where the drive is headed.
---   "arm"    the one meant, of the free ones near; without a name, else the only one with guns or a grid (one within arm's reach
---            first) unless another player's. Second: the ones with guns or a grid.
+--   "arm"    the one a fight has chosen (`ask`); else the one meant, of the free ones near; without a name, else the only one with
+--            guns or a grid (one within arm's reach first) unless another player's. Second: the ones with guns or a grid.
 --   "ride"   the one memory has under the name, else the nearest free one of that kind: the first that is at hand and can move, or
 --            comes when called.
 --   "fight"  of the free ones near (a named one anywhere), the one whose plan loses the least of its health, then is soonest done:
@@ -142,7 +142,7 @@ function M.which(rec, what, name, ask)
     return nil
   end
   local all = candidates(rec, nil, what == "drive")
-  local v = meant(rec, all, name, ask)
+  local v = meant(rec, all, name, what == "drive" and ask or nil)
   if what == "drive" then
     if v or not name then return v or all[1] end
     local known = memory.vehicle(rec, name)
@@ -158,7 +158,7 @@ function M.which(rec, what, name, ask)
       if util.distance(c.position, e.position) <= defense_equipment.REACH then near[#near + 1] = c end
     end
   end
-  if v or name then return v, combat end
+  if ask or v or name then return ask or v, combat end
   local pool = #near > 0 and near or combat
   local only = #pool == 1 and pool[1]
   if only and not (only.last_user and only.last_user.index ~= rec.owner) then return only, combat end
@@ -312,9 +312,9 @@ end
 -- it puts in.
 -- The one vehicle arm sees to (guns, fuel, grid, what it fetches and walks for), how many other combat vehicles stand about, and,
 -- when none and what it would have taken is taken, who has it.
-defense.arm_vehicle = function(rec, name)
+defense.arm_vehicle = function(rec, name, chosen)
   local e = rec.entity
-  local v, combat = M.which(rec, "arm", name)
+  local v, combat = M.which(rec, "arm", name, chosen)
   local others = #combat
   for _, c in ipairs(combat) do if c == v then others = others - 1 end end
   local busy = {}

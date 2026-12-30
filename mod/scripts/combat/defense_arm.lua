@@ -476,7 +476,7 @@ function M.arm(rec, args)
   end
   local vehicle_guns, others = {}, 0
   local v, busy
-  if M.arm_vehicle then v, others, busy = M.arm_vehicle(rec, args.vehicle) end
+  if M.arm_vehicle then v, others, busy = M.arm_vehicle(rec, args.vehicle, args.chosen) end
   notes[#notes + 1] = busy
   if v and util.distance(v.position, e.position) <= defense_equipment.REACH then
     local filled = M.fill_vehicle(rec, v, enemies)

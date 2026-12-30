@@ -242,3 +242,14 @@ pub(super) async fn stray(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     }
     Ok(())
 }
+
+/// Two tanks and a clear: the one it fights from (`sat`) is the one that got the grid pieces (`grids`: "n and m", the first's first).
+pub(super) fn fitted(sat: Option<&str>, grids: &str, bad: &mut Vec<String>) {
+    let pieces: Vec<&str> = grids.trim().split(" and ").collect();
+    let of_it = sat.map(|tank| pieces[usize::from(tank != "the first tank")]);
+    if of_it.is_none_or(|n| n == "0") {
+        bad.push(format!(
+            "armtwo: fought from {sat:?}, grid pieces {pieces:?}"
+        ));
+    }
+}

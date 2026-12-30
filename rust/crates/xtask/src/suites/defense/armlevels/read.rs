@@ -548,6 +548,7 @@ async fn two(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
         })
         .await;
     let after = server.lua(grids).await?;
+    hand::fitted(sat.as_ref().ok().copied(), &after, bad);
     println!(
         "read\tarmtwo\tclear\tin {}\tgrid pieces {}\tok {}\tanswer {}",
         sat.unwrap_or("none"),
