@@ -89,6 +89,8 @@ M.KEYS = {
   lignumis_silos = {"compat/lignumis"},
   machines = {"production/machine_off"}, -- those that are switched off, by unit number: let go by it as their hold ends
   mark_ticks = {"crew/marks", "engineer"},
+  kept_about = {"core/enemies", mods = true}, -- who is about, for a while (enemies.kept)
+  ["kept_about.at"] = {"core/enemies", "surface|force|*"},
   memory_turn = {"crew/memory"},
   milestones = {"knowledge/milestones", "engineer"},
   put_away_marked = {"events/events_boot"}, -- (the one marking of an older save's chests is done)

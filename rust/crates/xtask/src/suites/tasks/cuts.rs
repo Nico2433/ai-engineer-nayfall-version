@@ -391,7 +391,8 @@ for _, whose in ipairs({"auto", "block"}) do
 end
 -- Upkeep's trips ask knowledge/calm for the walk: none goes into sure death.
 local U = mod("auto.autopilot_upkeep")
-local function raid(x, y) for i = 0, 29 do biter(x + i % 10, y + math.floor(i / 10)) end end
+-- (Put here in the tick of the last ask: in play it would have walked here. What is kept of who is about goes with it.)
+local function raid(x, y) storage.kept_about = nil for i = 0, 29 do biter(x + i % 10, y + math.floor(i / 10)) end end
 local function upkeep_visits(rec)
   local a = U.maintenance(rec, A.survey(rec))
   local out = {raided = 0, safe = 0}

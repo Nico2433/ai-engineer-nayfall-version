@@ -375,7 +375,7 @@ local SQUARE, MOVED, STOOD = 64, 30, 600
 local MOVING = {"unit", "spider-unit", "segmented-unit", "character"}
 local STANDING = {"turret", "unit-spawner", "ammo-turret", "electric-turret", "fluid-turret", "artillery-turret"}
 function M.somebody(surface, force)
-  local head, seen, hostile = surface.index .. "," .. force.index .. ",", {}, nil
+  local seen, hostile = {}, nil
   local function there(cx, cy, types)
     hostile = hostile or M.forces(force)
     return #hostile > 0 and surface.count_entities_filtered{area = {{cx * SQUARE, cy * SQUARE}, {(cx + 1) * SQUARE, (cy + 1) * SQUARE}},
@@ -387,7 +387,7 @@ function M.somebody(surface, force)
         local n = cx * 1048576 + cy
         local found = seen[n]
         if found == nil then
-          local key = head .. cx .. "," .. cy
+          local key = surface.index .. "|" .. force.index .. "|" .. cx .. "," .. cy
           found = M.kept(key .. ",m", MOVED, function() return there(cx, cy, MOVING) end)
             or M.kept(key .. ",s", STOOD, function() return there(cx, cy, STANDING) end)
           seen[n] = found
