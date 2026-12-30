@@ -487,7 +487,7 @@ async fn rebuilt(server: &Server) -> R<()> {
         "local engine = s.find_entities_filtered{name = 'steam-engine'}[1] rec.built[engine.unit_number] = engine local p = engine.position ",
         "local old = {poles = {{x = p.x + 0.5, y = p.y + 0.5}}, lab = {x = p.x + 6.5, y = p.y + 0.5}} st.lab_spot = old rec.entity.insert{name = 'lab', count = 1} ",
         "local sci = mod('autopilot_science') local w = ap.survey(rec) w.engine = engine local a, why = sci.powered_lab(rec, w) local b = sci.powered_lab(rec, w) ",
-        "rcon.print(tostring(a) .. ' | ' .. tostring(why) .. ' | ' .. tostring(b and b.describe) .. ' | ' .. tostring(st.lab_spot ~= old))"))).await?;
+        "rcon.print(tostring(a) .. ' | ' .. tostring(why and mod('words.init').say(why)) .. ' | ' .. tostring(b and b.describe) .. ' | ' .. tostring(st.lab_spot ~= old))"))).await?;
     println!("lab: {}", lab.trim());
     check!(
         C,
@@ -538,7 +538,7 @@ async fn in_the_way(server: &Server) -> R<()> {
         "st.lab_spot = {poles = {{x = 17.5, y = 100.5}}, lab = {x = 20.5, y = 100.5}} storage.t.lab = st.lab_spot local e = rec.entity ",
         "e.remove_item{name = 'gun-turret', count = 1000} e.insert{name = 'lab', count = 1} for _, i in ipairs({'iron-plate', 'copper-plate', 'iron-gear-wheel'}) do e.remove_item{name = i, count = 1000} end ",
         "local w = ap.survey(rec) w.engine = s.find_entities_filtered{name = 'steam-engine'}[1] local a, why = mod('autopilot_science').powered_lab(rec, w) ",
-        "e.insert{name = 'iron-plate', count = 100} e.insert{name = 'copper-plate', count = 50} rcon.print(tostring(a and a.describe) .. ' | ' .. tostring(why))"))).await?;
+        "e.insert{name = 'iron-plate', count = 100} e.insert{name = 'copper-plate', count = 50} rcon.print(tostring(a and a.describe) .. ' | ' .. tostring(why and mod('words.init').say(why)))"))).await?;
     check!(
         C,
         first.contains("lab on steam power: ") && !first.contains("building"),

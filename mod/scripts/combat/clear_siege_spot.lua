@@ -6,6 +6,7 @@ local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
 local util = require("scripts.core.util")
 local arms_line = require("scripts.knowledge.arms_line")
+local arms = require("scripts.knowledge.arms")
 local compat = require("scripts.compat.loader")
 local clear_scan = require("scripts.combat.clear_scan")
 local turret_spot = require("scripts.combat.clear_walk").turret_spot
@@ -15,6 +16,7 @@ local SIEGE_MARGIN = 5       -- tiles outside the farthest reach, for the engine
 local SIEGE_FRONT = 2        -- the turrets stand this much nearer the nest than the engineer (still outside every reach)
 local TURNS = {0, 45, -45, 90, -90, 135, -135, 180}
 local CLEAR_OF_KEEP = 4
+local SUPPORT_BACK = 3 -- a support turret stands this far behind the engineer when it reaches from there, its mates this far apart
 local WALK_SHORT = 3 -- a walk ends up to 2 tiles short of the stand, and a target is one from a tile inside the gun's reach
 local BAD_NEAR = 8 -- tiles from a spot no turret went down at: the same spot
 
@@ -54,7 +56,74 @@ local function depth_along(group, f, ux, uy, keep, types, wish)
   return depth
 end
 
+-- How far from `p` the target at `at` is as a turret's range measures it: to the target's box (`t`, its entity), not its middle.
+local function gap(p, at, t)
+  local box = t and t.bounding_box
+  local hx, hy = 0, 0
+  if box then hx, hy = (box.right_bottom.x - box.left_top.x) / 2, (box.right_bottom.y - box.left_top.y) / 2 end
+  return math.sqrt(math.max(math.abs(p.x - at.x) - hx, 0) ^ 2 + math.max(math.abs(p.y - at.y) - hy, 0) ^ 2)
+end
+
 local M = {}
+-- Of `names`, those a turret loaded with `ammo` at `at`, reaching `range`, may be told to shoot: a turret picks by name, so one
+-- enemy of the name in its reach with something of ours in the blast (arms.blast_hit) takes the name off. A flat shot takes all.
+function M.safe_names(e, ammo, at, range, names)
+  if threat.blast(ammo) == 0 then return names end
+  local out, bad = {}, {}
+  for _, t in ipairs(enemies.near(e.surface, e.force, at, range + 5, {"unit-spawner", "turret"})) do
+    if not bad[t.name] and arms.blast_hit(e, ammo, t.position) then bad[t.name] = true end
+  end
+  for _, name in ipairs(names) do if not bad[name] then out[#out + 1] = name end end
+  return out
+end
+-- Ground for a support turret `sup` ({proto, ammo}) from which it reaches `first` (a position, a member of `group`), no worm of `group`
+-- reaches it and no mod takes it away: behind the engineer at `stand` when it reaches from there, else nearer the nest, as near as it
+-- must. `i`: which of its mates. Nil: there is none.
+function M.support_spot(e, sup, group, first, stand, i)
+  local ap = gunproto.attack(prototypes.entity[sup.proto])
+  local range, least = arms.range_with(ap, sup.ammo), ap.min_range or 0
+  local keep, types = compat.keep_out()
+  local counted = {}
+  for _, type in ipairs(types or {}) do counted[type] = true end
+  local target
+  for _, t in ipairs(group) do
+    if t.valid and (not target or util.distance(t.position, first) < util.distance(target.position, first)) then target = t end
+  end
+  if target and arms.blast_hit(e, sup.ammo, target.position) then return nil end -- (something of ours stands by it)
+  local function good(p)
+    local reach = gap(p, first, target)
+    if reach > range or reach < least then return false end
+    for _, t in ipairs(group) do
+      if t.valid then
+        local d = util.distance(p, t.position)
+        -- (The front turrets' own margin outside a worm's reach.)
+        if t.type == "turret" and d <= reach_of(t) + SIEGE_MARGIN - SIEGE_FRONT then return false end
+        if keep > 0 and counted[t.type] and d <= keep then return false end -- (at the range itself it is taken: measured)
+      end
+    end
+    return true
+  end
+  local away = math.max(util.distance(stand, first), 0.1)
+  local ux, uy = (first.x - stand.x) / away, (first.y - stand.y) / away
+  local d = away + SUPPORT_BACK
+  if target then
+    local box = target.bounding_box
+    d = math.min(d, range + (box.right_bottom.x - box.left_top.x) / 2)
+  else
+    d = math.min(d, range)
+  end
+  while d >= math.max(least, 1) do
+    for _, side in ipairs({(i - 2) * SUPPORT_BACK, 2 * SUPPORT_BACK, -2 * SUPPORT_BACK, 3 * SUPPORT_BACK, -3 * SUPPORT_BACK}) do
+      local want = {x = first.x - ux * d - uy * side, y = first.y - uy * d + ux * side}
+      if good(want) then
+        if not e.surface.is_chunk_generated({math.floor(want.x / 32), math.floor(want.y / 32)}) then return want end
+        local spot = turret_spot(e, sup.proto, want)
+        if spot and good(spot) then return spot end
+      end
+    end
+    d = d - 1
+  end
+end
 -- `opts`: proto (the turrets': the ground is asked), bad (spots that took none), ammo and gun (the long gun's: what is in its
 -- way is counted, `blocked` the rounds to break it), range (the long gun's: a way round it reaches from goes before one it
 -- doesn't; with none it reaches from, the least deep; and on a way it reaches from, it stands out of the biters' notice, or as
