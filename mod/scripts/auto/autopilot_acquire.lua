@@ -651,7 +651,7 @@ local function get_items(rec, w, list, label, opts)
   if opts and opts.least and #trips > 0 then
     local sum = 0
     for _, t in ipairs(trips) do sum = sum + planned[t.key] end
-    if sum < opts.least then trips, taking, planned = {}, {}, {} end
+    if sum < opts.least then trips, taking, planned, few = {}, {}, {} end
   end
   -- What the rest is made of, from the given chests and then its own buildings, the highest level first (steel, then the plates it's smelted from, then
   -- their ore). Only when something is missing: what the pack can make, it makes.
@@ -663,10 +663,12 @@ local function get_items(rec, w, list, label, opts)
   if next(short.raw) and not short.unknown then
     local shown = {}
     for _, chest in ipairs(sources) do if given[chest.unit_number] then shown[#shown + 1] = chest end end
+    -- (What is listed comes out of its own buildings above or not at all: the walk there was weighed there.)
+    local function own_too(name) return not parts[name] end
     local function stock(name, n)
       if n then
         local got = bring(name, n, shown)
-        for _, src in ipairs(got < n and own_stops(name, n - got, withheld) or {}) do
+        for _, src in ipairs(own_too(name) and got < n and own_stops(name, n - got, withheld) or {}) do
           local k = math.min(n - got, src.avail, own_left(src.entity, name))
           if k > 0 then
             fetch(src.entity, name, k)
@@ -680,7 +682,7 @@ local function get_items(rec, w, list, label, opts)
         if sum >= PLENTY then break end
         sum = sum + gives(chest, name)
       end
-      for _, src in ipairs(sum < PLENTY and own_lines(name) or {}) do sum = sum + math.min(src.avail, own_left(src.entity, name)) end
+      for _, src in ipairs(own_too(name) and sum < PLENTY and own_lines(name) or {}) do sum = sum + math.min(src.avail, own_left(src.entity, name)) end
       return sum
     end
     local want, avail = rest, {}
