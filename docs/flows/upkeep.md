@@ -189,3 +189,5 @@ flowchart TD
 | `fuel`, `refuel`, `rest` | `auto/autopilot_keep.lua` `action`; `auto/autopilot_upkeep.lua` `maintenance` | `keep-fed` |
 
 It works with autopilot on or off. One that keeps failing the same way is left for a while, and the next order gets its turn (`memory/keep-fails`). An order can be for the labs only or for the fuel only; then the other half isn't looked at.
+
+A chest with an arm into one of the order's labs keeps nothing back from them (`feeds`, `job/chest_spare.lua`). Packs lying farther off that are fewer than the labs are short of are walked for only when they come to 20 (`least`, the row `feed_order`).

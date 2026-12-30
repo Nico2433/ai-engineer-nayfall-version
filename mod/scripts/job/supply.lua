@@ -274,7 +274,7 @@ function P.where(rec, ask)
   local row = decide.row(ask.row, ask.by)
   local item, need, quality = ask.item, ask.need or 1, ask.quality or "normal"
   local id, here, on = {name = item, quality = quality}, rec.entity.position, base_supply.on()
-  local skip, spare = skipped(ask.exclude), row.keeps == "left" and (ask.look and ask.look.spare or chest_spare.counter(rec))
+  local skip, spare = skipped(ask.exclude), row.keeps == "left" and (ask.look and ask.look.spare or chest_spare.counter(rec, ask.feeds))
 
   local look = ask.look
   if look then
@@ -359,7 +359,7 @@ function P.where(rec, ask)
   -- (Its own and the given ones that it leaves before what the force's hand refuses.)
   if a.state == "no" then
     local p, code = a.no and a.no.place, a.no and a.no.code
-    a.no = p and {code = code, have = p.n, at = {name = p.entity.name, x = p.x, y = p.y}, tiles = (code == "far" or code == "death") and math.floor(choice.between(p, here)) or nil}
+    a.no = p and {code = code, have = p.whose == "force" and holding(p.entity, id) or p.n, at = {name = p.entity.name, x = p.x, y = p.y}, tiles = (code == "far" or code == "death") and math.floor(choice.between(p, here)) or nil}
       or refused and {code = refused.code, have = refused.have, setting = refused.setting, at = refused.at} or {code = "none"}
     a.no.item, a.no.n = item, a.short
   end
@@ -583,7 +583,7 @@ function P.take_steps(rec, item, left, steps, opts)
   end
   if kit == "first" then from_kit() end
   if left <= 0 then return left, fetched, false end
-  local a = P.where(rec, {item = item, need = left, quality = quality, row = row, exclude = opts.exclude, at = at, anyway = opts.anyway, most = opts.most, look = opts.look, by = opts.by, made_of = opts.made_of})
+  local a = P.where(rec, {item = item, need = left, quality = quality, row = row, exclude = opts.exclude, at = at, anyway = opts.anyway, most = opts.most, look = opts.look, by = opts.by, made_of = opts.made_of, feeds = opts.feeds})
   if a.state == "wait" then
     -- (Nothing brought is not "none": only who says so (`opts.part`) may go on with it.)
     if not opts.part then refuse() end
@@ -591,7 +591,7 @@ function P.take_steps(rec, item, left, steps, opts)
   end
   local stops = a.lines
   if steps and not a.round then choice.route(stops, at or rec.entity.position) end
-  local more = {exclude = skipped(opts.exclude), row = cell.again or row, by = opts.by, made_of = opts.made_of, quality = quality}
+  local more = {exclude = skipped(opts.exclude), row = cell.again or row, by = opts.by, made_of = opts.made_of, feeds = opts.feeds, quality = quality}
   for _, src in ipairs(stops) do add(src, more) end
   if kit == "last" and left > 0 then from_kit() end
   -- (Then its own machines that are making it are waited at, for what they can bring of it: a `collect` step, as an order's is.)

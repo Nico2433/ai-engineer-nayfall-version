@@ -186,6 +186,12 @@ pub(super) const ALSO_RIGHT: &[(&str, &str, &str, &str)] = &[
         "a lab is filled to fifty, and the near chest has twenty: it goes for the far ones too",
     ),
     (
+        "keep-fed",
+        "own chest feeding a machine that uses it",
+        "took",
+        "the lab it feeds is one of the order's: the packs are for them all",
+    ),
+    (
         "fuel",
         "own chest an order filled",
         "dug",
