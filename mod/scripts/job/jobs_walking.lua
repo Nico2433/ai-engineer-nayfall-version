@@ -376,7 +376,7 @@ local function approach(rec, job, position, radius, strict)
     if why then
       turn_back(job, spot or flight.back(rec.entity, job.set_out), why)
       job.turned.gun = gun
-      job.turned.turrets = arms.defenders(rec.entity.surface, rec.entity.force, spot, 12, 1)[1] ~= nil or nil
+      job.turned.turrets = arms.defenders(rec.entity.surface, rec.entity.force, job.turned, 12, 1)[1] ~= nil or nil
     end
   end
   if job.turned then
