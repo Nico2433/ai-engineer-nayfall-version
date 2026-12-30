@@ -95,6 +95,21 @@ const REFUSED: &str = "storage.round = {} pack(1) e.insert{name = 'iron-ore', co
     storage.refused = rec.job rcon.print(1)";
 const REFUSED_NO: &str = "local x = storage.refused.skipped[1] storage.refused = nil rcon.print(x and (tostring(x.no) .. ': ' .. x.why) or 'not skipped')";
 
+/// An iron drill and furnace pair of its own, and what the round brings each of the two, both holding `held`: with no ore lines planned,
+/// with a part of them to be built on the furnace's ground, with the lines making plates, and with them given up.
+const PAIR: &str = "storage.round = {} rec.auto.tries, rec.auto.aside = nil, nil pack(200) \
+    for x = -1, 0 do for y = -1, 0 do s.create_entity{name = 'iron-ore', position = {6 + x + 0.5, 6 + y + 0.5}, amount = 1000} end end \
+    local d, m = own('burner-mining-drill', 6, 6), own('stone-furnace', 6, 4) \
+    local ap = mod('autopilot') local function lines(done) return {surface = s.name, done = done, places = {{'transport-belt', {position = m.position, direction = 0}}}} end \
+    local function brings(ore_plan, held, given_up) rec.auto.ore_plan = ore_plan rec.auto.fails.ore_lines = given_up and 99 or nil \
+      for _, x in ipairs({d, m}) do x.get_fuel_inventory().clear() if held > 0 then x.get_fuel_inventory().insert{name = 'coal', count = held} end end \
+      pack(200) local a = plan() local o = {0, 0} for _, st in ipairs(a and a.args.steps or {}) do \
+        for i, x in ipairs({d, m}) do if st.x == x.position.x and st.y == x.position.y then o[i] = st.count end end end return o end \
+    local o = {none = brings(nil, 0), wanted = brings(lines(false), 0), some = brings(lines(false), 4), given_up = brings(lines(false), 0, true)} \
+    local was = ap.lines_make ap.lines_make = function() return true end o.made = brings(lines(true), 0) ap.lines_make = was \
+    rec.auto.ore_plan, rec.auto.fails.ore_lines = nil, nil \
+    for _, x in ipairs(s.find_entities_filtered{name = 'iron-ore', area = {{4, 4}, {8, 8}}}) do x.destroy() end rcon.print(helpers.table_to_json(o))";
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     let run = async |code: &str| modl(server, &format!("{PRELUDE}{code}")).await;
     let read = async |code: &str| modj(server, &format!("{PRELUDE}{code}")).await;
@@ -138,6 +153,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     run(CLEAN).await?;
     let sides = read(SIDES).await?;
     run(CLEAN).await?;
+    let pair = read(PAIR).await?;
+    println!("  a drill and furnace pair and the ore lines: {pair}");
+    run(CLEAN).await?;
     let asks = run(ASKS).await?.trim().to_string();
     run(CLEAN).await?;
     let no_burner = run(NO_BURNER).await?.trim().to_string();
@@ -164,6 +182,19 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         T,
         beside.trim() == "coal wood",
         "a drill isn't offered the wood that insert keeps out of it: {beside}"
+    );
+    check!(
+        T,
+        pair["none"] == pair["given_up"]
+            && pair["none"][0].as_i64().is_some_and(|n| n > 5)
+            && pair["wanted"] == json!([5, 5])
+            && pair["some"] == json!([0, 0]),
+        "a pair the lines are taking out isn't filled: {pair}"
+    );
+    check!(
+        T,
+        pair["made"] == json!([0, 0]),
+        "one the lines have replaced gets nothing: {pair}"
     );
     check!(
         T,
