@@ -307,6 +307,14 @@ pub(super) async fn parts(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     {
         bad.push(format!("armparts fluid: {slots} | {answer}"));
     }
+    // What takes long by hand was named just now: asked again, it isn't.
+    let again = tool(feed, "defense", json!({"action": "arm"})).await?;
+    println!("read\tarmparts\tagain: {}", again["missing"]);
+    if !answer["missing"].to_string().contains("could be made")
+        || again["missing"].to_string().contains("could be made")
+    {
+        bad.push(format!("armparts again: {answer} then {again}"));
+    }
     // A queue far longer than the two minutes: nothing is waited for behind it.
     reset(server, feed).await?;
     give(server, "{{'iron-plate',4000},{'copper-plate',5}}").await?;

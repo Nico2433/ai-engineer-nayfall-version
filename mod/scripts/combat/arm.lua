@@ -71,10 +71,19 @@ function M.more(rec, step, report, to_make)
   local function after(what, ticks)
     return what .. " would be made after what I'm crafting now, about " .. math.ceil(ticks / 3600) .. " minutes: ask me again then"
   end
+  -- What isn't begun for taking long by hand is said once a piece (`rec.defense.said_long`: its minutes), and again when that changes.
+  local d = rec.defense or {}
+  rec.defense = d
+  local function news(name, minutes)
+    d.said_long = d.said_long or {}
+    if d.said_long[name] == minutes then return nil end
+    d.said_long[name] = minutes
+    return name .. " could be made, about " .. minutes .. " minutes: ask me to craft it"
+  end
   -- Fetched or made, `n` of the first of `of` that can be had: its steps go on the list. Returns its name; second, whether what kept it
   -- from it has been said.
   local function get(of, n)
-    local long, why
+    local long, why, known
     for _, name in ipairs(of) do
       if crafts.pending(rec, name) then
         if queued <= LONG then return name end
@@ -82,8 +91,12 @@ function M.more(rec, step, report, to_make)
       else
         local ticks = hand_ticks(e, handcraft.expand(e, {{name, n}}).crafts)
         if ticks > LONG then
-          long = long or (name .. " could be made, about " .. math.ceil(ticks / 3600) .. " minutes: ask me to craft it")
+          if not (long or known) then
+            long = news(name, math.ceil(ticks / 3600))
+            known = not long
+          end
         else
+          if d.said_long then d.said_long[name] = nil end
           local list = {{name, e.get_item_count(name) + n}}
           local plan, _, _, told = jobs.plan_gather(rec, list, true, nil, true) -- (held: nothing is reserved yet)
           if plan then
@@ -107,7 +120,7 @@ function M.more(rec, step, report, to_make)
     end
     if long then say(long) end
     if why then say(why) end
-    return nil, long ~= nil
+    return nil, long ~= nil or known == true
   end
   local gun, rounds = unfed(e)
   if gun then
