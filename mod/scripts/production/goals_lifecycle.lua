@@ -59,12 +59,11 @@ function P.init(M, shared)
       goal.wake = nil
       if M.on_unblocked then M.on_unblocked(rec, goal) end
     end
-    if action or goal.status ~= "ACTIVE" or (type(why) ~= "string" and type(why) ~= "table") or classes.is(why, "checking") then
+    if action or goal.status ~= "ACTIVE" or not why or classes.is(why, "checking") then
       goal.waiting = nil
       return
     end
-    local text = why -- (a reason, or a sentence without its "waiting for ": goals_view says it)
-    if type(why) == "string" then text = why:gsub("^waiting for ", "") end
+    local text = words.waited(why) -- (a reason, or the sentence: goals_view says it)
     local kind = classes.kind(text)
     if goal.waiting and goal.waiting.kind == kind then goal.waiting.text = text
     else goal.waiting = {text = text, kind = kind, since = game.tick} end

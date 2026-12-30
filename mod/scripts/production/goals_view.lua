@@ -48,7 +48,7 @@ function P.init(M, shared)
     end
     d.next = goal.status == "ACTIVE" and not away and nxt or nil
     -- (No job right now: what it waits for, and for how long.)
-    d.waiting = goal.status == "ACTIVE" and away and "waits there until I'm back" or goal.status == "ACTIVE" and goal.waiting and ("waiting: " .. (words.say(goal.waiting.text):gsub("^waiting for ", "")) ..
+    d.waiting = goal.status == "ACTIVE" and away and "waits there until I'm back" or goal.status == "ACTIVE" and goal.waiting and ("waiting: " .. words.waited(words.say(goal.waiting.text)) ..
       (game.tick - goal.waiting.since >= 600 and (" (for " .. math.floor((game.tick - goal.waiting.since) / 3600 * 10 + 0.5) / 10 .. " min)") or "")) or nil
     -- How its machines get their inputs: a line's drills, the main bus's belts, or the engineer carrying them.
     local b = goal.block

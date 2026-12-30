@@ -4,6 +4,7 @@
 local util = require("scripts.core.util")
 local goals = require("scripts.production.goals")
 local classes = require("scripts.words.classes")
+local words = require("scripts.words.init")
 local bus = require("scripts.production.bus")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
 local supply_goals = require("scripts.production.supply_goals")
@@ -295,7 +296,7 @@ function P.init(M, shared)
       action.info = {goal_id = goal.id, origin = goal.origin, label = "feeding"}
       return action
     end
-    return nil, building_why or why or (goal.status == "ACTIVE" and ("checking the " .. goal.item .. " output") or nil)
+    return nil, building_why or why or (goal.status == "ACTIVE" and {code = "output_checking", item = goal.item} or nil)
   end
 
   -- Every column joined to a fluid line, looked at whether or not its goal gets a turn: a dry line is said; a joint taken out
@@ -366,13 +367,13 @@ function P.init(M, shared)
         why = "the farm " .. fg.id .. " is growing " .. st.item .. " (its tower plants and harvests; the engineer carries the harvest)"
       elseif no_farm and why then
         local no = tostring(no_farm):sub(1, 200)
-        why = type(why) == "table" and {code = "no_farm_yet", because = why, no_farm = no} or why .. " (no farm can be added yet: " .. no .. ")"
+        why = words.wrap(why, {code = "no_farm_yet", no_farm = no})
       end
     end
     -- (Waiting while the cubes that start the foundry (and fuel the farm's tower) can't come from anywhere: said with the cycle, which blocks it in time.)
     local fc = rec.fuel_cycle
     if not action and goal.status == "ACTIVE" and why and fc and game.tick - fc.tick < 3600 and not classes.is(why, "cycle") then
-      why = type(why) == "table" and {code = "and_cycle", because = why, cycle = fc.text} or why .. "; " .. fc.text
+      why = words.wrap(why, {code = "and_cycle", cycle = fc.text})
     end
     local fw = rec.fuel_wait
     if not action and goal.status == "ACTIVE" and fw and game.tick - fw.tick < 1200 then why = fw.text end

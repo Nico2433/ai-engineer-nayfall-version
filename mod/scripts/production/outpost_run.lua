@@ -356,7 +356,7 @@ function P.init(M, shared)
       keep.info = {goal_id = goal.id, origin = goal.origin, label = "feeding"}
       return keep
     end
-    return nil, why or (goal.status == "ACTIVE" and ("checking the " .. goal.item .. " outpost's output") or nil)
+    return nil, why or (goal.status == "ACTIVE" and {code = "outpost_checking", item = goal.item} or nil)
   end
 
   -- How the outpost is fed, in words.

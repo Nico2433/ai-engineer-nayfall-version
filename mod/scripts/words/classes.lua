@@ -11,7 +11,7 @@ local CLASSES = {
   -- What it needs is made of itself.
   cycle = {codes = {}, phrases = {"%(cycle%)"}},
   -- Built and being measured: no wait.
-  checking = {codes = {}, phrases = {"^checking the "}},
+  checking = {codes = {line_checking = true, output_checking = true, outpost_checking = true}, phrases = {}},
 }
 
 -- Whether `why`, or a reason or fact within it, is of `class`.

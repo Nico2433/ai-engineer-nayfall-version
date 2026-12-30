@@ -247,6 +247,16 @@ return {
   and_cycle = function(r, to, say)
     return say(r.because, to) .. "; " .. r.cycle
   end,
+  -- Built, and looked at before it counts.
+  line_checking = function(r)
+    return "checking the " .. r.item .. " fluid line" .. (r.before_put_back and " before putting a part back" or "")
+  end,
+  output_checking = function(r)
+    return "checking the " .. r.item .. " output"
+  end,
+  outpost_checking = function(r)
+    return "checking the " .. r.item .. " outpost's output"
+  end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
       "inserter stack research would make it possible"
