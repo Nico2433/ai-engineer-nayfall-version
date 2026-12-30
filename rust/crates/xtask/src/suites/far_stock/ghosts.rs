@@ -30,7 +30,35 @@ const GHOSTS: &str = "J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=tru
 const OWN_GHOSTS: &str =
     "J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=true}) rec.job.auto={}";
 
+// (An inserter in the pack, an inserter ghost a walk away, and the second engineer standing on it.)
+macro_rules! stood {
+    () => {
+        "e.insert{name='inserter',count=1} s.create_entity{name='entity-ghost',inner_name='inserter',position={11.5,0.5},force=f} Z.entity.teleport({11.5,0.5})"
+    };
+}
+const STOOD: &str = "J.start(rec,'ghosts',{x=11,y=0,radius=4,drills_ready=true})";
+
 const SCENES: &[Scene] = &[
+    Scene {
+        name: "another engineer stands on a ghost and walks off a moment later",
+        on: false,
+        setup: stood!(),
+        act: STOOD,
+        meanwhile: "T.t=T.t or game.tick if not T.left and game.tick-T.t>180 then T.left=true Z.entity.teleport({3,20}) end",
+        want: &["s.count_entities_filtered{name='inserter'}==1"],
+    },
+    Scene {
+        name: "another engineer stands on a ghost and stays",
+        on: false,
+        setup: stood!(),
+        act: STOOD,
+        meanwhile: "T.t=T.t or game.tick",
+        want: &[
+            "s.count_entities_filtered{name='inserter'}==0",
+            "said:find('in the way',1,true)~=nil",
+            "game.tick-T.t>=600",
+        ],
+    },
     Scene {
         name: "the walk to a ghost isn't counted as getting its part",
         on: false,

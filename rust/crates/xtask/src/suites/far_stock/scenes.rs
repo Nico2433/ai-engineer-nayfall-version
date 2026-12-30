@@ -32,6 +32,8 @@ pub(super) const CLEAN: &str = concat!(
     // (Every engineer: the ones a case made for itself, 770 and 771, stay, and went for a stack of plates to restock their kit in the
     // middle of another scene.)
     "for _,r in pairs(storage.engineers) do if r~=rec and r~=Z then pcall(J.cancel,r) end r.defense={kit_on=false} end e.teleport({0,0}) Z.entity.teleport({3,20}) ",
+    // (Those out of the way too: one left standing where a scene builds is in that scene.)
+    "for id,r in pairs(storage.engineers) do if r~=rec and r~=Z and r.entity and r.entity.valid then r.entity.teleport({-6-2*(id%4),20}) end end ",
 );
 
 const NOW: &str = "local why=SAID for _,x in ipairs(storage.events) do if x.kind=='job_done' or x.kind=='job_failed' then why=helpers.table_to_json(x.data) end end local said=why or '' ";
