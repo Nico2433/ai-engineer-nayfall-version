@@ -315,7 +315,7 @@ local function ordered(e, to, short, stay, back)
     v.nearest = nearest
     return spot, "I stop at " .. at(spot) .. ", short of " .. at(to) .. ": past it is sure death (" .. M.seen(v) .. ")"
   end
-  return nil, at(to) .. " is sure death: " .. M.seen(v) .. ". What would make it possible: " .. M.would_help(v)
+  return nil, at(to) .. " is sure death: " .. M.seen(v) .. ". What would make it possible: " .. M.would_help(v), v
 end
 
 -- May the body go to `to`? By `who` asks: "order" (a player's or the model's: unless it is sure death, told when risky; `short`:
@@ -328,8 +328,8 @@ end
 function M.may(e, to, who, about_way)
   local o = about_way or {}
   if who == "order" then
-    local spot, line = ordered(e, to, o.short, o.stay, o.back)
-    return {go = spot ~= nil, code = not spot and "death" or line and "risky" or nil, by = spot, words = line}
+    local spot, line, v = ordered(e, to, o.short, o.stay, o.back)
+    return {go = spot ~= nil, code = not spot and "death" or line and "risky" or nil, by = spot, words = line, v = v}
   end
   if who == "trip" then
     local stop, v, words = trip(e, to, not o.asked, o.died)

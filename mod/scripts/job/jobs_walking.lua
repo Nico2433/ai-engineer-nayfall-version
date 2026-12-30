@@ -408,7 +408,9 @@ local CORPSE_NEAR = 8
 local function check_spot(rec, position, stay, back)
   local may = how_near.may(rec.entity, position, "work", {stay = stay, back = back})
   if not may.go then
-    refuse(no("danger", serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. how_near.seen(may.v) .. ")", position))
+    local said = no("danger", serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. how_near.seen(may.v) .. ")", position)
+    said.foe = may.v.nearest and may.v.nearest.name
+    refuse(said)
   end
 end
 
@@ -424,7 +426,9 @@ local function check_safe(rec, position, short, stay, back)
     local bare = how_near.outrun(rec.entity, position)
     return spot, bare and (line and (line .. ". " .. bare) or bare) or line
   end
-  refuse(no("danger", line .. (near and ". That's where your corpse is: recover_corpse goes in and out for it" or ""), position))
+  local said = no("danger", line .. (near and ". That's where your corpse is: recover_corpse goes in and out for it" or ""), position)
+  said.foe = may.v and may.v.nearest and may.v.nearest.name
+  refuse(said)
 end
 
 -- The solid things on `target`.
