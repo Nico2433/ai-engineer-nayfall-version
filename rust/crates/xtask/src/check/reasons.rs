@@ -3,8 +3,8 @@
 //! `reasons.txt`, which may only shrink. And every code the mod gives has a template, a template has a giver, and the
 //! codes whose sentence still stands beside them are named in `BESIDE`.
 //!
-//! Not seen: a sentence kept in a field and read under another name than `NAMES`', one built in a variable and then
-//! returned, and a bare code string.
+//! Not seen: a sentence kept or read under another name than a reason's, one built in a variable and then returned,
+//! and a bare code string.
 use crate::counted::{Of, Rule};
 use crate::{R, server::root};
 use std::collections::BTreeSet;
@@ -29,14 +29,148 @@ const BESIDE: &[&str] = &[
 /// What a variable that holds a reason's words is called.
 const NAMES: &str = "why|reason|waiting|said|refusal|refused|siege_no|turret_no";
 
+/// Whether a literal is a sentence or a piece of one: letters and a space. A name or a key has none.
+fn sentence(literal: &str) -> bool {
+    literal.contains(' ') && literal.contains(|c: char| c.is_alphabetic())
+}
+
+/// What a sentence is kept under as a reason.
+fn reason_name(name: &str) -> bool {
+    static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"^(?:\w*(?:why|reason|waiting|refusal|refused)|said|siege_no|turret_no)$",
+        )
+        .unwrap()
+    });
+    NAME.is_match(name)
+}
+
+/// Calls whose words are kept as a goal's reason, and `error`, which throws them.
+const BUILDERS: [&str; 7] = [
+    "block",
+    "blocked",
+    "error",
+    "give_up",
+    "no",
+    "order_failed",
+    "refuse",
+];
+
+/// Whether a statement returns, throws or stores as a reason a sentence that isn't one of `tags` (literals the mod
+/// compares with: states, not words). A value under another key (`describe`, `label`), a label handed to a call and
+/// a comparison are none of the three.
+fn says(line: &str, tags: &BTreeSet<String>) -> bool {
+    static TOKEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#""(?:[^"\\]|\\.)*"|\w+|[=~<>]=|\.\.|\S"#).unwrap()
+    });
+    let t: Vec<&str> = TOKEN.find_iter(line).map(|m| m.as_str()).collect();
+    let name = |s: &str| s.starts_with(|c: char| c.is_alphabetic() || c == '_');
+    // (An open bracket: what opened it, the call's name before a `(`, and the key its value is being read for.)
+    let mut open: Vec<(&str, &str, &str)> = vec![];
+    let (mut returns, mut stored, mut blocker) = (false, false, false);
+    for (i, &token) in t.iter().enumerate() {
+        let before = if i > 0 { t[i - 1] } else { "" };
+        match token {
+            "(" | "{" | "[" => open.push((token, if name(before) { before } else { "" }, "")),
+            ")" | "}" | "]" => {
+                open.pop();
+            }
+            "," => {
+                if let Some(o) = open.last_mut() {
+                    o.2 = "";
+                }
+            }
+            "return" => (returns, stored) = (true, false),
+            "then" | "do" | "else" | "end" | ";" | "local" | "function" => {
+                (returns, stored) = (false, false)
+            }
+            "=" => match open.last_mut() {
+                Some(o) if o.0 == "{" => o.2 = before,
+                Some(_) => {}
+                None => {
+                    // (The names left of it: `local a, why =`, `goal.why =`, `why[#why + 1] =`.)
+                    let lhs = t[..i].iter().rev().take_while(|w| {
+                        ![
+                            "then", "do", "else", "end", ";", "local", "return", ")", "=",
+                        ]
+                        .contains(*w)
+                    });
+                    stored = lhs.into_iter().any(|w| reason_name(w));
+                    returns = false;
+                }
+            },
+            s if s.starts_with('"') => {
+                let literal = &s[1..s.len() - 1];
+                if literal.bytes().all(|b| b.is_ascii_uppercase() || b == b'_') {
+                    blocker |= before == "=" && i > 1 && t[i - 2] == "code";
+                }
+                let after = t.get(i + 1).copied().unwrap_or("");
+                if !sentence(literal)
+                    || tags.contains(literal)
+                    || ["==", "~="].contains(&before)
+                    || ["==", "~="].contains(&after)
+                {
+                    continue;
+                }
+                let mut thrown = false;
+                let mut other = false;
+                let mut key = None;
+                for &(bracket, call, k) in open.iter().rev() {
+                    match bracket {
+                        "(" if BUILDERS.contains(&call) => thrown = true,
+                        "(" if ["", "format", "and", "or", "return"].contains(&call) => {}
+                        "{" if key.is_none() => key = Some(k),
+                        "{" => {}
+                        _ => other = true,
+                    }
+                }
+                let counted = match key {
+                    _ if thrown => true,
+                    _ if other => false,
+                    Some(k) => reason_name(k) || k == "text" && blocker,
+                    None => returns || stored,
+                };
+                if counted {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The literals with a space that the mod compares with.
+fn compared(files: &[(String, String)]) -> BTreeSet<String> {
+    let at = regex::Regex::new(r#"[=~]= *"([^"]* [^"]*)"|"([^"]* [^"]*)" *[=~]="#).unwrap();
+    let mut out = BTreeSet::new();
+    for (file, text) in files {
+        if file.starts_with("words/") {
+            continue;
+        }
+        for line in crate::text_views::lua_lines(text) {
+            // (A reason compared with is a sentence read, no tag.)
+            if NAMES.split('|').any(|n| line.contains(n)) {
+                continue;
+            }
+            out.extend(at.captures_iter(&line).map(|c| {
+                c.get(1)
+                    .or_else(|| c.get(2))
+                    .map_or("", |m| m.as_str())
+                    .to_string()
+            }));
+        }
+    }
+    out
+}
+
 fn hits(file: &str, line: &str) -> Vec<&'static str> {
+    static TAGS: std::sync::LazyLock<BTreeSet<String>> = std::sync::LazyLock::new(|| {
+        crate::size::scripts(&root()).map_or_else(|_| BTreeSet::new(), |f| compared(&f))
+    });
     if file.starts_with("words/") {
         return vec![];
     }
-    // (One small word is a code already: a sentence has a space, a capital or a mark.)
-    static SAID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"\breturn (?:nil|false), *"[^"]*[^"a-z_]"#).unwrap()
-    });
     // (`result` too: a caught error's words. Compared with a string only if that has a space: the rest are codes.)
     static READ: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(&format!(
@@ -50,14 +184,13 @@ fn hits(file: &str, line: &str) -> Vec<&'static str> {
         ))
         .unwrap()
     });
-    // (A blocker's code with its reason as data beside it says nothing.)
-    static BESIDE_DATA: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"\breturn (?:nil|false), *"[A-Z_]+", *\{"#).unwrap()
-    });
-    let line = &*BESIDE_DATA.replace_all(line, "return {");
-    [("said", &SAID), ("read", &READ), ("either", &EITHER)]
-        .into_iter()
-        .flat_map(|(what, re)| re.find_iter(line).map(move |_| what))
+    let said = says(line, &TAGS).then_some("said");
+    said.into_iter()
+        .chain(
+            [("read", &READ), ("either", &EITHER)]
+                .into_iter()
+                .flat_map(|(what, re)| re.find_iter(line).map(move |_| what)),
+        )
         .collect()
 }
 
@@ -65,7 +198,7 @@ pub const RULE: Rule = Rule {
     name: "data decides, words only tell",
     command: "reasons",
     list: "rust/crates/xtask/reasons.txt",
-    of: Of::Mod,
+    of: Of::Statements,
     hits,
     ask: |what| match what {
         "said" => {
@@ -162,6 +295,40 @@ mod tests {
             r#"if name:find("mk") then end"#,
         ] {
             assert_eq!(told(line), Vec::<&str>::new(), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_sentence_is_said_however_it_ends_and_names_tags_and_keys_are_not() {
+        let tags: BTreeSet<String> = ["on foot".to_string()].into();
+        let says = |line: &str| says(&crate::text_views::lua_lines(line).join(""), &tags);
+        for line in [
+            r#"return nil, "ore lines: planning the layout""#,
+            r#"if p then return nil, "waiting to hang it" end"#,
+            r#"return nil, util.rate_text(r) .. " of it""#,
+            r#"return x and "not yet" or nil"#,
+            r#"return false, string.format("%s is full", name)"#,
+            r#"return nil, {code = "a", why = "no room here"}"#,
+            r#"why = "no room here""#,
+            r#"local ok, lines_why = false, "not laid yet""#,
+            r#"why[#why + 1] = name .. " is locked""#,
+            r#"blockers[#blockers + 1] = {code = "NOT_MADE", text = "nothing makes it"}"#,
+            r#"goals.block(rec, goal, "NO_ROOM", "no room here")"#,
+            r#"error("can't do that")"#,
+        ] {
+            assert!(says(line), "{line}");
+        }
+        for line in [
+            r#"return "on foot""#,
+            r#"return "iron-plate", "claimed", "NO_ROOM""#,
+            r#"return {kind = "steps", describe = "building a lab", args = {}}"#,
+            r#"return h.round(rec, steps, "filling the lab")"#,
+            r#"tell(rec, "Built the lab.")"#,
+            r#"if how == "to run" then return nil end"#,
+            r#"local label = "drill and chest""#,
+            r#"return nil, ", ""#,
+        ] {
+            assert!(!says(line), "{line}");
         }
     }
 

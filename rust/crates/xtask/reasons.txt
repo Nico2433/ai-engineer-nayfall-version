@@ -11,26 +11,188 @@
 1 read production/block_parts: a sentence read to decide: why-codes 1b
 1 read production/goals_lifecycle: a sentence read to decide: why-codes 1b
 3 read production/supply_goals: a sentence read to decide: why-codes 1b
-6 said auto/autopilot_acquire: sentences returned, to words/ with its folder (why-codes 2b)
+6 said auto/autopilot: found by the mended rule (why-codes 2c): not split yet
+13 said auto/autopilot_acquire: sentences returned, to words/ with its folder (why-codes 2b)
 3 said auto/autopilot_actions: sentences returned, to words/ with its folder (why-codes 2b)
-8 said auto/autopilot_hand: sentences returned, to words/ with its folder (why-codes 2b)
+2 said auto/autopilot_build: found by the mended rule (why-codes 2c): not split yet
+1 said auto/autopilot_build_order: found by the mended rule (why-codes 2c): not split yet
+1 said auto/autopilot_claims: found by the mended rule (why-codes 2c): not split yet
+1 said auto/autopilot_coal: found by the mended rule (why-codes 2c): not split yet
+3 said auto/autopilot_core: found by the mended rule (why-codes 2c): not split yet
+4 said auto/autopilot_decide: found by the mended rule (why-codes 2c): not split yet
+1 said auto/autopilot_electric: found by the mended rule (why-codes 2c): not split yet
+15 said auto/autopilot_hand: sentences returned, to words/ with its folder (why-codes 2b)
+1 said auto/autopilot_keep: found by the mended rule (why-codes 2c): not split yet
 3 said auto/autopilot_layout: sentences returned, to words/ with its folder (why-codes 2b)
-4 said combat/capsule: sentences returned, to words/ with its folder (why-codes 2c)
-19 said combat/clear_estimate: sentences returned, to words/ with its folder (why-codes 2c)
-2 said combat/clear_stages: sentences returned, to words/ with its folder (why-codes 2c)
-1 said combat/clear_vehicle: sentences returned, to words/ with its folder (why-codes 2c)
-1 said combat/defense_artillery: sentences returned, to words/ with its folder (why-codes 2c)
-2 said combat/reload_safety: sentences returned, to words/ with its folder (why-codes 2c)
-7 said combat/sally: sentences returned, to words/ with its folder (why-codes 2c)
-1 said core/labs: sentences returned, to words/ with its folder (why-codes 2e)
-2 said crew/engineer_body: sentences returned, to words/ with its folder (why-codes 2e)
-2 said crew/ship: sentences returned, to words/ with its folder (why-codes 2e)
-6 said job/base_supply: sentences returned, to words/ with its folder (why-codes 2d)
-3 said job/blueprint_place: sentences returned, to words/ with its folder (why-codes 2d)
-1 said job/build_site: sentences returned, to words/ with its folder (why-codes 2d)
-2 said job/jobs_making: sentences returned, to words/ with its folder (why-codes 2d)
-2 said job/jobs_place_spot: sentences returned, to words/ with its folder (why-codes 2d)
-1 said job/jobs_policy: sentences returned, to words/ with its folder (why-codes 2d)
-2 said job/travel_ride: sentences returned, to words/ with its folder (why-codes 2d)
+1 said auto/autopilot_ore_growth: found by the mended rule (why-codes 2c): not split yet
+12 said auto/autopilot_ore_lines: found by the mended rule (why-codes 2c): not split yet
+7 said auto/autopilot_place: found by the mended rule (why-codes 2c): not split yet
+15 said auto/autopilot_routes: found by the mended rule (why-codes 2c): not split yet
+2 said auto/autopilot_steam: found by the mended rule (why-codes 2c): not split yet
+3 said auto/autopilot_upkeep: found by the mended rule (why-codes 2c): not split yet
+1 said auto/pollution: found by the mended rule (why-codes 2c): not split yet
+1 said combat/ammo_upgrade: found by the mended rule (why-codes 2c): not split yet
+6 said combat/arm_better: held by another lane
+5 said combat/capsule: sentences returned, to words/ with its folder (why-codes 2c)
+41 said combat/clear_estimate: held by another lane
+2 said combat/clear_fleet: held by another lane
+10 said combat/clear_job: held by another lane
+5 said combat/clear_siege: held by another lane
+8 said combat/clear_stages: held by another lane
+19 said combat/clear_vehicle: held by another lane
+5 said combat/clear_walk: held by another lane
+3 said combat/defense_ammo: found by the mended rule (why-codes 2c): not split yet
+10 said combat/defense_arm: held by another lane
+9 said combat/defense_artillery: held by another lane
+1 said combat/defense_attack: found by the mended rule (why-codes 2c): not split yet
+1 said combat/defense_equipment: found by the mended rule (why-codes 2c): not split yet
+10 said combat/defense_fortify: found by the mended rule (why-codes 2c): not split yet
+5 said combat/defense_layout: found by the mended rule (why-codes 2c): not split yet
+1 said combat/defense_status: found by the mended rule (why-codes 2c): not split yet
+1 said combat/defense_upkeep: found by the mended rule (why-codes 2c): not split yet
+10 said combat/defense_vehicle: found by the mended rule (why-codes 2c): not split yet
+1 said combat/defense_walls: found by the mended rule (why-codes 2c): not split yet
+1 said combat/door: found by the mended rule (why-codes 2c): not split yet
+1 said combat/gear: found by the mended rule (why-codes 2c): not split yet
+1 said combat/gear_decide: found by the mended rule (why-codes 2c): not split yet
+13 said combat/guards: found by the mended rule (why-codes 2c): not split yet
+1 said combat/kit_fetch: found by the mended rule (why-codes 2c): not split yet
+6 said combat/kit_stock: found by the mended rule (why-codes 2c): not split yet
+5 said combat/match: found by the mended rule (why-codes 2c): not split yet
+1 said combat/mend: found by the mended rule (why-codes 2c): not split yet
+3 said combat/reload_safety: sentences returned, to words/ with its folder (why-codes 2c)
+9 said combat/sally: sentences returned, to words/ with its folder (why-codes 2c)
+1 said combat/storm: found by the mended rule (why-codes 2c): not split yet
+9 said combat/vehicle_remote: found by the mended rule (why-codes 2c): not split yet
+2 said compat/lignumis: found by the mended rule (why-codes 2c): not split yet
+2 said core/access: found by the mended rule (why-codes 2c): not split yet
+2 said core/geometry: found by the mended rule (why-codes 2c): not split yet
+2 said core/handcraft: found by the mended rule (why-codes 2c): not split yet
+3 said core/labs: held by another lane
+1 said core/names: found by the mended rule (why-codes 2c): not split yet
+3 said core/proto: found by the mended rule (why-codes 2c): not split yet
+3 said core/smelter: found by the mended rule (why-codes 2c): not split yet
+7 said core/util: found by the mended rule (why-codes 2c): not split yet
+2 said core/where: found by the mended rule (why-codes 2c): not split yet
+5 said crew/crafts: found by the mended rule (why-codes 2c): not split yet
+1 said crew/crafts_spoken: found by the mended rule (why-codes 2c): not split yet
+3 said crew/deaths: found by the mended rule (why-codes 2c): not split yet
+5 said crew/engineer_body: sentences returned, to words/ with its folder (why-codes 2e)
+7 said crew/gear_swap: found by the mended rule (why-codes 2c): not split yet
+1 said crew/left_pack: found by the mended rule (why-codes 2c): not split yet
+3 said crew/marks: found by the mended rule (why-codes 2c): not split yet
+6 said crew/memory: found by the mended rule (why-codes 2c): not split yet
+1 said crew/memory_text: found by the mended rule (why-codes 2c): not split yet
+12 said crew/ship: sentences returned, to words/ with its folder (why-codes 2e)
+3 said crew/vehicle_route: found by the mended rule (why-codes 2c): not split yet
+13 said job/base_supply: sentences returned, to words/ with its folder (why-codes 2d)
+3 said job/base_supply_hand: found by the mended rule (why-codes 2c): not split yet
+1 said job/base_supply_view: found by the mended rule (why-codes 2c): not split yet
+6 said job/blueprint_place: sentences returned, to words/ with its folder (why-codes 2d)
+1 said job/blueprint_source: found by the mended rule (why-codes 2c): not split yet
+5 said job/build_site: sentences returned, to words/ with its folder (why-codes 2d)
+1 said job/craft_gather: found by the mended rule (why-codes 2c): not split yet
+9 said job/feed: found by the mended rule (why-codes 2c): not split yet
+5 said job/ground: found by the mended rule (why-codes 2c): not split yet
+3 said job/jobs: found by the mended rule (why-codes 2c): not split yet
+16 said job/jobs_chests: found by the mended rule (why-codes 2c): not split yet
+5 said job/jobs_ghost_rules: found by the mended rule (why-codes 2c): not split yet
+2 said job/jobs_group: found by the mended rule (why-codes 2c): not split yet
+2 said job/jobs_machines: found by the mended rule (why-codes 2c): not split yet
+7 said job/jobs_making: sentences returned, to words/ with its folder (why-codes 2d)
+15 said job/jobs_place_spot: sentences returned, to words/ with its folder (why-codes 2d)
+10 said job/jobs_policy: sentences returned, to words/ with its folder (why-codes 2d)
+7 said job/jobs_walking: found by the mended rule (why-codes 2c): not split yet
+1 said job/kind_deconstruct: found by the mended rule (why-codes 2c): not split yet
+1 said job/kind_fetch_craft: found by the mended rule (why-codes 2c): not split yet
+9 said job/kind_ghosts: held by getting
+4 said job/kind_insert: found by the mended rule (why-codes 2c): not split yet
+2 said job/kind_mine: found by the mended rule (why-codes 2c): not split yet
+5 said job/kind_pickup: found by the mended rule (why-codes 2c): not split yet
+8 said job/kind_place: found by the mended rule (why-codes 2c): not split yet
+3 said job/kind_recover: found by the mended rule (why-codes 2c): not split yet
+2 said job/kind_steps: found by the mended rule (why-codes 2c): not split yet
+1 said job/obtain: found by the mended rule (why-codes 2c): not split yet
+8 said job/shut_in: found by the mended rule (why-codes 2c): not split yet
+2 said job/supply: held by getting
+1 said job/supply_decide: held by getting
+1 said job/tasks: found by the mended rule (why-codes 2c): not split yet
+4 said job/travel_ride: sentences returned, to words/ with its folder (why-codes 2d)
+1 said knowledge/arms: found by the mended rule (why-codes 2c): not split yet
+16 said knowledge/calm: found by the mended rule (why-codes 2c): not split yet
+2 said knowledge/churn: found by the mended rule (why-codes 2c): not split yet
+1 said knowledge/danger: found by the mended rule (why-codes 2c): not split yet
+1 said knowledge/goal_kinds: found by the mended rule (why-codes 2c): not split yet
+2 said knowledge/imports: found by the mended rule (why-codes 2c): not split yet
+4 said knowledge/milestones: found by the mended rule (why-codes 2c): not split yet
+1 said knowledge/parts: found by the mended rule (why-codes 2c): not split yet
 2 said knowledge/poles: sentences returned, to words/ with its folder (why-codes 2e)
+2 said knowledge/refuge: found by the mended rule (why-codes 2c): not split yet
+5 said knowledge/site: found by the mended rule (why-codes 2c): not split yet
+2 said knowledge/sources: found by the mended rule (why-codes 2c): not split yet
+4 said knowledge/tech: found by the mended rule (why-codes 2c): not split yet
+3 said knowledge/threat: found by the mended rule (why-codes 2c): not split yet
+2 said knowledge/turret_posts: found by the mended rule (why-codes 2c): not split yet
+2 said knowledge/ways: found by the mended rule (why-codes 2c): not split yet
+3 said knowledge/world_facts: found by the mended rule (why-codes 2c): not split yet
+11 said knowledge/world_text: found by the mended rule (why-codes 2c): not split yet
+16 said net/bridge_models: reply text, found by the mended rule (why-codes 2c): not split yet
+5 said production/block_build: found by the mended rule (why-codes 2c): not split yet
+7 said production/block_goal: found by the mended rule (why-codes 2c): not split yet
+6 said production/block_parts: found by the mended rule (why-codes 2c): not split yet
+2 said production/block_plan: found by the mended rule (why-codes 2c): not split yet
+2 said production/block_poles: found by the mended rule (why-codes 2c): not split yet
+9 said production/block_site: found by the mended rule (why-codes 2c): not split yet
+12 said production/block_taps: found by the mended rule (why-codes 2c): not split yet
+1 said production/block_watch: found by the mended rule (why-codes 2c): not split yet
+5 said production/block_words: found by the mended rule (why-codes 2c): not split yet
+1 said production/bus_feed: found by the mended rule (why-codes 2c): not split yet
+1 said production/bus_meter: found by the mended rule (why-codes 2c): not split yet
+5 said production/cells_build: found by the mended rule (why-codes 2c): not split yet
 4 said production/cells_feed: sentences returned, to words/ with its folder (why-codes 2a)
+1 said production/cells_labs: held by another lane
+2 said production/cells_upkeep: found by the mended rule (why-codes 2c): not split yet
+2 said production/farm: found by the mended rule (why-codes 2c): not split yet
+4 said production/farm_loop: found by the mended rule (why-codes 2c): not split yet
+1 said production/farm_run: found by the mended rule (why-codes 2c): not split yet
+35 said production/fluid_line_outlets: found by the mended rule (why-codes 2c): not split yet
+1 said production/fluid_line_place: found by the mended rule (why-codes 2c): not split yet
+4 said production/fluid_line_search: found by the mended rule (why-codes 2c): not split yet
+1 said production/fluid_line_sites: found by the mended rule (why-codes 2c): not split yet
+1 said production/goal_kit: found by the mended rule (why-codes 2c): not split yet
+4 said production/goals_balance: found by the mended rule (why-codes 2c): not split yet
+1 said production/goals_capabilities: found by the mended rule (why-codes 2c): not split yet
+4 said production/goals_create: found by the mended rule (why-codes 2c): not split yet
+5 said production/goals_farms: found by the mended rule (why-codes 2c): not split yet
+3 said production/goals_fixture: found by the mended rule (why-codes 2c): not split yet
+1 said production/goals_fluid: found by the mended rule (why-codes 2c): not split yet
+9 said production/goals_graph: found by the mended rule (why-codes 2c): not split yet
+2 said production/goals_index: found by the mended rule (why-codes 2c): not split yet
+5 said production/goals_lifecycle: found by the mended rule (why-codes 2c): not split yet
+2 said production/goals_measure: found by the mended rule (why-codes 2c): not split yet
+2 said production/goals_parts: found by the mended rule (why-codes 2c): not split yet
+20 said production/goals_search: found by the mended rule (why-codes 2c): not split yet
+8 said production/goals_shared: found by the mended rule (why-codes 2c): not split yet
+1 said production/goals_supply: found by the mended rule (why-codes 2c): not split yet
+1 said production/goals_view: found by the mended rule (why-codes 2c): not split yet
+12 said production/group_judge: found by the mended rule (why-codes 2c): not split yet
+3 said production/group_read: found by the mended rule (why-codes 2c): not split yet
+8 said production/index_view: found by the mended rule (why-codes 2c): not split yet
+7 said production/machine_off: found by the mended rule (why-codes 2c): not split yet
+3 said production/mined_out: found by the mended rule (why-codes 2c): not split yet
+2 said production/outpost: found by the mended rule (why-codes 2c): not split yet
+3 said production/outpost_run: found by the mended rule (why-codes 2c): not split yet
+8 said production/outpost_search: found by the mended rule (why-codes 2c): not split yet
+13 said production/outpost_site: found by the mended rule (why-codes 2c): not split yet
+13 said production/outside: found by the mended rule (why-codes 2c): not split yet
+1 said production/piped_column: found by the mended rule (why-codes 2c): not split yet
+7 said production/salvage: found by the mended rule (why-codes 2c): not split yet
+8 said production/supply_goals: found by the mended rule (why-codes 2c): not split yet
+9 said tool/tool_args: reply text, found by the mended rule (why-codes 2c): not split yet
+3 said tool/tools: reply text, found by the mended rule (why-codes 2c): not split yet
+5 said tool/tools_action: reply text, found by the mended rule (why-codes 2c): not split yet
+15 said tool/tools_advice: reply text, found by the mended rule (why-codes 2c): not split yet
+8 said tool/tools_observe: reply text, found by the mended rule (why-codes 2c): not split yet
+1 said tool/tools_recipes: reply text, found by the mended rule (why-codes 2c): not split yet
+6 said tool/tools_research: reply text, found by the mended rule (why-codes 2c): not split yet
+4 said ui/director: reply text, found by the mended rule (why-codes 2c): not split yet
