@@ -48,7 +48,8 @@ const SCENES: &[Scene] = &[
         meanwhile: "if not T.started and rec.job==nil and at(6.5,0.5,'iron-plate')==20 then T.started=true J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=true}) end",
         want: &[
             "T.started==true",
-            "s.count_entities_filtered{name='transport-belt'}==4 or s.count_entities_filtered{name='transport-belt'}..' '..said",
+            // (There: the suite's earlier cases leave belts of their own.)
+            "s.count_entities_filtered{name='transport-belt',area={{11,10},{16,11}}}==4 or s.count_entities_filtered{name='transport-belt'}..' '..said",
         ],
     },
     Scene {
