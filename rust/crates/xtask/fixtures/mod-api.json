@@ -225,6 +225,7 @@
     "starter": "function",
     "step_searches": "function",
     "survey": "function",
+    "switch": "function",
     "tick": "function",
     "to_hand": "function",
     "to_pursue": "function",
@@ -1436,6 +1437,7 @@
     "HELD": "string",
     "MAX_CORPSES": "number",
     "QUIET": "number",
+    "RECHECK": "number",
     "TELL_EVERY": "number",
     "TRIVIAL": "number",
     "WINDOW": "number",
@@ -3014,7 +3016,6 @@
     "on_auto_finished": "function",
     "on_defense_finished": "function",
     "on_placed": "function",
-    "on_quiet_finished": "function",
     "on_stopped": "function",
     "on_task_finished": "function",
     "on_task_interrupted": "function",
@@ -3176,7 +3177,8 @@
     "supply_errand": "function",
     "supply_report": "function",
     "take_off": "function",
-    "take_out": "function"
+    "take_out": "function",
+    "took_on_purpose": "function"
   },
   "jobs_walking": {
     "approach": "function",

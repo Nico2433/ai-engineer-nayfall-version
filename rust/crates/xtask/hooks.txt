@@ -31,7 +31,6 @@ job/jobs.on_auto_finished auto/autopilot
 job/jobs.look combat/defense_reaction
 job/jobs.on_defense_finished combat/defense_fortify
 job/jobs.on_placed events/events_wiring
-job/jobs.on_quiet_finished crew/corpse
 job/jobs.place_guard events/events_wiring
 job/jobs.plan_fetch tool/tools_recipes
 job/jobs.plan_gather tool/tools_recipes

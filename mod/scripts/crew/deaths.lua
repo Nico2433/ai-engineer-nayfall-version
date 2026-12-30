@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local stopped = require("scripts.crew.stopped")
 local M = {}
+M.RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemies move, turrets go up)
 
 -- (Fields of the table, so a test can shorten them: `mod("deaths").QUIET = 120`.)
 M.WINDOW = 5 * 60 * 60   -- a death this soon after the last one belongs to the same fight
