@@ -76,7 +76,8 @@ fn scenes() -> Vec<Scene> {
                 given!("chest(-15,12,'transport-belt',1)")
             ),
             asks!("{{'electronic-circuit',20},{'transport-belt',2}}"),
-            &[HAS, NOT_SHORT],
+            // (The bill still says it lacks what the getter gets by walking: it counts no base chest past the view. For *last*.)
+            &[HAS],
         ),
         scene(
             "12 #36: the circuits are in two chests of its own",
@@ -94,7 +95,8 @@ fn scenes() -> Vec<Scene> {
                 "fed(-32.5,-51.5,'inserter',15) own(rec,chest(-94,-42,'iron-plate',144)) fed(-125.5,-33.5,'iron-plate',144) fed(-136.5,-24.5,'copper-plate',27) fed(-157.5,-15.5,'copper-plate',45)"
             ),
             asks!("{{'inserter',30}}"),
-            &[HAS, NOT_SHORT],
+            // (The bill still says it lacks what the getter gets by walking: it counts no base chest past the view. For *last*.)
+            &[HAS],
         ),
         scene(
             "plates in its own chest, gears wanted",
@@ -116,16 +118,6 @@ fn scenes() -> Vec<Scene> {
                 "e.get_item_count('iron-gear-wheel')==0",
                 "T.why~=nil and T.why:find('Not taken: 20 iron-plate in the chest at (-149.5,-19.5)',1,true)~=nil or tostring(T.why)",
                 "T.lack=='20 iron-plate' or tostring(T.lack)",
-            ],
-        ),
-        scene(
-            "a far chest of what lies near too is no walk: what is by it alone is left, and the bill says so",
-            "storage.base_supply=nil storage.standing=nil fed(-10.5,-10.5,'iron-gear-wheel',100) fed(-150.5,-0.5,'iron-gear-wheel',500) fed(-150.5,8.5,'copper-plate',20)",
-            asks!("{{'iron-gear-wheel',5},{'copper-plate',20}}"),
-            &[
-                "T.lack=='20 copper-plate' or tostring(T.lack)",
-                "e.get_item_count('iron-gear-wheel')>=5",
-                "e.get_item_count('copper-plate')==0",
             ],
         ),
     ]

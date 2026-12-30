@@ -500,24 +500,17 @@ function P.to_hand(rec)
   for _, set in ipairs({skip, withheld}) do
     for unit in pairs(set) do others[unit] = true end
   end
-  return function(item, need, trip)
-    local n, close, away = 0, 0, {} -- (of it, what stands within view; where the rest of it stands)
-    local function add(m, k)
-      n = n + k
-      if util.distance(m.position, rec.entity.position) <= base_supply.RADIUS then close = close + k elseif k > 0 then away[#away + 1] = m.position end
-    end
+  return function(item)
+    local n = 0
     for _, chest in ipairs(sources) do
       local have = spare(chest, item, given[chest.unit_number], true)
-      if have > 0 and M.base.going(rec, chest, item, have, have) then add(chest, have) end
+      if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
     end
     for _, src in ipairs(supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines) do
-      add(src.entity, math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item))))
+      n = n + math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item)))
     end
     -- (Past what the view reads too, one worth the walk for what's short of a part; a material's amount isn't known here.)
-    local base = M.base.available(rec, item, "normal", apart) + supply.by_index(rec, item, "normal", apart)
-    local walks = close + base < (need or 1) -- (what is in view doesn't cover it: the getter goes farther off)
-    for _, at in ipairs(walks and trip and away or {}) do trip.found[#trip.found + 1] = at end
-    return n + base + supply.beyond(rec, item, need or 1, apart, trip, walks)
+    return n + M.base.available(rec, item, "normal", apart) + supply.by_index(rec, item, "normal", apart)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand

@@ -146,17 +146,11 @@ end
 -- ("12 wood, coal"): for saying it before a build starts. Nil when nothing. `more(name)`: how many are on their way besides,
 -- counted at every level (goals.can_have: what the engineer's machines hold or are making).
 function M.bill_lacks(rec, bill, more)
-  local want, short, trip = {}, {}, {found = {}}
+  local want, short = {}, {}
   local to_hand, can_gather = M.to_hand(rec)
   for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
-  local function there(name) return to_hand(name, bill[name], trip) + (more and more(name) or 0) end
-  local lacks = ungiven(rec, want, {}, there, can_gather)
-  -- (Counted again with what lies near the far places the getter goes to anyway: supply.beyond.)
-  if #lacks > 0 and next(trip.found) then
-    trip.from, trip.found = trip.found, {}
-    lacks = ungiven(rec, want, {}, there, can_gather)
-  end
-  for _, x in ipairs(lacks) do short[#short + 1] = x[2] .. " " .. x[1] end
+  local function there(name) return to_hand(name) + (more and more(name) or 0) end
+  for _, x in ipairs(ungiven(rec, want, {}, there, can_gather)) do short[#short + 1] = x[2] .. " " .. x[1] end
   if #short > 0 then return table.concat(short, ", ") end
 end
 
