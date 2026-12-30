@@ -48,6 +48,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("calmfew") {
         session.server(options(), few).await?;
     }
+    if wanted("calmkept") {
+        session.server(options(), kept).await?;
+    }
     if wanted("calmunread") {
         session.server(options(), unread).await?;
     }
@@ -357,6 +360,36 @@ async fn few(server: &Server) -> R<()> {
         case,
         told[0] == told[1] && told[1][1] == json!("") && told[2][1] != json!(""),
         "in the gun, in the pack, none at all: {told}"
+    );
+    Ok(())
+}
+
+/// What is about is kept: what turns up after an ask found nobody is seen once that answer is old (units half a second, what
+/// stands ten), and the next ask after it has gone says so.
+async fn kept(server: &Server) -> R<()> {
+    let case = "defense/calmkept";
+    stage(server, "small-biter", 0, 30, 0).await?;
+    let ask = format!(
+        "local e={E} local m=mod('knowledge.calm').may(e,{{x=e.position.x+60,y=e.position.y}},'work') rcon.print(m.code or 'safe')"
+    );
+    let before = modl(server, &ask).await?;
+    foes(server, "small-biter", 3, 30, 0).await?;
+    wait_ticks(server, 40).await?;
+    let units = modl(server, &ask).await?;
+    modl(
+        server,
+        "for _,u in pairs(storage.foes) do u.destroy() end storage.foes={} rcon.print(1)",
+    )
+    .await?;
+    let gone = modl(server, &ask).await?;
+    foes(server, "medium-worm-turret", 1, 30, 4).await?;
+    wait_ticks(server, 620).await?;
+    let worm = modl(server, &ask).await?;
+    let said = [before, units, gone, worm].map(|s| s.trim().to_string());
+    check!(
+        case,
+        said[0] == "safe" && said[1] != "safe" && said[2] == "safe" && said[3] != "safe",
+        "nobody, biters, gone, a worm: {said:?}"
     );
     Ok(())
 }
