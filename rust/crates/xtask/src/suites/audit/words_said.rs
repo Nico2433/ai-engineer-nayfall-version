@@ -19,9 +19,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(not ok and err.message == said and util.walk_no(err) == growing, serpent.line(err))
         assert(words.say({code = "gun", words = "a gun"}) == "a gun", "a code with its words beside it")
         assert(words.say("no room for it") == "no room for it", "an old save's sentence")
+        assert(words.say({code = "for_player", because = "g4 is blocked: NO_SOURCE: no stone near home. Ask your owner."}, "player") == "no stone near home", "a player's version")
         for _, row in ipairs({
           {{code = "no_lab", packs = {"a", "b"}, labs = {{name = "lab", locked = true}, {name = "biolab"}}}, "no lab the engineer can make takes a, b (lab's recipe is locked; biolab doesn't work here)"},
           {{code = "no_lab", packs = {}, labs = {}}, "no lab the engineer can make takes its packs"},
+          {{code = "for_player", because = "g4 is blocked: NO_SOURCE: no stone near home. Ask your owner."}, "g4 is blocked: NO_SOURCE: no stone near home. Ask your owner."},
           {{code = "grid_roboport_idle"}, "a roboport with no construction robots to charge stays out"},
           {{code = "grid_left_out"}, "the grid's plan left it out"},
           {{code = "artillery_no_shells", more = ""}, "no artillery shells in the pack or anywhere I may take them from"},

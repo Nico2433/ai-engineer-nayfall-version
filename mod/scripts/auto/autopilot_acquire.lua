@@ -489,6 +489,11 @@ local function own_gives(rec, spare, m, item, by)
   return spare(m, item, true)
 end
 
+-- Whether the `item` an order had put into `chest` stays there: its own works leave it (`by`: whose order it is; nil: its own).
+local function left_put(rec, chest, item, by)
+  return not by and put_away.holds(rec, chest, item)
+end
+
 -- How many of an item a build can have without crafting or gathering, past what's held: in get_items' own chests and buildings and,
 -- with its setting on, the force's production (by the index until it has been looked through: supply.by_index). And, as a second
 -- answer, P.can_gather of `rec`, for who asks both (the bills). The same for a part and for what one is made of: get_items fetches both.
@@ -497,7 +502,13 @@ function P.to_hand(rec, by)
   local skip, spare = {}, chest_spare.counter(rec)
   for _, chest in ipairs(sources) do skip[chest.unit_number] = true end
   -- (An own building is counted once, as its own: never among the force's, as in the taking.)
-  local apart = setmetatable({}, {__index = function(_, unit) return skip[unit] or by_type.own(rec, unit) end})
+  -- (What an order put away is left out of the force's too.)
+  local function apart(item)
+    return setmetatable({}, {__index = function(_, unit)
+      local at = rec.put_away and rec.put_away[unit]
+      return skip[unit] or by_type.own(rec, unit) or at ~= nil and at.chest.valid and left_put(rec, at.chest, item, by)
+    end})
+  end
   -- (Its own buildings that aren't among those, asked as get_items asks them next.)
   local others, look = {}, {}
   for _, set in ipairs({skip, withheld}) do
@@ -506,14 +517,15 @@ function P.to_hand(rec, by)
   return function(item)
     local n = 0
     for _, chest in ipairs(sources) do
-      local have = spare(chest, item, given[chest.unit_number], true)
+      local have = not left_put(rec, chest, item, by) and spare(chest, item, given[chest.unit_number], true) or 0
       if have > 0 and M.base.going(rec, chest, item, have, have) then n = n + have end
     end
     for _, src in ipairs(supply.where(rec, {item = item, need = math.huge, row = "own_parts", exclude = others, most = true, look = look}).lines) do
       n = n + math.max(0, math.min(src.avail, own_gives(rec, spare, src.entity, item, by)))
     end
     -- (And the force's production as far as the view reads, landing pads wherever; by the index until looked through. Not its far chests.)
-    return n + M.base.available(rec, item, "normal", apart) + supply.by_index(rec, item, "normal", apart)
+    local left_out = apart(item)
+    return n + M.base.available(rec, item, "normal", left_out) + supply.by_index(rec, item, "normal", left_out)
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
@@ -561,7 +573,9 @@ local function get_items(rec, w, list, label, opts)
   -- What `chest` still has for this trip, and putting `n` of it on the trip. What's on `list` is a part.
   local parts = {}
   for _, item in ipairs(list) do parts[item[1]] = true end
+  local by = opts and opts.by
   local function left(chest, name)
+    if left_put(rec, chest, name, by) then return 0 end
     return spare(chest, name, given[chest.unit_number], parts[name]) - (planned[chest.unit_number .. name] or 0)
   end
   local function fetch(chest, name, n)
@@ -724,7 +738,7 @@ local function get_items(rec, w, list, label, opts)
   -- crafted from, before crafting and gathering.
   -- (Its own before the base's: what the sweep has all of isn't looked for there.)
   local function own(name) return swept_ready(rec, w, spare, name, math.huge) end
-  local from, looking = look(M.from_base, rec, list, raw, own)
+  local from, looking = look(M.from_base, rec, list, raw, own, by)
   if from then
     from.describe = label .. ": " .. from.describe
     return from, nil, true

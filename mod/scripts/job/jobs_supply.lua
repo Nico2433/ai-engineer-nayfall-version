@@ -5,6 +5,7 @@ local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
 local util = require("scripts.core.util")
 local crafts = require("scripts.crew.crafts")
+local put_away = require("scripts.core.put_away")
 local engineer = require("scripts.crew.engineer")
 local gui = require("scripts.ui.gui")
 local base_supply = require("scripts.job.base_supply")
@@ -27,11 +28,11 @@ local SUPPLY_TRIPS, SUPPLY_SCAN_TICKS = 10, 600
 -- `opts`: trips (at most that many; keep-busy: one, then it decides again), exclude (a unit number never
 -- taken from: an insert's destination), ghost (the errand ends once it's gone or not allowed), plates
 -- (items not taken while a goal saves plates up: build_ghosts'), wait (ticks: machines are making it, so with nothing ready it stays and
--- looks round them again every LOOK_AGAIN, for that long at most).
+-- looks round them again every LOOK_AGAIN, for that long at most), skip (unit numbers not gone to).
 local LOOK_AGAIN = 900
 local function supply_errand(rec, item, target, opts)
   opts = opts or {}
-  local skip = {}
+  local skip = opts.skip or {}
   if opts.exclude then skip[opts.exclude] = true end
   -- (`from`: {x, y, unit} of a source already chosen; withdraw checks it on arrival. With `one` nothing else is gone to.)
   local trip = opts.from and base_supply.source_at(rec, opts.from)
@@ -127,7 +128,9 @@ local kind_supply = {
     local target = rec.entity.get_item_count(args.item) + args.count
     if args.quality then target = rec.entity.get_item_count({name = args.item, quality = args.quality}) + args.count end
     return {supply = supply_errand(rec, args.item, target, {trips = args.trips, ghost = args.ghost, plates = args.plates, from = args.from,
-        quality = args.quality}),
+        quality = args.quality, one = args.one,
+        -- (Picking for itself, its own works pass by what an order put away; `by`: whose order the errand is for.)
+        skip = not args.by and put_away.units(rec, args.item) or nil}),
       describe = "taking " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)
