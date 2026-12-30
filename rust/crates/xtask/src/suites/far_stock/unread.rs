@@ -161,7 +161,7 @@ fn scenes() -> Vec<Scene> {
         scene(
             "an order queued behind an arming look goes on when the arming fails",
             "",
-            "storage.base_supply=nil tool('defense',{action='arm'}) T.look=rec.job.kind=='door' J.start_after(rec,'steps',{steps={{action='walk_to',x=60,y=0}}}) local D=mod('defense') local was=D.arm_up D.arm_up=function() D.arm_up=was T.failed=true error({message='no'}) end",
+            "storage.base_supply=nil tool('defense',{action='arm'}) T.look=rec.job.kind=='door' J.start_after(rec,'steps',{steps={{action='walk_to',x=60,y=0}}}) local D=mod('defense') local was=D.arm_up D.arm_up=function() D.arm_up=was T.failed=true mod('util').fail('no') end",
             &["T.look", "T.failed", "e.position.x>40"],
         ),
         scene(
