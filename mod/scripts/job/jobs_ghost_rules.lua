@@ -144,12 +144,13 @@ end
 
 -- The raw things a whole bill ({[item] = n}) takes that neither the pack, those chests nor this surface gives, in one go
 -- ("12 wood, coal"): for saying it before a build starts. Nil when nothing. `more(name)`: how many are on their way besides,
--- counted at every level (goals.can_have: what the engineer's machines hold or are making).
-function M.bill_lacks(rec, bill, more)
+-- counted at every level (goals.can_have: what the engineer's machines hold or are making). `made_of`: what `bill` names is wanted to make
+-- something of, so counted as jobs.to_hand counts a material.
+function M.bill_lacks(rec, bill, more, made_of)
   local want, short = {}, {}
   local to_hand, can_gather = M.to_hand(rec)
   for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
-  local function there(name) return to_hand(name, bill[name] == nil) + (more and more(name) or 0) end
+  local function there(name) return to_hand(name, made_of or bill[name] == nil) + (more and more(name) or 0) end
   for _, x in ipairs(ungiven(rec, want, {}, there, can_gather)) do short[#short + 1] = x[2] .. " " .. x[1] end
   if #short > 0 then return table.concat(short, ", ") end
 end
