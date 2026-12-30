@@ -109,13 +109,6 @@ function P.init(M, shared)
     return rings.step(surface, O.resource, O.seed_from, O.at and {GIVEN} or SEED_RADII, O, nests)
   end
 
-  -- The hand-built way round a blocker, said only for a resource a drill mines without a fluid into items. It is one drill
-  -- and a chest: not an outpost, and nothing fuels, powers or measures it.
-  local function by_hand(drill)
-    return "; by hand instead: place (item " .. (drill or "a drill that mines it") .. ", on the patch, output = \"chest\"), " ..
-      "one drill and chest, not an outpost: you keep it fueled or powered, no rate promised"
-  end
-
   -- Why (a reason) an outpost takes none of a resource with these products, or nil when it is the one item it handles.
   local function product_blocker(name, products)
     if #products == 0 then return {code = "mine_no_products", name = name} end
@@ -403,7 +396,7 @@ function P.init(M, shared)
           return "more"
         end
         -- (No belt at all keeps the code RATE_LIMIT, one of those the tool's description lists.)
-        if bcode == "NO_BELT" then bwhy = "no belt available (a lower rate won't help): " .. bwhy .. by_hand(drill.item) end
+        if bcode == "NO_BELT" then bwhy = words.wrap(bwhy, {code = "no_belt_for_mine", drill = drill.item}) end
         return no("RATE_LIMIT", bwhy)
       end
       O.kit_belt = belt

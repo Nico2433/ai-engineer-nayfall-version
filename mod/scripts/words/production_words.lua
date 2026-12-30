@@ -3,7 +3,6 @@ local rates = require("scripts.words.rate_text")
 local pos_text = require("scripts.words.pos_text")
 local bounded = require("scripts.words.bounded").bounded
 
--- (`drill`: the item to put down, where one is known.)
 local function by_hand(drill)
   return "; by hand instead: place (item " .. (drill or "a drill that mines it") .. ", on the patch, output = \"chest\"), " ..
     "one drill and chest, not an outpost: you keep it fueled or powered, no rate promised"
@@ -37,6 +36,7 @@ local function no_graph_for(r)
 end
 
 return {
+  no_belt_for_mine = function(r, to, say) return "no belt available (a lower rate won't help): " .. say(r.because, to) .. by_hand(r.drill) end,
   -- A recipe graph (goals_fluid.fluid_graph) in words: "stage 1 forge; links: stage 1 -fluid molten-> stage 2; ends in ...".
   graph = function(r)
     local g = r.graph
