@@ -56,7 +56,7 @@ pub(super) async fn block_bonus(server: &Server) -> R<()> {
 }
 
 /// A goal's machine isn't set to another recipe than the one it has for an `insert` that names one: neither by the job's own
-/// change nor by the feeding before it. The same recipe is taken, and a machine with none yet and none noted is set.
+/// change (the feeding's own change is `goal_furnace`, with a mod). The same recipe is taken, and a machine with none yet and none noted is set.
 pub(super) async fn goal_recipe(server: &Server) -> R<()> {
     case(
         server,
@@ -70,11 +70,11 @@ pub(super) async fn goal_recipe(server: &Server) -> R<()> {
         local same = mod('parts').may_set(rec, m, 'iron-gear-wheel')
         pcall(mod('jobs').start, rec, 'insert', {x = 30.5, y = 30.5, item = 'copper-plate', count = 4, recipe = 'copper-cable'}, {})
         local started = m.get_recipe().name mod('jobs').stop(rec)
-        local why = mod('feed').ready(rec, m, 'copper-plate', 'copper-cable')
-        local fed = m.get_recipe().name
+        local _, told = pcall(mod('jobs').start, rec, 'insert', {x = 30.5, y = 30.5, item = 'copper-plate', count = 4, recipe = 'copper-cable', external = true}, {})
+        told = serpent.line(told) mod('jobs').stop(rec)
         storage.goals, storage.parts = {}, nil m.destroy()
         assert(started == 'iron-gear-wheel', "the insert set a goal's machine to " .. started)
-        assert(fed == 'iron-gear-wheel' and why and why:find('for a goal'), "feeding set it to " .. fed .. ", said " .. tostring(why))
+        assert(told:find('makes iron%-gear%-wheel for the goal of iron%-gear%-wheel'), "an order's insert was told " .. told)
         assert(none == true and same == true, "no recipe yet: " .. tostring(none) .. ", the same: " .. tostring(same))"#,
     )
     .await

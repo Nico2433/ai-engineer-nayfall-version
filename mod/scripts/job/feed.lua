@@ -15,6 +15,7 @@ local smelter = require("scripts.core.smelter")
 local D = require("scripts.job.feed_decide")
 local by_type = require("scripts.core.built")
 local parts = require("scripts.knowledge.parts")
+local words = require("scripts.words.init")
 
 local M = {}
 M.OTHER_FILL = D.OTHER_FILL
@@ -358,9 +359,9 @@ function M.answer(rec, machine, item, recipe)
     for _, i in ipairs(current.ingredients) do if i.name == item then return nil end end
   end
   local want = recipe or smelter.recipe_for(machine.force, machine.prototype, item)
-  local may, planned = parts.may_set(rec, machine, want)
+  local may, goals = parts.may_set(rec, machine, want)
   if not may then
-    return planned and "it is kept at " .. planned .. " for a goal" or "its owner set it to " .. current.name .. ", which doesn't use it"
+    return goals and words.say(goals) or "its owner set it to " .. current.name .. ", which doesn't use it"
   end
   local input = machine.get_inventory(defines.inventory.crafter_input)
   if current and (machine.is_crafting() or not input.is_empty()) then

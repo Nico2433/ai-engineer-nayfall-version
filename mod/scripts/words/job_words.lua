@@ -24,6 +24,9 @@ return {
     return r.plant .. " near home still growing, ready in " .. r.secs .. " s; call remind_me(seconds=" ..
       math.min(r.secs + 5, 600) .. ") and mine it then"
   end,
+  goals_recipe = function(r)
+    return "the " .. r.machine .. " makes " .. r.makes .. " for the goal of " .. r.item .. ": it isn't set to anything else while the goal has it"
+  end,
   not_a_building = function(r) return "'" .. r.name .. "' is not a building that can be placed" end,
   cant_place_here = function(r, to, say) return "can't be placed at " .. pos_text.short(r.at) .. ": " .. say(r.because, to) end,
   nothing_placed = function(r) return "the game placed nothing at " .. pos_text.short(r.at) end,

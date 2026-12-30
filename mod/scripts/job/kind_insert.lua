@@ -173,7 +173,11 @@ local function start(rec, args)
   -- bacteria to the next).
   if args.recipe and target.type == "assembling-machine" then
     local current = target.get_recipe()
-    if (not current or current.name ~= args.recipe) and parts.may_set(rec, target, args.recipe) and target.get_output_inventory().is_empty()
+    local may, goals
+    if not current or current.name ~= args.recipe then may, goals = parts.may_set(rec, target, args.recipe) end
+    -- (An order of theirs is told why; its own feeding goes elsewhere.)
+    if goals and args.external then util.fail(goals) end
+    if may and target.get_output_inventory().is_empty()
         and target.get_inventory(defines.inventory.crafter_input).is_empty() and not target.is_crafting() then
       local recipe = target.force.recipes[args.recipe]
       if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end

@@ -2982,6 +2982,7 @@
     "engineer_elsewhere": "function",
     "engineer_gone": "function",
     "few_ore_tiles": "function",
+    "goals_recipe": "function",
     "growing": "function",
     "in_the_way_of": "function",
     "kept": "function",
