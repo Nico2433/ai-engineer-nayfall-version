@@ -550,8 +550,9 @@ local kind_ghosts = {
       -- What lies about is taken where the supply engine says (row `build`, by whose order it is: what an order put away is for a
       -- player's ghosts, not for its own): from a building it has or was given, else by an errand to the force's production.
       local takes = {}
+      local by = not (job.goal or jobs_policy.by_build_order(rec)) and rec.owner or nil
       local _, _, looking, _, _, no = M.fetch_steps(rec, g.item, want - have, takes,
-        {row = "build", by = not (job.goal or jobs_policy.by_build_order(rec)) and rec.owner or nil, quality = g.quality, part = true})
+        {row = "build", by = by, quality = g.quality, part = true})
       local first = takes[1]
       if not first and looking then
         engineer.halt(rec)
@@ -582,7 +583,9 @@ local kind_ghosts = {
       end
       local stock = stocked(rec)
       local why = stock(g.item) < per - have and ghost_unobtainable(rec, g.item, want - have) or nil
-      if why then
+      -- (Its own works go far only for all that is short: where the row has just turned the far stock down, no smaller figure is
+      -- asked for, which the getter would walk there to fill.)
+      if why and (by or not (no and no.code == "far")) then
         -- (Not all of them: as many as what there is makes, then the rest is told by what is short.)
         local low, high = 0, want - have - 1
         while low < high do
