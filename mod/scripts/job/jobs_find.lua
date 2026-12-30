@@ -42,7 +42,7 @@ end
 local ALIASES = {tree = "wood", trees = "wood", rock = "stone", rocks = "stone"}
 
 -- The transport belt covering `position`, or nil.
-function M.belt_at(surface, position)
+function P.belt_at(surface, position)
   return surface.find_entities_filtered{position = position, type = "transport-belt"}[1]
 end
 
