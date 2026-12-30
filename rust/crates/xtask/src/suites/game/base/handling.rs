@@ -1,6 +1,29 @@
 //! Queued inserts, stock and hand-overs, and what build_block takes from chests.
 use super::*;
 
+/// An order that waits for drills is ended wherever it had got to, and how far that was depends on the host: what it took
+/// from the base, crafted and put up, and whether the mod had taken the buildings round it as its own (`adopt`: it does so the
+/// first time the build order runs for an engineer). All of it is set back here, after such orders and before the scenes that
+/// count: what they count is what this sets.
+async fn reset(c: &Ctx<'_>) -> R<()> {
+    c.server.command(&[BASE, r###"J.cancel(rec) rec.starter = nil mod("crafts").cancel(rec, "all") "###,
+        // (What it put up: drills, their chests and furnaces, the coal loop.)
+        r###"for _, x in pairs(s.find_entities_filtered{force = e.force}) do if x.type ~= "character" and x.unit_number and not T.fixture[x.unit_number] then B.forget(x) rec.built[x.unit_number] = nil x.destroy() end end "###,
+        // (The fixture: nobody's own, its stock as base.rs leaves it: CA eight over its floor, CB at its floor, within reach.)
+        r###"rec.adopted = true for _, x in pairs(s.find_entities_filtered{force = e.force, area = {{180, -70}, {330, 70}}}) do if x.unit_number then mod("built").remove(rec, x.unit_number) end end "###,
+        r###"for k, n in pairs({CA = 13, CB = 5, D1 = 100, D2 = 100, R = 100, CL = 100, CG = 100, CT = 0, CB2 = 0}) do local x = T[k] x.get_inventory(defines.inventory.chest).clear() if n > 0 then x.insert{name = "iron-plate", count = n} end B.forget(x) end "###,
+        r###"for _, x in pairs(s.find_entities_filtered{type = "furnace", area = {{180, -70}, {330, 70}}}) do x.clear_items_inside() B.forget(x) end T.machine.clear_items_inside() T.machine.get_output_inventory().insert{name = "iron-gear-wheel", count = 10} B.forget(T.machine) "###,
+        r###"for _, l in ipairs({T.belt.get_transport_line(1), T.belt.get_transport_line(2), s.find_entity("transport-belt", {240.5, -23.5}).get_transport_line(1)}) do l.clear() for _, p in ipairs({0.25, 0.75}) do l.insert_at(p, {name = "iron-plate", count = 1}) end end B.forget(T.belt) "###,
+        r###"for _, name in ipairs({"stone", "iron-plate", "iron-gear-wheel"}) do e.remove_item{name = name, count = 100000} end e.teleport({240.5, 0.5}) rec.own_view = nil storage.base_supply.res, storage.base_supply.taken = nil, nil rcon.print(1)"###].concat()).await?;
+    warm(
+        c,
+        r###"rcon.print(B.sources(rec) and 1 or "scanning")"###,
+        100,
+    )
+    .await?;
+    Ok(())
+}
+
 pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     let cmd = async |code: &str| c.server.command(&format!("{BASE}{code}")).await;
     // A second queued insert, this time with no test-side restart or inventory changes once queued.
@@ -9,6 +32,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         .raw("test-app", "test_player", json!({"index":0,"name":"Owner"}))
         .await?;
     check!("game/base", owner["ok"] == true, "register owner: {owner}");
+    reset(c).await?;
     let before = parse(&cmd(r#"T.stock = s.create_entity{name = "wooden-chest", position = {236.5, -8.5}, force = e.force} T.stock.insert{name = "copper-plate", count = 9} e.remove_item{name = "stone", count = 100000} e.insert{name = "stone", count = 3} rcon.print(helpers.table_to_json({held = e.get_item_count("stone"), isolated = not B.classify(T.stock), dest = T.D2.get_item_count("stone"), drills = s.count_entities_filtered{type = "mining-drill", force = e.force}}))"#).await?)?;
     check!(
         "game/base",
@@ -149,13 +173,13 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
     }
     c.game.tool("queue", json!({"action":"clear"})).await?;
     c.game.tool("queue", json!({"action":"resume"})).await?;
+    reset(c).await?;
     cmd(r###"s.create_entity{name = "stone-furnace", position = {246, 12}, force = "player"} for _, d in ipairs({0, 4, 8, 12}) do local x = s.create_entity{name = "inserter", position = {245.5, 13.5}, direction = d, force = "player"} if math.floor(x.drop_position.y) == 14 and math.floor(x.drop_position.x) == 245 then break end x.destroy() end T.own = s.create_entity{name = "wooden-chest", position = {245.5, 14.5}, force = "player"} T.own.insert{name = "iron-gear-wheel", count = 10} rec.built[T.own.unit_number] = T.own rec.own_view = nil e.remove_item{name = "iron-gear-wheel", count = 100000} B.forget(T.own) rcon.print(1)"###).await?;
     let once = warm(c,&[STEPS, r###"local st, w = J.make_steps(rec, "iron-gear-wheel", 24) rcon.print(helpers.table_to_json(st or {why = w}))"###].concat(),50).await?;
     check!(
         "game/base",
         once[0] == json!({"action":"collect","item":"iron-gear-wheel","count":19}),
-        "{}",
-        format!("own and shared counted once ({})", once.to_string())
+        "own and shared counted once: {once}"
     );
     let copies = parse(&cmd(r###"rec.own_view = nil local W = mod("supply").machines_with local a = W(rec, "iron-gear-wheel") local n1 = #a while #a > 0 do table.remove(a) end rcon.print(helpers.table_to_json({first = n1, second = #W(rec, "iron-gear-wheel")}))"###).await?)?;
     check!(
