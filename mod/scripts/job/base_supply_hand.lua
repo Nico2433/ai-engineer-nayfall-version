@@ -265,6 +265,7 @@ return function(M, H)
     storage.own_rev = (storage.own_rev or 0) + 1 -- (what the own tier's kept answers say is out of date)
     local moved = util.move_from(m, rec.entity.get_main_inventory(), item, quality, count)
     if drawn then H.drew(entry, key, have, moved) end
+    if moved > 0 then M.taken(rec, m, item, quality) end
     return moved
   end
 

@@ -11,6 +11,8 @@ local by_type = require("scripts.core.built")
 
 local mined_out = require("scripts.production.mined_out")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
+local sorted = require("scripts.core.sorted")
+local words = require("scripts.words.init")
 
 local P = {}
 
@@ -264,9 +266,34 @@ function P.init(M, shared)
     M.one_ask(goal, blockers)
     for i, b in ipairs(blockers) do
       list[i] = {code = b.code, bring = b.bring, way = b.way, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest}
-      if not b.silent then texts[#texts + 1] = b.code .. ": " .. b.text end
+      if not b.silent then texts[#texts + 1] = M.stopped_text(b.code, b.text) end
     end
-    goal.status, goal.reason, goal.blockers, goal.bill = "BLOCKED", table.concat(texts, "; "), list, nil
+    goal.status, goal.reason, goal.blockers, goal.bill, goal.brought = "BLOCKED", table.concat(texts, "; "), list, nil, nil
+  end
+
+  -- What of `bill` the pack doesn't hold, said as "4 inserter".
+  function M.short_of(rec, bill)
+    local short = {}
+    for _, name in ipairs(sorted.keys(bill)) do
+      local n = bill[name] - rec.entity.get_item_count(name)
+      if n > 0 then short[#short + 1] = n .. " " .. name end
+    end
+    return short
+  end
+
+  -- A stopped goal's reason as `goal.reason` has it: the code, why, and what is said after that. Second, without the code.
+  function M.stopped_text(code, why, tail)
+    local text = words.say(why) .. (tail or "")
+    return code .. ": " .. text, text
+  end
+
+  -- Some of a stopped goal's bill brought: what it still says to bring is what is still short. Nobody is told again.
+  function M.restate_bill(rec, goal, bill)
+    local was, short = goal.brought, M.short_of(rec, bill) -- (kept by M.block; a goal from before has none: its sentence stays)
+    local b = M.blocked_by(goal, "NO_INGREDIENT")
+    if was and b and short[1] then
+      goal.reason, b.text = M.stopped_text(b.code, {code = "bring_parts", because = was.because, parts = short}, was.tail)
+    end
   end
 
   function M.blocked_by(goal, code)

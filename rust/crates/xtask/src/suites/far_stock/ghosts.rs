@@ -39,6 +39,18 @@ macro_rules! stood {
 const STOOD: &str = "J.start(rec,'ghosts',{x=11,y=0,radius=4,drills_ready=true})";
 
 const SCENES: &[Scene] = &[
+    // (What an order put away is for a player's ghosts, to craft from too.)
+    Scene {
+        name: "plates an order put in a chest, then the player's ghosts of belts made from them",
+        on: false,
+        setup: "own(rec,chest(6.5,0.5)) f.recipes['transport-belt'].enabled=true e.insert{name='iron-plate',count=20} for i=0,3 do s.create_entity{name='entity-ghost',inner_name='transport-belt',position={11.5+i,10.5},force=f} end",
+        act: "tool('insert',{item='iron-plate',count=20,x=6.5,y=0.5})",
+        meanwhile: "if not T.started and rec.job==nil and at(6.5,0.5,'iron-plate')==20 then T.started=true J.start(rec,'ghosts',{x=17,y=15,radius=20,drills_ready=true}) end",
+        want: &[
+            "T.started==true",
+            "s.count_entities_filtered{name='transport-belt'}==4 or s.count_entities_filtered{name='transport-belt'}..' '..said",
+        ],
+    },
     Scene {
         name: "another engineer stands on a ghost and walks off a moment later",
         on: false,
